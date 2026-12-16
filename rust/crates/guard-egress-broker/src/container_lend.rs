@@ -108,6 +108,14 @@ fn engine_destination() -> Destination {
     }
 }
 
+/// A refusal on the engine route. The engine is a fixed name the broker
+/// lends, not a host the box chose, so the log names it as is.
+fn engine_refusal(session: &Session, refusal: Refusal, destination: &Destination) -> Event {
+    let mut event = audit::refusal_event(&session.id, refusal, Some(destination));
+    event.host = destination.host.to_string();
+    event
+}
+
 /// Serve one origin-form request from the box's container client.
 pub(crate) fn serve(
     mut stream: TcpStream,
@@ -119,7 +127,7 @@ pub(crate) fn serve(
     let destination = engine_destination();
     let deny = |stream: &mut TcpStream, status, refusal| {
         let _ = respond(stream, status, refusal);
-        audit::refusal_event(&session.id, refusal, Some(&destination))
+        engine_refusal(session, refusal, &destination)
     };
     let Some(engine) = session.context.credentials.container() else {
         return deny(&mut stream, 400, Refusal::BadRequest);
@@ -216,7 +224,7 @@ fn held(
         message.len(),
     );
     let _ = stream.shutdown(Shutdown::Both);
-    let mut event = audit::refusal_event(&session.id, Refusal::HeldEffect, Some(destination));
+    let mut event = engine_refusal(session, Refusal::HeldEffect, destination);
     event.effect = Some(class);
     event
 }

@@ -48,7 +48,6 @@ fn an_unreadable_authority_lends_nothing() {
 }
 
 #[cfg(unix)]
-#[cfg(unix)]
 #[test]
 fn only_a_private_file_in_the_home_folder_lends() {
     use std::os::unix::fs::PermissionsExt;

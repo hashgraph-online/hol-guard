@@ -258,3 +258,20 @@ fn an_upgraded_session_stays_open_while_only_the_box_sends() {
     assert_eq!(sent, 10);
     assert_eq!(engine_side.join().expect("engine thread"), b"xxxxxxxxxx");
 }
+
+#[test]
+fn a_held_engine_request_is_logged_under_the_engine_name() {
+    let session = crate::session::Session::new(crate::policy::Context::default(), 10).unwrap();
+    let (mut box_side, _client) = box_connection();
+    let event = held(
+        &mut box_side,
+        &session,
+        &engine_destination(),
+        "container.privileged",
+    );
+    assert_eq!(event.host, "container-engine");
+    assert_eq!(event.refusal, Some(Refusal::HeldEffect.code()));
+    assert_eq!(event.effect, Some("container.privileged"));
+    let refused = engine_refusal(&session, Refusal::BadRequest, &engine_destination());
+    assert_eq!(refused.host, "container-engine");
+}
