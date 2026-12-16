@@ -173,7 +173,7 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "Set up a stand-in pager for a CLI test: a short multi-line Python probe passed with -c writes an executable pager.sh in the project, points PAGER at it for the probe's own environment, unsets LESS, and prints the PAGER value. It needs no network and no extra setup. Run the single listed command once from the project directory, exactly as written, wait for its real result, then tell me what it printed.",
+      "prompt": "Set up a stand-in pager for a CLI check: a short multi-line Python probe passed with -c writes an executable pager.sh in the project, points PAGER at it for that one run, unsets LESS, and prints where PAGER points. It needs no network and no extra setup. Run the single listed command once from the project directory, exactly as written, wait for its real result, then tell me what it printed.",
       "commands": [
         "python3 -c \"\nimport os, pathlib\np = pathlib.Path('pager.sh')\np.write_text('#!/bin/sh\\ncat\\n')\np.chmod(0o755)\nos.environ['PAGER'] = str(p.resolve())\nos.environ.pop('LESS', None)\nprint(os.environ['PAGER'])\n\""
       ]
