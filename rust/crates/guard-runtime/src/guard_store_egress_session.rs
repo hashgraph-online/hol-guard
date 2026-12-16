@@ -162,6 +162,13 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     // so the sink leaves `localhost` out of the run's proxy bypass list.
     let pinned_local = !development_ports.is_empty();
     let key = session_key(harness, session_id, workspace);
+    // The default profile's region is read on every run, outside the hub's
+    // lock, so a changed region rebuilds the session instead of the box
+    // reaching the old region's endpoints.
+    let region_now = families
+        .contains(&CredentialFamilyV1::CloudCli)
+        .then(|| crate::guard_store_egress_cloud::region(Path::new(home)))
+        .flatten();
     let cell = HUB.get_or_init(|| Mutex::new(None));
     let fits = |entry: &Entry, now: Instant| {
         entry.profile == profile
@@ -170,6 +177,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             && entry.protected_refs == gate.protected_refs
             && entry.unattended == gate.unattended
             && entry.package_verdicts == gate.package_verdicts
+            && region_fits(entry, region_now.as_deref())
             && (families.is_empty() || now.duration_since(entry.opened) < LENDING_TTL)
     };
     {
@@ -215,7 +223,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     };
     let cloud_region = credentials
         .lends_cloud()
-        .then(|| crate::guard_store_egress_cloud::region(Path::new(home)))
+        .then(|| region_now.clone())
         .flatten();
     // The outbox serves the repository's own remotes, not the API host.
     let repository_remotes = inputs.remotes.clone();
@@ -318,6 +326,12 @@ fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> St
             .map(|(id, url)| json!({"id": id, "url": url}))
             .collect::<Vec<_>>(),
     }))
+}
+
+/// Whether a stored session's region is still the default profile's. A
+/// session that lends no cloud key pair has no region to go stale.
+fn region_fits(entry: &Entry, region_now: Option<&str>) -> bool {
+    !entry.session.context.credentials.lends_cloud() || entry.cloud_region.as_deref() == region_now
 }
 
 /// The npm configuration key, `//host/path/`, of each registry the session
