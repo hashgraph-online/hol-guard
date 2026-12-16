@@ -133,6 +133,10 @@ fn a_child_that_acts_or_a_stage_that_changes_the_names_still_asks() {
             "ls src | grep -iev README.md | xargs cat",
             // The shell can turn one unquoted word into a pattern and files.
             "git ls-files src | grep R* | xargs cat",
+            "git ls-files src | grep ''R*'' | xargs cat",
+            "git ls-files src | grep ''$PATTERN'' | xargs cat",
+            "git ls-files src | grep 'R*' R* | xargs cat",
+            "git ls-files src | grep R*'x' | xargs cat",
             "git ls-files src | grep {one,README.md} | xargs cat",
             "git ls-files src | grep $PATTERN | xargs cat",
             "git ls-files src | grep \"$PATTERN\" | xargs cat",

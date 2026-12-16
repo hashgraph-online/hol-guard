@@ -128,7 +128,14 @@ fn one_word(pattern: &str, text: &str) -> bool {
             pattern[at + 1..]
                 .starts_with(|next: char| !matches!(next, '|' | ')' | '/' | ' ' | '\\'))
         });
-    let quoted = |quote: char| text.contains(&format!("{quote}{pattern}{quote}"));
+    // The quotes must be the word's own: `''R*''` and `'R*' R*` hold the
+    // quoted text too, and the shell still expands the last word of each.
+    let text = text.trim_end();
+    let text = text.strip_suffix("2>/dev/null").unwrap_or(text).trim_end();
+    let quoted = |quote: char| {
+        text.strip_suffix(&format!("{quote}{pattern}{quote}"))
+            .is_some_and(|before| before.ends_with(char::is_whitespace))
+    };
     if expands {
         return quoted('\'');
     }
