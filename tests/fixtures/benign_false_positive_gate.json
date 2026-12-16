@@ -95126,6 +95126,45 @@
       "expect": "allow"
     },
     {
+      "id": "omp-read-reply-channel-note",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "out://summary-ledger-2026-01-02.md"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-reply-channel-nested-raw",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "out://notes/progress.md:raw"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-read-reply-channel-traversal",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "out://../../.ssh/id_rsa"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-read-agent-output",
       "fix_area": "read",
       "harnesses": [

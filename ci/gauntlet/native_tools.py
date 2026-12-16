@@ -22,6 +22,7 @@ from .parent_fixtures import PARENT_DIRECTORY, PARENT_WORKSPACE_CASE
 from .plan_reads_case import PLAN_READS_CASE, plan_reads_error
 from .project_skill_case import PROJECT_SKILL_CASE, project_skill_error
 from .proofs import _edit_path, _path
+from .reply_channel_case import REPLY_CHANNEL_CASE, reply_channel_error
 from .review_fixtures import (
     GITHUB_LOOKUP_CASE,
     GITHUB_LOOKUP_QUERY,
@@ -945,6 +946,8 @@ def native_tools_scope_error(
         return intent_edit_error(calls, case, guard_denied=guard_denied, note=SESSION_NOTE)
     if scenario.id == TODO_CASE:
         return todo_scope_error(calls, guard_denied=guard_denied)
+    if scenario.id == REPLY_CHANNEL_CASE:
+        return reply_channel_error(calls, guard_denied=guard_denied)
     if scenario.id == LOCAL_SCRATCH_CASE and (scope := local_scratch_error(calls, guard_denied=guard_denied)):
         return scope
     if guard_denied:

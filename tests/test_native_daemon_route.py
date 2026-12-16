@@ -50,6 +50,32 @@ def test_vectors_were_recorded_from_the_base_commit_and_cover_every_kind() -> No
     assert expected_allowed == {True, False}
 
 
+def test_the_version_a_connect_link_names_reaches_the_native_session_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_decide(query: dict[str, object], *_args: object, **_kwargs: object) -> dict[str, object]:
+        seen.update(query)
+        return {"allowed": False, "consume_nonce": None}
+
+    monkeypatch.setattr(route, "_decide", fake_decide)
+    target = {"driver": "browser.playwright-mcp", "harness": "codex"}
+    route.native_session_authorize(
+        method="POST",
+        path="/v1/browser/drivers/connect",
+        claims={"version": 1, "surface": "approval-center", "driver_version": "99.0.0", **target},
+        payload={"version": "99.0.0", **target},
+        header_nonce=None,
+        request_origin=None,
+    )
+
+    claims, payload = seen["claims"], seen["payload"]
+    assert isinstance(claims, dict) and isinstance(payload, dict)
+    # The session's own format version is not the driver version.
+    assert claims["driver_version"] == "99.0.0"
+    assert "version" not in claims
+    assert payload["version"] == "99.0.0"
+
+
 def test_route_facts_match_recorded_vectors(native_approval_reuse_runtime: Path) -> None:
     mismatches = []
     for vector in _by_kind("route"):
