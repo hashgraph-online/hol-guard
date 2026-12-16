@@ -91,14 +91,14 @@ const STAMP: char = '~';
 
 /// The state a record holds, without the marks a sync keeps beside it.
 pub(super) fn base(recorded: &str) -> &str {
-    let recorded = recorded.strip_suffix(OPEN).unwrap_or(recorded);
+    let recorded = open_mark(recorded).0;
     recorded
         .split_once(STAMP)
         .map_or(recorded, |(base, _)| base)
 }
 
 fn stamp(recorded: &str) -> Option<i128> {
-    let recorded = recorded.strip_suffix(OPEN).unwrap_or(recorded);
+    let recorded = open_mark(recorded).0;
     recorded.split_once(STAMP)?.1.parse().ok()
 }
 
@@ -112,8 +112,9 @@ fn listed(at: &Path) -> Option<i128> {
 
 /// Whether the host may have added or removed a name in the directory at
 /// `relative`, now at `at`. A directory a sync wrote into compares with the
-/// listing time it noted then; one a sync created is the sync's until it
-/// writes into it; any other compares with the session's start.
+/// listing time it noted then, the workspace root included; one a sync
+/// created is the sync's until it writes into it; any other compares with
+/// the session's start.
 pub(super) fn host_listed(record: &Record, relative: &Path, at: &Path, since: Option<u64>) -> bool {
     let recorded = record.get(relative).map(String::as_str);
     if let Some(stamp) = recorded.and_then(stamp) {
@@ -124,36 +125,63 @@ pub(super) fn host_listed(record: &Record, relative: &Path, at: &Path, since: Op
     };
     let created =
         recorded.is_some_and(|recorded| base(recorded).starts_with(&format!("{DIRECTORY}@")));
-    // An unrecorded parent a sync wrote into: its listing time is the sync's.
-    let synced_into = record
-        .range(relative.to_path_buf()..)
-        .map(|(path, _)| path)
-        .take_while(|path| path.starts_with(relative))
-        .any(|path| path.parent() == Some(relative));
-    !created && !synced_into && listed(at).is_some_and(|now| now >= i128::from(since))
+    !created && listed(at).is_some_and(|now| now >= i128::from(since))
 }
 
-/// Note the listing time of the recorded directory `parent` once a sync
-/// wrote into it. `fresh` says the host had not changed the listing before
-/// the write; one it had changed is noted with a time no listing has, so
-/// replacing or removing the directory later still reads as a conflict.
-pub(super) fn restamp(record: &mut Record, parent: &Path, workspace: &Path, fresh: bool) {
+/// The names in the directory at `at`, or `None` when it cannot be read.
+pub(super) fn listing(at: &Path) -> Option<BTreeSet<std::ffi::OsString>> {
+    let mut budget = MAX_ENTRIES;
+    let mut names = BTreeSet::new();
+    for entry in fs::read_dir(at).ok()? {
+        budget = budget.checked_sub(1)?;
+        names.insert(entry.ok()?.file_name());
+    }
+    Some(names)
+}
+
+/// Note the listing time of the parent of `relative` once a sync wrote
+/// `relative` into it. `fresh` says the host had not changed the listing
+/// before the write, and `before` holds its names then. The listing is
+/// trusted only when it differs from `before` by the one name the sync
+/// wrote; otherwise the host changed it meanwhile, and it is noted with a
+/// time no listing has, so replacing or removing the directory later, or
+/// making a name the host removed, still reads as a conflict. The workspace
+/// root, which nothing records, is noted under the empty path.
+pub(super) fn restamp(
+    record: &mut Record,
+    relative: &Path,
+    workspace: &Path,
+    fresh: bool,
+    before: Option<&BTreeSet<std::ffi::OsString>>,
+) {
+    let parent = relative.parent().unwrap_or(Path::new(""));
+    let at = workspace.join(parent);
+    let now = listed(&at);
+    let only_this = || {
+        let (Some(before), Some(after), Some(name)) = (before, listing(&at), relative.file_name())
+        else {
+            return false;
+        };
+        let mut expected = before.clone();
+        expected.remove(name);
+        let mut seen = after;
+        seen.remove(name);
+        expected == seen
+    };
+    let now = match now {
+        Some(now) if fresh && only_this() => now,
+        _ => -1,
+    };
     if parent.as_os_str().is_empty() {
+        record.insert(PathBuf::new(), format!("{DIRECTORY}{STAMP}{now}"));
         return;
     }
-    let now = if fresh {
-        match listed(&workspace.join(parent)) {
-            Some(now) => now,
-            None => return,
-        }
-    } else {
-        -1
-    };
     let Some(recorded) = record.get_mut(parent) else {
         return;
     };
-    let open = if recorded.ends_with(OPEN) { OPEN } else { "" };
-    let state = base(recorded).to_owned();
+    let (rest, installed) = open_mark(recorded);
+    let open = installed.map_or_else(String::new, |installed| format!("{OPEN}={installed}"));
+    let state = base(rest).to_owned();
     if state.starts_with(DIRECTORY) {
         *recorded = format!("{state}{STAMP}{now}{open}");
     }

@@ -21,6 +21,8 @@ use super::{
 /// The host variables the harness keeps; the VM supplies the rest.
 const PASSED: [&str; 4] = ["LANG", "LC_ALL", "TERM", "COLORTERM"];
 const POLL: Duration = Duration::from_millis(200);
+/// How long a stopped VM manager command has to undo what it started.
+const STOP_GRACE: Duration = Duration::from_secs(10);
 
 pub(in super::super) fn run(options: &Options) -> Outcome<i32> {
     let start = |_| refused("The strict session could not start; nothing was started.");
@@ -139,7 +141,9 @@ fn lima(limactl: &Path, plan: &Plan) -> Command {
 }
 
 /// Run a VM manager command to its end; whether it succeeded. A stop signal
-/// received meanwhile ends the command and counts as a failure.
+/// received meanwhile ends the command and counts as a failure. The command
+/// is asked to stop first, so it can undo what it started, and is killed
+/// only when it does not end in time.
 fn run_until_stopped(command: &mut Command, stop: &super::super::signals::StopSignals) -> bool {
     let Ok(mut child) = command.spawn() else {
         return false;
@@ -149,6 +153,16 @@ fn run_until_stopped(command: &mut Command, stop: &super::super::signals::StopSi
             Ok(Some(status)) => return status.success(),
             Ok(None) if stop.received.load(Ordering::SeqCst) == 0 => std::thread::sleep(POLL),
             _ => {
+                if let Ok(pid) = i32::try_from(child.id()) {
+                    let _ = nix::sys::signal::kill(
+                        nix::unistd::Pid::from_raw(pid),
+                        nix::sys::signal::Signal::SIGTERM,
+                    );
+                }
+                let deadline = std::time::Instant::now() + STOP_GRACE;
+                while std::time::Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
+                    std::thread::sleep(POLL);
+                }
                 let _ = child.kill();
                 let _ = child.wait();
                 return false;
@@ -190,7 +204,16 @@ fn prepare_vm(
                 stop,
             );
             let _ = std::fs::remove_file(record_path(plan));
-            if !created || private_file(&record_path(plan), config.as_bytes()).is_err() {
+            // No instance existed before this attempt, so one a failed or
+            // stopped create left behind is this attempt's own, and is
+            // removed so the next launch can create it again.
+            if !created {
+                let _ = lima(limactl, plan)
+                    .args(["delete", "--force", plan.name.as_str()])
+                    .status();
+                return Err(failed());
+            }
+            if private_file(&record_path(plan), config.as_bytes()).is_err() {
                 return Err(failed());
             }
         }

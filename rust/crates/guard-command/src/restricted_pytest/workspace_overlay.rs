@@ -69,11 +69,44 @@ struct Denials {
     own_heads: Vec<PathBuf>,
     /// When set, the only paths a change may touch.
     only: Option<Regex>,
+    /// Whether the workspace's disk folds case, so prefixes compare folded.
+    fold: bool,
 }
 
 /// `path` lowercased, for comparisons that hold on a case-insensitive disk.
 fn folded(path: &Path) -> PathBuf {
     PathBuf::from(path.to_string_lossy().to_lowercase())
+}
+
+/// Whether `workspace` is on a disk that folds case: the same directory
+/// answers to its path with every letter's case flipped. A path with no
+/// letters cannot tell, so it is read as folding, the stricter reading.
+#[cfg(not(unix))]
+fn folds_case(_workspace: &Path) -> bool {
+    true
+}
+
+#[cfg(unix)]
+fn folds_case(workspace: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let text = workspace.to_string_lossy();
+    let flipped: String = text
+        .chars()
+        .map(|c| {
+            if c.is_ascii_lowercase() {
+                c.to_ascii_uppercase()
+            } else {
+                c.to_ascii_lowercase()
+            }
+        })
+        .collect();
+    if flipped == text {
+        return true;
+    }
+    match (std::fs::metadata(workspace), std::fs::metadata(&flipped)) {
+        (Ok(named), Ok(other)) => named.dev() == other.dev() && named.ino() == other.ino(),
+        _ => false,
+    }
 }
 
 fn compiled(sources: &[String]) -> Result<Vec<Regex>, RestrictedPytestError> {
@@ -91,9 +124,14 @@ impl Denials {
         ];
         sources.extend(protected_patterns(workspace)?);
         sources.extend(patterns());
+        let fold = folds_case(workspace);
         Ok(Self {
             patterns: compiled(&sources)?,
-            prefixes: prefixes.iter().map(|prefix| folded(prefix)).collect(),
+            prefixes: prefixes
+                .iter()
+                .map(|prefix| if fold { folded(prefix) } else { prefix.clone() })
+                .collect(),
+            fold,
             head: Regex::new(&bare_head_pattern(workspace)?).map_err(|_| invalid())?,
             own_heads: vec![
                 workspace.join(".git/HEAD"),
@@ -112,6 +150,7 @@ impl Denials {
             head: Regex::new(&bare_head_pattern(linked.checkout())?).map_err(|_| invalid())?,
             own_heads: linked.heads(),
             only: Some(Regex::new(&linked.overlay_pattern()?).map_err(|_| invalid())?),
+            fold: true,
         })
     }
 
@@ -121,8 +160,13 @@ impl Denials {
     fn denies(&self, path: &Path) -> bool {
         let text = path.to_string_lossy();
         // A case-insensitive workspace names one denied path many ways, so
-        // the prefixes compare case-folded and hold every spelling.
-        let path_folded = folded(path);
+        // there the prefixes compare case-folded and hold every spelling; on
+        // a case-sensitive one a differently spelled name is another path.
+        let path_folded = if self.fold {
+            folded(path)
+        } else {
+            path.to_path_buf()
+        };
         self.patterns.iter().any(|pattern| pattern.is_match(&text))
             || self
                 .prefixes

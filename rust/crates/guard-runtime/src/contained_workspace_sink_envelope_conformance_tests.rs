@@ -138,7 +138,14 @@ fn the_check_runs_the_probe_and_denies_its_held_directory() {
     };
     let mut request = json!({"command": ["agent"]});
     let mut denials = Vec::new();
-    check.prepare(&root, &mut request, &mut denials).unwrap();
+    let session_dir = temp("prepare-session");
+    check
+        .prepare(&root, &session_dir, &mut request, &mut denials)
+        .unwrap();
+    // The probe is the session's own copy, never a path in the workspace.
+    let probe = PathBuf::from(request["probe"].as_str().unwrap());
+    assert_eq!(probe, session_dir.join("probe").canonicalize().unwrap());
+    assert!(!probe.starts_with(&root));
     assert_eq!(
         request["command"],
         json!([ENVELOPE_PROBE, VERB, "unreachable", "/home/someone"])
@@ -147,8 +154,11 @@ fn the_check_runs_the_probe_and_denies_its_held_directory() {
     assert_eq!(denials, vec![path_text(&root.join(HELD)).unwrap()]);
     // A workspace that already holds a probe name is refused.
     std::fs::write(root.join(SYNCED), "mine").unwrap();
-    assert!(check.prepare(&root, &mut request, &mut denials).is_err());
+    assert!(check
+        .prepare(&root, &session_dir, &mut request, &mut denials)
+        .is_err());
     let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&session_dir);
 }
 
 #[test]

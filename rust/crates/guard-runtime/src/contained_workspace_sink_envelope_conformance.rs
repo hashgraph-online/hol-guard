@@ -177,6 +177,7 @@ impl Check {
     pub(crate) fn prepare(
         &self,
         sync_root: &Path,
+        session_dir: &Path,
         request: &mut Value,
         write_denials: &mut Vec<String>,
     ) -> Outcome<()> {
@@ -186,9 +187,10 @@ impl Check {
         {
             return Err(unavailable("conformance_names_in_use"));
         }
-        let probe = std::env::current_exe()
-            .and_then(std::fs::canonicalize)
-            .map_err(|_| unavailable("conformance_probe"))?;
+        // The probe is a copy of the running runtime in the session
+        // directory, so a runtime built inside the workspace still runs:
+        // the box binds no probe from inside the workspace.
+        let probe = stage_probe(session_dir).map_err(|_| unavailable("conformance_probe"))?;
         let target = self.target.as_ref().map_or_else(
             || "unreachable".to_owned(),
             |target| target.address.to_string(),
@@ -322,3 +324,17 @@ fn judge(provider: &str, hidden: usize, seen: &Seen) -> Value {
 #[cfg(test)]
 #[path = "contained_workspace_sink_envelope_conformance_tests.rs"]
 mod tests;
+
+/// Copy the running runtime into `session_dir` as the probe; its path.
+fn stage_probe(session_dir: &Path) -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let running = std::env::current_exe()?;
+    let probe = session_dir.join("probe");
+    match std::fs::remove_file(&probe) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    std::fs::copy(running, &probe)?;
+    std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o500))?;
+    std::fs::canonicalize(&probe)
+}

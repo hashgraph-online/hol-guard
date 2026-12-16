@@ -96,7 +96,9 @@ fn a_sync_applies_a_new_file_and_holds_a_git_hook() {
         "record": session.path.join("record.json").to_str().unwrap(),
     });
     let keeper = journal::Keeper::open(&guard_home, &session.id).unwrap();
-    let totals = sync(&base, &workspace, &keeper).unwrap();
+    let mut leftover = std::collections::BTreeSet::new();
+    let totals = sync(&base, &workspace, &keeper, &mut leftover).unwrap();
+    assert!(leftover.is_empty());
     assert_eq!(
         std::fs::read_to_string(workspace.join("notes.txt")).unwrap(),
         "kept"
@@ -167,13 +169,15 @@ fn a_stop_signal_reaches_a_running_harness_without_waiting_for_the_loop() {
     );
     stop.received.store(0, Ordering::SeqCst);
     // The harness says when it runs, so the signal is delivered to a
-    // running harness and nothing in the test forwards it again.
+    // running harness and nothing in the test forwards it again. The
+    // second-generation process marks itself ready, so it already exists
+    // to take the signal when the marker appears.
     let ready = temp("ready").join("ready");
     let mut child = Command::new("/bin/sh")
         .env("READY", &ready)
         .args([
             "-c",
-            r#"/bin/sh -c ': > "$READY"; /bin/sleep 30; exit $?'; exit $?"#,
+            r#"/bin/sh -c '/bin/sh -c ": > \"$READY\"; exec /bin/sleep 30"; exit $?'; exit $?"#,
         ])
         .spawn()
         .unwrap();

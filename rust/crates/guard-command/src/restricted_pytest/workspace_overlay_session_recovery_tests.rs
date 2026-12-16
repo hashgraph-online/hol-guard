@@ -92,16 +92,26 @@ fn a_new_directory_left_writable_by_a_stopped_sync_gets_its_mode() {
     sync_twice(&l, &mut record);
     let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
     assert_eq!(mode(&l.workspace.join("d")), 0o555);
-    assert!(!record[Path::new("d")].ends_with(OPEN));
+    assert!(!record[Path::new("d")].contains(OPEN));
     // A sync stopped before setting the mode left the owner's write on, and
-    // its record still marks the directory open. A check names it, so the
-    // launcher runs the apply that finishes it.
+    // its record still marks the directory it installed open. A check names
+    // it, so the launcher runs the apply that finishes it.
     let settled = record[Path::new("d")].clone();
-    record.insert(PathBuf::from("d"), format!("{settled}{OPEN}"));
+    let installed = identity(&l.workspace.join("d")).unwrap();
+    let open = format!("{settled}{OPEN}={installed}");
+    record.insert(PathBuf::from("d"), open.clone());
     fs::set_permissions(l.workspace.join("d"), fs::Permissions::from_mode(0o755)).unwrap();
     let checked = sync(&l.upper, &l.workspace, &[], &mut record, None, None).unwrap();
     assert_eq!(checked.applied, vec![PathBuf::from("d")]);
-    sync_twice(&l, &mut record);
+    // An apply that did not select it leaves it unfinished.
+    let none = BTreeSet::new();
+    let skipped = sync(&l.upper, &l.workspace, &[], &mut record, Some(&none), None).unwrap();
+    assert_eq!(skipped.pending, vec![PathBuf::from("d")]);
+    assert_eq!(mode(&l.workspace.join("d")), 0o755);
+    assert_eq!(record[Path::new("d")], open);
+    // The apply that selects it reports it applied once its mode is set.
+    let finished = sync_twice(&l, &mut record);
+    assert_eq!(finished.applied, vec![PathBuf::from("d")]);
     assert_eq!(mode(&l.workspace.join("d")), 0o555);
     assert_eq!(record[Path::new("d")], settled);
     // The same mode chosen by the host stays: nothing marks it unfinished.
@@ -109,17 +119,83 @@ fn a_new_directory_left_writable_by_a_stopped_sync_gets_its_mode() {
     write(&l.upper.join("other.txt"), "two");
     sync_twice(&l, &mut record);
     assert_eq!(mode(&l.workspace.join("d")), 0o755);
+    // A directory the host put at the name before the mode was set is the
+    // host's: its mode stays and the name reads as a conflict.
+    record.insert(PathBuf::from("d"), open);
+    fs::rename(l.workspace.join("d"), l.workspace.join("old-d")).unwrap();
+    fs::create_dir(l.workspace.join("d")).unwrap();
+    fs::set_permissions(l.workspace.join("d"), fs::Permissions::from_mode(0o755)).unwrap();
+    let checked = sync(&l.upper, &l.workspace, &[], &mut record, None, None).unwrap();
+    assert_eq!(checked.conflicts, vec![PathBuf::from("d")]);
+    sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        Some(&BTreeSet::new()),
+        None,
+    )
+    .unwrap();
+    assert_eq!(mode(&l.workspace.join("d")), 0o755);
     fs::set_permissions(l.upper.join("d"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(l.workspace.join("old-d"), fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_host_removal_at_the_root_after_a_sync_wrote_there_is_a_conflict() {
+    let l = layers("root-listing");
+    write(&l.workspace.join("notes.txt"), "launch");
+    let started = now_ns();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    write(&l.upper.join("draft.txt"), "envelope");
+    let mut record = Record::new();
+    let checked = sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        None,
+        Some(started),
+    )
+    .unwrap();
+    let allowed: BTreeSet<PathBuf> = checked.applied.iter().cloned().collect();
+    sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        Some(&allowed),
+        Some(started),
+    )
+    .unwrap();
+    assert!(l.workspace.join("draft.txt").is_file());
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    // The host removes a launch-time file no sync recorded; the envelope
+    // then makes that name again.
+    fs::remove_file(l.workspace.join("notes.txt")).unwrap();
+    write(&l.upper.join("notes.txt"), "envelope");
+    let checked = sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        None,
+        Some(started),
+    )
+    .unwrap();
+    assert_eq!(checked.conflicts, vec![PathBuf::from("notes.txt")]);
 }
 
 #[cfg(target_os = "linux")]
 #[test]
-fn a_new_directory_a_sync_could_not_record_catches_up() {
+fn a_new_directory_a_sync_could_not_record_is_a_conflict() {
     let l = layers("dir-catch-up");
     opaque(&l.upper.join("d"));
     let started = now_ns();
     std::thread::sleep(std::time::Duration::from_millis(20));
-    // A sync made the empty directory, then could not write its record.
+    // A sync made the empty directory, then could not write its record. The
+    // next check cannot tell that directory from one the host made, so it
+    // holds the change rather than writing into it.
     let mut record = Record::new();
     sync_twice(&l, &mut record);
     assert!(l.workspace.join("d").is_dir());
@@ -134,21 +210,8 @@ fn a_new_directory_a_sync_could_not_record_catches_up() {
         Some(started),
     )
     .unwrap();
-    assert!(checked.conflicts.is_empty());
-    let allowed: BTreeSet<PathBuf> = checked.applied.iter().cloned().collect();
-    sync(
-        &l.upper,
-        &l.workspace,
-        &[],
-        &mut record,
-        Some(&allowed),
-        Some(started),
-    )
-    .unwrap();
-    assert_eq!(
-        fs::read_to_string(l.workspace.join("d/a.txt")).unwrap(),
-        "one"
-    );
+    assert!(!checked.conflicts.is_empty());
+    assert!(!l.workspace.join("d/a.txt").exists());
 
     // A directory the host filled is still a conflict.
     let l = layers("dir-host-filled");
@@ -243,7 +306,8 @@ fn a_removal_applies_and_leaves_nothing_aside() {
     let l = layers("whiteout-taken");
     write(&l.workspace.join("notes.txt"), "one");
     let live = state(&l.workspace.join("notes.txt")).unwrap();
-    whiteout(&l.upper.join("notes.txt"));
+    // An exclusive whiteout is installed without reading the upper entry, so
+    // no device node is needed where the platform refuses one.
     let change = Change {
         relative: PathBuf::from("notes.txt"),
         kind: Kind::Whiteout,

@@ -49,7 +49,48 @@ const ABSENT: &str = "absent";
 const DIRECTORY: &str = "dir";
 /// Marks the record of a directory a sync created whose final mode is not
 /// set yet; the next sync sets it, and no other directory's mode is changed.
+/// The mark carries the installed directory's identity, `=dev:ino`, so only
+/// that directory is changed, never one the host put at the name since.
 const OPEN: &str = "+open";
+
+/// A record split into what it holds without the open mark, and when the
+/// mark is present, the identity of the directory the sync installed.
+fn open_mark(recorded: &str) -> (&str, Option<&str>) {
+    match recorded.rsplit_once(OPEN) {
+        Some((rest, identity)) if identity.is_empty() || identity.starts_with('=') => {
+            (rest, Some(identity.trim_start_matches('=')))
+        }
+        _ => (recorded, None),
+    }
+}
+
+/// The identity of the live directory at `target`, not following a link.
+fn identity(target: &Path) -> Option<String> {
+    let metadata = target.symlink_metadata().ok()?;
+    metadata
+        .is_dir()
+        .then(|| format!("{}:{}", metadata.dev(), metadata.ino()))
+}
+
+/// Set the mode of the directory a sync installed at `target`, only while
+/// the name still opens that same directory.
+fn finish_mode(target: &Path, installed: &str, mode: u32) -> Result<bool, RestrictedPytestError> {
+    use rustix::fs::{Mode, OFlags};
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let Ok(directory) = rustix::fs::open(target, flags, Mode::empty()) else {
+        return Ok(false);
+    };
+    let opened = rustix::fs::fstat(&directory).map_err(|_| failed())?;
+    if format!("{}:{}", opened.st_dev, opened.st_ino) != installed {
+        return Ok(false);
+    }
+    rustix::fs::fchmod(
+        &directory,
+        Mode::from_bits_truncate(mode as rustix::fs::RawMode),
+    )
+    .map_err(|_| failed())?;
+    Ok(true)
+}
 
 /// A path's state, without following a symlink: its kind, and for a file its
 /// mode and content digest, for a symlink its target's digest.
@@ -135,6 +176,7 @@ fn recorded_below(record: &Record, relative: &Path) -> Vec<PathBuf> {
 /// Check the session overlay in `upper` against `workspace`, and when
 /// `apply` names the paths a check returned, apply those of them that still
 /// pass. `record` is updated for every path settled.
+#[cfg(test)]
 pub(crate) fn sync(
     upper: &Path,
     workspace: &Path,
@@ -143,9 +185,32 @@ pub(crate) fn sync(
     apply: Option<&BTreeSet<PathBuf>>,
     since: Option<u64>,
 ) -> Result<Synced, RestrictedPytestError> {
+    let mut synced = Synced::default();
+    sync_into(
+        upper,
+        workspace,
+        write_denials,
+        record,
+        apply,
+        since,
+        &mut synced,
+    )?;
+    Ok(synced)
+}
+
+/// A sync into `synced`, which keeps what the sync did even when it
+/// fails part way, such as an entry it moved aside and could not remove.
+pub(crate) fn sync_into(
+    upper: &Path,
+    workspace: &Path,
+    write_denials: &[PathBuf],
+    record: &mut Record,
+    apply: Option<&BTreeSet<PathBuf>>,
+    since: Option<u64>,
+    synced: &mut Synced,
+) -> Result<(), RestrictedPytestError> {
     let denials = Denials::new(workspace, write_denials)?;
     let changes = changes(upper, workspace)?;
-    let mut synced = Synced::default();
     // Paths whose subtree waits: nothing below a path that was not settled
     // can be applied, since its parent may not be what the envelope sees.
     let mut waiting: BTreeSet<PathBuf> = BTreeSet::new();
@@ -154,6 +219,8 @@ pub(crate) fn sync(
     let mut replacing: BTreeSet<PathBuf> = BTreeSet::new();
     let mut budget = MAX_ENTRIES;
     let mut created = Vec::new();
+    // Directories whose unfinished mode this apply sets again.
+    let mut retried: BTreeSet<PathBuf> = BTreeSet::new();
     // A failed path ends the walk, but the modes below are still set.
     let walked: Result<(), RestrictedPytestError> = 'walk: {
         for change in &changes {
@@ -193,7 +260,8 @@ pub(crate) fn sync(
             // A child of a directory the sync replaces lands in the new, empty
             // directory, so what was recorded for the old one does not apply.
             let recorded = if replaced { None } else { record.get(relative) };
-            let open = recorded.is_some_and(|recorded| recorded.ends_with(OPEN));
+            let installed_as = recorded.and_then(|recorded| open_mark(recorded).1);
+            let open = installed_as.is_some();
             let previous = recorded.map(|recorded| base(recorded).to_owned());
             match previous.as_deref() {
                 // The live path already holds what the envelope wants: a sync
@@ -216,9 +284,19 @@ pub(crate) fn sync(
                     // A directory a sync created and left before setting its
                     // final mode gets it now; a check names it so the
                     // launcher runs the apply that sets it.
+                    // One the host replaced since is the host's, so its mode
+                    // stays and the path reads as a conflict.
+                    if open && installed_as != identity(&target).as_deref() {
+                        synced.conflicts.push(relative.clone());
+                        continue;
+                    }
                     if open {
                         match apply {
-                            Some(_) => created.push(relative.clone()),
+                            Some(allowed) if allowed.contains(relative) => {
+                                created.push(relative.clone());
+                                retried.insert(relative.clone());
+                            }
+                            Some(_) => synced.pending.push(relative.clone()),
                             None => synced.applied.push(relative.clone()),
                         }
                     }
@@ -228,19 +306,9 @@ pub(crate) fn sync(
                     record.insert(relative.clone(), wanted);
                     continue;
                 }
-                // A new directory a sync made but could not record is still
-                // empty, or the host made an empty one there. Either way
-                // nothing is lost, so the record catches up and the children
-                // land in it as they would in the new directory.
-                None if !replaced
-                    && change.kind == Kind::NewDirectory
-                    && live == DIRECTORY
-                    && fs::read_dir(&target).is_ok_and(|mut entries| entries.next().is_none()) =>
-                {
-                    record.insert(relative.clone(), wanted);
-                    replacing.insert(relative.clone());
-                    continue;
-                }
+                // An empty live directory where the envelope made a new one
+                // proves nothing about who made it, so it takes the checks
+                // below like any other replacement.
                 _ => {}
             }
             // An unrecorded path the host changed since the session started,
@@ -252,7 +320,7 @@ pub(crate) fn sync(
                 || (unrecorded
                     && !replaced
                     && live == ABSENT
-                    && matches!(change.kind, Kind::File | Kind::Symlink)
+                    && matches!(change.kind, Kind::File | Kind::Symlink | Kind::NewDirectory)
                     && host_removed(record, relative, workspace, since))
             {
                 // A directory only reaches here when the host replaced or
@@ -264,25 +332,31 @@ pub(crate) fn sync(
             let lower_dir = live == DIRECTORY;
             // Removing or replacing a directory removes everything below it, so a
             // host edit to a path below it since the last sync is a conflict.
+            // The conflict is recorded before the removal scan, which may
+            // not be able to read the tree the host changed.
             let changed_below = if lower_dir {
                 host_changed_below(record, relative, &target, since, &mut budget)
             } else {
                 Ok(false)
             };
+            match changed_below {
+                Ok(true) => {
+                    synced.conflicts.push(relative.clone());
+                    waiting.insert(relative.clone());
+                    continue;
+                }
+                Ok(false) => {}
+                Err(error) => break 'walk Err(error),
+            }
             let removal = if lower_dir {
                 removal_denied(&target, &denials, &mut budget)
             } else {
                 Ok(false)
             };
-            let (changed_below, removal) = match (changed_below, removal) {
-                (Ok(changed_below), Ok(removal)) => (changed_below, removal),
-                (Err(error), _) | (_, Err(error)) => break 'walk Err(error),
+            let removal = match removal {
+                Ok(removal) => removal,
+                Err(error) => break 'walk Err(error),
             };
-            if changed_below {
-                synced.conflicts.push(relative.clone());
-                waiting.insert(relative.clone());
-                continue;
-            }
             if denials.denies(&target) || removal {
                 synced.held.push(relative.clone());
                 waiting.insert(relative.clone());
@@ -301,8 +375,10 @@ pub(crate) fn sync(
                 continue;
             }
             // A write into the parent moves its listing time on; it is
-            // noted only when the host had not changed the listing first.
+            // noted only when the host had not changed the listing first,
+            // and changed nothing in it but this name while the write ran.
             let parent = relative.parent().unwrap_or(Path::new(""));
+            let names_before = listing(&workspace.join(parent));
             let fresh = !host_listed(record, parent, &workspace.join(parent), since);
             let guarded = apply_guarded(
                 change,
@@ -313,7 +389,9 @@ pub(crate) fn sync(
                 since,
                 &mut synced.leftover,
             );
-            restamp(record, parent, workspace, fresh);
+            if matches!(guarded, Ok(Some(_))) {
+                restamp(record, relative, workspace, fresh, names_before.as_ref());
+            }
             let installed = match guarded {
                 Ok(Some(installed)) => installed,
                 Ok(None) => {
@@ -348,7 +426,10 @@ pub(crate) fn sync(
             // the host may write the path once it is installed. The record keeps
             // what the copy installed, so a later host edit reads as one.
             let settled = match change.kind {
-                Kind::NewDirectory => format!("{wanted}{OPEN}"),
+                Kind::NewDirectory => {
+                    let installed = identity(&target).unwrap_or_default();
+                    format!("{wanted}{OPEN}={installed}")
+                }
                 _ => installed.unwrap_or(wanted),
             };
             record.insert(relative.clone(), settled);
@@ -363,38 +444,38 @@ pub(crate) fn sync(
     let mut finished = Ok(());
     for relative in created.iter().rev() {
         let target = workspace.join(relative);
+        let installed = record
+            .get(relative)
+            .and_then(|recorded| open_mark(recorded).1)
+            .unwrap_or_default()
+            .to_owned();
         let set = upper
             .join(relative)
             .symlink_metadata()
             .map_err(|_| failed())
-            .and_then(|metadata| {
-                // The live path is still a directory, not a link the host
-                // put there since.
-                if !target.symlink_metadata().is_ok_and(|live| live.is_dir()) {
-                    return Err(failed());
-                }
-                let mode = metadata.mode() & 0o777;
-                fs::set_permissions(&target, fs::Permissions::from_mode(mode)).map_err(|_| failed())
-            });
+            .and_then(|metadata| finish_mode(&target, &installed, metadata.mode() & 0o777));
         match set {
-            Ok(()) => {
+            Ok(true) => {
                 if let Some(recorded) = record.get_mut(relative) {
-                    if let Some(settled) = recorded.strip_suffix(OPEN) {
-                        *recorded = settled.to_owned();
-                    }
+                    *recorded = open_mark(recorded).0.to_owned();
+                }
+                if retried.contains(relative) {
+                    synced.applied.push(relative.clone());
                 }
             }
+            // The host replaced the directory before its mode was set: the
+            // new one is the host's, and the name reads as a conflict.
+            Ok(false) => synced.conflicts.push(relative.clone()),
             Err(error) => finished = Err(error),
         }
     }
     walked?;
-    finished?;
-    Ok(synced)
+    finished
 }
 
 #[path = "workspace_overlay_session_host.rs"]
 mod host;
-use host::{base, changed_since, host_changed_below, host_listed, host_removed, restamp};
+use host::{base, changed_since, host_changed_below, host_listed, host_removed, listing, restamp};
 
 #[path = "workspace_overlay_session_apply.rs"]
 mod apply;

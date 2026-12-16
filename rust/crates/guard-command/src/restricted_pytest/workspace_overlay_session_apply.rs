@@ -37,8 +37,8 @@ pub(super) fn apply_guarded(
         // Every step after the move puts the entry back when it fails.
         match state(&aside) {
             Ok(held) if holds(live, &held) => {}
-            Ok(_) => return restore(&aside, &target).map(|()| None),
-            Err(error) => return restore(&aside, &target).and(Err(error)),
+            Ok(_) => return restore(&aside, &target, workspace, leftover).map(|()| None),
+            Err(error) => return restore(&aside, &target, workspace, leftover).and(Err(error)),
         }
         // A directory reads the same whatever it holds, so what is below it
         // is compared again once nothing can change it in place.
@@ -46,8 +46,8 @@ pub(super) fn apply_guarded(
             let mut budget = MAX_ENTRIES;
             match host_changed_below(record, &change.relative, &aside, since, &mut budget) {
                 Ok(false) => {}
-                Ok(true) => return restore(&aside, &target).map(|()| None),
-                Err(error) => return restore(&aside, &target).and(Err(error)),
+                Ok(true) => return restore(&aside, &target, workspace, leftover).map(|()| None),
+                Err(error) => return restore(&aside, &target, workspace, leftover).and(Err(error)),
             }
         }
         Some(aside)
@@ -63,7 +63,7 @@ pub(super) fn apply_guarded(
         }
         Err(error) => {
             if let Some(aside) = &aside {
-                restore(aside, &target)?;
+                restore(aside, &target, workspace, leftover)?;
             }
             return Err(error);
         }
@@ -86,7 +86,7 @@ pub(super) fn apply_guarded(
         }
         Err(error) => {
             if let Some(aside) = &aside {
-                restore(aside, &target)?;
+                restore(aside, &target, workspace, leftover)?;
             }
             Err(error)
         }
@@ -95,9 +95,18 @@ pub(super) fn apply_guarded(
 
 /// Put an entry moved aside back at `target`, never over something the host
 /// made there meanwhile. An entry that cannot go back is reported, so the
-/// path reads as failed rather than silently missing.
-fn restore(aside: &Path, target: &Path) -> Result<(), RestrictedPytestError> {
-    rename_new(aside, target).map_err(|_| failed())
+/// path reads as failed rather than silently missing, and its staged name
+/// is named in `leftover` so the user can find it.
+fn restore(
+    aside: &Path,
+    target: &Path,
+    workspace: &Path,
+    leftover: &mut Vec<PathBuf>,
+) -> Result<(), RestrictedPytestError> {
+    rename_new(aside, target).map_err(|_| {
+        leftover.push(aside.strip_prefix(workspace).unwrap_or(aside).to_path_buf());
+        failed()
+    })
 }
 
 /// Remove an entry moved aside. A directory the envelope's change replaced

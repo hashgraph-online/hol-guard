@@ -1,6 +1,7 @@
 //! One Linux session envelope: its directory, egress, hook socket, launch
 //! and sync loop.
 
+use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
@@ -168,8 +169,19 @@ fn listed(value: &Value, key: &str) -> Vec<PathBuf> {
 }
 
 /// Check the upper layer, keep an undo copy of what passes, and apply it.
-fn sync(base: &Value, workspace: &Path, keeper: &journal::Keeper) -> Outcome<Totals> {
+/// An entry a sync moved aside and could not remove joins `leftover`, kept
+/// until the session's final report, even when the sync then failed.
+fn sync(
+    base: &Value,
+    workspace: &Path,
+    keeper: &journal::Keeper,
+    leftover: &mut BTreeSet<PathBuf>,
+) -> Outcome<Totals> {
+    let incomplete = |reply: &Value| reply.get("incomplete") == Some(&Value::Bool(true));
     let checked = native("sync_session_overlay", base.clone())?;
+    if incomplete(&checked) {
+        return Err(unavailable("sync_incomplete"));
+    }
     let applied = listed(&checked, "applied");
     let settled = if applied.is_empty() {
         checked
@@ -178,7 +190,11 @@ fn sync(base: &Value, workspace: &Path, keeper: &journal::Keeper) -> Outcome<Tot
         let mut request = base.clone();
         request["apply"] = json!(applied);
         let settled = native("sync_session_overlay", request)?;
+        leftover.extend(listed(&settled, "leftover"));
         journal::settle_applied(writer, &listed(&settled, "applied"))?;
+        if incomplete(&settled) {
+            return Err(unavailable("sync_incomplete"));
+        }
         settled
     };
     Ok(Totals {
@@ -308,6 +324,7 @@ pub(super) fn drive(
     if let Some(check) = &launch.check {
         check.prepare(
             &launch.sync_root,
+            &session.path,
             &mut launch.request,
             &mut launch.write_denials,
         )?;
@@ -348,6 +365,7 @@ pub(super) fn drive(
     stop.child
         .store(i32::try_from(child.id()).unwrap_or(0), Ordering::SeqCst);
     let (sync_root, keeper) = (&launch.sync_root, &launch.keeper);
+    let mut leftover = BTreeSet::new();
     let mut last = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().map_err(start)? {
@@ -364,22 +382,32 @@ pub(super) fn drive(
             while events.try_recv().is_ok() {}
             // A failed sync leaves every change in the upper layer; the
             // next one, or the final one, tries again.
-            let _ = sync(&base, sync_root, keeper);
+            let _ = sync(&base, sync_root, keeper, &mut leftover);
             last = Instant::now();
         }
     };
     if let Some(check) = &launch.check {
         let before = conformance::synced(sync_root);
-        let held = sync(&base, sync_root, keeper).map(|totals| totals.held);
+        let held = sync(&base, sync_root, keeper, &mut leftover).map(|totals| totals.held);
         if let Some(result) = &launch.result {
             let _ = std::fs::write(result, json!({ "waiting": 0 }).to_string());
         }
         return Ok(check.finish(sync_root, &upper, before, held.ok()));
     }
     // Only the final sync's own count is reported; an earlier one is stale.
-    let waiting = sync(&base, sync_root, keeper)
+    // An entry any sync left aside is still in the workspace, so it counts.
+    let waiting = sync(&base, sync_root, keeper, &mut leftover)
         .ok()
         .map(|totals| totals.held + totals.conflicts + totals.failed + totals.pending);
+    if !leftover.is_empty() {
+        session.keep = true;
+        eprintln!(
+            "hol-guard sandbox: {} entry(s) a sync moved aside could not be removed from the \
+             workspace; each sits beside the path it made way for.",
+            leftover.len()
+        );
+    }
+    let waiting = waiting.map(|waiting| waiting + leftover.len());
     match waiting {
         Some(0) => {}
         Some(waiting) => {
