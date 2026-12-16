@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple, cast
 
+from .hook_execution_environment import current_hook_execution_environment
 from .mdm.runtime_request import RequestWithFeatures, runtime_answer
 from .native_execution import _resident_request
 from .native_runtime import native_runtime_status
@@ -38,7 +39,6 @@ _CLI_ENVIRONMENT_FEATURE = "native-hook-cli-environment-v1"
 _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES = 512 * 1024
 # A full projection adds response keys to the lookup values sent in the request.
 _CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES = _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES + 4 * 1024
-_CLI_ENVIRONMENT_LOOKUP_SECONDS = 0.25
 _CLI_INPUT_FEATURE = "native-hook-cli-input-v1"
 _CLI_EVENT_FILE_FEATURE = "native-hook-cli-event-file-v1"
 _CLI_STDIN_FEATURE = "native-hook-cli-stdin-v1"
@@ -199,7 +199,8 @@ def native_cli_hook_admission(
 
     wire, transport_seconds = _cli_admission_wire(payload)
     if isinstance(cwd := payload.get("cwd"), str):
-        wire["cwd"] = cwd
+        # Only the absolute-path selector sees this copy. Preserve the original OS path locally.
+        wire["cwd"] = cwd.encode("utf-8", "replace").decode("utf-8")
     environment_identity: dict[str, object] = {}
 
     def with_environment(features: tuple[str, ...]) -> Mapping[str, object] | str:
@@ -231,24 +232,6 @@ def native_cli_hook_admission(
         deadline=lookup_deadline,
     )
     return _cli_admission_answer(facts, started_at, environment_identity, payload)
-
-
-def current_hook_execution_environment(*, deadline: float) -> dict[str, object]:
-    """Project the local caller's stamp within an existing review deadline."""
-
-    from .hook_execution_environment import unverified_environment
-
-    started = time.monotonic()
-    if started < deadline:
-        admission = native_cli_hook_admission(
-            {},
-            started_at=started,
-            capture_environment=True,
-            deadline=min(deadline, started + _CLI_ENVIRONMENT_LOOKUP_SECONDS),
-        )
-        if admission.environment is not None:
-            return admission.environment
-    return unverified_environment()
 
 
 def _embedded_stdin_bytes() -> bytes:
@@ -492,14 +475,12 @@ def _cli_admission_answer(
         if environment_identity and isinstance(projected, dict):
             environment = {**cast("dict[str, object]", projected), **environment_identity}
         cwd = payload.get("cwd")
-        if "use_payload_cwd" in facts:
-            selected = facts["use_payload_cwd"]
-            if type(selected) is not bool or (selected and not isinstance(cwd, str)):
-                return CliAdmission(None, started_at, None)
-        else:
-            # Admission replies predating the native workspace selector.
-            selected = isinstance(cwd, str) and Path(cwd).is_absolute()
+        selected = facts.get("use_payload_cwd", True)
         workspace = Path(cwd) if selected and isinstance(cwd, str) else None
+        if workspace is not None and not workspace.is_absolute():
+            workspace = None
+        if type(selected) is not bool or ("use_payload_cwd" in facts and selected and workspace is None):
+            return CliAdmission(None, started_at, None)
         return CliAdmission(event, started_at + budget, environment, workspace)
     return CliAdmission(None, started_at, None)
 

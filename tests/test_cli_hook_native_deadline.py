@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import time
+from pathlib import Path
 
 import pytest
 
 from codex_plugin_scanner.guard import hook_execution_environment, native_payload_facts
+from codex_plugin_scanner.guard.cli import commands_hook, commands_hook_native_authority
+from codex_plugin_scanner.guard.config import GuardConfig
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.mdm.runtime_request import RequestWithFeatures
 from codex_plugin_scanner.guard.native_payload_facts import (
+    CliAdmission,
     current_hook_execution_environment,
     native_cli_hook_admission,
     native_cli_hook_input,
@@ -273,3 +279,100 @@ def test_workspace_comes_from_the_admission_reply(monkeypatch, tmp_path, selecti
     result = native_cli_hook_admission({"cwd": str(tmp_path)}, started_at=100.0)
     assert result.workspace == (tmp_path if selection is True else None)
     assert result.deadline == (102.0 if isinstance(selection, bool) else 100.0)
+
+
+@pytest.mark.parametrize("relative", [False, True])
+def test_legacy_workspace_requires_an_absolute_path(monkeypatch, tmp_path, relative):
+    facts = {"event_name": "PreToolUse", "budget_seconds": 2}
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", lambda *_a, **_kw: facts)
+    cwd = "relative" if relative else str(tmp_path)
+    admission = native_cli_hook_admission({"cwd": cwd}, started_at=100.0)
+    assert admission.workspace == (None if relative else tmp_path)
+    assert admission.deadline == 102.0
+
+    facts["use_payload_cwd"] = True
+    assert native_cli_hook_admission({"cwd": "relative"}, started_at=100.0).deadline == 100.0
+
+
+def test_workspace_preserves_undecodable_os_bytes(monkeypatch, tmp_path):
+    cwd = str(tmp_path / "dir\udcff")
+
+    def answer(_feature, _command, request, **_kwargs):
+        request["cwd"].encode("utf-8")
+        return {"event_name": "PreToolUse", "budget_seconds": 2, "use_payload_cwd": True}
+
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
+    assert native_cli_hook_admission({"cwd": cwd}, started_at=100.0).workspace == Path(cwd)
+
+
+@pytest.mark.usefixtures("approval_questionnaire_mode")
+@pytest.mark.parametrize("explicit", [True, False])
+def test_cli_workspace_uses_the_admitted_selection_unless_overridden(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, explicit: bool
+) -> None:
+    guard = tmp_path / "guard"
+    override = tmp_path / "override" if explicit else None
+    admitted = tmp_path / "admitted"
+    seen = []
+    monkeypatch.setattr(
+        commands_hook_native_authority, "try_native_hook_authority", lambda **kw: seen.append(kw["workspace"]) or {}
+    )
+    monkeypatch.setattr(commands_hook_native_authority, "emit_hook_review", lambda *_a, **_kw: 0)
+    commands_hook_native_authority.route_native_hook(
+        argparse.Namespace(harness="cursor"),
+        context=HarnessContext(tmp_path, override, guard),
+        payload={"cwd": str(tmp_path / "unselected")},
+        runtime_workspace=override,
+        store=GuardStore(guard),
+        admission=CliAdmission("PreToolUse", commands_hook_native_authority.time.monotonic() + 5.0, None, admitted),
+    )
+    assert seen == [override or admitted]
+
+
+@pytest.mark.usefixtures("approval_questionnaire_mode")
+def test_cli_frames_raw_payload_before_harness_normalization(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw_payload: dict[str, object] = {
+        "event": "beforeShellExecution",
+        "command": "npm test",
+        "toolInput": {"command": "npm test"},
+    }
+    context = HarnessContext(tmp_path / "home", tmp_path / "workspace", tmp_path / "guard-home")
+    store = GuardStore(context.guard_home)
+    config = GuardConfig(guard_home=context.guard_home, workspace=context.workspace_dir)
+    args = argparse.Namespace(harness="claude-code", runtime_harness="grok", event_file=None, json=True)
+    seen: dict[str, object] = {}
+
+    monkeypatch.setattr(commands_hook, "_require_guard_context", lambda _value: context)
+    monkeypatch.setattr(commands_hook, "_require_guard_store", lambda _value: store)
+    monkeypatch.setattr(commands_hook, "_require_guard_config", lambda _value: config)
+
+    def attribute_harness(requested: str) -> str:
+        assert requested == "claude-code"
+        return "cursor"
+
+    def route_native(routed: argparse.Namespace, **kwargs: object) -> int:
+        assert routed.harness == "cursor"
+        seen["payload"] = kwargs["payload"]
+        seen["admission"] = kwargs["admission"]
+        return 17
+
+    admission = CliAdmission("PreToolUse", 105.0, None)
+    monkeypatch.setattr(commands_hook, "resolve_runtime_hook_harness", attribute_harness)
+    monkeypatch.setattr(commands_hook, "native_cli_hook_input", lambda **_kwargs: (raw_payload, admission))
+    monkeypatch.setattr(commands_hook, "route_native_hook", route_native)
+
+    result = commands_hook._run_guard_hook_command(
+        args,
+        guard_home=context.guard_home,
+        workspace=context.workspace_dir,
+        context=context,
+        store=store,
+        config=config,
+        input_text=json.dumps(raw_payload),
+    )
+
+    assert result == 17
+    assert seen == {"payload": raw_payload, "admission": admission}
