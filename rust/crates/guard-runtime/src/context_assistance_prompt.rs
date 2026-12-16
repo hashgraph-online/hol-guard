@@ -45,6 +45,7 @@ mod names;
 mod posttool;
 #[path = "context_assistance_prompt_pretool.rs"]
 mod pretool;
+pub(crate) use pretool::{handoff_event, uses_handoff as uses_pretool_handoff};
 #[path = "context_assistance_prompt_response.rs"]
 mod response;
 use response::{add_context, allowed, context_len, kimi_message, open_slot, takes_context};

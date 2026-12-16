@@ -45,7 +45,6 @@
     "omp-native-go-test-filters-anchored-with-a-dollar": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
     "omp-native-guard-command-controls-reads": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-kubectl-environment-variable-names": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
-    "omp-native-linked-worktree-build-output-reads": "On Linux Guard asks for review on this ordinary call (native_command_review_required).",
     "omp-native-listing-search-window-xargs-search": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
     "omp-native-ls-committed-credential-word-directory": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-pnpm-workspace-directory-filter-build": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
