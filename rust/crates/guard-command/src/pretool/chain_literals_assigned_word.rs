@@ -2,6 +2,8 @@
 //! read: a `printf` format that stays apart from it, an option spelled like
 //! its name, and a Git subcommand.
 
+use crate::shell_structure::ShellCommandSubstitution;
+
 /// Whether the expansion at `start` begins a word of its own after a
 /// `printf` whose earlier words are all complete literals, so the value is
 /// never part of the format. A quote still open before it
@@ -98,10 +100,16 @@ fn git_subcommand(chars: &[char], begin: usize, at: usize) -> bool {
 /// variable name starts with a dash, so such a word is one only to
 /// arithmetic, as `n` is in `$((4 -n ))`, `a[4 -n ]` and `${a: -n }`. A
 /// bracket before it in the command therefore refuses, and so does an
-/// arithmetic opener anywhere earlier: `begin` restarts after a `{`, a `(` or
-/// a `|`, so the command alone would not show the one it stands in. A command
+/// arithmetic opener anywhere earlier that is not in a substitution closed
+/// since: `begin` restarts after a `{`, a `(` or a `|`, so the command alone
+/// would not show the one it stands in. A command
 /// that may do arithmetic on its own words refuses as well.
-fn option_name(chars: &[char], begin: usize, at: usize) -> bool {
+fn option_name(
+    chars: &[char],
+    spans: &[ShellCommandSubstitution],
+    begin: usize,
+    at: usize,
+) -> bool {
     let after = chars[at..]
         .iter()
         .find(|c| !(c.is_ascii_alphanumeric() || **c == '_'));
@@ -111,7 +119,7 @@ fn option_name(chars: &[char], begin: usize, at: usize) -> bool {
         && head.ends_with([' ', '\t'])
         && !before.contains(['(', '[', '{', '`', '\\'])
         && !calculates(&before)
-        && !opens_arithmetic(&chars[..at])
+        && !opens_arithmetic(chars, spans, at)
         && after.is_none_or(|c| matches!(c, ' ' | '\t' | '='))
 }
 
@@ -190,10 +198,22 @@ const RUNS_NEXT: [&str; 17] = [
     "do",
 ];
 
-/// Whether `earlier` holds `((`, a subscript, `$[` or a `${` that is more than
-/// a plain `${NAME}`. Whether it is closed again is not worked out.
-fn opens_arithmetic(earlier: &[char]) -> bool {
+/// Whether the text before `end` holds `((`, a subscript, `$[` or a `${` that
+/// is more than a plain `${NAME}`. Whether it is closed again is worked out
+/// only for a whole substitution that ended earlier, as the one in
+/// `job=$(gh run view --jq '.jobs[0].id'); gh run view --job "$job"`, which
+/// cannot leave anything open after it.
+fn opens_arithmetic(chars: &[char], spans: &[ShellCommandSubstitution], end: usize) -> bool {
+    let earlier = &chars[..end];
+    let closed = |at: usize| {
+        spans
+            .iter()
+            .any(|span| span.start <= at && at < span.end && span.end <= end)
+    };
     earlier.iter().enumerate().any(|(at, character)| {
+        if !matches!(character, '(' | '[' | '{') || closed(at) {
+            return false;
+        }
         let previous = at.checked_sub(1).map(|at| earlier[at]);
         match character {
             '(' => previous == Some('('),
@@ -212,6 +232,15 @@ fn opens_arithmetic(earlier: &[char]) -> bool {
 }
 
 /// Whether the name at `at` is a word the shell hands on as it is written.
-pub(super) fn plain(chars: &[char], begin: usize, at: usize) -> bool {
-    git_subcommand(chars, begin, at) || option_name(chars, begin, at)
+pub(super) fn plain(
+    chars: &[char],
+    spans: &[ShellCommandSubstitution],
+    begin: usize,
+    at: usize,
+) -> bool {
+    git_subcommand(chars, begin, at) || option_name(chars, spans, begin, at)
 }
+
+#[cfg(test)]
+#[path = "chain_literals_assigned_word_tests.rs"]
+mod tests;
