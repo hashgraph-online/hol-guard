@@ -365,7 +365,8 @@ def test_portable_skill_local_references_keep_repository_relative_paths(tmp_path
     (skill / "references" / "overview.md").write_text("Read the trail map.", encoding="utf-8")
     (skill / "SKILL.md").write_text(
         "---\nname: trail-guide\ndescription: Read trail maps.\n---\n"
-        "[Overview](references/overview.md)\n\n[Schedule](references/nonexistent-schedule.md)\n",
+        "[Overview](references/overview.md)\n\n[Schedule](references/nonexistent-schedule.md)\n\n"
+        "![Map](references/)\n",
         encoding="utf-8",
     )
     long_skill = root / "skills" / "long-guide"
@@ -379,9 +380,9 @@ def test_portable_skill_local_references_keep_repository_relative_paths(tmp_path
     result = scan_plugin(tmp_path, OPTIONS)
 
     findings = [finding for finding in result.findings if finding.rule_id == "SKILL_LOCAL_REFERENCE_UNAVAILABLE"]
-    assert len(findings) == 1
-    assert findings[0].file_path == "trail-guide/skills/trail-guide/SKILL.md"
-    assert findings[0].line_number == 7
+    assert [finding.line_number for finding in findings] == [7, 9]
+    assert all(finding.file_path == "trail-guide/skills/trail-guide/SKILL.md" for finding in findings)
+    assert "image" in findings[1].description
     assert "nonexistent-schedule.md" not in findings[0].description
     report = build_universal_result(
         result,
