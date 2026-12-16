@@ -104,9 +104,9 @@ def test_an_advisory_lane_reads_denials_only_for_a_contained_run(tmp_path):
     _guard_db(home, DENIED_READ)
     case: dict = {}
     record_mode(case, home, {})
-    assert case == {}
+    assert case == {"enforcement_mode": "advisory"}
     record_mode(case, home, {}, contained=True)
-    assert case == {"box_denials": [DENIED_READ]}
+    assert case == {"enforcement_mode": "advisory", "box_denials": [DENIED_READ]}
     enforced: dict = {}
     record_mode(enforced, home, {MODE_VARIABLE: "enforced"}, contained=False)
     assert enforced == {"enforcement_mode": "enforced", "box_denials": [DENIED_READ]}

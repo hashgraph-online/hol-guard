@@ -152,6 +152,37 @@ fn a_newly_protected_branch_rebuilds_the_session() {
 }
 
 #[test]
+fn turning_unattended_on_or_off_rebuilds_the_session() {
+    let guard_home = temp_home("egress-unattended");
+    let workspace = guard_home.join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    turn_on(&guard_home, "omp", Profile::Standard);
+    let open = || {
+        open_session(
+            &guard_home,
+            &Args(&args("omp", "a", &workspace, &guard_home)),
+        )
+        .unwrap()
+    };
+    let attended = open();
+    assert_eq!(attended["proxy_url"], open()["proxy_url"]);
+    let harnesses: BTreeSet<String> = ["omp".to_owned()].into_iter().collect();
+    let write = |unattended: bool| {
+        let gate = gate::Gate::new(harnesses.clone(), Profile::Standard, BTreeSet::new())
+            .unwrap()
+            .with_unattended(unattended);
+        gate::write(&guard_home, &gate).unwrap();
+    };
+    // The releaser holds the flag, so each change opens a new session.
+    write(true);
+    let unattended = open();
+    assert_ne!(attended["proxy_url"], unattended["proxy_url"]);
+    assert_eq!(unattended["proxy_url"], open()["proxy_url"]);
+    write(false);
+    assert_ne!(unattended["proxy_url"], open()["proxy_url"]);
+}
+
+#[test]
 fn session_keys_do_not_collide_across_name_boundaries() {
     assert_ne!(session_key("ab", "c", "/w"), session_key("a", "bc", "/w"));
     assert_eq!(session_key("a", "b", "/w"), session_key("a", "b", "/w"));

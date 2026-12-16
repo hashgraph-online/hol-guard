@@ -72,17 +72,13 @@ def _resolve_policy_profile(args: argparse.Namespace, plugin_dir: Path):
     trust_repository_policy = bool(getattr(args, "trust_repository_policy", True))
     requested_config = getattr(args, "config", None) if trust_repository_policy else None
     config_path = _resolve_scanner_config_path(plugin_dir, requested_config) if trust_repository_policy else None
-    try:
-        config = load_scanner_config(
-            plugin_dir,
-            requested_config,
-            auto_discover=trust_repository_policy,
-        )
-        baseline_path = (getattr(args, "baseline", None) or config.baseline_file) if trust_repository_policy else None
-        baseline_ids = load_baseline_rule_ids(plugin_dir, baseline_path)
-    except ConfigError as exc:
-        print(str(exc), file=sys.stderr)
-        raise
+    config = load_scanner_config(
+        plugin_dir,
+        requested_config,
+        auto_discover=trust_repository_policy,
+    )
+    baseline_path = (getattr(args, "baseline", None) or config.baseline_file) if trust_repository_policy else None
+    baseline_ids = load_baseline_rule_ids(plugin_dir, baseline_path)
 
     profile = resolve_profile(getattr(args, "profile", None) or config.profile)
     return profile, config, baseline_ids, config_path, _resolve_baseline_path(plugin_dir, baseline_path)
@@ -152,7 +148,8 @@ def run_scan(args: argparse.Namespace) -> int:
             args,
             resolved,
         )
-    except ConfigError:
+    except ConfigError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
 
     verification = verify_plugin(resolved, behavior=True) if getattr(args, "behavior", False) else None
@@ -262,7 +259,8 @@ def run_lint(args: argparse.Namespace, *, get_rule_spec_fn: RuleSpecLookup = get
             args,
             resolved,
         )
-    except ConfigError:
+    except ConfigError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
 
     payload = {
@@ -328,7 +326,8 @@ def run_submit(args: argparse.Namespace) -> int:
             args,
             resolved,
         )
-    except ConfigError:
+    except ConfigError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
     if getattr(result, "scope", "plugin") != "plugin":
         print(
