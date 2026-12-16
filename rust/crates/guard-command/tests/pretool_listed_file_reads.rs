@@ -158,6 +158,14 @@ const REVIEWED: &[&str] = &[
     // A step that writes could plant the file the listing finds.
     "touch docs/x.md; f=$(grep -rl fixture docs | head -1); cat $f",
     "echo a > docs/x.md; cat $(grep -rl fixture docs)",
+    // So could one inside a substitution, whatever happens to its value.
+    "echo \"note: $(touch 'docs/a b.md')\"; cat $(ls docs/*.md)",
+    "echo \"note: $(touch 'docs/a b.md')\"; git ls-files docs | xargs cat",
+    "n=$(touch 'docs/a b.md'); cat $(ls docs/*.md)",
+    "n=$(touch 'docs/a b.md'); echo \"$n\"; cat $(ls docs/*.md)",
+    "n=$(echo a > 'docs/a b.md'); cat $(ls docs/*.md)",
+    "echo \"note: $(echo \"$(touch 'docs/a b.md')\")\"; cat $(ls docs/*.md)",
+    "echo \"note: $(pwd; touch 'docs/a b.md')\"; cat $(ls docs/*.md)",
     // The listed file is written, removed or run, not read.
     "f=$(grep -rl fixture docs | head -1); rm -f $f",
     "f=$(grep -rl fixture docs | head -1); sed -i s/a/b/ $f",

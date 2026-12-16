@@ -89,6 +89,23 @@ pub(super) fn only_reads(words: &[String]) -> bool {
         }
 }
 
+/// Whether every command a substitution runs only reads and prints. One that
+/// holds a substitution of its own is not read.
+pub(super) fn body_only_reads(body: &str) -> bool {
+    let chars: Vec<char> = body.chars().collect();
+    lex::tokenize_ordered(&chars)
+        .and_then(|tokens| lex::items(&tokens))
+        .is_some_and(|items| {
+            items.iter().flat_map(|(stages, _)| stages).all(|stage| {
+                let words: Vec<String> = stage
+                    .iter()
+                    .map(|&(from, to)| chars[from..to].iter().collect())
+                    .collect();
+                only_reads(&words)
+            })
+        })
+}
+
 /// Whether a sed script only picks or rewrites the lines it prints: `1,20p`,
 /// `/name/p` or `s/a/b/g`. A `w` command writes a file and an `e` runs one, so
 /// a script with room for either is not read.

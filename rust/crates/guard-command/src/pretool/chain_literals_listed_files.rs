@@ -14,9 +14,9 @@
 //!   matched as patterns, so a file called `x --files0-from=list` would hand
 //!   the reader words of its own. Every entry below the roots is checked
 //!   ([`Names::plain`]), so each word is one whole path below a root.
-//! - **Nothing writes.** Every program in the chain only reads and prints, and
-//!   no redirection names a file, so the folder that was checked is the folder
-//!   that is read.
+//! - **Nothing writes.** Every program in the chain, those inside a
+//!   substitution included, only reads and prints, and no redirection names a
+//!   file, so the folder that was checked is the folder that is read.
 //!
 //! The stand-in is the one the `find -exec` proof uses, and the chain is then
 //! judged on it as on any file name: this pass admits no reader by itself.
@@ -39,7 +39,7 @@ mod words;
 #[path = "chain_literals_listed_xargs.rs"]
 mod xargs;
 use names::Names;
-use words::{only_reads, unquoted};
+use words::{body_only_reads, only_reads, unquoted};
 
 /// Programs that take the file a listing found as an operand they read.
 const READERS: &str = "basename cat dirname echo grep head ls od rg sed stat tail wc";
@@ -67,6 +67,17 @@ fn project_listed(
             .chars()
             .any(|c| c.is_control() && !matches!(c, '\t' | '\n'))
         || lex::names_variable(command, |name| name == "IFS")
+    {
+        return None;
+    }
+    // A substitution runs where it stands, so one that writes could plant a
+    // name after the folder was checked, however little its value matters. An
+    // assignment nothing reads is gone from the chain below, so this looks at
+    // the command as written.
+    if !substitution_spans(command)?
+        .0
+        .iter()
+        .all(|span| body_only_reads(&span.body))
     {
         return None;
     }
