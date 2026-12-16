@@ -45833,7 +45833,12 @@ function EffectReviewCard(props) {
       }
       const result = await (props.answer ?? answerEffectReview)({ reviewId: review.reviewId, choice, ...proof, presence });
       setAnswered(true);
-      const saved = review.kind === "proposal" ? "Saved. The next attempt goes through." : result.released ? "Saved and released." : "Saved. Guard releases it on the agent's next attempt.";
+      let saved = "Saved. Guard releases it on the agent's next attempt.";
+      if (review.kind === "proposal") {
+        saved = "Saved. The next attempt goes through.";
+      } else if (result.released) {
+        saved = "Saved and released.";
+      }
       setMessage(saved);
       props.onAnswered?.(review.reviewId, saved);
     } catch (error) {
