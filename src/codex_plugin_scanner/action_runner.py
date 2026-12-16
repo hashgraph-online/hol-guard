@@ -110,9 +110,9 @@ def _resolve_pr_comment_settings(
         config = (
             load_scanner_config(Path(plugin_dir).resolve(), config_path or None) if trust_repository_policy else None
         )
-    except ConfigError as error:
+    except ConfigError:
         print(
-            f"Warning: failed to load scanner config for PR comment settings: {error}",
+            "Warning: failed to load scanner config for PR comment settings.",
             file=sys.stderr,
         )
     pr_comment = resolve_pr_comment_config(
@@ -358,9 +358,9 @@ def _build_step_summary_lines(
         if quality_signals.first_remediation:
             lines.append(f"- First remediation: {_escape_step_summary_text(quality_signals.first_remediation)}")
     if report_path:
-        lines.append(f"- Report: `{report_path}`")
+        lines.append("- Report: see the `report_path` output")
     if registry_payload_path:
-        lines.append(f"- Registry payload: `{registry_payload_path}`")
+        lines.append("- Registry payload: see the `registry_payload_path` output")
     if submission_issues:
         lines.append(f"- Submission issues: {', '.join(issue.url for issue in submission_issues)}")
     if mode in {"scan", "lint", "submit"}:
@@ -524,9 +524,9 @@ def main() -> int:
                     output_values["pr_comment_status"] = pr_comment_result.status
                     output_values["pr_comment_id"] = pr_comment_result.comment_id
                     output_values["pr_comment_url"] = pr_comment_result.comment_url
-                except (HTTPError, URLError, RuntimeError) as error:
+                except (HTTPError, URLError, RuntimeError):
                     print(
-                        f"Warning: failed to update PR comment: {error}",
+                        "Warning: failed to update PR comment. Check network access and comment permissions.",
                         file=sys.stderr,
                     )
                     output_values["pr_comment_status"] = "failed"
@@ -585,15 +585,19 @@ def main() -> int:
             trust_repository_policy=trust_repository_policy,
             diff_base=diff_base,
         )
-        (
-            raw_result,
-            result,
-            resolved_profile,
-            policy_eval,
-            _effective_score,
-            _config_path,
-            _baseline_path,
-        ) = _scan_with_policy(args, Path(plugin_dir).resolve())
+        try:
+            (
+                raw_result,
+                result,
+                resolved_profile,
+                policy_eval,
+                _effective_score,
+                _config_path,
+                _baseline_path,
+            ) = _scan_with_policy(args, Path(plugin_dir).resolve())
+        except ConfigError:
+            print("Could not load scanner config or baseline. Check file access and syntax.", file=sys.stderr)
+            return finish(1)
         workspace = _read_env("GITHUB_WORKSPACE")
         if include_annotations and mode != "scan":
             try:
@@ -635,12 +639,12 @@ def main() -> int:
         if diff_base:
             try:
                 baseline_value = json.loads(Path(diff_base).read_text(encoding="utf-8"))
-            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-                print(f"Could not read DIFF_BASE {diff_base}: {exc}", file=sys.stderr)
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                print("Could not read DIFF_BASE. Check file access and UTF-8 JSON syntax.", file=sys.stderr)
                 return finish(1)
             if not isinstance(baseline_value, dict):
                 print(
-                    f"DIFF_BASE {diff_base} must contain a JSON object.",
+                    "DIFF_BASE must contain a JSON object.",
                     file=sys.stderr,
                 )
                 return finish(1)
@@ -705,7 +709,7 @@ def main() -> int:
                 return finish(2)
             write_quality_artifact(Path(artifact_path), artifact)
             rendered = json.dumps(artifact, indent=2)
-            print(f"Submission artifact written to {artifact_path}")
+            print("Submission artifact written. See the report_path output.")
             verify_pass_for_summary = verification.verify_pass
 
         if send_scan_comment and summary_findings is not None:
@@ -736,7 +740,7 @@ def main() -> int:
         if output_path and mode != "submit":
             target = Path(output_path)
             write_text_atomic_no_follow(target, rendered)
-            print(f"Report written to {target.name if target.is_absolute() else target}")
+            print("Report written to the report_path output location.")
             report_path_value = str(target)
         elif mode == "submit":
             report_path_value = artifact_path
@@ -918,7 +922,7 @@ def main() -> int:
         if output_path:
             target = Path(output_path)
             write_text_atomic_no_follow(target, rendered)
-            print(f"Report written to {target}")
+            print("Report written to the report_path output location.")
             report_path_value = str(target)
         else:
             print(rendered)

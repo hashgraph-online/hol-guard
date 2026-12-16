@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import ClassVar
 from urllib.parse import parse_qs, urlsplit
 
+import pytest
 import yaml
 
 from codex_plugin_scanner._scanner_commands import _scan_with_policy
@@ -243,7 +244,10 @@ def test_action_can_explicitly_trust_repository_policy(tmp_path: Path) -> None:
     assert baseline_path == plugin_dir / "baseline.txt"
 
 
-def test_action_runner_writes_step_summary_and_registry_payload(monkeypatch, tmp_path) -> None:
+def test_action_runner_writes_step_summary_and_registry_payload(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     output_path = tmp_path / "github-output.txt"
     report_path = tmp_path / "scan-report.json"
     summary_path = tmp_path / "step-summary.md"
@@ -290,10 +294,14 @@ def test_action_runner_writes_step_summary_and_registry_payload(monkeypatch, tmp
     assert "## HOL AI Plugin Scanner" in summary_text
     assert "- Score: 100/100" in summary_text
     assert "- Grade: A - Excellent" in summary_text
-    assert f"- Registry payload: `{registry_payload_path}`" in summary_text
+    assert "`report_path`" in summary_text
+    assert "`registry_payload_path`" in summary_text
+    assert str(tmp_path) not in summary_text
 
 
-def test_action_runner_verify_mode_writes_human_report(monkeypatch, tmp_path, capsys) -> None:
+def test_action_runner_verify_mode_writes_human_report(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     output_path = tmp_path / "verify-report.txt"
     github_output = tmp_path / "github-output.txt"
 
@@ -329,7 +337,9 @@ def test_action_runner_verify_mode_writes_human_report(monkeypatch, tmp_path, ca
     assert "Verification: PASS" in output_path.read_text(encoding="utf-8")
     assert "mode=verify" in github_output.read_text(encoding="utf-8")
     assert "verify_pass=true" in github_output.read_text(encoding="utf-8")
-    assert "Report written to" in capsys.readouterr().out
+    logs = capsys.readouterr().out
+    assert "Report written to" in logs
+    assert str(tmp_path) not in logs
 
 
 def test_action_runner_repository_scan_defaults_to_marketplace_root(monkeypatch, tmp_path) -> None:
@@ -548,6 +558,7 @@ def test_action_runner_pr_comment_failure_is_nonfatal(monkeypatch, tmp_path, cap
     assert exit_code == 0
     assert "pr_comment_status=failed" in output_lines
     assert "Warning: failed to update PR comment" in stderr
+    assert "boom" not in stderr
 
 
 def test_scan_pr_comment_shows_delta_and_first_remediation() -> None:
