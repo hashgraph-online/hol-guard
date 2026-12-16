@@ -90,7 +90,10 @@ mod tests {
     #[test]
     fn every_cigar_app_warms_the_worker_before_its_prompt() {
         for app in CIGAR_APPS {
-            assert!(crate::context_assistance_prompt::warms_for(app), "{app} starts cold");
+            assert!(
+                crate::context_assistance_prompt::warms_for(app),
+                "{app} starts cold"
+            );
         }
         assert!(!crate::context_assistance_prompt::warms_for("cursor"));
     }
