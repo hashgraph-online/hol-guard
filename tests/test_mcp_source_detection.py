@@ -57,6 +57,7 @@ def test_source_without_manifest_gets_static_analysis_without_launch(tmp_path, e
         _SERVER.replace("mcp.server.fastmcp", "local"),
         _SERVER.replace("app.run", "client.run"),
         _SERVER.replace("app.run", "app = other\n    app.run"),
+        pytest.param(_SERVER.replace('__name__ == "__main__"', "+".join(["x"] * 1200)), id="deep-guard"),
         _SERVER + "#" * (128 * 1024),
     ],
 )
@@ -81,6 +82,17 @@ def test_missing_previously_detected_entry_remains_an_analyzer_gap(tmp_path):
 
     context = resolve_mcp_security_context(tmp_path, config_path=tmp_path / "server.py")
     assert context.target_present and context.summary is not None and context.summary.skipped_inputs
+
+
+def test_missing_source_preserves_explicitly_disabled_analysis(tmp_path):
+    from codex_plugin_scanner.checks.mcp_security import resolve_mcp_security_context
+
+    entry = tmp_path / "server.py"
+    options = ScanOptions(cisco_mcp_scan="off")
+    missing = resolve_mcp_security_context(tmp_path, options, entry)
+    entry.write_text(_SERVER, encoding="utf-8")
+    assert missing == resolve_mcp_security_context(tmp_path, options, entry)
+    assert missing.summary is not None and not missing.summary.skipped_inputs
 
 
 def test_does_not_follow_a_source_symlink_or_duplicate_a_configured_server(tmp_path):

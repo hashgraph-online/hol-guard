@@ -27,6 +27,7 @@ _START = 'app.run(transport="stdio")\n'
         _HEADER + 'app.run(transport="http")\n',
         _HEADER + _START + "app.run(value)",
         _HEADER + _START + "if",
+        pytest.param(_HEADER + "if " + "+".join(["x"] * 1200) + ":\n    " + _START, id="deep-guard"),
         _HEADER.replace("from mcp.", "from other.") + _START,
     ],
 )

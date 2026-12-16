@@ -115,14 +115,24 @@ def _validated_score_dimensions(
     return validate_score_dimensions(score_dimensions)
 
 
-def _command_name(command: str) -> str:
+_CREDENTIAL = re.compile(r"(?:^|[.@/=])(?:gh[pousr]_|github_pat_|npm_|sk[-_]|xox[baprs]-)", re.I)
+_IDENTIFIER = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.+-]{0,199}")
+_DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def _command_name(command: str) -> str | None:
     """The program's file name, so local paths never reach the evidence."""
 
     name = PureWindowsPath(command).name if "\\" in command else PurePosixPath(command).name
-    return name[:_MAX_TEXT] or command[:_MAX_TEXT]
+    return name if _IDENTIFIER.fullmatch(name) and not _CREDENTIAL.search(name) else None
 
 
-_PACKAGE_LAUNCHERS = frozenset({"npx", "bunx", "uvx", "pnpx"})
+_LAUNCHER_SWITCHES = {
+    "npx": {"-y", "--yes", "--no-install"},
+    "bunx": {"--bun", "--no-install"},
+    "uvx": {"--offline", "--isolated", "--no-cache"},
+    "pnpx": set(),
+}
 _PACKAGE_RE = re.compile(r"^(?:@[a-z0-9][a-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]*(?:(?:@|==)[A-Za-z0-9._+~^-]+)?$")
 
 
@@ -133,25 +143,43 @@ def _package(command: str, args: object) -> str | None:
     carries a token or a path is never copied into the evidence.
     """
 
-    if _command_name(command).removesuffix(".cmd").removesuffix(".exe") not in _PACKAGE_LAUNCHERS:
+    switches = _LAUNCHER_SWITCHES.get(command.lower().removesuffix(".cmd").removesuffix(".exe"))
+    if switches is None or not isinstance(args, list):
         return None
-    if not isinstance(args, list):
-        return None
+    options = True
     for arg in args:
-        if not isinstance(arg, str) or not arg or arg.startswith("-"):
+        if not isinstance(arg, str):
+            return None
+        if options and arg in switches:
             continue
-        return arg if len(arg) <= _MAX_TEXT and _PACKAGE_RE.fullmatch(arg) else None
+        if options and arg == "--":
+            options = False
+            continue
+        # An unknown option may consume the next argument as a credential.
+        if len(arg) > _MAX_TEXT or not _PACKAGE_RE.fullmatch(arg) or _CREDENTIAL.search(arg):
+            return None
+        return arg
     return None
 
 
 def _host(url: object) -> str | None:
-    if not isinstance(url, str) or not url:
+    if not isinstance(url, str) or "\\" in url or any(c.isspace() or ord(c) < 32 for c in url):
         return None
     try:
-        host = urlsplit(url).hostname
+        parsed = urlsplit(url)
+        if parsed.scheme not in {"https", "http"} or parsed.username is not None or parsed.port == 0:
+            return None
+        host = (parsed.hostname or "").removesuffix(".")
     except ValueError:
         return None
-    return host.lower()[:_MAX_TEXT] if host else None
+    if len(host) > _MAX_TEXT or "." not in host or _CREDENTIAL.search(host):
+        return None
+    if host.endswith((".local", ".localhost", ".internal", ".lan", ".corp", ".home", ".arpa", ".onion")):
+        return None
+    labels = host.split(".")
+    if not labels[-1].isalpha() or not all(_DNS_LABEL.fullmatch(label) for label in labels):
+        return None
+    return host
 
 
 def _env_vars(server: Mapping[str, object]) -> tuple[str, ...]:
@@ -164,24 +192,27 @@ def _env_vars(server: Mapping[str, object]) -> tuple[str, ...]:
         for value in headers.values():
             if isinstance(value, str):
                 names.update(_TEMPLATE_RE.findall(value))
-    return tuple(sorted(names))
+    # Plugin Kit normalizes env values to source variable names before this step.
+    return tuple(sorted(name for name in names if _ENV_NAME_RE.fullmatch(name) and not _CREDENTIAL.search(name)))
 
 
 def mcp_server_surface(name: str, server: Mapping[str, object]) -> McpServerSurface:
-    command = _text(server.get("command"))
+    raw = server.get("command")
+    command = raw.strip() if isinstance(raw, str) else ""
+    program = _command_name(command) if command else None
     transport_value = server.get("transport")
     transport: Literal["stdio", "http", "sse"]
-    if command is not None:
+    if command:
         transport = "stdio"
     elif transport_value == "sse":
         transport = "sse"
     else:
         transport = "http"
     return McpServerSurface(
-        name=name[:_MAX_TEXT],
+        name=name if _IDENTIFIER.fullmatch(name) and not _CREDENTIAL.search(name) else "withheld",
         transport=transport,
-        command=_command_name(command) if command else None,
-        package=_package(command, server.get("args")) if command else None,
+        command=program,
+        package=_package(program, server.get("args")) if program else None,
         host=None if command else _host(server.get("url")),
         env_vars=_env_vars(server),
     )

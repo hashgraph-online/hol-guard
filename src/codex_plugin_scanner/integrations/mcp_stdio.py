@@ -15,7 +15,18 @@ def _startup(source: str, *, discovery: bool) -> ast.Attribute | None:
         return None
     last = statements[-1]
     if isinstance(last, ast.If):
-        if last.orelse or len(last.body) != 1 or ast.unparse(last.test) != "__name__ == '__main__'":
+        test = last.test
+        if not (
+            not last.orelse
+            and len(last.body) == 1
+            and isinstance(test, ast.Compare)
+            and isinstance(test.left, ast.Name)
+            and test.left.id == "__name__"
+            and len(test.ops) == 1
+            and isinstance(test.ops[0], ast.Eq)
+            and isinstance(test.comparators[0], ast.Constant)
+            and test.comparators[0].value == "__main__"
+        ):
             return None
         last = last.body[0]
     if not isinstance(last, ast.Expr) or not isinstance(last.value, ast.Call):
