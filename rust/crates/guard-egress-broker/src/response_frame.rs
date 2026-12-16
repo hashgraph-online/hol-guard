@@ -53,7 +53,12 @@ struct HeadScan {
     chunked: bool,
     /// The head says something about its body this reader cannot follow.
     unframed: bool,
+    /// The head names a content coding other than `identity`.
+    coded: bool,
 }
+
+/// The longest `Location` a head may name and still be kept.
+const MAX_LOCATION: usize = 2048;
 
 /// A response read from `inner` that ends at the end of the response.
 pub(crate) struct Framed<R> {
@@ -67,6 +72,16 @@ pub(crate) struct Framed<R> {
     /// A body's chunk framing could not be read, and what follows is copied
     /// until the remote closes.
     broken: bool,
+    /// The final head's status, once that head has ended.
+    final_status: Option<u16>,
+    /// Whether the final head names a content coding.
+    coded: bool,
+    /// The remote closed before the framing said the response ended.
+    cut: bool,
+    /// The `Location` of the head being read.
+    reading_location: Option<String>,
+    /// The final head's `Location`, once that head has ended.
+    location: Option<String>,
 }
 
 /// What one read handed on.
@@ -98,7 +113,36 @@ impl<R: BufRead> Framed<R> {
             pending: Vec::new(),
             offset: 0,
             broken: false,
+            final_status: None,
+            coded: false,
+            reading_location: None,
+            location: None,
+            cut: false,
         }
+    }
+
+    /// The final head's status, read by the same rules that frame the
+    /// response. `None` until a final head has ended.
+    pub(crate) fn final_status(&self) -> Option<u16> {
+        self.final_status
+    }
+
+    /// Whether the final head names a content coding other than `identity`.
+    pub(crate) fn coded(&self) -> bool {
+        self.coded
+    }
+
+    /// The final head's `Location`, if it named one with no control
+    /// characters and of a bounded size.
+    pub(crate) fn location(&self) -> Option<&str> {
+        self.location.as_deref()
+    }
+
+    /// Whether the response ended where its framing said: a whole head, and
+    /// a body of the announced length or a full chunk sequence. A body that
+    /// ends only at close is never complete.
+    pub(crate) fn complete(&self) -> bool {
+        self.state == State::Done && !self.cut && !self.broken && self.final_status.is_some()
     }
 
     /// Whether a body's chunk framing broke: the bytes after it are not
@@ -123,12 +167,14 @@ impl<R: BufRead> Framed<R> {
             .read_until(b'\n', &mut self.pending)?;
         if read == 0 {
             // The remote closed between lines: nothing more will come.
+            self.cut = true;
             self.state = State::Done;
             return Ok(());
         }
         if !self.pending.ends_with(b"\n") {
             // An oversized line, or a close mid-line: hand on what came and
             // copy the rest, if any, until the remote closes.
+            self.cut = true;
             self.state = if self.pending.len() >= MAX_LINE {
                 State::UntilClose
             } else {
@@ -151,7 +197,25 @@ impl<R: BufRead> Framed<R> {
     }
 
     /// The state after one line of a head.
-    fn head_line(&self, mut scan: HeadScan, line: &str) -> State {
+    /// Keep the first `Location` header line's value. An empty one, or one
+    /// too long or holding control characters, is not kept.
+    fn keep_location(&mut self, line: &str) {
+        let Some((name, value)) = line.split_once(':') else {
+            return;
+        };
+        if !name.trim().eq_ignore_ascii_case("location") {
+            return;
+        }
+        let value = value.trim();
+        let plain = !value.is_empty()
+            && value.len() <= MAX_LOCATION
+            && !value.chars().any(char::is_control);
+        if plain && self.reading_location.is_none() {
+            self.reading_location = Some(value.to_owned());
+        }
+    }
+
+    fn head_line(&mut self, mut scan: HeadScan, line: &str) -> State {
         let Some(status) = scan.status else {
             return match status_code(line) {
                 Some(status) => State::Head(HeadScan {
@@ -163,12 +227,17 @@ impl<R: BufRead> Framed<R> {
         };
         if !line.is_empty() {
             header(&mut scan, line);
+            self.keep_location(line);
             return State::Head(scan);
         }
         if (100..200).contains(&status) && status != 101 {
             // An interim answer: the final head follows.
+            self.reading_location = None;
             return State::Head(HeadScan::default());
         }
+        self.final_status = Some(status);
+        self.coded = scan.coded;
+        self.location = self.reading_location.take();
         if status == 101 {
             return State::UntilClose;
         }
@@ -210,6 +279,7 @@ impl<R: BufRead> Framed<R> {
                     let room = left.min(buf.len() as u64) as usize;
                     let count = self.inner.read(&mut buf[..room])?;
                     if count == 0 {
+                        self.cut = true;
                         self.state = State::Done;
                         return Ok((0, Part::Payload));
                     }
@@ -267,6 +337,9 @@ fn header(scan: &mut HeadScan, line: &str) {
             }
             _ => scan.unframed = true,
         },
+        "content-encoding" => {
+            scan.coded |= !value.is_empty() && !value.eq_ignore_ascii_case("identity");
+        }
         "transfer-encoding" => {
             let last = value.rsplit(',').next().unwrap_or_default().trim();
             if last.eq_ignore_ascii_case("chunked") {
