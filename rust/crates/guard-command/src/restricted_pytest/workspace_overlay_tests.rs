@@ -319,3 +319,24 @@ fn the_check_operation_refuses_what_the_apply_refuses() {
     assert!(reply.get("value").is_none());
     assert!(!l.workspace.join("vendor").exists());
 }
+
+#[test]
+fn a_denied_prefix_holds_every_spelling_of_its_name() {
+    let l = layers("denial-case");
+    let denied = l.workspace.join("Private");
+    fs::create_dir_all(&denied).unwrap();
+    let denials = Denials::new(&l.workspace, std::slice::from_ref(&denied)).unwrap();
+    // A case-insensitive disk opens one directory under each spelling; a
+    // case-sensitive one keeps a differently spelled name a separate path.
+    let folds = l.workspace.join("PRIVATE").is_dir();
+    assert_eq!(denials.fold, folds);
+    assert!(denials.denies(&l.workspace.join("Private/notes.txt")));
+    for spelling in ["private/notes.txt", "PRIVATE"] {
+        assert_eq!(
+            denials.denies(&l.workspace.join(spelling)),
+            folds,
+            "{spelling}"
+        );
+    }
+    assert!(!denials.denies(&l.workspace.join("public/notes.txt")));
+}

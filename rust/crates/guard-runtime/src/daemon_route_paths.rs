@@ -442,8 +442,13 @@ pub(crate) fn browser_connect_session_allowed(method: &str, path: &str) -> bool 
     }
 }
 
+#[path = "daemon_route_effect_paths.rs"]
+mod effect_paths;
+
 pub(crate) fn session_path(method: &str, path: &str) -> bool {
-    hosted_dashboard_api_path(path) || local_surface_session_allowed(method, path)
+    hosted_dashboard_api_path(path)
+        || local_surface_session_allowed(method, path)
+        || effect_paths::effect_session_path(method, path)
 }
 
 /// The supply-chain action a path names, for claim scoping.

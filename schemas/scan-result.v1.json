@@ -722,6 +722,16 @@
         "collectedAt": {"type": "string", "minLength": 1},
         "expiresAt": {"type": ["string", "null"]},
         "redactionState": {"const": "redacted"},
+        "dependencySources": {
+          "type": "object", "additionalProperties": false,
+          "required": ["local", "direct", "exact", "other"],
+          "properties": {
+            "local": {"type": "integer", "minimum": 0, "maximum": 1023},
+            "direct": {"type": "integer", "minimum": 0, "maximum": 1023},
+            "exact": {"type": "integer", "minimum": 0, "maximum": 1023},
+            "other": {"type": "integer", "minimum": 0, "maximum": 1023}
+          }
+        },
         "coverage": {"$ref": "#/$defs/universalCoverage"},
         "evidenceHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
         "verificationPass": {"type": "boolean"},

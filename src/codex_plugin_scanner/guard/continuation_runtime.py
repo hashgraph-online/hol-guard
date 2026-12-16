@@ -9,13 +9,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple, cast
 
-from .codex_app_server_target import codex_app_server_target_reachable
-from .codex_resume import StoreContinuationPlan, run_store_continuation_plan
+from .codex_app_server_target import codex_app_server_target_reachable, offer_session_json
+from .codex_resume import ContinuationPendingError, StoreContinuationPlan
 from .continuation_contract import (
     ContinuationAction,
-    ContinuationCoordinator,
     ContinuationOffer,
     ContinuationResult,
+    execute_admitted,
 )
 from .continuation_snapshot import correlation_fields, correlation_request
 from .desktop_notifications import DesktopApprovalNotification, notify_pending_approval_once
@@ -38,17 +38,6 @@ from .native_runner_authority import (
 )
 from .store import GuardStore
 from .store_continuation import continuation_store_call
-
-_SESSION_KEYS = (
-    "codex_thread_id",
-    "thread_id",
-    "threadId",
-    "conversation_id",
-    "conversationId",
-    "session_id",
-    "sessionId",
-)
-_run_store_continuation_plan = run_store_continuation_plan
 
 
 def continue_request_after_application(
@@ -88,6 +77,13 @@ def continue_request_after_application(
     offer = offer_dto(admission["offer"], admitted=True)
     previous = result_dto(admission["result"])
     claim_id = admission["claim_id"]
+
+    def pending() -> dict[str, object]:
+        return native_runner_authority(
+            "continuation_pending_claim",
+            {"offer": offer_wire(offer), "now": observed_at.isoformat(), "action": normalized_action},
+        )
+
     if previous is None and claim_id is None:
         deadline = time.monotonic() + admission["wait_seconds"]
         answered, previous = wait_for_claim_result(
@@ -105,49 +101,49 @@ def continue_request_after_application(
                 time.sleep(remaining)
             _, _, previous = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
         if previous is None:
-            return native_runner_authority(
-                "continuation_pending_claim",
-                {"offer": offer_wire(offer), "now": observed_at.isoformat(), "action": normalized_action},
-            )
+            return pending()
     if previous is not None:
-        _persist_attempt(store, request_id=request_id, action=normalized_action, offer=offer, result=previous, now=now)
-        return _payload(offer, previous, replayed=True)
+        return _persist_attempt(
+            store, request_id=request_id, action=normalized_action, offer=offer, result=previous, now=now
+        )
     if not isinstance(claim_id, str) or not claim_id:
         raise ValueError("continuation claim unavailable")
     dispatch = admission.get("dispatch")
+    # Earlier residents did not bundle the pending projection. Prepare it
+    # before handing off a worker so losing the reply needs no further I/O.
+    pending_response = dispatch.get("pending") if dispatch is not None else None
+    if pending_response is None and (dispatch is None or dispatch.get("result") is None):
+        pending_response = pending()
     notice = admission["notice"]
-    coordinator = ContinuationCoordinator(
-        record_attempt=lambda offer, action, result: _persist_attempt(
-            store,
-            request_id=request_id,
-            action=action,
-            offer=offer,
-            result=result,
-            now=now,
-            claim_id=claim_id,
-        ),
-        notify_manual_retry=lambda _offer, _result: _notify_manual_retry(store, request_id, notice),
-        now=lambda: observed_at,
-        isolated_plan=StoreContinuationPlan(
-            guard_home=str(store.guard_home),
-            request_id=request_id,
-            observed_at=now,
-            worker=dispatch.get("worker") if dispatch is not None else None,
-        ),
-        isolated_runner=_run_store_continuation_plan,
-        attached_hook_waits=True,
-    )
-    result = coordinator.continue_after_application(
-        offer,
+    try:
+        result = execute_admitted(
+            offer,
+            store_plan=StoreContinuationPlan(
+                guard_home=str(store.guard_home),
+                request_id=request_id,
+                observed_at=now,
+                worker=dispatch.get("worker") if dispatch is not None else None,
+            ),
+            action=normalized_action,
+            timeout_seconds=timeout_seconds,
+            cancelled=cancelled,
+            dispatch=dispatch,
+        )
+    except ContinuationPendingError:
+        # Do not publish terminal evidence for a send whose answer was lost.
+        if not isinstance(pending_response, dict):
+            raise ValueError("missing pending continuation projection") from None
+        return pending_response
+    return _persist_attempt(
+        store,
+        request_id=request_id,
         action=normalized_action,
-        timeout_seconds=timeout_seconds,
-        cancelled=cancelled,
-        _admitted_dispatch=dispatch,
+        offer=offer,
+        result=result,
+        now=now,
+        claim_id=claim_id,
+        notice=notice,
     )
-    _, _, authoritative = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
-    if authoritative is not None:
-        return _payload(offer, authoritative, replayed=authoritative.evidence_id != result.evidence_id)
-    return _payload(offer, result, replayed=False)
 
 
 def _request_offer_args(
@@ -204,12 +200,14 @@ def continuation_offer_facts(
             "harness": harness if isinstance(harness, str) else None,
             "observed_at": observed_at.isoformat(),
             "live": live_hook_target_args(operation, metadata),
-            "session_json": json.dumps(
-                {key: value for key in _SESSION_KEYS if isinstance(value := metadata.get(key), str)}
-            ),
+            "session_json": offer_session_json(metadata),
         },
         guard_home=store.guard_home,
     )
+    # Older residents and busy probe pools request isolated proof.
+    verified = facts.get("session_target_verified")
+    if "session_target_verified" not in facts and facts.get("probe_session") is True:
+        verified = codex_app_server_target_reachable(metadata)
     deadline = facts["wait_deadline"]
     return ContinuationOfferFacts(
         facts["harness"],
@@ -217,7 +215,7 @@ def continuation_offer_facts(
         facts["original_hook_attached"],
         datetime.fromisoformat(deadline) if deadline is not None else None,
         facts["opaque_target_id"],
-        facts["probe_session"] and codex_app_server_target_reachable(metadata),
+        verified is True,
     )
 
 
@@ -245,7 +243,7 @@ def continuation_offer_payload(
     return native_runner_authority("continuation_public_offer", offer_args)
 
 
-def _finalize_persist_attempt(
+def _persist_attempt(
     store: GuardStore,
     *,
     request_id: str,
@@ -254,8 +252,8 @@ def _finalize_persist_attempt(
     result: ContinuationResult,
     now: str,
     claim_id: str | None = None,
-    approval_decision: Mapping[str, object] | None = None,
-) -> bool:
+    notice: Mapping[str, str] | None = None,
+) -> dict[str, object]:
     fields = dict(
         request_id=request_id,
         action=action,
@@ -263,14 +261,14 @@ def _finalize_persist_attempt(
         result=result_wire(result),
         now=now,
         claim_id=claim_id,
-        approval_decision=approval_decision,
+        approval_decision=None,
     )
     try:
         cwd = str(Path.cwd())
     except OSError:
         cwd = None
     try:
-        finalized = continuation_store_call(store, "store_finalize_current", cwd=cwd, **fields)
+        finalized = continuation_store_call(store, "store_finalize_current", cwd=cwd, publish=True, **fields)
     except NativeRunnerAuthorityRefusalError as error:
         # The older resident proved it did not recognize this write. Any
         # transport or finalization failure leaves delivery uncertain.
@@ -283,7 +281,24 @@ def _finalize_persist_attempt(
             prior=store.get_request_resume(request_id),
             **fields,
         )
-    return cast(bool, finalized["finalized"])
+    if "publication" in finalized:
+        publication = cast(dict[str, object], finalized["publication"])
+        if notice is not None and publication.get("localManualRetryNotification") is True:
+            _notify_manual_retry(store, request_id, notice)
+        return publication
+    # Earlier writers acknowledged the transaction without projecting its winner.
+    # A waiting write may already have been superseded by the attached hook.
+    if finalized["finalized"] is True and result.status != "waiting":
+        # Deliver the acknowledged owner's prompt even if projection later fails.
+        if claim_id is not None and notice is not None and result.status == "manual_retry_required":
+            _notify_manual_retry(store, request_id, notice)
+        return _payload(offer, result, replayed=claim_id is None)
+    _, _, authoritative = _stored_continuation_replay(store, request_id, offer=offer, action=action)
+    if authoritative is None:
+        if finalized["finalized"] is True:
+            return _payload(offer, result, replayed=claim_id is None)
+        raise RuntimeError("continuation publication missing bound evidence")
+    return _payload(offer, authoritative, replayed=True)
 
 
 def _snapshot_source(request_row: Mapping[str, object] | None) -> str | None:
@@ -333,27 +348,6 @@ def _stored_continuation_replay(
             )
         offer = offer_dto(selected)
     return offer, plan["offer_hash"], result_dto(plan["result"])
-
-
-def _persist_attempt(
-    store: GuardStore,
-    *,
-    request_id: str,
-    action: ContinuationAction,
-    offer: ContinuationOffer,
-    result: ContinuationResult,
-    now: str,
-    claim_id: str | None = None,
-) -> None:
-    _ = _finalize_persist_attempt(
-        store,
-        request_id=request_id,
-        action=action,
-        offer=offer,
-        result=result,
-        now=now,
-        claim_id=claim_id,
-    )
 
 
 def _notify_manual_retry(store: GuardStore, request_id: str, notice: Mapping[str, str]) -> None:

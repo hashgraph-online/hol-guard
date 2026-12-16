@@ -6,32 +6,23 @@
 //! a tool. A profile that fails to parse or to pass its bounds admits
 //! nothing, so a bad edit fails closed into the ordinary MCP review.
 
+#[cfg(test)]
 use guard_contracts::HarnessProfileV1;
-use std::sync::OnceLock;
 
+#[cfg(test)]
 const CLAUDE_CODE: &str = include_str!("../harness_profiles/claude-code.v1.json");
-
-fn profile(harness: &str) -> Option<&'static HarnessProfileV1> {
-    static CLAUDE: OnceLock<Option<HarnessProfileV1>> = OnceLock::new();
-    match harness {
-        "claude-code" => CLAUDE
-            .get_or_init(|| parse(CLAUDE_CODE, "claude-code"))
-            .as_ref(),
-        _ => None,
-    }
-}
 
 /// The profile in `text` when it parses, passes its bounds and names
 /// `harness`.
+#[cfg(test)]
 pub(super) fn parse(text: &str, harness: &str) -> Option<HarnessProfileV1> {
-    let profile: HarnessProfileV1 = serde_json::from_str(text).ok()?;
-    (profile.check().is_ok() && profile.harness == harness).then_some(profile)
+    crate::harness_profile_set::parse(text, harness)
 }
 
 /// The tool's declared name when `harness`'s built-in profile lists `tool`
 /// on the in-process `server`.
 pub(super) fn declared(harness: &str, server: &str, tool: &str) -> Option<&'static str> {
-    profile(harness)?
+    crate::harness_profile_set::profile(harness)?
         .host_ui_tools
         .iter()
         .find(|listed| listed.server == server)?
