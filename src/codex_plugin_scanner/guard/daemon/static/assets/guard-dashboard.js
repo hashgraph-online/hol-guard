@@ -44666,6 +44666,7 @@ function SettingsSaveProofModal(props) {
       role: "dialog",
       "aria-modal": "true",
       "aria-labelledby": "settings-save-proof-title",
+      "aria-describedby": "settings-save-proof-detail",
       children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "form",
         {
@@ -44678,7 +44679,7 @@ function SettingsSaveProofModal(props) {
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Approval required" }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "settings-save-proof-title", className: "text-lg font-semibold tracking-tight text-brand-dark", children: props.title }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "whitespace-pre-wrap break-words text-sm text-brand-dark/70", children: props.detail })
+                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "settings-save-proof-detail", className: "whitespace-pre-wrap break-words text-sm text-brand-dark/70", children: props.detail })
               ] })
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 space-y-3", children: [

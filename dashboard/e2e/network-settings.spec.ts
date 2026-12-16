@@ -57,7 +57,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await target.selectOption("second");
   await page.getByRole("button", { name: "Admit to CIGAR" }).press("Enter");
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("Design project · OpenCode");
+  await expect(dialog).toHaveAccessibleDescription(/Design project · OpenCode/);
   app = "copilot";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(dialog).toHaveCount(0);
@@ -65,7 +65,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await target.selectOption("scope");
   await page.getByRole("button", { name: "Admit to CIGAR" }).press("Enter");
   await expect(dialog).toContainText(sender);
-  await expect(dialog).toContainText("Design project · Every app");
+  await expect(dialog).toHaveAccessibleDescription(/Design project · Every app/);
   await expect(dialog).not.toContainText(address);
   sender = "device-fedcba9876543210";
   await page.clock.fastForward(10_100);
