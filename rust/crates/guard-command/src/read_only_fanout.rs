@@ -402,9 +402,14 @@ fn xargs_options(arguments: &[String]) -> Option<Xargs<'_>> {
     })
 }
 
-/// `xargs [-0] [-r] [-n N] [-P N] CHILD ARGS` with a child from the read-only list.
+/// `xargs [-0] [-r] [-n N] [-P N] CHILD ARGS` with a child from the read-only
+/// list. Without `-0` a file named `a -i` reaches the child as two words, and
+/// `sed -i` writes, so `sed` is read only over NUL-separated names.
 pub(crate) fn xargs(arguments: &[String]) -> Option<Xargs<'_>> {
-    xargs_options(arguments).filter(|xargs| child_listed(xargs.child))
+    xargs_options(arguments).filter(|xargs| {
+        child_listed(xargs.child)
+            && (xargs.null_separated || xargs.child.first().is_some_and(|name| name != "sed"))
+    })
 }
 
 /// `xargs [-r] [-n N] [-P N] git ARGS`: a plain `git` child that receives the

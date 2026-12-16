@@ -54,8 +54,8 @@ fn names_git_and_ls_print_reach_a_reader_without_a_review() {
             "git ls-files 'src/*.ts' | xargs wc -l",
             "git ls-files -z src | xargs -0 wc -l",
             "git ls-files src | xargs grep -n export",
-            "git ls-files src | xargs rg -n export",
-            "git ls-files src | xargs sed -n 1,5p",
+            "git ls-files -z src | xargs -0 rg -n export",
+            "git ls-files -z src | xargs -0 sed -n 1,5p",
             "git ls-files | xargs wc -l | tail -1",
             "git ls-files '*.ts' | xargs wc -l | sort -rn | head -5",
             "git ls-files | grep '\\.ts$' | xargs wc -l",
@@ -66,7 +66,7 @@ fn names_git_and_ls_print_reach_a_reader_without_a_review() {
             "cd docs && ls *.md | xargs wc -l",
             "ls src | xargs -n1 echo",
             "ls -t src | head -1 | xargs echo",
-            "grep -rl export src | xargs sed -n 1,5p",
+            "grep -rlZ export src | xargs -0 sed -n 1,5p",
             "grep -rl export src | grep -v two | sort | xargs wc -l",
             "find src -name '*.ts' | sort | xargs wc -l",
         ] {
@@ -96,6 +96,17 @@ fn a_child_that_acts_or_a_stage_that_changes_the_names_still_asks() {
             "git ls-files '*.ts' | xargs sed -n 1,5p",
             "git diff --name-only HEAD | xargs rg -n export",
             "ls src | xargs rg -n export",
+            "git ls-files -z | xargs -0 rg -n export",
+            "git ls-files -z 'src/../-*' | xargs -0 rg -n export",
+            // A name holding a space, such as `src/a -i`, is split into an
+            // option unless the names are NUL-separated.
+            "git ls-files src | xargs rg -n export",
+            "git ls-files -z src | xargs rg -n export",
+            "git ls-files src | xargs sed -n 1,5p",
+            "git ls-files src | grep one | xargs sed -n 1,5p",
+            "grep -rl export src | xargs sed -n 1,5p",
+            "find src -name '*.ts' | xargs sed -n 1,5p",
+            "fd -t f -e ts . src | xargs sed -n 1,5p",
             // Not names alone.
             "git diff HEAD | xargs wc -l",
             "ls -l src | xargs wc -l",

@@ -5905,7 +5905,7 @@
       "commands": [
         "git ls-files 'src/batch-*.ts' | xargs wc -l",
         "git ls-files src | grep batch | head -20 | xargs grep -c batch",
-        "git ls-files 'src/batch-*.ts' | xargs sed -n 1,3p",
+        "git ls-files -z 'src/batch-*.ts' | xargs -0 sed -n 1,3p",
         "git show --name-only --format= HEAD | sort -u | xargs wc -l",
         "ls src | xargs -n1 echo"
       ]

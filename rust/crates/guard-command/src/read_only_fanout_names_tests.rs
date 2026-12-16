@@ -14,6 +14,8 @@ fn tracked_names_are_rooted_only_when_every_pathspec_names_a_folder() {
         (&["*.ts"], Names::Bare),
         (&["src", "*.md"], Names::Bare),
         (&["--", "-x"], Names::Bare),
+        (&["src/../-x"], Names::Bare),
+        (&["src", "docs/.."], Names::Bare),
         (&[":!src/vendor"], Names::Bare),
         (&["--others", "--exclude-standard"], Names::Bare),
     ] {

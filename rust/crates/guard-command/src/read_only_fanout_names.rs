@@ -6,12 +6,12 @@
 //! child keeps its own, and a run that cannot be proven still goes through the
 //! workspace sandbox.
 //!
-//! What a printed name can do to the child depends on how it can begin. A
-//! pathspec such as `src/*.ts` puts `src/` in front of every name
-//! `git ls-files` prints. Everything else here can print a name that begins
-//! with a dash, which the child would read as an option, so those producers
-//! feed only children with no option that runs or writes anything. `rg` has
-//! `--pre` and `sed` has `-i`, so both need the rooted form.
+//! A printed name can reach the child as an option in two ways: it begins with
+//! a dash, or `xargs` splits it at a space and a later word does. `rg` has
+//! `--pre` and `sed` has `-i`, so both need names that rule out each: a
+//! pathspec such as `src/*.ts`, which puts `src/` in front of every name
+//! `git ls-files` prints, and `xargs -0`, which never splits a name. The other
+//! children have no option that runs or writes anything.
 
 use crate::CommandSegmentV1;
 
@@ -46,6 +46,8 @@ fn tracked_names(arguments: &[String]) -> Option<Names> {
     let rooted = included.peek().is_some()
         && included.all(|pathspec| {
             pathspec.starts_with(|first: char| first.is_ascii_alphanumeric() || first == '_')
+                // Git resolves `src/../-x` to the name `-x`.
+                && !pathspec.split('/').any(|part| part == "..")
         });
     Some(if rooted { Names::Rooted } else { Names::Bare })
 }
@@ -131,7 +133,7 @@ pub(super) fn xargs_follows(
         && previous.execution_context == execution_context
         && printed_names(previous).is_some_and(|names| {
             super::xargs(arguments).is_some_and(|xargs| {
-                names == Names::Rooted
+                (names == Names::Rooted && xargs.null_separated)
                     || xargs
                         .child
                         .first()

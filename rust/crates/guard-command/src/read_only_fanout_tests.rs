@@ -75,6 +75,7 @@ fn xargs_accepts_safe_options_only() {
             .unwrap()
             .null_separated
     );
+    assert!(xargs(&args(&["-0", "sed", "-n", "1,5p"])).is_some());
     for case in [
         &["-I{}", "cat", "{}"][..],
         &["-I", "{}", "cat"],
@@ -85,6 +86,8 @@ fn xargs_accepts_safe_options_only() {
         &["-0"],
         &["-a", "list", "cat"],
         &["-n", "x", "cat"],
+        // A name holding a space would reach `sed` as an option.
+        &["sed", "-n", "1,5p"],
     ] {
         assert!(xargs(&args(case)).is_none(), "{case:?}");
     }
@@ -146,6 +149,7 @@ fn a_line_window_between_a_producer_and_xargs_keeps_its_reading() {
         "find src -type f -name '*.rs' | head -n 50 | xargs grep -l x",
         "rg -l TODO src | head --lines=5 | xargs wc -l",
         "fd -t f -e rs . src | head -20 | xargs rg -l x",
+        "rg -l TODO src | head -5 | head -2 | xargs wc -l",
     ] {
         assert_eq!(confidence(command), "exact", "{command}");
     }
@@ -158,8 +162,8 @@ fn a_line_window_between_a_producer_and_xargs_keeps_its_reading() {
         // Following and other options are not a line window.
         "rg -l TODO src | tail -f | xargs wc -l",
         "rg -l TODO src | head -n x | xargs wc -l",
-        // Two windows, a window with no producer, and a root-less producer.
-        "rg -l TODO src | head -5 | head -2 | xargs wc -l",
+        // Five filters, a window with no producer, and a root-less producer.
+        "rg -l TODO src | sort | uniq | head -9 | tail -5 | head -2 | xargs wc -l",
         "echo a | head -1 | xargs cat",
         "rg -l TODO | head -5 | xargs wc -l",
         // The child is still read: no writer, no interpreter.

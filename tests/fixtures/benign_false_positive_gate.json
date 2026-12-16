@@ -74013,7 +74013,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git ls-files 'src/batch-*.ts' | xargs sed -n 1,3p"
+        "command": "git ls-files -z 'src/batch-*.ts' | xargs -0 sed -n 1,3p"
       },
       "cwd": "worktree",
       "expect": "allow"
