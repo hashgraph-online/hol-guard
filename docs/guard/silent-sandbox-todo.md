@@ -281,12 +281,20 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 17: Supply-chain mediation
 
-- [ ] **GSB-T180** Registry mediation in the broker at fetch time, by resolved version and integrity hash.
-- [ ] **GSB-T181** Minimum release age, with an ADR for the default.
+- [x] **GSB-T180** Registry mediation in the broker at fetch time, by resolved version and integrity hash.
+  - The broker reads each artifact whole and decides before any byte reaches the box: a bad verdict blocks, a lockfile pin (`package-lock.json`, `bun.lock`, `uv.lock`) passes on matching integrity and blocks on a mismatch, first-party packages pass, a clean verdict passes once old enough, and anything else is held. Off until the gate sets `package_verdicts`, because the verdict feed that fills the cache is not built yet.
+  - An artifact is fetched whole (range headers are dropped, and any success but a complete 200 is refused). An archive-looking path that names no artifact is refused. Guard's own package names pass only from the public npm and PyPI file hosts. A registry only the project's files name keeps the web-read method, target and budget limits. A host that is both a repository remote and a registry still has its downloads judged.
+  - Limit: a registry the broker lends a credential to keeps the credential route, and its downloads are not judged. The gate must not count package verdicts as the protection for a lent registry until that route judges artifacts too.
+- [x] **GSB-T181** Minimum release age, with an ADR for the default.
+  - 72 hours, in [ADR 0029](adr/0029-package-verdicts-at-fetch.md). A lockfile pin and an approved verdict skip it.
 - [ ] **GSB-T182** New-dependency rule and the held preview: publisher, age, install scripts.
+  - Open: the broker records each hold once per artifact (`Packages::holds`), but nothing turns a hold into a review card yet, and an approval does not yet write an approved verdict.
 - [ ] **GSB-T183** Ephemeral package runners take the same verdict path.
-- [ ] **GSB-T184** Bad-verdict block text for the agent and the person.
+  - Open: a runner that downloads inside the box already meets the broker's verdict; the hook and `PATH` shim routes still answer from their own rules.
+- [x] **GSB-T184** Bad-verdict block text for the agent and the person.
+  - `broker_package_held`, `broker_package_blocked` and `broker_registry_write` each carry a refusal text that names what happened and what the person can do.
 - [ ] **GSB-T185** Gauntlet pairs. The eight existing package protection cases keep their outcome half (the install canary file is never written) and gain a broker verdict as the enforced mechanism. Add the benign halves the README says are missing: a lockfile-pinned install with matching integrity is silent, a first-party package is silent, and a custom registry source is covered both ways. The four vulnerable-runtime cases are unchanged.
+  - Benign and protection halves added as broker cases: a lockfile-pinned download, a first-party wheel, an unpinned tarball held, and the same pin and hold through a registry the repository's `.npmrc` names. Open: the eight existing package protection cases are unchanged; they gain the broker verdict once package verdicts are on by default.
 
 ### PR 18: Secrets in the box
 
