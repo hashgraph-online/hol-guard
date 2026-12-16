@@ -91,12 +91,13 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
     return () => onInviteSetup(false);
   }, [pending, onInviteSetup]);
   useEffect(() => {
-    // Keep the callback mounted while the user signs in in another tab.
-    if (consent) return;
+    // Both recovery screens hide the profile list and draft. Let the user
+    // switch tabs to sign in or request renewal before rechecking scope.
+    if (consent || error instanceof NetworkAlphaAccessRequired) return;
     const hide = () => { if (document.hidden) close(); };
     document.addEventListener("visibilitychange", hide);
     return () => document.removeEventListener("visibilitychange", hide);
-  }, [consent]);
+  }, [consent, error]);
 
   async function run(input: ProfileAction = { action: "list" }) {
     if (active.current || inviteExpired) return;

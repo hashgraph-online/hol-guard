@@ -2564,13 +2564,13 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     return () => onInviteSetup(false);
   }, [pending, onInviteSetup]);
   reactExports.useEffect(() => {
-    if (consent) return;
+    if (consent || error instanceof NetworkAlphaAccessRequired) return;
     const hide = () => {
       if (document.hidden) close();
     };
     document.addEventListener("visibilitychange", hide);
     return () => document.removeEventListener("visibilitychange", hide);
-  }, [consent]);
+  }, [consent, error]);
   async function run(input = { action: "list" }) {
     if (active.current || inviteExpired) return;
     active.current = true;
