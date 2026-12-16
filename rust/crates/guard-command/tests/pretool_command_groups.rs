@@ -377,7 +377,9 @@ fn a_descriptor_sink_inside_a_group_reads_as_written() {
             // file `1}` and writes it.
             ("(cat package.json >&1}) && ls", false),
             ("{ cat package.json >&1} ; } && ls", false),
-            ("(cat package.json >& out) && ls", false),
+            // `>& out` is the older spelling of `&> out`, judged as that write.
+            ("(cat package.json >& out) && ls", true),
+            ("(cat package.json >& ~/out) && ls", false),
             ("(cat package.json 2>/dev/null </dev/null) && ls", false),
             // A sink after the group opens no file either. The blanked text
             // hands it to the last command only, which changes where output
