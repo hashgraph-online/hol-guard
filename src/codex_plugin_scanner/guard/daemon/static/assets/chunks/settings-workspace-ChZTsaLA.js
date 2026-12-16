@@ -1,4 +1,4 @@
-import { r as reactExports, bo as fetchResolvedApprovalGate, j as jsxRuntimeExports, A as ActionButton, bp as ApprovalProofModal, T as Tag, bq as PROTECTION_POSTURE_COPY, br as POSTURE_OUTCOME_COLUMNS, bs as harnessPostureRows, bt as overrideRows, bf as harnessRowTone, bu as harnessPostureSummary, bv as joinNames, bw as sortHarnessRows, bx as globalPosture, by as selectHarnessPosture, bz as restartHarnessWatch, g as HiMiniMagnifyingGlass, bA as harnessWatchPrompt, bB as harnessPostureOptions, bC as canRestartHarnessWatch, bi as HiMiniEye, aH as HiMiniShieldCheck, bh as harnessRowStatus, bD as PULSE_FACE_SCAN_OPTIONS, bE as authorizeApprovalGatePulseSetup, bF as confirmApprovalGatePulseEnrollment, bG as waitForPulseApproval, v as fetchWithGuardAuth, bH as beginApprovalGatePulseEnrollment, bI as GuardModalLayer, Q as SectionLabel, aO as HiMiniXMark, bJ as SelectMenu, bK as disableApprovalGatePulse, bL as setApprovalGatePulseShowCommand, bM as recoverApprovalGatePulse, P as HiMiniBeaker, d as HiMiniSquares2X2, n as HiMiniLockClosed, bN as HiMiniBellAlert, bO as HiMiniAdjustmentsHorizontal, bP as HiMiniGlobeAlt, c as HiMiniCircleStack, aR as HiMiniCloud, bQ as TabBar, $ as HiMiniChevronRight, aT as useFocusTrap, bR as fetchCloudReviewSettings, i as HiMiniArrowPath, bS as ApprovalProofFieldInputs, bT as isApprovalProofSubmitDisabled, bU as buildApprovalProofCredentials, bV as changeCloudReviewSettings, a as HiMiniCommandLine, bW as isRecord$1, bX as HiMiniArrowTopRightOnSquare, Z as contextStatusCopy, bY as engineLabel, ad as HiMiniCheckCircle, aU as HiMiniExclamationTriangle, bZ as HiMiniPauseCircle, a1 as harnessDisplayName, b_ as listContextAgentSessions, b$ as HiMiniLink, S as SettingsSaveProofModal, c0 as revokeContextAgentSession, c1 as grantContextWorkspace, c2 as authorizeContextAgentSession, c3 as ContextAssistanceApiError, q as ask, c4 as parseContextScope, c5 as validContextBrokerRevision, c6 as isGuardDemoMode, c7 as commitDashboardLocation, c8 as HiMiniArrowUturnLeft, ab as HiMiniPencilSquare, c9 as HiMiniCodeBracketSquare, b as HiMiniFolder, ac as HiMiniDocumentText, e as HiMiniComputerDesktop, ca as HiMiniHome, a6 as HiMiniCheck, cb as HiMiniFolderPlus, cc as HiMiniClock, l as listContextWorkspaces, cd as HiMiniFolderOpen, ce as refusal, cf as manageContextWorkspace, cg as compileWorkspaceContext, ae as HiMiniArrowRight, ch as HiMiniChatBubbleLeftEllipsis, ci as HiMiniDocumentMagnifyingGlass, cj as HiMiniPower, ck as HiMiniEyeSlash, cl as HiMiniCpuChip, cm as HiMiniAcademicCap, aS as HiMiniQuestionMarkCircle, au as HiMiniClipboardDocument, cn as HiMiniArrowLeft, aN as HiMiniSparkles, co as subscribeDashboardLocation, cp as HiMiniChatBubbleLeftRight, cq as parseContextAssistanceStatus, cr as fetchContextInstallations, cs as turnOnJob, ct as shouldResumeTurnOn, cu as turnOnRequestedAt, cv as forgetTurnOn, cw as rememberTurnOn, cx as forgetTurnOnClick, cy as rememberTurnOnJob, f as fetchContextAssistance, Y as controlContextAssistance, cz as HiMiniArrowDownTray, cA as downloadBlob, cB as savedEvidenceCopy, cC as guardAwareHref, cD as ConfirmDialog, cE as fetchContextData, cF as forgetContextHistory, cG as forgetSavedEvidence, cH as resolveProtectionLevelCopy, cI as useConfirmDialog, w as fetchSettings, cJ as fetchRuntimeSnapshot, cK as clearHarnessWatchOverrides, cL as withHarnessPosturePatch, cM as updateSettings, cN as clearPolicy, cO as clearReviewQueue, cP as revokeApprovalGateCooldown, cQ as disableApprovalGateTotp, cR as importSettings, cS as resetSettings, cT as resolveSettingsSaveProofKind, cU as requiresSettingsSaveProof, cV as enrollApprovalGateTotp, cW as verifyApprovalGateTotp, cX as clearEvidence, cY as exportDiagnostics, cZ as repairApprovalCenter, c_ as exportSettings, c$ as setupDesktopNotifications, aP as EmptyState, d0 as settingsWatchBannerModel, W as WorkspacePageHeader, aE as WatchProtectionBanner, d1 as navigateFromAnchor, a5 as HiMiniChevronDown, B as Badge, d2 as resolveSettingsSaveProofModalCopy, d3 as humanizeList, d4 as isProtectionPosture, d5 as deriveProtectionPosture, d6 as normalizeHarnessPostures, d7 as approvalGateCooldownLabel } from "../guard-dashboard.js";
+import { r as reactExports, bo as fetchResolvedApprovalGate, j as jsxRuntimeExports, A as ActionButton, bp as ApprovalProofModal, T as Tag, bq as PROTECTION_POSTURE_COPY, br as POSTURE_OUTCOME_COLUMNS, bs as harnessPostureRows, bt as overrideRows, bf as harnessRowTone, bu as harnessPostureSummary, bv as joinNames, bw as sortHarnessRows, bx as globalPosture, by as selectHarnessPosture, bz as restartHarnessWatch, g as HiMiniMagnifyingGlass, bA as harnessWatchPrompt, bB as harnessPostureOptions, bC as canRestartHarnessWatch, bi as HiMiniEye, aH as HiMiniShieldCheck, bh as harnessRowStatus, bD as PULSE_FACE_SCAN_OPTIONS, bE as authorizeApprovalGatePulseSetup, bF as confirmApprovalGatePulseEnrollment, bG as waitForPulseApproval, v as fetchWithGuardAuth, bH as beginApprovalGatePulseEnrollment, bI as GuardModalLayer, Q as SectionLabel, aO as HiMiniXMark, bJ as SelectMenu, bK as disableApprovalGatePulse, bL as setApprovalGatePulseShowCommand, bM as recoverApprovalGatePulse, P as HiMiniBeaker, d as HiMiniSquares2X2, n as HiMiniLockClosed, bN as HiMiniBellAlert, bO as HiMiniAdjustmentsHorizontal, bP as HiMiniGlobeAlt, c as HiMiniCircleStack, aR as HiMiniCloud, bQ as TabBar, $ as HiMiniChevronRight, aT as useFocusTrap, bR as fetchCloudReviewSettings, i as HiMiniArrowPath, bS as ApprovalProofFieldInputs, bT as isApprovalProofSubmitDisabled, bU as buildApprovalProofCredentials, bV as changeCloudReviewSettings, a as HiMiniCommandLine, bW as isRecord$1, bX as HiMiniArrowTopRightOnSquare, Z as contextStatusCopy, bY as engineLabel, ad as HiMiniCheckCircle, aU as HiMiniExclamationTriangle, bZ as HiMiniPauseCircle, a1 as harnessDisplayName, b_ as listContextAgentSessions, b$ as HiMiniLink, S as SettingsSaveProofModal, c0 as revokeContextAgentSession, l as listContextWorkspaces, c1 as grantContextWorkspace, c2 as authorizeContextAgentSession, c3 as ContextAssistanceApiError, q as ask, c4 as parseContextScope, c5 as validContextBrokerRevision, c6 as isGuardDemoMode, c7 as commitDashboardLocation, c8 as HiMiniArrowUturnLeft, ab as HiMiniPencilSquare, c9 as HiMiniCodeBracketSquare, b as HiMiniFolder, ac as HiMiniDocumentText, e as HiMiniComputerDesktop, ca as HiMiniHome, a6 as HiMiniCheck, cb as HiMiniFolderPlus, cc as HiMiniClock, cd as HiMiniFolderOpen, ce as refusal, cf as manageContextWorkspace, cg as compileWorkspaceContext, ae as HiMiniArrowRight, ch as HiMiniChatBubbleLeftEllipsis, ci as HiMiniDocumentMagnifyingGlass, cj as HiMiniPower, ck as HiMiniEyeSlash, cl as HiMiniCpuChip, cm as HiMiniAcademicCap, aS as HiMiniQuestionMarkCircle, au as HiMiniClipboardDocument, cn as HiMiniArrowLeft, aN as HiMiniSparkles, co as subscribeDashboardLocation, cp as HiMiniChatBubbleLeftRight, cq as parseContextAssistanceStatus, cr as fetchContextInstallations, cs as turnOnJob, ct as shouldResumeTurnOn, cu as turnOnRequestedAt, cv as forgetTurnOn, cw as rememberTurnOn, cx as forgetTurnOnClick, cy as rememberTurnOnJob, f as fetchContextAssistance, Y as controlContextAssistance, cz as HiMiniArrowDownTray, cA as downloadBlob, cB as savedEvidenceCopy, cC as guardAwareHref, cD as ConfirmDialog, cE as fetchContextData, cF as forgetContextHistory, cG as forgetSavedEvidence, cH as resolveProtectionLevelCopy, cI as useConfirmDialog, w as fetchSettings, cJ as fetchRuntimeSnapshot, cK as clearHarnessWatchOverrides, cL as withHarnessPosturePatch, cM as updateSettings, cN as clearPolicy, cO as clearReviewQueue, cP as revokeApprovalGateCooldown, cQ as disableApprovalGateTotp, cR as importSettings, cS as resetSettings, cT as resolveSettingsSaveProofKind, cU as requiresSettingsSaveProof, cV as enrollApprovalGateTotp, cW as verifyApprovalGateTotp, cX as clearEvidence, cY as exportDiagnostics, cZ as repairApprovalCenter, c_ as exportSettings, c$ as setupDesktopNotifications, aP as EmptyState, d0 as settingsWatchBannerModel, W as WorkspacePageHeader, aE as WatchProtectionBanner, d1 as navigateFromAnchor, a5 as HiMiniChevronDown, B as Badge, d2 as resolveSettingsSaveProofModalCopy, d3 as humanizeList, d4 as isProtectionPosture, d5 as deriveProtectionPosture, d6 as normalizeHarnessPostures, d7 as approvalGateCooldownLabel } from "../guard-dashboard.js";
 import { p as planGuardHookRemoval, r as removeAllGuardHooks, a as GuardRepairRequestError, G as GuardRepairControl } from "./guard-repair-control-DFXg6e_i.js";
 import { f as filterSettingsBySearch, R as RISK_CONTROL_CONSEQUENCES } from "./app-catalog-B4VNRSTz.js";
 import { Q as QRCode } from "./index-CvgQ7WCf.js";
@@ -2739,6 +2739,16 @@ const CONNECTABLE_APPS = [
   "omp"
 ];
 const folderName$1 = (path) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+function accessSummary(review) {
+  const notes = !review.read ? "Shared notes are off." : review.propose ? "It can read approved notes and suggest new ones for review." : "It can read approved notes only.";
+  return notes + (review.saved?.network_context_admission || review.saved?.network_context_workspace_id ? " Results may include reviewed Network context." : "");
+}
+function sameFiles(paths, reviewed) {
+  return paths.length === reviewed.length && paths.every((path, index) => path === reviewed[index]);
+}
+function accessChanged() {
+  return new ContextAssistanceApiError("context_access_changed", "Project access changed. Refresh the page and review access again.");
+}
 function appScope(scopes, workspace, app) {
   return scopes.find((scope) => !scope.revoked && scope.workspace === workspace && scope.app === app);
 }
@@ -2763,7 +2773,26 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
   const projectOptions = projects.map((workspace) => ({ value: workspace, label: folderName$1(workspace), description: workspace }));
   const appOptions = CONNECTABLE_APPS.map((app) => ({ value: app, label: harnessDisplayName(app) }));
   const choice = (session) => choices[session.session_id] ?? { read: false, propose: false };
-  const choose = (session, change) => setChoices((values) => ({ ...values, [session.session_id]: { ...choice(session), ...change } }));
+  const choose = (session, change) => setChoices((values) => ({ ...values, [session.session_id]: {
+    ...choice(session),
+    ...change.app || change.workspace ? { read: false, propose: false } : {},
+    ...change
+  } }));
+  function reviewFor(session) {
+    const { workspace, app, read, propose } = choice(session);
+    if (!workspace || !app || !projects.includes(workspace)) return null;
+    const saved = appScope(scopes, workspace, app);
+    if (saved && !saved.sharing) return null;
+    return {
+      session,
+      workspace,
+      app,
+      saved,
+      files: saved?.sources.map((source) => source.path) ?? pickedFiles(scopes, workspace),
+      read: saved?.sharing?.notes.read ?? (sharingAllowed && read),
+      propose: saved?.sharing?.notes.propose ?? (sharingAllowed && read && propose)
+    };
+  }
   const refresh = reactExports.useCallback(async () => {
     if (!allowed || pending.current) return;
     const id2 = ++revision.current;
@@ -2800,10 +2829,9 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
       if (timer !== null) window.clearInterval(timer);
     };
   }, [allowed, generation, refresh]);
-  async function perform(session, credentials, revoke = false) {
+  async function perform(session, review, credentials) {
     if (pending.current) return;
-    const { workspace, app, read, propose } = choice(session);
-    if (!revoke && (dirty || !workspace || !app)) return;
+    if (review && (dirty || !allowed)) return;
     pending.current = true;
     const id2 = ++revision.current;
     request.current?.abort();
@@ -2812,22 +2840,26 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
     setBusy(true);
     setError(null);
     try {
-      if (revoke) await revokeContextAgentSession(session.session_id, controller.signal);
+      if (!review) await revokeContextAgentSession(session.session_id, controller.signal);
       else {
-        let scope = appScope(scopes, workspace, app);
+        const { workspace, app, saved, files, read, propose } = review;
+        const latest = await listContextWorkspaces(controller.signal);
+        let scope = appScope(latest, workspace, app);
+        if (scope?.scope_id !== saved?.scope_id || scope?.policy_revision !== saved?.policy_revision || scope?.network_context_admission !== saved?.network_context_admission || scope?.network_context_workspace_id !== saved?.network_context_workspace_id || !latest.some((item) => !item.revoked && item.workspace === workspace) || !sameFiles(scope?.sources.map((source) => source.path) ?? pickedFiles(latest, workspace), files)) throw accessChanged();
         let proof = credentials;
         if (!scope) {
           scope = await grantContextWorkspace(
             workspace,
-            pickedFiles(scopes, workspace),
+            files,
             credentials,
             controller.signal,
             app,
-            sharingAllowed ? { read, propose: read && propose } : void 0
+            sharingAllowed ? { read, propose } : void 0
           );
           onGranted?.(scope);
           proof = credentials?.currentPassword ? { currentPassword: credentials.currentPassword } : credentials;
         }
+        if (scope.revoked || scope.app !== app || scope.workspace !== workspace || !sameFiles(scope.sources.map((source) => source.path), files) || scope.sharing?.notes.read !== read || scope.sharing.notes.propose !== propose) throw accessChanged();
         await authorizeContextAgentSession(session.session_id, scope.scope_id, proof, controller.signal);
       }
       if (revision.current === id2) setConfirm(null);
@@ -2841,12 +2873,11 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
       }
     }
   }
-  const asked = confirm ? choice(confirm) : null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Connect another app", className: "space-y-4", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-end justify-between gap-x-6 gap-y-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: versionHeading, children: "Connect another app" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: versionLead, children: "Apps with automatic prompt context (Claude Code, Codex, Devin, Pi, Oh My Pi, Muse, ZCode, Kimi, Qoder and Cline) need nothing here. Other apps, like Cursor, can ask CIGAR for files through Guard's tool server (MCP). When one asks, it shows up here with a short code. Check it matches the code your app shows, then choose the project." })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: versionLead, children: "Apps with automatic prompt context can already use CIGAR. To connect through Guard’s tool server (MCP), match the code here with the one in your app. Guard can’t identify the app from the connection. Only connect if you requested it and the codes match." })
       ] }),
       allowed ? /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { className: versionQuiet, type: "button", disabled: busy, onClick: () => {
         setError(null);
@@ -2860,6 +2891,7 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
       error || statusError ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "cigar-note", children: error ?? statusError }) : null,
       sessions.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: empty$1, children: "No app is asking to connect right now." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-3", children: sessions.map((session) => {
         const current = choice(session);
+        const review = reviewFor(session);
         const connected = scopes.find((scope) => scope.scope_id === session.scope_id);
         return /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "section",
@@ -2913,7 +2945,14 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
                     )
                   ] })
                 ] }),
-                sharingAllowed && projects.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-0.5 rounded-xl bg-surface-1/70 px-3 py-1.5 text-sm text-brand-dark/80", children: [
+                review?.saved ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "break-words rounded-xl bg-surface-1 px-3 py-3 text-sm text-brand-dark", children: [
+                  "Saved access for ",
+                  harnessDisplayName(review.app),
+                  " in ",
+                  review.workspace,
+                  ". ",
+                  accessSummary(review)
+                ] }) : current.app && current.workspace && !review ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Refresh the page to verify project access before connecting." }) : sharingAllowed && review ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-0.5 rounded-xl bg-surface-1/70 px-3 py-1.5 text-sm text-brand-dark/80", children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 cursor-pointer items-center gap-3", children: [
                     /* @__PURE__ */ jsxRuntimeExports.jsx(
                       "input",
@@ -2946,16 +2985,17 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
                   {
                     className: versionPrimary,
                     type: "button",
-                    disabled: busy || dirty || !current.app || !current.workspace,
+                    disabled: busy || dirty || !review,
                     onClick: () => {
-                      if (gate?.enabled) setConfirm(session);
-                      else void perform(session);
+                      if (!review) return;
+                      if (gate?.enabled) setConfirm(review);
+                      else void perform(session, review);
                     },
                     children: "Connect"
                   }
                 )
               ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all text-sm text-brand-dark/75", children: connected ? `${harnessDisplayName(connected.app)} · ${folderName$1(connected.workspace)}` : "This project is gone. Disconnect, then connect the app again." }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: versionQuiet + " text-red-700 hover:bg-red-50 hover:text-red-800", type: "button", disabled: busy, onClick: () => void perform(session, void 0, true), children: session.phase === "pending" ? "Turn down" : "Disconnect" })
+              /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: versionQuiet + " text-red-700 hover:bg-red-50 hover:text-red-800", type: "button", disabled: busy, onClick: () => void perform(session), children: session.phase === "pending" ? "Turn down" : "Disconnect" })
             ]
           }
         ) }, session.session_id);
@@ -2968,7 +3008,7 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
         mode: "verify-save",
         gate,
         title: "Connect this app",
-        detail: asked?.app && asked.workspace ? `${harnessDisplayName(asked.app)} (code ${confirm?.session_id ?? ""}) can ask CIGAR for files in ${folderName$1(asked.workspace)} for the next few minutes.${sharingAllowed ? ` Shared notes: ${asked.read ? "it can read the ones you approved" : "off"}${asked.read && asked.propose ? ", and it can suggest new ones for you to review" : ""}.` : ""} This does not approve any command.` : "",
+        detail: confirm ? `${harnessDisplayName(confirm.app)} (code ${confirm.session.session_id}) can ask CIGAR for context from ${confirm.workspace} for the next few minutes. ${accessSummary(confirm)} This does not approve any command.` : "",
         confirmLabel: "Connect",
         pending: busy,
         error,
@@ -2976,7 +3016,7 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
           if (!busy) setConfirm(null);
         },
         onConfirm: (credentials) => {
-          if (confirm) void perform(confirm, credentials);
+          if (confirm) void perform(confirm.session, confirm, credentials);
         }
       }
     )

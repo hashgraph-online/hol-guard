@@ -4,7 +4,8 @@ import { defaultSettingsPayload, emptyInventoryPayload, emptyPoliciesPayload, em
 import { chooseMenuOption } from "./select-menu";
 
 const ready = JSON.parse(readFileSync(new URL("../src/context-assistance/fixtures/intent-state.json", import.meta.url), "utf8")).native_test.ready_observation;
-const installation = { runtime_id: ready.preferences.runtime_id, qualification: "guard_builtin", builtin: true, python_version: null, platform: "darwin-arm64", worker_fingerprint: ready.runtime.worker_fingerprint };
+const installation = { runtime_id: ready.preferences.runtime_id, qualification: "local_candidate", python_version: ready.runtime.interpreter.version,
+  platform: ready.runtime.interpreter.platform, worker_fingerprint: ready.runtime.worker_fingerprint };
 
 type Call = { path: string; method: string; body: any };
 const readOnlyActions = new Set(["list"]);
@@ -17,7 +18,7 @@ function savedDiagnostic(savedEnabled: boolean, resting: boolean) {
   return resting ? "runtime_resting" : "runtime_not_verified";
 }
 
-async function fixture(page: Page, registered = true, savedEnabled = false, documents = false, resting = false) {
+async function fixture(page: Page, registered = true, savedEnabled = false, documents = false, resting = false, pairing = false) {
   const calls: Call[] = [];
   const sources = { ...ready.preferences.sources, ...(documents ? { workspace_documents: true, source_set_id: "selected-workspaces" } : {}) };
   let status = { ...ready, availability: savedEnabled ? "unavailable" : "off", requested_enabled: savedEnabled, effective_enabled: false,
@@ -25,6 +26,11 @@ async function fixture(page: Page, registered = true, savedEnabled = false, docu
     preferences: { ...ready.preferences, sources, enabled: savedEnabled, runtime_id: savedEnabled ? installation.runtime_id : "" },
     effective_preferences: { ...ready.effective_preferences, sources, enabled: savedEnabled, runtime_id: savedEnabled ? installation.runtime_id : "" },
     installation_options: null };
+  if (pairing) {
+    const preferences = { ...status.preferences, features: { ...ready.preferences.features, agent_context: true, shared_agents: true } };
+    status = { ...status, availability: "ready", effective_enabled: true, diagnostic: null, runtime: { ...ready.runtime, shared_compile_verified: true },
+      preferences, effective_preferences: preferences };
+  }
   let settings = { ...defaultSettingsPayload, settings: { ...defaultSettingsPayload.settings,
     context_assistance: status.preferences, context_assistance_requested: status.preferences,
     approval_gate: { enabled: true, configured: true, cooldown_seconds: 0, cooldown_active: false,
@@ -72,6 +78,8 @@ async function fixture(page: Page, registered = true, savedEnabled = false, docu
       const sources = (body.input.sources as string[]).map((file, index) => ({ source_id: "source:" + index, path: file, sha256: "b".repeat(64), documents: 1 }));
       result = { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { scope_id: "scope:my-app", workspace: body.input.workspace,
         app: body.input.app, policy_revision: "a".repeat(64), retained_contexts: 0, revoked: false, sources } };
+    } else if (path === "/v1/context-assistance/workspace-grant" && body.input.action === "authorize_agent") {
+      result = { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { scope_id: body.input.scope_id } };
     } else if (path === "/v1/context-assistance/workspace" && body.input.action === "list") {
       result = { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { scopes: [] } };
     }
@@ -104,6 +112,48 @@ function folderListing(body: { mode?: string; path?: string }) {
 
 const PROMISE = "Every prompt you send in Claude Code, Codex, Pi or Oh My Pi gets the few project files that match it.";
 const noHorizontalScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+for (const shared of [true, false]) {
+  test("pairing reviews saved app access and binds approval to the grant, sharing " + shared, async ({ page, baseURL }) => {
+    const calls = await fixture(page, true, true, true, false, true);
+    const workspace = "/Projects/my-app";
+    const scope = { scope_id: "scope:saved", workspace, app: "cursor", policy_revision: "a".repeat(64), retained_contexts: 0,
+      revoked: false, sources: [], network_context_admission: shared, sharing: { mode: "shared_broker", client_lease_seconds: 300,
+        notes: { read: shared, propose: shared, documents: 0, revision: null } } };
+    await page.route("**/v1/context-assistance/workspace", async (route) => {
+      const result = route.request().postDataJSON().input.action === "list_agents"
+        ? { agent_sessions: [{ session_id: "pair-01", phase: "pending", scope_id: null, expires_in_seconds: 200 }] }
+        : { scopes: [scope] };
+      await route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result } });
+    });
+    await page.goto(`/cigar?guardDaemon=${baseURL}&section=access`);
+    const panel = page.getByRole("region", { name: "App connection pair-01" });
+    await chooseMenuOption(panel.getByRole("combobox", { name: "Which project?" }), workspace);
+    const app = panel.getByRole("combobox", { name: "Which app is this?" });
+    await chooseMenuOption(app, "cline");
+    await panel.getByRole("checkbox", { name: /read shared notes/ }).check();
+    await chooseMenuOption(app, "cursor");
+    await expect(panel.getByRole("checkbox")).toHaveCount(0);
+    const access = shared ? "It can read approved notes and suggest new ones for review." : "Shared notes are off.";
+    await expect(panel).toContainText(access);
+    await panel.getByRole("button", { name: "Connect", exact: true }).click();
+    const proof = page.getByRole("dialog", { name: "Connect this app" });
+    await expect(proof).toContainText(workspace);
+    await expect(proof).toContainText(access);
+    await expect(proof.getByText(/reviewed Network context/)).toHaveCount(shared ? 1 : 0);
+    if (shared) scope.scope_id = "scope:replacement";
+    await proof.getByLabel("Approval password").fill("pair-test-proof");
+    await proof.getByRole("button", { name: "Connect", exact: true }).click();
+    const grants = () => calls.filter((call) => call.path.endsWith("/workspace-grant")).map((call) => call.body.input);
+    if (shared) {
+      await expect(proof).toContainText("Project access changed");
+      expect(grants()).toEqual([]);
+    } else {
+      await expect.poll(grants).toEqual([{ action: "authorize_agent", scope_id: "scope:saved", session_id: "pair-01" }]);
+      await expect(proof).toHaveCount(0);
+    }
+  });
+}
 
 for (const width of [1440, 790, 390, 320]) {
   test("CIGAR home tells the story and every section is one tab away at " + width + "px", async ({ page }, testInfo) => {
