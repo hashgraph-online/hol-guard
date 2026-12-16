@@ -96,7 +96,7 @@ pub(super) fn safe_tar_arguments(
             .iter()
             .any(|name| STEERING_VARIABLES.contains(&name.to_ascii_uppercase().as_str()))
         // A quoted `~` stays a folder of that name under the working directory.
-        || !super::directory_targets::home_targets_unquoted(segment)
+        || !crate::pretool::directory_targets::home_targets_unquoted(segment)
     {
         return false;
     }
