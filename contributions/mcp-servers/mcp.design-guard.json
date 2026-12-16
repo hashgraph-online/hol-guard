@@ -1,7 +1,7 @@
 {
   "schemaVersion": "guard.mcp-server-contribution.v1",
   "id": "mcp.design-guard",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "Design Guard MCP",
   "description": "Design Guard by Madhav Sharma (madhav669): AST-based design-system linter, deterministic framework-migration codemod, and guarded UI component generator for React, Next.js, React Native, Svelte, Vue, SwiftUI, and Jetpack Compose. Off until you turn it on.",
   "trustClass": "external",
@@ -21,7 +21,7 @@
   "launch": {
     "kind": "package-launcher",
     "command": "npx",
-    "package": "@madhavsharmaofficial/design-guard-mcp@0.1.4"
+    "package": "@madhavsharmaofficial/design-guard-mcp@0.2.1"
   },
   "riskClasses": [
     "external-filesystem-read",
@@ -64,6 +64,6 @@
     "check_code, list_design_tokens, and list_components are read-only (readOnlyHint: true) and run locally with no network calls.",
     "When OPENAI_API_KEY or DESIGN_GUARD_LLM_API_KEY is set, a React migrate_code call with fromVersion and no deterministic patches sends up to 2,000 source characters to an LLM endpoint.",
     "Unset LLM API keys or restrict migrate_code and generate_guarded_component if source must never leave the machine.",
-    "Pin @madhavsharmaofficial/design-guard-mcp@0.1.4 when launching via npx."
+    "Pin @madhavsharmaofficial/design-guard-mcp@0.2.1 when launching via npx."
   ]
 }
