@@ -12,7 +12,7 @@ mod arithmetic;
 #[path = "for_loop_unroll_body.rs"]
 pub(super) mod body;
 #[path = "for_loop_unroll_brace.rs"]
-mod brace;
+pub(super) mod brace;
 #[path = "for_loop_unroll_conditional.rs"]
 mod conditional;
 #[path = "for_loop_unroll_counted.rs"]
@@ -339,7 +339,7 @@ fn unrolled<'a>(
 /// in front of the unrolled list. If `cd` fails the loop never runs, while the
 /// unrolled list may still run its later items; the unrolled form can only do
 /// more, so admitting it still covers the loop.
-fn cd_prefix(command: &str) -> Option<(String, &str)> {
+pub(super) fn cd_prefix(command: &str) -> Option<(String, &str)> {
     let Some(rest) = keyword(command, "cd") else {
         return Some((String::new(), command));
     };
