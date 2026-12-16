@@ -114,7 +114,6 @@ def test_live_fallback_projects_once_without_repeating_an_audited_lookup(peer: s
 
     class Store(_OneCallStore):
         def get_approval_request(self, request_id: str) -> dict[str, object]:
-            assert peer != "published"
             return {
                 "request_id": "other" if peer == "mismatch" else request_id,
                 "resolution_action": "allow",
@@ -152,9 +151,11 @@ def test_live_fallback_projects_once_without_repeating_an_audited_lookup(peer: s
             assert reply["previous"] == {"status": "sent"}
         else:
             assert reply == projection
-    expected = ["published"]
-    if peer not in {"published", "mismatch"}:
-        expected.append("gathered")
+    expected = []
+    if peer != "mismatch":
+        expected.append("published")
+        if peer != "published":
+            expected.append("gathered")
     assert calls == expected
 
 
@@ -166,11 +167,14 @@ def test_legacy_block_completes_without_caller_evidence() -> None:
         def get_request_resume(self, request_id: str) -> dict[str, object]:
             pytest.fail("a block does not need a review")
 
-    store = Store(evidence_error=OSError("unavailable"), reply={"completed": True, "action": "block"})
+    store = Store(
+        native=NativeGuardStoreUnavailable("lost"),
+        evidence_error=OSError("unavailable"),
+        reply={"completed": True, "action": "block"},
+    )
     now = "2026-10-30T00:00:00+00:00"
     assert store.prepare_codex_live_fallback("r1", now=now) == {"authority_resolved": False, "precheck": None}
     assert store.complete_codex_live_decision("r1", now=now) == {"completed": True, "action": "block"}
     assert [step[0] for step in store.steps if isinstance(step, tuple)] == [
-        "native:codex_live_allow_authority",
         "complete_codex_live_decision",
     ]

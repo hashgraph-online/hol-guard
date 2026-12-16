@@ -68,26 +68,23 @@ class StoreExactCloudLocalOnceMixin:
     def codex_live_allow_authority(
         self: _NativeStoreOwner, request: Mapping[str, object], *, now: str
     ) -> dict[str, object] | None:
-        decision, _ = _live_lookup(self, request["request_id"], lambda: request, now=now, project=False)
+        decision, _ = _live_lookup(self, request, now=now, project=False)
         return decision
 
     def prepare_codex_live_fallback(self: _LiveReviewOwner, request_id: str, *, now: str) -> dict[str, object]:
-        row = None
-
-        def load_request() -> Mapping[str, object]:
-            nonlocal row
-            if row is None:
-                row = self.get_approval_request(request_id)
-            if not row or row.get("request_id") != request_id:
-                raise NativeGuardStoreUnavailable("Missing or mismatched live review request.")
-            return row
-
-        decision, projection = _live_lookup(self, request_id, load_request, now=now, project=True)
+        # Keep the retryable read ahead of any audit-producing RPC. A block
+        # goes straight to settlement even when the lookup transport is down.
+        request = self.get_approval_request(request_id)
+        if not request or request.get("request_id") != request_id:
+            raise NativeGuardStoreUnavailable("Missing or mismatched live review request.")
+        if request.get("resolution_action") != "allow":
+            return {"authority_resolved": False, "precheck": None}
+        decision, projection = _live_lookup(self, request, now=now, project=True)
         if projection is not None:
             return projection
         # Older residents return the decision alone. Do not repeat the lookup.
         return {
-            "request": load_request(),
+            "request": request,
             "previous": self.get_request_resume(request_id),
             "authority_resolved": decision is not None,
         }
@@ -345,25 +342,19 @@ def _add_exact_cloud_key(owner: _NativeStoreOwner, args: dict[str, object]) -> b
 
 def _live_lookup(
     owner: _NativeStoreOwner,
-    request_id: object,
-    load_request: Callable[[], Mapping[str, object]],
+    request: Mapping[str, object],
     *,
     now: str,
     project: bool,
 ) -> tuple[dict[str, object] | None, dict[str, object] | None]:
     options = {"precheck_projection": True} if project else {}
-    base = {"request_id": request_id, "now": now, "cwd": _process_directory(), **options}
+    base = {"request_id": request["request_id"], "now": now, "cwd": _process_directory(), **options}
     evidence_error = None
     try:
         reply = owner._native_store_call("codex_live_allow_authority", {**base, "native_evidence": True})
     except NativeGuardStoreUnavailable as error:
         if error.reason != _NATIVE_EVIDENCE_REQUIRED:
             raise
-        request = load_request()
-        # Only older residents ask for caller evidence on a block. Let the
-        # completion call record it even if the policy key is unavailable.
-        if project and request.get("resolution_action") != "allow":
-            return None, {"authority_resolved": False, "precheck": None}
         args, evidence_error = _live_authority_args(owner, request, now=now)
         # This lookup can record an integrity audit. Never repeat it on a lost reply.
         reply = owner._native_store_call("codex_live_allow_authority", {**args, **options})
