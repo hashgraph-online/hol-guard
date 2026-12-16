@@ -8,15 +8,10 @@ fn silent_omp_reviews_keep_the_binding_for_signer_redirects() {
         Some(code),
         Some(true),
     );
-    assert!(super::suggest_next_step(
-        "omp",
-        false,
-        false,
-        code,
-        "",
-        "",
-        &mut reason
-    ));
+    assert_eq!(
+        super::suggest_next_step("omp", false, false, code, "", "", &mut reason),
+        NextStep::Replacement
+    );
     assert!(reason.contains("fresh Guard check"));
     assert!(reason.contains("Do not retry the pending helper"));
     assert!(!reason.contains("read-only"));
@@ -33,7 +28,8 @@ fn message_file_redirect_only_replaces_silent_omp_wait_instructions() {
     );
     for (host, ask) in [("omp", true), ("pi", false), ("omp", false)] {
         let mut reason = original.clone();
-        if suggest_next_step(host, ask, false, code, "", "", &mut reason) {
+        let step = suggest_next_step(host, ask, false, code, "", "", &mut reason);
+        if step == NextStep::Replacement {
             assert_eq!((host, ask), ("omp", false));
             for phrase in [
                 "pending",
@@ -47,6 +43,7 @@ fn message_file_redirect_only_replaces_silent_omp_wait_instructions() {
             assert!(!reason.contains("perform it another way"));
             assert!(!reason.contains(APPROVAL_WAIT));
         } else {
+            assert_eq!(step, NextStep::Wait);
             assert_ne!((host, ask), ("omp", false));
             assert_eq!(reason, original);
         }

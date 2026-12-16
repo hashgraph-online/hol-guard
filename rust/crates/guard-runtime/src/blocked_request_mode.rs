@@ -132,9 +132,15 @@ const SAFE_ALTERNATIVE_GUIDANCE: &str = "This action remains blocked. Continue w
 const APPROVAL_WAIT: &str = "It is waiting for the user's approval in the HOL Guard inbox \
      (`hol-guard approvals`). \
      Do not retry it until it is approved; continue with other work meanwhile.";
-/// In silent mode OMP can act on a narrower read while a review is open.
-/// Keep the request, signed link and resume handle. Only replace our own
-/// trailing wait instructions on retry-bound actions. Preserve the setup cause.
+/// A replacement can finish the original task. Keep its approval binding,
+/// but never schedule a second commit on a later approval.
+#[derive(Debug, PartialEq)]
+pub(crate) enum NextStep {
+    Wait,
+    Independent,
+    Replacement,
+}
+
 pub(crate) fn suggest_next_step(
     harness: &str,
     ask: bool,
@@ -143,9 +149,9 @@ pub(crate) fn suggest_next_step(
     guard_home: &str,
     home_dir: &str,
     reason: &mut String,
-) -> bool {
+) -> NextStep {
     if ask || harness != "omp" || !reason.ends_with(APPROVAL_WAIT) {
-        return false;
+        return NextStep::Wait;
     }
     let discovery = !local_setup
         && code == "native_command_review_required"
@@ -189,7 +195,7 @@ pub(crate) fn suggest_next_step(
              use `git rev-parse HEAD` and `git diff --no-ext-diff --no-textconv --cached --stat` in the target checkout. \
              Verify a published signature separately through the hosting service."
         }
-        _ => return false,
+        _ => return NextStep::Wait,
     };
     reason.truncate(reason.len() - APPROVAL_WAIT.len());
     if !local_setup
@@ -204,7 +210,7 @@ pub(crate) fn suggest_next_step(
              one per verified paragraph. Preserve identity, signing and hooks. Never substitute \
              file contents in the shell, retry the pending request or duplicate the commit.",
         );
-        return true;
+        return NextStep::Replacement;
     }
     if !local_setup && code == "native_command_review_required" && reason.starts_with(SIGNER_PREFIX)
     {
@@ -213,7 +219,7 @@ pub(crate) fn suggest_next_step(
              the direct signing command above with the intended message for a fresh Guard check. \
              Do not retry the pending helper, poll, or ask the user to run it.",
         );
-        return true;
+        return NextStep::Replacement;
     }
     if !discovery {
         reason.push_str(
@@ -225,7 +231,7 @@ pub(crate) fn suggest_next_step(
         " Leave this action pending in HOL Guard. Do not poll or ask the user to run it. \
          Do not retry or perform it another way without approval.",
     );
-    true
+    NextStep::Independent
 }
 
 const DISCOVERY_PREFIX: &str = "Check availability now with `type -p NAME`";

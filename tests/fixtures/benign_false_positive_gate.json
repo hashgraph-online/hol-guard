@@ -41650,7 +41650,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git commit -S -F draft.txt"
+        "command": "git commit -S -F ${HOME}/other-project/draft.txt"
       },
       "cwd": "org_app",
       "expect": "not_allow"
