@@ -235,7 +235,13 @@ def test_ctx_is_a_short_name_for_context(monkeypatch, prerequisite, tmp_path: Pa
 
 @pytest.mark.parametrize(
     "words",
-    [["status", "--help"], ["status", "-h"], ["status", "--guard-home", "elsewhere", "--help"], ["--help"]],
+    [
+        ["status", "--help"],
+        ["status", "-h"],
+        ["status", "--guard-home", "elsewhere", "--help"],
+        ["status", "--help", "--json"],
+        ["--help"],
+    ],
 )
 def test_context_help_never_prepares_the_home(monkeypatch, prerequisite, words: list[str]) -> None:
     from codex_plugin_scanner.cli import _build_parser
@@ -252,7 +258,28 @@ def test_context_help_never_prepares_the_home(monkeypatch, prerequisite, words: 
     assert run_guard_command(args, output_stream=io.StringIO()) == 0
     assert prerequisite == []
     assert "--guard-home" not in calls[0]
-    assert calls[0][-1] in ("--help", "-h")
+    assert {"--help", "-h"} & set(calls[0])
+
+
+def test_a_help_flag_given_as_a_value_is_no_help_request(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    home = ["--guard-home", str(tmp_path)]
+    assert runtime_forward.run_forward(_args(["switch", *home, "--job-id", "-h"]), output_stream=io.StringIO()) == 0
+    metrics = _args(
+        home,
+        forward_command="metrics",
+        forward_needs_resident=False,
+        forward_flags=["--exclude-harness", "-h"],
+    )
+    assert runtime_forward.run_forward(metrics, output_stream=io.StringIO()) == 0
+    assert all(call[2:4] == home for call in calls)
+    assert len(prerequisite) == 1
 
 
 def test_metrics_forwards_without_preparing_the_resident(monkeypatch, prerequisite, tmp_path: Path) -> None:

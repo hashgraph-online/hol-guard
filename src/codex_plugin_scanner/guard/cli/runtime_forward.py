@@ -122,6 +122,14 @@ def _names_store(forwarded: list[str]) -> bool:
     return any(item == "--db" or item.startswith("--db=") for item in forwarded)
 
 
+def _asks_for_help(forwarded: list[str]) -> bool:
+    """Whether the runtime would answer with usage: a help flag that is no option's value."""
+    values = {"--job-id", "--generation", "--limit"}
+    return any(
+        item in ("-h", "--help") and (at == 0 or forwarded[at - 1] not in values) for at, item in enumerate(forwarded)
+    )
+
+
 def _fail(code: str, as_json: bool, output: TextIO, schema: str = _SCHEMA) -> int:
     if as_json:
         print(json.dumps({"schema": schema, "status": "unavailable", "code": code}), file=output)
@@ -150,7 +158,7 @@ def run_forward(args: argparse.Namespace, *, output_stream: TextIO | None = None
         argv.insert(0, "--json")
     if args.forward_help:
         argv.insert(0, "--help")
-    elif forwarded[-1:] in (["--help"], ["-h"]):
+    elif needs_resident and _asks_for_help(forwarded):
         pass  # `context status --help` prints usage, so it must not prepare the home.
     elif not needs_resident and raw_home is None and _names_store(forwarded):
         pass  # The command reads the named store and needs no home.
