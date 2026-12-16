@@ -222,6 +222,8 @@ pub struct Credentials {
     cloud: Option<Arc<Lent>>,
     /// The cluster API server, lent to on its own host and port only.
     cluster: Option<Arc<crate::cluster_lend::Cluster>>,
+    /// The database the broker signs in to for the box (GSB-T222).
+    database: Option<Arc<crate::database_lend::Database>>,
     known: Arc<KnownSecrets>,
     scope: Arc<Mutex<Scope>>,
 }
@@ -249,6 +251,7 @@ impl Credentials {
             lent,
             cloud: None,
             cluster: None,
+            database: None,
             known: Arc::new(known),
             scope: Arc::default(),
         }
@@ -287,6 +290,23 @@ impl Credentials {
             self.cluster = Some(Arc::new(cluster));
         }
         self
+    }
+
+    /// Sign in to `database` for the box. Its password is lent only when
+    /// the filter can find it.
+    pub fn with_database(mut self, database: crate::database_lend::Database) -> Self {
+        let Some(known) = Arc::get_mut(&mut self.known) else {
+            return self;
+        };
+        if known.register(database.lent().key_pair().1.as_bytes()) {
+            self.database = Some(Arc::new(database));
+        }
+        self
+    }
+
+    /// The database lent to, when there is one.
+    pub fn database(&self) -> Option<&crate::database_lend::Database> {
+        self.database.as_deref()
     }
 
     /// The cluster API server lent to, when there is one.
@@ -400,7 +420,8 @@ pub fn family_use(lent: &Lent, method: &str, target: &str) -> Option<Use> {
         CredentialFamilyV1::GitHttps => Some(git_use(method, target)),
         CredentialFamilyV1::CodeHostApi
         | CredentialFamilyV1::CloudCli
-        | CredentialFamilyV1::ClusterApi => None,
+        | CredentialFamilyV1::ClusterApi
+        | CredentialFamilyV1::RemoteDatabase => None,
         CredentialFamilyV1::PackageRegistry => Some(crate::registry_lend::registry_use(
             method,
             target,

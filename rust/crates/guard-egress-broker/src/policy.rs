@@ -175,6 +175,15 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
             Route::Deny(Refusal::HeldEffect)
         };
     }
+    // The database is the broker's to dial: a box that names it directly is
+    // asking to skip the statement screen (GSB-T222).
+    if context
+        .credentials
+        .database()
+        .is_some_and(|database| database.host() == &destination.host)
+    {
+        return Route::Deny(Refusal::HeldEffect);
+    }
     if let Some(source) = context.pins.source(&destination.host) {
         if context.packages.is_some()
             && (mediated(source, &destination.host)

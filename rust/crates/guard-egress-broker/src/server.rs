@@ -260,6 +260,11 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
         busy(&mut stream, shared, "");
         return;
     };
+    if opens_database(&stream, shared) {
+        let outcome = crate::database_lend::serve(stream, shared, unidentified);
+        shared.audit.record(&outcome);
+        return;
+    }
     let read = read_head(&mut Deadline::new(
         &stream,
         shared.config.head_deadline,
@@ -315,6 +320,25 @@ fn busy(stream: &mut TcpStream, shared: &Shared, session: &str) {
     shared
         .audit
         .record(&audit::refusal_event(session, Refusal::Busy, None));
+}
+
+/// Whether the box opened the database protocol: a length's zero first byte.
+fn opens_database(stream: &TcpStream, shared: &Shared) -> bool {
+    let mut first = [0u8; 1];
+    stream
+        .set_read_timeout(Some(shared.config.head_deadline))
+        .is_ok()
+        && matches!(stream.peek(&mut first), Ok(1))
+        && first[0] == 0
+}
+
+/// The session whose token a database client presented as its password.
+pub(crate) fn session_by_token(shared: &Shared, token: &[u8]) -> Option<Arc<Session>> {
+    if token.len() != 64 {
+        return None;
+    }
+    let key = crate::session::token_key(token);
+    shared.sessions.read().ok()?.get(&key).cloned()
 }
 
 fn identify(shared: &Shared, head: &Head) -> Option<Arc<Session>> {

@@ -8,7 +8,8 @@ fn every_family_has_exactly_one_adapter() {
         | CredentialFamilyV1::CodeHostApi
         | CredentialFamilyV1::PackageRegistry
         | CredentialFamilyV1::CloudCli
-        | CredentialFamilyV1::ClusterApi => (),
+        | CredentialFamilyV1::ClusterApi
+        | CredentialFamilyV1::RemoteDatabase => (),
     };
     for adapter in CREDENTIAL_ADAPTERS_V1 {
         families(adapter.family);
@@ -27,6 +28,20 @@ fn every_family_has_exactly_one_adapter() {
     assert!(credential_adapter_v1(CredentialFamilyV1::PackageRegistry).is_some());
     assert!(credential_adapter_v1(CredentialFamilyV1::CloudCli).is_some());
     assert!(credential_adapter_v1(CredentialFamilyV1::ClusterApi).is_some());
+    assert!(credential_adapter_v1(CredentialFamilyV1::RemoteDatabase).is_some());
+}
+
+#[test]
+fn the_database_family_signs_in_itself_and_lends_reads() {
+    let adapter = credential_adapter_v1(CredentialFamilyV1::RemoteDatabase).unwrap();
+    assert_eq!(adapter.application, CredentialApplicationV1::DatabaseSignIn);
+    assert_eq!(adapter.box_view, BoxViewV1::PlaceholderDatabaseConnection);
+    assert_eq!(adapter.lent_routes, LentRoutesV1::DatabaseReads);
+    assert!(adapter.secret_class_paths.contains(&".pgpass"));
+    assert_eq!(
+        serde_json::to_string(&CredentialFamilyV1::RemoteDatabase).unwrap(),
+        "\"remote-database\""
+    );
 }
 
 #[test]

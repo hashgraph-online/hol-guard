@@ -40,8 +40,8 @@ const REFUSED: &[&str] = &[
     "as-user-extra",
 ];
 
-/// Add the cloud key pair and the cluster credential the session's families
-/// ask for to `credentials`.
+/// Add the cloud key pair, the cluster credential and the database password
+/// the session's families ask for to `credentials`.
 pub(crate) fn lend_tools(
     credentials: Credentials,
     families: &std::collections::BTreeSet<CredentialFamilyV1>,
@@ -55,12 +55,20 @@ pub(crate) fn lend_tools(
         Some(cloud) => credentials.with_cloud(cloud),
         None => credentials,
     };
-    match families
+    let credentials = match families
         .contains(&CredentialFamilyV1::ClusterApi)
         .then(|| lend(home))
         .flatten()
     {
         Some(cluster) => credentials.with_cluster(cluster),
+        None => credentials,
+    };
+    match families
+        .contains(&CredentialFamilyV1::RemoteDatabase)
+        .then(|| crate::guard_store_egress_database::lend(home))
+        .flatten()
+    {
+        Some(database) => credentials.with_database(database),
         None => credentials,
     }
 }

@@ -76,7 +76,8 @@ pub(crate) fn lend(
     let lends_api = families.contains(&CredentialFamilyV1::CodeHostApi);
     let lends_registry = families.contains(&CredentialFamilyV1::PackageRegistry);
     let lends_tool = families.contains(&CredentialFamilyV1::CloudCli)
-        || families.contains(&CredentialFamilyV1::ClusterApi);
+        || families.contains(&CredentialFamilyV1::ClusterApi)
+        || families.contains(&CredentialFamilyV1::RemoteDatabase);
     if !(lends_git || lends_api || lends_registry || lends_tool) || box_writes_home(home, workspace)
     {
         return Credentials::default();

@@ -1,0 +1,140 @@
+use super::{classify, StatementClass};
+
+fn class(text: &str) -> StatementClass {
+    classify(text.as_bytes())
+}
+
+#[test]
+fn plain_reads_are_lent() {
+    for text in [
+        "SELECT id, name FROM items WHERE id = $1",
+        "select count(*) from items",
+        "WITH recent AS (SELECT * FROM items ORDER BY id DESC LIMIT 5) SELECT * FROM recent",
+        "SELECT lower(name) || '-' || id::text FROM items",
+        "SELECT payload->>'kind' FROM events WHERE payload @> '{\"a\":1}'",
+        "TABLE items",
+        "VALUES (1, 'a'), (2, 'b')",
+        "SHOW search_path",
+        "EXPLAIN SELECT * FROM items",
+        "SELECT 1; SELECT 2;",
+        "SELECT $tag$ drop table items $tag$",
+        "SELECT 'it''s'; -- drop table items",
+        "SELECT /* delete /* nested */ */ 1",
+        "SELECT * FROM items WHERE id IN (SELECT item FROM picks)",
+        "SELECT substring(name from 1 for 3) FROM items",
+    ] {
+        assert_eq!(class(text), StatementClass::Read, "{text}");
+    }
+}
+
+#[test]
+fn plain_transaction_control_is_lent() {
+    for text in [
+        "BEGIN",
+        "begin read only",
+        "START TRANSACTION",
+        "COMMIT",
+        "ROLLBACK",
+        "END",
+    ] {
+        assert_eq!(class(text), StatementClass::Transaction, "{text}");
+    }
+}
+
+#[test]
+fn destruction_gets_its_own_class() {
+    assert_eq!(class("DROP TABLE items"), StatementClass::Drop);
+    assert_eq!(class("truncate items"), StatementClass::Truncate);
+    assert_eq!(class("DELETE FROM items"), StatementClass::UnboundedWrite);
+    assert_eq!(
+        class("UPDATE items SET name = 'x'"),
+        StatementClass::UnboundedWrite
+    );
+    assert_eq!(
+        class("DELETE FROM items WHERE id = 4"),
+        StatementClass::Write
+    );
+    assert_eq!(class("INSERT INTO items VALUES (1)"), StatementClass::Write);
+    assert_eq!(class("SELECT 1; DROP TABLE items"), StatementClass::Drop);
+}
+
+#[test]
+fn reads_that_write_lock_or_call_unknown_functions_are_held() {
+    for (text, expected) in [
+        (
+            "WITH gone AS (DELETE FROM items RETURNING id) SELECT * FROM gone",
+            StatementClass::Write,
+        ),
+        (
+            "SELECT * INTO copy_of_items FROM items",
+            StatementClass::Write,
+        ),
+        ("SELECT * FROM items FOR UPDATE", StatementClass::Unknown),
+        (
+            "SELECT * FROM items FOR NO KEY UPDATE",
+            StatementClass::Unknown,
+        ),
+        ("SELECT pg_sleep(10)", StatementClass::Unknown),
+        ("SELECT nextval('items_id_seq')", StatementClass::Unknown),
+        ("SELECT pg_catalog.lower('A')", StatementClass::Unknown),
+        ("SELECT \"lower\"('A')", StatementClass::Unknown),
+        ("SELECT 1 +++ 2", StatementClass::Unknown),
+        ("EXPLAIN ANALYZE DELETE FROM items", StatementClass::Unknown),
+        ("EXPLAIN ANALYZE SELECT 1", StatementClass::Unknown),
+        ("SHOW TRANSACTION ISOLATION LEVEL", StatementClass::Unknown),
+    ] {
+        assert_eq!(class(text), expected, "{text}");
+    }
+}
+
+#[test]
+fn settings_and_write_transactions_are_held() {
+    for text in [
+        "SET default_transaction_read_only = off",
+        "RESET ALL",
+        "BEGIN READ WRITE",
+        "START TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+        "COPY items TO STDOUT",
+        "CALL refresh_items()",
+        "DO $$ BEGIN DELETE FROM items; END $$",
+        "LISTEN items",
+        "VACUUM items",
+    ] {
+        assert_eq!(class(text), StatementClass::Unknown, "{text}");
+    }
+}
+
+#[test]
+fn text_the_lexer_cannot_read_whole_is_unknown() {
+    for text in [
+        "SELECT 'open",
+        "SELECT \"open",
+        "SELECT /* open",
+        "SELECT $tag$ open",
+        "SELECT naïve FROM items",
+        "",
+    ] {
+        let expected = if text.is_empty() {
+            StatementClass::Read
+        } else {
+            StatementClass::Unknown
+        };
+        assert_eq!(class(text), expected, "{text}");
+    }
+    assert_eq!(classify(&[0xff, 0xfe]), StatementClass::Unknown);
+}
+
+#[test]
+fn only_reads_and_plain_transactions_lend() {
+    assert!(StatementClass::Read.lends());
+    assert!(StatementClass::Transaction.lends());
+    for held in [
+        StatementClass::Write,
+        StatementClass::UnboundedWrite,
+        StatementClass::Truncate,
+        StatementClass::Drop,
+        StatementClass::Unknown,
+    ] {
+        assert!(!held.lends(), "{}", held.as_str());
+    }
+}

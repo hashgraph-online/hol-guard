@@ -35,6 +35,9 @@ pub enum PinSource {
     /// The cluster API server the person's own cluster client configuration
     /// names (GSB-T221), on that server's port alone.
     ClusterConfiguration,
+    /// The database the person's own password file names (GSB-T222). The
+    /// broker dials it itself; a box never reaches it directly.
+    DatabaseConfiguration,
 }
 
 /// The pin set of one session.
