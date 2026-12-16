@@ -49,8 +49,10 @@ fn a_loop_reads_the_folder_its_variable_names() {
             "M=src; for f in $M/*.ts; do echo \"== $f\"; head -3 \"$f\"; done",
             "M=./src; for f in one two; do echo \"$f\"; cat \"$M/$f.ts\" 2>/dev/null | head -3; done",
             "M=./src; for f in $M/*.ts; do wc -l \"$f\"; done",
+            "M=docs; for f in $M/review-notes.md README.md; do n=$(wc -l < \"$f\"); echo \"$f $n\"; done",
         ] {
-            assert_eq!(decision(&root, harness, command).0, "allow", "{harness}: {command}");
+            let (action, reason) = decision(&root, harness, command);
+            assert_eq!(action, "allow", "{harness}: {command} reason={reason}");
         }
     }
     let _ = std::fs::remove_dir_all(root);
@@ -61,6 +63,8 @@ fn a_loop_over_a_private_or_changing_folder_is_not_allowed() {
     let root = fixture("refusals");
     for command in [
         "M=~/.ssh; for f in id_ed25519; do echo \"$f\"; cat $M/$f; done",
+        "M=~/.ssh; for f in id_ed25519; do n=$(wc -l < \"$f\"); echo \"$f $n\"; done",
+        "M=docs; for f in $M/../../.ssh/id_ed25519; do n=$(wc -l < \"$f\"); echo \"$f $n\"; done",
         "M=$HOME/.ssh; for f in $M/*; do head -3 \"$f\"; done",
         "M=~; for f in .ssh/id_ed25519 .aws/credentials; do echo \"$f\"; cat $M/$f; done",
         "M=..; for f in .ssh/id_ed25519; do echo \"$f\"; cat $M/$f; done",
