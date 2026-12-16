@@ -973,6 +973,12 @@ mod secret_provider_adapter;
 mod secret_provider_conformance;
 mod secret_reference;
 mod secret_store_platform;
+#[cfg(unix)]
+mod shell_receipt;
+#[cfg(unix)]
+mod shell_shim;
+#[cfg(unix)]
+mod shell_shim_links;
 mod swarm_op;
 mod sync_state_ledger;
 mod undo_journal_cli;
@@ -1680,6 +1686,12 @@ fn run() -> Result<(), String> {
 
 /// Launch the runtime binary: argument dispatch, panic hook, then `run`.
 pub fn launch() {
+    // Installed as a harness's shell, the runtime is Guard's shell shim and
+    // nothing else (ADR 0028).
+    #[cfg(unix)]
+    if let Some(code) = shell_shim::from_invocation() {
+        std::process::exit(code);
+    }
     // The runtime also hosts the declarative source-compiler front end so the
     // wheel ships a single native binary. Dispatch before the panic hook so
     // compiler behavior (including its own exit paths) stays identical.

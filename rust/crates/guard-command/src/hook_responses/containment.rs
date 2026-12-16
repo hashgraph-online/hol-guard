@@ -1,9 +1,11 @@
 //! Read-only containment receipts for harnesses that can route a contained
-//! execution (`omp`, `zcode`, `grok`, `qoder`). A receipt is rendered only for a fully
+//! execution (see `crate::harness_delivery`). A receipt is rendered only for a fully
 //! characterised Rust `sandbox-required` verdict; anything else falls back to
 //! the ordinary deny rendering.
 
 use serde_json::{json, Map, Value};
+
+use crate::harness_delivery::{HOOK_REWRITE, RECEIPT_RUN_IN_PLACE};
 
 const GIT_RULES: [&str; 3] = ["command.git.diff", "command.git.log", "command.git.show"];
 /// Bun inline evaluation reports package protection because Bun is a package
@@ -146,12 +148,11 @@ pub(super) fn receipt(
     reason_code: &str,
 ) -> Option<Map<String, Value>> {
     let text = |key: &str| response.get(key).and_then(Value::as_str);
-    // Cursor's sink re-authorizes the call it saved under the Cursor harness,
-    // so the receipt it checks must be the one the other sinks read.
-    if !matches!(
-        canonical,
-        "omp" | "pi" | "zcode" | "claude-code" | "codex" | "cursor" | "grok" | "qoder"
-    ) || text("minimum_action") != Some("sandbox-required")
+    // Cursor's and OpenCode's sinks re-authorize the call they saved under
+    // their own harness, so the receipt they check must be the one the other
+    // sinks read. OpenCode's plugin also routes a call only from this receipt.
+    if !(HOOK_REWRITE.contains(&canonical) || RECEIPT_RUN_IN_PLACE.contains(&canonical))
+        || text("minimum_action") != Some("sandbox-required")
         || text("policy_action") != Some("sandbox-required")
         || text("decision") != Some("deny")
         || text("authority") != Some("rust")
@@ -202,10 +203,7 @@ pub(super) fn receipt(
             .and_then(Value::as_str)?;
         receipt.insert("command_binding_digest".into(), json!(digest));
     }
-    if matches!(
-        canonical,
-        "zcode" | "claude-code" | "codex" | "cursor" | "grok" | "qoder"
-    ) {
+    if HOOK_REWRITE.contains(&canonical) {
         receipt.insert(
             "hookSpecificOutput".into(),
             json!({

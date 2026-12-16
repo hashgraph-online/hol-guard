@@ -9,10 +9,10 @@ fn only_reviewed_peer_work_reaches_the_journal_once() {
     exercise_offer("run");
 }
 
-fn exercise_offer(mode: &str) {
-    let sender_home = tempfile::tempdir().unwrap();
-    let recipient_home = tempfile::tempdir().unwrap();
-    let home = recipient_home.path();
+fn paired_homes(
+    sender_home: &tempfile::TempDir,
+    home: &Path,
+) -> (String, State, State, LocalMlsGroup) {
     let (status, created) =
         super::super::core::create_enabled(sender_home.path(), &json!({"display_name":"Test"}));
     assert_eq!(status, 201);
@@ -36,6 +36,36 @@ fn exercise_offer(mode: &str) {
     reset_send_window(&mut sender, id, group.current_epoch());
     save(sender_home.path(), &sender).unwrap();
     save(home, &recipient).unwrap();
+    (id.into(), sender, recipient, group)
+}
+
+pub(crate) fn deliver_test_document(home: &Path, package: &str, text: &str) -> Value {
+    let sender = tempfile::tempdir().unwrap();
+    let (id, _, recipient, _) = paired_homes(&sender, home);
+    let (status, prepared) = encrypt_enabled(
+        sender.path(),
+        &json!({
+            "network_id":id, "context_documents":{
+                "recipient_key_id":recipient.device_key_id,"package_id":package,
+                "disclosure_class":"summary","expires_at":"2099-01-01T00:00:00Z",
+                "documents":[{"id":"example","text":text,"start_line":1}]
+            }
+        }),
+    );
+    assert_eq!(status, 200, "{prepared}");
+    let envelope = serde_json::from_value(prepared["envelope"].clone()).unwrap();
+    assert_eq!(apply_relay_context_enabled(home, &envelope, None).0, 202);
+    let (status, preview) =
+        super::super::context_workspace::preview_verified_context(&load(home), package);
+    assert_eq!(status, 200);
+    preview["ciphertext_digest"].clone()
+}
+
+fn exercise_offer(mode: &str) {
+    let sender_home = tempfile::tempdir().unwrap();
+    let recipient_home = tempfile::tempdir().unwrap();
+    let home = recipient_home.path();
+    let (id, sender, recipient, group) = paired_homes(&sender_home, home);
 
     let package_id = "0123456789abcdef0123456789abcdef";
     let deadline = (chrono::Utc::now() + chrono::Duration::minutes(15))
