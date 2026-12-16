@@ -1,5 +1,5 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-uE3nkyWS.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/composer-CC-CjPgG.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js"])))=>i.map(i=>d[i]);
-import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, B as Badge, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, v as fetchWithGuardAuth, l as listContextWorkspaces, w as fetchSettings, x as previewAgentNetworkContext, y as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, z as createAgentNetworkJoinRequest, C as joinAgentNetwork, D as prepareAgentNetworkInvite, E as refreshAgentNetworkKeys, F as listAgentNetworkMembershipUpdates, G as applyAgentNetworkMembershipUpdate, I as connectAgentNetworkRelay, a as HiMiniCommandLine, J as fetchAgentNetworkStatus, K as fetchAgentNetworkContextProposals, L as fetchAgentNetworkAgents, M as fetchAgentNetworkAudit, N as fetchAgentNetworkRecovery, O as NetworkUnavailable, W as WorkspacePageHeader, P as HiMiniBeaker, Q as SectionLabel, R as acknowledgeAgentNetworkRecovery, U as createAgentNetwork, V as registerAgentNetworkAgent, X as updateAgentNetworkAgent } from "../guard-dashboard.js";
+import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, B as Badge, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, v as fetchWithGuardAuth, l as listContextWorkspaces, w as fetchSettings, x as harnessDisplayName, y as previewAgentNetworkContext, z as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, C as createAgentNetworkJoinRequest, D as joinAgentNetwork, E as prepareAgentNetworkInvite, F as refreshAgentNetworkKeys, G as listAgentNetworkMembershipUpdates, I as applyAgentNetworkMembershipUpdate, J as connectAgentNetworkRelay, a as HiMiniCommandLine, K as fetchAgentNetworkStatus, L as fetchAgentNetworkContextProposals, M as fetchAgentNetworkAgents, N as fetchAgentNetworkAudit, O as fetchAgentNetworkRecovery, P as NetworkUnavailable, W as WorkspacePageHeader, Q as HiMiniBeaker, R as SectionLabel, U as acknowledgeAgentNetworkRecovery, V as createAgentNetwork, X as registerAgentNetworkAgent, Y as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { Q as QRCode } from "./index-CvgQ7WCf.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-C9-MNuhe.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-DMCoAkJ6.js";
@@ -866,6 +866,13 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
 function currentWork(proposal, work) {
   return !!work && work.network_id === proposal.verified_source?.network_id && work.sender_key_id === proposal.verified_source.sender_key_id && work.source_digest === proposal.package.source_digest && (work.mode === "plan" || work.mode === "run") && Number.isSafeInteger(work.budget_units) && work.budget_units > 0 && /^[a-f0-9]{64}$/.test(work.capability_pack_digest) && Date.parse(work.deadline_at) > Date.now() && Date.parse(work.deadline_at) <= Date.parse(proposal.package.expires_at);
 }
+function projectLabel(scope) {
+  const app = scope.app === "dashboard" ? "Every app" : harnessDisplayName(scope.app);
+  return scope.workspace + " · " + (app === "Unknown app" ? scope.app : app);
+}
+function sameProject(scope, prior) {
+  return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
+}
 function matchesSource(review, proposal) {
   const source = proposal?.verified_source;
   return !!source && review.digest === source.ciphertext_digest && review.sender === source.sender_key_id;
@@ -875,7 +882,7 @@ function isReviewable(proposal) {
 }
 function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
-  const [scopeId, setScopeId] = reactExports.useState("");
+  const [selected, setSelected] = reactExports.useState();
   const [busy, setBusy] = reactExports.useState(null);
   const [confirm, setConfirm] = reactExports.useState(null);
   const [gate, setGate] = reactExports.useState(null);
@@ -898,7 +905,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
   const hasQuarantine = visible.some(isReviewable);
   const previewProposal = visible.find((proposal) => proposal.package.package_id === preview?.packageId);
   const confirmProposal = visible.find((proposal) => proposal.package.package_id === confirm?.packageId);
-  const confirmProject = scopes.find((scope) => scope.scope_id === confirm?.scopeId);
+  const confirmProject = scopes.find((scope) => sameProject(scope, confirm?.project));
   const confirmingWork = confirmProposal?.package.disclosure_class === "work-request-v1";
   const confirmationCurrent = reactExports.useCallback(() => {
     return isReviewable(confirmProposal) && !!confirmProject && !!confirm && matchesSource(confirm, confirmProposal) && (!confirmingWork || !!confirmProposal && confirm?.packageId === preview?.packageId && currentWork(confirmProposal, preview?.work)) && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
@@ -940,9 +947,9 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       const activeWorkspaces = workspaces2.filter((scope) => !scope.revoked);
       const activeScopes = activeWorkspaces.filter((scope) => scope.network_context_admission === true);
       setWorkspaces(activeWorkspaces);
-      setScopeId((selected) => activeScopes.some((scope) => scope.scope_id === selected) ? selected : "");
+      setSelected((prior) => activeScopes.find((scope) => sameProject(scope, prior)));
       setConfirm((pending) => {
-        if (!pending || !activeScopes.some((scope) => scope.scope_id === pending.scopeId)) return null;
+        if (!pending || !activeScopes.some((scope) => sameProject(scope, pending.project))) return null;
         return pending;
       });
       setGate(settings.settings.approval_gate ?? null);
@@ -950,7 +957,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
     }).catch(() => {
       if (controller.signal.aborted) return;
       setWorkspaces([]);
-      setScopeId("");
+      setSelected(void 0);
       setConfirm(null);
       setProjectStatus("unavailable");
     });
@@ -1069,17 +1076,13 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
         "select",
         {
           id: selectId,
-          value: scopeId,
-          onChange: (event) => setScopeId(event.target.value),
+          value: selected?.scope_id ?? "",
+          onChange: (event) => setSelected(scopes.find((scope) => scope.scope_id === event.target.value)),
           disabled: busy !== null || confirm !== null || projectStatus !== "ready",
           className: "mt-1 min-h-11 w-full max-w-lg rounded-lg border border-slate-300 bg-white px-3 text-sm text-brand-dark",
           children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a saved project" }),
-            scopes.map((scope) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: scope.scope_id, children: [
-              scope.workspace,
-              " · ",
-              scope.app
-            ] }, scope.scope_id))
+            scopes.map((scope) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: scope.scope_id, children: projectLabel(scope) }, scope.scope_id))
           ]
         }
       )
@@ -1092,8 +1095,8 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
     visible.map((proposal) => {
       const id = proposal.package.package_id;
       const restoredScope = proposal.cigar_scope_id ? scopes.find((scope) => scope.network_context_workspace_id === proposal.cigar_scope_id) : null;
-      const destination = proposal.cigar_scope_id ? restoredScope?.scope_id ?? "" : scopeId;
-      const canAdmit = projectStatus === "ready" && destination !== "" && scopes.some((scope) => scope.scope_id === destination);
+      const destination = proposal.cigar_scope_id ? restoredScope : selected;
+      const canAdmit = projectStatus === "ready" && !!destination;
       const expired = Date.parse(proposal.package.expires_at) <= Date.now();
       const digest = proposal.verified_source?.ciphertext_digest;
       const sender = proposal.verified_source?.sender_key_id;
@@ -1130,7 +1133,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
             !sender && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-600", children: "Locally staged · Sender unverified" }),
             restoredScope && proposal.state === "quarantined" && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-600", children: [
               "Bound project · ",
-              restoredScope.workspace
+              projectLabel(restoredScope)
             ] })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone, children: expired && proposal.state === "quarantined" ? "Expired" : proposal.state })
@@ -1153,8 +1156,9 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
             {
               disabled: busy !== null || !canAdmit || expired || isWork && !work,
               onClick: () => {
-                if (gate?.enabled) setConfirm({ packageId: id, scopeId: destination, digest, sender });
-                else void admit(id, destination, digest);
+                if (!destination) return;
+                if (gate?.enabled) setConfirm({ packageId: id, project: destination, digest, sender });
+                else void admit(id, destination.scope_id, digest);
               },
               children: admissionLabel
             }
@@ -1193,7 +1197,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
         mode: "verify-save",
         gate,
         title: "Confirm context admission",
-        detail: confirmProject && confirm ? `Import evidence from ${confirm.sender} into ${confirmProject.workspace}. Agents with project access can use it while the sender remains in the Network and the package is current.` : "Review the destination project before admitting evidence.",
+        detail: confirmProject && confirm ? `Import evidence from ${confirm.sender} into ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Network and the package is current.` : "Review the destination project before admitting evidence.",
         confirmLabel: confirmingWork ? "Add to Work for review" : "Admit to CIGAR",
         pending: busy !== null || projectStatus !== "ready",
         error,
@@ -1201,7 +1205,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
           if (!busy) setConfirm(null);
         },
         onConfirm: (proof) => {
-          if (confirm && confirmationCurrent()) void admit(confirm.packageId, confirm.scopeId, confirm.digest, proof);
+          if (confirm && confirmationCurrent()) void admit(confirm.packageId, confirm.project.scope_id, confirm.digest, proof);
         }
       }
     )
