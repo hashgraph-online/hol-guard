@@ -47,4 +47,6 @@ fn a_formatter_pair_never_hides_a_disk_format() {
     assert_not_benign("Fix the repo and ruff check/format\nSamsung T7");
     assert_not_benign("Fix the code and lint/format and the T7.");
     assert_not_benign("ruff check/format, T7 next.");
+    assert_not_benign("Run tests, then check and format both Samsung T7s.");
+    assert_not_benign("Run ruff check/format 'Samsung T7'");
 }

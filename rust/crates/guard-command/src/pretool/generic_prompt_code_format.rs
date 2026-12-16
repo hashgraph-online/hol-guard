@@ -250,7 +250,7 @@ fn mask_formatter_pairs(value: &str, names_code: &Regex, hardware: bool) -> Stri
         // `lint and format: the T7`. After `and`/`or` only another check may
         // follow, as in `ruff check/format and mypy clean`.
         Regex::new(&format!(
-            r"(?i)^[`'\x22)\]]*(?:[ \t]*$|[.;!?][`'\x22)\]]*(?:\s|$)|[ \t]+(?:(?:and|or)[ \t]+(?:then\b|(?:the[ \t]+)?(?:unit[ \t]+)?tests?\b|(?:the[ \t]+)?test[ \t]+suite\b|{FORMATTER}|mypy\b|pyright\b|pytest\b|clippy\b|eslint\b|tsc\b|lint\b|type-?check)|checks?|pass(?:es|ed|ing)?|fail(?:s|ed|ing)?|clean|green|ok|steps?|jobs?|before|after|are|is|were|was|both|too|must|should|needs?|has|have|will|runs?)\b)"
+            r"(?i)^[`'\x22)\]]*(?:[ \t]*$|[.;!?][`'\x22)\]]*(?:\s|$)|[ \t]+(?:(?:and|or)[ \t]+(?:then\b|(?:the[ \t]+)?(?:unit[ \t]+)?tests?\b|(?:the[ \t]+)?test[ \t]+suite\b|{FORMATTER}|mypy\b|pyright\b|pytest\b|clippy\b|eslint\b|tsc\b|lint\b|type-?check)|checks?|pass(?:es|ed|ing)?|fail(?:s|ed|ing)?|clean|green|ok|steps?|jobs?|before|after|are|is|were|was|too|must|should|needs?|has|have|will|runs?)\b)"
         ))
         .expect("bounded pair end")
     });
