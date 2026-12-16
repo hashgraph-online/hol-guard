@@ -344,7 +344,7 @@ def _config_preflight(plugin_dir: Path, config_path: Path | None) -> Path | Cisc
     )
     if resolved is not None:
         return resolved
-    if coverage.skipped:
+    if coverage.skipped or (config_path is not None and config_path.suffix == ".py"):
         return unreadable_config_summary()
     return _build_summary(
         status=CiscoIntegrationStatus.SKIPPED,

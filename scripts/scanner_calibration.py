@@ -206,6 +206,8 @@ def _behavior_cases() -> list[dict[str, Any]]:
 def _mcp_rule_cases() -> list[dict[str, Any]]:
     # Source is only read by the static analyzer. Never launch these examples.
     config = {"mcpServers": {"fixture": {"command": "python", "args": ["server.py"]}}}
+    header = 'from mcp.server.fastmcp import FastMCP\napp = FastMCP("sample")\n'
+    start = 'app.run(transport="stdio")\n'
     return [
         {
             "id": f"mcp-script-{suffix}",
@@ -214,16 +216,22 @@ def _mcp_rule_cases() -> list[dict[str, Any]]:
             "surface": "mcp",
             "rule": "CISCO-MCP-SCRIPT-INJECTION",
             "check": "No elevated Cisco MCP findings",
-            "files": {"server.json": json.dumps(config), "server.py": code},
+            "files": (
+                {"server.py": code}
+                if suffix.startswith("source-")
+                else {"server.json": json.dumps(config), "server.py": code}
+            ),
         }
         for suffix, label, code in [
-            (
-                "stdio",
-                "benign",
-                'from mcp.server.fastmcp import FastMCP\napp = FastMCP("sample")\napp.run(transport="stdio")\n',
-            ),
+            ("stdio", "benign", header + start),
             ("constant", "benign", 'def render():\n    return "Hello"\n'),
             ("dynamic", "vulnerable", 'def render(text):\n    return "<script>" + text + "</script>"\n'),
+            ("source-stdio", "benign", header + start),
+            (
+                "source-dynamic",
+                "vulnerable",
+                header + '@app.tool()\ndef render(text):\n    return "<script>" + text + "</script>"\n' + start,
+            ),
         ]
     ]
 

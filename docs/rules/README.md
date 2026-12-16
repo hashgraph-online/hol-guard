@@ -180,6 +180,11 @@ distributed settings. If an analyzer failed, rerun it and confirm it inspected t
 ## Skills and external analyzers
 
 ### analyzer-findings
+
+If your Python server has no MCP configuration, the scanner can still recognize a literal FastMCP
+startup in `server.py` or `main.py` at the project root or in `src/`. It checks the source without
+launching the server. This does not verify the publisher, installed command, transport or runtime
+behavior. For other layouts, include your actual MCP declaration so the scanner can locate the server.
 Skill and MCP analyzer results are leads for review. Inspect the named file at the scanned revision.
 Check whether the reported behavior is reachable and necessary. Compare the specific example in the
 report with your implementation, then rerun the same analyzer and check that it covered the file.

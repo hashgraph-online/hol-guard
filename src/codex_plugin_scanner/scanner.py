@@ -700,7 +700,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             skill_context = resolve_skill_security_context(
                 package_root, options, skills_path="skills" if portable else None
             )
-            mcp_context = resolve_mcp_security_context(package_root, options, config_path=mcp_config_path)
+            sources = package.components.get("mcp_source", ())
+            analysis_target = package_root / sources[0] if sources else mcp_config_path
+            mcp_context = resolve_mcp_security_context(package_root, options, config_path=analysis_target)
             security_checks = _maybe_rebase_checks(
                 run_security_checks(
                     package_root,

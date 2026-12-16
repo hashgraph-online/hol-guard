@@ -3,8 +3,8 @@
 import ast
 
 
-def mask_stdio_start(source: str) -> str | None:
-    """Mask only the method token. Keep all comments, arguments and other code for rescanning."""
+def _startup(source: str, *, discovery: bool) -> ast.Attribute | None:
+    """Recognize an SDK server without importing or starting the scanned module."""
     if len(source) > 128 * 1024 or ".run(" not in source or "FastMCP" not in source:
         return None
     try:
@@ -24,14 +24,15 @@ def mask_stdio_start(source: str) -> str | None:
     method = call.func
     if not isinstance(method, ast.Attribute) or method.attr != "run" or not isinstance(method.value, ast.Name):
         return None
-    if call.args or len(call.keywords) != 1:
+    if call.args or len(call.keywords) > 1:
         return None
-    transport = call.keywords[0]
-    if (
-        transport.arg != "transport"
-        or not isinstance(transport.value, ast.Constant)
-        or transport.value.value != "stdio"
-    ):
+    if call.keywords:
+        transport = call.keywords[0]
+        if transport.arg != "transport" or not isinstance(transport.value, ast.Constant):
+            return None
+        if transport.value.value != "stdio" and not (discovery and transport.value.value in ("sse", "streamable-http")):
+            return None
+    elif not discovery:
         return None
     receiver = method.value.id
     if receiver == "FastMCP":
@@ -66,7 +67,18 @@ def mask_stdio_start(source: str) -> str | None:
                 return None
         elif not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)):
             return None
-    if not initialized or method.end_lineno is None or method.end_col_offset is None:
+    return method if initialized else None
+
+
+def is_fastmcp_entry(source: str) -> bool:
+    """An implicit or network transport identifies source but cannot clear an analyzer finding."""
+    return _startup(source, discovery=True) is not None
+
+
+def mask_stdio_start(source: str) -> str | None:
+    """Mask only the method token. Keep all comments, arguments and other code for rescanning."""
+    method = _startup(source, discovery=False)
+    if method is None or method.end_lineno is None or method.end_col_offset is None:
         return None
     lines = source.encode().split(b"\n")
     line = lines[method.end_lineno - 1]

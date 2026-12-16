@@ -34,6 +34,7 @@ class PackageCandidate:
     manifest_entry: dict[str, object] | None = None
     manifest_entry_index: int | None = None
     marketplace_manifest_path: Path | None = None
+    source_entry: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)
