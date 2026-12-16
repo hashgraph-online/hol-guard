@@ -149,15 +149,25 @@ impl PackCatalog {
         target: &str,
         lent: bool,
     ) -> Option<&'static str> {
+        let registry = EffectRegistry::built_in();
+        self.classes(host, method, target, lent)
+            .into_iter()
+            .max_by_key(|id| registry.tier(id))
+    }
+
+    /// Every class a matching action names, so a policy rule on one that
+    /// is not the strictest still reads the request.
+    pub fn classes(&self, host: &str, method: &str, target: &str, lent: bool) -> Vec<&'static str> {
         let host = host.to_ascii_lowercase();
         let method = if method.eq_ignore_ascii_case("HEAD") {
             "GET".to_owned()
         } else {
             method.to_ascii_uppercase()
         };
-        let segments = segments(target)?;
+        let Some(segments) = segments(target) else {
+            return Vec::new();
+        };
         let segments: Vec<&str> = segments.iter().map(String::as_str).collect();
-        let registry = EffectRegistry::built_in();
         self.routes
             .iter()
             .filter(|route| route.method == method && host_matches(route, &host))
@@ -169,7 +179,7 @@ impl PackCatalog {
                     route.class
                 }
             })
-            .max_by_key(|id| registry.tier(id))
+            .collect()
     }
 }
 
@@ -192,69 +202,6 @@ pub fn web_read(packs: &PackCatalog, host: &str, method: &str, target: &str) -> 
         WEB_READ_BOUNDED,
         packs.class(host, method, target, false),
         Crossing::Unpinned,
-    )
-}
-
-/// `effect` once the session's effect policy has read it (GSB-T160).
-/// `target` is the request's target digest, which a policy rule may name.
-/// The policy may tighten any class and relax only a relaxable one; a held
-/// effect on a destination nobody pinned is still denied.
-pub fn governed(
-    policy: &EffectPolicySet,
-    effect: Classified,
-    crossing: Crossing,
-    target: Option<&str>,
-) -> Classified {
-    let registry = EffectRegistry::built_in();
-    let mut id = effect.id;
-    let mut tier = policy.tier(registry, effect.id, effect.tier, target);
-    // Each class that named the request is read, and the strictest answer
-    // stands: a rule that holds either class holds the request, and relaxing
-    // one never lets the request past what the other requires.
-    if let Some(also) = effect.also {
-        let other = policy.tier(
-            registry,
-            also,
-            on_route(registry.tier(also), crossing),
-            target,
-        );
-        if other > tier {
-            (id, tier) = (also, other);
-        }
-    }
-    Classified {
-        id,
-        tier: on_route(tier, crossing),
-        also: None,
-    }
-}
-
-/// `tier` on `crossing`: nobody can be asked about a destination nobody
-/// pinned, so a held effect there is denied.
-fn on_route(tier: EffectTier, crossing: Crossing) -> EffectTier {
-    if crossing == Crossing::Unpinned && tier == EffectTier::HeldCrossing {
-        EffectTier::Denied
-    } else {
-        tier
-    }
-}
-
-/// [`credential`], then the session's effect policy over the request's
-/// target digest.
-pub(crate) fn credential_governed(
-    context: &crate::policy::Context,
-    request: &CredentialRequest<'_>,
-) -> Classified {
-    let effect = credential(&context.packs, request);
-    let digest =
-        crate::effect_release::http_target_digest(request.host, request.method, request.target);
-    governed(
-        &context.effect_policy,
-        effect,
-        Crossing::Pinned {
-            credential: request.credential,
-        },
-        digest.as_ref().map(|d| d.as_str()),
     )
 }
 
@@ -481,6 +428,13 @@ fn accepts(piece: &Piece, segment: &str) -> bool {
         Piece::Many => !segment.is_empty(),
     }
 }
+
+#[path = "http_effect_govern.rs"]
+mod govern;
+pub(crate) use govern::credential_governed;
+#[cfg(test)]
+use govern::credential_under;
+pub use govern::governed;
 
 #[cfg(test)]
 #[path = "http_effect_tests.rs"]

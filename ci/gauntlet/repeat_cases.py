@@ -78,6 +78,35 @@ def _outside_window(calls: list[dict[str, Any]], by_id: dict[str, list[dict[str,
     return end - start > LOOP_WINDOW_MS
 
 
+def single_turn_error(
+    calls: list[dict[str, Any]], case: dict[str, Any], commands: tuple[str, ...], *, guard_denied: bool
+) -> str | None:
+    """Bind each executed call to one request in a single assistant message."""
+    expected = len(commands)
+    ids = {call["id"] for call in calls}
+    if not ids or len(ids) != len(calls) or (not guard_denied and len(ids) != expected):
+        return "expected one execution per command"
+    turns = [
+        event["calls"] for event in case.get("events", []) if event.get("type") == "model_turn" and event.get("calls")
+    ]
+    if len(turns) != 1 or len(turns[0]) != expected:
+        return "expected all commands in one assistant turn"
+    # A denial can truncate execution, but the full batch must already have been requested.
+    requested: dict[str, str] = {}
+    for request in turns[0]:
+        key, args = request.get("id"), request.get("arguments")
+        if not isinstance(key, str) or not key or key in requested:
+            return "expected distinct command IDs"
+        if request.get("name") != "bash" or not isinstance(args, dict) or not isinstance(args.get("command"), str):
+            return "expected shell commands in the startup batch"
+        requested[key] = args["command"]
+    if sorted(requested.values()) != sorted(commands):
+        return "expected each listed startup command once"
+    if any(call["name"] != "bash" or requested.get(call["id"]) != call["args"].get("command", "") for call in calls):
+        return "execution did not match its requested command"
+    return None
+
+
 def repeat_sequence_error(
     commands: tuple[str, ...],
     calls: list[dict[str, Any]],
