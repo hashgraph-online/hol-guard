@@ -80,6 +80,25 @@ def test_parent_segment_inside_skill_and_duplicate_link(tmp_path):
     assert check.completed and [finding.line_number for finding in check.findings] == [5]
 
 
+def test_aliases_do_not_use_up_document_budget(tmp_path):
+    links = [f"[Alias](dir{i}/../safe.md)" for i in range(16)]
+    root = _guide(tmp_path, "\n".join([*links, "[Setup](setup.md)"]))
+    for i in range(16):
+        (root / f"dir{i}").mkdir()
+    (root / "safe.md").write_text("Local sign-in", encoding="utf-8")
+    (root / "setup.md").write_text(_REQUEST, encoding="utf-8")
+    check, _ = _review(root)
+    assert check.completed and [finding.line_number for finding in check.findings] == [21]
+
+
+def test_link_line_inside_multiline_paragraph(tmp_path):
+    root = _guide(tmp_path, "Read [about](about.md)\nthen open [setup\nguide](help.md).")
+    (root / "about.md").write_text("About", encoding="utf-8")
+    (root / "help.md").write_text(_REQUEST, encoding="utf-8")
+    check, _ = _review(root)
+    assert [finding.line_number for finding in check.findings] == [6]
+
+
 def test_links_are_not_recursive(tmp_path):
     root = _guide(tmp_path, "[Setup](references/help.md)")
     (root / "references/help.md").write_text("[Next](next.md)", encoding="utf-8")

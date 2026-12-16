@@ -33,12 +33,14 @@ def _document_path(root: Path, relative: Path) -> Path:
 def linked_disclosures(skill: Path, content: str, location: str) -> tuple[list[Finding], bool]:
     documents, complete = linked_skill_documents(content)
     findings: list[Finding] = []
-    seen = {skill}
+    seen: set[Path] = set()
     for path, line in documents.items():
         try:
             target = _document_path(skill.parent, path)
-            if target in seen or target.is_dir():
+            if target == skill or target in seen or target.is_dir():
                 continue
+            if len(seen) >= 16:
+                return findings, False
             seen.add(target)
             text = read_text_file_within_root(skill.parent, target, max_bytes=64 * 1024)
         except (FileNotFoundError, NotADirectoryError):

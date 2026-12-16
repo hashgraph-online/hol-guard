@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import stat
+from bisect import bisect_left
 from collections.abc import Iterator
 from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote, urlsplit
 
 from markdown_it import MarkdownIt
 from markdown_it.parser_inline import ParserInline
+from markdown_it.rules_inline.link import link
 from markdown_it.rules_inline.state_inline import StateInline
 from markdown_it.token import Token
 
@@ -39,8 +41,22 @@ class _SkillReferenceInlineParser(ParserInline):
         super().tokenize(state)
 
 
+def _link_with_offset(state: StateInline, silent: bool) -> bool:
+    """Keep the source position before MarkdownIt consumes the link label."""
+    start = state.pos
+    first = len(state.tokens)
+    matched = link(state, silent)
+    if matched and not silent:
+        for token in state.tokens[first:]:
+            if token.type == "link_open":
+                token.meta["skill_link_offset"] = start
+                break
+    return matched
+
+
 _MARKDOWN = MarkdownIt("commonmark")
 _MARKDOWN.inline = _SkillReferenceInlineParser()
+_MARKDOWN.inline.ruler.at("link", _link_with_offset)
 
 
 def _local_path(target: str) -> str | None:
@@ -65,6 +81,7 @@ def _local_markdown_targets(blocks: list[Token], body_start: int) -> Iterator[tu
         line = None
         if block.map is not None and block.map[1] == block.map[0] + 1:
             line = body_start + block.map[0] + 1
+        breaks = [index for index, char in enumerate(block.content) if char == "\n"] if line is None else []
         pending = list(reversed(block.children or ()))
         while pending:
             child = pending.pop()
@@ -77,7 +94,11 @@ def _local_markdown_targets(blocks: list[Token], body_start: int) -> Iterator[tu
                 continue
             local = _local_path(target)
             if local is not None:
-                yield local, line, child.type == "image"
+                source_line = line
+                offset = child.meta.get("skill_link_offset")
+                if source_line is None and block.map and isinstance(offset, int):
+                    source_line = body_start + block.map[0] + 1 + bisect_left(breaks, offset)
+                yield local, source_line, child.type == "image"
 
 
 def _markdown_body(content: str) -> tuple[str, int]:
@@ -114,9 +135,9 @@ def linked_skill_documents(content: str) -> tuple[dict[Path, int | None], bool]:
             continue
         if path.is_absolute() or PureWindowsPath(target).anchor:
             continue
-        if len(documents) >= 16 and path not in documents:
+        if len(documents) >= _MAX_LOCAL_TARGETS and path not in documents:
             return documents, False
-        documents.setdefault(path, line)
+        _ = documents.setdefault(path, line)
     return documents, complete
 
 
