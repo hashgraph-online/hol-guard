@@ -231,7 +231,8 @@ impl Egress {
                 CODE_HOST_PLACEHOLDER.to_owned(),
             );
         }
-        self.cloud.apply(private_tmp, &authority, environment)
+        self.cloud
+            .apply(private_tmp, Path::new(&authority), environment)
     }
 
     /// The box's own Git configuration. An SSH remote of a pinned code host
