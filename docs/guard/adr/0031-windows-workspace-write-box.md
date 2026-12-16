@@ -40,6 +40,11 @@ add it with.
   sending window messages or input to the harness's terminal or any other medium-integrity window.
 - The process requests the redirection-trust mitigation where Windows offers it, so a junction a
   non-administrator created is not followed during file opens.
+- The per-run SID is generated fresh for each run from random sub-authorities. It is not derived
+  from the container's profile SID. The runner derives it from the profile today, which is safe
+  only while every run has its own profile. Section 5 gives every box one stable profile, so
+  GSB-T201 changes the derivation first: two concurrent runs never share the SID that guards their
+  private files and their processes.
 
 ### 2. The shell
 
@@ -73,6 +78,21 @@ provide the layer:
   cloning (ReFS, including Dev Drive), the copy clones extents and costs metadata only. On NTFS
   the copy is a real copy and counts against the journal's byte and entry budget.
 
+The box sees each root at a path inside its layer, not at the root's own path. A command's working
+directory is moved into the layer, as the existing runner moves it, and relative paths resolve
+there. Absolute paths do not move:
+
+- A literal absolute path under a live root in the command text is found by the same parser that
+  reads the command today. The command is not rewritten. The pair reports `box_path_outside_layer`
+  and the call takes the route it takes without a box.
+- An absolute path a program builds at run time and that names a live root meets no grant in the
+  box. The open fails with an access error, which reaches the agent as an error. It never writes the
+  live root.
+- An absolute path outside every root resolves as it does today: toolchains and declared sibling
+  dependencies read, everything else denied.
+
+GSB-T203's conformance corpus carries both absolute-path shapes for each backend.
+
 Every root gets a layer: the workspace, its linked worktrees, the session temp directory and the
 directories the user granted to the workspace. Toolchains and declared sibling dependencies are
 read-only. A run whose roots cannot be layered within the budget does not start. It is held, the
@@ -96,9 +116,16 @@ Why not grant the box the live roots, the way Seatbelt allows writes on macOS:
 
 The journal follows the Linux path of [ADR 0027](0027-undo-journal.md). After the run and before
 the copy-back, Guard reads the layer's change set (only the changed entries) and keeps the live
-state of each path it names. The call record is written before the copy-back's first step. A
-copy-back that stops part way, because a live file changed under it, therefore leaves a batch that
-the call's record restores.
+state of each path it names. The call record is written before the copy-back's first step, with
+every path marked pending. The copy-back appends an applied mark for each path after that path
+lands, and syncs it before the next path. Restore puts back only the paths marked applied:
+
+- A path the copy-back rejected, because a live file changed under it, stays pending. Restore leaves
+  its live state alone, so a later edit to it is never replaced.
+- A path still pending after a crash counts as applied only when its live content matches the
+  layer's content for it. Otherwise restore leaves it alone and names it in the result.
+
+A copy-back that stops part way therefore leaves a batch that the call's record restores exactly.
 
 - On block-clone volumes the kept prior state is a clone of the live file.
 - On NTFS it is a copy, inside the same per-call and journal-wide byte budgets.
@@ -116,8 +143,8 @@ the call's record restores.
   step that does three things for a single stable box profile: it adds the loopback exemption, it
   adds a firewall rule scoped to that profile's package SID that blocks every loopback port except
   the broker's, and it records both so uninstall, or turning the box off, removes them.
-  Per-run isolation stays with the restricted token's per-run SID, which is why one stable profile
-  is enough for the network identity.
+  Per-run isolation stays with the restricted token's per-run SID, generated independently of the
+  profile (section 1), which is why one stable profile is enough for the network identity.
 - The broker still authenticates every box connection with the session's token. The firewall rule
   narrows the route; it is not the authentication.
 - Without the elevated step the box has no network at all. That is safe for S2, but a session that
@@ -134,6 +161,7 @@ the agent and an outage to the user, never host execution (ADR 0023, rule 2).
 - A connection to a seeded loopback port that is not the broker's fails, and the broker answers.
 - A junction the probe creates inside the layer and points outside does not widen what it can
   write.
+- The probe cannot open another run's private files or processes.
 - The probe's job ends every process it started.
 
 ### 7. What stays out of scope
