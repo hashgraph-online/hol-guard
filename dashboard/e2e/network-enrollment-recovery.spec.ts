@@ -158,7 +158,7 @@ test("a withdrawn unspent quote frees the selection before expiry", async ({ pag
     runtime_id: null, confirmed: false, expired: false, cancelled: true,
   } }));
   await panel.getByRole("button", { name: "Check saved registration" }).click();
-  await expect(panel.getByRole("alert")).toContainText("selected run or Network is unavailable");
+  await expect(panel.getByRole("alert")).toContainText("selected run or Cluster is unavailable");
   await expect(panel.getByLabel("Managed agent")).toBeVisible();
   expect(await readSaved()).toBeNull();
   expect(calls.map(c => c.action)).toEqual(["quote", "register"]);
@@ -206,12 +206,12 @@ test("a failed focus refresh hides the draft until status returns and recovery f
   await page.route("**/agent-network/status", route => route.fulfill({ json: { enabled: true, recovery_required: true } }));
   await page.route("**/agent-network/recovery", route => route.fulfill({ json: { required: true } }));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByText("Recover the local keys before opening a Network.")).toBeVisible();
+  await expect(page.getByText("Recover the local keys before opening a Cluster.")).toBeVisible();
   await expect(panel).toBeHidden();
   // A malformed audit reply must not unmount the recovery controls.
   await page.route("**/agent-network/audit", route => route.fulfill({ json: {} }));
   await openTab("Audit");
-  await expect(page.getByText("Guard could not read local Network audit.")).toBeVisible();
+  await expect(page.getByText("Guard could not read local Cluster audit.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Acknowledge recovery" })).toBeVisible();
 });
 

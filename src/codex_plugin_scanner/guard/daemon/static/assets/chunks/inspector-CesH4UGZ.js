@@ -274,7 +274,7 @@ function AgentInspector({ onEnroll, agent, epoch, stale, onClose, onRefresh, onA
           type: "button",
           disabled: stale || busy,
           onClick: () => onEnroll(reference),
-          children: "Add to Network"
+          children: "Add to Cluster"
         }
       ) : null,
       agent.origin === "observed" ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "swarm-button", type: "button", onClick: () => onNavigate(`/apps/${encodeURIComponent(agent.harness)}`), children: "App setup" }) : null

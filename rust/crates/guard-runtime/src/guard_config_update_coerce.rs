@@ -201,7 +201,7 @@ pub(crate) fn coerce_editable(key: &str, value: &PyVal) -> Result<Tv, String> {
             .map(Tv::Str)
             .ok_or_else(|| format!("Invalid receipt redaction level: {}", py_json_repr(value))),
         "experimental_agent_networks_enabled" => {
-            flag(value, "Agent Networks must be true or false.")
+            flag(value, "Agent Clusters must be true or false.")
         }
         _ => Err(format!("Unsupported Guard setting: {key}")),
     }

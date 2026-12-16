@@ -63,7 +63,7 @@ impl Drop for Busy {
 }
 
 /// Reuse the daemon's heartbeat. A separate relay thread exists only during
-/// a bounded pass for an opted-in Network with a usable local pairing.
+/// a bounded pass for an opted-in Cluster with a usable local pairing.
 pub(crate) fn kick_membership_relay(home: &Path) {
     if gate(home).is_err() || IN_FLIGHT.load(Ordering::Acquire) {
         return;

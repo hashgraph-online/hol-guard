@@ -44,9 +44,9 @@ export async function settingsFixture(page: Page, eligible: boolean, delayFirstS
   });
   await page.goto("/settings?section=experimental&guardDaemon=http://127.0.0.1:4175");
   return {
-    toggle: page.getByRole("switch", { name: "Enable Agent Networks" }),
+    toggle: page.getByRole("switch", { name: "Enable Agent Clusters" }),
     save: page.getByRole("button", { name: "Save settings", exact: true }),
-    networks: page.locator('[data-navigation-item="networks"]'),
+    networks: page.locator('[data-navigation-item="clusters"]'),
     disableElsewhere: () => { enabled = false; },
     release: () => { released = true; releaseFirstSave(); },
     readsAfterRelease: () => readsAfterRelease,
