@@ -208,38 +208,52 @@ pub(crate) fn classify_all(
     }
     if !facts.pinned {
         reached.add(PushClass::ForeignRemote);
-        return Ok((PushClass::ForeignRemote, reached));
+        class = PushClass::ForeignRemote;
     }
+    // Every update is read even on a remote nobody pinned, so a rule on a
+    // tag, a deletion or a workflow change still applies there.
     for update in &push.updates {
-        let update = update_class(update, facts);
-        reached.add(update);
-        class = class.max(update);
+        class = class.max(update_classes(update, facts, &mut reached));
+    }
+    // Routine is a class only where nothing else held.
+    if class == PushClass::Routine {
+        reached.add(PushClass::Routine);
     }
     Ok((class, reached))
 }
 
-fn update_class(update: &Update, facts: &Facts<'_>) -> PushClass {
+/// Add every class `update` reaches to `reached`, not only the highest, and
+/// return the highest: a protected update that also changes a workflow
+/// file reaches both, so a rule on either applies.
+fn update_classes(update: &Update, facts: &Facts<'_>, reached: &mut Reached) -> PushClass {
+    let mut class = PushClass::Routine;
+    let mut add = |found: PushClass| {
+        reached.add(found);
+        class = class.max(found);
+    };
     if update.deletes() {
-        return PushClass::DeleteRef;
+        add(PushClass::DeleteRef);
     }
     if update.name.starts_with("refs/tags/") {
-        return PushClass::Tag;
+        add(PushClass::Tag);
     }
-    let Some(branch) = update.name.strip_prefix("refs/heads/") else {
+    let branch = update.name.strip_prefix("refs/heads/");
+    match branch.map(|branch| (facts.protection)(branch)) {
         // Notes, review refs and the like are not branches; the remote may
         // treat them as anything.
-        return PushClass::Protected;
-    };
-    match (facts.protection)(branch) {
-        Some(true) => return PushClass::Protected,
-        Some(false) => {}
-        None => return PushClass::Unknown,
+        None if !update.name.starts_with("refs/tags/") => add(PushClass::Protected),
+        None | Some(Some(false)) => {}
+        Some(Some(true)) => add(PushClass::Protected),
+        Some(None) => add(PushClass::Unknown),
+    }
+    if update.deletes() {
+        return class;
     }
     if !update.creates() {
         match facts.staging.is_ancestor(&update.old, &update.new) {
             Some(true) => {}
-            Some(false) => return PushClass::Force,
-            None => return PushClass::Unknown,
+            Some(false) => add(PushClass::Force),
+            None => add(PushClass::Unknown),
         }
     }
     let base = if update.creates() {
@@ -248,10 +262,11 @@ fn update_class(update: &Update, facts: &Facts<'_>) -> PushClass {
         update.old.as_str()
     };
     match facts.staging.changed(base, &update.new, WORKFLOW_PATHS) {
-        Some(paths) if paths.is_empty() => PushClass::Routine,
-        Some(_) => PushClass::WorkflowChange,
-        None => PushClass::Unknown,
+        Some(paths) if paths.is_empty() => {}
+        Some(_) => add(PushClass::WorkflowChange),
+        None => add(PushClass::Unknown),
     }
+    class
 }
 
 /// What a read of objects found.
@@ -315,8 +330,10 @@ fn content(push: &Push<'_>, facts: &Facts<'_>) -> Result<(PushClass, Reached), U
         .filter(|u| !u.deletes())
         .map(|u| u.new.as_str())
         .collect();
+    // The content of a push adds no class of its own when it is clean: the
+    // caller records Routine only when nothing else held.
     if news.is_empty() && facts.shipped.is_empty() {
-        return Ok((PushClass::Routine, Reached::of(PushClass::Routine)));
+        return Ok((PushClass::Routine, Reached::default()));
     }
     let mut scan = Scan {
         facts,
@@ -342,7 +359,7 @@ fn content(push: &Push<'_>, facts: &Facts<'_>) -> Result<(PushClass, Reached), U
         facts.staging.new_objects(&news, &bases)
     };
     let mut class = PushClass::Routine;
-    let mut reached = Reached::of(PushClass::Routine);
+    let mut reached = Reached::default();
     let read = match &objects {
         Some(objects) => {
             for (_, path) in objects {
