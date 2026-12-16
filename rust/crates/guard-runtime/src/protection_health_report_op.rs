@@ -62,6 +62,7 @@ fn signals(
         .collect()
 }
 
+#[cfg(test)]
 pub(crate) fn evaluate_protection_health_report(
     request: &ProtectionHealthReportRequestV1,
 ) -> Result<Vec<u8>, String> {
@@ -116,6 +117,7 @@ fn encode_report(
 /// and `signals_from_facts` decides what each proves. A fact of the wrong
 /// shape proves nothing; only a `now` that is not an aware instant refuses the
 /// request, because every age is measured from it.
+#[cfg(test)]
 pub(crate) fn evaluate_protection_health_facts(
     request: &ProtectionHealthFactsRequestV1,
 ) -> Result<Vec<u8>, String> {
