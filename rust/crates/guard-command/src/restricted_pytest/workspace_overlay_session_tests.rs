@@ -334,7 +334,9 @@ fn a_host_edit_after_the_check_is_never_replaced() {
         relative: PathBuf::from("notes.txt"),
         kind: Kind::File,
     };
-    assert!(!apply_guarded(&change, &l.upper, &l.workspace, &live).unwrap());
+    assert!(apply_guarded(&change, &l.upper, &l.workspace, &live)
+        .unwrap()
+        .is_none());
     assert_eq!(
         fs::read_to_string(l.workspace.join("notes.txt")).unwrap(),
         "host"
@@ -343,7 +345,9 @@ fn a_host_edit_after_the_check_is_never_replaced() {
     assert_eq!(names.len(), 1, "nothing is left beside the file");
     // Unchanged, the same change goes ahead.
     let live = state(&l.workspace.join("notes.txt")).unwrap();
-    assert!(apply_guarded(&change, &l.upper, &l.workspace, &live).unwrap());
+    assert!(apply_guarded(&change, &l.upper, &l.workspace, &live)
+        .unwrap()
+        .is_some());
     assert_eq!(
         fs::read_to_string(l.workspace.join("notes.txt")).unwrap(),
         "two"
