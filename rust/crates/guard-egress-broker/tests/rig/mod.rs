@@ -223,6 +223,7 @@ impl Rig {
             exchanges: Default::default(),
             packs: Default::default(),
             release: None,
+            effect_policy: Default::default(),
             packages: None,
         }
     }

@@ -520,7 +520,7 @@
         "action",
         "resource"
       ],
-      "relaxable": false,
+      "relaxable": true,
       "source": "built-in"
     },
     {
@@ -536,7 +536,7 @@
         "action",
         "resource"
       ],
-      "relaxable": false,
+      "relaxable": true,
       "source": "built-in"
     },
     {
@@ -722,7 +722,7 @@
         "tool",
         "arguments"
       ],
-      "relaxable": false,
+      "relaxable": true,
       "source": "built-in"
     },
     {
