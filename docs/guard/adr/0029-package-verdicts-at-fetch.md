@@ -1,0 +1,72 @@
+# ADR 0029: Package verdicts at fetch time and the minimum release age
+
+Status: accepted. Implements part of section 9.9 of the [silent sandbox PRD](../silent-sandbox-prd.md)
+(GSB-T180, GSB-T181, GSB-T184).
+
+## Context
+
+An install inside the box reaches a package registry through the egress broker. Before this change
+the broker tunnelled pinned registries, so it never saw which artifact a run downloaded. Guard's
+package review ran on the command text, before the run, and could not tell what the resolver would
+pick.
+
+Most malicious releases are caught and pulled within days of publication. A dependency that a
+lockfile already pins, at the integrity the lockfile records, is the version the team reviewed when
+it last changed the lockfile.
+
+## Decision
+
+### Where the check runs
+
+- When the gate turns `package_verdicts` on, the broker terminates TLS to a package registry and
+  reads each artifact response whole before handing any of it to the box. A registry is mediated
+  when the person's own configuration names it, when a file in the repository names it, or when it
+  is one of the public package hosts on the read catalog.
+- Package documents (metadata) pass through unchanged. Only `GET` and `HEAD` reach a mediated
+  registry; anything else is refused with `broker_registry_write`, so a box cannot publish.
+- Artifacts are requested with `Accept-Encoding: identity`, so the bytes hashed are the bytes a
+  lockfile records. A response with a content coding is refused rather than hashed.
+- A registry the broker lends a credential for is not mediated yet. Its traffic keeps the
+  credential route.
+
+### What decides
+
+In order, first match wins:
+
+1. A **bad verdict** in the package verdict cache blocks the artifact.
+2. A **lockfile pin** (`package-lock.json`, `bun.lock`, `uv.lock`) passes the artifact when its
+   integrity matches and blocks it when it does not.
+3. **First-party packages** (Guard's own) pass.
+4. A **clean verdict** passes when its integrity matches and the release is at least the minimum
+   release age old, or the person approved it. A different integrity, or a younger release, is
+   held.
+5. Anything else is held.
+
+A held or blocked artifact's bytes never reach the box. A hold is recorded once per artifact and
+version, so a retry does not add a second one.
+
+### Minimum release age
+
+The default minimum release age is **72 hours**. It covers the window in which most malicious
+releases are reported and pulled, and it rarely affects day-to-day work: a lockfile pin skips the
+age check, so only a new dependency or an upgrade to a fresh release is held. An approved verdict
+skips it too, so a person who needs a same-day release can let it through.
+
+### Why it is off by default
+
+With an empty verdict cache every package a lockfile does not pin is held. The gate flag stays off
+until the verdict feed fills the cache and a held package can be approved from its review card.
+
+## Consequences
+
+- An install of a pinned dependency tree is silent and checked.
+- A new or upgraded dependency is held until a verdict says it is clean and old enough, or the
+  person approves it.
+- The broker reads each artifact into memory, up to the session's web read limit. An artifact over
+  that limit is refused.
+
+## Open work
+
+- The verdict feed that fills `package-verdicts-v1.json`.
+- Turning a hold into a review whose approval writes an approved verdict.
+- Mediating a registry that also takes a lent credential.

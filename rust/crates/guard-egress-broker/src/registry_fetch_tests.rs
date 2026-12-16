@@ -1,0 +1,63 @@
+use super::*;
+use crate::request::parse_head;
+use crate::response_frame::Framed;
+
+fn whole(response: &[u8]) -> Option<Whole> {
+    let mut framed = Framed::new(std::io::BufReader::new(response), false);
+    read_whole(&mut framed, 1024)
+}
+
+#[test]
+fn artifact_paths_name_npm_and_python_artifacts_only() {
+    assert!(artifact("/left-pad/-/left-pad-1.3.0.tgz").is_some());
+    assert!(artifact("/packages/aa/bb/example_lib-1.0-py3-none-any.whl").is_some());
+    assert!(artifact("/left-pad").is_none());
+    assert!(artifact("/simple/example-lib/").is_none());
+}
+
+#[test]
+fn a_whole_response_keeps_its_bytes_and_its_body() {
+    let response = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello";
+    let read = whole(response).unwrap();
+    assert_eq!(read.raw, response);
+    assert_eq!(read.body, b"hello");
+    assert_eq!(read.status, Some(200));
+    assert!(!read.coded);
+}
+
+#[test]
+fn a_chunked_body_is_hashed_without_its_framing() {
+    let response =
+        b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nhel\r\n2\r\nlo\r\n0\r\n\r\n";
+    let read = whole(response).unwrap();
+    assert_eq!(read.body, b"hello");
+    assert_eq!(read.status, Some(200));
+}
+
+#[test]
+fn a_coded_response_is_marked() {
+    let read =
+        whole(b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 1\r\n\r\nx").unwrap();
+    assert!(read.coded);
+}
+
+#[test]
+fn a_response_past_the_limit_is_refused() {
+    let mut response = b"HTTP/1.1 200 OK\r\nContent-Length: 2000\r\n\r\n".to_vec();
+    response.extend(std::iter::repeat_n(b'a', 2000));
+    assert!(whole(&response).is_none());
+}
+
+#[test]
+fn an_artifact_is_asked_for_with_no_content_coding() {
+    let head = parse_head(
+        b"GET /left-pad/-/left-pad-1.3.0.tgz HTTP/1.1\r\nHost: registry.example.test\r\nAccept-Encoding: gzip\r\nUser-Agent: npm\r\n\r\n",
+    )
+    .unwrap();
+    let artifact = String::from_utf8(outgoing_head(&head, "registry.example.test", true)).unwrap();
+    assert!(artifact.contains("Accept-Encoding: identity\r\n"));
+    assert!(!artifact.contains("gzip"));
+    assert!(artifact.contains("User-Agent: npm\r\n"));
+    let metadata = String::from_utf8(outgoing_head(&head, "registry.example.test", false)).unwrap();
+    assert!(metadata.contains("gzip"));
+}
