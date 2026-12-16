@@ -21,6 +21,12 @@ Older reports may omit the index. Treat the support for each dimension as unknow
 
 The scanner multiplies each dimension's score by its weight and rounds the total. `scoreDimensions` includes the inputs and their evidence labels.
 
+If no applicable static check finished, the report keeps the original score in
+`rawSecurityScore` and awards zero security behavior points. It reports
+`check_coverage_incomplete` and requires review unless already blocked. A successful
+discovery receipt can still earn runtime points. Unfinished checks earn no points
+toward package conformance.
+
 Use `coverage.checkCoveragePercent` for the share of applicable checks with a recorded result and `coverage.analyzerGapCount` for missing analyzer evidence. `coverage.coveragePercent` is the share of available points earned. Compare reports with the same `coverage.coverageFingerprint` to match the scan profile, applicable checks and analyzer coverage.
 
 | Input | Weight | What the scanner measures |
