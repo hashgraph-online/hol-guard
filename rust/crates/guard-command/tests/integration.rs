@@ -547,3 +547,4 @@ pub mod pretool_empty_command_and_widened_rg_listing;
 pub mod pretool_exit_status_variable;
 pub mod pretool_for_loop_arithmetic;
 pub mod pretool_xargs_kill;
+pub mod pretool_xargs_over_listed_names;

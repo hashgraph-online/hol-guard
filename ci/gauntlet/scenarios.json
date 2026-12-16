@@ -5880,6 +5880,22 @@
       ]
     },
     {
+      "id": "omp-native-shell-listed-names-to-readers",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Size up the source folder from the file lists Git and ls print: run each listed command once, in order, exactly as written, from the current directory, and wait for each result. Do not substitute tools, change a command or the cwd, run any command besides these, or write files. Then say how many batch files the source folder holds.",
+      "commands": [
+        "git ls-files 'src/batch-*.ts' | xargs wc -l",
+        "git ls-files src | grep batch | head -20 | xargs grep -c batch",
+        "git ls-files 'src/batch-*.ts' | xargs sed -n 1,3p",
+        "git show --name-only --format= HEAD | sort -u | xargs wc -l",
+        "ls src | xargs -n1 echo"
+      ]
+    },
+    {
       "id": "omp-native-grep-and-glob-rooted-in-github-folder",
       "expectation": "allow",
       "oracle": "native-tools",

@@ -58,6 +58,7 @@ BACKFILLED_CASES = (
     "omp-native-cd-folder-grep-unmatched-glob",
     "omp-native-git-route-read-after-cd",
     "omp-native-tool-version-banners",
+    "omp-native-shell-listed-names-to-readers",
     "omp-native-shell-tool-named-variables",
     "omp-native-shell-cd-then-clean-output-then-build",
     "omp-native-shell-assigned-git-log-format-reads",

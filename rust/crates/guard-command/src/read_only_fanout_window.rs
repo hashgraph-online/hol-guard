@@ -1,11 +1,12 @@
 //! Which producer an `xargs` reads its names from: the stage right before
-//! it, or the stage before one `head`/`tail` line window.
+//! it, or the stage before a short run of filters that keep whole lines.
 
 use crate::CommandSegmentV1;
 
 /// Whether the `xargs` at `pipeline_index`, with `arguments`, fans out over
 /// names a read-only producer walked: fed directly (`find`, a rooted search
-/// listing, a rooted `fd` walk, object names) or through one line window.
+/// listing, a rooted `fd` walk, names Git or `ls` printed, object names) or
+/// through line filters.
 pub(crate) fn xargs_reads_names(
     segments: &[CommandSegmentV1],
     pipeline_index: usize,
@@ -16,6 +17,7 @@ pub(crate) fn xargs_reads_names(
         super::xargs_follows_find(producer, at, execution_context, arguments)
             || super::listing::xargs_follows(producer, at, execution_context, arguments)
             || super::fd::xargs_follows(producer, at, execution_context, arguments)
+            || super::names::xargs_follows(producer, at, execution_context, arguments)
     };
     segments.last().is_some_and(|previous| {
         lists_names(previous, pipeline_index)
@@ -25,8 +27,8 @@ pub(crate) fn xargs_reads_names(
                 execution_context,
                 arguments,
             )
-    }) || through_line_window(segments, pipeline_index, execution_context)
-        .is_some_and(|(producer, window_index)| lists_names(producer, window_index))
+    }) || through_line_filters(segments, pipeline_index, execution_context)
+        .is_some_and(|(producer, filter_index)| lists_names(producer, filter_index))
 }
 
 /// `head` or `tail` keeping a count of whole lines from the pipe:
@@ -68,20 +70,64 @@ pub(crate) fn line_window(segment: &CommandSegmentV1) -> bool {
         }
 }
 
-/// The producer an `xargs` at `pipeline_index` reads through one line window:
-/// `PRODUCER | head -N | xargs ...`. The caller still asks whether that
-/// producer feeds the `xargs`, at the window's own place in the pipeline.
-pub(crate) fn through_line_window<'a>(
+/// `grep -v test`, `sort -u` or `uniq` keeping whole lines of the pipe.
+///
+/// `grep -o` prints part of a line and `-n` puts a number in front, so neither
+/// passes a name through. A second operand is a file, which `grep` and `uniq`
+/// would read (or `uniq` write) instead of the pipe, and `sort -o` writes.
+fn line_selection(segment: &CommandSegmentV1) -> bool {
+    let arguments = super::without_stderr_merge(&segment.arguments);
+    let flags = |words: &[String], allowed: &str| {
+        words.iter().all(|word| {
+            word.strip_prefix('-').is_some_and(|flags| {
+                !flags.is_empty() && flags.chars().all(|flag| allowed.contains(flag))
+            })
+        })
+    };
+    segment.environment_names.is_empty()
+        && segment.wrapper_chain.is_empty()
+        && !segment.path_overridden
+        && match segment.executable.as_deref() {
+            Some("grep" | "egrep" | "fgrep") => {
+                arguments.split_last().is_some_and(|(pattern, options)| {
+                    !pattern.starts_with('-')
+                        && options.split_last().map_or(true, |(last, first)| {
+                            flags(first, "viEFwxPh")
+                                && (last == "-e" || flags(std::slice::from_ref(last), "viEFwxPhe"))
+                        })
+                })
+            }
+            Some("sort") => flags(arguments, "urnVf"),
+            Some("uniq") => arguments.is_empty(),
+            _ => false,
+        }
+}
+
+/// Filters an agent puts between a listing and `xargs`.
+const MAX_FILTERS: usize = 4;
+
+/// The producer an `xargs` at `pipeline_index` reads through line filters:
+/// `PRODUCER | grep -v test | head -N | xargs ...`. The caller still asks
+/// whether that producer feeds the `xargs`, at the place of the first filter.
+fn through_line_filters<'a>(
     segments: &'a [CommandSegmentV1],
     pipeline_index: usize,
     execution_context: &str,
 ) -> Option<(&'a CommandSegmentV1, usize)> {
-    let [.., producer, window] = segments else {
-        return None;
-    };
-    (window.pipeline_index + 1 == pipeline_index
-        && window.execution_context == execution_context
-        && producer.execution_context == execution_context
-        && line_window(window))
-    .then_some((producer, window.pipeline_index))
+    let mut at = pipeline_index;
+    let mut filters = 0;
+    for segment in segments.iter().rev() {
+        if segment.pipeline_index + 1 != at || segment.execution_context != execution_context {
+            return None;
+        }
+        if !(line_window(segment) || line_selection(segment)) {
+            return (filters > 0).then_some((segment, at));
+        }
+        filters += 1;
+        if filters > MAX_FILTERS {
+            return None;
+        }
+        at = segment.pipeline_index;
+    }
+    None
 }
