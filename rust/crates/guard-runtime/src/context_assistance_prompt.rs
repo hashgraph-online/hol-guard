@@ -66,8 +66,8 @@ const MIN_PROMPT_CHARS: usize = 8;
 const MAX_QUERY_BYTES: usize = 4_096;
 const MAX_CONTEXT_CHARS: usize = 8_000;
 const MAX_OTHER_FILES: usize = 8;
-/// Set by a Pi or oh-my-pi Guard extension that hands prompt context to the
-/// model. An older extension leaves it out and gets no lookup it would drop.
+/// Set by a Pi, oh-my-pi or OpenCode Guard plugin that hands prompt context to
+/// the model. An older plugin leaves it out and gets no lookup it would drop.
 const PROMPT_CONTEXT_FLAG: &str = "guard_prompt_context";
 /// Apps whose prompt hook hands what it adds to the model. Most read
 /// `hookSpecificOutput.additionalContext`; Kimi Code reads `message` there
@@ -438,15 +438,18 @@ fn warm(
 /// types the next prompt. Only harnesses that can receive project context wake it, only
 /// when project context is on, and never for an app with CIGAR turned off.
 pub(crate) fn wake(harness: &str, store: &PolicySnapshotStore) {
-    if (PROMPT_CONTEXT_APPS.contains(&harness)
-        || matches!(harness, "pi" | "omp")
-        || pretool::uses_handoff(harness))
-        && !cigar_off(store, None, harness)
-    {
+    if warms_for(harness) && !cigar_off(store, None, harness) {
         let service = store.context_assistance();
         service.follow_saved_settings(store.guard_home());
         service.warm_prompt_lane(store.guard_home());
     }
+}
+
+/// Every app whose prompts can carry CIGAR's note, by any route.
+pub(crate) fn warms_for(harness: &str) -> bool {
+    PROMPT_CONTEXT_APPS.contains(&harness)
+        || matches!(harness, "pi" | "omp" | "opencode")
+        || pretool::uses_handoff(harness)
 }
 
 fn attach(

@@ -457,8 +457,9 @@ fn a_drain_with_nothing_to_record_still_reports_the_store_failure() {
         json!(false)
     );
 
-    let started = call(&home, json!({"action": "start"}));
-    assert_eq!(started["payload"]["running"], json!(true));
+    super::registry::install_unwatched_test_writer(&home, "guard");
+    let stats = call(&home, json!({"action": "stats"}));
+    assert_eq!(stats["payload"]["running"], json!(true));
     assert!(page(Some("guard")).get("store_fatal").is_none());
     {
         let slot = super::slot(&std::fs::canonicalize(&home).unwrap());

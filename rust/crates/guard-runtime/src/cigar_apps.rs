@@ -7,9 +7,10 @@ use serde_json::Value;
 /// Apps whose hooks pass CIGAR's context to the model. Grok and Copilot CLI
 /// drop what an allowing prompt hook adds, so Guard holds the note and hands it
 /// over on the first allowed tool call (after the call, for Copilot CLI).
+/// OpenCode's Guard plugin adds the note to the prompt itself.
 /// Cursor's prompt hook can only allow or block, and Guard has no prompt hook
 /// in the rest.
-pub(crate) const CIGAR_APPS: [&str; 12] = [
+pub(crate) const CIGAR_APPS: [&str; 13] = [
     "claude-code",
     "codex",
     "pi",
@@ -22,6 +23,7 @@ pub(crate) const CIGAR_APPS: [&str; 12] = [
     "cline",
     "grok",
     "copilot",
+    "opencode",
 ];
 
 /// The apps that take CIGAR's context in this Guard home. Cline only asks
@@ -78,5 +80,21 @@ mod tests {
     #[test]
     fn copilot_takes_context_after_its_first_allowed_tool_call() {
         assert!(cigar_apps(&home("copilot", None)).contains(&"copilot"));
+    }
+
+    #[test]
+    fn opencode_takes_context_through_its_guard_plugin() {
+        assert!(cigar_apps(&home("opencode", None)).contains(&"opencode"));
+    }
+
+    #[test]
+    fn every_cigar_app_warms_the_worker_before_its_prompt() {
+        for app in CIGAR_APPS {
+            assert!(
+                crate::context_assistance_prompt::warms_for(app),
+                "{app} starts cold"
+            );
+        }
+        assert!(!crate::context_assistance_prompt::warms_for("cursor"));
     }
 }
