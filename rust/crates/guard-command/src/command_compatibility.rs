@@ -19,6 +19,8 @@ mod domains;
 pub(crate) mod environment;
 #[path = "command_compatibility/git.rs"]
 mod git;
+#[path = "command_compatibility/git_entered.rs"]
+mod git_entered;
 #[path = "command_compatibility/github.rs"]
 mod github;
 #[path = "command_compatibility/kubernetes_payloads.rs"]
@@ -491,7 +493,7 @@ pub(crate) fn compatibility_observations_in(
     let mut steered = Vec::new();
     // Native proofs run a segment after a verified leading `cd` in the
     // directory it enters, so their results are looked up there too.
-    let leading_cd = crate::pretool::verified_leading_cd(command, context);
+    let entered = git_entered::Entered::new(command, context);
     // Set once a list item assigns a non-inert shell variable, which every
     // later command inherits when the session had already exported it.
     let mut assigned = false;
@@ -574,16 +576,11 @@ pub(crate) fn compatibility_observations_in(
                 unrouted
             });
         let cli_segment = unrouted.as_ref().unwrap_or(cli_segment);
-        let proof_context = match &leading_cd {
-            Some((cd_index, cwd)) if index > *cd_index => crate::pretool::PathContext {
-                cwd: Some(cwd.as_str()),
-                ..context
-            },
-            _ => context,
-        };
+        let proof_context = entered.proof(index, context);
         match basename(segment).as_str() {
             "git" => {
-                git::observe_with_contexts(cli_segment, index, &mut result, context, proof_context)
+                let routes = entered.routes(index, context);
+                git::observe_routed(cli_segment, index, &mut result, &routes, proof_context)
             }
             "gh" => {
                 let probe = (proof_context, deadline, environment);

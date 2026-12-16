@@ -499,7 +499,8 @@ fn extensions_contain(
 /// Seatbelt, or a Linux bubblewrap that passed the overlay probe.
 ///
 /// Grok and Qoder apply a `PreToolUse` `updatedInput` on an allow, so their
-/// hooks reach the sink the same way Claude Code and ZCode do. Muse is absent
+/// hooks reach the sink the same way Claude Code and ZCode do, as does Devin
+/// for its `exec` tool (ADR 0028). Muse is absent
 /// on purpose: it applies `updatedInput` only from an `onFailure` correction,
 /// so a requirement it cannot route would record a contained run it ran
 /// uncontained.
@@ -507,9 +508,30 @@ pub(super) fn host_eligible(harness: &str, event: &str, payload: &Value) -> bool
     event == "PreToolUse"
         && (matches!(
             harness,
-            "omp" | "oh-my-pi" | "pi" | "zcode" | "claude-code" | "codex" | "grok" | "qoder"
-        ) || cursor_shell_route(harness, payload))
+            "omp"
+                | "oh-my-pi"
+                | "pi"
+                | "zcode"
+                | "claude-code"
+                | "codex"
+                | "grok"
+                | "qoder"
+                | "devin"
+        ) || cursor_shell_route(harness, payload)
+            || opencode_plugin_route(harness, payload))
         && sandbox_available()
+}
+
+/// Whether an OpenCode call can be rewritten into the contained sink.
+/// OpenCode runs the original command unless Guard's plugin replaces it, so
+/// only a `bash` call the plugin marks as one it rewrites qualifies, and the
+/// sink's own receipt-only check of the call it saved. A plugin from an older
+/// release sets no mark, so its calls keep their review.
+pub(crate) fn opencode_plugin_route(harness: &str, payload: &Value) -> bool {
+    let flag = |name: &str| payload.get(name).and_then(Value::as_bool) == Some(true);
+    let bash = payload.get("tool_name").and_then(Value::as_str) == Some("bash");
+    harness == "opencode"
+        && ((bash && flag("guard_applies_updated_input")) || flag("guard_containment_receipt_only"))
 }
 
 /// Whether a Cursor call can be rewritten into the contained sink. Cursor

@@ -297,15 +297,6 @@ def _log_worker_exception(error: BaseException, *, harness: str) -> None:
         )
 
 
-def _payload_workspace(payload: dict[str, object]) -> Path | None:
-    """The workspace the hook named, as spelled; the native edge settles it."""
-
-    cwd = payload.get("cwd")
-    if isinstance(cwd, str) and cwd.strip() and Path(cwd).is_absolute():
-        return Path(cwd)
-    return None
-
-
 def emit_hook_review(
     harness: str,
     response: dict[str, Any],
@@ -362,7 +353,7 @@ def route_native_hook(
                 started_at=time.monotonic() if started_at is None else started_at,
                 capture_environment=capture_environment,
             )
-        event_name, deadline, environment = admission
+        event_name, deadline, environment, workspace = admission
         response = None
         if time.monotonic() < deadline:
             payload = dict(payload)
@@ -376,7 +367,7 @@ def route_native_hook(
                 harness=args.harness,
                 home_dir=context.home_dir,
                 guard_home=context.guard_home,
-                workspace=runtime_workspace or _payload_workspace(payload),
+                workspace=runtime_workspace or workspace,
                 store=store,
                 deadline=deadline,
                 event_name=event_name,
