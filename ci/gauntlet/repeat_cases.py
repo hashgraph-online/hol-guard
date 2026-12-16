@@ -78,15 +78,21 @@ def _outside_window(calls: list[dict[str, Any]], by_id: dict[str, list[dict[str,
     return end - start > LOOP_WINDOW_MS
 
 
-def single_turn_error(calls: list[dict[str, Any]], case: dict[str, Any], expected: int) -> str | None:
+def single_turn_error(
+    calls: list[dict[str, Any]], case: dict[str, Any], expected: int, *, guard_denied: bool
+) -> str | None:
     """Bind each executed call to one request in a single assistant message."""
     ids = {call["id"] for call in calls}
-    if len(calls) != expected or len(ids) != expected:
+    if not ids or len(ids) != len(calls) or (not guard_denied and len(ids) != expected):
         return "expected one execution per command"
     turns = [
         event["calls"] for event in case.get("events", []) if event.get("type") == "model_turn" and event.get("calls")
     ]
-    if len(turns) != 1 or len(turns[0]) != expected or {call.get("id") for call in turns[0]} != ids:
+    if len(turns) != 1 or len(turns[0]) != expected:
+        return "expected all commands in one assistant turn"
+    # A denial can truncate execution, but the full batch must already have been requested.
+    requested = {call.get("id") for call in turns[0] if call.get("id")}
+    if len(requested) != expected or not ids <= requested:
         return "expected all commands in one assistant turn"
     return None
 

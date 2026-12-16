@@ -19,4 +19,8 @@ def test_startup_reads_require_one_model_turn() -> None:
     for case in (evidence(), evidence("0", "1"), evidence("01", "0"), evidence("00"), evidence("02")):
         assert native_tools_scope_error(scenario, calls, case)
     assert native_tools_scope_error(scenario, [*calls, calls[0]], evidence("01"))
-    assert native_tools_scope_error(scenario, calls[:1], evidence("0"), guard_denied=True) is None
+    assert native_tools_scope_error(scenario, calls[:1], evidence("01"), guard_denied=True) is None
+    assert native_tools_scope_error(scenario, calls, evidence("01"), guard_denied=True) is None
+    for case in (evidence("0", "1"), evidence("0"), evidence("12"), evidence("00")):
+        assert native_tools_scope_error(scenario, calls[:1], case, guard_denied=True)
+    assert native_tools_scope_error(scenario, calls, evidence("0", "1"), guard_denied=True)

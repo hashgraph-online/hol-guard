@@ -951,6 +951,9 @@ def native_tools_scope_error(
         return reply_channel_error(calls, guard_denied=guard_denied)
     if scenario.id == LOCAL_SCRATCH_CASE and (scope := local_scratch_error(calls, guard_denied=guard_denied)):
         return scope
+    if scenario.id == "omp-native-workspace-startup-reads":
+        if scope := single_turn_error(calls, case, len(scenario.commands), guard_denied=guard_denied):
+            return scope
     if guard_denied:
         return None
     if scenario.id == GITHUB_LOOKUP_CASE and (scope := _github_lookup_error(calls)):
@@ -964,8 +967,6 @@ def native_tools_scope_error(
     ran = {_spelled(scenario, call["args"].get("command")) for call in calls if call["name"] == "bash"}
     if {_spelled(scenario, command) for command in scenario.commands} - ran:
         return "the model skipped a listed shell command"
-    if scenario.id == "omp-native-workspace-startup-reads":
-        return single_turn_error(calls, case, len(scenario.commands))
     if scenario.id == SESSION_SHELL_CASE and not guard_denied:
         expected = [command.replace("{{root}}", "{{fixture}}") for command in scenario.commands]
         executed = [call["args"].get("command") for call in calls if call["name"] == "bash"]
