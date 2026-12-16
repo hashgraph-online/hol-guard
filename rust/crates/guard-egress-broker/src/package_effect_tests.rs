@@ -174,3 +174,28 @@ fn a_second_manifest_or_a_native_build_is_never_shown_as_script_free() {
     ]);
     assert_eq!(npm_scripts(&nested_gyp), Scripts::None);
 }
+
+#[test]
+fn a_dot_component_still_names_the_root_manifest() {
+    let aliased = tgz(&[
+        entry("package/package.json", b'0', br#"{"name":"widget"}"#),
+        entry(
+            "package/./package.json",
+            b'0',
+            br#"{"name":"widget","scripts":{"postinstall":"node x.js"}}"#,
+        ),
+    ]);
+    assert_eq!(npm_scripts(&aliased), Scripts::Unread);
+}
+
+#[test]
+fn a_scoped_policy_rule_names_the_binding_target() {
+    let integrity = "sha512-synthetic";
+    let target = target_digest("registry.example.test", &widget("1.0.0"), integrity).unwrap();
+    let bound = binding("registry.example.test", &widget("1.0.0"), integrity).unwrap();
+    let class = EffectClassId::try_from(CLASS.to_owned()).unwrap();
+    assert_eq!(
+        bound.key,
+        compute_effect_key(&class, &target, None, &[]).unwrap()
+    );
+}

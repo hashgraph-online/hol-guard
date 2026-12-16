@@ -166,19 +166,25 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
                 body: &read.body,
             };
             // A session policy that denies the class is never released by a
-            // saved answer, and a session out of hold room raises no review.
-            let denied = session.context.effect_policy.tier(
-                guard_contracts::EffectRegistry::built_in(),
-                crate::package_effect::CLASS,
-                guard_contracts::EffectTier::HeldCrossing,
-                Some(name),
-            ) == guard_contracts::EffectTier::Denied;
-            let effect = (!denied && packages.may_review(&artifact, &integrity.sha512))
+            // saved answer.
+            // A rule scoped to one artifact names the binding's target.
+            let target = crate::package_effect::target_digest(name, &artifact, &integrity.sha512);
+            let denied = target.is_none()
+                || session.context.effect_policy.tier(
+                    guard_contracts::EffectRegistry::built_in(),
+                    crate::package_effect::CLASS,
+                    guard_contracts::EffectTier::HeldCrossing,
+                    target.as_ref().map(|target| target.as_str()),
+                ) == guard_contracts::EffectTier::Denied;
+            let effect = (!denied)
                 .then(|| crate::package_effect::held(&session.id, &served, reason, age))
                 .flatten();
             let releaser = session.context.release.as_deref();
             if let Some(effect) = effect.as_ref() {
-                if crate::effect_release::check(releaser, effect).releases() {
+                // Saved answers apply whatever the hold list says; only a new
+                // review needs room in it.
+                let may_ask = || packages.reserve_review(&artifact, &integrity.sha512);
+                if crate::effect_release::check_gated(releaser, effect, may_ask).releases() {
                     let event = hand_on(box_tls, &read.raw, through);
                     if let Some(releaser) = releaser {
                         releaser.settled(effect, event.received > 0);

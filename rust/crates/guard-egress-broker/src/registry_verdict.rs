@@ -411,17 +411,23 @@ impl Packages {
         true
     }
 
-    /// Whether a review may be raised for these bytes: the artifact is
-    /// already held with them, or the session still has room for a hold.
-    /// Other bytes for a held artifact, or a full hold list, are refused
-    /// without a new review, so a session cannot raise reviews without end.
-    pub fn may_review(&self, artifact: &Artifact, integrity: &str) -> bool {
-        let Ok(holds) = self.holds.lock() else {
+    /// Reserve a review for these bytes: `true` when the artifact is already
+    /// held with them, or the session had room and now holds them. Other
+    /// bytes for a held artifact, or a full hold list, raise no new review,
+    /// so a session cannot raise reviews without end. The check and the
+    /// hold are one step, so two downloads at once cannot both take the
+    /// last slot or both claim one artifact with different bytes.
+    pub fn reserve_review(&self, artifact: &Artifact, integrity: &str) -> bool {
+        let Ok(mut holds) = self.holds.lock() else {
             return false;
         };
         match holds.get(artifact) {
             Some(held) => held == integrity,
-            None => holds.len() < MAX_HOLDS,
+            None if holds.len() < MAX_HOLDS => {
+                holds.insert(artifact.clone(), integrity.to_owned());
+                true
+            }
+            None => false,
         }
     }
 

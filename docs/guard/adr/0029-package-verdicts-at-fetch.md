@@ -62,8 +62,14 @@ so rather than guessing.
 
 The answer binds the registry, ecosystem, name, version and the integrity of the served bytes. Allow
 once hands on that one download; Always allow hands on the same bytes from the same registry on every
-later install. A different version, other bytes, or another registry asks again. An answer never
-releases a blocked verdict, and on an unattended host the hold stays a refusal.
+later install. A different version, other bytes, or another registry needs its own answer. A saved
+answer is checked first; only when none covers the download is a new review raised. Each session
+raises one review per artifact, for the first bytes it was served, and at most 256 in all: other
+bytes for an artifact already under review, or a download past that limit, are refused without a
+new review. A session policy that denies `package.install.held`, for every artifact or for one
+artifact's target digest, refuses the download whatever was saved. An answer never releases a
+blocked verdict. On an unattended host a download no saved answer covers is refused without a
+review; saved answers still release it.
 
 ### Minimum release age
 

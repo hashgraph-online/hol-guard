@@ -19,7 +19,7 @@ use std::io::Read;
 use flate2::read::GzDecoder;
 use guard_contracts::{
     compute_effect_digest, compute_effect_key, EffectBindingV1, EffectClassId, EffectPreviewV1,
-    EffectReviewKindV1, EffectTier,
+    EffectReviewKindV1, EffectTier, Sha256Hex,
 };
 
 use crate::effect_release::{digest, HeldEffect};
@@ -89,19 +89,30 @@ pub(crate) fn held(
 
 /// The binding: the class, keyed by registry, ecosystem, name, version and
 /// the served bytes' integrity, with the integrity as the payload.
+/// The target a session policy rule names to scope itself to one
+/// artifact: registry, ecosystem, name, version and the bytes' integrity.
+/// The binding is keyed by the same digest.
+pub(crate) fn target_digest(
+    registry: &str,
+    artifact: &Artifact,
+    integrity: &str,
+) -> Option<Sha256Hex> {
+    digest(&[
+        registry.as_bytes(),
+        ecosystem(artifact.ecosystem).as_bytes(),
+        artifact.name.as_bytes(),
+        artifact.version.as_bytes(),
+        integrity.as_bytes(),
+    ])
+}
+
 pub(crate) fn binding(
     registry: &str,
     artifact: &Artifact,
     integrity: &str,
 ) -> Option<EffectBindingV1> {
     let class = EffectClassId::try_from(CLASS.to_owned()).ok()?;
-    let target = digest(&[
-        registry.as_bytes(),
-        ecosystem(artifact.ecosystem).as_bytes(),
-        artifact.name.as_bytes(),
-        artifact.version.as_bytes(),
-        integrity.as_bytes(),
-    ])?;
+    let target = target_digest(registry, artifact, integrity)?;
     let key = compute_effect_key(&class, &target, None, &[]).ok()?;
     let payload = digest(&[integrity.as_bytes()])?;
     let digest = compute_effect_digest(&key, &payload).ok()?;
@@ -254,8 +265,13 @@ fn tar_manifest(mut tar: impl Read) -> Option<Walked> {
     }
 }
 
+/// Whether `path` names `file` one level down. Empty and `.` components are
+/// dropped first, as extraction drops them, so `package/./package.json` is
+/// the root manifest too.
 fn is_root(path: &str, file: &str) -> bool {
-    let mut parts = path.split('/');
+    let mut parts = path
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".");
     matches!(
         (parts.next(), parts.next(), parts.next()),
         (Some(top), Some(name), None) if name == file && !top.is_empty() && top != ".."

@@ -84,6 +84,17 @@ pub trait EffectRelease: Send + Sync + fmt::Debug {
 /// nothing covers it, or refusing it on an unattended host. Without a
 /// releaser, nothing is released.
 pub(crate) fn check(releaser: Option<&dyn EffectRelease>, effect: &HeldEffect) -> Release {
+    check_gated(releaser, effect, || true)
+}
+
+/// [`check`], recording a review only when `may_ask` agrees. Saved answers
+/// are consulted first whatever it says: the gate limits new reviews, never
+/// an answer the person already gave.
+pub(crate) fn check_gated(
+    releaser: Option<&dyn EffectRelease>,
+    effect: &HeldEffect,
+    may_ask: impl FnOnce() -> bool,
+) -> Release {
     let Some(releaser) = releaser else {
         return Release::Ask;
     };
@@ -94,7 +105,9 @@ pub(crate) fn check(releaser: Option<&dyn EffectRelease>, effect: &HeldEffect) -
     if releaser.unattended() {
         return Release::Refuse;
     }
-    releaser.ask(effect);
+    if may_ask() {
+        releaser.ask(effect);
+    }
     Release::Ask
 }
 
