@@ -167,8 +167,10 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     if usage == Use::Held {
         return held(box_tls, effect.id);
     }
-    let answered = !effect.passes()
-        && effect_release::http_released(session, request.name, head, family, effect, &body);
+    let released = (!effect.passes())
+        .then(|| effect_release::http_released(session, request.name, head, family, effect, &body))
+        .flatten();
+    let answered = released.is_some();
     if !effect.passes() && !answered {
         return held(box_tls, effect.id);
     }
@@ -214,9 +216,15 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             identity: learning.is_some(),
         },
     );
+    // An answer that released this request is settled whether or not it
+    // leaves, so one spent on a request that never left is put back.
+    let settle = |sent| effect_release::http_settled(session, released.as_ref(), sent);
     let mut upstream = match terminate::upstream(request) {
         Ok(upstream) => upstream,
-        Err(refusal) => return deny(box_tls, 502, refusal),
+        Err(refusal) => {
+            settle(false);
+            return deny(box_tls, 502, refusal);
+        }
     };
     if upstream
         .tls
@@ -225,8 +233,10 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         .and_then(|()| upstream.tls.flush())
         .is_err()
     {
+        settle(false);
         return deny(box_tls, 502, Refusal::Upstream);
     }
+    settle(true);
     drop(outgoing);
     // A response to a request the broker lent a credential to, or reads to
     // learn from, is screened as it streams (`response_screen.rs`). A

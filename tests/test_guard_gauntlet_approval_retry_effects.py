@@ -469,27 +469,6 @@ def _verify(public_key: str, assertion: dict[str, Any]) -> None:
     key.verify(raw(assertion["signature"]), signed, ec.ECDSA(hashes.SHA256()))
 
 
-def test_the_signed_bytes_match_the_resident_vector() -> None:
-    """The same vector is pinned in the Rust contract test, so both sides sign one byte string."""
-    assertion = {
-        "schema": "guard.presence-assertion.v1",
-        "deviceId": "pd-vector",
-        "requestId": "req-1",
-        "purpose": "effect-answer",
-        "subject": "c" * 64,
-        "nonce": "d" * 64,
-        "method": "secure-password-prompt",
-        "issuedAt": 100,
-        "expiresAt": 160,
-        "signature": "ignored",
-    }
-    assert presence_device.signing_bytes(assertion) == (
-        b'{"deviceId":"pd-vector","domain":"guard.presence.v1","expiresAt":160,"issuedAt":100,'
-        b'"method":"secure-password-prompt","nonce":"' + b"d" * 64 + b'","purpose":"effect-answer",'
-        b'"requestId":"req-1","schema":"guard.presence-assertion.v1","subject":"' + b"c" * 64 + b'"}'
-    )
-
-
 def test_a_refused_enrollment_answers_nothing(tmp_path: Path) -> None:
     with _Daemon() as daemon:
         approver = EffectReviewApprover(

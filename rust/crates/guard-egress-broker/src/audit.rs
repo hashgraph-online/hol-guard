@@ -89,9 +89,25 @@ pub fn admit(
     route: &Route,
     destination: &Destination,
 ) -> Result<(), Refusal> {
+    opening(audit, session, route, Some(destination))
+}
+
+/// Write the opening record for a push to a pinned local repository, or
+/// refuse it when the record cannot be kept. Called before `git` starts, so
+/// no local repository changes without a record.
+pub fn admit_local(audit: &dyn Audit, session: &str) -> Result<(), Refusal> {
+    opening(audit, session, &Route::Outbox, None)
+}
+
+fn opening(
+    audit: &dyn Audit,
+    session: &str,
+    route: &Route,
+    destination: Option<&Destination>,
+) -> Result<(), Refusal> {
     let opening = Event {
         phase: Some(OPEN),
-        ..event(session, route, Some(destination), 0, 0)
+        ..event(session, route, destination, 0, 0)
     };
     if audit.admit(&opening) {
         Ok(())

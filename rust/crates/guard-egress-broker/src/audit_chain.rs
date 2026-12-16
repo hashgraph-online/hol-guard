@@ -80,7 +80,8 @@ pub(crate) fn seal(
 pub struct Break {
     pub file: &'static str,
     pub line: u64,
-    /// `unreadable`, `mac`, `link` or `sequence`.
+    /// `unreadable`, `mac`, `link`, `sequence`, or `key` when chained
+    /// records remain and their key is gone.
     pub reason: &'static str,
 }
 
@@ -134,10 +135,13 @@ pub fn records(guard_home: &Path, cap: u64) -> Vec<Map<String, Value>> {
 }
 
 /// Check every record the logs under `guard_home` keep. `None` when there
-/// is no key, so nothing could have been chained.
+/// is no key and no log holds a chained record, so nothing was chained; a
+/// chained record, or a log that cannot be read, without its key is a break.
 pub fn verify(guard_home: &Path, cap: u64) -> Option<Verified> {
     let directory = custody_directory(guard_home);
-    let key = read_key(&directory)?;
+    let Some(key) = read_key(&directory) else {
+        return keyless(&directory, cap);
+    };
     let mut verified = Verified::default();
     let mut last: Option<(u64, String)> = None;
     for name in AUDIT_FILES {
@@ -185,6 +189,31 @@ pub fn verify(guard_home: &Path, cap: u64) -> Option<Verified> {
         }
     }
     Some(verified)
+}
+
+/// The logs checked with no key: the first that holds a chained record, or
+/// that exists but cannot be read, breaks the chain.
+fn keyless(directory: &Path, cap: u64) -> Option<Verified> {
+    let (file, reason) = AUDIT_FILES.iter().find_map(|name| {
+        let path = directory.join(name);
+        std::fs::symlink_metadata(&path).ok()?;
+        let Some(bytes) = read_private_bytes(&path, cap) else {
+            return Some((*name, "unreadable"));
+        };
+        let chained = bytes.split(|byte| *byte == b'\n').any(|line| {
+            serde_json::from_slice::<Map<String, Value>>(line)
+                .is_ok_and(|record| record.contains_key("mac"))
+        });
+        chained.then_some((*name, "key"))
+    })?;
+    Some(Verified {
+        broken: Some(Break {
+            file,
+            line: 0,
+            reason,
+        }),
+        ..Verified::default()
+    })
 }
 
 /// One record: its `seq` and `mac` when it is chained and holds, `None`

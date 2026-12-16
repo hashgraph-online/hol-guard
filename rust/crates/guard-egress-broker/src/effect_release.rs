@@ -206,7 +206,8 @@ pub(crate) fn http_preview(host: &str, method: &str, target: &str) -> EffectPrev
 /// Whether a saved answer releases a request a cloud action pack or the
 /// unknown rule holds (GSB-T111). The family's own refusals and denied
 /// classes are never released; a held one records a review when no answer
-/// covers it.
+/// covers it. The released effect comes back so the caller can settle it
+/// once the send has run or failed.
 pub(crate) fn http_released(
     session: &Session,
     name: &str,
@@ -214,9 +215,9 @@ pub(crate) fn http_released(
     family: CredentialFamilyV1,
     effect: http_effect::Classified,
     body: &[u8],
-) -> bool {
+) -> Option<HeldEffect> {
     if effect.tier != EffectTier::HeldCrossing {
-        return false;
+        return None;
     }
     let credential = serde_json::to_value(family)
         .ok()
@@ -230,7 +231,7 @@ pub(crate) fn http_released(
         &head.headers,
         body,
     ) else {
-        return false;
+        return None;
     };
     let held = HeldEffect {
         session: session.id.clone(),
@@ -239,7 +240,18 @@ pub(crate) fn http_released(
         binding,
         preview: http_preview(name, &head.method, &head.target),
     };
-    check(session.context.release.as_deref(), &held).releases()
+    check(session.context.release.as_deref(), &held)
+        .releases()
+        .then_some(held)
+}
+
+/// Tell the session's releaser whether a request `http_released` let go
+/// reached the remote, so an Allow once answer spent on a request that never
+/// left is put back.
+pub(crate) fn http_settled(session: &Session, released: Option<&HeldEffect>, sent: bool) {
+    if let (Some(effect), Some(releaser)) = (released, session.context.release.as_deref()) {
+        releaser.settled(effect, sent);
+    }
 }
 
 #[cfg(test)]

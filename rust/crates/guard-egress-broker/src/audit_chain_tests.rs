@@ -112,3 +112,13 @@ fn there_is_nothing_to_verify_without_a_key() {
     let home = tempfile::tempdir().unwrap();
     assert_eq!(verify(home.path(), MAX_AUDIT_BYTES), None);
 }
+
+#[test]
+fn chained_records_whose_key_is_gone_break_the_chain() {
+    let (home, _) = written(2);
+    let directory = custody_directory(home.path());
+    std::fs::remove_file(directory.join(KEY_FILE)).unwrap();
+    let verified = verify(home.path(), MAX_AUDIT_BYTES).unwrap();
+    assert_eq!(verified.broken.map(|at| at.reason), Some("key"));
+    assert_eq!(verified.records, 0);
+}
