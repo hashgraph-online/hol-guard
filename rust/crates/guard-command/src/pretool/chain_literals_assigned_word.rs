@@ -124,7 +124,8 @@ fn calculates(before: &str) -> bool {
         .collect();
     let open = |quote: char| before.matches(quote).count() % 2 == 1;
     let evaluates = |word: &String| word.contains('$') || EVALUATES.contains(&word.as_str());
-    let program = words.iter().find(|word| !word.contains('='));
+    let program = command_word(before);
+    let program = program.as_ref();
     open('"')
         || open('\'')
         || program.is_none_or(|program| {
@@ -138,6 +139,24 @@ fn calculates(before: &str) -> bool {
                 "let" | "declare" | "typeset" | "local" | "export" | "readonly" | "integer"
             )
         })
+}
+
+/// The first word that is no assignment, without its quotes. A blank inside
+/// quotes is part of its word, so in `A='one two' builtin` the program is
+/// `builtin`. The caller refused every backslash.
+fn command_word(before: &str) -> Option<String> {
+    let mut quote = None;
+    before
+        .split(|c: char| {
+            match quote {
+                Some(open) if c == open => quote = None,
+                None if matches!(c, '"' | '\'') => quote = Some(c),
+                _ => {}
+            }
+            quote.is_none() && c.is_whitespace()
+        })
+        .find(|word| !word.is_empty() && !word.contains('='))
+        .map(|word| word.replace(['"', '\''], ""))
 }
 
 /// Builtins whose operands zsh evaluates as arithmetic.
