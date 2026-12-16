@@ -7,7 +7,7 @@ const writes = (calls: Call[]) => calls.filter((call) => call.method === "POST"
   && (call.path.startsWith("/v1/context-assistance") || call.path === "/v1/settings") && call.path !== "/v1/context-assistance/folders"
   && !readOnlyActions.has(call.body?.input?.action));
 
-const PROMISE = "Every prompt you send in Claude Code, Codex, Pi or Oh My Pi gets the few project files that match it.";
+const PROMISE = "Every prompt you send in Claude Code, Codex, Devin, Pi, Oh My Pi and other supported apps gets the few project files that match it.";
 const noHorizontalScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 for (const width of [1440, 790, 390, 320]) {
@@ -60,10 +60,11 @@ for (const width of [1440, 790, 390, 320]) {
   });
 }
 
-test("a computer without CIGAR offers one click and changes nothing until it is pressed", async ({ page }) => {
+test("a computer without the built-in engine requires an update and changes nothing", async ({ page }) => {
   const calls = await fixture(page, false);
   await page.goto("/cigar?guardDaemon=http://127.0.0.1:4175&section=runtime");
-  await expect(page.getByRole("button", { name: "Turn on CIGAR", exact: true }).first()).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Turn on CIGAR", exact: true }).first()).toBeDisabled();
+  await expect(page.getByText("Update Guard to use CIGAR", { exact: true })).toBeVisible();
   await expect(page.getByText("Waiting for Guard's safety check", { exact: true })).toHaveCount(0);
   expect(writes(calls)).toEqual([]);
 });
@@ -329,13 +330,15 @@ test("the guide explains CIGAR in plain words and links to the deeper sections",
   const calls = await fixture(page);
   await page.goto("/cigar?guardDaemon=http://127.0.0.1:4175&section=guide");
   await expect(page.getByRole("heading", { name: "CIGAR in one minute", exact: true })).toBeVisible();
-  await expect(page.getByText(/each prompt you send in Claude Code, Codex, Pi or Oh My Pi gets the few parts of your project that match it/)).toBeVisible();
+  await expect(page.getByText(/each prompt you send in Claude Code, Codex, .*gets the few parts of your project that match it/)).toBeVisible();
   await expect(page.getByText("CIGAR stands for Context Intelligence Graph Agentic Runtime.", { exact: true })).toBeVisible();
   await page.getByText("Why did a prompt get no files?", { exact: true }).click();
   await expect(page.getByText(/A vague prompt, or an empty or brand-new folder, matches nothing/)).toBeVisible();
   await page.getByText("Do I need to install anything?", { exact: true }).click();
-  await page.getByRole("button", { name: "Choose a version in Updates", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "Updates", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText(/built into it, which needs no Python and no download/)).toBeVisible();
+  await page.getByText("Do I have to add my projects?", { exact: true }).click();
+  await page.getByRole("button", { name: "Open Projects", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Projects", exact: true })).toHaveAttribute("aria-selected", "true");
   expect(writes(calls)).toEqual([]);
 });
 
