@@ -37,6 +37,9 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   const resume = useRef<Exclude<ProfileAction, { action: "list" }> | undefined>(undefined);
   const [edit, setEdit] = useState<{ create: string } | { rename: string }>();
   const returnFocus = useRef<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  const addedProfile = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const resultNotice = useRef<HTMLParagraphElement>(null);
+  const canceledAdd = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [consent, setConsent] = useState(false);
@@ -59,7 +62,9 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   useEffect(() => {
     const form = editor.current;
     if (!form) {
-      returnFocus.current?.focus();
+      const target = canceledAdd.current ? addedProfile.current : returnFocus.current ?? resultNotice.current;
+      if (document.activeElement === document.body) target?.focus();
+      canceledAdd.current = false;
       returnFocus.current = null;
       return;
     }
@@ -179,7 +184,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
     </div>
     {open && <fieldset disabled={inviteExpired} className="mt-4 min-w-0 space-y-3 border-t border-slate-200 pt-4">
       {pending && <p role="status">Checking your device and profiles…</p>}
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role="status" ref={resultNotice} tabIndex={-1}>{notice}</p>}
       {consent && <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => void run()} />}
       {error && <><p role="alert">{error}</p><ActionButton variant="quiet" onClick={() => void run()}>Refresh profiles</ActionButton></>}
       {page && <>
@@ -207,7 +212,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
             onClick={() => void run({ action: "default", scope: page.scope, profile_id: profile.id })}>Make default</ActionButton>}
         </div>)}
         {current && !current.thisDevice && !devices && <p>Choose your profile, then approve this computer on a linked device.</p>}
-        {current?.thisDevice && !devices && !edit && <ActionButton variant="quiet" disabled={pending}
+        {current?.thisDevice && !devices && !edit && <ActionButton ref={addedProfile} variant="quiet" disabled={pending}
           onClick={() => { setEdit({ create: crypto.randomUUID() }); setNotice(""); }}>Add another profile</ActionButton>}
         {(!current || edit) && <form ref={editor} className="max-w-md space-y-3" onSubmit={event => {
           event.preventDefault();
@@ -233,7 +238,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
           </div>
           <ActionButton type="submit" disabled={!canSave}>{target ? "Save name" : edit ? "Save profile" : "Set up this device"}</ActionButton>
           {edit && <ActionButton type="button" variant="quiet" disabled={pending}
-            onClick={() => { setName(undefined); setEdit(undefined); }}>Cancel</ActionButton>}
+            onClick={() => { canceledAdd.current = "create" in edit; setName(undefined); setEdit(undefined); }}>Cancel</ActionButton>}
         </form>}
       </>}
     </fieldset>}

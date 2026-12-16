@@ -2510,6 +2510,9 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
   const resume = reactExports.useRef(void 0);
   const [edit, setEdit] = reactExports.useState();
   const returnFocus = reactExports.useRef(null);
+  const addedProfile = reactExports.useRef(null);
+  const resultNotice = reactExports.useRef(null);
+  const canceledAdd = reactExports.useRef(false);
   const [pending, setPending] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
   const [consent, setConsent] = reactExports.useState(false);
@@ -2529,7 +2532,9 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
   reactExports.useEffect(() => {
     const form = editor.current;
     if (!form) {
-      returnFocus.current?.focus();
+      const target2 = canceledAdd.current ? addedProfile.current : returnFocus.current ?? resultNotice.current;
+      if (document.activeElement === document.body) target2?.focus();
+      canceledAdd.current = false;
       returnFocus.current = null;
       return;
     }
@@ -2635,7 +2640,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     ] }),
     open && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: inviteExpired, className: "mt-4 min-w-0 space-y-3 border-t border-slate-200 pt-4", children: [
       pending && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking your device and profiles…" }),
-      notice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: notice }),
+      notice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", ref: resultNotice, tabIndex: -1, children: notice }),
       consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void run() }),
       error && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error }),
@@ -2701,6 +2706,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
         current?.thisDevice && !devices && !edit && /* @__PURE__ */ jsxRuntimeExports.jsx(
           ActionButton,
           {
+            ref: addedProfile,
             variant: "quiet",
             disabled: pending,
             onClick: () => {
@@ -2748,6 +2754,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
               variant: "quiet",
               disabled: pending,
               onClick: () => {
+                canceledAdd.current = "create" in edit;
                 setName(void 0);
                 setEdit(void 0);
               },
