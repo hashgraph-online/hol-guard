@@ -97,7 +97,7 @@ pub(crate) fn https_advertise(
     });
     let Some(refs) = refs else {
         let _ = respond(box_tls, 403, Refusal::HeldEffect);
-        return audit::refusal_event(&session.id, Refusal::HeldEffect, Some(destination));
+        return audit::held_unknown_event(&session.id, Some(destination));
     };
     let answer = Answer {
         status: 200,
@@ -159,7 +159,7 @@ pub(crate) fn https_push(
     if read_push(&body).is_none() {
         // What the outbox cannot read it cannot judge.
         let _ = respond(box_tls, 403, Refusal::HeldEffect);
-        return audit::refusal_event(&session.id, Refusal::HeldEffect, Some(destination));
+        return audit::held_unknown_event(&session.id, Some(destination));
     }
     let transport = Transport {
         shared,
@@ -225,7 +225,8 @@ pub(crate) fn local(box_tls: &mut BoxTls, request: &lend::Request<'_>, rest: &[u
                 Err(refusal) => return deny(box_tls, 400, refusal),
             };
             if read_push(&body).is_none() {
-                return deny(box_tls, 403, Refusal::HeldEffect);
+                let _ = respond(box_tls, 403, Refusal::HeldEffect);
+                return audit::held_unknown_event(&session.id, Some(destination));
             }
             let sent = body.len() as u64;
             let answer = outbox::push(outbox, &transport, remote, true, body);
