@@ -9,8 +9,11 @@ fn a_socket_in_the_home_folder_is_lent_with_the_workspace_as_its_root() {
     let _listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
     let engine = lend(home.path(), workspace.path()).expect("engine");
     assert_eq!(engine.socket(), socket.canonicalize().expect("resolved"));
-    let inside = workspace.path().join("data");
-    assert!(engine.inside(inside.to_str().expect("utf-8")));
+    assert!(engine.inside(workspace.path().to_str().expect("utf-8")));
+    // A path below the workspace could be swapped for a link before the
+    // engine mounts it, so only the workspace itself is mounted unasked.
+    let below = workspace.path().join("data");
+    assert!(!engine.inside(below.to_str().expect("utf-8")));
     assert!(!engine.inside(home.path().to_str().expect("utf-8")));
 }
 

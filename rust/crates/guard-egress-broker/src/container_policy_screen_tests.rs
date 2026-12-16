@@ -113,7 +113,7 @@ fn an_encoded_import_key_is_still_an_import() {
             SESSION,
             &inside
         ),
-        Decision::Pass
+        Decision::Registry("docker.io".to_owned())
     );
 }
 

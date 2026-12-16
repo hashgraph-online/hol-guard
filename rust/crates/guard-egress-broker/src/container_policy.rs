@@ -13,8 +13,11 @@
 
 use serde_json::{Map, Value};
 
+#[path = "container_policy_registry.rs"]
+mod registry;
 #[path = "container_policy_create.rs"]
 mod screen;
+pub use registry::default_registry;
 use screen::create;
 pub use screen::mounts_inside;
 
@@ -56,6 +59,9 @@ pub enum Decision {
     /// it mounts them, so a path the box replaced after the create is
     /// caught here.
     Start(String),
+    /// Pass it on only when this registry host is the default registry or
+    /// one the session pins: the engine reaches it over its own network.
+    Registry(String),
     /// Answer the box with a refusal naming this class.
     Held(&'static str),
 }
@@ -133,7 +139,8 @@ fn read(parts: &[&str]) -> Decision {
     match parts {
         ["_ping"] | ["version"] | ["info"] | ["events"] | ["system", "df"] => Decision::Pass,
         ["containers", "json"] | ["networks"] | ["volumes"] => Decision::Pass,
-        ["images", ..] | ["distribution", ..] => Decision::Pass,
+        ["distribution", ..] => registry::distribution(parts),
+        ["images", ..] => Decision::Pass,
         ["networks", _] | ["volumes", _] | ["exec", _, "json"] => Decision::Pass,
         ["containers", id, ..] => owned(Kind::Container, id),
         _ => Decision::Held("container.unknown"),
@@ -177,7 +184,7 @@ fn post(
             if query_names(query, "fromSrc") != Some(false) {
                 Decision::Held("container.image_import")
             } else {
-                Decision::Pass
+                registry::pull(query)
             }
         }
         ["images", .., "tag"] => Decision::Pass,

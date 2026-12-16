@@ -281,7 +281,7 @@ fn images_pull_and_tag_but_never_push_or_build() {
             SESSION,
             &inside
         ),
-        Decision::Pass
+        Decision::Registry("docker.io".to_owned())
     );
     assert_eq!(
         decide(

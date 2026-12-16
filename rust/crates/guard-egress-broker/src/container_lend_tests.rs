@@ -6,18 +6,22 @@ fn head(text: &str) -> Head {
 }
 
 #[test]
-fn mounts_resolve_inside_the_roots_only() {
+fn only_a_root_itself_is_mounted_unasked() {
     let root = tempfile::tempdir().expect("root");
     let outside = tempfile::tempdir().expect("outside");
     std::fs::create_dir(root.path().join("src")).expect("src");
     let engine =
         Engine::new(PathBuf::from("/engine.sock"), &[root.path().to_path_buf()]).expect("engine");
-    let inside = root.path().join("src");
-    assert!(engine.inside(inside.to_str().unwrap()));
-    let missing = root.path().join("not-yet/made");
-    assert!(engine.inside(missing.to_str().unwrap()));
+    let resolved = root.path().canonicalize().expect("resolved");
+    assert!(engine.inside(root.path().to_str().unwrap()));
+    assert!(engine.inside(resolved.to_str().unwrap()));
+    assert!(engine.inside(&format!("{}/", resolved.display())));
+    // Below a root, the box could swap a directory for a link to the host
+    // between the broker's check and the engine's mount.
+    assert!(!engine.inside(resolved.join("src").to_str().unwrap()));
+    assert!(!engine.inside(resolved.join("not-yet/made").to_str().unwrap()));
     assert!(!engine.inside(outside.path().to_str().unwrap()));
-    let climbing = format!("{}/src/../..", root.path().display());
+    let climbing = format!("{}/src/..", resolved.display());
     assert!(!engine.inside(&climbing));
     assert!(!engine.inside("relative/path"));
     #[cfg(unix)]
@@ -25,7 +29,9 @@ fn mounts_resolve_inside_the_roots_only() {
         let link = root.path().join("escape");
         std::os::unix::fs::symlink(outside.path(), &link).expect("link");
         assert!(!engine.inside(link.to_str().unwrap()));
-        assert!(!engine.inside(link.join("deeper").to_str().unwrap()));
+        let to_root = outside.path().join("to-root");
+        std::os::unix::fs::symlink(&resolved, &to_root).expect("link");
+        assert!(!engine.inside(to_root.to_str().unwrap()));
     }
 }
 

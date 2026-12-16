@@ -44,17 +44,26 @@ pub struct Engine {
 
 impl Engine {
     /// An engine reached on `socket` whose boxes may mount `roots` alone.
-    /// Each root is used as it resolves; one that does not resolve is
-    /// dropped.
+    /// Each root is kept as given and as it resolves; one that does not
+    /// resolve is dropped.
     pub fn new(socket: PathBuf, roots: &[PathBuf]) -> Option<Self> {
         if !socket.is_absolute() {
             return None;
         }
-        let roots = roots
-            .iter()
-            .filter_map(|root| root.canonicalize().ok())
-            .collect();
-        Some(Engine { socket, roots })
+        let mut spellings = Vec::new();
+        for root in roots {
+            let Ok(resolved) = root.canonicalize() else {
+                continue;
+            };
+            if root.is_absolute() && *root != resolved {
+                spellings.push(root.clone());
+            }
+            spellings.push(resolved);
+        }
+        Some(Engine {
+            socket,
+            roots: spellings,
+        })
     }
 
     /// The engine socket.
@@ -62,9 +71,11 @@ impl Engine {
         &self.socket
     }
 
-    /// Whether the absolute host `path` lies within a root, as its nearest
-    /// existing ancestor resolves. The part of `path` that does not exist yet
-    /// has no link in it to follow.
+    /// Whether the absolute host `path` names a root itself. The engine
+    /// resolves a bind source again when it mounts it, after the broker
+    /// checked it, and the box can write everything below a root: it could
+    /// swap any directory there for a link to the host in between. Nothing
+    /// in the box can replace a root, so only a root is mounted unasked.
     pub fn inside(&self, path: &str) -> bool {
         let path = Path::new(path);
         if !path.is_absolute()
@@ -74,23 +85,16 @@ impl Engine {
         {
             return false;
         }
-        let mut missing = Vec::new();
-        let mut existing = path;
-        while existing.symlink_metadata().is_err() {
-            let (Some(parent), Some(name)) = (existing.parent(), existing.file_name()) else {
-                return false;
-            };
-            missing.push(name.to_owned());
-            existing = parent;
-        }
-        let Ok(mut resolved) = existing.canonicalize() else {
-            return false;
-        };
-        for name in missing.iter().rev() {
-            resolved.push(name);
-        }
-        self.roots.iter().any(|root| resolved.starts_with(root))
+        self.roots.iter().any(|root| path == root)
+            && path.symlink_metadata().is_ok_and(|meta| meta.is_dir())
     }
+}
+
+/// Whether the engine may reach the registry `host` for the session: the
+/// default registry, or a host the session already pins.
+fn registry_lent(session: &Session, host: &str) -> bool {
+    crate::container_policy::default_registry(host)
+        || Host::parse(host).is_some_and(|host| session.context.pins.source(&host).is_some())
 }
 
 /// The destination the audit log names for every container request.
@@ -136,6 +140,15 @@ pub(crate) fn serve(
         Decision::Held(class) => return held(&mut stream, session, &destination, class),
         Decision::Pass => (body, Vec::new()),
         Decision::Owned(kind, id) => (body, vec![(kind, id)]),
+        Decision::Registry(host) if registry_lent(session, &host) => (body, Vec::new()),
+        Decision::Registry(_) => {
+            return held(
+                &mut stream,
+                session,
+                &destination,
+                "container.image_registry",
+            )
+        }
         Decision::Create { body, owned } => (body, owned),
         Decision::Start(id) => match inspect(engine, Kind::Container, &id, &session.id) {
             Some(container) if mounts_inside(&container, &inside) => (body, Vec::new()),
