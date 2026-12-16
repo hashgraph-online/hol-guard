@@ -14,7 +14,9 @@ use guard_egress_broker::pins::PinInputs;
 use guard_egress_broker::registry_verdict::{
     Artifact, Ecosystem, Integrity, Packages, Verdict, DEFAULT_MIN_RELEASE_AGE,
 };
-use guard_egress_broker::{Authority, Config, Context, Credentials, Host, Pins, Profile};
+use guard_egress_broker::{
+    Authority, Config, Context, Credentials, Exchanges, Host, Pins, Profile,
+};
 use rig::*;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 
@@ -53,8 +55,18 @@ fn registry_server(public: &Authority, seen: Arc<Mutex<Vec<String>>>) -> SocketA
                     }
                 }
                 let head = String::from_utf8_lossy(&head).into_owned();
-                let body: &[u8] = if head.lines().next().unwrap_or_default().contains(".tgz") {
+                // A document at `/echo` repeats the request's authorization.
+                let echoed = head
+                    .lines()
+                    .find_map(|line| line.strip_prefix("Authorization: "))
+                    .unwrap_or_default()
+                    .as_bytes()
+                    .to_vec();
+                let first_line = head.lines().next().unwrap_or_default();
+                let body: &[u8] = if first_line.contains(".tgz") {
                     TARBALL
+                } else if first_line.starts_with("GET /echo ") {
+                    &echoed
                 } else {
                     METADATA.as_bytes()
                 };
@@ -117,6 +129,9 @@ fn context(packages: Packages) -> (Context, Arc<Packages>) {
         reserved_ports: Default::default(),
         outbox: None,
         packages: Some(packages.clone()),
+        exchanges: Default::default(),
+        packs: Default::default(),
+        release: None,
     };
     (context, packages)
 }
@@ -272,6 +287,9 @@ fn a_registry_that_is_also_the_repository_remote_still_judges_downloads() {
         reserved_ports: Default::default(),
         outbox: None,
         packages: Some(packages.clone()),
+        exchanges: Default::default(),
+        packs: Default::default(),
+        release: None,
     };
     let (status, refusal, body) = request(&setup, context, TGZ);
     assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
@@ -317,4 +335,28 @@ fn a_switch_of_protocols_for_an_artifact_is_refused() {
         assert!(answer.starts_with("HTTP/1.1 502 "), "{answer}");
         assert!(!answer.contains(&String::from_utf8_lossy(TARBALL).into_owned()));
     }
+}
+
+#[test]
+fn a_registry_that_repeats_an_exchanged_value_never_hands_it_to_the_box() {
+    const VALUE: &str = "synthetic-workspace-secret-value-0002";
+    let setup = setup();
+    let (mut context, _) = context(Packages::new(DEFAULT_MIN_RELEASE_AGE));
+    let mut exchanges = Exchanges::default();
+    let placeholder = exchanges
+        .bind(
+            Host::parse(REGISTRY).unwrap(),
+            zeroize::Zeroizing::new(VALUE.to_owned()),
+        )
+        .unwrap();
+    assert!(context.credentials.register_known(VALUE.as_bytes()));
+    context.exchanges = exchanges;
+    let extra = format!("Authorization: Bearer {placeholder}\r\n");
+    let (_, _, body) = request_with(&setup, context, "GET /echo", &extra);
+    assert!(!body
+        .windows(VALUE.len())
+        .any(|window| window == VALUE.as_bytes()));
+    // The registry did receive the value: the screen, not the exchange,
+    // kept it from the box.
+    assert!(setup.seen.lock().unwrap()[0].contains(VALUE));
 }

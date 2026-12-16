@@ -174,6 +174,7 @@ mod command_critical_floors;
 mod command_critical_floors_tests;
 mod command_database_matchers;
 pub mod command_decision_adapter;
+pub mod command_effect_reach;
 pub mod command_evaluation;
 pub mod command_evaluation_compose;
 pub mod command_evaluation_controls;
@@ -205,6 +206,8 @@ mod command_workspace_write_candidates;
 pub mod content_sensitivity;
 pub mod contributed_mcp_decision;
 mod contributed_mcp_url;
+pub mod extension_intent;
+pub mod mcp_effect;
 mod shell_comment_lines;
 pub use contributed_mcp_url::normalized_remote_mcp_url;
 mod data_flow;
@@ -665,7 +668,9 @@ use guard_hook_payload::{hook_adapter_cline_tables, hook_adapter_pyjson, hook_ad
 pub use guard_hook_payload::{
     hook_adapter_prepare, hook_adapter_prepare_cline, hook_adapter_value,
 };
+pub mod enforcement_mode;
 pub mod harness_delivery;
+pub mod harness_profile_set;
 #[path = "adapters/hook/hook_adapter_redact.rs"]
 mod hook_adapter_redact;
 #[path = "adapters/hook/hook_adapter_secret_path.rs"]

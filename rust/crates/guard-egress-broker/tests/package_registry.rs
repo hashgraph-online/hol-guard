@@ -186,3 +186,18 @@ fn a_request_that_carries_the_token_is_refused() {
     assert_eq!(status, 403);
     assert_eq!(registry.hits(), 0);
 }
+
+#[test]
+fn a_lent_package_read_sends_no_body_upstream() {
+    let registry = registry();
+    for target in [
+        "/npm/private/@example-org%2fwidgets",
+        "/npm/private/@example-org/widgets/-/widgets-1.0.0.tgz",
+    ] {
+        let (status, _) = registry.send("GET", target, "notes");
+        assert_eq!(status, 403, "{target}");
+    }
+    assert_eq!(registry.hits(), 0);
+    let (status, _) = registry.send("GET", "/npm/private/@example-org%2fwidgets", "");
+    assert_eq!(status, 200);
+}

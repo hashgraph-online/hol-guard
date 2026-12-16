@@ -170,7 +170,7 @@ fn validate_offer(offer: &Value) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub(super) fn validate_result(result: &Value) -> Result<(), &'static str> {
+pub(crate) fn validate_result(result: &Value) -> Result<(), &'static str> {
     validate_identity(result)?;
     if !opaque(&result["evidence_id"]) {
         return Err("evidence_id must be a safe opaque identifier");

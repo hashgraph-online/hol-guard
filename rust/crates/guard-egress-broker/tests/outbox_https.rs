@@ -367,6 +367,13 @@ fn a_push_body_the_outbox_cannot_read_is_refused_as_held() {
     drop(tls);
     fixture.rig.audit.wait_for("deny");
     assert_eq!(held_refusals(fixture), 1);
+    // A push the outbox cannot read still carries the unknown class.
+    assert!(fixture
+        .rig
+        .audit
+        .events()
+        .iter()
+        .any(|e| e.refusal == Some("broker_held_effect") && e.effect == Some("unknown")));
     assert!(fixture.outbox.held().is_empty());
     let seen = hosted.seen.lock().unwrap().clone();
     assert!(!seen.iter().any(|(line, _)| line.starts_with("POST")));
