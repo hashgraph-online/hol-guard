@@ -215,6 +215,7 @@ pub(crate) mod git_history_reads;
 mod git_hook_files;
 pub(crate) mod git_listing_reads;
 mod git_local_writes;
+pub const GIT_MESSAGE_FILE: &str = "Git reads the commit message from a file. ";
 mod git_ls_remote;
 mod git_output_target;
 mod git_probe;

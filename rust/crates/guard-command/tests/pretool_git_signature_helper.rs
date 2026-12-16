@@ -4,6 +4,79 @@ use serde_json::json;
 
 #[cfg(unix)]
 #[test]
+fn file_message_guidance_preserves_review_and_signing() {
+    let s = crate::pretool_git_session_ops::session("message-input");
+    s.config(&["gpg.program", "./wrapper"]);
+    let controls = crate::pretool_git_session_ops::default_controls();
+    let evaluate = |harness: &str, command: &str| {
+        evaluate_pre_tool_envelope_with_context(
+            harness,
+            "PreToolUse",
+            &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+            Some(&controls),
+            None,
+            s.home.to_str(),
+            s.worktree.to_str(),
+        )
+    };
+    let pin = "-c gpg.format=openpgp -c gpg.program=/usr/bin/gpg";
+    for command in [
+        format!("git -C . {pin} commit -S -F draft.txt"),
+        format!(
+            "cd {} && git {pin} commit -S --file notes/body",
+            s.worktree.display()
+        ),
+        "git commit --file=draft.txt".into(),
+        "git commit -Fdraft.txt --gpg-sign".into(),
+    ] {
+        // A host with containment can run the command in its sandbox.
+        // Exercise the review path even on those machines via a non-routing hook.
+        let omp = evaluate("omp", &command);
+        if omp.minimum_action == "sandbox-required" {
+            assert_eq!(omp.reason_code, "native_workspace_containment_required");
+        } else {
+            assert_eq!(
+                omp.minimum_action, "review",
+                "{command}: {}",
+                omp.reason_code
+            );
+            assert!(omp
+                .reason
+                .starts_with(guard_command::pretool::GIT_MESSAGE_FILE));
+        }
+        let result = evaluate("cursor", &command);
+        assert_eq!(
+            result.minimum_action, "review",
+            "{command}: {}",
+            result.reason_code
+        );
+        assert!(
+            result
+                .reason
+                .starts_with(guard_command::pretool::GIT_MESSAGE_FILE),
+            "{command}: {}",
+            result.reason
+        );
+        assert!(!result.reason.contains("draft.txt"));
+    }
+    for command in [
+        "git commit -F -",
+        "git commit -m '-F draft.txt'",
+        "git commit -F draft.txt --no-verify",
+        "git commit -F draft.txt && git push",
+        "git -c core.hooksPath=other commit -F draft.txt",
+    ] {
+        assert!(
+            !evaluate("cursor", command)
+                .reason
+                .starts_with(guard_command::pretool::GIT_MESSAGE_FILE),
+            "{command}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn staged_summary_does_not_start_configured_diff_helpers() {
     let s = crate::pretool_git_session_ops::session("staged-summary");
     s.config(&["diff.external", "./external"]);

@@ -34970,6 +34970,24 @@
       "expect": "allow"
     },
     {
+      "id": "git-inline-message-commit",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git commit -q --allow-empty -m 'docs: clarify setup' -m 'Describe the first run.'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "session-git-commit-message-literal-dollar",
       "fix_area": "git",
       "harnesses": [
@@ -41474,6 +41492,24 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "neg-git-inline-message-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git commit -S -F draft.txt"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
     },
     {
       "id": "neg-git-cd-worktree-commit-local-signer",

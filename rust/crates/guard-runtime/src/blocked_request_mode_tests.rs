@@ -1,6 +1,59 @@
 use super::*;
 
 #[test]
+fn silent_omp_reviews_keep_the_binding_for_signer_redirects() {
+    let code = "native_command_review_required";
+    let mut reason = super::safe_alternative_reason(
+        "HOL Guard could not verify the configured Git signing helper.",
+        Some(code),
+        Some(true),
+    );
+    assert!(super::suggest_next_step(
+        "omp",
+        false,
+        false,
+        code,
+        "",
+        "",
+        &mut reason
+    ));
+    assert!(reason.contains("fresh Guard check"));
+    assert!(reason.contains("Do not retry the pending helper"));
+    assert!(!reason.contains("read-only"));
+    assert!(!reason.contains("perform it another way"));
+}
+
+#[test]
+fn message_file_redirect_only_replaces_silent_omp_wait_instructions() {
+    let code = "native_command_review_required";
+    let original = safe_alternative_reason(
+        guard_command::pretool::GIT_MESSAGE_FILE,
+        Some(code),
+        Some(true),
+    );
+    for (host, ask) in [("omp", true), ("pi", false), ("omp", false)] {
+        let mut reason = original.clone();
+        if suggest_next_step(host, ask, false, code, "", "", &mut reason) {
+            assert_eq!((host, ask), ("omp", false));
+            for phrase in [
+                "pending",
+                "git rev-parse HEAD",
+                "literal -m",
+                "signing and hooks",
+                "fresh Guard check",
+            ] {
+                assert!(reason.contains(phrase), "{reason}");
+            }
+            assert!(!reason.contains("perform it another way"));
+            assert!(!reason.contains(APPROVAL_WAIT));
+        } else {
+            assert_ne!((host, ask), ("omp", false));
+            assert_eq!(reason, original);
+        }
+    }
+}
+
+#[test]
 fn connector_setup_reason_matches_the_python_vectors_byte_for_byte() {
     let vectors: serde_json::Value = serde_json::from_str(include_str!(
         "../testdata/connector_setup_reason_vectors.json"

@@ -137,6 +137,7 @@ pub(super) fn settle(
         execution_environment,
     ) else {
         super::git_init_chain::settle(result, model, context, deadline, execution_environment);
+        signing::explain_message_file(result, model);
         return;
     };
     result.minimum_action = "allow".into();

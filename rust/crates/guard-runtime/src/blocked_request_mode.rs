@@ -100,29 +100,6 @@ mod wait_hint_tests {
     use super::approval_wait_hint;
 
     #[test]
-    fn silent_omp_reviews_keep_the_binding_for_signer_redirects() {
-        let code = "native_command_review_required";
-        let mut reason = super::safe_alternative_reason(
-            "HOL Guard could not verify the configured Git signing helper.",
-            Some(code),
-            Some(true),
-        );
-        assert!(super::suggest_next_step(
-            "omp",
-            false,
-            false,
-            code,
-            "",
-            "",
-            &mut reason
-        ));
-        assert!(reason.contains("fresh Guard check"));
-        assert!(reason.contains("Do not retry the pending helper"));
-        assert!(!reason.contains("read-only"));
-        assert!(!reason.contains("perform it another way"));
-    }
-
-    #[test]
     fn only_a_literal_request_id_is_a_shell_wait_hint() {
         assert!(approval_wait_hint("req-1").contains("approvals wait req-1 --json"));
         for id in ["", "-x", "req;id", "$(id)", "req/1", "réq"] {
@@ -215,6 +192,20 @@ pub(crate) fn suggest_next_step(
         _ => return false,
     };
     reason.truncate(reason.len() - APPROVAL_WAIT.len());
+    if !local_setup
+        && code == "native_command_review_required"
+        && reason.starts_with(guard_command::pretool::GIT_MESSAGE_FILE)
+    {
+        reason.push_str(
+            "Leave the file request pending. Run `git rev-parse HEAD` and \
+             `git diff --no-ext-diff --no-textconv --cached --stat` in the checkout now. \
+             If the commit is still needed and its exact message and changes are authorized, \
+             submit a fresh Guard check replacing only the file option with literal -m arguments, \
+             one per verified paragraph. Preserve identity, signing and hooks. Never substitute \
+             file contents in the shell, retry the pending request or duplicate the commit.",
+        );
+        return true;
+    }
     if !local_setup && code == "native_command_review_required" && reason.starts_with(SIGNER_PREFIX)
     {
         reason.push_str(
@@ -461,6 +452,7 @@ pub(crate) fn safe_alternative_reason_with_retry(
         CHAIN_REVIEW_PREFIX,
         DISCOVERY_PREFIX,
         SIGNER_PREFIX,
+        guard_command::pretool::GIT_MESSAGE_FILE,
     ]
     .iter()
     .any(|prefix| reason.starts_with(prefix))
