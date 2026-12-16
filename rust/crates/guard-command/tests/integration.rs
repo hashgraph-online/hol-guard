@@ -100,6 +100,7 @@ pub mod pretool_contained_filter_wrappers;
 pub mod pretool_contained_find_delete;
 pub mod pretool_contained_loopback;
 pub mod pretool_contained_package_test_chain;
+pub mod pretool_python_environment_write;
 pub mod pretool_contained_safety_guide;
 pub mod pretool_contained_script_tests;
 pub mod pretool_contained_tests;
