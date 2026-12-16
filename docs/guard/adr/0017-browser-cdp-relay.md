@@ -1,6 +1,8 @@
 # ADR 0017: Browser DevTools protocol relay
 
-Status: accepted. Relay work (BP-T082 to BP-T087) may start. The relay stays behind a flag and is off by default.
+Status: accepted. Relay work (BP-T082 to BP-T087) may start. The relay is on by default for the
+two drivers Guard connects (see [Default for connected drivers](#default-for-connected-drivers)). Every other use
+stays behind a flag.
 
 ## Context
 
@@ -52,7 +54,8 @@ model as the tool-call layer. Nothing in this layer is Python.
   never stored.
 - Budget: routine verbs under a live grant are answered from memory, p95 under 1 ms per forwarded frame.
 - Fail direction: relay failure closes the connection. It never falls through to an unproxied connection.
-- The relay ships behind a flag, off by default. Managed mode is a separate opt-in setting.
+- The relay ships behind a flag, off by default. Managed mode is a separate opt-in setting. The section below changes
+  this for the two drivers Guard connects.
 
 ### WebSocket implementation
 
@@ -106,6 +109,31 @@ environment variable that holds its value (`--upstream-header <name> --upstream-
 value once at start, keeps it only in memory for the life of the listener, sends it only on the upstream upgrade, and
 never writes it to a log, receipt, approval row or crash report. The value is not accepted as a command-line argument,
 because other processes can read arguments. Managed mode passes it through the launched driver's environment.
+
+### Default for connected drivers
+
+Added with BPN-T054 to BPN-T057. When Guard's MCP relay starts exactly the command `hol-guard browser connect` writes
+for Playwright MCP or Chrome DevTools MCP, it also binds a protocol relay and points the driver at it.
+
+- **Scope.** The pinned version, the exact arguments and an `npx` command. Any other launch keeps its own browser,
+  because Guard has not tested which options it needs.
+- **Guard starts the browser.** Chrome runs from its installer's fixed path, with a new profile folder and a debugging
+  port of its own. It starts when the driver first connects and stops, with its profile removed, when that connection
+  ends.
+- **Decisions.** The relay shares the MCP relay's process, so it knows which tool call is in flight. A command is
+  forwarded when it is connection setup, or when it stays inside what that call was allowed to do. Anything else goes
+  to the same resident decision as before.
+- **Failure.** The browser is a throwaway, so a relay that cannot start falls back to the driver's own browser, with a
+  notice, and the tool calls are still decided. A driver attached to a browser the person uses
+  (`HOL_GUARD_BROWSER_RELAY=managed`) does not start. After the driver is running the relay never falls back: a failure
+  closes the connection.
+- **Switch.** `HOL_GUARD_BROWSER_RELAY=off` in the entry's environment turns it off. An unknown value counts as the
+  default, so a typing mistake does not remove protection.
+- **Latency.** `scripts/bench_browser_relay.py` sends matched pairs of commands through the relay and straight to the
+  same kind of browser, and reports the difference at the 95th percentile against a 2 ms target. It also drives both
+  real drivers through the relay. The warm-path latency workflow runs it.
+- **Gap.** Claude Code has no MCP relay lane, so its drivers are decided at the tool call only. The Browser area says
+  "not available" there.
 
 ## Consequences
 

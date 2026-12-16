@@ -478,7 +478,7 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
 #[path = "policy_enforcement_browser.rs"]
 mod browser;
 #[path = "policy_enforcement_browser_launch.rs"]
-mod browser_launch;
+pub(crate) mod browser_launch;
 #[path = "policy_enforcement_omp_eval.rs"]
 mod eval_output;
 #[path = "policy_enforcement_post.rs"]

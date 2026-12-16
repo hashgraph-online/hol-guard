@@ -48,14 +48,34 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         .get("results")
         .and_then(Value::as_array)
         .ok_or(ERR_INVALID)?;
+    // Full assessments bind every reply to its snapshot field and the native
+    // detector order. Older callers and individual projections send pairs only.
+    let sources = args
+        .get("snapshot_sources")
+        .map(|value| {
+            value
+                .as_array()
+                .filter(|fields| {
+                    fields.len() == specs::SPECS.len() && fields.len() == results.len()
+                })
+                .ok_or(ERR_INVALID)
+        })
+        .transpose()?;
     let mut findings = Vec::new();
-    for entry in results {
+    for (index, entry) in results.iter().enumerate() {
         let (spec, result) = match entry.as_array().map(Vec::as_slice) {
             Some([Value::String(detector), result]) => {
                 (specs::spec(detector).ok_or(ERR_INVALID)?, result)
             }
             _ => return Err(ERR_INVALID),
         };
+        if let Some(fields) = sources {
+            let expected = &specs::SPECS[index];
+            if spec.detector != expected.detector || fields[index] != json!(expected.snapshot_field)
+            {
+                return Err(ERR_INVALID);
+            }
+        }
         findings.extend(projection(spec, result).0);
         coverage = with_coverage(spec, coverage, result);
     }

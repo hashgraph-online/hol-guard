@@ -144,7 +144,7 @@ Grouped by what the person feels. Each gap names the requirement in section 10 t
 
 - The hook route sees the agent's tool call. It does not see where a click lands, a timed redirect, a server redirect chain, a popup or a form that posts to another site until the next call, if at all. This is recorded as an open note in the shipped TODO. (C1, C2, C4)
 - The relay classifies protocol commands the driver sends. It does not gate browser events, so even with the relay on, a navigation is seen as a command, not stopped at the point it commits. (C2)
-- The relay is an experimental opt-in. The default connect flow does not use it. (C1)
+- The relay was an experimental opt-in when this was written. It is now the default for the two drivers Guard connects, except in Claude Code, which starts MCP servers directly (BPN-T054a). (C1)
 - Reading and acting share one site list. A site the agent may read is a site it may also type into. (C3)
 - Downloads have a verb and a card but no quarantine, no file-kind check and no link back when the agent later runs the file from the shell. (C5)
 - Extension install, profile switching, passkey authenticator setup and certificate-error override are not treated as their own strict class. (C9)

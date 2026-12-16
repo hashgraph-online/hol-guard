@@ -68,6 +68,7 @@ fn refusal(status: u16, failure: &Failure) -> RouteAnswer {
 }
 
 fn connections(environment: &Environment) -> RouteAnswer {
+    let chrome = connect::chrome_installed(environment);
     let rows: Vec<Value> = DRIVERS
         .iter()
         .flat_map(|driver| {
@@ -80,6 +81,9 @@ fn connections(environment: &Environment) -> RouteAnswer {
                         "settings_path": plan.path.to_string_lossy(),
                         "action": plan.server.action,
                         "connected": plan.server.action == "already_connected",
+                        "protocol_protection": plan
+                            .protection
+                            .map(|read| read.given_chrome(chrome).to_json(harness)),
                     }),
                     Err(failure) => json!({
                         "driver": driver.id,
@@ -88,6 +92,7 @@ fn connections(environment: &Environment) -> RouteAnswer {
                         "settings_path": null,
                         "action": "unreadable",
                         "connected": false,
+                        "protocol_protection": null,
                         "problem": failure.message,
                     }),
                 }

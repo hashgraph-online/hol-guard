@@ -19,12 +19,15 @@ use serde_json::{json, Map, Value};
 use crate::cloud_actions_host_apply::files::sha256_hex;
 use crate::cloud_actions_host_config::{entry_turned_off, plan_server_text, ServerPlan};
 
+#[path = "browser_driver_connect_protocol.rs"]
+mod protocol;
 #[cfg(test)]
 #[path = "browser_driver_connect_tests.rs"]
 mod tests;
 #[path = "browser_driver_connect_write.rs"]
 mod write;
 
+pub(crate) use self::protocol::chrome_installed;
 pub(crate) use self::write::Failure;
 
 /// One driver Guard can connect.
@@ -164,15 +167,9 @@ impl Driver {
     }
 
     fn launch_of(&self, entry: &Map<String, Value>) -> Option<Launch> {
-        let command = entry.get("command").and_then(Value::as_str)?;
-        let args: Vec<&str> = entry
-            .get("args")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
-        self.runs(command, &args)
+        let (command, args) = protocol::launch(entry)?;
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.runs(&command, &args)
     }
 
     fn runs(&self, command: &str, args: &[&str]) -> Option<Launch> {
@@ -295,6 +292,8 @@ pub(crate) struct Plan {
     pub(crate) floating: Vec<String>,
     /// Whether an active entry starts the exact pinned package.
     pub(crate) pinned_launch: bool,
+    /// The protocol protection of the active entries that run this driver.
+    pub(crate) protection: Option<protocol::Protection>,
 }
 
 impl Plan {
@@ -396,6 +395,7 @@ pub(crate) fn plan(
     };
     let floating = std::cell::RefCell::new(Vec::<String>::new());
     let pinned_launch = std::cell::Cell::new(false);
+    let protection = std::cell::Cell::new(None::<protocol::Protection>);
     let server = plan_server_text(
         harness,
         text,
@@ -411,7 +411,11 @@ pub(crate) fn plan(
             if floats && !floating.iter().any(|known| known == name) {
                 floating.push(name.to_owned());
             }
-            driver.launches(entry)
+            let launches = driver.launches(entry);
+            if launches && !entry_turned_off(entry) {
+                protection.set(protocol::joined(protection.get(), harness, entry));
+            }
+            launches
         },
     )
     .ok_or_else(|| Failure::new("harness_unknown", "Guard does not edit this AI tool."))?;
@@ -423,6 +427,7 @@ pub(crate) fn plan(
         before,
         floating: floating.into_inner(),
         pinned_launch: pinned_launch.get(),
+        protection: protection.get(),
     })
 }
 

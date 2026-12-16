@@ -98,6 +98,8 @@ one is a click from the other. The page uses the same full-width layout as the E
 - **Sites.** The sites you allowed, the sites that still ask, and the sites you blocked. You can
   block a site that asks, or forget an allowed or blocked site.
 - **Grants.** Live grants with their remaining time. You can revoke any of them.
+- **Connected drivers.** Each browser driver an AI tool starts, with **Protocol protection: on**,
+  **off** or **not available** and the reason. See [Protocol protection](#protocol-protection).
 - **Expired asks.** Browser cards that expired before anyone answered. **Ask again** puts a card
   back in the approval queue as pending. Guard does this once per card; it never allows the action.
   A card that a newer card for the same action replaced is not listed, and the list shows the newest
@@ -197,6 +199,49 @@ Each confirmation is valid once. The connect routes refuse requests from agent s
 cannot connect a driver for itself. A link opens only the connect page, connects only the driver and
 AI tool it names, and expires like any other Guard dashboard link. To connect a different pair, ask
 the agent for a new link or open the page from the Browser area.
+
+### Protocol protection
+
+A browser driver talks to the browser over the DevTools protocol. With protocol protection on, Guard
+starts the driver's browser itself and sits between the two, so it checks every command the driver
+sends as well as the tool call the agent made. A command the approved call does not account for is held,
+and the driver gets an error instead of an answer.
+
+It is on by default for the two drivers in the table above, when all of these are true:
+
+- the AI tool starts the driver through Guard's MCP relay. `hol-guard install <ai-tool>` sets that up
+  for Codex, Cursor, Copilot, Cline, Hermes and OpenCode. Run it after you connect a driver, then
+  restart the AI tool.
+- the entry starts exactly the version and options Guard connects, through `npx`.
+- Google Chrome is installed in its standard place.
+
+Guard starts Chrome with a new, empty profile when the driver first connects, and closes it and removes
+that profile when the driver disconnects.
+
+The Browser area shows one of three states for each connected driver:
+
+| State         | What it means                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| On            | The next start of this driver goes through Guard.                                                                        |
+| Off           | The driver starts its own browser and Guard checks the tool calls only. The page says why and what to change.             |
+| Not available | Guard cannot sit between this AI tool or browser and the driver. Today that is Claude Code, and Firefox and WebKit in any tool. |
+
+If Chrome is missing, or Guard cannot open its local listener or create the profile folder, the driver
+starts its own throwaway browser as it did before. Guard writes the reason to the MCP server's log and
+still decides each browser tool call. A driver you point at your own browser is different: with
+`HOL_GUARD_BROWSER_RELAY=managed` it starts through Guard or it does not start.
+
+**To turn it off,** set `HOL_GUARD_BROWSER_RELAY=off` in the `env` of that driver's entry and restart
+the AI tool. Guard goes back to checking the tool calls only. Remove the line to turn it on again.
+
+Known limits:
+
+- The page reads the settings file, so it says what the next start does. If Chrome then fails to start,
+  the driver reports a connection error, and the page still shows the state from the settings.
+- A driver that loses its connection gets a new browser when it connects again, without the old tabs.
+- Driver tools that change the browser itself, such as clipboard access or a Lighthouse audit, can be
+  held even after you allow the call.
+- Guard checks what the driver sends. It does not yet stop a page that moves itself to another site.
 
 ## From the terminal
 
