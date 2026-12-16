@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard.codex_resume import StoreContinuationPlan, run_store_continuation_plan
 from codex_plugin_scanner.guard.continuation_contract import ContinuationOffer
-from codex_plugin_scanner.guard.continuation_worker import StoreContinuationPlan, run_store_continuation_plan
+from codex_plugin_scanner.guard.native_continuation_authority import application_projection, offer_wire
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.codex_app_server_fake import codex_app_server
 from tests.test_guard_codex_resume_endpoints import _request, _seed_codex_operation
@@ -42,7 +43,7 @@ def test_worker_projects_one_send_and_one_replay(tmp_path: Path, monkeypatch: py
             "worker", resolution_action="allow", resolution_scope="artifact", reason="reviewed", resolved_at=now
         )
         with monkeypatch.context() as blocked:
-            blocked.setattr("codex_plugin_scanner.guard.continuation_worker.GuardStore", unexpected_projection)
+            blocked.setattr("codex_plugin_scanner.guard.codex_resume.GuardStore", unexpected_projection)
             refused = run_store_continuation_plan(plan, offer, "block", 5.0)
             missing = tmp_path / "unprepared"
             with pytest.raises(RuntimeError, match="continuation_worker_unavailable"):
@@ -56,7 +57,12 @@ def test_worker_projects_one_send_and_one_replay(tmp_path: Path, monkeypatch: py
         assert mismatch.status == "failed"
         assert store.get_request_resume("worker") is None
         assert not server.continuations()
-        first = run_store_continuation_plan(plan, offer, "allow_once", 5.0)
+        worker = application_projection(
+            "prepare_worker", guard_home=store.guard_home, offer=offer_wire(offer), action="allow_once", now=now
+        )
+        with monkeypatch.context() as admitted:
+            admitted.setattr("codex_plugin_scanner.guard.codex_resume.application_projection", unexpected_projection)
+            first = run_store_continuation_plan(plan._replace(worker=worker), offer, "allow_once", 5.0)
         second = run_store_continuation_plan(plan, offer, "allow_once", 5.0)
         assert run_store_continuation_plan(plan, stale, "allow_once", 5.0).status == "failed"
         assert len(server.continuations()) == 1

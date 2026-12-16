@@ -42,6 +42,15 @@ def test_claim_replay_never_splits_the_atomic_write(
                         "select claim_id from guard_continuation_claims where request_id='admit' and state='claimed'"
                     ).fetchone() == (reply["claim_id"],)
                 raise NativeRunnerAuthorityError("native_runner_authority_timed_out")
+            reply = native_runner_authority(kind, args, *positional, **keywords)
+            if reply.get("claim_id"):
+                assert reply["dispatch"]["result"]["status"] == "blocked_not_resumed"
+                assert "worker" not in reply["dispatch"]
+            else:
+                assert "dispatch" not in reply
+            return reply
+        elif kind == "continuation_application" and args["op"] == "dispatch":
+            pytest.fail("an admitted claim must not need another dispatch lookup")
         elif kind == "continuation_authority" and args["call"] == "store_claim":
             writes.append(args["call"])
         return native_runner_authority(kind, args, *positional, **keywords)
