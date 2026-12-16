@@ -21,6 +21,34 @@ fn lease(args: &Value) -> KindResult {
     }))
 }
 
+// A probe describes current availability, not whether an earlier send succeeded.
+// Reconstruct the exact historical binding only for replay. Never issue a lease
+// or prepare a worker from this candidate.
+fn completed_session(offer: &Value, args: &Value, prior: &Value) -> KindResult {
+    let facts = &args["facts"];
+    if offer["harness"] != "codex"
+        || offer["capability"] != "retry-only"
+        || args["action"] != "allow_once"
+        || facts["headless"] != false
+        || !facts["opaque_target_id"].is_string()
+        || prior["continuation_capability"] != "session-resume"
+        || !matches!(
+            prior["continuation_status"].as_str(),
+            Some("resumed" | "already_resumed")
+        )
+    {
+        return Ok(Value::Null);
+    }
+    let mut candidate = offer.clone();
+    candidate["capability"] = json!("session-resume");
+    candidate["opaque_target_id"] = facts["opaque_target_id"].clone();
+    let replay = replay_plan(&json!({"offer":candidate,"action":args["action"],"prior":prior}))?;
+    if replay["result"].is_null() {
+        return Ok(Value::Null);
+    }
+    Ok(json!({"offer":candidate,"result":replay["result"],"claim_id":null}))
+}
+
 pub(super) fn begin(connection: &Connection, args: &Value) -> StoreResult<Value> {
     let request_id = string(args, "request_id")?;
     if request_id.is_empty() || !matches!(string(args, "action")?, "allow_once" | "block") {
@@ -41,6 +69,12 @@ pub(super) fn begin(connection: &Connection, args: &Value) -> StoreResult<Value>
     }
     if !replay["result"].is_null() {
         return Ok(json!({"offer":offer, "result":replay["result"], "claim_id":null}));
+    }
+    if let Some(row) = prior.as_ref() {
+        let completed = completed_session(&offer, args, row).map_err(StoreError::Invalid)?;
+        if !completed.is_null() {
+            return Ok(completed);
+        }
     }
     let timing = lease(args).map_err(StoreError::Invalid)?;
     let notice = application::project(&json!({
@@ -91,6 +125,30 @@ fn owner_dispatch(offer: &Value, args: &Value) -> KindResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replay_requires_the_same_session_and_action() {
+        let mut args = json!({"action":"allow_once","facts":{"headless":false,"opaque_target_id":"target-00000001"}});
+        let mut offer = json!({"correlation_id":"gcr_00000000-0000-4000-8000-000000000001",
+            "contract_version":"guard.harness-continuation.v2","harness":"codex",
+            "capability":"session-resume","original_hook_attached":false,
+            "opaque_target_id":"target-00000001","wait_deadline":null});
+        let plan = replay_plan(&json!({"offer":offer})).unwrap();
+        let mut prior = json!({"continuation_action":"allow_once","continuation_status":"resumed",
+            "continuation_capability":"session-resume","continuation_offer_hash":plan["offer_hash"],
+            "continuation_completed_at":"2026-10-01T00:00:00+00:00",
+            "continuation_evidence":[{"evidenceId":"evidence-success"}]});
+        offer["capability"] = json!("retry-only");
+        offer["opaque_target_id"] = Value::Null;
+        let answer = completed_session(&offer, &args, &prior).unwrap();
+        assert_eq!(answer["result"]["evidence_id"], "evidence-success");
+        assert!(answer["claim_id"].is_null() && answer.get("dispatch").is_none());
+        prior["continuation_action"] = json!("block");
+        assert!(completed_session(&offer, &args, &prior).unwrap().is_null());
+        prior["continuation_action"] = json!("allow_once");
+        args["facts"]["opaque_target_id"] = json!("target-00000002");
+        assert!(completed_session(&offer, &args, &prior).unwrap().is_null());
+    }
 
     #[test]
     fn only_an_eligible_session_receives_a_worker_plan() {

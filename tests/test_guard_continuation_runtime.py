@@ -335,6 +335,13 @@ def test_codex_app_server_result_is_bounded_and_opaque(
     assert codex_resume["strategy"] == "codex-app-server-thread"
     assert "thread-safe-0001" not in str(payload)
 
+    monkeypatch.setattr(continuation_runtime, "codex_app_server_target_reachable", lambda _metadata: False)
+    repeated = continue_request_after_application(
+        store, request_row=request, action="allow_once", now=NOW, headless=False
+    )
+    assert repeated["continuationStatus"] == "resumed"
+    assert repeated["continuationEvidenceId"] == payload["continuationEvidenceId"]
+
 
 @pytest.mark.parametrize("attached", [False, True])
 def test_cancelled_continuation_persists_failure_before_returning(tmp_path: Path, attached: bool) -> None:
