@@ -211,3 +211,33 @@ fn a_long_failure_traceback_keeps_its_failing_lines_and_location() {
     assert!(stdout.contains("tests/test_long.py:15: AssertionError"));
     assert!(!stdout.contains("prepare_8()"));
 }
+
+#[test]
+fn captured_output_after_a_failure_keeps_every_printed_line() {
+    let mut text = [
+        "============================= test session starts ==============================",
+        "=================================== FAILURES ===================================",
+        "_________________________________ test_prints _________________________________",
+        "",
+        "    def test_prints():",
+        ">       assert False",
+        "E       assert False",
+        "",
+        "tests/test_prints.py:2: AssertionError",
+        "----------------------------- Captured stdout call -----------------------------",
+        "    def demo():",
+    ]
+    .join("\n");
+    for step in 0..12 {
+        text.push_str(&format!("\n        prepare_{step}()"));
+    }
+    text.push_str("\n>       literal diagnostic");
+    text.push_str("\n========================= 1 failed in 0.02s =========================");
+    let mut response = allowed();
+    compact_bash_output(&mut response, &payload("Bash", &text), "claude-code");
+    let stdout = updated_stdout(&response).unwrap_or(&text);
+    for step in 0..12 {
+        assert!(stdout.contains(&format!("        prepare_{step}()\n")));
+    }
+    assert!(!stdout.contains("source lines;"));
+}
