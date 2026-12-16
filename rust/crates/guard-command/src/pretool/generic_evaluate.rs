@@ -257,12 +257,12 @@ pub(super) fn evaluate_signals(
         && signals.url_values.is_empty()
         && signals.command.is_none()
         && signals.path_values.len() == 1
-        && super::omp::host_reference_reason(&signals.path_values[0]).is_some()
+        && super::omp::host_reference_reason(&signals.path_values[0], cwd).is_some()
     {
         return generic_result(
             action,
             "allow",
-            super::omp::host_reference_reason(&signals.path_values[0]).unwrap_or_default(),
+            super::omp::host_reference_reason(&signals.path_values[0], cwd).unwrap_or_default(),
             "This Oh My Pi artifact, skill, agent output, job or session-local reference names host-held content, not a filesystem path.",
         );
     }

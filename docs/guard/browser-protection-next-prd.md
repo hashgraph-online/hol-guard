@@ -281,7 +281,7 @@ Seven groups. Each requirement has an id that the TODO uses. "Quiet" means no ca
 | Id | Requirement | Done when |
 | --- | --- | --- |
 | A1 | **Pinned, vouched driver.** `hol-guard browser connect` writes an exact driver version, never a floating tag, and records a driver approval (package name, version, integrity value from the registry metadata). The package policy treats a launch that matches the record as already approved by the person. Any mismatch falls back to the normal package review, with a reason. | A fresh home, connect, restart, first browser call: zero package asks on each supported agent tool. A launch with a different version or a look-alike package name still asks. |
-| A2 | **Driver update card.** Guard never moves the pin on its own. When a newer version is older than the cool-down (default 7 days, tied to the existing package-age rule), the Browser area shows "Update available: version X to Y, same publisher" and one click re-pins and re-records. | Update is one click, never automatic. A version younger than the cool-down is not offered. |
+| A2 | **Driver update card.** Guard never moves the pin on its own. When a newer version is older than the cool-down (7 days, a driver-specific setting: Guard's package rules have no shared package-age setting to tie it to), the Browser area shows "Update available: version X to Y, same publisher" and one click re-pins and re-records. | Update is one click, never automatic. A version younger than the cool-down is not offered. |
 | A3 | **Move existing floating entries.** Connect and doctor find entries that float. The Browser area offers "Pin this driver". Until pinned, the launch card says in plain words that the entry runs whatever version is newest, and offers Pin and allow (first), Allow once, and Always allow this entry as it is. | An existing home with a floating entry is moved in one click and then meets A1. |
 | A4 | **Say when a restart is needed.** If the agent tool is still running the server it had before connect, the Browser area and the first browser call say "Restart <tool> to finish connecting". No silent unprotected run, no unexplained hold. | The stale case shows the restart message in the Browser area and in the text returned to the agent. |
 | A5 | **Quiet browser test runs.** A test runner that is the repository's locked dependency, with installed version equal to locked version, aimed at loopback or at the base address in the repository's test configuration, is quiet. Covers the common runners (Playwright test, Cypress, Vitest browser mode, WebdriverIO). Anything else gets one card with a named reason. The one-time browser download step is handled by the package policy with a named reason. | Gate rows and a Gauntlet pair: the locked local run is quiet; the same runner aimed at a public site, or fetched unlocked, is not. |
@@ -536,7 +536,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 69 | Agent retries while a card is pending | Live | `browser-task-retry-while-pending` | X7 |
 | 70 | Several steps merged into one card | Code | two-minute window | X7 |
 | 71 | Flood of asks across sites | Gap |  | C16 |
-| 72 | Expired ask can be seen and reopened | Gap |  | B11 |
+| 72 | Expired ask can be seen and reopened | Code | runtime and dashboard tests | B11 |
 | 73 | Live view, stop, session summary | Gap | no code found | E1, E2, E3 |
 | 74 | Grants that age; forget this device | Gap | open note | E4 |
 | 75 | One command that explains an ask | Gap | `browser explain` covers a tool call, not a stored ask | E5 |
@@ -555,7 +555,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 86 | Firefox or WebKit: no protocol layer | Gap | not stated to the person | D7 |
 | 87 | Emulating a device, viewport, media type or network speed | Live | `browser-quiet-emulate-under-grant`; row added with B1 | B1 |
 
-Totals: 87 cases. 25 live, 21 code only, 41 gaps.
+Totals: 87 cases. 25 live, 22 code only, 40 gaps.
 ## 13. Architecture and overlap
 
 ### 13.1 One action shape, three ways in
