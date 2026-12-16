@@ -31,7 +31,7 @@ pub(crate) fn send(box_tls: &mut BoxTls, request: &Request<'_>, body: &[u8]) -> 
         audit::refusal_event(&session.id, refusal, Some(destination))
     };
     let host = terminate::host_header(destination, 443);
-    let announced = !body.is_empty() || head.has_body().unwrap_or(false);
+    let announced = announces_length(head, body);
     let outgoing = lent_head(
         head,
         &Outgoing {
@@ -64,5 +64,30 @@ pub(crate) fn send(box_tls: &mut BoxTls, request: &Request<'_>, body: &[u8]) -> 
         sent: (head.size + body.len()) as u64,
         received,
         ..upstream.through
+    }
+}
+
+/// Whether the rebuilt head names a length. A request that sent one keeps
+/// it, `Content-Length: 0` included: some servers refuse a body-carrying
+/// method that names none.
+fn announces_length(head: &crate::request::Head, body: &[u8]) -> bool {
+    !body.is_empty()
+        || head.has_body().unwrap_or(false)
+        || head.values("content-length").next().is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::announces_length;
+    use crate::request::parse_head;
+
+    #[test]
+    fn an_explicit_zero_length_is_kept() {
+        let head = |text: &str| parse_head(text.as_bytes()).expect("head");
+        let zero = head("POST /items HTTP/1.1\r\nHost: a.example\r\nContent-Length: 0\r\n\r\n");
+        assert!(announces_length(&zero, b""));
+        let none = head("GET /items HTTP/1.1\r\nHost: a.example\r\n\r\n");
+        assert!(!announces_length(&none, b""));
+        assert!(announces_length(&none, b"x"));
     }
 }

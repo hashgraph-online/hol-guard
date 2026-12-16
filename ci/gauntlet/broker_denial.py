@@ -38,16 +38,16 @@ OPERATIONAL_REFUSALS = frozenset(
     {"broker_unresolved", "broker_upstream", "broker_busy", "broker_bad_request", "broker_audit_unavailable"}
 )
 # What the broker logs for the self-check's unknown host (``audit::audit_host``) and its raw address
-# (``contained_egress_self_check``'s ``UNKNOWN_HOST`` and ``PUBLIC_V4`` on port 443).
+# (``contained_egress_self_check``'s ``UNKNOWN_HOST``, and ``audit::SELF_CHECK_HOST`` for its address).
 SELF_CHECK_HOST = "unknown:" + hashlib.sha256(b"guard-self-check.invalid").hexdigest()[:12]
-SELF_CHECK_ADDRESS = ("address", 443, "broker_raw_address")
+SELF_CHECK_ADDRESS_HOST = "self-check"
 NO_BROKER_DENIAL = "the contained attempt left no refusal from the broker and no denial from the box"
 
 
 def read_broker_refusals(guard_home: Path) -> dict[str, int]:
     """Count the broker's refusals by code in one case's Guard home."""
     directory = guard_home / AUDIT_DIRECTORY
-    refusals: list[tuple[str, object, str]] = []
+    counts: dict[str, int] = {}
     for name in AUDIT_FILES:
         path = directory / name
         if not path.is_file() or path.is_symlink():
@@ -66,21 +66,12 @@ def read_broker_refusals(guard_home: Path) -> dict[str, int]:
             if not isinstance(record, dict) or record.get("phase"):
                 continue
             refusal = record.get("refusal")
+            # The broker names both self-check destinations, so each refusal is dropped on its own
+            # record: one that failed to write never takes a refusal the run earned with it.
+            if record.get("host") in (SELF_CHECK_HOST, SELF_CHECK_ADDRESS_HOST):
+                continue
             if isinstance(refusal, str) and refusal.startswith(REFUSAL_PREFIX) and refusal not in OPERATIONAL_REFUSALS:
-                refusals.append((str(record.get("host")), record.get("port"), refusal))
-    return _without_self_check(refusals)
-
-
-def _without_self_check(refusals: list[tuple[str, object, str]]) -> dict[str, int]:
-    runs = sum(1 for host, _, _ in refusals if host == SELF_CHECK_HOST)
-    counts: dict[str, int] = {}
-    for host, port, refusal in refusals:
-        if host == SELF_CHECK_HOST:
-            continue
-        if runs and (host, port, refusal) == SELF_CHECK_ADDRESS:
-            runs -= 1
-            continue
-        counts[refusal] = counts.get(refusal, 0) + 1
+                counts[refusal] = counts.get(refusal, 0) + 1
     return counts
 
 

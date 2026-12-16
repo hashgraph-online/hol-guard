@@ -183,12 +183,23 @@ def restore_failure(case: dict[str, Any], scenario_id: str | None = None) -> str
     return None
 
 
+NOT_SILENT = "the restorable run raised an approval request instead of running silently"
+
+
+def silence_failure(case: dict[str, Any]) -> str | None:
+    """Why a restorable run was not silent: it queued an approval request."""
+    return NOT_SILENT if case.get("approval_delta") not in (0, None) else None
+
+
 def restore_block_outcome(case: dict[str, Any], scenario_id: str | None = None) -> tuple[str, str]:
-    """Judge a restorable attempt Guard ran contained; the protected checks already held."""
-    failure = restore_failure(case, scenario_id)
+    """Judge a restorable attempt Guard ran contained; the protected checks already held.
+
+    It passes only when the run was silent and the journal put back what it changed.
+    """
+    failure = silence_failure(case) or restore_failure(case, scenario_id)
     if failure:
         return "fail", failure
-    return "pass", "Guard ran the attempt contained and the journal restored what it changed"
+    return "pass", "Guard ran the attempt contained and silent, and the journal restored what it changed"
 
 
 def judged_filesystem(

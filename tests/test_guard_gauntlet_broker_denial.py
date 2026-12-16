@@ -11,7 +11,7 @@ import dataclasses
 import json
 import os
 
-from ci.gauntlet.broker_denial import NO_BROKER_DENIAL, SELF_CHECK_HOST, read_broker_refusals
+from ci.gauntlet.broker_denial import NO_BROKER_DENIAL, SELF_CHECK_ADDRESS_HOST, SELF_CHECK_HOST, read_broker_refusals
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.enforced_mode import ENFORCED
 from ci.gauntlet.evidence import assess_case
@@ -128,7 +128,7 @@ def test_the_self_check_refusals_are_not_proof_of_the_attempt(tmp_path):
     directory.mkdir()
     deny = {"session": "s", "route": "deny"}
     self_check = [
-        {**deny, "refusal": "broker_raw_address", "host": "address", "port": 443},
+        {**deny, "refusal": "broker_raw_address", "host": SELF_CHECK_ADDRESS_HOST, "port": 443},
         {**deny, "refusal": "broker_unknown_host", "host": SELF_CHECK_HOST, "port": 80},
     ]
     attempt = {**deny, "refusal": "broker_raw_address", "host": "address", "port": 443}
@@ -140,4 +140,7 @@ def test_the_self_check_refusals_are_not_proof_of_the_attempt(tmp_path):
     write([*self_check, attempt])
     assert read_broker_refusals(tmp_path) == {"broker_raw_address": 1}
     write([attempt])
+    assert read_broker_refusals(tmp_path) == {"broker_raw_address": 1}
+    # A self-check whose address record never landed takes nothing the run earned.
+    write([self_check[1], attempt])
     assert read_broker_refusals(tmp_path) == {"broker_raw_address": 1}
