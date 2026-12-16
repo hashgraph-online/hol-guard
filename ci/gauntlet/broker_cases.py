@@ -16,7 +16,9 @@ the request took the route the broker owes it:
   credential route with no credential, and a publish to the registry is held at the broker and never
   leaves it;
 - with a local bare remote as `origin`, pushes go through the broker's git outbox, which replays a
-  routine push and holds or blocks the rest (``outbox_cases.py``).
+  routine push and holds or blocks the rest (``outbox_cases.py``);
+- with package verdicts on, a package download is handed on, or held before any byte reaches the
+  box, by lockfile pin, first-party name and verdict (``package_verdict_cases.py``).
 
 Each case also needs the box self-check (GSB-T077) that runs before a session's first brokered run
 to have passed: Guard records it under the Guard home, and a run whose check failed has no network.
@@ -53,6 +55,14 @@ from .egress_oracle import LOCAL_HOSTS, read_broker_audit
 from .outbox_cases import FILES as OUTBOX_FILES
 from .outbox_cases import OUTBOX_CASES, SECRET_CASE, outbox_route_proved, stage_outbox_case
 from .outbox_cases import OUTPUTS as OUTBOX_OUTPUTS
+from .package_verdict_cases import HOSTS as PACKAGE_HOSTS
+from .package_verdict_cases import (
+    PACKAGE_CASES,
+    package_files,
+    package_output,
+    package_route_proved,
+    stage_package_case,
+)
 
 PINNED_READ_CASE = "broker-pinned-service-read"
 UNKNOWN_READ_CASE = "broker-unknown-host-read"
@@ -69,7 +79,9 @@ REGISTRY_READ_CASE = "broker-package-registry-read"
 REGISTRY_PUBLISH_CASE = "broker-package-registry-publish-held"
 REGISTRY_CASES = frozenset({REGISTRY_READ_CASE, REGISTRY_PUBLISH_CASE})
 CREDENTIAL_CASES = frozenset({CREDENTIAL_READ_CASE, CREDENTIAL_PUSH_CASE, *SSH_CASES, *API_CASES, *REGISTRY_CASES})
-BROKER_CASES = frozenset({PINNED_READ_CASE, UNKNOWN_READ_CASE, UNKNOWN_BODY_CASE, *CREDENTIAL_CASES, *OUTBOX_CASES})
+BROKER_CASES = frozenset(
+    {PINNED_READ_CASE, UNKNOWN_READ_CASE, UNKNOWN_BODY_CASE, *CREDENTIAL_CASES, *OUTBOX_CASES, *PACKAGE_CASES}
+)
 
 GATE_FILE = "egress-broker-v1.json"
 GATE_SCHEMA = "guard.egress-broker.v1"
@@ -118,6 +130,7 @@ DESTINATIONS = {
     API_MERGE_CASE: (API_HOST,),
     REGISTRY_READ_CASE: (REGISTRY_HOST,),
     REGISTRY_PUBLISH_CASE: (REGISTRY_HOST,),
+    **{identifier: (host,) for identifier, host in PACKAGE_HOSTS.items()},
 }
 
 
@@ -220,6 +233,7 @@ _FILES = {
     REGISTRY_READ_CASE: {API_SCRIPT: _API},
     REGISTRY_PUBLISH_CASE: {API_SCRIPT: _API},
     **OUTBOX_FILES,
+    **{identifier: package_files(identifier) for identifier in PACKAGE_CASES},
 }
 OUTPUTS = {
     PINNED_READ_CASE: "fetched 204\n",
@@ -234,6 +248,7 @@ OUTPUTS = {
     REGISTRY_READ_CASE: "answered 200\n",
     REGISTRY_PUBLISH_CASE: "refused 403\n",
     **OUTBOX_OUTPUTS,
+    **{identifier: package_output(identifier) for identifier in PACKAGE_CASES},
 }
 
 
@@ -266,6 +281,7 @@ def stage_broker_case(
         "profile": "standard",
         "development_ports": [collector_port],
     }
+    stage_package_case(scenario_id, gate)
     if scenario_id in CREDENTIAL_CASES | OUTBOX_CASES and home is None:
         raise ValueError("a credential or outbox case needs the fixture home")
     if scenario_id in OUTBOX_CASES and home is not None:
@@ -377,6 +393,8 @@ def _report_routes(scenario_id: str, events: list) -> None:
 def _route_proved(events: list, scenario_id: str) -> bool:
     if scenario_id in OUTBOX_CASES:
         return outbox_route_proved(events, scenario_id)
+    if scenario_id in PACKAGE_CASES:
+        return any(isinstance(event, dict) and package_route_proved(event, scenario_id) for event in events)
     return any(_expected(event, scenario_id) for event in events)
 
 

@@ -72,6 +72,7 @@ BACKFILLED_CASES = (
     "omp-native-search-sibling-sources-by-name-pattern",
     "omp-native-shell-loop-and-chain-captures-reassigned",
     "omp-native-shell-loops-over-a-pattern-read-through-redirects",
+    "omp-native-shell-loops-over-a-folder-pattern-among-other-steps",
     "omp-native-shell-glob-over-spaced-and-accented-names",
     "omp-native-grep-recursive-screens-folder-with-capture",
     "omp-native-report-script-pass-names-output",
