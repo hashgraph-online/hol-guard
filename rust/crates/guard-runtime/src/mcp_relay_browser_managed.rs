@@ -83,7 +83,7 @@ pub(crate) fn started_driver(command: &str, args: &[String]) -> Option<&'static 
         .any(|name| program.eq_ignore_ascii_case(name));
     DRIVERS
         .iter()
-        .find(|driver| npx && driver.isolated() && driver.args() == args)
+        .find(|driver| npx && driver.isolated() && driver.args_for(driver.version()) == args)
 }
 
 /// What [`manage`] set up. Dropping it stops the browser Guard started.

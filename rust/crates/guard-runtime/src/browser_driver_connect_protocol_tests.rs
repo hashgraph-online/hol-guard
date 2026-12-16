@@ -49,12 +49,17 @@ fn a_wrapped_entry_is_read_as_the_driver_it_starts() {
         launch(&entry),
         Some(("npx".to_owned(), playwright().args()))
     );
-    assert!(playwright().pins(&entry));
-    assert!(!playwright().floats(&entry));
+    assert_eq!(
+        playwright().pins(&entry).as_deref(),
+        Some(playwright().version())
+    );
     // Another program with the same arguments is not Guard's relay.
     let mut other = entry;
     other.insert("command".to_owned(), json!("/opt/example/runner"));
-    assert!(!playwright().pins(&other));
+    assert_ne!(
+        playwright().pins(&other).as_deref(),
+        Some(playwright().version())
+    );
 }
 
 #[test]
