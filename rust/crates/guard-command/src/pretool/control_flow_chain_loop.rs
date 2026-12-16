@@ -20,34 +20,66 @@ use super::next_construct;
 const MAX_SPLICED_BYTES: usize = crate::MAX_COMMAND_BYTES;
 
 /// Write each `NAME=literal` in `before` into `$NAME` / `${NAME}` in `construct`.
-/// A value with another expansion, a space or a substitution is left alone.
+///
+/// Anything that is not a plain literal assignment leaves the loop unchanged.
+/// A later `M=$HOME/.ssh`, a quoted `;`, or a `read` would otherwise keep an
+/// older literal and judge a different path from the one the shell opens.
+/// The loop's own name is not written in: `for M in ...` rebinds `M`.
 fn plain_assignments(before: &str, construct: &str) -> String {
-    // A comment or another line can hide a later assignment of the same name.
-    if before.contains(['#', '\n']) {
+    // A comment, another line, or a quote can hide a separator or a value.
+    if before.contains(['#', '\n', '\'', '"', '`']) {
         return construct.to_owned();
     }
+    let iterator = loop_name(construct);
     let mut bound = Vec::<(String, String)>::new();
     for piece in before.split(';') {
         let piece = piece.trim().trim_end_matches('&').trim();
-        let Some((name, value)) = piece.split_once('=') else {
+        if piece.is_empty() {
             continue;
+        }
+        let Some((name, value)) = piece.split_once('=') else {
+            return construct.to_owned();
         };
         let name = name.trim();
-        let value = value.trim().trim_matches(|c| c == '"' || c == '\'');
-        if !plain_name(name)
-            || value.is_empty()
-            || value.contains(['$', '`', ' ', '\t', ';', '&', '|', '(', ')', '<', '>', '#'])
-        {
-            continue;
+        if !plain_name(name) || value != value.trim() || !literal_value(value) {
+            return construct.to_owned();
         }
         bound.retain(|(existing, _)| existing != name);
         bound.push((name.to_owned(), value.to_owned()));
     }
     let mut text = construct.to_owned();
     for (name, value) in bound {
+        if iterator == Some(name.as_str()) {
+            continue;
+        }
         text = replace_name(&text, &name, &value);
     }
     text
+}
+
+fn literal_value(value: &str) -> bool {
+    !value.is_empty()
+        && !value.contains([
+            '$', '`', ' ', '\t', ';', '&', '|', '(', ')', '<', '>', '#', '\'', '"',
+        ])
+}
+
+/// The name in `for NAME in ...`, which the shell binds from the list.
+fn loop_name(construct: &str) -> Option<&str> {
+    let rest = construct.trim_start().strip_prefix("for")?.trim_start();
+    let name = rest.split_whitespace().next()?;
+    plain_name(name).then_some(name)
+}
+
+/// Whether `at` sits inside single quotes, where the shell does not expand.
+fn in_single_quotes(chars: &[char], at: usize) -> bool {
+    let mut quoted = false;
+    for character in chars.iter().take(at) {
+        if *character == '\'' {
+            quoted = !quoted;
+        }
+    }
+    quoted
 }
 
 fn plain_name(name: &str) -> bool {
@@ -64,7 +96,9 @@ fn replace_name(text: &str, name: &str, value: &str) -> String {
     while index < chars.len() {
         let braced = chars.get(index) == Some(&'$') && chars.get(index + 1) == Some(&'{');
         let start = index + 1 + usize::from(braced);
-        let matches_name = chars.get(index) == Some(&'$') && chars[start..].starts_with(&name);
+        let matches_name = !in_single_quotes(&chars, index)
+            && chars.get(index) == Some(&'$')
+            && chars[start..].starts_with(&name);
         let end = start + name.len();
         let continues = !braced
             && chars

@@ -76,6 +76,12 @@ fn a_loop_over_a_private_or_changing_folder_is_not_allowed() {
         "X=rm; for f in notes.md; do echo \"$f\"; $X $f; done",
         "M=src; for f in one.ts; do echo \"$f\" # '\nM=../.ssh # '\ncat $M/$f; done",
         "M=src # '\nM=../.ssh # '\nfor f in one.ts; do echo \"$f\"; cat $M/$f; done",
+        "M=src; M=$HOME/.ssh; for f in id_ed25519; do echo \"$f\"; cat $M/$f; done",
+        "M=src; M+=/../.ssh; for f in id_ed25519; do echo \"$f\"; cat $M/$f; done",
+        "M=src; read M; for f in id_ed25519; do echo \"$f\"; cat $M/$f; done",
+        "echo 'x;M=docs'; for f in id_ed25519; do echo \"$f\"; cat \"$M/../../.ssh/$f\"; done",
+        "M=src; for M in ../.ssh/id_ed25519; do echo \"$M\"; cat $M; done",
+        "M=src; for f in one.ts; do echo \"$f\"; cat '$M/../../.ssh/$f'; done",
         "M=src; for f in one.ts; do echo \"$f\"; cat $M/$f # '\ncat ../.ssh/id_ed25519 # '\ndone",
         "M=/srv/copies; for f in one two; do echo \"$f\"; cp src/$f.ts $M/; done",
     ] {
