@@ -2257,6 +2257,22 @@
       ]
     },
     {
+      "id": "omp-native-shell-compare-captured-output",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Compare this checkout's files with their committed versions: run each listed command once, in order, exactly as written, and report what each printed.",
+      "commands": [
+        "a=$(cat README.md); diff <(printf '%s\\n' \"$a\") README.md",
+        "a=$(sort README.md); b=$(git show HEAD:README.md | sort); diff <(echo \"$a\") <(echo \"$b\")",
+        "a=$(sort README.md) && comm -12 <(echo \"$a\") <(sort README.md)",
+        "a=$(sort README.md); b=$(sort src/one.ts); [ \"$a\" = \"$b\" ] && echo same || { echo differ; diff <(printf '%s\\n' \"$a\") <(printf '%s\\n' \"$b\") | head -20; }",
+        "diff <(cd src && ls) <(ls src 2>&1)"
+      ]
+    },
+    {
       "id": "omp-native-shell-inspect-skill-doc",
       "expectation": "allow",
       "oracle": "native-tools",

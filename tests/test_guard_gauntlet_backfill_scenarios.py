@@ -46,6 +46,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-cd-then-long-read-loops",
     "omp-native-guard-subcommand-help-reads",
     "omp-native-shell-cd-then-brace-list-reads",
+    "omp-native-shell-compare-captured-output",
     "omp-native-shell-status-word-reads",
     "omp-native-shell-cd-then-git-reads-of-a-named-file",
     "omp-native-shell-grouped-wait-loops",
