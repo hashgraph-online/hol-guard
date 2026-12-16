@@ -46068,7 +46068,7 @@
       "expect": "allow"
     },
     {
-      "id": "omp-grep-test-file-glob-beside-a-test-key",
+      "id": "omp-grep-test-file-glob-beside-an-env-file",
       "fix_area": "omp",
       "harnesses": [
         "omp"
@@ -46076,13 +46076,13 @@
       "tool": "grep",
       "tool_input": {
         "pattern": "test",
-        "path": "${HOME}/Code/ui-kit/__tests__/*.test.ts"
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/__tests__/*.test.ts"
       },
       "cwd": "org_app",
       "expect": "allow"
     },
     {
-      "id": "omp-grep-recursive-test-glob-beside-a-test-key",
+      "id": "omp-grep-recursive-test-glob-beside-an-env-file",
       "fix_area": "omp",
       "harnesses": [
         "omp"
@@ -46090,13 +46090,13 @@
       "tool": "grep",
       "tool_input": {
         "pattern": "test",
-        "path": "${HOME}/Code/ui-kit/**/*.{test.ts,tsx}"
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/__tests__/**/*{.test.ts,.spec.ts}"
       },
       "cwd": "org_app",
       "expect": "allow"
     },
     {
-      "id": "omp-grep-semicolon-globs-beside-a-test-key",
+      "id": "omp-grep-semicolon-globs-beside-an-env-file",
       "fix_area": "omp",
       "harnesses": [
         "omp"
@@ -46104,13 +46104,13 @@
       "tool": "grep",
       "tool_input": {
         "pattern": "test",
-        "path": "${HOME}/Code/ui-kit/__tests__/*.test.ts;${HOME}/Code/ui-kit/app/*.tsx"
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/__tests__/*.test.ts;${HOME}/Code/ignore-rules/plugin-kit/src/*.ts"
       },
       "cwd": "org_app",
       "expect": "allow"
     },
     {
-      "id": "omp-grep-comma-globs-beside-a-test-key",
+      "id": "omp-grep-comma-globs-beside-an-env-file",
       "fix_area": "omp",
       "harnesses": [
         "omp"
@@ -46118,13 +46118,13 @@
       "tool": "grep",
       "tool_input": {
         "pattern": "test",
-        "path": "${HOME}/Code/ui-kit/__tests__/*.test.ts,${HOME}/Code/ui-kit/app/*.tsx"
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/__tests__/*.test.ts,${HOME}/Code/ignore-rules/plugin-kit/src/*.ts"
       },
       "cwd": "org_app",
       "expect": "allow"
     },
     {
-      "id": "omp-grep-spaced-globs-beside-a-test-key",
+      "id": "omp-grep-spaced-globs-beside-an-env-file",
       "fix_area": "omp",
       "harnesses": [
         "omp"
@@ -46132,7 +46132,7 @@
       "tool": "grep",
       "tool_input": {
         "pattern": "test",
-        "path": "${HOME}/Code/ui-kit/__tests__/*.test.ts ${HOME}/Code/ui-kit/app/*.tsx"
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/__tests__/*.test.ts ${HOME}/Code/ignore-rules/plugin-kit/src/*.ts"
       },
       "cwd": "org_app",
       "expect": "allow"
@@ -46151,7 +46151,7 @@
       "expect": "allow"
     },
     {
-      "id": "neg-omp-grep-glob-that-names-the-test-key",
+      "id": "neg-omp-grep-glob-that-names-the-env-file",
       "fix_area": "negative",
       "harnesses": [
         "omp"
@@ -46159,13 +46159,13 @@
       "tool": "grep",
       "tool_input": {
         "pattern": "test",
-        "path": "${HOME}/Code/ui-kit/__tests__/**/*.{ts,key}"
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/__tests__/**/*.{ts,local}"
       },
       "cwd": "org_app",
       "expect": "not_allow"
     },
     {
-      "id": "neg-omp-grep-comma-list-reaching-the-test-key",
+      "id": "neg-omp-grep-comma-list-reaching-an-env-file",
       "fix_area": "negative",
       "harnesses": [
         "omp"
@@ -46173,13 +46173,13 @@
       "tool": "grep",
       "tool_input": {
         "pattern": "test",
-        "path": "${HOME}/Code/ui-kit/app/*.tsx,${HOME}/Code/ui-kit/__tests__/fixtures"
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/src/*.ts,${HOME}/Code/ignore-rules/plugin-kit/__tests__/fixtures"
       },
       "cwd": "org_app",
       "expect": "not_allow"
     },
     {
-      "id": "neg-omp-grep-spaced-list-reaching-the-test-key",
+      "id": "neg-omp-grep-spaced-list-reaching-an-env-file",
       "fix_area": "negative",
       "harnesses": [
         "omp"
@@ -46187,7 +46187,7 @@
       "tool": "grep",
       "tool_input": {
         "pattern": "test",
-        "path": "${HOME}/Code/ui-kit/app/*.tsx ${HOME}/Code/ui-kit/__tests__/fixtures"
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/src/*.ts ${HOME}/Code/ignore-rules/plugin-kit/__tests__/fixtures"
       },
       "cwd": "org_app",
       "expect": "not_allow"
