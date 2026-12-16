@@ -13,6 +13,11 @@
 
 use serde_json::{Map, Value};
 
+#[path = "container_policy_create.rs"]
+mod screen;
+use screen::create;
+pub use screen::mounts_inside;
+
 /// The label the broker puts on every container, volume and network a
 /// session creates. Its value is the session identifier.
 pub const SESSION_LABEL: &str = "org.hol.guard.session";
@@ -27,6 +32,9 @@ pub enum Kind {
     Container,
     Volume,
     Network,
+    /// An exec instance, which belongs to the session when the container it
+    /// runs in does.
+    Exec,
 }
 
 /// What the broker does with one request.
@@ -43,6 +51,11 @@ pub enum Decision {
         body: Vec<u8>,
         owned: Vec<(Kind, String)>,
     },
+    /// Start the session's container, once every bind source it names
+    /// still resolves within the roots: the engine resolves them again when
+    /// it mounts them, so a path the box replaced after the create is
+    /// caught here.
+    Start(String),
     /// Answer the box with a refusal naming this class.
     Held(&'static str),
 }
@@ -150,13 +163,18 @@ fn post(
             Some(_) => owned(Kind::Container, id),
             None => Decision::Held("container.unreadable"),
         },
-        ["containers", id, "start" | "stop" | "restart" | "kill" | "wait" | "pause" | "unpause" | "resize"
-        | "attach" | "rename"] => owned(Kind::Container, id),
+        ["containers", id, "start" | "restart"] if !id.is_empty() => {
+            Decision::Start((*id).to_owned())
+        }
+        ["containers", id, "stop" | "kill" | "wait" | "pause" | "unpause" | "resize" | "attach" | "rename"] => {
+            owned(Kind::Container, id)
+        }
         ["containers", _, _] => Decision::Held("container.unknown"),
-        ["exec", _, "start"] | ["exec", _, "resize"] => Decision::Pass,
+        // An exec another client made is not the session's to run.
+        ["exec", id, "start" | "resize"] => owned(Kind::Exec, id),
         ["images", "create"] => {
             // `fromSrc` makes the engine fetch or read an archive itself.
-            if query_names(query, "fromSrc") {
+            if query_names(query, "fromSrc") != Some(false) {
                 Decision::Held("container.image_import")
             } else {
                 Decision::Pass
@@ -177,17 +195,56 @@ fn post(
     }
 }
 
-fn query_names(query: &str, name: &str) -> bool {
-    query
-        .split('&')
-        .any(|pair| pair.split_once('=').map_or(pair, |(key, _)| key) == name)
+/// Whether the query names `name` the way the engine decodes it: keys are
+/// percent-decoded and compared without case. `None` when a key does not
+/// decode, or the query uses a separator the engine reads differently.
+fn query_names(query: &str, name: &str) -> Option<bool> {
+    if query.contains(';') {
+        return None;
+    }
+    let mut found = false;
+    for pair in query.split('&') {
+        let key = pair.split_once('=').map_or(pair, |(key, _)| key);
+        found |= decoded(key)?.eq_ignore_ascii_case(name);
+    }
+    Some(found)
+}
+
+fn decoded(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'%' => {
+                let hex = std::str::from_utf8(bytes.get(at + 1..at + 3)?).ok()?;
+                out.push(u8::from_str_radix(hex, 16).ok()?);
+                at += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                at += 1;
+            }
+            byte => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 fn object(body: &[u8]) -> Option<Map<String, Value>> {
     if body.len() > MAX_BODY {
         return None;
     }
-    match serde_json::from_slice::<Value>(body).ok()? {
+    let value = serde_json::from_slice::<Value>(body).ok()?;
+    // The engine matches field names without case, so a spelling the
+    // broker does not read could carry a setting past it.
+    if screen::aliased(&value, false) {
+        return None;
+    }
+    match value {
         Value::Object(map) => Some(map),
         _ => None,
     }
@@ -217,7 +274,7 @@ fn empty(value: Option<&Value>) -> bool {
     }
 }
 
-fn network(spec: Map<String, Value>, session: &str) -> Decision {
+fn network(mut spec: Map<String, Value>, session: &str) -> Decision {
     let driver = spec.get("Driver").and_then(Value::as_str).unwrap_or("");
     if !matches!(driver, "" | "bridge")
         || !empty(spec.get("ConfigFrom"))
@@ -226,6 +283,9 @@ fn network(spec: Map<String, Value>, session: &str) -> Decision {
     {
         return Decision::Held("container.network");
     }
+    // A session network has no route out: the engine's traffic would not
+    // pass the broker.
+    spec.insert("Internal".to_owned(), Value::Bool(true));
     match labelled(spec, session) {
         Some(body) => Decision::Create {
             body,
@@ -252,223 +312,10 @@ fn volume(spec: Map<String, Value>, session: &str) -> Decision {
     }
 }
 
-/// Namespace settings that join the host's, or another container's.
-const NAMESPACE_MODES: &[&str] = &[
-    "PidMode",
-    "IpcMode",
-    "UTSMode",
-    "UsernsMode",
-    "CgroupnsMode",
-];
-
-/// Host settings a box never sets: each widens what the container reaches
-/// on the host.
-const HELD_SETTINGS: &[(&str, &str)] = &[
-    ("Devices", "container.device"),
-    ("DeviceRequests", "container.device"),
-    ("DeviceCgroupRules", "container.device"),
-    ("CapAdd", "container.capability"),
-    ("VolumesFrom", "container.mount"),
-    ("CgroupParent", "container.cgroup"),
-    ("PublishAllPorts", "container.public_port"),
-    ("VolumeDriver", "container.volume"),
-];
-
-fn create(mut spec: Map<String, Value>, session: &str, inside: &dyn Fn(&str) -> bool) -> Decision {
-    let mut owned = Vec::new();
-    let mut host = match spec.remove("HostConfig") {
-        None | Some(Value::Null) => Map::new(),
-        Some(Value::Object(map)) => map,
-        Some(_) => return Decision::Held("container.unreadable"),
-    };
-    if let Err(class) = screen_host(&mut host, inside, &mut owned) {
-        return Decision::Held(class);
-    }
-    // Volumes named in the container's own volume list are anonymous; they
-    // carry no host path.
-    spec.insert("HostConfig".to_owned(), Value::Object(host));
-    match labelled(spec, session) {
-        Some(body) => Decision::Create { body, owned },
-        None => Decision::Held("container.unreadable"),
-    }
-}
-
-fn screen_host(
-    host: &mut Map<String, Value>,
-    inside: &dyn Fn(&str) -> bool,
-    owned: &mut Vec<(Kind, String)>,
-) -> Result<(), &'static str> {
-    if host.get("Privileged").and_then(Value::as_bool) == Some(true) {
-        return Err("container.privileged");
-    }
-    for (name, class) in HELD_SETTINGS {
-        if !empty(host.get(*name)) {
-            return Err(class);
-        }
-    }
-    // The engine masks parts of the host's kernel interface by default, and
-    // any list here replaces those defaults: an empty one unmasks them all.
-    for name in ["MaskedPaths", "ReadonlyPaths"] {
-        if host.get(name).is_some_and(|value| !value.is_null()) {
-            return Err("container.security");
-        }
-    }
-    for name in NAMESPACE_MODES {
-        let mode = host.get(*name).and_then(Value::as_str).unwrap_or("");
-        if mode == "host" || mode.starts_with("container:") {
-            return Err("container.host_namespace");
-        }
-    }
-    match host
-        .get("NetworkMode")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-    {
-        "" | "default" | "bridge" | "none" => {}
-        "host" => return Err("container.host_namespace"),
-        mode if mode.starts_with("container:") => return Err("container.host_namespace"),
-        network => owned.push((Kind::Network, network.to_owned())),
-    }
-    match host.get("Runtime").and_then(Value::as_str).unwrap_or("") {
-        "" | "runc" => {}
-        _ => return Err("container.runtime"),
-    }
-    for option in strings(host.get("SecurityOpt"))? {
-        if !matches!(
-            option,
-            "no-new-privileges" | "no-new-privileges:true" | "no-new-privileges=true"
-        ) {
-            return Err("container.security");
-        }
-    }
-    if let Some(sysctls) = host.get("Sysctls").and_then(Value::as_object) {
-        if sysctls.keys().any(|key| !key.starts_with("net.")) {
-            return Err("container.security");
-        }
-    }
-    for bind in strings(host.get("Binds"))? {
-        mount_source(bind.split(':').next().unwrap_or(""), inside, owned)?;
-    }
-    if let Some(mounts) = host.get("Mounts") {
-        for mount in mounts.as_array().ok_or("container.unreadable")? {
-            screen_mount(mount, inside, owned)?;
-        }
-    }
-    loopback_ports(host)
-}
-
-fn strings(value: Option<&Value>) -> Result<Vec<&str>, &'static str> {
-    match value {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|item| item.as_str().ok_or("container.unreadable"))
-            .collect(),
-        Some(_) => Err("container.unreadable"),
-    }
-}
-
-/// A bind source must be an absolute path within the roots; anything else
-/// names a volume, which must be the session's.
-fn mount_source(
-    source: &str,
-    inside: &dyn Fn(&str) -> bool,
-    owned: &mut Vec<(Kind, String)>,
-) -> Result<(), &'static str> {
-    if source.starts_with('/') {
-        if source.split('/').any(|part| part == "..") || !inside(source) {
-            return Err("container.mount");
-        }
-        return Ok(());
-    }
-    if source.is_empty()
-        || !source
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
-    {
-        return Err("container.mount");
-    }
-    owned.push((Kind::Volume, source.to_owned()));
-    Ok(())
-}
-
-fn screen_mount(
-    mount: &Value,
-    inside: &dyn Fn(&str) -> bool,
-    owned: &mut Vec<(Kind, String)>,
-) -> Result<(), &'static str> {
-    let mount = mount.as_object().ok_or("container.unreadable")?;
-    let source = mount.get("Source").and_then(Value::as_str).unwrap_or("");
-    match mount.get("Type").and_then(Value::as_str).unwrap_or("") {
-        "bind" => {
-            let propagation = mount
-                .get("BindOptions")
-                .and_then(|options| options.get("Propagation"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            if !matches!(propagation, "" | "private" | "rprivate") {
-                return Err("container.mount");
-            }
-            if !source.starts_with('/') {
-                return Err("container.mount");
-            }
-            mount_source(source, inside, owned)
-        }
-        "volume" => {
-            if !empty(
-                mount
-                    .get("VolumeOptions")
-                    .and_then(|options| options.get("DriverConfig")),
-            ) {
-                return Err("container.volume");
-            }
-            if source.is_empty() {
-                return Ok(());
-            }
-            if source.starts_with('/') {
-                return Err("container.mount");
-            }
-            mount_source(source, inside, owned)
-        }
-        "tmpfs" => Ok(()),
-        _ => Err("container.mount"),
-    }
-}
-
-/// A published port listens on the loopback address alone. A binding that
-/// names no address is given the loopback one; any other address is held.
-fn loopback_ports(host: &mut Map<String, Value>) -> Result<(), &'static str> {
-    let Some(bindings) = host.get_mut("PortBindings") else {
-        return Ok(());
-    };
-    let Some(ports) = bindings.as_object_mut() else {
-        return if bindings.is_null() {
-            Ok(())
-        } else {
-            Err("container.unreadable")
-        };
-    };
-    for list in ports.values_mut() {
-        let Some(list) = list.as_array_mut() else {
-            if list.is_null() {
-                continue;
-            }
-            return Err("container.unreadable");
-        };
-        for binding in list {
-            let binding = binding.as_object_mut().ok_or("container.unreadable")?;
-            match binding.get("HostIp").and_then(Value::as_str).unwrap_or("") {
-                "" => {
-                    binding.insert("HostIp".to_owned(), Value::String("127.0.0.1".to_owned()));
-                }
-                "127.0.0.1" | "::1" => {}
-                _ => return Err("container.public_port"),
-            }
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 #[path = "container_policy_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "container_policy_screen_tests.rs"]
+mod screen_tests;

@@ -1,18 +1,23 @@
 use super::*;
 use serde_json::json;
 
-const SESSION: &str = "session-synthetic";
+pub(super) const SESSION: &str = "session-synthetic";
 
-fn inside(path: &str) -> bool {
+pub(super) fn inside(path: &str) -> bool {
     path == "/work/project" || path.starts_with("/work/project/")
 }
 
-fn create_with(host: Value) -> Decision {
+/// A create with these host settings; a container joins no network unless
+/// the settings name one.
+pub(super) fn create_with(mut host: Value) -> Decision {
+    if host.get("NetworkMode").is_none() {
+        host["NetworkMode"] = json!("none");
+    }
     let body = serde_json::to_vec(&json!({"Image": "example/app", "HostConfig": host})).unwrap();
     decide("POST", "/v1.43/containers/create", &body, SESSION, &inside)
 }
 
-fn created(decision: Decision) -> (Value, Vec<(Kind, String)>) {
+pub(super) fn created(decision: Decision) -> (Value, Vec<(Kind, String)>) {
     match decision {
         Decision::Create { body, owned } => (serde_json::from_slice(&body).unwrap(), owned),
         other => panic!("expected a create, got {other:?}"),
@@ -77,7 +82,7 @@ fn a_plain_create_is_labelled_and_passes() {
     let (body, owned) = created(create_with(json!({
         "Binds": ["/work/project:/src", "/work/project/cache:/cache:ro"],
         "Mounts": [{"Type": "tmpfs", "Target": "/scratch"}],
-        "NetworkMode": "bridge",
+        "NetworkMode": "none",
         "SecurityOpt": ["no-new-privileges"],
     })));
     assert_eq!(body["Labels"][SESSION_LABEL], SESSION);
@@ -185,9 +190,9 @@ fn named_volumes_and_networks_must_be_the_sessions() {
     assert_eq!(
         owned,
         vec![
-            (Kind::Network, "project_net".to_owned()),
             (Kind::Volume, "cache".to_owned()),
             (Kind::Volume, "data".to_owned()),
+            (Kind::Network, "project_net".to_owned()),
         ]
     );
 }
@@ -195,7 +200,6 @@ fn named_volumes_and_networks_must_be_the_sessions() {
 #[test]
 fn lifecycle_and_deletes_need_the_session() {
     for (method, target) in [
-        ("POST", "/v1.43/containers/abc/start"),
         ("POST", "/v1.43/containers/abc/kill?signal=TERM"),
         ("POST", "/v1.43/containers/abc/attach?stream=1"),
         ("DELETE", "/v1.43/containers/abc?force=1"),
@@ -205,6 +209,16 @@ fn lifecycle_and_deletes_need_the_session() {
             decide(method, target, b"", SESSION, &inside),
             Decision::Owned(Kind::Container, "abc".to_owned()),
             "{method} {target}"
+        );
+    }
+    for target in [
+        "/v1.43/containers/abc/start",
+        "/v1.43/containers/abc/restart",
+    ] {
+        assert_eq!(
+            decide("POST", target, b"", SESSION, &inside),
+            Decision::Start("abc".to_owned()),
+            "{target}"
         );
     }
     assert_eq!(
@@ -224,7 +238,7 @@ fn lifecycle_and_deletes_need_the_session() {
 }
 
 #[test]
-fn exec_is_screened_and_its_start_passes() {
+fn exec_is_screened_and_its_start_needs_the_session() {
     let body = serde_json::to_vec(&json!({"Cmd": ["ls"]})).unwrap();
     assert_eq!(
         decide(
@@ -249,7 +263,11 @@ fn exec_is_screened_and_its_start_passes() {
     );
     assert_eq!(
         decide("POST", "/v1.43/exec/def/start", b"{}", SESSION, &inside),
-        Decision::Pass
+        Decision::Owned(Kind::Exec, "def".to_owned())
+    );
+    assert_eq!(
+        decide("POST", "/v1.43/exec/def/resize?h=1", b"", SESSION, &inside),
+        Decision::Owned(Kind::Exec, "def".to_owned())
     );
 }
 
@@ -319,6 +337,17 @@ fn networks_and_volumes_are_created_plain_and_labelled() {
         &inside,
     ));
     assert_eq!(spec["Labels"][SESSION_LABEL], SESSION);
+    // A session network has no route out, whatever the box asked for.
+    assert_eq!(spec["Internal"], true);
+    let body = serde_json::to_vec(&json!({"Name": "n", "Internal": false})).unwrap();
+    let (spec, _) = created(decide(
+        "POST",
+        "/v1.43/networks/create",
+        &body,
+        SESSION,
+        &inside,
+    ));
+    assert_eq!(spec["Internal"], true);
     let body = serde_json::to_vec(&json!({"Name": "data", "Driver": "local"})).unwrap();
     let (spec, _) = created(decide(
         "POST",
@@ -363,6 +392,7 @@ fn networks_and_volumes_are_created_plain_and_labelled() {
 fn a_session_label_the_box_wrote_is_replaced() {
     let body = serde_json::to_vec(&json!({
         "Image": "example/app",
+        "HostConfig": {"NetworkMode": "none"},
         "Labels": {SESSION_LABEL: "another-session", "app": "x"},
     }))
     .unwrap();

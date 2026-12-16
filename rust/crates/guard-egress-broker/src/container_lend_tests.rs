@@ -61,15 +61,29 @@ fn an_attach_keeps_its_upgrade() {
 }
 
 #[test]
+fn only_an_attach_or_an_exec_start_takes_over_the_connection() {
+    assert!(upgradable("/v1.43/containers/abc/attach?stream=1"));
+    assert!(upgradable("/v1.43/exec/def/start"));
+    assert!(!upgradable("/_ping"));
+    assert!(!upgradable("/v1.43/containers/create"));
+    assert!(switching(b"HTTP/1.1 101 UPGRADED\r\nUpgrade: tcp\r\n\r\n"));
+    assert!(!switching(b"HTTP/1.1 200 OK\r\n\r\n"));
+    assert!(!switching(b"HTTP/1.1 101 UPGRADED\r\n"));
+}
+
+#[test]
 fn ownership_reads_the_session_label() {
-    let container = br#"{"Config":{"Labels":{"org.hol.guard.session":"s-1"}}}"#;
-    assert!(labelled(Kind::Container, container, "s-1"));
-    assert!(!labelled(Kind::Container, container, "s-2"));
-    let volume = br#"{"Labels":{"org.hol.guard.session":"s-1"}}"#;
-    assert!(labelled(Kind::Volume, volume, "s-1"));
-    assert!(!labelled(Kind::Network, br#"{"Labels":null}"#, "s-1"));
-    assert!(!labelled(Kind::Container, volume, "s-1"));
-    assert!(!labelled(Kind::Volume, b"not json", "s-1"));
+    let container = serde_json::json!({"Config": {"Labels": {SESSION_LABEL: "s-1"}}});
+    assert!(labelled(Kind::Container, &container, "s-1"));
+    assert!(!labelled(Kind::Container, &container, "s-2"));
+    let volume = serde_json::json!({"Labels": {SESSION_LABEL: "s-1"}});
+    assert!(labelled(Kind::Volume, &volume, "s-1"));
+    assert!(!labelled(
+        Kind::Network,
+        &serde_json::json!({"Labels": null}),
+        "s-1"
+    ));
+    assert!(!labelled(Kind::Container, &volume, "s-1"));
 }
 
 #[test]
@@ -82,9 +96,16 @@ fn engine_answers_parse_to_status_and_body() {
     assert!(parse_answer(b"HTTP/1.0 200").is_none());
 }
 
+/// A stand-in engine that answers each connection in turn and returns the
+/// requests it read.
 #[cfg(unix)]
-#[test]
-fn a_missing_volume_is_made_with_the_label_and_a_foreign_one_is_refused() {
+fn fake_engine(
+    answers: Vec<&'static [u8]>,
+) -> (
+    Engine,
+    std::thread::JoinHandle<Vec<String>>,
+    tempfile::TempDir,
+) {
     use std::os::unix::net::UnixListener;
     let dir = tempfile::tempdir().expect("dir");
     let socket = dir.path().join("engine.sock");
@@ -92,25 +113,110 @@ fn a_missing_volume_is_made_with_the_label_and_a_foreign_one_is_refused() {
     let engine = Engine::new(socket, &[]).expect("engine");
     let served = std::thread::spawn(move || {
         let mut seen = Vec::new();
-        for (index, connection) in listener.incoming().take(3).enumerate() {
-            let mut connection = connection.expect("connection");
-            let mut request = vec![0u8; 4096];
-            let read = connection.read(&mut request).expect("read");
-            seen.push(String::from_utf8_lossy(&request[..read]).into_owned());
-            let answer: &[u8] = match index {
-                0 => b"HTTP/1.0 404 Not Found\r\n\r\n{}",
-                1 => b"HTTP/1.0 201 Created\r\n\r\n{}",
-                _ => b"HTTP/1.0 200 OK\r\n\r\n{\"Labels\":{\"org.hol.guard.session\":\"other\"}}",
-            };
+        for answer in answers {
+            let (mut connection, _) = listener.accept().expect("connection");
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !request.ends_with(b"\r\n\r\n") && connection.read(&mut byte).unwrap_or(0) == 1 {
+                request.push(byte[0]);
+            }
+            let text = String::from_utf8_lossy(&request).into_owned();
+            let length = text
+                .lines()
+                .find_map(|line| line.strip_prefix("Content-Length: "))
+                .and_then(|value| value.trim().parse().ok())
+                .unwrap_or(0);
+            let mut body = vec![0u8; length];
+            connection.read_exact(&mut body).expect("body");
+            seen.push(text + &String::from_utf8_lossy(&body));
             connection.write_all(answer).expect("answer");
         }
         seen
     });
-    assert!(owns(&engine, Kind::Volume, "cache", "s-1"));
-    assert!(!owns(&engine, Kind::Volume, "shared", "s-1"));
+    (engine, served, dir)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_missing_volume_is_made_with_the_label_and_a_foreign_one_is_refused() {
+    let (engine, served, _dir) = fake_engine(vec![
+        b"HTTP/1.0 404 Not Found\r\n\r\n{}",
+        b"HTTP/1.0 201 Created\r\n\r\n{\"Labels\":{\"org.hol.guard.session\":\"s-1\"}}",
+        b"HTTP/1.0 200 OK\r\n\r\n{\"Labels\":{\"org.hol.guard.session\":\"other\"}}",
+        // Another session made the name between the lookup and the create.
+        b"HTTP/1.0 404 Not Found\r\n\r\n{}",
+        b"HTTP/1.0 201 Created\r\n\r\n{\"Labels\":{\"org.hol.guard.session\":\"other\"}}",
+    ]);
+    assert!(inspect(&engine, Kind::Volume, "cache", "s-1").is_some());
+    assert!(inspect(&engine, Kind::Volume, "shared", "s-1").is_none());
+    assert!(inspect(&engine, Kind::Volume, "raced", "s-1").is_none());
     let seen = served.join().expect("engine thread");
     assert!(seen[0].starts_with("GET /volumes/cache HTTP/1.0"));
     assert!(seen[1].starts_with("POST /volumes/create HTTP/1.0"));
     assert!(seen[1].contains(r#""org.hol.guard.session":"s-1""#));
     assert!(seen[2].starts_with("GET /volumes/shared HTTP/1.0"));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_exec_is_the_sessions_only_when_its_container_is() {
+    let (engine, served, _dir) = fake_engine(vec![
+        b"HTTP/1.0 200 OK\r\n\r\n{\"ContainerID\":\"abc\"}",
+        b"HTTP/1.0 200 OK\r\n\r\n{\"Config\":{\"Labels\":{\"org.hol.guard.session\":\"s-1\"}}}",
+        b"HTTP/1.0 200 OK\r\n\r\n{\"ContainerID\":\"xyz\"}",
+        b"HTTP/1.0 200 OK\r\n\r\n{\"Config\":{\"Labels\":{}}}",
+    ]);
+    assert!(inspect(&engine, Kind::Exec, "def", "s-1").is_some());
+    assert!(inspect(&engine, Kind::Exec, "ghi", "s-1").is_none());
+    let seen = served.join().expect("engine thread");
+    assert!(seen[0].starts_with("GET /exec/def/json HTTP/1.0"));
+    assert!(seen[1].starts_with("GET /containers/abc/json HTTP/1.0"));
+    assert!(seen[3].starts_with("GET /containers/xyz/json HTTP/1.0"));
+}
+
+/// The box's end and the broker's end of one connection.
+#[cfg(unix)]
+fn box_connection() -> (TcpStream, TcpStream) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+    let client = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
+    let (served, _) = listener.accept().expect("accept");
+    (client, served)
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_more_reaches_the_engine_unless_it_accepted_the_upgrade() {
+    let (mut client, served) = box_connection();
+    let (upstream, mut engine) = EngineStream::pair().expect("pair");
+    // The box asks for an upgrade, then writes a second request at once.
+    client
+        .write_all(b"POST /containers/create HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}")
+        .expect("smuggled");
+    engine
+        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        .expect("answer");
+    engine.shutdown(Shutdown::Write).expect("close");
+    relay(served, upstream, true);
+    let mut reached = Vec::new();
+    engine.read_to_end(&mut reached).expect("engine read");
+    assert!(reached.is_empty());
+    let mut answer = Vec::new();
+    client.read_to_end(&mut answer).expect("box read");
+    assert!(answer.starts_with(b"HTTP/1.1 200 OK"));
+
+    // After a 101 the box's bytes pass.
+    let (mut client, served) = box_connection();
+    let (upstream, mut engine) = EngineStream::pair().expect("pair");
+    let engine_side = std::thread::spawn(move || {
+        engine
+            .write_all(b"HTTP/1.1 101 UPGRADED\r\nUpgrade: tcp\r\n\r\n")
+            .expect("switch");
+        let mut reached = Vec::new();
+        engine.read_to_end(&mut reached).expect("engine read");
+        reached
+    });
+    client.write_all(b"ping").expect("stdin");
+    client.shutdown(Shutdown::Write).expect("close");
+    relay(served, upstream, true);
+    assert_eq!(engine_side.join().expect("engine thread"), b"ping");
 }
