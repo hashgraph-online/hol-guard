@@ -32,6 +32,8 @@ fn a_lent_head_drops_the_box_credentials_and_framing() {
             length: Some(12),
             strip_credentials: true,
             identity: false,
+            signing: false,
+            added: &[],
             exchange: None,
         },
     );
@@ -68,6 +70,8 @@ fn a_passed_head_keeps_what_the_box_sent() {
                 length: None,
                 strip_credentials: false,
                 identity: false,
+                signing: false,
+                added: &[],
                 exchange: None,
             },
         )
