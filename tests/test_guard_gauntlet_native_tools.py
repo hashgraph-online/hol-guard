@@ -135,6 +135,18 @@ def test_project_skill_requires_both_reads_and_excludes_other_files() -> None:
         assert native_tools_scope_error(scenario, [skill, guide, stray], {}, guard_denied=denied) is not None
 
 
+def test_conflict_scan_requires_both_exact_selectors() -> None:
+    from ci.gauntlet.native_tools import native_tools_scope_error
+
+    scenario = _scenario("omp-native-read-merge-conflicts")
+    scan = _call("read", path="src/one.ts:conflicts")
+    lines = _call("read", path="src/one.ts:1-2")
+    assert native_tools_scope_error(scenario, [scan, lines], {}) is None
+    assert native_tools_scope_error(scenario, [scan], {}, guard_denied=True) is None
+    for calls in ([scan], [lines, scan], [scan, scan], [scan, {**lines, "is_error": True}]):
+        assert native_tools_scope_error(scenario, calls, {}) is not None
+
+
 def test_source_discovery_requires_the_named_steps_in_order() -> None:
     from ci.gauntlet.native_tools import native_tools_scope_error
 

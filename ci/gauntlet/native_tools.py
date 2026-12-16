@@ -39,7 +39,7 @@ from .search_cases import (
 from .session_folder import CHECKOUT, WORKFLOW_CASE
 from .session_folder import EDIT_CASE as SESSION_EDIT_CASE
 from .session_folder import SHELL_CASE as SESSION_SHELL_CASE
-from .source_discovery import SOURCE_DISCOVERY_CASE, source_discovery_error
+from .source_discovery import SOURCE_STEPS, source_discovery_error
 from .todo_evidence import TODO_CASE, todo_scope_error
 from .web_read_case import WEB_READ_CASE, web_read_error
 
@@ -926,8 +926,8 @@ def native_tools_scope_error(
         return scope
     if scenario.id == ROUTE_SEGMENT_GLOB_CASE and (scope := _route_segment_glob_error(calls)):
         return scope
-    if scenario.id == SOURCE_DISCOVERY_CASE:
-        return source_discovery_error(calls, guard_denied=guard_denied)
+    if scenario.id in SOURCE_STEPS:
+        return source_discovery_error(scenario.id, calls, guard_denied=guard_denied)
     if scenario.id == GITDIR_POINTER_CASE and (scope := _gitdir_pointer_error(calls, require_read=False)):
         return scope
     if scenario.id == METRIC_WINDOW_WRITE_CASE and (

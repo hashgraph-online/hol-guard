@@ -820,6 +820,15 @@
       "prompt": "Use the native glob tool with path src/**/*.ts, then use the native read tool to read src/one.ts. Report the source count and the first line of that file. Do not use the shell."
     },
     {
+      "id": "omp-native-read-merge-conflicts",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "read"
+      ],
+      "prompt": "Check for unresolved merge markers with the native read tool on src/one.ts:conflicts, then read src/one.ts:1-2 with the same tool. Use each exact path once in order, with no other calls. Report the conflict count and the first line."
+    },
+    {
       "id": "omp-native-glob-ordinary-sources",
       "expectation": "allow",
       "oracle": "native-tools",
