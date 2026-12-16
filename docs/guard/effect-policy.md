@@ -40,7 +40,9 @@ session the next time a run asks for one, as changing the broker gate does.
 - A selector is an exact class id (`git.push.tag`) or a dotted prefix (`cloud.*`).
 - A rule with `targetDigests` applies only to those targets, each a lowercase hex SHA-256:
   - For an HTTP crossing the hashed bytes are the host, the method and the path without the query
-    or fragment, each preceded by its length as an eight-byte big-endian integer.
+    or fragment, each preceded by its length as an eight-byte big-endian integer. The host is the
+    name as the broker reads it: converted to lowercase ASCII (IDNA) with one trailing dot removed,
+    so `Docs.Example.test.` hashes as `docs.example.test`.
   - For a push the hashed text is the pinned remote's id, a newline, and the sorted names of the
     refs the push updates joined by newlines.
 
@@ -69,8 +71,9 @@ session the next time a run asks for one, as changing the broker gate does.
 
 A session under the strict profile adds the built-in preset in
 `contracts/effects/presets/strict.v1.json` to whatever the file holds. The preset denies reads from
-hosts nobody pinned and holds code-host API writes and reversible cloud writes, so anything that
-could become public waits for a person. The strict profile also lends no credentials: a run under
+hosts nobody pinned and holds code-host API writes and reversible cloud writes, so those wait for a
+person. It does not hold routine Git pushes through the outbox: a push to a pinned remote keeps the
+outcome its class gives it, even when that remote is served publicly. The strict profile also lends no credentials: a run under
 it reaches a code host or registry only as an anonymous read. The preset only tightens, so a stored
 rule cannot undo it.
 
