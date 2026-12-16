@@ -222,11 +222,16 @@ fn readable_body(body: &str) -> bool {
 
 /// Whether an `&` in `body` starts a background job. `&&` joins two steps the
 /// proof reads in turn, and `2>&1` names a descriptor. In `ls \>& cat` the
-/// backslash makes the `>` an argument, so the `&` after it is the operator.
+/// backslash makes the `>` an argument, so the `&` after it is the operator. In
+/// `printf %s \\>&1` the two backslashes are the argument and `>&1` is a copy.
 fn runs_a_job(body: &str) -> bool {
     let rest = body.replace("&&", "");
-    rest.match_indices('&')
-        .any(|(at, _)| !rest[..at].ends_with('>') || rest[..at].ends_with("\\>"))
+    rest.match_indices('&').any(|(at, _)| {
+        rest[..at].strip_suffix('>').is_none_or(|before| {
+            let slashes = before.len() - before.trim_end_matches('\\').len();
+            slashes % 2 == 1
+        })
+    })
 }
 
 /// Whether the `#` at `at` begins a word, where the shell starts a comment

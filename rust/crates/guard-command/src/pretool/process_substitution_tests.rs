@@ -160,6 +160,20 @@ fn a_captured_value_compared_through_a_substitution_is_a_read() {
 }
 
 #[test]
+fn only_an_odd_run_of_backslashes_escapes_the_redirect_before_an_ampersand() {
+    for (body, job) in [
+        (r"printf '%s' >&1", false),
+        (r"printf '%s' \\>&1", false),
+        (r"printf '%s' \>& cat", true),
+        (r"printf '%s' \\\>& cat", true),
+        ("ls && sort Cargo.toml", false),
+        ("ls & sort Cargo.toml", true),
+    ] {
+        assert_eq!(runs_a_job(body), job, "{body}");
+    }
+}
+
+#[test]
 fn a_captured_secret_or_program_keeps_its_review() {
     for raw in [
         "a=$(cat .env); diff <(echo \"$a\") Cargo.toml",
