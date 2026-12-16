@@ -211,13 +211,13 @@ test("a second computer compares a code before the first one allows private prof
   await button("Set up or manage profiles").click();
   await button("Devices for River").press("Enter");
   await expect(panel.getByText("AABB CCDD 1234")).toBeVisible();
-  await expect(button("Allow device")).toBeDisabled();
+  await expect(button("Allow device for River, AABB CCDD 1234")).toBeDisabled();
   await panel.getByLabel("The codes match").check();
-  await button("Allow device").press("Enter");
-  await button("Unlink device").click();
+  await button("Allow device for River, AABB CCDD 1234").press("Enter");
+  await button("Unlink device for River, 1234 5678 1010").click();
   expect(removed).toBe(false);
-  await button("Confirm unlink").click();
-  await expect(button("Unlink device")).toHaveCount(0);
+  await button("Confirm unlink for River, 1234 5678 1010").click();
+  await expect(panel.getByRole("button", { name: /^Unlink device/ })).toHaveCount(0);
   expect(removed).toBe(true);
 });
 
@@ -239,14 +239,14 @@ test("an expired request cannot be approved and refresh clears the comparison", 
   await button("Set up or manage profiles").click();
   await button("Devices for River").click();
   await panel.getByLabel("The codes match").check();
-  await expect(button("Allow device")).toBeEnabled();
+  await expect(button("Allow device for River, 1122 3344 5566")).toBeEnabled();
   await button("Refresh devices").click();
   await expect(panel.getByLabel("The codes match")).not.toBeChecked();
   expired = true;
   await button("Refresh devices").click();
   await expect(panel.getByText("Expired", { exact: true })).toBeVisible();
-  await expect(button("Allow device")).toHaveCount(0);
-  await expect(button("Unlink device")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: /^Allow device/ })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: /^Unlink device/ })).toHaveCount(0);
   expect(writes).toEqual([]);
 });
 

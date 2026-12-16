@@ -59,6 +59,19 @@ pub struct Gate {
     /// `credentials`.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub protected_refs: BTreeSet<String>,
+    /// No person answers reviews on this host, such as a CI runner
+    /// (GSB-T125). A held effect is then released only by a saved answer or a
+    /// mission grant issued ahead of time, and refused otherwise. Left out
+    /// when off; a build that predates it rejects a gate that sets it, which
+    /// reads as the broker being off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unattended: bool,
+    /// Whether package downloads from a pinned registry are checked against
+    /// the lockfiles and the package verdict cache at fetch time
+    /// (GSB-T180). Off until a verdict feed fills the cache: with an empty
+    /// cache every package a lockfile does not pin is held.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub package_verdicts: bool,
 }
 
 impl Gate {
@@ -79,12 +92,26 @@ impl Gate {
             development_ports,
             credentials: BTreeSet::new(),
             protected_refs: BTreeSet::new(),
+            unattended: false,
+            package_verdicts: false,
         })
+    }
+
+    /// This gate, on a host where nobody answers reviews when `unattended`.
+    pub fn with_unattended(mut self, unattended: bool) -> Self {
+        self.unattended = unattended;
+        self
     }
 
     /// This gate, lending the credential families `credentials` names.
     pub fn with_credentials(mut self, credentials: BTreeSet<CredentialFamilyV1>) -> Self {
         self.credentials = credentials;
+        self
+    }
+
+    /// This gate, checking package downloads at fetch time when `on`.
+    pub fn with_package_verdicts(mut self, on: bool) -> Self {
+        self.package_verdicts = on;
         self
     }
 
@@ -150,7 +177,9 @@ fn checked(gate: Gate) -> Option<Gate> {
     (gate.schema == GATE_SCHEMA).then_some(())?;
     Gate::new(gate.harnesses, gate.profile, gate.development_ports)
         .map(|checked| checked.with_credentials(gate.credentials))
+        .map(|checked| checked.with_unattended(gate.unattended))
         .and_then(|checked| checked.with_protected_refs(gate.protected_refs))
+        .map(|checked| checked.with_package_verdicts(gate.package_verdicts))
 }
 
 /// The profile and development ports for `harness` under `guard_home`, or

@@ -64,7 +64,7 @@
     },
     {
       "name": "browserbase_stagehand_extract",
-      "verb": "Delegate",
+      "verb": "DelegateRead",
       "script": [
         "instruction"
       ]
@@ -82,7 +82,7 @@
     },
     {
       "name": "browserbase_stagehand_observe",
-      "verb": "Delegate",
+      "verb": "DelegateRead",
       "script": [
         "instruction"
       ]
@@ -93,7 +93,7 @@
     },
     {
       "name": "extract",
-      "verb": "Delegate",
+      "verb": "DelegateRead",
       "script": [
         "instruction"
       ]
@@ -107,7 +107,7 @@
     },
     {
       "name": "observe",
-      "verb": "Delegate",
+      "verb": "DelegateRead",
       "script": [
         "instruction"
       ]

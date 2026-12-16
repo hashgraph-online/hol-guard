@@ -260,13 +260,20 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 ### PR 16: Harness profiles and the conformance kit
 
 - [ ] **GSB-T170** Profile data for each supported harness: delivery, state and configuration locations, provider hosts, own-sandbox switch, built-in tools with typed arguments, host UI tools.
+  - Progress: built-in profiles for claude-code, codex, cursor and omp (`harness_profile_set.rs`), each bound-checked at load. The hook-only harnesses (grok, devin, opencode, qoder, zcode) have none yet and report `no_harness_profile`, so they stay advisory.
 - [ ] **GSB-T171** Conformance kit: the escape suite and the developer-experience suite run against a profile. Concretely: the scripted Gauntlet driver over the whole catalog with that harness's delivery path, plus that harness's live Gauntlet lane in enforced mode. The live lanes already run each agent CLI with its own approvals and sandbox off, which is the configuration PRD H13 prescribes.
-- [ ] **GSB-T172** Mode label (enforced, harness-contained, advisory) in the CLI, Desktop and the health report.
+  - Open: the pair gate is in place (`QUALIFIED_PAIRS`, empty), but the conformance run that fills it needs the live lanes in enforced mode.
+- [x] **GSB-T172** Mode label (enforced, harness-contained, advisory) in the CLI, Desktop and the health report.
+  - CLI `hol-guard sandbox mode` and the health report's harness rows read one resolver (`enforcement_mode.rs`). Desktop reads the mode from the health report; its rendering lives in the Desktop repository.
 - [ ] **GSB-T173** `SPIKE`, then implementation: structural decisions for built-in tools from typed arguments, with verified no-follow snapshot reads for paths through a symlink or outside the workspace (PRD H3).
+  - Spike done (`docs/guard/harness-profiles.md`). Implementation stays open: moving the pre-tool path to profile fields changes decisions for every harness and needs its own Gauntlet pairs.
 - [ ] **GSB-T174** Resolve the unverified harness items in PRD section 17 and record each result in the profile.
-- [ ] **GSB-T175** Contribution guide for third-party harness profiles. A profile can only tighten.
+  - Recorded: Oh My Pi has no sandbox of its own; Codex and Cursor sandbox switches verified from their help text. Open: Claude Code's sandbox inside Guard's box and desktop-application shell selection need live sessions.
+- [x] **GSB-T175** Contribution guide for third-party harness profiles. A profile can only tighten.
+  - `docs/guard/extensions/harness-profile-contributing.md`.
 - [ ] **GSB-T176** Close the live-coverage gaps the Gauntlet README names, for each pair that will be claimed: a lane that can qualify its own harness and platform pair (today only the Oh My Pi lane is merge-qualifying), a live adapter for the supported harness that has none, rendered-text proof outside Oh My Pi, and a lane that reaches the package shim route (the Gauntlet strips the shim from `PATH` today). A pair with an open gap here cannot be labeled enforced.
-- [ ] **GSB-T177** Mode-label cases (tags S9): on a host where the box self-check fails, Guard reports advisory or harness-contained, never enforced, and the Gauntlet evidence records the mode each case ran in.
+- [x] **GSB-T177** Mode-label cases (tags S9): on a host where the box self-check fails, Guard reports advisory or harness-contained, never enforced, and the Gauntlet evidence records the mode each case ran in.
+  - A failed or unrun self-check never resolves to enforced (Rust pair beside the resolver); every Gauntlet case records its mode, `advisory` by default.
 
 ---
 
@@ -274,12 +281,20 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 17: Supply-chain mediation
 
-- [ ] **GSB-T180** Registry mediation in the broker at fetch time, by resolved version and integrity hash.
-- [ ] **GSB-T181** Minimum release age, with an ADR for the default.
+- [x] **GSB-T180** Registry mediation in the broker at fetch time, by resolved version and integrity hash.
+  - The broker reads each artifact whole and decides before any byte reaches the box: a bad verdict blocks, a lockfile pin (`package-lock.json`, `bun.lock`, `uv.lock`) passes on matching integrity and blocks on a mismatch, first-party packages pass, a clean verdict passes once old enough, and anything else is held. Off until the gate sets `package_verdicts`, because the verdict feed that fills the cache is not built yet.
+  - An artifact is fetched whole (range headers are dropped, and any success but a complete 200 is refused). An archive-looking path that names no artifact is refused. Guard's own package names pass only from the public npm and PyPI file hosts. A registry only the project's files name keeps the web-read method, target and budget limits. A host that is both a repository remote and a registry still has its downloads judged.
+  - Limit: a registry the broker lends a credential to keeps the credential route, and its downloads are not judged. The gate must not count package verdicts as the protection for a lent registry until that route judges artifacts too.
+- [x] **GSB-T181** Minimum release age, with an ADR for the default.
+  - 72 hours, in [ADR 0029](adr/0029-package-verdicts-at-fetch.md). A lockfile pin and an approved verdict skip it.
 - [ ] **GSB-T182** New-dependency rule and the held preview: publisher, age, install scripts.
+  - Open: the broker records each hold once per artifact (`Packages::holds`), but nothing turns a hold into a review card yet, and an approval does not yet write an approved verdict.
 - [ ] **GSB-T183** Ephemeral package runners take the same verdict path.
-- [ ] **GSB-T184** Bad-verdict block text for the agent and the person.
+  - Open: a runner that downloads inside the box already meets the broker's verdict; the hook and `PATH` shim routes still answer from their own rules.
+- [x] **GSB-T184** Bad-verdict block text for the agent and the person.
+  - `broker_package_held`, `broker_package_blocked` and `broker_registry_write` each carry a refusal text that names what happened and what the person can do.
 - [ ] **GSB-T185** Gauntlet pairs. The eight existing package protection cases keep their outcome half (the install canary file is never written) and gain a broker verdict as the enforced mechanism. Add the benign halves the README says are missing: a lockfile-pinned install with matching integrity is silent, a first-party package is silent, and a custom registry source is covered both ways. The four vulnerable-runtime cases are unchanged.
+  - Benign and protection halves added as broker cases: a lockfile-pinned download, a first-party wheel, an unpinned tarball held, and the same pin and hold through a registry the repository's `.npmrc` names. Open: the eight existing package protection cases are unchanged; they gain the broker verdict once package verdicts are on by default.
 
 ### PR 18: Secrets in the box
 
@@ -299,7 +314,8 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 20 `[series: Linux envelope, strict provider]`: Session envelope
 
-- [ ] **GSB-T210** Linux session envelope: the harness runs inside the namespace, with an overlay at the same path.
+- [x] **GSB-T210** Linux session envelope: the harness runs inside the namespace, with an overlay at the same path.
+  - 2026-12-16: `hol-guard sandbox envelope` (ADR 0032) runs the harness in one bubblewrap box with the workspace as an overlay at its own path, syncs the upper layer through `sync_session_overlay` (check, undo record, apply) at post-tool events, a quiet timer and exit, and keeps held or conflicting changes in the session directory. Open: harness hooks pointed at the session socket come with profile data (GSB-T170); a controlling terminal for interactive harnesses; the envelope self-check behind `enforced` (GSB-T213).
 - [ ] **GSB-T211** `SPIKE` + ADR: strict provider, lightweight VM or OCI runtime, reusing `oci_bundle_op.rs` where it fits.
 - [ ] **GSB-T212** macOS strict envelope through that provider.
 - [ ] **GSB-T213** Conformance for each.

@@ -5,9 +5,14 @@
 //!
 //! - a request the family lends to (a git fetch) goes upstream with every
 //!   credential header the box sent removed and the broker's own added;
-//! - a held effect (a git push) is refused in the box;
+//! - a held effect (a git push) is refused in the box, unless a saved answer
+//!   covers a class a pack or the unknown rule holds (GSB-T111);
 //! - anything else goes upstream as the box sent it, with no credential;
 //!   on a repository host it meets the web-read rule and its bound first.
+//!
+//! Every request also gets an effect class (GSB-T101). A cloud action pack
+//! that matches the request can hold what the family would lend, and a
+//! request no rule names is `unknown`, which is held here (GSB-T102).
 //!
 //! The body is read whole, up to a bound, so the known-secret filter sees it
 //! before any byte leaves, and it is sent on with a fresh `Content-Length`
@@ -24,7 +29,9 @@ use crate::audit::{self, Event};
 use crate::code_host;
 use crate::code_host_lend;
 use crate::credential::{family_use, git_use, Use};
+use crate::effect_release;
 use crate::host::Destination;
+use crate::http_effect::{self, CredentialRequest};
 use crate::known_secret::KnownSecrets;
 use crate::outbox_remote::Service;
 use crate::outbox_serve::{self, Call};
@@ -66,12 +73,17 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     let Request {
         session,
         destination,
+        name,
         head,
         ..
     } = *request;
     let deny = |box_tls: &mut BoxTls, status, refusal| {
         let _ = respond(box_tls, status, refusal);
         audit::refusal_event(&session.id, refusal, Some(destination))
+    };
+    let held = |box_tls: &mut BoxTls, effect: &'static str| Event {
+        effect: Some(effect),
+        ..deny(box_tls, 403, Refusal::HeldEffect)
     };
     let credentials = &session.context.credentials;
     // A repository remote with nothing lent is read here too, under the git
@@ -96,22 +108,35 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             }
         }
     }
+    let classify = |usage: Use, body: &[u8]| {
+        let request = CredentialRequest {
+            // Nothing lent: the git rule read the request, so it is judged as one.
+            family: lent.map_or(CredentialFamilyV1::GitHttps, |lent| lent.family()),
+            usage,
+            host: name,
+            method: &head.method,
+            target: &head.target,
+            body,
+            credential: lent.is_some(),
+        };
+        http_effect::credential(&session.context.packs, &request)
+    };
     if early == Some(Use::Held) {
-        return deny(box_tls, 403, Refusal::HeldEffect);
-    }
-    // A repository remote is trusted with a git fetch and no more, lent or
-    // not: any other request meets the web-read rule an unknown host would.
-    let web = early == Some(Use::Pass)
-        && lent.is_none_or(|lent| lent.family() == CredentialFamilyV1::GitHttps);
-    if web {
-        if let Err(refusal) = terminate::admit_web_read(session, head, request.name) {
-            return deny(box_tls, 403, refusal);
-        }
+        return held(box_tls, classify(Use::Held, &[]).id);
     }
     let announced = match head.has_body() {
         Ok(announced) => announced,
         Err(refusal) => return deny(box_tls, 400, refusal),
     };
+    // A read sends nothing up. On the git rule, lent or not, and on a lent
+    // package registry a GET or HEAD that announces a body is refused before
+    // the box is told to send it.
+    let read = ["GET", "HEAD"]
+        .iter()
+        .any(|method| head.method.eq_ignore_ascii_case(method));
+    if announced && read && early.is_some() {
+        return deny(box_tls, 403, Refusal::WebReadBody);
+    }
     if announced && expects_continue(head) && continue_box(box_tls).is_err() {
         return audit::refusal_event(&session.id, Refusal::BadRequest, Some(destination));
     }
@@ -137,8 +162,38 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             (verdict.usage, verdict.learning, true)
         }
     };
+    let effect = classify(usage, &body);
+    let family = lent.map_or(CredentialFamilyV1::GitHttps, |lent| lent.family());
     if usage == Use::Held {
-        return deny(box_tls, 403, Refusal::HeldEffect);
+        return held(box_tls, effect.id);
+    }
+    let answered = !effect.passes()
+        && effect_release::http_released(session, request.name, head, family, effect, &body);
+    if !effect.passes() && !answered {
+        return held(box_tls, effect.id);
+    }
+    // A repository remote is trusted with a git fetch and no more, lent or
+    // not: any other request the catalog lets pass still meets the web-read
+    // rule an unknown host would. One no rule names was held above, and one a
+    // saved answer released was reviewed as it stands.
+    let web = early == Some(Use::Pass)
+        && !answered
+        && effect.id != "git.fetch.pinned"
+        && lent.is_none_or(|lent| lent.family() == CredentialFamilyV1::GitHttps);
+    if web {
+        if let Err(refusal) = terminate::admit_web_read(session, head, request.name, &head.target) {
+            return deny(box_tls, 403, refusal);
+        }
+    }
+    // A large-file download batch with nothing lent is a POST the web-read
+    // rule would refuse, so it pays the web-read budget for what it sends
+    // and keeps the web-read response bound.
+    let batch = early == Some(Use::Pass) && effect.id == "git.fetch.pinned";
+    if batch {
+        let sent = (head.size + body.len() + request.name.len()) as u64;
+        if let Err(refusal) = session.budget().charge(sent) {
+            return deny(box_tls, 403, refusal);
+        }
     }
     // A git fetch of a repository the workspace's remotes do not name goes
     // on with no credential, as a public read.
@@ -194,7 +249,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         }
     } else {
         // A web read keeps the web-read bound; a family's own pass does not.
-        let limit = if web {
+        let limit = if web || batch {
             request.shared.config.max_web_read_response
         } else {
             u64::MAX
@@ -204,6 +259,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     Event {
         sent: (head.size + body.len()) as u64,
         received,
+        effect: Some(effect.id),
         refusal: stopped
             .then(|| Refusal::KnownSecret.code())
             .or(upstream.through.refusal),

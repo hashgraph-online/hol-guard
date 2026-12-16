@@ -26,6 +26,7 @@ from .manifest import load_manifest
 from .skill_command_urls import CommandUrlPattern
 from .skill_curl_context import read_only_curl_spans
 from .skill_disclosure import check_chat_disclosure
+from .skill_linked_documents import linked_disclosures
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,6 +268,9 @@ def _local_skill_instruction_findings(plugin_dir: Path, skills_dir: Path) -> tup
             completed = False
             continue
         relative_path = _relative_skill_path(plugin_dir, skill_path)
+        linked, links_complete = linked_disclosures(skill_path, content, relative_path)
+        findings.extend(linked)
+        completed = completed and links_complete
         disclosure, reviewed = check_chat_disclosure(content)
         completed = completed and reviewed
         if disclosure:
