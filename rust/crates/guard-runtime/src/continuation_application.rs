@@ -81,6 +81,10 @@ fn stamp(args: &Value) -> KindResult {
     Ok(json!({"now":now,"evidence_id":super::public::evidence_id()?}))
 }
 
+pub(crate) fn confirmed(status: &str) -> bool {
+    matches!(status, "resumed" | "already_resumed")
+}
+
 // Prepare all mutually exclusive outcomes before the adapter can send. A
 // cancellation or lost reply must not depend on another runtime request.
 fn dispatch(args: &Value) -> KindResult {
@@ -98,6 +102,18 @@ fn dispatch(args: &Value) -> KindResult {
         }),
         attached,
     )?;
+    // Bind interruption precedence before a send. An acknowledged delivery
+    // must survive both a late cancellation and an expired client deadline.
+    let mut checks = json!({});
+    for status in plan["effects"].as_object().ok_or(ERR_INVALID)?.keys() {
+        checks[status] = if confirmed(status) {
+            json!([])
+        } else {
+            json!(["cancelled", "timeout"])
+        };
+    }
+    checks["no_reply"] = json!(["cancelled", "timeout"]);
+    plan["worker_checks"] = checks;
     plan["result"] = decision["result"].clone();
     plan["check_cancel"] = json!(args["action"] != "block");
     plan["recheck_cancel"] = json!(plan["result"]["status"] == "waiting");
@@ -348,6 +364,15 @@ mod tests {
         let plan = project(&args).unwrap();
         assert_eq!(plan["result"]["status"], "waiting");
         assert_eq!(plan["recheck_cancel"], true);
+        for status in ["resumed", "already_resumed"] {
+            assert_eq!(plan["worker_checks"][status], json!([]));
+        }
+        for status in ["failed", "manual_retry_required", "no_reply"] {
+            assert_eq!(
+                plan["worker_checks"][status],
+                json!(["cancelled", "timeout"])
+            );
+        }
         assert!(plan.get("error").is_none());
         for event in [
             "timeout",

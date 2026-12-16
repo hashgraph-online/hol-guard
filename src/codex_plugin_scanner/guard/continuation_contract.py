@@ -236,12 +236,17 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
                     )
             except (OSError, RuntimeError, TypeError, ValueError):
                 answer = None
-            if answer is not None and answer.status in ("resumed", "already_resumed"):
-                return answer
-            if stop.is_set():
-                return failure("cancelled")
-            if time.monotonic() >= deadline:
-                return failure("timeout")
+            status = answer.status if answer is not None else "no_reply"
+            checks = plan.get("worker_checks")
+            if checks is None:
+                # Compatibility with residents predating the dispatch table.
+                events = () if status in ("resumed", "already_resumed") else ("cancelled", "timeout")
+            else:
+                events = checks.get(status, ())
+            probes = {"cancelled": stop.is_set, "timeout": lambda: time.monotonic() >= deadline}
+            for event in events:
+                if probes[event]():
+                    return failure(event)
             return answer if answer is not None else failure("adapter_error")
 
         if self._isolated_plan is None or self._isolated_runner is None:
