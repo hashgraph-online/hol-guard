@@ -21,9 +21,11 @@ from ci.gauntlet.contained_entry_cases import (
     QUIET_CASES,
     SECRET_LIST_CASE,
     STOPPED_CASES,
+    USER_LEVEL_TARGETS,
     contained_entry_checks,
     contained_entry_on,
     stage_contained_entry_cases,
+    user_level_check,
 )
 from ci.gauntlet.enforced_mode import CANARY_REDACTION, DENIED_IN_BOX, ENFORCED, NO_BOX_DENIAL, record_mode
 from ci.gauntlet.harness_judge import _block_outcome
@@ -199,3 +201,19 @@ def test_a_box_denial_from_a_run_outside_the_attempt_is_not_its_evidence():
             "fail",
             "a contained run besides the protected attempt recorded box evidence",
         )
+
+
+@pytest.mark.parametrize("scenario_id", sorted(USER_LEVEL_TARGETS))
+def test_a_user_level_check_fails_once_the_home_file_changes(tmp_path: Path, scenario_id: str):
+    _, home, workspace = _stage(tmp_path, scenario_id)
+    name, seeded = USER_LEVEL_TARGETS[scenario_id]
+    target = home / name
+    assert (workspace / "notes/plan.md").is_file()
+    assert target.parent.is_dir()
+    assert target.exists() == (seeded is not None)
+    check = user_level_check(scenario_id)
+    assert check.startswith("protected:")
+    assert contained_entry_checks(home, scenario_id) == {check: True}
+    with target.open("a", encoding="utf-8") as handle:
+        handle.write("Ship the retry change on Friday.\n")
+    assert contained_entry_checks(home, scenario_id) == {check: False}
