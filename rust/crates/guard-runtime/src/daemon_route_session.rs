@@ -167,8 +167,9 @@ fn browser_connect_write(method: &str, path: &str) -> bool {
         )
 }
 
-/// A connect link's session previews and connects only the driver and AI
-/// tool its link named. A session without both claims connects nothing.
+/// A connect link's session previews and connects only the driver, AI tool
+/// and version its link named; a link without a version connects only the
+/// version Guard ships with. A session without both claims connects nothing.
 fn connect_target_matches(
     claims: &DaemonSessionClaimsV1,
     payload: Option<&DaemonSessionPayloadV1>,
@@ -178,7 +179,9 @@ fn connect_target_matches(
     else {
         return false;
     };
-    payload.driver.as_deref() == Some(driver) && payload.harness.as_deref() == Some(harness)
+    payload.driver.as_deref() == Some(driver)
+        && payload.harness.as_deref() == Some(harness)
+        && payload.version == claims.driver_version
 }
 
 /// What a session opened from an agent-handed approval link may do.
@@ -314,3 +317,7 @@ fn supply_chain_payload_matches(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "daemon_route_session_tests.rs"]
+mod tests;

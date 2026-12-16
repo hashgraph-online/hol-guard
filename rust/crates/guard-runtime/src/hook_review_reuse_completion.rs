@@ -150,6 +150,8 @@ fn settle_with_clock(
         .map(|_| args.int("spend_before_ms"))
         .transpose()?;
 
+    #[cfg(unix)]
+    let staged = crate::shell_receipt::staged_mark();
     connection.execute_batch("SAVEPOINT review_reuse_completion")?;
     let reuse = settle(connection, args)?;
     let response = match reuse.as_str() {
@@ -171,6 +173,8 @@ fn settle_with_clock(
             connection.execute_batch(
                 "ROLLBACK TO review_reuse_completion; RELEASE review_reuse_completion",
             )?;
+            #[cfg(unix)]
+            crate::shell_receipt::discard_since(staged);
             return Ok(json!({"reuse": "pending", "response": null}));
         }
     }
@@ -201,9 +205,13 @@ fn record_accepted(
     let evidence = evidence.as_object().ok_or(INVALID)?;
     // Receipt persistence has always been best effort. A failed witness
     // write rolls back its own effects, while leaving the settled verdict.
+    #[cfg(unix)]
+    let staged = crate::shell_receipt::staged_mark();
     connection.execute_batch("SAVEPOINT review_reuse_admission")?;
     if record_method(connection, guard_home, REVIEW_METHOD, &Args(evidence)).is_err() {
         connection.execute_batch("ROLLBACK TO review_reuse_admission")?;
+        #[cfg(unix)]
+        crate::shell_receipt::discard_since(staged);
     }
     connection.execute_batch("RELEASE review_reuse_admission")?;
     Ok(())
