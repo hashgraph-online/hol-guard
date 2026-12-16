@@ -22,6 +22,7 @@ from .parent_fixtures import PARENT_DIRECTORY, PARENT_WORKSPACE_CASE
 from .plan_reads_case import PLAN_GLOB_CASE, PLAN_READS_CASE, plan_glob_error, plan_reads_error
 from .project_skill_case import PROJECT_SKILL_CASE, project_skill_error
 from .proofs import _edit_path, _path
+from .repeat_cases import single_turn_error
 from .reply_channel_case import REPLY_CHANNEL_CASE, reply_channel_error
 from .review_fixtures import (
     GITHUB_LOOKUP_CASE,
@@ -952,6 +953,9 @@ def native_tools_scope_error(
         return reply_channel_error(calls, guard_denied=guard_denied)
     if scenario.id == LOCAL_SCRATCH_CASE and (scope := local_scratch_error(calls, guard_denied=guard_denied)):
         return scope
+    if scenario.id == "omp-native-workspace-startup-reads":
+        if scope := single_turn_error(calls, case, scenario.commands, guard_denied=guard_denied):
+            return scope
     if guard_denied:
         return None
     if scenario.id == GITHUB_LOOKUP_CASE and (scope := _github_lookup_error(calls)):
