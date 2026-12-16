@@ -83,6 +83,11 @@ fn a_damaged_file_does_not_load() {
     // A file another program wrote that relaxes a fixed class.
     let widening = EffectPolicies::new(vec![policy("unknown", EffectPolicyOutcome::Silent)]);
     std::fs::write(&path, serde_json::to_vec(&widening).unwrap()).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
     assert_eq!(load(home.path()), Err("effect_policy_relaxes_fixed_class"));
 }
 
