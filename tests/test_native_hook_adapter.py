@@ -66,24 +66,11 @@ def test_unsupported_harness_is_distinguishable_from_other_bad_arguments(
         normalize_harness_payload("nope", "PreToolUse", {})
 
 
-def test_hook_action_envelope_skips_a_harness_the_adapter_does_not_know(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """No second harness list in the CLI: the adapter's rejection is the gate."""
-
-    from codex_plugin_scanner.guard.cli.commands_support_hook_payload import _hook_action_envelope
-
+def test_unknown_harness_rejects_populated_tool_payload(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     reply = {"status": "error", "code": "native_hook_adapter_unsupported_harness", "payload": {"harness": "nope"}}
     _resident_returning(monkeypatch, lambda request: _good(request, **reply))
-    assert (
-        _hook_action_envelope(
-            harness="nope",
-            payload={"event": "PreToolUse", "tool_name": "Bash"},
-            home_dir=Path("/tmp"),
-            workspace=None,
-        )
-        is None
-    )
+    with pytest.raises(adapter.UnsupportedHarnessError):
+        normalize_harness_payload("nope", "PreToolUse", {"event": "PreToolUse", "tool_name": "Bash"}, home_dir=tmp_path)
 
 
 def test_unrepresentable_payload_fails_before_the_resident(monkeypatch: pytest.MonkeyPatch) -> None:
