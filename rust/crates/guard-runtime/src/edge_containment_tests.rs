@@ -17,7 +17,7 @@ const SINK_COMMAND: [&str; 3] = [
     "codex_plugin_scanner.cli",
 ];
 
-fn envelope(workspace: &Path, sink: bool) -> GuardHookEnvelopeV2 {
+pub(super) fn envelope(workspace: &Path, sink: bool) -> GuardHookEnvelopeV2 {
     GuardHookEnvelopeV2 {
         schema: GUARD_HOOK_ENVELOPE_V2_SCHEMA.to_owned(),
         request_id: Some("edge-containment".to_owned()),
@@ -81,7 +81,7 @@ fn receipt() -> Value {
     })
 }
 
-fn no_native(_: &Value, _: &Map<String, Value>, _: &str, _: &str) -> Option<String> {
+pub(super) fn no_native(_: &Value, _: &Map<String, Value>, _: &str, _: &str) -> Option<String> {
     None
 }
 
@@ -90,7 +90,7 @@ fn runtime_sink(_: &Value, _: &Map<String, Value>, _: &str, _: &str) -> Option<S
     Some("/opt/hol guard/runtime".to_owned())
 }
 
-fn argument_after<'a>(argv: &'a [String], flag: &str) -> &'a str {
+pub(super) fn argument_after<'a>(argv: &'a [String], flag: &str) -> &'a str {
     let index = argv
         .iter()
         .position(|token| token == flag)
@@ -452,3 +452,6 @@ fn only_a_sink_routed_cursor_probe_is_answered_as_one() {
         assert_eq!(response, Some(json!({})), "{harness} {route}");
     }
 }
+
+#[path = "edge_containment_opencode_tests.rs"]
+mod opencode;
