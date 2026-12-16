@@ -456,6 +456,7 @@ mod display;
 
 #[path = "chain_literals_git_value.rs"]
 mod git_value;
+pub(crate) use git_value::listing::{commit_listing, line_filter, stages as listing_stages};
 
 #[path = "chain_literals_line_number.rs"]
 mod line_number;

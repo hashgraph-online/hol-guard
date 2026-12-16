@@ -248,6 +248,7 @@ mod hook_neutering;
 mod host_facts;
 mod installed_program_path;
 mod list_wrapper;
+mod listed_commits;
 mod listing_reads;
 mod listing_temporary;
 mod liveness_probes;
@@ -1346,12 +1347,10 @@ pub(super) fn evaluate_pre_tool_with_reported_guard_home(
 }
 
 /// How many rewrites one submission may go through. A wrapper around a loop
-/// needs two (the wrapper comes off, then the loop unrolls); the bound stops
-/// recognizers that read each other's output from running without end.
+/// needs two (the wrapper comes off, then the loop unrolls); the bound ends it.
 const MAX_REWRITE_ROUNDS: usize = 3;
 
-/// The command list a rewrite reads this text as, in the order the
-/// recognizers are tried.
+/// The command list a rewrite reads this text as, in recognizer order.
 fn rewritten_command_list(command: &str) -> Option<String> {
     rewritten_command_list_at(command, None)
 }
@@ -1360,7 +1359,8 @@ fn rewritten_command_list(command: &str) -> Option<String> {
 /// read without its comments, as the parser reads every step.
 fn rewritten_command_list_at(command: &str, home_dir: Option<&str>) -> Option<String> {
     let command = &crate::shell_comment_lines::mask_comments(command);
-    for_loop_unroll::unroll_at(command, home_dir)
+    listed_commits::rewritten(command, home_dir)
+        .or_else(|| for_loop_unroll::unroll_at(command, home_dir))
         .or_else(|| control_flow_flatten::flatten(command))
         .or_else(|| control_flow_chain::spliced(command, home_dir))
         .or_else(|| list_wrapper::unwrapped(command))
