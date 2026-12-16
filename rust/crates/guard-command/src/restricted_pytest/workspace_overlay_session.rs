@@ -157,20 +157,24 @@ fn host_removed(record: &Record, relative: &Path, workspace: &Path, since: Optio
 /// `relative` since a sync settled it or, for a path no sync settled, since
 /// the session started. Removing or replacing the directory would discard
 /// that edit.
+///
+/// `at` is where the directory is now: its workspace path, or where a sync
+/// moved it aside.
 fn host_changed_below(
     record: &Record,
     relative: &Path,
-    workspace: &Path,
+    at: &Path,
     since: Option<u64>,
     budget: &mut usize,
 ) -> Result<bool, RestrictedPytestError> {
-    let mut pending = vec![relative.to_path_buf()];
+    let mut pending = vec![PathBuf::new()];
     while let Some(directory) = pending.pop() {
-        for entry in fs::read_dir(workspace.join(&directory)).map_err(|_| failed())? {
+        for entry in fs::read_dir(at.join(&directory)).map_err(|_| failed())? {
             let entry = entry.map_err(|_| failed())?;
             *budget = budget.checked_sub(1).ok_or_else(failed)?;
-            let path = directory.join(entry.file_name());
-            let live = workspace.join(&path);
+            let below = directory.join(entry.file_name());
+            let path = relative.join(&below);
+            let live = at.join(&below);
             let changed = match record.get(&path) {
                 Some(recorded) => !holds(recorded, &state(&live)?),
                 None => changed_since(&live, since),
@@ -179,7 +183,7 @@ fn host_changed_below(
                 return Ok(true);
             }
             if entry.file_type().map_err(|_| failed())?.is_dir() {
-                pending.push(path);
+                pending.push(below);
             }
         }
     }
@@ -197,6 +201,8 @@ fn apply_guarded(
     upper: &Path,
     workspace: &Path,
     live: &str,
+    record: &Record,
+    since: Option<u64>,
 ) -> Result<Option<Option<String>>, RestrictedPytestError> {
     if change.kind == Kind::Directory {
         return apply_change(change, upper, workspace).map(Some);
@@ -218,6 +224,16 @@ fn apply_guarded(
             Ok(held) if holds(live, &held) => {}
             Ok(_) => return restore(&aside, &target).map(|()| None),
             Err(error) => return restore(&aside, &target).and(Err(error)),
+        }
+        // A directory reads the same whatever it holds, so what is below it
+        // is compared again once nothing can change it in place.
+        if live == DIRECTORY {
+            let mut budget = MAX_ENTRIES;
+            match host_changed_below(record, &change.relative, &aside, since, &mut budget) {
+                Ok(false) => {}
+                Ok(true) => return restore(&aside, &target).map(|()| None),
+                Err(error) => return restore(&aside, &target).and(Err(error)),
+            }
         }
         Some(aside)
     };
@@ -344,7 +360,7 @@ pub(crate) fn sync(
         let lower_dir = live == DIRECTORY;
         // Removing or replacing a directory removes everything below it, so a
         // host edit to a path below it since the last sync is a conflict.
-        if lower_dir && host_changed_below(record, relative, workspace, since, &mut budget)? {
+        if lower_dir && host_changed_below(record, relative, &target, since, &mut budget)? {
             synced.conflicts.push(relative.clone());
             waiting.insert(relative.clone());
             continue;
@@ -367,7 +383,7 @@ pub(crate) fn sync(
             waiting.insert(relative.clone());
             continue;
         }
-        let installed = match apply_guarded(change, upper, workspace, &live) {
+        let installed = match apply_guarded(change, upper, workspace, &live, record, since) {
             Ok(Some(installed)) => installed,
             Ok(None) => {
                 synced.conflicts.push(relative.clone());

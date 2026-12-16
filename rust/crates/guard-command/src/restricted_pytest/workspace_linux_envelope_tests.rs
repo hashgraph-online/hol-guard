@@ -214,3 +214,11 @@ fn credential_files_in_a_bound_state_directory_or_executable_root_are_hidden() {
     let hidden = argv.iter().position(|value| *value == masked).unwrap();
     assert!(bound < hidden);
 }
+
+#[test]
+fn a_bind_source_the_credential_class_names_is_refused() {
+    for name in [".envrc", ".authrc", ".netrc"] {
+        assert!(secret(&Path::new("/srv/example-home").join(name)), "{name}");
+    }
+    assert!(!secret(Path::new("/srv/example-home/settings.toml")));
+}

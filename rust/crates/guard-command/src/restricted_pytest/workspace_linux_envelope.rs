@@ -73,8 +73,18 @@ fn canonical(path: &Path) -> bool {
 }
 
 fn secret(path: &Path) -> bool {
-    path.to_str()
-        .is_none_or(|text| crate::secret_path_probe::is_request_secret_path(text, None, None))
+    path.to_str().is_none_or(|text| {
+        crate::secret_path_probe::is_request_secret_path(text, None, None)
+            // The envelope's own credential class, which the tree masks
+            // withhold, names files the request classifier does not. Only
+            // the file's own name is matched: a sidecar may sit in the
+            // Guard home, a directory the class withholds from the tree.
+            || path.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
+                crate::credential_patterns::patterns().iter().any(|pattern| {
+                    regex::Regex::new(pattern).map_or(true, |found| found.is_match(name))
+                })
+            })
+    })
 }
 
 /// A path the envelope may bind: canonical, apart from the workspace, the

@@ -334,9 +334,11 @@ fn a_host_edit_after_the_check_is_never_replaced() {
         relative: PathBuf::from("notes.txt"),
         kind: Kind::File,
     };
-    assert!(apply_guarded(&change, &l.upper, &l.workspace, &live)
-        .unwrap()
-        .is_none());
+    assert!(
+        apply_guarded(&change, &l.upper, &l.workspace, &live, &Record::new(), None)
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(
         fs::read_to_string(l.workspace.join("notes.txt")).unwrap(),
         "host"
@@ -345,9 +347,11 @@ fn a_host_edit_after_the_check_is_never_replaced() {
     assert_eq!(names.len(), 1, "nothing is left beside the file");
     // Unchanged, the same change goes ahead.
     let live = state(&l.workspace.join("notes.txt")).unwrap();
-    assert!(apply_guarded(&change, &l.upper, &l.workspace, &live)
-        .unwrap()
-        .is_some());
+    assert!(
+        apply_guarded(&change, &l.upper, &l.workspace, &live, &Record::new(), None)
+            .unwrap()
+            .is_some()
+    );
     assert_eq!(
         fs::read_to_string(l.workspace.join("notes.txt")).unwrap(),
         "two"
@@ -485,4 +489,34 @@ fn a_new_file_in_a_folder_the_host_left_alone_still_applies() {
     .unwrap();
     assert!(checked.conflicts.is_empty());
     assert!(checked.applied.contains(&PathBuf::from("src/new.txt")));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_host_edit_below_a_directory_after_the_check_is_never_removed() {
+    let l = layers("guarded-dir");
+    write(&l.workspace.join("d/a.txt"), "old");
+    let mut record = Record::new();
+    record.insert(PathBuf::from("d"), DIRECTORY.to_owned());
+    record.insert(
+        PathBuf::from("d/a.txt"),
+        state(&l.workspace.join("d/a.txt")).unwrap(),
+    );
+    opaque(&l.upper.join("d"));
+    let live = state(&l.workspace.join("d")).unwrap();
+    // The host writes below the directory after the sync compared it.
+    write(&l.workspace.join("d/a.txt"), "new");
+    let change = Change {
+        relative: PathBuf::from("d"),
+        kind: Kind::NewDirectory,
+    };
+    assert!(
+        apply_guarded(&change, &l.upper, &l.workspace, &live, &record, None)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        fs::read_to_string(l.workspace.join("d/a.txt")).unwrap(),
+        "new"
+    );
 }
