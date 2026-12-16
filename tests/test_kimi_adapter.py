@@ -299,10 +299,11 @@ class TestKimiNativeHookBlocking:
         assert blocked["exit_block_stderr"] is True  # kimi shows stderr as the blocking explanation
 
     def test_kimi_hook_payload_creates_action_envelope(self, tmp_path: Path) -> None:
-        from codex_plugin_scanner.guard.cli.commands_support_hook_payload import _hook_action_envelope
+        from codex_plugin_scanner.guard.runtime.actions import normalize_harness_payload
 
-        envelope = _hook_action_envelope(
+        envelope = normalize_harness_payload(
             harness="kimi",
+            event_name="PreToolUse",
             payload={"event": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "cat ~/.npmrc"}},
             home_dir=tmp_path,
             workspace=tmp_path / "workspace",
