@@ -207,7 +207,7 @@ def test_cli_without_a_worker_withholds_posttool_destination(
         monkeypatch.setattr(
             authority,
             "native_cli_hook_admission",
-            lambda _payload, *, started_at, **_kwargs: (event, started_at, None),
+            lambda _payload, *, started_at, **_kwargs: (event, started_at, None, None),
         )
     context = HarnessContext(
         home_dir=tmp_path / "home",

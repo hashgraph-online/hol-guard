@@ -21,13 +21,6 @@ pub(in crate::friction_metrics_cli) struct HarnessCounts {
     pub(in crate::friction_metrics_cli) containment_receipts: u64,
 }
 
-/// Harnesses whose Guard extension runs a containment receipt in place of
-/// the call, so the agent never sees the deny. On every other harness a
-/// receipt reaches the agent as a deny it has to work around: a Guard-caused
-/// re-issue round trip. A call the hook rewrites into the sink is recorded
-/// as an allow and is not a receipt.
-pub(in crate::friction_metrics_cli) const RECEIPT_RUN_IN_PLACE: [&str; 2] = ["omp", "pi"];
-
 /// Ask outcomes over the whole store up to the end of the window.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(in crate::friction_metrics_cli) struct AllTime {
