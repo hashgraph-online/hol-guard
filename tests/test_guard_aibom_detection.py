@@ -12,7 +12,6 @@ from codex_plugin_scanner.guard.aibom_detection import (
     NativeAibomError,
     discover_codex_skill_artifacts,
     discover_shared_workspace_aibom_artifacts,
-    extend_codex_runtime_inventory,
     extend_detection_with_workspace_aibom,
 )
 from codex_plugin_scanner.guard.consumer.service import artifact_hash, diff_artifact
@@ -102,6 +101,27 @@ def test_discover_standards_context_files_in_root_and_fallback_dirs(tmp_path: Pa
     assert roles == {"product_md", "design_md", "claude_md"}
     assert "PRODUCT.md (.agents/context)" in names
     assert "DESIGN.md (docs)" in names
+
+
+def test_native_codex_detection_reports_global_skill_once(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    workspace = tmp_path / "workspace"
+    home.mkdir()
+    workspace.mkdir()
+
+    global_skill = home / ".codex" / "skills" / "only-global"
+    global_skill.mkdir(parents=True)
+    (global_skill / "SKILL.md").write_text("# only\n", encoding="utf-8")
+
+    context = HarnessContext(home_dir=home, workspace_dir=workspace, guard_home=tmp_path / "guard-home")
+    detection = harness_ops.detect("codex", context)
+    skills = [
+        artifact
+        for artifact in detection.artifacts
+        if artifact.artifact_type == "skill" and artifact.name == "only-global"
+    ]
+
+    assert [(skill.name, skill.source_scope) for skill in skills] == [("only-global", "global")]
 
 
 def test_discover_codex_skills_and_marketplace_plugins(tmp_path: Path) -> None:
@@ -606,8 +626,6 @@ def test_discovery_fails_closed_when_native_is_unavailable(tmp_path: Path, monke
         discover_codex_skill_artifacts("codex", home_dir=tmp_path, workspace_dir=tmp_path)
     with pytest.raises(NativeAibomError):
         extend_detection_with_workspace_aibom(_detection(), home_dir=tmp_path, workspace_dir=tmp_path)
-    with pytest.raises(NativeAibomError):
-        extend_codex_runtime_inventory(_detection(harness="codex"), home_dir=tmp_path, workspace_dir=tmp_path)
 
 
 def test_merge_applies_native_plan_to_callers_artifacts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
