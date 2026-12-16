@@ -16,7 +16,7 @@ from .markdown_support import escape_markdown_text
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity
 from .models import should_fail_for_severity as should_fail_for_severity
 from .release_diff import build_release_diff
-from .rules import get_rule_docs_url, get_rule_safe_example, get_rule_spec
+from .rules import get_rule_docs_url, get_rule_spec
 from .rules.analyzer_guidance import ANALYZER_GUIDANCE
 from .rules.package_guidance import PACKAGE_GUIDANCE
 from .sarif_projection import project_sarif
@@ -399,9 +399,9 @@ def format_markdown(result: ScanResult) -> str:
             lines.append(f"  - {escape_markdown_text(finding.description)}")
             if finding.remediation:
                 lines.append(f"  - Remediation: {escape_markdown_text(finding.remediation)}")
-            if example := get_rule_safe_example(finding.rule_id):
-                lines.append(f"  - {escape_markdown_text(example)}")
             explanation = _finding_explanation(finding, surface=result.scope)
+            lines.append(f"  - Safe example: {escape_markdown_text(str(explanation['safeExample']))}")
+            lines.append(f"  - Avoid: {escape_markdown_text(str(explanation['dangerousExample']))}")
             lines.append(f"  - Rule: `{escape_markdown_text(str(explanation['stableId']))}`")
             lines.append(f"  - Confidence: `{escape_markdown_text(str(explanation['confidence']))}`")
             lines.append(f"  - [Rule guidance]({explanation['docsUrl']})")
@@ -471,8 +471,8 @@ def format_sarif(result: ScanResult) -> str:
         confidence = ("high", "medium")[precision]
         docs_url = get_rule_docs_url(finding.rule_id)
         help_lines = [finding.remediation or "Review and remediate this finding."]
-        if example := get_rule_safe_example(finding.rule_id):
-            help_lines.append(example)
+        explanation = _finding_explanation(finding, surface=result.scope)
+        help_lines.extend((f"Safe example: {explanation['safeExample']}", f"Avoid: {explanation['dangerousExample']}"))
         help_lines.append(_RERUN_GUIDANCE)
         rules.append(
             {
@@ -505,6 +505,7 @@ def format_sarif(result: ScanResult) -> str:
                 "severity": finding.severity.value,
                 "category": finding.category,
                 "source": finding.source,
+                "surface": result.scope,
                 "docsUrl": docs_url,
                 "confidence": confidence,
             },

@@ -87,3 +87,35 @@ def test_external_finding_prose_does_not_reach_action_reports(tmp_path: Path, ou
     assert "license field" in output
     assert "Check the distribution terms" in output
     assert "#analyzer-findings" in output
+    for finding in findings:
+        guidance = ANALYZER_GUIDANCE[finding.rule_id]
+        assert guidance.summary in output
+        assert guidance.dangerous_example in output
+
+
+@pytest.mark.parametrize("output_format", ["json", "markdown", "sarif"])
+def test_script_pattern_explains_both_cases_without_dismissing_risk(tmp_path: Path, output_format: str) -> None:
+    rule = "YARA_script_injection_generic"
+    (tmp_path / "server.py").write_text("\n" * 9 + 'app.run(transport="stdio")\n', encoding="utf-8")
+    finding = _to_local_finding(
+        tmp_path,
+        None,
+        {
+            "rule_id": rule,
+            "description": "SyntheticAnalyzerMarker",
+            "file_path": "server.py",
+            "line_number": 10,
+            "severity": "high",
+        },
+    )
+    assert finding.rule_id == rule
+    assert finding.severity is Severity.HIGH
+    assert finding.line_number == 10
+    result = ScanResult(75, "C", (), "2026-12-12T00:00:00Z", str(tmp_path), findings=(finding,))
+    output = render_action_scan_output(
+        result, output_format=output_format, profile="default", policy_pass=False, raw_score=75
+    )
+    assert "server.py" in output
+    assert "fixed stdio transport" in output
+    assert "instructions supplied by an untrusted caller" in output
+    assert "SyntheticAnalyzerMarker" not in output

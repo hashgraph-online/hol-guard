@@ -216,6 +216,16 @@ def _analyzability_check(summary: CiscoSkillScanSummary) -> CheckResult:
             completed=False,
         )
 
+    if summary.analyzer_gaps:
+        return CheckResult(
+            name="Skills analyzable",
+            passed=False,
+            points=0,
+            max_points=4,
+            message="Cisco reported incomplete analysis. Resolve the analyzer gaps and rescan.",
+            completed=False,
+        )
+
     if summary.skills_scanned > 0:
         return CheckResult(
             name="Skills analyzable",

@@ -23,6 +23,7 @@ from ..path_support import read_text_file_within_root
 from ..rules.analyzer_guidance import ANALYZER_GUIDANCE
 from .cisco_mcp_inputs import InputCoverage, StaticScanTarget, collect_static_targets, safe_resolved_static_target
 from .cisco_skill_scanner import CiscoIntegrationStatus, _is_safe_sys_path_entry
+from .mcp_stdio import mask_stdio_start
 from .scanner_subprocess import (
     MAX_SCANNER_OUTPUT_BYTES,
     run_bounded_scanner_process,
@@ -168,34 +169,61 @@ def _summary_from_payload(payload: object) -> CiscoMcpScanSummary:
     if not isinstance(raw_findings, list):
         raise ValueError("Cisco MCP scanner result omitted findings")
     findings: list[Finding] = []
+    malformed = False
     for item in raw_findings:
         if not isinstance(item, dict):
-            raise ValueError("Cisco MCP scanner returned an invalid finding")
+            malformed = True
+            continue
+        severity = item.get("severity")
+        if not isinstance(severity, str) or severity.strip().lower() not in _empty_counts():
+            malformed = True
+            continue
         line_number = item.get("line_number")
+        rule = item.get("rule_id")
+        if not isinstance(rule, str) or not rule.startswith("CISCO-MCP-") or rule not in ANALYZER_GUIDANCE:
+            rule = "CISCO-MCP-SCANNER"
         findings.append(
             Finding(
-                rule_id=str(item.get("rule_id") or "CISCO-MCP-SCANNER"),
-                severity=severity_from_value(str(item.get("severity") or "info")),
-                category=str(item.get("category") or "mcp-security"),
-                title=str(item.get("title") or "Cisco MCP scanner finding"),
-                description=str(item.get("description") or "Cisco MCP scanner reported a potential issue."),
-                remediation=str(item["remediation"]) if item.get("remediation") is not None else None,
+                rule_id=rule,
+                severity=severity_from_value(severity),
+                category="security",
+                title="Cisco MCP Scanner finding",
+                description=ANALYZER_GUIDANCE[rule].summary,
+                remediation=ANALYZER_GUIDANCE[rule].remediation,
                 file_path=str(item["file_path"]) if item.get("file_path") is not None else None,
-                line_number=line_number if isinstance(line_number, int) else None,
-                source=str(item.get("source") or "cisco-mcp-scanner"),
+                line_number=line_number if type(line_number) is int and line_number > 0 else None,
+                source="cisco-mcp-scanner",
             )
         )
-    status = CiscoIntegrationStatus(str(payload.get("status") or CiscoIntegrationStatus.FAILED.value))
+    try:
+        status = CiscoIntegrationStatus(str(payload.get("status")))
+    except ValueError:
+        status = CiscoIntegrationStatus.FAILED
+        malformed = True
     analyzers = payload.get("analyzers_used")
     analyzer_gaps = payload.get("analyzer_gaps")
+    targets = payload.get("targets_scanned")
+    if type(targets) is not int or targets < 0:
+        targets = 0
+        malformed = True
+    if not isinstance(analyzers, list) or not all(isinstance(name, str) and name.strip() for name in analyzers):
+        analyzers = []
+        malformed = True
+    if not isinstance(analyzer_gaps, list) or not all(isinstance(name, str) and name.strip() for name in analyzer_gaps):
+        analyzer_gaps = []
+        malformed = True
+    if status == CiscoIntegrationStatus.ENABLED and (not targets or not analyzers):
+        malformed = True
+    if type(payload.get("skipped_inputs")) is not bool or (findings and status != CiscoIntegrationStatus.ENABLED):
+        malformed = True
     return _build_summary(
         status=status,
-        message=str(payload.get("message") or "Cisco MCP scanner completed without a message."),
+        message="Cisco MCP scanner returned incomplete coverage." if malformed else str(payload.get("message") or ""),
         findings=tuple(findings),
-        targets_scanned=int(payload.get("targets_scanned") or 0),
+        targets_scanned=targets,
         skipped_inputs=payload.get("skipped_inputs") is True,
-        analyzers_used=tuple(str(item) for item in analyzers) if isinstance(analyzers, list) else (),
-        analyzer_gaps=tuple(str(item) for item in analyzer_gaps) if isinstance(analyzer_gaps, list) else (),
+        analyzers_used=tuple(analyzers),
+        analyzer_gaps=(*analyzer_gaps, "invalid-report") if malformed else tuple(analyzer_gaps),
     )
 
 
@@ -436,7 +464,7 @@ def _normalize_finding(plugin_dir: Path, file_path: Path, finding: object, *, an
         severity=severity_from_value(str(getattr(finding, "severity", "info") or "info")),
         category="security",
         title="Cisco MCP Scanner finding",
-        description="Review the reported rule and the MCP configuration at the listed location.",
+        description=ANALYZER_GUIDANCE[rule_id].summary,
         file_path=_relative_path(plugin_dir, file_path),
         source="cisco-mcp-scanner",
     )
@@ -491,22 +519,53 @@ async def _scan_targets_multi(
             continue
         targets_scanned += 1
         for analyzer_name, analyzer in analyzers:
+            metadata = {
+                "tool_name": target.tool_name,
+                "content_type": target.content_type,
+                "file_path": str(target.read_path),
+            }
             try:
-                external_findings = await analyzer.analyze(
-                    content,
-                    {
-                        "tool_name": target.tool_name,
-                        "content_type": target.content_type,
-                        "file_path": str(target.read_path),
-                    },
-                )
+                external_findings = await analyzer.analyze(content, metadata.copy())
             except Exception:
                 analyzer_failures.add(analyzer_name)
                 continue
-            successful_analyzers.add(analyzer_name)
+            if not isinstance(external_findings, list | tuple):
+                analyzer_failures.add(analyzer_name)
+                continue
+            usable = not external_findings
             for finding in external_findings:
-                normalized = _normalize_finding(plugin_dir, target.read_path, finding, analyzer=analyzer_name)
+                try:
+                    severity = getattr(finding, "severity", None)
+                    if not isinstance(severity, str) or severity.strip().lower() not in _empty_counts():
+                        analyzer_failures.add(analyzer_name)
+                        continue
+                    normalized = _normalize_finding(plugin_dir, target.read_path, finding, analyzer=analyzer_name)
+                except Exception:
+                    analyzer_failures.add(analyzer_name)
+                    continue
+                usable = True
+                # The local rule also matches the VBScript spelling Run( on
+                # Python servers. Confirm the token is the only trigger.
+                if (
+                    analyzer_name == "yara"
+                    and normalized.rule_id == "CISCO-MCP-SCRIPT-INJECTION"
+                    and target.read_path.suffix == ".py"
+                    and len(external_findings) == 1
+                ):
+                    try:
+                        masked = mask_stdio_start(content)
+                        if masked is not None:
+                            confirmation = await analyzer.analyze(masked, metadata)
+                            if not isinstance(confirmation, list | tuple):
+                                analyzer_failures.add(analyzer_name)
+                            elif not confirmation:
+                                continue
+                    except Exception:
+                        # The original finding stands if confirmation fails.
+                        analyzer_failures.add(analyzer_name)
                 findings.append(normalized)
+            if usable:
+                successful_analyzers.add(analyzer_name)
     # Preserve configured order for deterministic output
     ordered_successful = tuple(name for name, _ in analyzers if name in successful_analyzers)
     return tuple(findings), targets_scanned, ordered_successful, tuple(sorted(analyzer_failures))
@@ -633,6 +692,12 @@ def _run_cisco_mcp_scan_in_process(
             message="Cisco MCP scanner could not complete static analysis.",
         )
 
+    if targets_scanned and not analyzers:
+        return _build_summary(
+            status=CiscoIntegrationStatus.FAILED,
+            message="No Cisco MCP analyzers were available to inspect the targets.",
+            analyzer_gaps=("missing-analyzer",),
+        )
     # When all configured analyzers failed, report as failed
     if not successful_analyzers and analyzer_failures:
         return _build_summary(
