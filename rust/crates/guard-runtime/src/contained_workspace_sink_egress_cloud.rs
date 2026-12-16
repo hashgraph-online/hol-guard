@@ -6,6 +6,8 @@
 //! signature and signs again. Every other way the CLI could find a
 //! credential of its own is cleared, so the placeholder is what it uses.
 
+use std::path::Path;
+
 use serde_json::Value;
 
 use super::CODE_HOST_PLACEHOLDER;
@@ -75,6 +77,43 @@ impl Cloud {
         }
     }
 }
+
+/// The tool credentials a session reply lends: a cloud key pair (GSB-T220)
+/// and a cluster API credential (GSB-T221).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Tools {
+    cloud: Option<Cloud>,
+    cluster: Option<cluster::Cluster>,
+}
+
+impl Tools {
+    pub(super) fn from_payload(payload: &Value) -> Self {
+        Tools {
+            cloud: from_payload(payload),
+            cluster: cluster::from_payload(payload),
+        }
+    }
+
+    /// Point the box's tools at their placeholders; `authority` is the box
+    /// authority's file, which a cluster client verifies the broker with.
+    pub(super) fn apply(
+        &self,
+        private_tmp: &Path,
+        authority: &Path,
+        environment: &mut std::collections::BTreeMap<String, String>,
+    ) -> std::io::Result<()> {
+        if let Some(cloud) = &self.cloud {
+            cloud.apply(environment);
+        }
+        match &self.cluster {
+            Some(cluster) => cluster.apply(private_tmp, authority, environment),
+            None => Ok(()),
+        }
+    }
+}
+
+#[path = "contained_workspace_sink_egress_cluster.rs"]
+mod cluster;
 
 #[cfg(test)]
 mod tests {

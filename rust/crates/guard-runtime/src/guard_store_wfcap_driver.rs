@@ -37,6 +37,8 @@ const LOCK_POLL: Duration = Duration::from_millis(50);
 /// `_MAX_PLAN_ATTEMPTS` in the Python store.
 const ATTEMPTS: usize = 3;
 const STALE: &str = "native_guard_store_capability_plan_stale";
+/// The control code for a pending control the ledger does not match.
+const UNRESOLVED: &str = "capability_control_pending_unresolved";
 
 /// Why an operation did not complete.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,10 +121,25 @@ pub(crate) fn run(
                     return Err(DriveError::Unavailable("capability_store_unavailable"));
                 }
             }
-            // The commit may have landed: the pending control stays, and
-            // the next load settles it against the ledger.
+            // The commit may have landed. A fresh plan against the pending
+            // control tells: a ledger that never took the planned head
+            // refuses it as unresolved, and the baseline goes back. One that
+            // did keeps it for the next load to settle.
             Commit::Uncertain => {
-                return Err(DriveError::Unavailable("capability_store_unavailable"))
+                let mut check = wire_args.clone();
+                let pending = vault.get_secret(&control);
+                check.insert(
+                    "control_blob".to_owned(),
+                    pending.map_or(Value::Null, Value::from),
+                );
+                let unresolved = planned(connection, &check)
+                    .is_ok_and(|plan| plan["error"]["code"] == UNRESOLVED);
+                if let Some(baseline) = original.or_else(|| writes.first().cloned()) {
+                    if unresolved {
+                        persist(&mut vault, &control, &[baseline])?;
+                    }
+                }
+                return Err(DriveError::Unavailable("capability_store_unavailable"));
             }
         }
     }

@@ -178,6 +178,23 @@ pub(crate) fn upstream(request: &lend::Request<'_>) -> Result<Upstream, Refusal>
     connect_upstream(shared, session, destination, name, route)
 }
 
+/// [`upstream`] with its own TLS configuration: a cluster's authority and
+/// client certificate rather than the public roots.
+pub(crate) fn upstream_with(
+    request: &lend::Request<'_>,
+    tls: std::sync::Arc<rustls::ClientConfig>,
+) -> Result<Upstream, Refusal> {
+    let lend::Request {
+        shared,
+        session,
+        destination,
+        name,
+        route,
+        ..
+    } = *request;
+    connect_with(shared, session, (destination, name, route), tls)
+}
+
 /// [`upstream`] from its parts, for a request the broker makes itself.
 pub(crate) fn connect_upstream(
     shared: &Shared,
@@ -186,10 +203,19 @@ pub(crate) fn connect_upstream(
     name: &str,
     route: &Route,
 ) -> Result<Upstream, Refusal> {
+    let tls = shared.upstream_tls.clone();
+    connect_with(shared, session, (destination, name, route), tls)
+}
+
+fn connect_with(
+    shared: &Shared,
+    session: &Session,
+    (destination, name, route): (&Destination, &str, &Route),
+    tls: std::sync::Arc<rustls::ClientConfig>,
+) -> Result<Upstream, Refusal> {
     let socket = open_upstream(shared, session, destination, route)?;
     let server_name = ServerName::try_from(name.to_owned()).map_err(|_| Refusal::Upstream)?;
-    let client = ClientConnection::new(shared.upstream_tls.clone(), server_name)
-        .map_err(|_| Refusal::Upstream)?;
+    let client = ClientConnection::new(tls, server_name).map_err(|_| Refusal::Upstream)?;
     let through = audit::event(&session.id, route, Some(destination), 0, 0).through(&socket);
     Ok(Upstream {
         tls: StreamOwned::new(client, socket),

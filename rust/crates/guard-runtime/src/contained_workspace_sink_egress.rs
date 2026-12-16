@@ -130,8 +130,8 @@ pub(super) struct Egress {
     /// The npm `//host/path/` keys of the registries the broker lends a
     /// token to; each gets the placeholder.
     registry_tokens: Vec<String>,
-    /// The lent cloud key pair's placeholder view (GSB-T220).
-    cloud: Option<cloud::Cloud>,
+    /// The lent cloud key pair's and cluster's placeholder views.
+    cloud: cloud::Tools,
     /// Local remotes the box's git reaches through the outbox's name: each
     /// outbox id and the remote as the workspace names it (GSB-T090).
     outbox_remotes: Vec<(String, String)>,
@@ -178,7 +178,7 @@ impl Egress {
             git_ssh_hosts: git_ssh_hosts(payload),
             code_host_token: payload.get("code_host_token") == Some(&Value::Bool(true)),
             registry_tokens: registry_tokens(payload),
-            cloud: cloud::from_payload(payload),
+            cloud: cloud::Tools::from_payload(payload),
             outbox_remotes: outbox_remotes(payload),
             secrets: super::secrets::Secrets::from_reply(payload),
             route: std::sync::OnceLock::new(),
@@ -234,9 +234,8 @@ impl Egress {
                 CODE_HOST_PLACEHOLDER.to_owned(),
             );
         }
-        if let Some(cloud) = &self.cloud {
-            cloud.apply(environment);
-        }
+        self.cloud
+            .apply(private_tmp, Path::new(&authority), environment)?;
         // Last, so no workspace variable replaces anything set above.
         self.secrets.apply(environment);
         Ok(())
