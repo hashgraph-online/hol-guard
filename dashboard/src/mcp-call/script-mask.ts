@@ -26,6 +26,14 @@ const CARD_DIGITS = /(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g;
  */
 const URL_AUTHORITY =
   /((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/|(?<=^|['"`(=,])\/\/)([^\s/?#'"`\\]*)/gm;
+/**
+ * The same in plain language, where a template such as `${env/NAME}` stands for a value: its own
+ * slashes do not end the authority.
+ */
+const PROSE_URL_AUTHORITY =
+  /((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/|(?<=^|['"`(=,])\/\/)((?:\$\{[^}\n]{0,200}\}|[^\s/?#'"`\\])*)/gm;
+/** Schemes that make the `//` after them the start of a web address, never of a key. */
+const WEB_SCHEME = /^(?:https?|wss?|ftp):/i;
 /** Template interpolation, which makes a URL's user info code rather than a literal value. */
 const TEMPLATE_IN_USERINFO = /\$\{/;
 /** A JSON web token: three dot-joined base64url parts, each holding a digit, the last 20 or more long. */
@@ -164,11 +172,29 @@ export function maskProseSecrets(text: string): string {
   return maskText(text, true);
 }
 
+/** Where the key ends when the `//` at `start` opens a 40-character key instead of a URL, or -1. */
+function slashedKeyEnd(text: string, start: number, opening: string, authority: string): number {
+  if (WEB_SCHEME.test(opening) || authority.includes("@")) {
+    return -1;
+  }
+  const run = /[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/=_-])/y;
+  run.lastIndex = start;
+  const found = run.exec(text);
+  return found !== null && mixed(found[0]) ? run.lastIndex : -1;
+}
+
 function maskText(code: string, prose: boolean): string {
   let shown = "";
   let last = 0;
-  for (const match of code.matchAll(URL_AUTHORITY)) {
+  for (const match of code.matchAll(prose ? PROSE_URL_AUTHORITY : URL_AUTHORITY)) {
     const at = match.index ?? 0;
+    const slashes = at + match[1].length - 2;
+    const keyEnd = prose ? slashedKeyEnd(code, slashes, match[1], match[2]) : -1;
+    if (keyEnd >= 0) {
+      shown += maskWords(code.slice(last, at), prose) + code.slice(at, slashes) + MASKED_VALUE;
+      last = keyEnd;
+      continue;
+    }
     shown += maskWords(code.slice(last, at), prose) + match[1] + maskAuthority(match[2], prose);
     last = at + match[0].length;
   }
