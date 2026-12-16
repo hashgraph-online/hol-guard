@@ -107,6 +107,25 @@ impl Lent {
         })
     }
 
+    /// A credential the broker presents on its own TLS connection, such as
+    /// a cluster client certificate: it adds no header to a request.
+    pub(crate) fn presented(family: CredentialFamilyV1) -> Self {
+        Lent {
+            family,
+            username: Zeroizing::new(String::new()),
+            secret: Zeroizing::new(String::new()),
+            bearer: false,
+            prefix: None,
+            repositories: BTreeSet::new(),
+            session_token: None,
+        }
+    }
+
+    /// Whether the credential travels in a header the broker adds.
+    pub(crate) fn has_header(&self) -> bool {
+        !self.secret.is_empty()
+    }
+
     /// The access key id and secret a cloud request is signed with.
     pub(crate) fn key_pair(&self) -> (&str, &str) {
         (self.username.as_str(), self.secret.as_str())
@@ -201,6 +220,8 @@ pub struct Credentials {
     /// The cloud key pair, lent to every one of the provider's own API
     /// endpoints (`cloud_lend::api_host`) rather than to named hosts.
     cloud: Option<Arc<Lent>>,
+    /// The cluster API server, lent to on its own host and port only.
+    cluster: Option<Arc<crate::cluster_lend::Cluster>>,
     known: Arc<KnownSecrets>,
     scope: Arc<Mutex<Scope>>,
 }
@@ -227,6 +248,7 @@ impl Credentials {
         Credentials {
             lent,
             cloud: None,
+            cluster: None,
             known: Arc::new(known),
             scope: Arc::default(),
         }
@@ -253,6 +275,25 @@ impl Credentials {
         self
     }
 
+    /// Lend to `cluster`'s API server. A token is lent only when the filter
+    /// can find it; a client certificate never reaches a request. Call it
+    /// before the credentials are cloned, as with `with_cloud`.
+    pub fn with_cluster(mut self, cluster: crate::cluster_lend::Cluster) -> Self {
+        let Some(known) = Arc::get_mut(&mut self.known) else {
+            return self;
+        };
+        let lent = cluster.lent();
+        if !lent.has_header() || known.register(lent.secret.as_bytes()) {
+            self.cluster = Some(Arc::new(cluster));
+        }
+        self
+    }
+
+    /// The cluster API server lent to, when there is one.
+    pub fn cluster(&self) -> Option<&crate::cluster_lend::Cluster> {
+        self.cluster.as_deref()
+    }
+
     /// Whether a cloud key pair is lent.
     pub fn lends_cloud(&self) -> bool {
         self.cloud.is_some()
@@ -274,11 +315,20 @@ impl Credentials {
     }
 
     pub(crate) fn lent(&self, host: &Host) -> Option<&Lent> {
-        self.lent.get(host).map(Arc::as_ref).or_else(|| {
-            self.cloud
-                .as_deref()
-                .filter(|_| crate::cloud_lend::api_host(host))
-        })
+        self.lent
+            .get(host)
+            .map(Arc::as_ref)
+            .or_else(|| {
+                self.cloud
+                    .as_deref()
+                    .filter(|_| crate::cloud_lend::api_host(host))
+            })
+            .or_else(|| {
+                self.cluster
+                    .as_deref()
+                    .filter(|cluster| cluster.host() == host)
+                    .map(crate::cluster_lend::Cluster::lent)
+            })
     }
 
     pub fn hosts(&self) -> impl Iterator<Item = &Host> {
@@ -348,7 +398,9 @@ fn repository_key(path: &str) -> Option<String> {
 pub fn family_use(lent: &Lent, method: &str, target: &str) -> Option<Use> {
     match lent.family {
         CredentialFamilyV1::GitHttps => Some(git_use(method, target)),
-        CredentialFamilyV1::CodeHostApi | CredentialFamilyV1::CloudCli => None,
+        CredentialFamilyV1::CodeHostApi
+        | CredentialFamilyV1::CloudCli
+        | CredentialFamilyV1::ClusterApi => None,
         CredentialFamilyV1::PackageRegistry => Some(crate::registry_lend::registry_use(
             method,
             target,

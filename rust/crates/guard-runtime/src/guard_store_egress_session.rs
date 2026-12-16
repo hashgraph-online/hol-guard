@@ -269,6 +269,9 @@ fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> St
         "registry_tokens": registry_tokens(&entry.session.context.credentials),
         "cloud_signing": entry.session.context.credentials.lends_cloud(),
         "cloud_region": entry.cloud_region,
+        "cluster_server": entry.session.context.credentials.cluster().map(|cluster| {
+            format!("https://{}:{}", cluster.host(), cluster.port())
+        }),
         "outbox": entry.session.context.outbox.is_some(),
         "outbox_remotes": entry
             .outbox_remotes
