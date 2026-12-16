@@ -14870,6 +14870,61 @@ function slugLabel(slug) {
   const { app, action } = splitToolSlug(slug);
   return app !== null ? `${app} · ${action}` : action;
 }
+const FILE_KEYS = ["paths", "filePath", "filePaths", "filename", "files", "path"];
+const SHOWN$1 = 5;
+const MAX_SHOWN_PART = 240;
+const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"];
+const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"];
+const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud|\.password-store|Keychains)([\\/]|$)/i;
+const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.vault-token|\.git-credentials|credentials(\.json)?|kubeconfig|Cookies|Login Data( For Account)?|cookies\.sqlite|logins\.json|key[34]\.db|wallet\.dat|\.(bash|zsh)_history|.*\.(pem|key|p12|pfx|jks|keystore|kdbx|keychain(-db)?|ovpn))$/i;
+function tail(text2) {
+  return text2.length > MAX_SHOWN_PART ? `…${text2.slice(text2.length - MAX_SHOWN_PART + 1)}` : text2;
+}
+function mayBeCut(path) {
+  return path.endsWith("…") && Array.from(path).length >= CORE_STRING_LIMIT;
+}
+function split(path) {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
+  const folder = cut > 0 ? trimmed.slice(0, cut) : cut === 0 ? trimmed.slice(0, 1) : null;
+  return {
+    name: tail(name || trimmed),
+    folder: folder === null ? null : tail(folder),
+    looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed),
+    cut: mayBeCut(path)
+  };
+}
+function pathsOf(value) {
+  const list2 = Array.isArray(value) ? value : [value];
+  return list2.filter((entry) => typeof entry === "string" && entry.trim().length > 0);
+}
+function driverArguments(input, harness, mcpServer = null) {
+  if (harness?.trim().toLowerCase() !== "cline") return input;
+  const inner = recordOf(input?.arguments);
+  const named = (keys2) => keys2.some((key) => typeof input?.[key] === "string" && input[key] !== "");
+  const identified = (mcpServer ?? "").trim() !== "" || named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS);
+  return inner !== null && identified ? inner : input;
+}
+function browserFiles(item, card) {
+  if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
+  const input = driverArguments(
+    selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record,
+    item.harness,
+    item.action_envelope_json?.mcp_server
+  );
+  if (input === null) return null;
+  const paths = FILE_KEYS.flatMap((key) => pathsOf(input[key]));
+  if (paths.length === 0) return null;
+  const all = paths.map(split);
+  return {
+    direction: card.verb === "upload" ? "sends" : "saves",
+    files: all.slice(0, SHOWN$1),
+    more: Math.max(0, all.length - SHOWN$1),
+    moreSensitive: all.slice(SHOWN$1).filter((file) => file.looksSensitive).length,
+    moreCut: all.slice(SHOWN$1).filter((file) => file.cut).length
+  };
+}
 const MASKED_VALUE = "•••• hidden";
 const PREFIXED_KEY = new RegExp("(?<![A-Za-z0-9_\\-.])(?:sk-|sk_live_|ghp_|gho_|github_pat_|xox[a-z]-|AKIA|eyJ)[A-Za-z0-9_-]*", "g");
 const OPAQUE_WORD = new RegExp("(?<![A-Za-z0-9_\\-.])[A-Za-z0-9_]{24,}(?![A-Za-z0-9_])", "g");
@@ -14928,16 +14983,20 @@ function maskToken(token) {
   const parts = token.split(".");
   return parts.every((part) => /\d/.test(part)) ? parts.map(() => MASKED_VALUE).join(".") : token;
 }
-function maskWords(text2) {
+function notCalled() {
+  return false;
+}
+function maskWords(text2, prose) {
+  const checker = prose ? () => notCalled : callChecker;
   const mask = (pattern, keep) => (source) => {
-    const called = callChecker(source);
+    const called = checker(source);
     return source.replace(
       pattern,
       (word, at) => keep(word) && !called(at + word.length) ? MASKED_VALUE : word
     );
   };
   const tokens = (source) => {
-    const called = callChecker(source);
+    const called = checker(source);
     return source.replace(
       JWT,
       (token, at) => called(at + token.length) ? token : maskToken(token)
@@ -14959,69 +15018,20 @@ function maskAuthority(authority) {
   return `${MASKED_VALUE}${authority.slice(at)}`;
 }
 function maskScriptSecrets(code) {
+  return maskText(code, false);
+}
+function maskProseSecrets(text2) {
+  return maskText(text2, true);
+}
+function maskText(code, prose) {
   let shown = "";
   let last = 0;
   for (const match of code.matchAll(URL_AUTHORITY)) {
     const at = match.index ?? 0;
-    shown += maskWords(code.slice(last, at)) + match[1] + maskAuthority(match[2]);
+    shown += maskWords(code.slice(last, at), prose) + match[1] + maskAuthority(match[2]);
     last = at + match[0].length;
   }
-  return shown + maskWords(code.slice(last));
-}
-const FILE_KEYS = ["paths", "filePath", "filePaths", "filename", "files", "path"];
-const SHOWN$1 = 5;
-const MAX_SHOWN_PART = 240;
-const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"];
-const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"];
-const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud|\.password-store|Keychains)([\\/]|$)/i;
-const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.vault-token|\.git-credentials|credentials(\.json)?|kubeconfig|Cookies|Login Data( For Account)?|cookies\.sqlite|logins\.json|key[34]\.db|wallet\.dat|\.(bash|zsh)_history|.*\.(pem|key|p12|pfx|jks|keystore|kdbx|keychain(-db)?|ovpn))$/i;
-function tail(text2) {
-  return text2.length > MAX_SHOWN_PART ? `…${text2.slice(text2.length - MAX_SHOWN_PART + 1)}` : text2;
-}
-function mayBeCut(path) {
-  return path.endsWith("…") && Array.from(path).length >= CORE_STRING_LIMIT;
-}
-function split(path) {
-  const trimmed = path.replace(/[\\/]+$/, "");
-  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
-  const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
-  const folder = cut > 0 ? trimmed.slice(0, cut) : cut === 0 ? trimmed.slice(0, 1) : null;
-  return {
-    name: tail(name || trimmed),
-    folder: folder === null ? null : tail(folder),
-    looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed),
-    cut: mayBeCut(path)
-  };
-}
-function pathsOf(value) {
-  const list2 = Array.isArray(value) ? value : [value];
-  return list2.filter((entry) => typeof entry === "string" && entry.trim().length > 0);
-}
-function driverArguments(input, harness, mcpServer = null) {
-  if (harness?.trim().toLowerCase() !== "cline") return input;
-  const inner = recordOf(input?.arguments);
-  const named = (keys2) => keys2.some((key) => typeof input?.[key] === "string" && input[key] !== "");
-  const identified = (mcpServer ?? "").trim() !== "" || named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS);
-  return inner !== null && identified ? inner : input;
-}
-function browserFiles(item, card) {
-  if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
-  const input = driverArguments(
-    selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record,
-    item.harness,
-    item.action_envelope_json?.mcp_server
-  );
-  if (input === null) return null;
-  const paths = FILE_KEYS.flatMap((key) => pathsOf(input[key]));
-  if (paths.length === 0) return null;
-  const all = paths.map(split);
-  return {
-    direction: card.verb === "upload" ? "sends" : "saves",
-    files: all.slice(0, SHOWN$1),
-    more: Math.max(0, all.length - SHOWN$1),
-    moreSensitive: all.slice(SHOWN$1).filter((file) => file.looksSensitive).length,
-    moreCut: all.slice(SHOWN$1).filter((file) => file.cut).length
-  };
+  return shown + maskWords(code.slice(last), prose);
 }
 const COOKIE_VERBS = /* @__PURE__ */ new Set(["cookie_read", "cookie_write"]);
 const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/;
@@ -15348,11 +15358,21 @@ function browserInputSummary(card) {
   if (masked) return size === null ? "Hidden" : `Hidden · ${size}`;
   return size === null ? INPUT_NOUNS[kind] : `${size} of ${INPUT_NOUNS[kind]}`;
 }
-function instructionText(input) {
+function instructionText(input, length) {
   if (input === null) return null;
-  const fields2 = INSTRUCTION_KEYS.flatMap((key) => {
+  const filled = INSTRUCTION_KEYS.flatMap((key) => {
     const value = input[key];
-    const text2 = typeof value === "string" ? textOf(maskScriptSecrets(value), INSTRUCTION_CHARS) : null;
+    return typeof value === "string" ? [{ key, value }] : [];
+  });
+  if (length !== null) {
+    const matches = Object.keys(input).filter((key) => {
+      const value = input[key];
+      return typeof value === "string" && Array.from(value).length === length;
+    });
+    if (matches.length === 0 || matches.some((key) => !filled.some((field) => field.key === key))) return null;
+  }
+  const fields2 = filled.flatMap(({ key, value }) => {
+    const text2 = textOf(maskProseSecrets(value), INSTRUCTION_CHARS);
     return text2 === null ? [] : [{ key, text: text2 }];
   });
   if (fields2.length === 0) return null;
@@ -15488,7 +15508,7 @@ function explainBrowserCard(card, context) {
   const { input } = context;
   const harness = context.harness ?? null;
   const mcpServer = context.mcpServer ?? null;
-  const instruction = (card.verb === "delegate" || card.verb === "delegate_read") && !card.detail.input_masked ? instructionText(input) : null;
+  const instruction = (card.verb === "delegate" || card.verb === "delegate_read") && !card.detail.input_masked ? instructionText(driverArguments(input, harness, mcpServer), card.detail.input_length) : null;
   const facts = [
     ...fact$1("Web page", card.site.origin, "browser_site", "url"),
     ...localTargetFacts(card.verb, input, card.site.origin, harness, mcpServer),
