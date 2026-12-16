@@ -79,6 +79,31 @@ pub(crate) fn lend(home: &Path) -> Option<Cluster> {
     from_text(&text)
 }
 
+/// The namespace the current context selects, when it is a plain name, so
+/// the box's client reads the same namespace by default.
+pub(crate) fn namespace(home: &Path) -> Option<String> {
+    let text = Zeroizing::new(read_capped(&home.join(CONFIG_FILE))?);
+    namespace_in(&text)
+}
+
+pub(crate) fn namespace_in(text: &str) -> Option<String> {
+    let document = crate::hermes_yaml::load(text).ok()?.ok()?;
+    let current = document.get("current-context")?.as_str()?;
+    let context = entry(&document, "contexts", current, "context")?;
+    let namespace = context.get("namespace")?.as_str()?;
+    plain_namespace(namespace).then(|| namespace.to_owned())
+}
+
+/// A namespace name as the cluster accepts one: a lowercase DNS label.
+pub(crate) fn plain_namespace(name: &str) -> bool {
+    (1..=63).contains(&name.len())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+}
+
 pub(crate) fn from_text(text: &str) -> Option<Cluster> {
     let document = crate::hermes_yaml::load(text).ok()?.ok()?;
     let current = document.get("current-context")?.as_str()?;

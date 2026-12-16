@@ -30,6 +30,10 @@ fn reads_of_the_api_are_lent() {
         "/version",
         "/openapi/v3",
         "/readyz",
+        "/api/v1/namespaces/default/pods/proxy",
+        "/apis/apps/v1/namespaces/default/deployments/proxy",
+        "/api/v1/namespaces/secrets",
+        "/api/v1/namespaces/default/configmaps/exec",
     ] {
         assert_eq!(get(target), Use::Lend, "{target}");
     }
@@ -47,6 +51,9 @@ fn secrets_channels_and_odd_paths_are_held() {
         "/api/v1/namespaces/default/pods/web-0/portforward",
         "/api/v1/namespaces/default/services/web:80/proxy/",
         "/api/v1/nodes/node-1/proxy/metrics",
+        "/api/v1/watch/namespaces/default/secrets",
+        "/api/v1/proxy/namespaces/default/services/web/",
+        "/apis/apps/v1/namespaces/default/deployments/web/proxy",
         "/api/v1/namespaces/default/secr%65ts",
         "/api/v1/namespaces/default/pods/../secrets",
         "/api//v1/pods",
@@ -142,4 +149,23 @@ fn the_cluster_is_lent_on_its_own_port_only() {
     assert!(context.credentials.known().found_in(TOKEN.as_bytes()));
     let lent = context.credentials.lent(&at(6443).host).unwrap();
     assert_eq!(lent.family(), CredentialFamilyV1::ClusterApi);
+}
+
+#[test]
+fn a_host_already_lent_to_keeps_its_own_credential() {
+    use crate::{Credentials, Lent};
+    let registry = Lent::token(
+        CredentialFamilyV1::PackageRegistry,
+        "synthetic-registry-token-0123456789".to_owned(),
+    )
+    .unwrap();
+    let host = Host::Name(SERVER.to_owned());
+    let lent = std::collections::BTreeMap::from([(host.clone(), registry)]);
+    let authority = authority_pem();
+    let token = ClusterAuthentication::Token(TOKEN.to_owned());
+    let cluster = Cluster::new(SERVER, 6443, authority.as_bytes(), token).unwrap();
+    let credentials = Credentials::new(lent).with_cluster(cluster);
+    assert!(credentials.cluster().is_none());
+    let kept = credentials.lent(&host).unwrap();
+    assert_eq!(kept.family(), CredentialFamilyV1::PackageRegistry);
 }

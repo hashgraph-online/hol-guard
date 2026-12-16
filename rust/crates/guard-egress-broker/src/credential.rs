@@ -282,6 +282,11 @@ impl Credentials {
     /// can find it; a client certificate never reaches a request. Call it
     /// before the credentials are cloned, as with `with_cloud`.
     pub fn with_cluster(mut self, cluster: crate::cluster_lend::Cluster) -> Self {
+        // A host another credential is lent to keeps that credential: which
+        // one a request gets must not depend on its port.
+        if self.lent.contains_key(cluster.host()) {
+            return self;
+        }
         let Some(known) = Arc::get_mut(&mut self.known) else {
             return self;
         };

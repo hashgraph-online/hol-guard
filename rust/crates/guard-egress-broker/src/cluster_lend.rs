@@ -154,9 +154,7 @@ pub(crate) fn verdict(head: &Head, body: &[u8]) -> Use {
         && path
             .bytes()
             .all(|byte| byte.is_ascii_graphic() && !b"%\\#".contains(&byte));
-    let held_part = path
-        .split('/')
-        .any(|part| part == SECRETS || part == "." || part == ".." || CHANNELS.contains(&part));
+    let held_part = path.split('/').any(|part| part == "." || part == "..") || holds(path);
     let upgrade = head.values("upgrade").next().is_some()
         || head
             .values("connection")
@@ -170,6 +168,38 @@ pub(crate) fn verdict(head: &Head, body: &[u8]) -> Use {
     } else {
         Use::Held
     }
+}
+
+/// Whether a resource path reads secrets or opens a channel. Only the
+/// resource and subresource positions count, so an object that happens to
+/// be named like one is read like any other.
+fn holds(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').skip(1).collect();
+    // `/api/<version>/...` and `/apis/<group>/<version>/...`.
+    let start = match parts.first() {
+        Some(&"api") => 2,
+        Some(&"apis") => 3,
+        _ => return false,
+    };
+    let mut rest = parts.get(start..).unwrap_or_default();
+    if rest.first() == Some(&"watch") {
+        rest = &rest[1..];
+    }
+    let resource = if rest.first() == Some(&"namespaces") && rest.len() > 2 {
+        2
+    } else {
+        0
+    };
+    let Some(kind) = rest.get(resource) else {
+        return false;
+    };
+    *kind == SECRETS
+        || CHANNELS.contains(kind)
+        || rest
+            .get(resource + 2..)
+            .unwrap_or_default()
+            .iter()
+            .any(|part| CHANNELS.contains(part))
 }
 
 #[cfg(test)]

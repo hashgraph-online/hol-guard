@@ -60,11 +60,15 @@ const ACTION_SERVICES: &[&str] = &[
 /// Reads whose answer is a body a person often keeps a secret in, or a token
 /// that acts for a workflow, though no word in the name says so: a run
 /// document's content, a command's output, a workflow definition or an
-/// execution's input and output, and an activity's task token.
+/// execution's input and output, an activity's task token, a rule's target
+/// input, a task's override environment, a stack's outputs and a connection's
+/// authorization settings.
 const HELD_READS: &[&str] = &[
     "GetDocument",
-    "GetCommandInvocation",
-    "ListCommandInvocations",
+    "ListTargetsByRule",
+    "DescribeTasks",
+    "DescribeStacks",
+    "DescribeConnection",
     "DescribeStateMachine",
     "DescribeStateMachineForExecution",
     "DescribeExecution",
@@ -72,8 +76,11 @@ const HELD_READS: &[&str] = &[
     "GetActivityTask",
 ];
 /// Words that mark a read as one that returns or mints a secret, or
-/// returns text a person often keeps one in: start-up scripts, console
-/// output, task and template definitions, environment settings.
+/// returns text a person often keeps one in: start-up scripts and launch
+/// settings, console output, task and template definitions, environment
+/// settings, run commands, automations, associations and maintenance tasks
+/// with their parameters and output, tunnel keys, spot launch settings, and
+/// stack set and change set templates.
 const SECRET_WORDS: &[&str] = &[
     "Secret",
     "Credential",
@@ -94,6 +101,15 @@ const SECRET_WORDS: &[&str] = &[
     "TaskDefinition",
     "Environment",
     "Template",
+    "LaunchConfiguration",
+    "Command",
+    "Automation",
+    "MaintenanceWindow",
+    "Association",
+    "Vpn",
+    "Spot",
+    "StackSet",
+    "ChangeSet",
 ];
 /// Signing headers the box sent, replaced by the broker's own.
 const SIGNING_HEADERS: &[&str] = &["x-amz-date", "x-amz-security-token", "x-amz-content-sha256"];

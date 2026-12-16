@@ -118,12 +118,14 @@ fn section(text: &str, names: &[&str]) -> Option<Vec<(String, Zeroizing<String>)
         if !inside {
             continue;
         }
-        if let Some((key, value)) = line.split_once('=') {
-            entries.push((
-                key.trim().to_ascii_lowercase(),
-                Zeroizing::new(value.trim().to_owned()),
-            ));
-        }
+        // The CLI splits a setting at its first `=` or `:`. A line that is
+        // neither is not one the broker can read, so the profile lends nothing.
+        let at = line.find(['=', ':'])?;
+        let (key, value) = (&line[..at], &line[at + 1..]);
+        entries.push((
+            key.trim().to_ascii_lowercase(),
+            Zeroizing::new(value.trim().to_owned()),
+        ));
     }
     Some(entries)
 }

@@ -24,6 +24,8 @@ const MAX_SERVER: usize = 270;
 pub(super) struct Cluster {
     /// `https://host:port`, as the broker lends to it.
     server: String,
+    /// The namespace the person's context selects, when it is a plain name.
+    namespace: Option<String>,
 }
 
 /// The cluster view when the reply names a lent cluster server.
@@ -36,8 +38,14 @@ pub(super) fn from_payload(payload: &Value) -> Option<Cluster> {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-');
     let plain_port = port.parse::<u16>().is_ok_and(|port| port != 0);
+    let namespace = payload
+        .get("cluster_namespace")
+        .and_then(Value::as_str)
+        .filter(|name| crate::guard_store_egress_cluster::plain_namespace(name))
+        .map(str::to_owned);
     (server.len() <= MAX_SERVER && plain_host && plain_port).then(|| Cluster {
         server: server.to_owned(),
+        namespace,
     })
 }
 
@@ -52,6 +60,10 @@ impl Cluster {
         let authority = authority.to_str().ok_or_else(invalid)?;
         let config = private_tmp.join(CONFIG_FILE);
         let config = config.to_str().ok_or_else(invalid)?;
+        let mut context = json!({"cluster": NAME, "user": NAME});
+        if let Some(namespace) = &self.namespace {
+            context["namespace"] = json!(namespace);
+        }
         // JSON is YAML, so the client reads this as its own format.
         let document = json!({
             "apiVersion": "v1",
@@ -62,7 +74,7 @@ impl Cluster {
                 "cluster": {"server": self.server, "certificate-authority": authority},
             }],
             "users": [{"name": NAME, "user": {"token": CODE_HOST_PLACEHOLDER}}],
-            "contexts": [{"name": NAME, "context": {"cluster": NAME, "user": NAME}}],
+            "contexts": [{"name": NAME, "context": context}],
         });
         let bytes = serde_json::to_vec(&document).map_err(|_| invalid())?;
         write_box_file(private_tmp, CONFIG_FILE, &bytes)?;
@@ -95,6 +107,27 @@ mod tests {
         assert_eq!(entry["certificate-authority"], authority.to_str().unwrap());
         assert_eq!(written["users"][0]["user"]["token"], CODE_HOST_PLACEHOLDER);
         assert_eq!(written["current-context"], NAME);
+        assert!(written["contexts"][0]["context"].get("namespace").is_none());
+    }
+
+    #[test]
+    fn the_selected_namespace_reaches_the_box_when_it_is_a_plain_name() {
+        let server = "https://api.cluster.example.test:6443";
+        let directory = tempfile::tempdir().unwrap();
+        let authority = directory.path().join("authority.pem");
+        for (namespace, kept) in [("storefront-dev", true), ("Bad Name", false), ("-x", false)] {
+            let payload = json!({"cluster_server": server, "cluster_namespace": namespace});
+            let mut environment = std::collections::BTreeMap::new();
+            from_payload(&payload)
+                .unwrap()
+                .apply(directory.path(), &authority, &mut environment)
+                .unwrap();
+            let written: Value =
+                serde_json::from_slice(&std::fs::read(directory.path().join(CONFIG_FILE)).unwrap())
+                    .unwrap();
+            let selected = written["contexts"][0]["context"].get("namespace").cloned();
+            assert_eq!(selected, kept.then(|| json!(namespace)), "{namespace}");
+        }
     }
 
     #[test]
