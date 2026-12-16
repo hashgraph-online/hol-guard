@@ -107,6 +107,32 @@ nested directory is caught at sync, the box has no route except the forwarder, a
 round-trips through the session socket. Otherwise the session runs with the per-call delivery its
 profile names next, and the label says so.
 
+### 4. The launcher
+
+`hol-guard sandbox envelope --harness NAME [--state DIR]... [--config FILE]... [--exec-root DIR]...
+-- COMMAND` starts a session. It runs in the Rust runtime and does the following, failing closed at
+each step:
+
+1. It makes a session directory, mode `0700`, under the Guard home's state root. The directory holds
+   the upper and work layers, the sync record, the hook socket, the broker relay socket and the
+   broker's certificate files.
+2. It opens a broker session the way a contained call does. With no broker session the envelope has
+   no network at all.
+3. It asks the native operation `session_envelope_argv` for the launch, which refuses a state
+   directory that reaches the home, the workspace or the Guard home, and a linked worktree.
+4. It starts the harness with a small environment: a few terminal and locale names, the proxy
+   variables with the certificate files at their path inside, and
+   `HOL_GUARD_ENVELOPE_HOOK_SOCKET`.
+5. It syncs through `sync_session_overlay` after each post-tool or stop event on the hook socket,
+   on a 30-second quiet timer, and once the harness exits. Each sync checks first, keeps an undo
+   record of the paths that pass, and then applies only those paths.
+6. When every change was applied it removes the session directory. When a change is held, in
+   conflict or failed, it keeps the directory and says how many changes wait, without naming them.
+
+Bubblewrap starts the envelope in a new terminal session, so a harness that needs a controlling
+terminal runs headless in this release. The harness profiles that point each harness's hooks at
+the session socket arrive with the profile data (GSB-T170).
+
 ## Consequences
 
 - One mechanism, the overlay check, protects the workspace for every process in the session, so the

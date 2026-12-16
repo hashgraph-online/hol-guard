@@ -205,6 +205,27 @@ pub(super) fn keep_layers(
     Ok(())
 }
 
+/// Keeps the workspace paths a session envelope sync is about to apply,
+/// named relative to `root`, and commits the record before any is applied.
+#[cfg(target_os = "linux")]
+pub(super) fn keep_applied(
+    keeper: &Keeper,
+    root: &std::path::Path,
+    applied: &[std::path::PathBuf],
+) -> Result<(), Failure> {
+    let changes: Vec<_> = applied
+        .iter()
+        .map(|path| guard_command::restricted_pytest::OverlayChange {
+            path: path.clone(),
+            whole: true,
+        })
+        .collect();
+    if let Some(writer) = keeper.keep_overlay(root, &changes, false, NOT_APPLIED)? {
+        writer.commit().map_err(|error| held(&error, NOT_APPLIED))?;
+    }
+    Ok(())
+}
+
 /// The failure a journal error becomes. It names the limit, never a path.
 fn held(error: &JournalError, message: &str) -> Failure {
     let detail = match error {

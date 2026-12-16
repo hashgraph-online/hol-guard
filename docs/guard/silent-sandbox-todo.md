@@ -299,7 +299,8 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 20 `[series: Linux envelope, strict provider]`: Session envelope
 
-- [ ] **GSB-T210** Linux session envelope: the harness runs inside the namespace, with an overlay at the same path.
+- [x] **GSB-T210** Linux session envelope: the harness runs inside the namespace, with an overlay at the same path.
+  - 2026-12-16: `hol-guard sandbox envelope` (ADR 0032) runs the harness in one bubblewrap box with the workspace as an overlay at its own path, syncs the upper layer through `sync_session_overlay` (check, undo record, apply) at post-tool events, a quiet timer and exit, and keeps held or conflicting changes in the session directory. Open: harness hooks pointed at the session socket come with profile data (GSB-T170); a controlling terminal for interactive harnesses; the envelope self-check behind `enforced` (GSB-T213).
 - [ ] **GSB-T211** `SPIKE` + ADR: strict provider, lightweight VM or OCI runtime, reusing `oci_bundle_op.rs` where it fits.
 - [ ] **GSB-T212** macOS strict envelope through that provider.
 - [ ] **GSB-T213** Conformance for each.

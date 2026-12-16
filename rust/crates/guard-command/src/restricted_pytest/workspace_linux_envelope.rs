@@ -19,6 +19,8 @@ use super::*;
 pub const ENVELOPE_HOOK_SOCKET: &str = "/run/guard-hook/session.sock";
 /// Where the envelope sees the broker socket the relay connects to.
 pub const ENVELOPE_BROKER_SOCKET: &str = "/run/guard-egress/broker.sock";
+/// Where the envelope sees the broker's certificate files.
+pub const ENVELOPE_TRUST_DIR: &str = "/run/guard-egress/trust";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -46,6 +48,9 @@ struct EnvelopeInput {
     hook_socket: Option<PathBuf>,
     #[serde(default)]
     broker: Option<EnvelopeBroker>,
+    /// The directory holding the broker's certificate files, read-only.
+    #[serde(default)]
+    trust_dir: Option<PathBuf>,
     #[serde(default)]
     home: Option<PathBuf>,
     #[serde(default)]
@@ -87,6 +92,17 @@ fn bindable(input: &EnvelopeInput, path: &Path) -> bool {
             .home
             .as_deref()
             .is_none_or(|home| !home.starts_with(path))
+        && !secret(path)
+}
+
+/// A launcher file the envelope sees at a fixed path of its own: canonical,
+/// apart from the workspace and the overlay layers, and not secret-named.
+/// It may sit in the Guard home, whose own path stays hidden.
+fn sidecar(input: &EnvelopeInput, path: &Path) -> bool {
+    canonical(path)
+        && [&input.workspace, &input.upper, &input.work]
+            .iter()
+            .all(|other| apart(path, other))
         && !secret(path)
 }
 
@@ -163,7 +179,7 @@ fn envelope_argv(input: &EnvelopeInput) -> Result<Vec<String>, RestrictedPytestE
     argv.extend(overlay_argv(&workspace, &input.upper, &input.work));
     argv.extend(masks::mount_argv(found, documents));
     if let Some(hook) = &input.hook_socket {
-        if !socket(hook) || !bindable(input, hook) {
+        if !socket(hook) || !sidecar(input, hook) {
             return Err(invalid());
         }
         bind(&mut argv, "--ro-bind", hook, ENVELOPE_HOOK_SOCKET);
@@ -171,11 +187,18 @@ fn envelope_argv(input: &EnvelopeInput) -> Result<Vec<String>, RestrictedPytestE
     if let Some(broker) = &input.broker {
         if broker.port == 0
             || !socket(&broker.socket)
-            || !bindable(input, &broker.socket)
+            || !sidecar(input, &broker.socket)
             || !regular_file(&broker.forwarder)
         {
             return Err(invalid());
         }
+        let Some(trust) = &input.trust_dir else {
+            return Err(invalid());
+        };
+        if !trust.is_dir() || !sidecar(input, trust) {
+            return Err(invalid());
+        }
+        bind(&mut argv, "--ro-bind", trust, ENVELOPE_TRUST_DIR);
         bind(
             &mut argv,
             "--ro-bind",

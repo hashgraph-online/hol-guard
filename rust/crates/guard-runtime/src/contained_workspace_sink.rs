@@ -26,6 +26,8 @@ mod daemon;
 mod directory;
 #[path = "contained_workspace_sink_egress.rs"]
 mod egress;
+#[path = "contained_workspace_sink_envelope.rs"]
+mod envelope;
 #[path = "contained_workspace_sink_entry_check.rs"]
 mod entry_check;
 #[path = "contained_esbuild_image.rs"]
@@ -87,6 +89,7 @@ pub(crate) use filters::matched;
 pub(crate) use filters::matched_within;
 use guard_command::contained_expectation::{same_chain, workspace_chain};
 pub(crate) use plan_check::entered_sibling;
+pub(crate) use envelope::{run as run_envelope, VERB as ENVELOPE_VERB};
 pub(crate) use process::{launch, supervise_backend};
 pub(crate) use readonly::readonly_shape;
 #[cfg(test)]

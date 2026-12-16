@@ -21,6 +21,7 @@ fn input(root: &Path) -> EnvelopeInput {
         config_files: Vec::new(),
         hook_socket: None,
         broker: None,
+        trust_dir: None,
         home: Some(root.join("home")),
         guard_home: Some(root.join("home/.guard")),
         command: vec!["/opt/harness/bin/agent".to_owned()],
@@ -105,6 +106,8 @@ fn the_hook_and_broker_sockets_appear_at_fixed_paths_inside() {
     let broker = root.join("session/b");
     let _hook = std::os::unix::net::UnixListener::bind(&hook).unwrap();
     let _broker = std::os::unix::net::UnixListener::bind(&broker).unwrap();
+    let trust = root.join("session/t");
+    std::fs::create_dir(&trust).unwrap();
     let mut input = input(&root);
     input.hook_socket = Some(hook.clone());
     input.broker = Some(EnvelopeBroker {
@@ -112,8 +115,12 @@ fn the_hook_and_broker_sockets_appear_at_fixed_paths_inside() {
         socket: broker.clone(),
         forwarder: PathBuf::from("/usr/bin/env"),
     });
+    // A broker route without its certificate files is refused.
+    assert!(envelope_argv(&input).is_err());
+    input.trust_dir = Some(trust.clone());
     let argv = envelope_argv(&input).unwrap();
     assert!(after(&argv, &hook.to_string_lossy(), ENVELOPE_HOOK_SOCKET));
+    assert!(after(&argv, &trust.to_string_lossy(), ENVELOPE_TRUST_DIR));
     assert!(after(
         &argv,
         &broker.to_string_lossy(),

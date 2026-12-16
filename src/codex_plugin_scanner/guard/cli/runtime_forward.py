@@ -172,10 +172,18 @@ def run_forward(args: argparse.Namespace, *, output_stream: TextIO | None = None
         if needs_resident and not ensure_resident_prerequisite(home):
             return _fail(_HOME_UNAVAILABLE, as_json, output, schema)
         argv[:0] = ["--guard-home", str(home)]
+    # `sandbox envelope` runs a harness session, whose output goes straight
+    # to the terminal.
+    passthrough = args.forward_command == "sandbox" and forwarded[:1] == ["envelope"]
     try:
         runtime = recovery_runtime_path(FEATURE)
-        completed = subprocess.run([runtime, args.forward_command, *argv], stdout=subprocess.PIPE, check=False)
+        completed = subprocess.run(
+            [runtime, args.forward_command, *argv],
+            stdout=None if passthrough else subprocess.PIPE,
+            check=False,
+        )
     except (OSError, RuntimeError):
         return _fail(_RUNTIME_UNAVAILABLE, as_json, output, schema)
-    output.write(completed.stdout.decode("utf-8", errors="replace"))
+    if completed.stdout is not None:
+        output.write(completed.stdout.decode("utf-8", errors="replace"))
     return completed.returncode
