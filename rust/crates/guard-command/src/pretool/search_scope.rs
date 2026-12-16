@@ -36,7 +36,8 @@ pub(super) use absent::absent_search_root;
 #[path = "search_scope_grep_include.rs"]
 mod grep_include;
 pub(super) use grep_include::{
-    grep_include_scope_proven, grep_include_walk_proven, grep_skill_tree_proven,
+    grep_include_scope_proven, grep_include_walk_proven, grep_skill_tree_proven, note_tree_proven,
+    rg_note_tree_proven, rg_unverified_root_proven,
 };
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -136,10 +137,7 @@ pub(super) fn rg_glob_scope_proven(
                         .is_ok()
                     })
             }
-            None => cwd.is_some_and(|cwd| {
-                std::fs::symlink_metadata(Path::new(cwd).join(target))
-                    .is_ok_and(|metadata| metadata.is_file())
-            }),
+            None => rg_unverified_root_proven(target, &filter, home_dir, cwd),
         },
     )
 }
@@ -174,7 +172,8 @@ fn filtered_content_search_scope_proven(
     clearance: Option<&PatternClearance>,
 ) -> bool {
     let Some(root) = listing_root(target, home_dir, cwd) else {
-        return absent_search_root(target, home_dir, cwd);
+        return absent_search_root(target, home_dir, cwd)
+            || note_tree_proven(target, Some(filter), home_dir, cwd);
     };
     (!super::read_paths::inside_agent_state_tree(&root, home_dir)
         || super::read_paths::agent_state_tree_holds_only_documents(&root, home_dir))
