@@ -54,35 +54,6 @@ pub fn overlay_changes(upper: &Path, root: &Path) -> Option<Vec<OverlayChange>> 
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-
-    #[test]
-    fn lists_new_files_and_copied_up_directories() {
-        let upper = tempfile::tempdir().unwrap();
-        let root = tempfile::tempdir().unwrap();
-        fs::create_dir(root.path().join("src")).unwrap();
-        fs::create_dir(upper.path().join("src")).unwrap();
-        fs::write(upper.path().join("src/new.txt"), b"new").unwrap();
-        fs::create_dir(upper.path().join("fresh")).unwrap();
-        let listed = overlay_changes(upper.path(), root.path()).unwrap();
-        let entry = |path: &str, whole: bool| OverlayChange {
-            path: PathBuf::from(path),
-            whole,
-        };
-        assert_eq!(
-            listed,
-            vec![
-                entry("fresh", true),
-                entry("src", false),
-                entry("src/new.txt", true),
-            ]
-        );
-    }
-}
-
 /// Opens the regular file at `relative` below `root` for reading, following
 /// no symlink at any component and never blocking on a special file. A
 /// session envelope keeps writing its upper layer while a sync reads it, so a
@@ -113,4 +84,33 @@ pub(super) fn open_beneath(root: &Path, relative: &Path) -> std::io::Result<std:
         };
     }
     Err(invalid())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn lists_new_files_and_copied_up_directories() {
+        let upper = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir(root.path().join("src")).unwrap();
+        fs::create_dir(upper.path().join("src")).unwrap();
+        fs::write(upper.path().join("src/new.txt"), b"new").unwrap();
+        fs::create_dir(upper.path().join("fresh")).unwrap();
+        let listed = overlay_changes(upper.path(), root.path()).unwrap();
+        let entry = |path: &str, whole: bool| OverlayChange {
+            path: PathBuf::from(path),
+            whole,
+        };
+        assert_eq!(
+            listed,
+            vec![
+                entry("fresh", true),
+                entry("src", false),
+                entry("src/new.txt", true),
+            ]
+        );
+    }
 }

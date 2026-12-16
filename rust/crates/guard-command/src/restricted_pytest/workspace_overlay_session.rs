@@ -248,7 +248,10 @@ pub(crate) fn sync(
                 Ok(wanted) => wanted,
                 Err(error) => break 'walk Err(error),
             };
-            match record.get(relative) {
+            // A child of a directory the sync replaces lands in the new, empty
+            // directory, so what was recorded for the old one does not apply.
+            let previous = if replaced { None } else { record.get(relative) };
+            match previous {
                 // The live path already holds what the envelope wants: a sync
                 // installed it but could not record it, or the host made the same
                 // change. Either way nothing is lost, so the record catches up.
@@ -268,7 +271,12 @@ pub(crate) fn sync(
                 Some(previous) if !replaced && holds(previous, &wanted) => {
                     // A directory a sync created keeps its final mode, set
                     // again here in case an earlier sync stopped before it.
-                    if change.kind == Kind::NewDirectory && apply.is_some() {
+                    // Once the workspace holds it, the envelope's copy reads
+                    // as copied up, so the record says who made it.
+                    let created_here = previous
+                        .strip_prefix(DIRECTORY)
+                        .is_some_and(|rest| rest.starts_with('@'));
+                    if created_here && apply.is_some() {
                         created.push((relative.clone(), false));
                     }
                     continue;
