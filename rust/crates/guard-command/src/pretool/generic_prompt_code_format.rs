@@ -201,7 +201,12 @@ pub(super) fn mask_code_format(value: &str) -> String {
         }
         format!("{}code-layout", &value[whole.start()..verb.start()])
     });
-    let paired = mask_formatter_pairs(&labelled, names_code, hardware);
+    let names_device_place = |text: &str| {
+        placed
+            .captures_iter(text)
+            .any(|place| !code_place(&place["place"], place_is_code, place_ends))
+    };
+    let paired = mask_formatter_pairs(&labelled, names_code, hardware, names_device_place);
     let value: &str = &paired;
     code.replace_all(value, |captures: &Captures| {
         let whole = captures.get(0).expect("whole match present");
@@ -238,9 +243,15 @@ pub(super) fn mask_code_format(value: &str) -> String {
 /// `check, format and test`. The pair counts only when its sentence names a
 /// formatter or a code word, only when nothing after `format` reads as its
 /// object (`lint and format the T7` keeps the verb), and never when the
-/// prompt handles hardware. The caller has already kept every prompt that
-/// names storage.
-fn mask_formatter_pairs(value: &str, names_code: &Regex, hardware: bool) -> String {
+/// prompt handles hardware or its sentence puts something `on` a place that is
+/// not code (`copy the repo onto the Samsung T7, then check and format`). The
+/// caller has already kept every prompt that names storage.
+fn mask_formatter_pairs(
+    value: &str,
+    names_code: &Regex,
+    hardware: bool,
+    names_device_place: impl Fn(&str) -> bool,
+) -> String {
     static PAIR: OnceLock<Regex> = OnceLock::new();
     static BARE_FORMATTER: OnceLock<Regex> = OnceLock::new();
     static NO_OBJECT: OnceLock<Regex> = OnceLock::new();
@@ -274,6 +285,7 @@ fn mask_formatter_pairs(value: &str, names_code: &Regex, hardware: bool) -> Stri
         let sentence = &value[begin..finish];
         if !no_object.is_match(&value[whole.end()..])
             || !(names_code.is_match(sentence) || bare_formatter.is_match(sentence))
+            || names_device_place(sentence)
         {
             return whole.as_str().to_owned();
         }
