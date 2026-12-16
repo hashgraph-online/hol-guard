@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Hashable
 from pathlib import Path
 from typing import cast
 
@@ -66,6 +67,8 @@ class _StandaloneLoader(_SkillLoader):
                 raise yaml.YAMLError("Skill field names must be plain string keys")
             # Use the same key as the resulting mapping, including equivalent numeric forms.
             identity: object = self.construct_object(key)
+            if not isinstance(identity, Hashable):
+                raise yaml.YAMLError("Invalid skill field key")
             if identity in seen:
                 raise yaml.YAMLError("Duplicate skill field")
             seen.add(identity)
@@ -120,6 +123,6 @@ def _parse_frontmatter(content: str, loader: type[_SkillLoader]) -> dict[str, ob
         return None
     try:
         parsed: object = yaml.load(frontmatter, Loader=loader)
-    except (AttributeError, KeyError, OverflowError, RecursionError, ValueError, yaml.YAMLError):
+    except (AttributeError, IndexError, KeyError, OverflowError, RecursionError, TypeError, ValueError, yaml.YAMLError):
         return None
     return cast("dict[str, object]", parsed) if isinstance(parsed, dict) else None

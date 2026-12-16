@@ -156,6 +156,10 @@ class TestCheckSkillFrontmatter:
             "metadata: {owner: first, owner: second}",
             "extra: {1: first, 1: second}",
             "extra: {1: first, 0x1: second}",
+            "extra: {!!seq key: value}",
+            "extra: {!!map key: value}",
+            "extra: {!!set key: value}",
+            "extra: {!!int '': value}",
         ],
     )
     def test_rejects_unsupported_skill_metadata(self, tmp_path, metadata):
