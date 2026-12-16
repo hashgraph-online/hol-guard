@@ -3,18 +3,17 @@
 //! `false` and a bare `:` set a status and do nothing else, exactly as `true`
 //! does, so a read beside one keeps its own answer.
 
-use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
+use crate::git_helper_fixture::{evaluate_on_path, github_controls};
 use serde_json::json;
 
+/// The answer a hook gets: it reports the search path the programs run from.
 fn evaluate(harness: &str, command: &str, root: &std::path::Path) -> String {
-    evaluate_pre_tool_envelope_with_context(
-        harness,
-        "PreToolUse",
+    evaluate_on_path(
+        (harness, "PreToolUse"),
         &json!({"tool_name":"bash", "tool_input":{"command":command}}),
-        None,
-        None,
-        root.to_str(),
-        root.to_str(),
+        (Some(&github_controls("default")), None),
+        (root.to_str(), root.to_str(), true),
+        std::env::var("PATH").unwrap(),
     )
     .minimum_action
 }
