@@ -17,6 +17,8 @@ fn a_listing_names_the_search_that_reads_its_files() {
         ("rg -l 'a b' src docs | head -1", "rg 'a b' src docs"),
         ("rg --files-with-matches a src", "rg a src"),
         ("rg -ll a src", "rg a src"),
+        // A value after `=` is not a run of flags.
+        ("rg -l a src -g='*.log'", "rg a src -g='*.log'"),
         ("rg -l --color never a src", "rg --color never a src"),
         ("grep -rl --color=auto a src", "grep -r --color=auto a src"),
         ("find docs -name '*.md' | head -1", "grep -rn . 'docs'"),
@@ -49,6 +51,10 @@ fn a_listing_that_prints_anything_but_whole_names_is_refused() {
         "rg -l --color always TODO src",
         "grep -rlZ TODO src",
         "grep '-rl' TODO src",
+        // The flags of `-ll` and `--files-with-matches` in another spelling.
+        "grep -r -l'l' TODO src",
+        "grep -r -\\l TODO src",
+        "grep -r --'files-with-matches' TODO src",
         "rg -l0 TODO src",
         "ls docs | head -1",
         "ls docs/* | head -1",

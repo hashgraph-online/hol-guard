@@ -306,6 +306,30 @@ fn keeps_lines(stage: &[String]) -> bool {
     }
 }
 
+/// `word` without the flag that prints names: nothing when it was only that
+/// flag. `None` for an option whose name holds a quote or an escape, since
+/// `-l'l'` is the flag `-ll` under another spelling. A value after `=` is kept
+/// as written.
+fn without_listing_flag(word: &str) -> Option<Option<String>> {
+    let Some(option) = word.strip_prefix('-').filter(|name| !name.is_empty()) else {
+        return Some(Some(word.to_owned()));
+    };
+    let (name, value) = option
+        .split_once('=')
+        .map_or((option, false), |(name, _)| (name, true));
+    if !name
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric() || character == '-')
+    {
+        return None;
+    }
+    if value || name.starts_with('-') {
+        return Some((name != "-files-with-matches").then(|| word.to_owned()));
+    }
+    let flags = name.replace('l', "");
+    Some((!flags.is_empty()).then(|| format!("-{flags}")))
+}
+
 /// The same search printing the matching lines instead of the names.
 fn search(program: &str, raw: &[String], arguments: &[String]) -> Option<Listing> {
     let shape = fanout::listing::shape(program, arguments).filter(|shape| !shape.null_separated)?;
@@ -327,23 +351,13 @@ fn search(program: &str, raw: &[String], arguments: &[String]) -> Option<Listing
     }) {
         return None;
     }
-    let names_only = |word: &str| {
-        word == "--files-with-matches"
-            || word
-                .strip_prefix('-')
-                .is_some_and(|flags| !flags.is_empty() && flags.chars().all(|flag| flag == 'l'))
-    };
-    let content: Vec<String> = raw
+    let content = raw
         .iter()
-        .filter(|word| !names_only(word))
-        .map(|word| {
-            if word.starts_with('-') && !word.starts_with("--") && word.len() > 2 {
-                word.replace('l', "")
-            } else {
-                word.clone()
-            }
-        })
-        .collect();
+        .map(|word| without_listing_flag(word))
+        .collect::<Option<Vec<_>>>()?
+        .into_iter()
+        .flatten()
+        .collect::<Vec<String>>();
     Some(Listing {
         roots: shape.roots.iter().map(|root| (*root).to_owned()).collect(),
         content: format!("{program} {}", content.join(" ")),

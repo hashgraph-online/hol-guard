@@ -191,6 +191,9 @@ const REVIEWED: &[&str] = &[
     // A name only the index holds would become two words.
     "git ls-files gone | xargs cat",
     "cat $(git ls-files gone)",
+    // `-l'l'` is `-ll`, and the glob after `-g=` is not a run of flags.
+    "cat $(grep -r -l'l' fixture deploy)",
+    "cat $(rg --hidden -l fixture deploy -g='.*l*')",
     // The operand is a pattern or an option's program, not a file.
     "rg --pre $(ls src/*.sh) fixture docs",
 ];
