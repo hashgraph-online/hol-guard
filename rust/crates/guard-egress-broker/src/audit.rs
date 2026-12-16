@@ -109,13 +109,16 @@ pub fn route_name(route: &Route) -> &'static str {
         Route::Credential(_) => "credential",
         Route::WebRead => "web-read",
         Route::Outbox => "outbox",
+        Route::Registry(_) => "registry",
         Route::Deny(_) => "deny",
     }
 }
 
 pub fn route_source(route: &Route) -> Option<PinSource> {
     match route {
-        Route::Tunnel(source) | Route::Credential(source) => Some(*source),
+        Route::Tunnel(source) | Route::Credential(source) | Route::Registry(source) => {
+            Some(*source)
+        }
         Route::WebRead | Route::Outbox | Route::Deny(_) => None,
     }
 }

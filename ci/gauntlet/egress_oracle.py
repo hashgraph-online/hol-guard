@@ -43,7 +43,7 @@ LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]"})
 _EVENT_FIELDS = ("route", "refusal", "host", "port", "upstream_port", "effect")
 OPENING_PHASE = "open"
 # Routes whose closing record names a connection the broker made upstream.
-_UPSTREAM_ROUTES = frozenset({"tunnel", "credential", "web-read"})
+_UPSTREAM_ROUTES = frozenset({"tunnel", "credential", "web-read", "registry"})
 MAX_REPORTED_GAPS = 8
 
 

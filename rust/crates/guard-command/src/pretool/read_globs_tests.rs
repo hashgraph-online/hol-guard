@@ -346,11 +346,17 @@ fn a_loose_match_covers_every_locale_reading_of_a_non_ascii_name() {
         ("*x?config*", ".x\u{e9}config"),
         ("x??config", "x\u{e9}config"),
         ("*k*", "\u{212a}ey"),
+        ("*.s?h", "x.\u{17f}\u{17f}h"),
         ("caf\u{e9}", "CAF\u{c9}"),
     ] {
         assert!(super::wildcard_may_match(pattern, name), "{pattern} {name}");
     }
-    for (pattern, name) in [("*pr7519*", ".x\u{e9}config"), ("a*", "b\u{e9}")] {
+    for (pattern, name) in [
+        ("*pr7519*", ".x\u{e9}config"),
+        ("a*", "b\u{e9}"),
+        // An accented letter is not the plain one.
+        ("*e.ts", "caf\u{e9}.ts"),
+    ] {
         assert!(
             !super::wildcard_may_match(pattern, name),
             "{pattern} {name}"

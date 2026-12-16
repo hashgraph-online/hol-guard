@@ -228,6 +228,7 @@ impl Rig {
             outbox: None,
             packs: Default::default(),
             release: None,
+            packages: None,
         }
     }
 
