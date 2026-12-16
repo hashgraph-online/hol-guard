@@ -117,6 +117,13 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-runtime-windows-process --lib restricted_output_launch -- --nocapture
+    - name: Test the browser protocol relay on Windows
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-browser-relay --lib
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib -- browser_relay mcp_relay_started_browser mcp_relay_browser
     - name: Upload the Windows native runtime
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:

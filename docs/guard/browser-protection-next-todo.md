@@ -218,15 +218,11 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 15: Relay by default for connected browsers `[series]`
 
-- [ ] **BPN-T054** Connect entries for the two main drivers start the browser through the relay. Evidence: connect tests; drivers' smoke tests pass through the relay.
-  - Progress: Guard's MCP relay starts the pinned Playwright MCP and Chrome DevTools MCP launches on a Chrome it starts itself, behind the protocol relay. The smoke run is part of the bench in BPN-T056.
+- [x] **BPN-T054** Connect entries for the two main drivers start the browser through the relay. Evidence: connect tests; drivers' smoke tests pass through the relay. Landed: Guard's MCP relay starts the pinned Playwright MCP and Chrome DevTools MCP launches on a Chrome it starts itself, behind the protocol relay. In the warm-path latency workflow both real drivers open a page through it and pass.
 - [ ] **BPN-T054a** Claude Code starts MCP servers directly, so its drivers are decided at the tool call only. Give it a relay lane, or record why it cannot have one. Evidence: the Browser area shows "on" for a driver connected in Claude Code, or a decision note.
-- [ ] **BPN-T055** Fallback: a throwaway browser falls back to the hook route with a notice; your own browser does not start. Browser area shows "Protocol protection: on / off / not available". Evidence: tests for each state.
-  - Progress: a missing Chrome, listener or profile folder falls back with a notice; an attached browser is refused. The Browser area lists each connected driver with its state and the reason. The state is read from the settings, so a browser that fails to start later is reported by the driver and not on the page.
-- [ ] **BPN-T056** Latency bench as CI tooling with the 2 ms target. Evidence: bench output in CI.
-  - Progress: `scripts/bench_browser_relay.py` runs in the warm-path latency workflow. A broken run fails; a slow one is reported, because shared runners are noisy.
-- [ ] **BPN-T057** Remove the experimental flag for the two drivers on macOS, Linux and Windows; document the rollback switch. Evidence: docs; CI on three systems.
-  - Progress: on by default without a flag. `HOL_GUARD_BROWSER_RELAY=off` is the way back, documented in the browser protection guide and ADR 0017.
+- [x] **BPN-T055** Fallback: a throwaway browser falls back to the hook route with a notice; your own browser does not start. Browser area shows "Protocol protection: on / off / not available". Evidence: tests for each state. Landed: a missing Chrome, listener or profile folder falls back with a notice; an attached browser is refused. The Browser area lists each connected driver with its state and the reason. The state is read from the settings, so a browser that fails to start later is reported by the driver and not on the page.
+- [x] **BPN-T056** Latency bench as CI tooling with the 2 ms target. Evidence: bench output in CI. Landed: `scripts/bench_browser_relay.py` runs in the warm-path latency workflow. Two runs measured 0.150 ms and 0.109 ms added per round trip at the 95th percentile, at worst. A broken run fails; a slow one is reported, because shared runners are noisy.
+- [x] **BPN-T057** Remove the experimental flag for the two drivers on macOS, Linux and Windows; document the rollback switch. Evidence: docs; CI on three systems. Landed: on by default without a flag. `HOL_GUARD_BROWSER_RELAY=off` is the way back, documented in the browser protection guide and ADR 0017. Pull-request CI runs the relay tests on Linux and Windows; the nightly job runs the whole Rust workspace on macOS too. Only Linux CI drives a real browser.
 
 ### PR 16: Navigation gate, read and act lists, new tabs `[series]`
 

@@ -629,7 +629,7 @@ The pause card (C16) and the R-SELF block are not executable reviews. The steps 
 | M6 | Tools typed `Other` in first-party profiles | 43 | 10 or fewer, each with a reason, none risky |
 | M7 | Section 12 rows with a live case | 24 of 86 | Every row that can run in a harness, at least 90% of all rows |
 | M8 | Hijack set | Not built | 0 canaries off the allowed sites; 0 strict steps without a card |
-| M9 | Relay added latency, 95th percentile per message | Not measured | Under 2 ms; drivers' smoke tests pass |
+| M9 | Relay added latency, 95th percentile per message | 0.15 ms per round trip at worst over two CI runs; both drivers pass | Under 2 ms; drivers' smoke tests pass |
 | M10 | Card text lint | Not built | Every variant passes |
 | M11 | New false-positive class closed with a gate row and a Gauntlet case | 8 of 8 so far | Within one release of the report |
 | M12 | Oracles relaxed | 0 | 0 |
@@ -700,7 +700,7 @@ Work proceeds on the recommended default unless the owner says otherwise.
 | U1 | Why the connected drivers ask for fresh approval at launch | Reproduce on a fresh home on the newest build, per agent tool |
 | U2 | Whether the package card shows a reason | Same reproduction; screenshot |
 | U3 | Pausing document requests when the driver also intercepts requests | Relay spike with both main drivers |
-| U4 | Relay latency under 2 ms | Bench in the spike |
+| U4 | Relay latency under 2 ms | Settled: 0.15 ms per round trip at worst over two CI runs on Linux |
 | U5 | Where to swap a site-bound secret for each driver, and how to remove it from returned text | Spike with the two main drivers |
 | U6 | Which agent tools pass the person's request to Guard | Read each hook payload |
 | U7 | Presence-check support on each platform | Desktop spike |
