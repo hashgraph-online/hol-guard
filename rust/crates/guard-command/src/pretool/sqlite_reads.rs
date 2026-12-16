@@ -1,8 +1,8 @@
 //! Read-only `sqlite3` queries against a local database file.
 //!
-//! The shipped shape is `sqlite3 [OUTPUT OPTIONS] FILE "select ..."`: the CLI
-//! opens the named database, runs one statement and exits. Only that shape is
-//! proven. Every statement must be a `SELECT` (or a `WITH` whose body is
+//! The shipped shape is `sqlite3 [OUTPUT OPTIONS] FILE "select ..." [...]`:
+//! the CLI opens the named database, runs each SQL argument in turn and exits.
+//! Only that shape is proven. Every statement must be a `SELECT` (or a `WITH` whose body is
 //! one), because SQLite accepts a data-modifying statement wherever a query
 //! fits, so each statement after a `;` is read the same way as the first.
 //! The schema-describing pragmas (`table_info`, `index_list` and the like) are
@@ -56,22 +56,6 @@ const WRITE_WORDS: &[&str] = &[
     "vacuum",
 ];
 
-/// Functions that reach outside the database: the file helpers and the archive
-/// and page extensions the shipped CLI builds in, plus extension loading. These
-/// are ordinary words as well, so only a call is refused.
-const UNSAFE_FUNCTIONS: &[&str] = &[
-    "edit",
-    "fsdir",
-    "fts3_tokenizer",
-    "load_extension",
-    "readfile",
-    "sqlar_compress",
-    "sqlar_uncompress",
-    "sqlite_dbpage",
-    "writefile",
-    "zipfile",
-];
-
 pub(super) fn safe_sqlite3_arguments(
     arguments: &[String],
     context: super::PathContext<'_>,
@@ -92,12 +76,15 @@ fn admitted(
     context: super::PathContext<'_>,
     startup_file_absent: impl FnOnce() -> bool,
 ) -> bool {
-    let Some((database, statement)) = parse(arguments) else {
+    let Some((database, statements)) = parse(arguments) else {
         return false;
     };
     database_argument(database, context)
-        && (read_only_statement(statement)
-            || super::sqlite_dot_reads::describing_dot_command(statement))
+        && statements.iter().all(|statement| {
+            !super::sqlite_dot_reads::script_file_name(statement)
+                && (read_only_statement(statement)
+                    || super::sqlite_dot_reads::describing_dot_command(statement))
+        })
         && startup_file_absent()
 }
 
@@ -114,7 +101,10 @@ pub(super) fn segment_without_query_literals(segment: &crate::CommandSegmentV1) 
     {
         return None;
     }
-    let (_, statement) = parse(&segment.arguments)?;
+    let (_, statements) = parse(&segment.arguments)?;
+    let &[statement] = statements.as_slice() else {
+        return None;
+    };
     // Tokenization can reduce shell arithmetic to a numeric placeholder.
     // Refuse the exemption before that can hide an environment reference.
     if segment.text.contains('`')
@@ -159,9 +149,10 @@ fn literal_dollars(raw: &str, statement: &str) -> bool {
         })
 }
 
-/// The database path and the one statement, or `None` when any other option,
-/// operand or count appears.
-fn parse(arguments: &[String]) -> Option<(&str, &str)> {
+/// The database path and the statements after it, or `None` when any other
+/// option appears. The CLI runs each SQL argument in turn, as if joined by
+/// `;`, so every one is read the same way; at most eight are taken.
+fn parse(arguments: &[String]) -> Option<(&str, Vec<&str>)> {
     let mut operands: Vec<&str> = Vec::new();
     let mut index = 0;
     while index < arguments.len() {
@@ -183,8 +174,10 @@ fn parse(arguments: &[String]) -> Option<(&str, &str)> {
             return None;
         }
     }
-    match operands.as_slice() {
-        [database, statement] => Some((database, statement)),
+    match operands.split_first() {
+        Some((database, statements)) if (1..=8).contains(&statements.len()) => {
+            Some((database, statements.to_vec()))
+        }
         _ => None,
     }
 }
@@ -294,14 +287,21 @@ fn comparison_operand(prefix: &str) -> bool {
 /// split at each `;` outside a literal. A doubled `''` closes and reopens the
 /// literal, which leaves the same text blanked. `None` when a literal never
 /// closes, or when one stands where a call's name would: SQLite does not call
-/// a quoted name, so that shape is refused rather than reasoned about.
+/// a quoted name, so that shape is refused rather than reasoned about. A
+/// literal that spells a file-reading table is refused as well, because
+/// SQLite accepts a single-quoted table name: `FROM 'fsdir'` is the table.
 fn masked_statements(text: &str, comparisons_only: bool) -> Option<Vec<String>> {
     let mut statements = Vec::new();
     let mut current = String::new();
+    let mut literal = String::new();
     let mut quoted = false;
     let mut letters = text.chars();
     while let Some(letter) = letters.next() {
         if letter == '\'' {
+            if quoted && names_a_table_function(&literal) {
+                return None;
+            }
+            literal.clear();
             if comparisons_only
                 && !quoted
                 && !current.ends_with('\'')
@@ -315,6 +315,7 @@ fn masked_statements(text: &str, comparisons_only: bool) -> Option<Vec<String>> 
                 return None;
             }
         } else if quoted {
+            literal.push(letter);
             current.push(' ');
         } else if letter == ';' {
             statements.push(std::mem::take(&mut current));
@@ -327,6 +328,11 @@ fn masked_statements(text: &str, comparisons_only: bool) -> Option<Vec<String>> 
     }
     statements.push(current);
     Some(statements)
+}
+
+fn names_a_table_function(literal: &str) -> bool {
+    let name = literal.trim().to_ascii_lowercase();
+    super::sqlite_dot_reads::TABLE_FUNCTIONS.contains(&name.as_str())
 }
 
 /// One `SELECT` whose literals are already blanked.
@@ -352,7 +358,8 @@ fn read_only_select(text: &str) -> bool {
             return words.get(index + 1).map(|next| next.name) != Some("into");
         }
         !(WRITE_WORDS.contains(&word.name)
-            || (word.called && UNSAFE_FUNCTIONS.contains(&word.name)))
+            || super::sqlite_dot_reads::TABLE_FUNCTIONS.contains(&word.name)
+            || (word.called && super::sqlite_dot_reads::UNSAFE_FUNCTIONS.contains(&word.name)))
     })
 }
 

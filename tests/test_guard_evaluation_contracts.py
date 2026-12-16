@@ -243,7 +243,7 @@ def test_evidence_package_verification_accepts_another_hosts_absolute_paths(tmp_
     validate_evaluation_profile(profile, portable=True)
     validate_evaluation_result(result, profile, portable=True)
 
-    packaged = evidence_package_module._package_bytes(profile, result)
+    packaged = evidence_package_module._package_bytes(profile, result, portable=True)
     assert verify_evaluation_evidence_package(packaged)["profileId"] == profile["profileId"]
 
 

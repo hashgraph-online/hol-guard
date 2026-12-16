@@ -77,7 +77,7 @@ fn every_card_variant_passes_the_text_lint() {
             for step in all_steps() {
                 for chips in chip_sets {
                     for site in [Some("app.example.test"), None] {
-                        let title = headline(agent, verb, site);
+                        let title = headline(agent, verb, verb_phrase(verb), site);
                         let line = if_you_allow(verb, step, chips, site, verb_phrase(verb));
                         let label = always_allow_label(verb, step, chips, site);
                         let problems = card_text_problems(&title, &line, &label);
@@ -139,5 +139,25 @@ fn the_examples_in_the_prd_read_as_written() {
     assert_eq!(
         always_allow_label(Navigate, None, &[], None),
         "Always allow this step"
+    );
+}
+
+#[test]
+fn a_header_read_is_named_in_the_headline_and_the_saved_answer() {
+    let site = Some("app.example.test");
+    let headers = [BrowserSensitiveSurfaceV1::AuthHeaders];
+    let verb = BrowserVerbV1::CookieRead;
+    let phrase = "read cookies or sign-in headers";
+    for place in [site, None] {
+        let title = headline("Claude Code", verb, phrase, place);
+        let line = if_you_allow(verb, None, &headers, place, phrase);
+        let label = always_allow_label(verb, None, &headers, place);
+        assert!(title.contains(phrase) && line.contains(phrase));
+        let problems = card_text_problems(&title, &line, &label);
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+    assert_eq!(
+        always_allow_label(verb, None, &headers, site),
+        "Always allow reading cookies and sign-in headers on app.example.test"
     );
 }

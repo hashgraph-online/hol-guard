@@ -43,8 +43,12 @@ BACKFILLED_CASES = (
     "omp-native-shell-brace-sequence-loops",
     "omp-native-shell-seq-count-loops",
     "omp-native-shell-cd-then-long-read-loops",
+    "omp-native-guard-subcommand-help-reads",
+    "omp-native-shell-cd-then-brace-list-reads",
+    "omp-native-shell-cd-then-git-reads-of-a-named-file",
     "omp-native-shell-grouped-wait-loops",
     "omp-native-shell-clock-poll-loops",
+    "omp-native-shell-default-operand-single-quotes",
     "omp-native-shell-counted-poll-loops",
     "omp-native-shell-counted-polls-read-after-the-loop",
     "omp-native-shell-quoted-dollar-in-printed-reads",
@@ -52,6 +56,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-clock-compares-and-branches",
     "omp-native-shell-interpreter-version-substitutions",
     "omp-native-cd-folder-grep-unmatched-glob",
+    "omp-native-git-route-read-after-cd",
     "omp-native-tool-version-banners",
     "omp-native-shell-tool-named-variables",
     "omp-native-shell-cd-then-clean-output-then-build",
@@ -94,6 +99,12 @@ def _run(command: str, workspace: Path, home: Path, stub_dir: Path | None = None
         "LANG": "C.UTF-8",
         "PATH": f"{stub_dir}{os.pathsep}{path}" if stub_dir else path,
     }
+    if native := os.environ.get("HOL_GUARD_NATIVE_BINARY"):
+        # `hol-guard <verb> --help` is answered by the native runtime this lane was built with.
+        # The launcher reads the override only in `force` mode. The shared fixture picks `auto`
+        # outside the regression lane, so the case names the mode itself.
+        environment["HOL_GUARD_NATIVE_BINARY"] = native
+        environment["HOL_GUARD_NATIVE"] = "force"
     return subprocess.run(
         ["bash", "-c", command], cwd=workspace, env=environment, capture_output=True, text=True, timeout=60
     )
@@ -105,6 +116,8 @@ def _run(command: str, workspace: Path, home: Path, stub_dir: Path | None = None
 )
 @pytest.mark.parametrize("scenario_id", BACKFILLED_CASES)
 def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) -> None:
+    if scenario_id == "omp-native-guard-subcommand-help-reads" and not os.environ.get("HOL_GUARD_NATIVE_BINARY"):
+        pytest.skip("needs a lane that built the native runtime")
     # A space in the fixture path checks the quoting the live runner applies.
     fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
     scenario = SCENARIOS[scenario_id].render(

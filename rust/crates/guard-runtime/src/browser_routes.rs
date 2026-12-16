@@ -10,6 +10,7 @@
 //! | `/v1/browser/grants/revoke`            | POST   | revokes it when the proof matches   |
 //! | `/v1/browser/sites...`                 |        | see `browser_sites_routes.rs`       |
 //! | `/v1/browser/sites/block...`           |        | see `browser_site_block_routes.rs`  |
+//! | `/v1/browser/asks...`                  |        | see `browser_ask_expiry.rs`         |
 //!
 //! The daemon edge authenticates the caller (`daemon_edge_browser.rs`) and
 //! hands the request here with the store open. A challenge is bound to the
@@ -31,6 +32,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::browser_ask_expiry as asks;
 use crate::browser_drivers_route as drivers;
 use crate::browser_grant_shape::{grant_shape, MCP_GRANT_PREFIX, SITE_GRANT_PREFIX};
 use crate::browser_session_store::{live_browser_sessions, profile_mode_text, BrowserSession};
@@ -65,6 +67,7 @@ pub fn owns(method: &str, path: &str) -> bool {
         ("GET", SESSIONS | GRANTS | drivers::DRIVERS) | ("POST", REVOKE_PREVIEW | REVOKE)
     ) || sites::owns(method, path)
         || block::owns(method, path)
+        || asks::owns(method, path)
 }
 
 /// What a route reads besides the request.
@@ -129,6 +132,9 @@ pub fn answer(
     }
     if block::owns(method, path) {
         return Some(block::answer(ledger, context, path, body));
+    }
+    if asks::owns(method, path) {
+        return Some(Step::Done(asks::answer(context, path, body)));
     }
     if !owns(method, path) {
         return None;

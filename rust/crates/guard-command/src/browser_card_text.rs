@@ -62,8 +62,8 @@ fn verb_noun(verb: BrowserVerbV1) -> &'static str {
         ProfileManage => "browser account changes",
         AuthenticatorManage => "passkey use",
         AppInstall => "app installs",
-        Record => "screen recording",
-        Emulate => "device pretending",
+        Record => "browser recording",
+        Emulate => "imitating another device or place",
         Delegate => "handing work to other agents",
         Other => "this kind of step",
     }
@@ -71,6 +71,10 @@ fn verb_noun(verb: BrowserVerbV1) -> &'static str {
 
 fn types_password(verb: BrowserVerbV1, chips: &[BrowserSensitiveSurfaceV1]) -> bool {
     verb == BrowserVerbV1::Type && chips.contains(&BrowserSensitiveSurfaceV1::PasswordField)
+}
+
+fn reads_headers(verb: BrowserVerbV1, chips: &[BrowserSensitiveSurfaceV1]) -> bool {
+    verb == BrowserVerbV1::CookieRead && chips.contains(&BrowserSensitiveSurfaceV1::AuthHeaders)
 }
 
 /// The Always allow button. It names what the saved answer covers: this kind of step, with this
@@ -87,6 +91,7 @@ pub fn always_allow_label(
     let what = match step {
         Some(kind) => format!("{} steps", step_word(kind)),
         None if types_password(verb, chips) => "passwords".to_owned(),
+        None if reads_headers(verb, chips) => "reading cookies and sign-in headers".to_owned(),
         None => verb_noun(verb).to_owned(),
     };
     format!("Always allow {what} on {site}")

@@ -8,6 +8,9 @@ use std::os::unix::fs::DirBuilderExt;
 use super::overlay::OverlayRoot;
 use super::plan_check::Plan;
 use super::*;
+#[cfg(not(target_os = "linux"))]
+#[path = "contained_workspace_sink_box_marks.rs"]
+mod box_marks;
 #[path = "contained_workspace_sink_environment.rs"]
 mod environment_setup;
 pub(super) use environment_setup::{restricted_environment, session_environment};
@@ -46,11 +49,13 @@ pub(super) struct Launch<'a> {
     /// can count this run's denials. Linux has no such log.
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub(super) run_id: Option<&'a str>,
+    /// Keeps each change the run makes in the workspace before it lands.
+    pub(super) journal: &'a super::journal::Keeper,
 }
 
 impl Launch<'_> {
     pub(super) fn contained(&self, argv: &[String]) -> Outcome<i32> {
-        self.contained_with(argv, self.exec_roots)
+        self.contained_with(argv, self.exec_roots, Some(self.journal))
     }
 
     /// Run one of the runtime's own probes in this run's box: the same box
@@ -58,10 +63,15 @@ impl Launch<'_> {
     pub(super) fn probe(&self, argv: &[String], executable: &str) -> Outcome<i32> {
         let mut exec_roots = self.exec_roots.to_vec();
         exec_roots.push(executable.to_owned());
-        self.contained_with(argv, &exec_roots)
+        self.contained_with(argv, &exec_roots, None)
     }
 
-    fn contained_with(&self, argv: &[String], exec_roots: &[String]) -> Outcome<i32> {
+    fn contained_with(
+        &self,
+        argv: &[String],
+        exec_roots: &[String],
+        journal: Option<&super::journal::Keeper>,
+    ) -> Outcome<i32> {
         let private_root = path_text(&self.private.path)?;
         let mut environment = restricted_environment(
             self.workspace_text,
@@ -101,7 +111,7 @@ impl Launch<'_> {
                     )
                 })?;
         }
-        self.sandboxed(argv, &environment, exec_roots)
+        self.sandboxed(argv, &environment, exec_roots, journal)
     }
 
     /// Run the command under this host's sandbox: a Seatbelt profile.
@@ -111,7 +121,10 @@ impl Launch<'_> {
         argv: &[String],
         environment: &BTreeMap<String, String>,
         exec_roots: &[String],
+        journal: Option<&super::journal::Keeper>,
     ) -> Outcome<i32> {
+        // Every process the box holds ends with the run (GSB-T051).
+        let marks = box_marks::Marks::for_run(self.guard_home)?;
         let profile = native(
             "macos_profile",
             json!({
@@ -138,6 +151,8 @@ impl Launch<'_> {
                     "{}{id}",
                     guard_command::restricted_pytest::DENIAL_TAG_PREFIX
                 )),
+                "box_marker": marks.marker(),
+                "box_sentinel": marks.sentinel(),
             }),
         )?;
         let Value::String(profile) = profile else {
@@ -150,16 +165,21 @@ impl Launch<'_> {
             "--".to_owned(),
         ];
         backend.extend(argv.iter().cloned());
-        process::run_backend(
-            &backend,
-            environment,
-            self.workspace,
-            &self.private.path,
-            self.signals,
-            RUN_TIMEOUT_SECONDS,
-            process::Notes::Workspace(&|| self.loopback.keep()),
-            self.run_id.is_some(),
-        )
+        super::journal::around(journal, self.workspace, &self.plan.linked_git, || {
+            let code = process::run_backend(
+                &backend,
+                environment,
+                self.workspace,
+                &self.private.path,
+                self.signals,
+                RUN_TIMEOUT_SECONDS,
+                process::Notes::Workspace(&|| self.loopback.keep()),
+                self.run_id.is_some(),
+            );
+            // Before the journal closes, so nothing left running writes after.
+            marks.end_all(&self.signals.output);
+            code
+        })
     }
 
     /// Run the command under this host's sandbox: a bubblewrap overlay.
@@ -177,6 +197,7 @@ impl Launch<'_> {
         argv: &[String],
         environment: &BTreeMap<String, String>,
         exec_roots: &[String],
+        journal: Option<&super::journal::Keeper>,
     ) -> Outcome<i32> {
         let workspace = std::fs::canonicalize(self.workspace).map_err(|_| {
             Failure::new(
@@ -263,7 +284,17 @@ impl Launch<'_> {
             applied["linked_git"] = self.plan.linked_git.clone();
             applied["shared_upper"] = Value::String(path_text(&overlay.shared_upper())?);
         }
+        let mut layers = vec![(overlay.upper(), workspace.clone())];
+        if let Some(common) = self.plan.linked_git.get("common").and_then(Value::as_str) {
+            layers.push((overlay.shared_upper(), PathBuf::from(common)));
+        }
         let outage = ran.is_err();
+        // Check every layer before keeping its undo record, so a change the
+        // copy back refuses leaves no record that would restore over later
+        // edits. The apply below checks again and applies.
+        native("check_workspace_overlay", applied.clone())
+            .map_err(|copy| super::overlay::copy_back_failure(copy, outage))?;
+        super::journal::keep_layers(journal, &layers)?;
         native("apply_workspace_overlay", applied)
             .map_err(|copy| super::overlay::copy_back_failure(copy, outage))?;
         // Its writes were kept, so the outage cannot claim it never ran.

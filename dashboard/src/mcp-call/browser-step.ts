@@ -13,6 +13,8 @@ const STEP_TEXT: Record<GuardBrowserStepKindV1, string> = {
 };
 
 const MAX_NAME_CHARS = 80;
+// Characters that reorder or hide text. Guard Core drops them too; an older Core may not.
+const HIDDEN_CHARS = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff]", "g");
 
 /** The card's high-stakes step, or null for a routine step or an unknown kind. */
 export function parseBrowserStep(value: unknown): GuardBrowserCardStepV1 | null {
@@ -20,7 +22,7 @@ export function parseBrowserStep(value: unknown): GuardBrowserCardStepV1 | null 
   const record = value as Record<string, unknown>;
   const kind = record.kind;
   if (typeof kind !== "string" || !Object.hasOwn(STEP_TEXT, kind)) return null;
-  const name = typeof record.agent_named === "string" ? record.agent_named.trim() : "";
+  const name = typeof record.agent_named === "string" ? record.agent_named.replace(HIDDEN_CHARS, "").trim() : "";
   return {
     kind: kind as GuardBrowserStepKindV1,
     agent_named: name.length > 0 ? [...name].slice(0, MAX_NAME_CHARS).join("") : null,
@@ -38,6 +40,6 @@ export function browserStepConsequence(step: GuardBrowserCardStepV1, site: strin
     : "";
   return {
     tone: "danger",
-    text: `This step on ${on} ${STEP_TEXT[step.kind]}. A site grant never covers it, so Guard asks each time.${said}`,
+    text: `This step on ${on} ${STEP_TEXT[step.kind]}. A site grant never covers it.${said}`,
   };
 }

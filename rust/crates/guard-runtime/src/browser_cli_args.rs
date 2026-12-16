@@ -34,6 +34,8 @@ pub(super) enum Action {
     Connect {
         driver: String,
         harness: String,
+        /// An exact version to pin instead of the one Guard ships with.
+        pin: Option<String>,
     },
 }
 
@@ -43,7 +45,8 @@ const EXPLAIN_USAGE: &str =
     "usage: hol-guard browser explain --driver DRIVER --tool TOOL [--args TOOL_ARGUMENTS] [--card] [--json]";
 const REPORT_USAGE: &str = "usage: hol-guard browser report-prompt REQUEST_ID [--json]";
 const WHY_USAGE: &str = "usage: hol-guard browser why {REQUEST_ID,last} [--json]";
-const CONNECT_USAGE: &str = "usage: hol-guard browser connect DRIVER --harness HARNESS [--json]";
+const CONNECT_USAGE: &str =
+    "usage: hol-guard browser connect DRIVER --harness HARNESS [--pin VERSION] [--json]";
 
 const HELP: &str =
     "usage: hol-guard browser {explain,report-prompt,why,connect,status,sites,grants,relay} ...
@@ -105,11 +108,14 @@ options:
   --json      Print the native answer as JSON
 ";
 
-const CONNECT_HELP: &str = "usage: hol-guard browser connect DRIVER --harness HARNESS [--json]
+const CONNECT_HELP: &str =
+    "usage: hol-guard browser connect DRIVER --harness HARNESS [--pin VERSION] [--json]
 
 Preview the MCP server entry that connects a browser driver to an AI tool, and print a signed HOL
 Guard link where the user confirms it. Nothing is written from the terminal: the entry is added only
 after the user confirms the preview in HOL Guard. The entry uses an isolated browser profile.
+Guard pins the version it ships with unless --pin names another exact version; that version's card
+says when it is younger than the 7-day cool-down or came from another publisher.
 
 positional arguments:
   DRIVER             browser.playwright-mcp or browser.chrome-devtools-mcp (or playwright,
@@ -118,6 +124,7 @@ positional arguments:
 options:
   -h, --help         show this help message and exit
   --harness HARNESS  claude-code, codex or cursor
+  --pin VERSION      an exact published version to pin, such as 1.2.3
   --json             Print the preview and link as JSON
 ";
 
@@ -152,6 +159,7 @@ struct Seen {
     arguments: Option<String>,
     card: bool,
     harness: Option<String>,
+    pin: Option<String>,
     positionals: Vec<String>,
 }
 
@@ -159,7 +167,7 @@ fn allowed(command: &str, option: &str) -> bool {
     match option {
         "--json" | "--guard-home" => true,
         "--driver" | "--tool" | "--args" | "--card" => command == "explain",
-        "--harness" => command == "connect",
+        "--harness" | "--pin" => command == "connect",
         _ => false,
     }
 }
@@ -205,6 +213,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, (&'static str, String)> {
             "--driver" => seen.driver = Some(words.value(&option).map_err(|e| (usage, e))?),
             "--tool" => seen.tool = Some(words.value(&option).map_err(|e| (usage, e))?),
             "--harness" => seen.harness = Some(words.value(&option).map_err(|e| (usage, e))?),
+            "--pin" => seen.pin = Some(words.value(&option).map_err(|e| (usage, e))?),
             _ => seen.arguments = Some(words.value(&option).map_err(|e| (usage, e))?),
         }
     }
@@ -320,6 +329,10 @@ fn connect(mut seen: Seen) -> Result<Parsed, (&'static str, String)> {
     Ok(Parsed::Run(Command {
         guard_home: seen.guard_home,
         json: seen.json,
-        action: Action::Connect { driver, harness },
+        action: Action::Connect {
+            driver,
+            harness,
+            pin: seen.pin,
+        },
     }))
 }

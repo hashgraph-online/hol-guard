@@ -19,6 +19,9 @@ use crate::{
 
 #[path = "browser_cli_args.rs"]
 mod args;
+#[cfg(test)]
+#[path = "browser_cli_connect_tests.rs"]
+mod connect_tests;
 #[path = "browser_cli_render.rs"]
 mod render;
 #[cfg(test)]
@@ -97,9 +100,19 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
             return 2;
         }
     };
-    if let Action::Connect { driver, harness } = &command.action {
+    if let Action::Connect {
+        driver,
+        harness,
+        pin,
+    } = &command.action
+    {
         let home = command.guard_home.as_deref();
-        return browser_connect_cli::run(home, driver, harness, command.json, out, err);
+        let request = browser_connect_cli::Request {
+            driver,
+            harness,
+            pin: pin.as_deref(),
+        };
+        return browser_connect_cli::run(home, &request, command.json, out, err);
     }
     let result = match &command.action {
         Action::Explain {

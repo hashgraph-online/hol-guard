@@ -13,8 +13,8 @@
 use guard_contracts::{
     provider_id_is_valid, BrowserActionV2, BrowserCardChoiceV1, BrowserCardDetailV1,
     BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserCardSiteV1, BrowserCardStepV1,
-    BrowserCardV1, BrowserInputPreviewClassV1, BrowserVerbV1, ProviderVerdictV1,
-    BROWSER_CARD_MAX_REASON_LABELS, PROVIDER_CARD_MAX_ROWS,
+    BrowserCardV1, BrowserInputPreviewClassV1, BrowserSensitiveSurfaceV1, BrowserVerbV1,
+    ProviderVerdictV1, BROWSER_CARD_MAX_REASON_LABELS, PROVIDER_CARD_MAX_ROWS,
 };
 
 use crate::browser_card_site;
@@ -121,32 +121,60 @@ pub(crate) fn verb_phrase(verb: BrowserVerbV1) -> &'static str {
         ProfileManage => "switch browser accounts",
         AuthenticatorManage => "use a passkey or security key",
         AppInstall => "install an app",
-        Record => "record the screen",
-        Emulate => "pretend to be another device",
+        Record => "record the browser",
+        Emulate => "imitate another device or place",
         Delegate => "hand browser work to another agent",
         Other => "control the browser",
     }
 }
 
-pub(crate) fn headline(agent: &str, verb: BrowserVerbV1, site: Option<&str>) -> String {
+/// The phrase for one action. A sign-in header tool is typed `CookieRead` and carries the
+/// auth-headers surface (PRD B1). That surface can also come from a schema property name alone,
+/// so the card names both and never drops the cookie warning.
+fn action_phrase(action: &BrowserActionV2) -> &'static str {
+    let headers = action
+        .sensitive_surface_flags
+        .contains(&BrowserSensitiveSurfaceV1::AuthHeaders);
+    if action.verb == BrowserVerbV1::CookieRead && headers {
+        return "read cookies or sign-in headers";
+    }
+    verb_phrase(action.verb)
+}
+
+pub(crate) fn headline(
+    agent: &str,
+    verb: BrowserVerbV1,
+    phrase: &str,
+    site: Option<&str>,
+) -> String {
     match (verb, site) {
         (BrowserVerbV1::Navigate, Some(site)) => format!("{agent} wants to open {site}"),
         (BrowserVerbV1::Navigate, None) => format!("{agent} wants to open a page"),
-        (_, Some(site)) => format!("{agent} wants to {} on {site}", verb_phrase(verb)),
-        (_, None) => format!("{agent} wants to {} in the browser", verb_phrase(verb)),
+        (_, Some(site)) => format!("{agent} wants to {phrase} on {site}"),
+        (_, None) => format!("{agent} wants to {phrase} in the browser"),
     }
 }
 
 /// The high-stakes step, with the name the agent gave the element (BPN-T044). The name is the
-/// agent's description, so surfaces attribute it to the agent.
+/// agent's description, so surfaces attribute it to the agent. Characters that reorder or hide
+/// text are dropped, so the quoted name reads the way the agent wrote it.
 fn step(action: &BrowserActionV2) -> Option<BrowserCardStepV1> {
     action.step_kind.map(|kind| BrowserCardStepV1 {
         kind,
         agent_named: action
             .element
             .as_ref()
-            .and_then(|element| element.name_preview.clone()),
+            .and_then(|element| display_name(element.name_preview.as_deref()?)),
     })
+}
+
+/// An element name without the characters that reorder or hide text, or none when nothing is left.
+fn display_name(name: &str) -> Option<String> {
+    let shown: String = name
+        .chars()
+        .filter(|character| !is_unsafe_display_char(*character))
+        .collect();
+    (!shown.trim().is_empty()).then_some(shown)
 }
 
 fn detail(action: &BrowserActionV2) -> BrowserCardDetailV1 {
@@ -155,7 +183,7 @@ fn detail(action: &BrowserActionV2) -> BrowserCardDetailV1 {
         element.is_some_and(|element| element.is_password || element.is_payment);
     let input = action.input.as_ref();
     BrowserCardDetailV1 {
-        element_preview: element.and_then(|element| element.name_preview.clone()),
+        element_preview: element.and_then(|element| display_name(element.name_preview.as_deref()?)),
         input_kind: input.map(|input| input.kind),
         input_length: input.map(|input| input.length),
         input_masked: input.is_some_and(|input| {
@@ -253,7 +281,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         action.step_kind,
         &risk_chips,
         site.as_deref(),
-        verb_phrase(action.verb),
+        action_phrase(action),
     );
     let always_allow_label = crate::browser_card_text::always_allow_label(
         action.verb,
@@ -262,7 +290,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         site.as_deref(),
     );
     let card = BrowserCardV1 {
-        headline: headline(&agent, action.verb, site.as_deref()),
+        headline: headline(&agent, action.verb, action_phrase(action), site.as_deref()),
         verb: action.verb,
         site: BrowserCardSiteV1 {
             origin,

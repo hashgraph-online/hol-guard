@@ -114,6 +114,9 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == friction_metrics_cli::COMMAND => {
             std::process::exit(friction_metrics_cli::run(rest))
         }
+        [command, rest @ ..] if command == undo_journal_cli::COMMAND => {
+            std::process::exit(undo_journal_cli::run(rest))
+        }
         [command, rest @ ..] if command == contained_entry_cli::COMMAND => {
             std::process::exit(contained_entry_cli::run(rest))
         }
@@ -317,6 +320,10 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, flag] if auto_update_state::is_command(command) && flag == "--stdin" => {
             let response = auto_update_state::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag] if upgrade_nudge_state::is_command(command) && flag == "--stdin" => {
+            let response = upgrade_nudge_state::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
         [command, flag] if guard_config_update::is_command(command) && flag == "--stdin" => {

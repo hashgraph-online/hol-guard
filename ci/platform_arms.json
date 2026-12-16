@@ -1283,6 +1283,30 @@
    "body": "f2fb61e2f089"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Names the shim folder without resolving the Guard home through the Unix link helper. Settings wiring never asks for a shim on Windows (`wanted` requires `!ctx.windows`), so off Unix the folder only identifies a stale Guard-owned shell variable to remove. Shell routing stays with the hook on Windows.",
+   "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/shell_shim_wiring.rs",
+   "item": "fn shim_folder -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "1500d118d26e"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Refuses: the shell shim is a POSIX symlink farm. Unreachable from settings wiring on Windows because `wanted` requires `!ctx.windows`; if a caller ever reached it, the refusal fails the install instead of writing a shell variable that points nowhere. Fails closed.",
+   "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/shell_shim_wiring.rs",
+   "item": "fn link(_: &Ctx, _: &str, _: &Path) -> Step<std::path::PathBuf>",
+   "cfg": "not(unix)",
+   "body": "829cfb118036"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "No-op: Windows never creates shim links (`link` refuses and settings wiring skips it), so there is nothing to remove. Settings wiring still drops a Guard-owned shell variable from the harness settings.",
+   "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/shell_shim_wiring.rs",
+   "item": "fn unlink(_: &Ctx, _: &str) -> Step<()>",
+   "cfg": "not(unix)",
+   "body": "1806ea380487"
+  },
+  {
    "verdict": "other-platform",
    "note": "This arm compiles only on targets that are neither Unix nor Windows. It declines named-user home expansion before any shim is rendered or written; it does not fall back to a caller-controlled relative import. Windows has a separate named-home resolver and a Windows-only current-versus-legacy launcher parity test.",
    "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/shim_launcher_env.rs",
@@ -3417,6 +3441,14 @@
    "item": "fn set_mode(_path: &Path, _mode: u32)",
    "cfg": "not(unix)",
    "body": "b4b73a423dff"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "The undo journal is kept only by the Unix box, so Windows has nothing to list or restore. `hol-guard undo` and the `/v1/undo` routes answer `undo_unsupported_platform` with a nonzero exit and never touch the workspace.",
+   "file": "rust/crates/guard-runtime/src/undo_journal_cli.rs",
+   "item": "pub(crate) mod journal",
+   "cfg": "not(unix)",
+   "body": "fb24e8b5f000"
   },
   {
    "verdict": "windows-equivalent",

@@ -835,8 +835,12 @@ fn containment_receipts_count_as_reissues_unless_the_extension_runs_them() {
     assert_eq!(row("omp")["reissueRoundTrips"], 0);
     assert_eq!(row("harness-b")["reissueRoundTrips"], 1);
     assert_eq!(value["inWindow"]["summary"]["reissueRoundTrips"], 2);
+    // A harness with no proven route to the box is named as the fallback.
+    assert_eq!(row("harness-a")["delivery"], "receipt-reissue-fallback");
+    assert_eq!(row("omp")["delivery"], "extension-runs-receipt");
     let text = render(&value);
     assert!(text.contains("2 re-issue round trips"), "{text}");
+    assert!(text.contains("receipt-reissue-fallback"), "{text}");
 }
 
 /// A breakdown the collector could not have written is skipped, never
