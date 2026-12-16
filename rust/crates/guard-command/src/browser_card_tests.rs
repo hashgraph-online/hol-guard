@@ -425,3 +425,29 @@ fn a_recording_headline_names_the_page() {
         card.headline
     );
 }
+
+#[test]
+fn the_element_name_drops_bidi_and_zero_width_characters() {
+    use guard_contracts::BrowserStepKindV1;
+    let mut request = first_valid_request();
+    request.action.step_kind = Some(BrowserStepKindV1::Pay);
+    let mut element = vectors()
+        .iter()
+        .map(self::request)
+        .find_map(|request| request.action.element)
+        .expect("a vector with an element");
+    element.name_preview = Some("Pay\u{202E} \u{200B}now\u{2069}".to_owned());
+    request.action.element = Some(element.clone());
+    let card = browser_card(&request).expect("card");
+    assert_eq!(
+        card.step.expect("step").agent_named.as_deref(),
+        Some("Pay now")
+    );
+    assert_eq!(card.detail.element_preview.as_deref(), Some("Pay now"));
+
+    element.name_preview = Some("\u{202E}\u{200B}".to_owned());
+    request.action.element = Some(element);
+    let card = browser_card(&request).expect("card");
+    assert_eq!(card.step.expect("step").agent_named, None);
+    assert_eq!(card.detail.element_preview, None);
+}
