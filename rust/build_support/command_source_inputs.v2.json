@@ -377,6 +377,7 @@
       "src/pretool/apple_developer_tools.rs",
       "src/pretool/apply_patch_writes.rs",
       "src/pretool/archive_listing.rs",
+      "src/pretool/author_names.rs",
       "src/pretool/awk_input_list.rs",
       "src/pretool/awk_reads.rs",
       "src/pretool/base64_reads.rs",
