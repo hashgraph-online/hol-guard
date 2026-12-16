@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 const MAX_FIELD: usize = 63;
 /// Variables that would send the client somewhere else or bring in settings
 /// the broker did not choose.
-const CLEARED: &[&str] = &["PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE", "PGOPTIONS"];
+pub(super) const CLEARED: &[&str] = &["PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE", "PGOPTIONS"];
 
 /// The database part of a session reply.
 #[derive(PartialEq, Eq)]

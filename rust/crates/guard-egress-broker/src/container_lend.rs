@@ -12,6 +12,8 @@
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -19,6 +21,7 @@ use crate::audit::{self, Event};
 use crate::container_policy::{
     decide, mounts_inside, split_target, Decision, Kind, MAX_BODY, SESSION_LABEL,
 };
+use crate::database_relay::{carry, Activity};
 use crate::host::{Destination, Host};
 use crate::pins::PinSource;
 use crate::policy::{Refusal, Route};
@@ -134,6 +137,16 @@ pub(crate) fn serve(
     if session.context.credentials.known().found_in(&body) {
         return deny(&mut stream, 403, Refusal::KnownSecret);
     }
+    // The opening record comes before the engine sees anything, an ownership
+    // check included: a crossing that cannot be recorded does not happen.
+    if let Err(refusal) = audit::admit(
+        shared.audit.as_ref(),
+        &session.id,
+        &Route::Credential(PinSource::ContainerEngine),
+        &destination,
+    ) {
+        return deny(&mut stream, 502, refusal);
+    }
     let inside = |path: &str| engine.inside(path);
     let decision = decide(&head.method, &head.target, &body, &session.id, &inside);
     let (body, owned) = match decision {
@@ -173,7 +186,7 @@ pub(crate) fn serve(
     {
         return deny(&mut stream, 502, Refusal::Upstream);
     }
-    let (sent, received) = relay(stream, upstream, upgrade);
+    let (sent, received) = relay(stream, upstream, upgrade, shared.config.idle);
     let route = Route::Credential(PinSource::ContainerEngine);
     audit::event(
         &session.id,
@@ -309,7 +322,13 @@ fn connect(_engine: &Engine) -> io::Result<EngineStream> {
 /// Pass the engine's answer to the box. After an upgrade the engine
 /// accepted, the box's bytes reach the engine too, until either side
 /// closes; without one, nothing more the box sends reaches the engine.
-fn relay(mut stream: TcpStream, mut upstream: EngineStream, upgrade: bool) -> (u64, u64) {
+fn relay(
+    mut stream: TcpStream,
+    mut upstream: EngineStream,
+    upgrade: bool,
+    idle: Duration,
+) -> (u64, u64) {
+    let activity = Arc::new(Activity::new());
     let mut sent = 0;
     let mut received = 0;
     let upgrade = upgrade && {
@@ -324,17 +343,20 @@ fn relay(mut stream: TcpStream, mut upstream: EngineStream, upgrade: bool) -> (u
     };
     let outbound = if upgrade {
         match (stream.try_clone(), upstream.try_clone()) {
-            (Ok(mut from), Ok(mut to)) => Some(std::thread::spawn(move || {
-                let copied = io::copy(&mut from, &mut to).unwrap_or(0);
-                let _ = to.shutdown(Shutdown::Write);
-                copied
+            (Ok(mut from), Ok(mut to)) => Some(std::thread::spawn({
+                let activity = activity.clone();
+                move || {
+                    let copied = carry(&mut from, &mut to, &activity, idle);
+                    let _ = to.shutdown(Shutdown::Write);
+                    copied
+                }
             })),
             _ => None,
         }
     } else {
         None
     };
-    received += io::copy(&mut upstream, &mut stream).unwrap_or(0);
+    received += carry(&mut upstream, &mut stream, &activity, idle);
     let _ = stream.shutdown(Shutdown::Both);
     let _ = upstream.shutdown(Shutdown::Both);
     if let Some(outbound) = outbound {

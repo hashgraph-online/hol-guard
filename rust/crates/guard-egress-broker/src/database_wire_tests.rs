@@ -141,6 +141,34 @@ p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ="
 }
 
 #[test]
+fn the_password_is_prepared_as_postgresql_prepares_it() {
+    let reply = |password: &[u8]| {
+        let mut exchange = Scram {
+            nonce: "rOprNGfwEbeRWgbNEkqO".to_owned(),
+            first_bare: "n=user,r=rOprNGfwEbeRWgbNEkqO".to_owned(),
+            expected: None,
+        };
+        exchange
+            .respond(
+                b"r=rOprNGfwEbeRWgbNEkqOserver,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096",
+                password,
+            )
+            .unwrap()
+    };
+    // A no-break space is stored as a plain space; a soft hyphen is dropped.
+    assert_eq!(
+        reply("pen cil".as_bytes()),
+        reply("pen\u{a0}cil".as_bytes())
+    );
+    assert_eq!(reply(b"pencil"), reply("pen\u{ad}cil".as_bytes()));
+    // What SASLprep refuses, or what is not UTF-8, is hashed as it is.
+    assert_ne!(reply(b"pen\x07cil"), reply(b"pencil"));
+    assert_ne!(reply(b"pen\xffcil"), reply(b"pencil"));
+    assert!(prepare(b"pen\x07cil").is_none());
+    assert!(prepare(b"pen\xffcil").is_none());
+}
+
+#[test]
 fn a_server_nonce_that_does_not_extend_the_exchange_is_refused() {
     let mut exchange = Scram::new().unwrap();
     assert!(exchange.first().starts_with(b"SCRAM-SHA-256\0"));

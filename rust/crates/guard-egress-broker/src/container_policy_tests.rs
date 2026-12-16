@@ -442,3 +442,23 @@ fn unreadable_and_unknown_requests_are_held() {
         Decision::Held("container.unknown")
     );
 }
+
+#[test]
+fn an_image_create_with_a_body_is_held_whatever_its_query() {
+    // The engine reads `fromImage` and `fromSrc` from a form body first.
+    for body in [
+        &b"fromImage=registry.example.test/app"[..],
+        b"fromImage=&fromSrc=-",
+    ] {
+        assert_eq!(
+            decide(
+                "POST",
+                "/v1.43/images/create?fromImage=app",
+                body,
+                SESSION,
+                &inside
+            ),
+            Decision::Held("container.unreadable")
+        );
+    }
+}

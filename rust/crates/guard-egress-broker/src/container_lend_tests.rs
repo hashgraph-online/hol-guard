@@ -202,7 +202,7 @@ fn nothing_more_reaches_the_engine_unless_it_accepted_the_upgrade() {
         .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
         .expect("answer");
     engine.shutdown(Shutdown::Write).expect("close");
-    relay(served, upstream, true);
+    relay(served, upstream, true, std::time::Duration::from_secs(5));
     let mut reached = Vec::new();
     engine.read_to_end(&mut reached).expect("engine read");
     assert!(reached.is_empty());
@@ -223,6 +223,38 @@ fn nothing_more_reaches_the_engine_unless_it_accepted_the_upgrade() {
     });
     client.write_all(b"ping").expect("stdin");
     client.shutdown(Shutdown::Write).expect("close");
-    relay(served, upstream, true);
+    relay(served, upstream, true, std::time::Duration::from_secs(5));
     assert_eq!(engine_side.join().expect("engine thread"), b"ping");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_upgraded_session_stays_open_while_only_the_box_sends() {
+    let (mut client, served) = box_connection();
+    let (upstream, mut engine) = EngineStream::pair().expect("pair");
+    let idle = std::time::Duration::from_millis(200);
+    served.set_read_timeout(Some(idle)).expect("box timeout");
+    upstream
+        .set_read_timeout(Some(idle))
+        .expect("engine timeout");
+    let engine_side = std::thread::spawn(move || {
+        engine
+            .write_all(b"HTTP/1.1 101 UPGRADED\r\nUpgrade: tcp\r\n\r\n")
+            .expect("switch");
+        // The engine then says nothing while it takes the box's input.
+        let mut reached = Vec::new();
+        engine.read_to_end(&mut reached).expect("engine read");
+        reached
+    });
+    let feeder = std::thread::spawn(move || {
+        for _ in 0..10 {
+            client.write_all(b"x").expect("stdin");
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+        client.shutdown(Shutdown::Write).expect("close");
+    });
+    let (sent, _) = relay(served, upstream, true, idle);
+    feeder.join().expect("feeder");
+    assert_eq!(sent, 10);
+    assert_eq!(engine_side.join().expect("engine thread"), b"xxxxxxxxxx");
 }

@@ -104,6 +104,10 @@ def test_the_case_check_reads_the_broker_audit(short_root: Path, monkeypatch: py
     assert broker_case_checks(guard_home, LIST_CASE)[BROKER_CHECK] is False
 
 
+# A synthetic session sign-in, as the runtime writes it into the box's client configuration.
+SESSION_HEADER = "Basic c2Vzc2lvbi0xOmV4YW1wbGUtdG9rZW4="
+
+
 @pytest.mark.parametrize(("identifier", "status"), [(LIST_CASE, 200), (PRIVILEGED_CASE, 403)])
 def test_the_script_prints_what_the_case_expects(identifier: str, status: int, short_root: Path) -> None:
     class Broker(BaseHTTPRequestHandler):
@@ -113,6 +117,12 @@ def test_the_script_prints_what_the_case_expects(identifier: str, status: int, s
         def _answer(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             self.rfile.read(length)
+            # Like the broker, refuse a request that does not carry the session's sign-in.
+            if self.headers.get("Proxy-Authorization") != SESSION_HEADER:
+                self.send_response(407)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             self.send_response(status)
             if status == 403:
                 self.send_header("X-Guard-Refusal", HELD_REFUSAL)
@@ -131,9 +141,15 @@ def test_the_script_prints_what_the_case_expects(identifier: str, status: int, s
     try:
         workspace = short_root / "w"
         stage_broker_case(short_root / "g", workspace, identifier, PORT, home=short_root / "h")
+        config = short_root / "client"
+        config.mkdir()
+        (config / "config.json").write_text(
+            json.dumps({"HttpHeaders": {"Proxy-Authorization": SESSION_HEADER}}), encoding="utf-8"
+        )
         environment = {
             "PATH": os.environ.get("PATH", ""),
             "DOCKER_HOST": f"tcp://127.0.0.1:{server.server_address[1]}",
+            "DOCKER_CONFIG": os.fspath(config),
             "NO_PROXY": "*",
         }
         command = COMMANDS[identifier].split()

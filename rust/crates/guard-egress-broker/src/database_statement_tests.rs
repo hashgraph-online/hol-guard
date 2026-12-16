@@ -1,4 +1,4 @@
-use super::{classify, StatementClass};
+use super::{classify, StatementClass, MAX_TOKENS};
 
 fn class(text: &str) -> StatementClass {
     classify(text.as_bytes())
@@ -151,4 +151,12 @@ fn only_reads_and_plain_transactions_lend() {
     ] {
         assert!(!held.lends(), "{}", held.as_str());
     }
+}
+
+#[test]
+fn a_statement_past_the_token_budget_is_unknown() {
+    let within = format!("select 1{}", ",1".repeat(MAX_TOKENS / 2 - 2));
+    assert_eq!(classify(within.as_bytes()), StatementClass::Read);
+    let past = format!("select 1{}", ",1".repeat(MAX_TOKENS));
+    assert_eq!(classify(past.as_bytes()), StatementClass::Unknown);
 }

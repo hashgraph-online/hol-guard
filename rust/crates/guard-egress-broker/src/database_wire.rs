@@ -178,6 +178,8 @@ impl Scram {
         let salt = base64::engine::general_purpose::STANDARD
             .decode(salt)
             .ok()?;
+        let prepared = prepare(password);
+        let password = prepared.as_deref().map_or(password, Vec::as_slice);
         let salted = Zeroizing::new(salted_password(password, &salt, rounds));
         let client_key = Zeroizing::new(hmac(&*salted, b"Client Key"));
         let stored_key: [u8; 32] = Sha256::digest(*client_key).into();
@@ -206,6 +208,16 @@ impl Scram {
             .and_then(|value| base64::engine::general_purpose::STANDARD.decode(value).ok())
             .is_some_and(|signature| signature == expected)
     }
+}
+
+/// The password as PostgreSQL hashes it: SASLprep applied, as the server
+/// did when it stored the verifier and as libpq does when it signs in.
+/// `None` keeps the raw bytes, which is PostgreSQL's own answer to a
+/// password that is not UTF-8 or that SASLprep refuses.
+fn prepare(password: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    let text = std::str::from_utf8(password).ok()?;
+    let prepared = stringprep::saslprep(text).ok()?;
+    Some(Zeroizing::new(prepared.as_bytes().to_vec()))
 }
 
 /// PBKDF2-HMAC-SHA-256 for one 32-byte block.

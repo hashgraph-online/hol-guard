@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
 /// Variables that would point the client elsewhere.
-const CLEARED: &[&str] = &[
+pub(super) const CLEARED: &[&str] = &[
     "DOCKER_CONTEXT",
     "DOCKER_TLS_VERIFY",
     "DOCKER_CERT_PATH",

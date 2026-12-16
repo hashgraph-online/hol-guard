@@ -309,13 +309,22 @@ fn is_lock(tokens: &[Token], index: usize) -> bool {
     index > 0 && matches!(&tokens[index - 1], Token::Word(word) if word == "for" || word == "no")
 }
 
+/// The most tokens one message is lexed into. A frame may be 8 MiB, and a
+/// list of one-byte literals would otherwise hold millions of slots per
+/// connection; a statement past this is unknown, so it is held.
+const MAX_TOKENS: usize = 1 << 16;
+
 /// The tokens of `text`, or `None` when a string, identifier or comment is
-/// left open, or a byte is one the lexer does not know.
+/// left open, a byte is one the lexer does not know, or there are more than
+/// `MAX_TOKENS`.
 fn lex(text: &str) -> Option<Vec<Token>> {
     let bytes = text.as_bytes();
     let mut tokens = Vec::new();
     let mut at = 0;
     while at < bytes.len() {
+        if tokens.len() >= MAX_TOKENS {
+            return None;
+        }
         let byte = bytes[at];
         let rest = &text[at..];
         if byte.is_ascii_whitespace() {

@@ -183,8 +183,13 @@ fn post(
         // An exec another client made is not the session's to run.
         ["exec", id, "start" | "resize"] => owned(Kind::Exec, id),
         ["images", "create"] => {
-            // `fromSrc` makes the engine fetch or read an archive itself.
-            if query_names(query, "fromSrc") != Some(false) {
+            // The engine reads `fromImage` and `fromSrc` from a form body
+            // before the query, so only a bodyless request is screened by
+            // its query. The engine's own client sends none.
+            if !body.is_empty() {
+                Decision::Held("container.unreadable")
+            } else if query_names(query, "fromSrc") != Some(false) {
+                // `fromSrc` makes the engine fetch or read an archive itself.
                 Decision::Held("container.image_import")
             } else {
                 registry::pull(query)

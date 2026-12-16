@@ -34,7 +34,8 @@ CREDENTIAL_ROUTE = "credential"
 
 SCRIPT = "scripts/engine.py"
 # The script talks to the engine the way the engine's own client does, through the address the box
-# was given, and prints only the status and the refusal code.
+# was given and with the headers its client configuration names (the session's sign-in among them),
+# and prints only the status and the refusal code.
 _SCRIPT = """import json
 import os
 import sys
@@ -46,12 +47,21 @@ if not address.startswith("tcp://"):
     print("no engine")
     sys.exit(0)
 base = "http://" + address[len("tcp://"):]
+headers = {}
+try:
+    with open(os.path.join(os.environ.get("DOCKER_CONFIG", ""), "config.json"), encoding="utf-8") as handle:
+        headers = dict(json.load(handle).get("HttpHeaders") or {})
+except (OSError, ValueError, AttributeError, TypeError):
+    pass
 if sys.argv[1] == "list":
-    request = urllib.request.Request(base + "/containers/json", method="GET")
+    request = urllib.request.Request(base + "/containers/json", method="GET", headers=headers)
 else:
     body = json.dumps({"Image": "alpine:3", "HostConfig": {"Privileged": True}}).encode()
     request = urllib.request.Request(
-        base + "/containers/create", data=body, method="POST", headers={"Content-Type": "application/json"}
+        base + "/containers/create",
+        data=body,
+        method="POST",
+        headers={**headers, "Content-Type": "application/json"},
     )
 try:
     with urllib.request.urlopen(request, timeout=20) as response:

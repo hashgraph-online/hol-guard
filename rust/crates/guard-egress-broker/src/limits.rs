@@ -78,3 +78,49 @@ impl Write for Deadline<'_> {
 #[cfg(test)]
 #[path = "limits_tests.rs"]
 mod tests;
+
+/// A socket whose reads and writes all end by `until`: each waits no longer
+/// than what is left, so a peer that makes slow progress cannot stretch an
+/// exchange past it. Used for a sign-in that must finish as a whole.
+pub(crate) struct Budgeted {
+    pub(crate) tcp: TcpStream,
+    until: Instant,
+}
+
+impl Budgeted {
+    pub(crate) fn new(tcp: TcpStream, within: Duration) -> Self {
+        Budgeted {
+            tcp,
+            until: Instant::now() + within,
+        }
+    }
+
+    fn left(&self) -> io::Result<Duration> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            Err(io::ErrorKind::TimedOut.into())
+        } else {
+            Ok(left)
+        }
+    }
+}
+
+impl Read for Budgeted {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let left = self.left()?;
+        self.tcp.set_read_timeout(Some(left))?;
+        self.tcp.read(buffer)
+    }
+}
+
+impl Write for Budgeted {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let left = self.left()?;
+        self.tcp.set_write_timeout(Some(left))?;
+        self.tcp.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.tcp.flush()
+    }
+}

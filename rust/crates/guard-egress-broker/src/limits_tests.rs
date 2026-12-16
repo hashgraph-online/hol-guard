@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{Deadline, Slot};
+use super::{Budgeted, Deadline, Slot};
 
 #[test]
 fn a_pool_hands_out_at_most_its_cap_and_takes_places_back() {
@@ -47,4 +47,29 @@ fn a_trickling_client_cannot_outlast_the_deadline() {
     assert!(started.elapsed() < Duration::from_secs(1));
     drop(server);
     let _ = writer.join();
+}
+
+#[test]
+fn a_trickling_peer_cannot_stretch_a_budgeted_exchange() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("listen");
+    let tcp = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
+    let (mut peer, _) = listener.accept().expect("accept");
+    thread::spawn(move || {
+        // A byte every 40 ms: every single read makes progress.
+        for _ in 0..100 {
+            if peer.write_all(b"x").is_err() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(40));
+        }
+    });
+    let started = Instant::now();
+    let mut budgeted = Budgeted::new(tcp, Duration::from_millis(200));
+    let mut all = Vec::new();
+    let error = budgeted.read_to_end(&mut all).expect_err("budget");
+    assert!(matches!(
+        error.kind(),
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+    ));
+    assert!(started.elapsed() < Duration::from_millis(1500));
 }

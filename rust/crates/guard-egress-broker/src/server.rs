@@ -290,16 +290,17 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
         busy(&mut stream, shared, "");
         return;
     };
-    if crate::database_lend::opens(&stream, shared) {
-        let outcome = crate::database_lend::serve(stream, shared, unidentified);
+    // One admission deadline from the moment the slot is held: waiting for
+    // the first byte spends it, and the sign-in or head that follows has
+    // only what is left.
+    let admitted = std::time::Instant::now() + shared.config.head_deadline;
+    let left = || admitted.saturating_duration_since(std::time::Instant::now());
+    if crate::database_lend::opens(&stream, left()) {
+        let outcome = crate::database_lend::serve(stream, shared, unidentified, left());
         shared.audit.record(&outcome);
         return;
     }
-    let read = read_head(&mut Deadline::new(
-        &stream,
-        shared.config.head_deadline,
-        shared.config.idle,
-    ));
+    let read = read_head(&mut Deadline::new(&stream, left(), shared.config.idle));
     drop(unidentified);
     if stream.set_read_timeout(idle).is_err() {
         anonymous(Refusal::Busy);

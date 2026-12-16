@@ -48,22 +48,73 @@ pub(crate) fn relay(
     };
     let (sent, held) = statements(&stream, &upstream, session, &activity);
     stop.store(true, Ordering::SeqCst);
+    // The drain budget starts now and covers everything left: a write to a
+    // box that stopped reading, the broker's error and the upstream close.
+    let until = Instant::now() + DRAIN;
+    let left = || until.saturating_duration_since(Instant::now());
+    while !answers.is_finished() && !left().is_zero() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if !answers.is_finished() {
+        // A write blocked on the box ends when its socket does.
+        let _ = stream.shutdown(Shutdown::Both);
+    }
     let (received, whole) = answers.join().unwrap_or((0, false));
     // The broker's error goes in only between the database's messages.
-    if let (Some(class), true, Ok(mut writer)) = (held, whole, box_writer.lock()) {
+    let budget = left();
+    if let (Some(class), true, false, Ok(mut writer)) =
+        (held, whole, budget.is_zero(), box_writer.lock())
+    {
         let text = format!(
             "HOL Guard held this statement ({}): only reads reach this database from the sandbox.",
             class.as_str()
         );
+        let _ = writer.set_write_timeout(Some(budget));
         let _ = writer.write_all(&wire::error("FATAL", "42501", &text));
     }
     let _ = stream.shutdown(Shutdown::Both);
     if let Ok(mut upstream) = upstream.lock() {
+        let budget = left().max(Duration::from_millis(1));
+        let _ = upstream.sock.set_write_timeout(Some(budget));
         upstream.conn.send_close_notify();
         let _ = upstream.flush();
         let _ = upstream.sock.shutdown(Shutdown::Both);
     }
     (sent, received, held)
+}
+
+/// Copy `from` into `to` until end of stream or an error, counting what was
+/// written. A read timeout ends the copy only when neither direction has
+/// moved for `idle`: an exec streaming input while the engine is silent, or
+/// the other way round, stays open.
+pub(crate) fn carry(
+    from: &mut impl Read,
+    to: &mut impl Write,
+    activity: &Activity,
+    idle: Duration,
+) -> u64 {
+    let mut buffer = vec![0u8; 16 * 1024];
+    let mut total = 0u64;
+    loop {
+        match from.read(&mut buffer) {
+            Ok(0) => return total,
+            Ok(read) => {
+                activity.touch();
+                if to.write_all(&buffer[..read]).is_err() {
+                    return total;
+                }
+                activity.touch();
+                total += read as u64;
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) && activity.quiet_for() < idle => {}
+            Err(_) => return total,
+        }
+    }
 }
 
 /// When either side of a relayed connection last moved bytes.
@@ -85,7 +136,7 @@ impl Activity {
         self.last.store(now, Ordering::SeqCst);
     }
 
-    fn quiet_for(&self) -> Duration {
+    pub(crate) fn quiet_for(&self) -> Duration {
         let last = Duration::from_millis(self.last.load(Ordering::SeqCst));
         self.start.elapsed().saturating_sub(last)
     }

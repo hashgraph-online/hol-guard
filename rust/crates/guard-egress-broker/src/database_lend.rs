@@ -20,7 +20,7 @@ use crate::credential::Lent;
 use crate::database_statement::StatementClass;
 use crate::database_wire::{self as wire, Scram};
 use crate::host::{Destination, Host};
-use crate::limits::{Deadline, Slot};
+use crate::limits::{Budgeted, Deadline, Slot};
 use crate::pins::PinSource;
 use crate::policy::{Refusal, Route};
 use crate::server::{open_upstream, session_by_token, Shared};
@@ -139,22 +139,25 @@ impl Database {
 pub(crate) type Upstream = StreamOwned<ClientConnection, TcpStream>;
 
 /// Whether the box opened the database protocol: a length's zero first byte.
-pub(crate) fn opens(stream: &TcpStream, shared: &Shared) -> bool {
+pub(crate) fn opens(stream: &TcpStream, within: std::time::Duration) -> bool {
     let mut first = [0u8; 1];
-    stream
-        .set_read_timeout(Some(shared.config.head_deadline))
-        .is_ok()
+    !within.is_zero()
+        && stream.set_read_timeout(Some(within)).is_ok()
         && matches!(stream.peek(&mut first), Ok(1))
         && first[0] == 0
 }
 
 /// Serve one box connection that opened the database protocol. The box
 /// signs in with its session token as the password.
-pub(crate) fn serve(mut stream: TcpStream, shared: &Shared, unidentified: Slot<'_>) -> Event {
+pub(crate) fn serve(
+    mut stream: TcpStream,
+    shared: &Shared,
+    unidentified: Slot<'_>,
+    within: std::time::Duration,
+) -> Event {
     let anonymous = |refusal| audit::refusal_event("", refusal, None);
-    // The whole sign-in shares one deadline, so a box that trickles bytes
-    // cannot hold an unidentified slot past it.
-    let within = shared.config.head_deadline;
+    // The whole sign-in shares what is left of the admission deadline, so a
+    // box that trickles bytes cannot hold an unidentified slot past it.
     let token = match sign_in(&mut Deadline::new(&stream, within, within)) {
         Ok(Some(token)) => token,
         _ => return anonymous(Refusal::BadRequest),
@@ -189,8 +192,15 @@ pub(crate) fn serve(mut stream: TcpStream, shared: &Shared, unidentified: Slot<'
         port: database.port,
     };
     let route = Route::Credential(PinSource::DatabaseConfiguration);
-    let upstream = open_upstream(shared, &session, &destination, &route)
-        .and_then(|tcp| connect(tcp, database).map_err(|_| Refusal::Upstream));
+    let upstream = open_upstream(shared, &session, &destination, &route).and_then(|tcp| {
+        connect(
+            tcp,
+            database,
+            shared.config.connect_timeout,
+            shared.config.idle,
+        )
+        .map_err(|_| Refusal::Upstream)
+    });
     let upstream = match upstream {
         Ok(upstream) => upstream,
         Err(refusal) => {
@@ -237,7 +247,15 @@ fn refuse(stream: &mut TcpStream, code: &str, text: &str) {
 }
 
 /// Open TLS to the database and sign in as the pinned user.
-fn connect(mut tcp: TcpStream, database: &Database) -> io::Result<Upstream> {
+/// Sign in upstream. The whole exchange, TLS included, shares one budget of
+/// `within`; once signed in the socket returns to the `idle` limit.
+fn connect(
+    tcp: TcpStream,
+    database: &Database,
+    within: Duration,
+    idle: Duration,
+) -> io::Result<Upstream> {
+    let mut tcp = Budgeted::new(tcp, within);
     let invalid = || io::Error::new(io::ErrorKind::InvalidData, "database sign-in");
     let mut request = 8u32.to_be_bytes().to_vec();
     request.extend_from_slice(&wire::SSL_REQUEST.to_be_bytes());
@@ -270,7 +288,12 @@ fn connect(mut tcp: TcpStream, database: &Database) -> io::Result<Upstream> {
         let code = u32::from_be_bytes([body[0], body[1], body[2], body[3]]);
         let data = &body[4..];
         let reply = match code {
-            0 => return Ok(upstream),
+            0 => {
+                let StreamOwned { conn, sock } = upstream;
+                sock.tcp.set_read_timeout(Some(idle))?;
+                sock.tcp.set_write_timeout(Some(idle))?;
+                return Ok(StreamOwned::new(conn, sock.tcp));
+            }
             3 => {
                 let mut reply = password.to_vec();
                 reply.push(0);
