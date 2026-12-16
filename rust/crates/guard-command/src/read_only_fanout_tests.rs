@@ -124,7 +124,6 @@ fn parser_models_only_the_read_only_shapes() {
         "find src -type f -delete -exec cat {} +",
         "echo a | xargs cat",
         "xargs cat",
-        "find src -type f | sort | xargs cat",
         // An action or test beside a bare `-o` applies to one side only.
         "find . -name a -o -name b -print | xargs cat",
         "find . -name a -o -name b -delete | xargs cat",
@@ -133,7 +132,6 @@ fn parser_models_only_the_read_only_shapes() {
         "rg -l TODO | xargs wc -l",
         "rg -n TODO src | xargs wc -l",
         "rg -l TODO src | xargs rm",
-        "rg -l TODO src | sort | xargs wc -l",
     ] {
         assert_eq!(confidence(command), "uncertain", "{command}");
     }
@@ -150,6 +148,8 @@ fn a_line_window_between_a_producer_and_xargs_keeps_its_reading() {
         "rg -l TODO src | head --lines=5 | xargs wc -l",
         "fd -t f -e rs . src | head -20 | xargs rg -l x",
         "rg -l TODO src | head -5 | head -2 | xargs wc -l",
+        "find src -type f | sort | xargs cat",
+        "rg -l TODO src | sort | xargs wc -l",
     ] {
         assert_eq!(confidence(command), "exact", "{command}");
     }
