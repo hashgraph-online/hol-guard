@@ -95,7 +95,8 @@ fn git_subcommand(chars: &[char], begin: usize, at: usize) -> bool {
 /// arithmetic, as `n` is in `$((4 -n ))`, `a[4 -n ]` and `${a: -n }`. A
 /// bracket before it in the command therefore refuses, and so does an
 /// arithmetic opener anywhere earlier: `begin` restarts after a `{`, a `(` or
-/// a `|`, so the command alone would not show the one it stands in.
+/// a `|`, so the command alone would not show the one it stands in. A command
+/// that may do arithmetic on its own words refuses as well.
 fn option_name(chars: &[char], begin: usize, at: usize) -> bool {
     let after = chars[at..]
         .iter()
@@ -104,9 +105,33 @@ fn option_name(chars: &[char], begin: usize, at: usize) -> bool {
     let head = before.trim_end_matches('-');
     matches!(before.len() - head.len(), 1 | 2)
         && head.ends_with([' ', '\t'])
-        && !before.contains(['(', '[', '{', '`'])
+        && !before.contains(['(', '[', '{', '`', '\\'])
+        && !calculates(&before)
         && !opens_arithmetic(&chars[..at])
         && after.is_none_or(|c| matches!(c, ' ' | '\t' | '='))
+}
+
+/// Whether the command so far may evaluate a word as arithmetic: `let 4 -n`,
+/// `declare -i x="4 -n"`, or a program word that is itself an expansion. A
+/// quote still open makes the name part of a longer word.
+fn calculates(before: &str) -> bool {
+    let words: Vec<String> = before
+        .split_whitespace()
+        .map(|word| word.replace(['"', '\''], ""))
+        .collect();
+    let open = |quote: char| before.matches(quote).count() % 2 == 1;
+    open('"')
+        || open('\'')
+        || words
+            .iter()
+            .find(|word| !word.contains('='))
+            .is_none_or(|program| program.contains('$'))
+        || words.iter().any(|word| {
+            matches!(
+                word.as_str(),
+                "let" | "declare" | "typeset" | "local" | "export" | "readonly" | "integer"
+            )
+        })
 }
 
 /// Whether `earlier` holds `((`, a subscript, `$[` or a `${` that is more than
