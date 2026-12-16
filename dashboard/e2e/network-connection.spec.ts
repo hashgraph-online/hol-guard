@@ -210,16 +210,24 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
 
 test("sharing a name pins the reviewed profile and never falls back after a change", async ({ page }) => {
   const { calls, note, send } = await openDraft(page);
-  const profile = { id: "d07f9877-ba15-4e99-b49a-97284ac0386e", name: "River", thisDevice: true, isDefault: true };
+  await page.setViewportSize({ width: 375, height: 812 });
+  const profile = { id: "d07f9877-ba15-4e99-b49a-97284ac0386e", name: "River" + "W".repeat(75), thisDevice: true, isDefault: true };
   await page.route("**/broker/pair", route => route.fulfill({ json: {
-    scope: "local", account: {}, profiles: [profile, { ...profile, id: "other", name: "Lake", thisDevice: false, isDefault: false }],
+    scope: "local", account: {}, profiles: [profile,
+      { ...profile, id: "d07f9877-ba15-4e99-b49a-97284ac0386f", isDefault: false },
+      { ...profile, id: "other", name: "Lake", thisDevice: false, isDefault: false }],
   } }));
   await page.getByRole("button", { name: "Include a work name" }).press("Enter");
   const picker = page.getByRole("combobox", { name: "Work name" });
   await expect(picker).toHaveValue("");
-  await expect(picker.locator("option")).toHaveCount(2);
+  await expect(picker.locator("option")).toHaveCount(3);
   await picker.selectOption(profile.id);
-  await expect(page.getByText(/This message will show/)).toContainText("River");
+  await expect(page.getByText(/This message will show/)).toContainText(profile.name);
+  await expect(page.getByText(profile.id, { exact: true })).toBeVisible();
+  await expect.poll(() => picker.evaluate(el => {
+    const form = el.closest("fieldset")!;
+    return form.scrollWidth <= form.clientWidth && form.getBoundingClientRect().right <= innerWidth;
+  })).toBe(true);
   await page.route("**/agent-network/encrypt", route => {
     expect(route.request().postDataJSON().context_documents.sender).toEqual({
       scope: "local", profile_id: profile.id, name: profile.name,

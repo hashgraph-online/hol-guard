@@ -821,7 +821,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       cancelButton(send2)
     ] }, send2.message_id)) }),
     !binding && recipients.length > 0 && workspaces.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Open a CIGAR project to approve a send." }),
-    !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || confirm || envelope !== null, className: "grid gap-3 sm:grid-cols-2", children: [
+    !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || confirm || envelope !== null, className: "grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 [&_select]:min-w-0 [&_select]:w-full [&_textarea]:min-w-0", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1 text-sm font-medium text-brand-dark", htmlFor: `${id}-recipient`, children: [
         "Recipient",
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -859,8 +859,8 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           }
         )
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2 text-sm sm:col-span-2", children: [
-        profiles && profiles.profiles.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 flex-1 gap-1 font-medium", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex min-w-0 flex-wrap items-end gap-2 text-sm sm:col-span-2", children: [
+        profiles && profiles.profiles.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 flex-auto basis-48 gap-1 font-medium", children: [
           "Work name",
           /* @__PURE__ */ jsxRuntimeExports.jsxs(
             "select",
@@ -881,7 +881,11 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           )
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: loadingNames, onClick: () => void loadNames(), children: loadingNames ? "Checking names…" : profiles ? "Refresh names" : "Include a work name" }),
-        sender && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "w-full break-words", children: [
+        sender && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "w-full min-w-0 [overflow-wrap:anywhere]", children: [
+          label2({ id: sender.profile_id, name: sender.name }) !== sender.name && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "block", children: [
+            "Selected profile · ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: sender.profile_id })
+          ] }),
           "This message will show ",
           /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "font-medium", children: sender.name }),
           " even if you rename the profile later. Only share your name with members using an updated alpha."
@@ -3949,7 +3953,7 @@ function NetworkWorkspace(props) {
         selectedNetwork.network_id
       )
     ] }),
-    !firstUse && activeTab !== "swarm" && (!routeNetworkId || selectedNetwork) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", children: [
+    !firstUse && activeTab !== "swarm" && (!routeNetworkId || selectedNetwork) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-3 sm:p-6", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: sectionTitle }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: sectionDescription }),

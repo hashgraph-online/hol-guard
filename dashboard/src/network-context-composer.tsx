@@ -337,7 +337,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       </li>)}
     </ul>}
     {!binding && recipients.length > 0 && workspaces.length === 0 && <p className="text-sm text-slate-600">Open a CIGAR project to approve a send.</p>}
-    {!binding && recipients.length > 0 && <fieldset disabled={busy || confirm || envelope !== null} className="grid gap-3 sm:grid-cols-2">
+    {!binding && recipients.length > 0 && <fieldset disabled={busy || confirm || envelope !== null} className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 [&_select]:min-w-0 [&_select]:w-full [&_textarea]:min-w-0">
       <label className="grid min-w-0 gap-1 text-sm font-medium text-brand-dark" htmlFor={`${id}-recipient`}>
         Recipient
         <select id={`${id}-recipient`} aria-describedby={`${id}-privacy`} value={recipientKeyId} onChange={(event) => {
@@ -358,8 +358,8 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
           {workspaces.map((scope) => <option key={scope.scope_id} value={scope.scope_id}>{scope.workspace}</option>)}
         </select>
       </label>
-      <div className="flex flex-wrap items-center gap-2 text-sm sm:col-span-2">
-        {profiles && profiles.profiles.length > 0 && <label className="grid min-w-0 flex-1 gap-1 font-medium">
+      <div className="flex min-w-0 flex-wrap items-end gap-2 text-sm sm:col-span-2">
+        {profiles && profiles.profiles.length > 0 && <label className="grid min-w-0 flex-auto basis-48 gap-1 font-medium">
           Work name
           <select className="min-h-11 min-w-0 rounded-lg border border-slate-300 bg-white px-3"
             value={sender?.profile_id ?? ""} disabled={loadingNames} onChange={event => {
@@ -374,7 +374,9 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         <ActionButton variant="quiet" disabled={loadingNames} onClick={() => void loadNames()}>
           {loadingNames ? "Checking names…" : profiles ? "Refresh names" : "Include a work name"}
         </ActionButton>
-        {sender && <p role="status" className="w-full break-words">
+        {sender && <p role="status" className="w-full min-w-0 [overflow-wrap:anywhere]">
+          {label({ id: sender.profile_id, name: sender.name }) !== sender.name &&
+            <span className="block">Selected profile · <bdi>{sender.profile_id}</bdi></span>}
           This message will show <bdi className="font-medium">{sender.name}</bdi> even if you rename the profile later.
           Only share your name with members using an updated alpha.
         </p>}
