@@ -75,7 +75,10 @@ pub(crate) fn lend(
     let lends_git = families.contains(&CredentialFamilyV1::GitHttps);
     let lends_api = families.contains(&CredentialFamilyV1::CodeHostApi);
     let lends_registry = families.contains(&CredentialFamilyV1::PackageRegistry);
-    if !(lends_git || lends_api || lends_registry) || box_writes_home(home, workspace) {
+    let lends_cloud = families.contains(&CredentialFamilyV1::CloudCli);
+    if !(lends_git || lends_api || lends_registry || lends_cloud)
+        || box_writes_home(home, workspace)
+    {
         return Credentials::default();
     }
     let mut lent = BTreeMap::new();
@@ -94,7 +97,14 @@ pub(crate) fn lend(
     if lends_registry {
         crate::guard_store_egress_registry::lend(registries, home, &mut lent);
     }
-    Credentials::new(lent).with_scope(scope)
+    let credentials = Credentials::new(lent).with_scope(scope);
+    match lends_cloud
+        .then(|| crate::guard_store_egress_cloud::lend(home))
+        .flatten()
+    {
+        Some(cloud) => credentials.with_cloud(cloud),
+        None => credentials,
+    }
 }
 
 fn lend_git(

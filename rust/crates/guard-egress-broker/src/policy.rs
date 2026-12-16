@@ -146,6 +146,9 @@ pub struct Context {
     pub release: Option<std::sync::Arc<dyn crate::effect_release::EffectRelease>>,
     /// Package knowledge, when this session's installs are mediated.
     pub packages: Option<std::sync::Arc<crate::registry_verdict::Packages>>,
+    /// The effect policy every class this session's requests take is read
+    /// against (GSB-T160). Empty leaves each class at its tier's default.
+    pub effect_policy: std::sync::Arc<guard_contracts::EffectPolicySet>,
 }
 
 /// The registry source a download from `host` is checked under, when the
@@ -176,6 +179,15 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
         return match (&context.outbox, destination.port) {
             (Some(_), 443) => Route::Outbox,
             _ => Route::Deny(Refusal::UnknownHost),
+        };
+    }
+    // The cloud key pair goes only to the provider's own endpoints, on 443,
+    // where the broker reads and signs each request itself.
+    if context.credentials.lends_cloud() && crate::cloud_lend::api_host(&destination.host) {
+        return if destination.port == 443 {
+            Route::Credential(PinSource::CloudConfiguration)
+        } else {
+            Route::Deny(Refusal::HeldEffect)
         };
     }
     // A registry the broker checks downloads from keeps that check even when

@@ -132,6 +132,7 @@ fn context(packages: Packages) -> (Context, Arc<Packages>) {
         exchanges: Default::default(),
         packs: Default::default(),
         release: None,
+        effect_policy: Default::default(),
     };
     (context, packages)
 }
@@ -290,6 +291,7 @@ fn a_registry_that_is_also_the_repository_remote_still_judges_downloads() {
         exchanges: Default::default(),
         packs: Default::default(),
         release: None,
+        effect_policy: Default::default(),
     };
     let (status, refusal, body) = request(&setup, context, TGZ);
     assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));

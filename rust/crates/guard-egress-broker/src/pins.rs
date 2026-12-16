@@ -28,6 +28,10 @@ pub enum PinSource {
     HarnessProvider,
     ReadCatalog,
     DevelopmentService,
+    /// One of the cloud provider's own API endpoints, reached with the key
+    /// pair the person's cloud CLI configuration holds (GSB-T220). Never a
+    /// pin: the broker names the endpoints itself, by their shape.
+    CloudConfiguration,
     /// A host the gate binds a workspace secret to (GSB-T192).
     SecretDestination,
 }

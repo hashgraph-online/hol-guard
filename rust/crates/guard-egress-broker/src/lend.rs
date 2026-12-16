@@ -130,7 +130,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             body,
             credential: lent.is_some(),
         };
-        http_effect::credential(&session.context.packs, &request)
+        http_effect::credential_governed(&session.context, &request)
     };
     if early == Some(Use::Held) {
         return held(box_tls, classify(Use::Held, &[]).id);
@@ -164,6 +164,11 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     // headers never leave, lent or not, so the box's placeholder never does.
     let (usage, learning, api) = match early {
         Some(usage) => (usage, None, false),
+        None if lent.is_some_and(|lent| lent.family() == CredentialFamilyV1::CloudCli) => (
+            crate::cloud_lend::verdict(head, &destination.host, &body),
+            None,
+            true,
+        ),
         None => {
             let scope = credentials
                 .scope()
@@ -178,8 +183,13 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     if usage == Use::Held {
         return held(box_tls, effect.id);
     }
-    let answered = !effect.passes()
-        && effect_release::http_released(session, request.name, head, family, effect, &body);
+    let released = (!effect.passes())
+        .then(|| effect_release::http_released(session, request.name, head, family, effect, &body))
+        .flatten();
+    let answered = released.is_some();
+    // Told whether the request may have reached the host: an Allow once
+    // answer spent on one that never left is put back.
+    let settle = |sent: bool| released.iter().for_each(|r| r.settle(session, sent));
     if !effect.passes() && !answered {
         return held(box_tls, effect.id);
     }
@@ -192,7 +202,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         && effect.id != "git.fetch.pinned"
         && lent.is_none_or(|lent| lent.family() == CredentialFamilyV1::GitHttps);
     if web {
-        if let Err(refusal) = terminate::admit_web_read(session, head, request.name, &head.target) {
+        if let Err(refusal) = terminate::admit_pinned_read(session, head, request.name) {
             return deny(box_tls, 403, refusal);
         }
     }
@@ -208,10 +218,18 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     }
     // A git fetch of a repository the workspace's remotes do not name goes
     // on with no credential, as a public read.
-    let authorization = lent
-        .filter(|lent| usage == Use::Lend && lent.covers(&head.target))
-        .map(|lent| lent.authorization());
     let host = terminate::host_header(destination, 443);
+    let cloud = lent.filter(|lent| lent.family() == CredentialFamilyV1::CloudCli);
+    // A cloud request is signed again for the request the broker sends.
+    let signed = cloud
+        .filter(|_| usage == Use::Lend)
+        .and_then(|lent| crate::cloud_lend::sign(lent, head, &host, &body));
+    let authorization = match &signed {
+        Some(signed) => Some(signed.authorization.clone()),
+        None => lent
+            .filter(|lent| usage == Use::Lend && lent.covers(&head.target) && cloud.is_none())
+            .map(|lent| lent.authorization()),
+    };
     let length = (announced || !body.is_empty()).then_some(body.len());
     let outgoing = lent_head(
         head,
@@ -225,19 +243,26 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
                     || lent.is_none_or(|lent| placeholder(lent.family()))),
             identity: learning.is_some() || exchanged,
             exchange: exchanged.then_some((exchanges, &destination.host)),
+            signing: cloud.is_some(),
+            added: signed
+                .as_ref()
+                .map_or(&[][..], |signed| signed.headers.as_slice()),
         },
     );
     let mut upstream = match terminate::upstream(request) {
         Ok(upstream) => upstream,
-        Err(refusal) => return deny(box_tls, 502, refusal),
+        Err(refusal) => {
+            settle(false);
+            return deny(box_tls, 502, refusal);
+        }
     };
-    if upstream
+    let written = upstream
         .tls
         .write_all(&outgoing)
         .and_then(|()| upstream.tls.write_all(&body))
-        .and_then(|()| upstream.tls.flush())
-        .is_err()
-    {
+        .and_then(|()| upstream.tls.flush());
+    settle(true);
+    if written.is_err() {
         return deny(box_tls, 502, Refusal::Upstream);
     }
     drop(outgoing);
@@ -308,6 +333,10 @@ pub(crate) struct Outgoing<'a> {
     pub(crate) strip_credentials: bool,
     /// Ask for an unencoded response, which the broker reads to learn from.
     pub(crate) identity: bool,
+    /// Remove the signing headers the box sent: the broker signs again.
+    pub(crate) signing: bool,
+    /// Headers the broker's own signature covers.
+    pub(crate) added: &'a [(&'static str, String)],
     /// The session's placeholders and the host they are exchanged at, on a
     /// request to a host the gate binds a workspace secret to.
     pub(crate) exchange: Option<(&'a Exchanges, &'a Host)>,
@@ -323,6 +352,8 @@ pub(crate) fn lent_head(head: &Head, outgoing: &Outgoing<'_>) -> Zeroizing<Vec<u
         length,
         strip_credentials,
         identity,
+        signing,
+        added,
         exchange,
     } = *outgoing;
     // The response is read to learn from, or screened as it streams back to
@@ -337,7 +368,8 @@ pub(crate) fn lent_head(head: &Head, outgoing: &Outgoing<'_>) -> Zeroizing<Vec<u
         let credential = strip_credentials
             && (CREDENTIAL_HEADERS.contains(&lower.as_str()) || code_host::drops_header(&lower));
         let encoding = identity && lower == "accept-encoding";
-        if REFRAMED.contains(&lower.as_str()) || credential || encoding {
+        let signature = signing && crate::cloud_lend::drops_header(&lower);
+        if REFRAMED.contains(&lower.as_str()) || credential || encoding || signature {
             continue;
         }
         out.push_str(&name);
@@ -351,6 +383,12 @@ pub(crate) fn lent_head(head: &Head, outgoing: &Outgoing<'_>) -> Zeroizing<Vec<u
     if let Some(authorization) = authorization {
         out.push_str("Authorization: ");
         out.push_str(authorization);
+        out.push_str("\r\n");
+    }
+    for (name, value) in added {
+        out.push_str(name);
+        out.push_str(": ");
+        out.push_str(value);
         out.push_str("\r\n");
     }
     if identity {
