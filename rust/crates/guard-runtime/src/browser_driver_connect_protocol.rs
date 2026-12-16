@@ -32,7 +32,7 @@ pub(crate) enum Off {
     /// The AI tool starts the driver without Guard's MCP relay.
     StartsDirectly,
     /// The entry's environment turns it off.
-    SwitchedOff,
+    BySwitch,
     /// The entry starts another version, or adds options of its own.
     OtherLaunch,
     ChromeMissing,
@@ -106,7 +106,7 @@ fn of_entry(harness: &str, entry: &Map<String, Value>) -> Option<Protection> {
         .and_then(|env| env.get(BROWSER_RELAY_ENV))
         .and_then(Value::as_str);
     if turned_off(switch) {
-        return Some(Protection::Off(Off::SwitchedOff));
+        return Some(Protection::Off(Off::BySwitch));
     }
     if started_driver(command, args).is_some() {
         return Some(Protection::Started);
@@ -181,7 +181,7 @@ impl Protection {
                  `hol-guard install {harness}`, then restart {tool}. Until then Guard checks \
                  the tool calls only."
             ),
-            Self::Off(Off::SwitchedOff) => format!(
+            Self::Off(Off::BySwitch) => format!(
                 "Turned off by {BROWSER_RELAY_ENV}=off in this entry. Guard checks the tool \
                  calls only."
             ),

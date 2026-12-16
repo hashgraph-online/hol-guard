@@ -50,6 +50,7 @@ pub mod browser_page_origin;
 pub mod browser_provider_switches;
 pub mod browser_relay_action;
 mod browser_relay_intent;
+pub mod browser_step_kind;
 mod bundle_metadata;
 pub mod business_gmail_plain;
 pub mod business_gmail_wire;
@@ -665,6 +666,7 @@ use guard_hook_payload::{hook_adapter_cline_tables, hook_adapter_pyjson, hook_ad
 pub use guard_hook_payload::{
     hook_adapter_prepare, hook_adapter_prepare_cline, hook_adapter_value,
 };
+pub mod harness_delivery;
 #[path = "adapters/hook/hook_adapter_redact.rs"]
 mod hook_adapter_redact;
 #[path = "adapters/hook/hook_adapter_secret_path.rs"]

@@ -436,7 +436,9 @@ fn a_page_scoped_filed_intent_saves_the_context_its_lookup_reads() {
             "browser_intent": glue.clone(),
         }))
         .expect("approval");
-    let saved_ctx = super::browser_context(approval.browser_intent.as_ref().unwrap());
+    let saved_ctx = crate::mcp_tool_policy_grants::saved_browser_context(
+        approval.browser_intent.as_ref().unwrap(),
+    );
     let normalized = crate::mcp_tool_policy_grants::normalized_browser_intent(
         &artifact,
         &McpToolArgumentsV1::Mapping {

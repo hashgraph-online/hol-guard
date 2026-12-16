@@ -27,15 +27,18 @@ _CONTRACT_KEYS = (
     "install_verdict",
     "abom_entry",
     "threat_intelligence",
+    "scanner_context",
     "cisco_evidence",
 )
-_OPTIONAL_CONTRACT_KEYS = frozenset({"cisco_evidence"})
+_OPTIONAL_CONTRACT_KEYS = frozenset({"cisco_evidence", "scanner_context"})
 
 
-def _scan_args(scan_result: ScanResult) -> dict[str, object]:
+def _scan_args(scan_result: ScanResult, options: ScanOptions | None) -> dict[str, object]:
     trust_report = scan_result.trust_report
     return {
         "score": scan_result.score,
+        "declared_capabilities": list(scan_result.declared_capabilities),
+        "cisco_policy": (options or ScanOptions()).cisco_policy,
         "grade": scan_result.grade,
         "timestamp": scan_result.timestamp,
         "plugin_dir": scan_result.plugin_dir,
@@ -65,7 +68,7 @@ def build_consumer_mode_contract(
                 "target": str(target),
                 "target_name": target.name,
                 "intended_harness": intended_harness,
-                "scan": _scan_args(scan_result),
+                "scan": _scan_args(scan_result, options),
             },
         )
     except NativeRunnerAuthorityError as error:

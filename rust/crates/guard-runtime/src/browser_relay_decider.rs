@@ -25,6 +25,7 @@ use std::time::Instant;
 
 use guard_browser_relay::command::{CommandFacts, RelayDecider, RelayDecision};
 use guard_browser_relay::page_gate::PageLoad;
+use guard_browser_relay::targets::origin;
 use guard_command::browser_guard_origin::is_guard_origin;
 use guard_command::browser_relay_action::{
     relay_action, relay_verdict, RelayCommand, RelayContext, RelayVerdict, RELAY_TOOL,
@@ -140,6 +141,14 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
                 .is_some_and(crate::browser_relay_cover::take_page)
     }
 
+    fn is_configured_guard(&self, target: &str) -> bool {
+        origin(target).is_some_and(|target| {
+            self.guard_origins
+                .iter()
+                .any(|guard| origin(guard).as_ref() == Some(&target))
+        })
+    }
+
     fn guard_page(&self, facts: &CommandFacts) -> Option<String> {
         // Guard's approval center may answer on several loopback ports and spellings, so the
         // tracked site and a destination are also read the way a browser reads them.
@@ -148,7 +157,7 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
         let on_guard = [&facts.site, &facts.destination, &facts.page_site]
             .into_iter()
             .flatten()
-            .any(|target| is_guard_origin(target));
+            .any(|target| is_guard_origin(target) || self.is_configured_guard(target));
         if on_guard {
             return Some(GUARD_ORIGIN_SUMMARY.to_owned());
         }

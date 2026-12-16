@@ -147,7 +147,7 @@ fn admit_text(text: String, execution_environment_inputs: Option<Value>) -> Valu
         (parsed.value, parsed.mapped)
     };
     let mut fields = Map::new();
-    for name in CLI_EVENT_KEYS {
+    for name in CLI_EVENT_KEYS.into_iter().chain(["cwd"]) {
         if let Some(PyVal::Str(text)) = parsed.get(name) {
             fields.insert(name.to_owned(), Value::String(text.clone()));
         }
@@ -185,6 +185,25 @@ fn admit_text(text: String, execution_environment_inputs: Option<Value>) -> Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn captured_admission_preserves_the_raw_limit_and_only_selects_absolute_cwd() {
+        let root = std::env::current_dir().unwrap();
+        for (cwd, selected) in [
+            (json!(root), true),
+            (json!("relative"), false),
+            (json!(" "), false),
+            (json!(true), false),
+            (Value::Null, false),
+        ] {
+            let payload = json!({"cwd": cwd, "guard_remaining_ms": 30, "use_payload_cwd": true});
+            let result = admit_text(payload.to_string(), None);
+            assert_eq!(result["use_payload_cwd"], selected);
+            assert_eq!(result["transport_seconds"], 0.03);
+            assert_eq!(result["budget_seconds"], 0.1);
+            assert_eq!(result["payload"], payload);
+        }
+    }
 
     #[test]
     fn cli_stdin_replaces_invalid_utf8_and_only_removes_the_first_bom() {
