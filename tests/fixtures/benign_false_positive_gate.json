@@ -46158,7 +46158,7 @@
       ],
       "tool": "grep",
       "tool_input": {
-        "pattern": "test",
+        "pattern": "SYNTHETIC_MARKER",
         "path": "${HOME}/Code/ignore-rules/plugin-kit/__tests__/**/*.{ts,local}"
       },
       "cwd": "org_app",
@@ -46172,7 +46172,7 @@
       ],
       "tool": "grep",
       "tool_input": {
-        "pattern": "test",
+        "pattern": "SYNTHETIC_MARKER",
         "path": "${HOME}/Code/ignore-rules/plugin-kit/src/*.ts,${HOME}/Code/ignore-rules/plugin-kit/__tests__/fixtures"
       },
       "cwd": "org_app",
@@ -46186,7 +46186,7 @@
       ],
       "tool": "grep",
       "tool_input": {
-        "pattern": "test",
+        "pattern": "SYNTHETIC_MARKER",
         "path": "${HOME}/Code/ignore-rules/plugin-kit/src/*.ts ${HOME}/Code/ignore-rules/plugin-kit/__tests__/fixtures"
       },
       "cwd": "org_app",
