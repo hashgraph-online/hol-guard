@@ -33,7 +33,7 @@ class ReleaseSource:
     files: tuple[tuple[str, str], ...]
 
 
-def _measure(source: ReleaseSource, revision: str) -> PackageMeasurement | None:
+def _measure(source: ReleaseSource, revision: str, max_age_hours: int = 24) -> PackageMeasurement | None:
     # Reject ambiguous frames before joining. Native validation reconstructs
     # the Git tree, checks paths and verifies the full pinned commit ID.
     started = int(time.time())
@@ -52,7 +52,7 @@ def _measure(source: ReleaseSource, revision: str) -> PackageMeasurement | None:
         if size > 4 * 1024 * 1024 or "\0" in path or "\0" in content:
             return None
     snapshot = "".join(f"{path}\0{body}\0" for path, body in sorted(source.files))
-    measurement = PackageMeasurement(revision, snapshot.encode("utf-8"), started, started + 86400)
+    measurement = PackageMeasurement(revision, snapshot.encode("utf-8"), started, started + max_age_hours * 3600)
     request = json.dumps(
         {"schema": _SCHEMA, "revision": revision, "commit": source.commit, "snapshot": snapshot},
         ensure_ascii=False,
@@ -178,6 +178,7 @@ async def compare_release_write(
     allow_disposable_write: bool = False,
     dry_run: bool = False,
     record_observation: Callable[[bytes], None] | None = None,
+    runtime_max_age_hours: int = 24,
 ) -> tuple[WriteOutcome, dict[str, object] | None]:
     """Check two independently acquired snapshots before entering a trusted test session.
 
@@ -192,16 +193,18 @@ async def compare_release_write(
         or len(revision) not in (40, 64)
         or type(dry_run) is not bool
         or type(manifest) is not str
+        or type(runtime_max_age_hours) is not int
+        or not 1 <= runtime_max_age_hours <= 24
     ):
         return "unavailable", None
     try:
         source = read_scan_source()
-        scan = _measure(source, revision)
+        scan = _measure(source, revision, runtime_max_age_hours)
         if scan is None or (parsed := _declarations(source, manifest)) is None:
             return "unavailable", None
         package, complete = parsed
         launched = read_launch_source()
-        launch = _measure(launched, revision)
+        launch = _measure(launched, revision, runtime_max_age_hours)
         if launch is None or launch.package_bytes != scan.package_bytes:
             return "unavailable", None
     except (OSError, RuntimeError, TypeError, ValueError):

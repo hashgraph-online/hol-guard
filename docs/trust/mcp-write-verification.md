@@ -97,6 +97,12 @@ outcome, comparison = await compare_release_write(
 )
 ```
 
+The host can set `runtime_max_age_hours=2` to expire the observation two
+hours after the initial measurement. The default is 24 hours. Only whole
+hours from 1 through 24 are accepted. The probe checks the deadline again
+after shutdown. A write at or beyond the cutoff cannot produce a receipt.
+Check that the receiver accepts shorter windows before changing the default.
+
 The trusted `open_fixture(source, manifest, work)` factory receives the
 checked launch snapshot, the selected manifest path and a fresh directory.
 Use an isolated runner with a fixed test command and only the checked bytes.

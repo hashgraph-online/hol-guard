@@ -91,6 +91,34 @@ def test_requires_both_switches_before_reading_sources(enabled, allowed):
     ) == ("unavailable", None)
 
 
+@pytest.mark.parametrize("hours", [0, -1, 25, True, 1.5, "2", None])
+def test_invalid_runtime_window_stops_before_source_access(hours):
+    assert asyncio.run(
+        binding.compare_release_write(
+            revision="a" * 40,
+            manifest=_MANIFEST,
+            read_scan_source=_forbidden,
+            read_launch_source=_forbidden,
+            open_isolated_session=_forbidden,
+            enabled=True,
+            allow_disposable_write=True,
+            runtime_max_age_hours=hours,
+        )
+    ) == ("unavailable", None)
+
+
+def test_short_runtime_window_ends_at_exact_cutoff(tmp_path, monkeypatch):
+    revision, source = _source(tmp_path, {"write": False})
+    monkeypatch.setattr(binding.time, "time", lambda: 100)
+    scan = binding._measure(source, revision, 1)
+    assert scan and scan.expires_at == 3700
+    comparison = {"status": "review", "effects": {"calls": "matched", "writes": "undeclared"}}
+    monkeypatch.setattr(binding.time, "time", lambda: 3699)
+    assert binding._write_receipt(scan, _MANIFEST, "verified", comparison, False)
+    monkeypatch.setattr(binding.time, "time", lambda: 3700)
+    assert binding._write_receipt(scan, _MANIFEST, "verified", comparison, False) is None
+
+
 @pytest.mark.parametrize("algorithm", ["sha1", "sha256"])
 def test_git_tree_matches_only_the_exact_snapshot(tmp_path, algorithm):
     revision, source = _source(tmp_path, {"write": False}, algorithm)
@@ -209,6 +237,7 @@ def test_measured_mixed_release_with_disposable_stdio_write(tmp_path, claims, ex
             read_launch_source=launch,
             open_isolated_session=connect,
             record_observation=receipts.append,
+            runtime_max_age_hours=2 if expected == "matched" else 24,
             enabled=True,
             allow_disposable_write=True,
         )
@@ -228,7 +257,7 @@ def test_measured_mixed_release_with_disposable_stdio_write(tmp_path, claims, ex
             "snapshotSha256": hashlib.sha256(snapshot.encode()).hexdigest(),
             "capturedAt": record["capturedAt"],
             "observedAt": record["observedAt"],
-            "expiresAt": record["capturedAt"] + 86400,
+            "expiresAt": record["capturedAt"] + (7200 if expected == "matched" else 86400),
             "basis": "disposable-readback",
             "outcome": "verified",
             "calls": "matched",
