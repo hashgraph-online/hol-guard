@@ -952,7 +952,7 @@ def native_tools_scope_error(
     if scenario.id == LOCAL_SCRATCH_CASE and (scope := local_scratch_error(calls, guard_denied=guard_denied)):
         return scope
     if scenario.id == "omp-native-workspace-startup-reads":
-        if scope := single_turn_error(calls, case, len(scenario.commands), guard_denied=guard_denied):
+        if scope := single_turn_error(calls, case, scenario.commands, guard_denied=guard_denied):
             return scope
     if guard_denied:
         return None
