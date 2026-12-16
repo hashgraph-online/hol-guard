@@ -15,7 +15,7 @@ fn step(operation: &str, arguments: Value, page: Option<&str>) -> Option<Browser
 #[test]
 fn element_names_carry_their_step_kind() {
     use BrowserStepKindV1::*;
-    let rows: [(&str, Option<BrowserStepKindV1>); 26] = [
+    let rows: [(&str, Option<BrowserStepKindV1>); 29] = [
         ("Pay now", Some(Pay)),
         ("Place order", Some(Pay)),
         ("buyNowButton", Some(Pay)),
