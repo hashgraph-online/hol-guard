@@ -11,12 +11,9 @@ import pytest
 
 from codex_plugin_scanner.guard import codex_live_decision_revalidation as revalidation_module
 from codex_plugin_scanner.guard import native_hook_artifact_compose as hook_compose
-from codex_plugin_scanner.guard.cli.commands_support_hook_payload import (
-    _action_envelope_json,
-    _hook_action_envelope,
-)
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_adapter import NativeHookAdapterError
+from codex_plugin_scanner.guard.runtime.actions import normalize_harness_payload
 from codex_plugin_scanner.guard.store import GuardStore
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
@@ -73,8 +70,9 @@ def _fixture(tmp_path: Path) -> tuple[dict[str, object], dict[str, object], Path
         "tool_name": "Bash",
         "tool_input": {"command": "npm install is-even@1.0.0"},
     }
-    envelope = _hook_action_envelope(
+    envelope = normalize_harness_payload(
         harness="codex",
+        event_name="PreToolUse",
         payload=hook_payload,
         home_dir=home_dir,
         workspace=workspace,
@@ -84,7 +82,7 @@ def _fixture(tmp_path: Path) -> tuple[dict[str, object], dict[str, object], Path
         "request_id": "request-replay",
         "artifact_hash": "approval-context-hash",
         "workspace": str(workspace),
-        "action_envelope_json": _action_envelope_json(envelope),
+        "action_envelope_json": envelope.to_dict(),
     }
     return request, hook_payload, home_dir
 
@@ -312,14 +310,9 @@ def test_explicit_home_is_part_of_exact_action_binding(tmp_path: Path, native_li
         "request_id": "request-replay",
         "artifact_hash": "approval-context-hash",
         "workspace": str(workspace),
-        "action_envelope_json": _action_envelope_json(
-            _hook_action_envelope(
-                harness="codex",
-                payload=hook_payload,
-                home_dir=custom_home,
-                workspace=workspace,
-            )
-        ),
+        "action_envelope_json": normalize_harness_payload(
+            "codex", "PreToolUse", hook_payload, home_dir=custom_home, workspace=workspace
+        ).to_dict(),
     }
 
     exact = revalidate_codex_live_allow(

@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 from codex_plugin_scanner.guard.approvals import queue_blocked_approvals
 from codex_plugin_scanner.guard.cli._commands_shared import _now
-from codex_plugin_scanner.guard.cli.commands_support_hook_payload import _action_envelope_json
 from codex_plugin_scanner.guard.models import HarnessDetection
 
 if TYPE_CHECKING:
@@ -47,7 +46,7 @@ def queue_claude_native_approval_gate_fallback(
                     "config_path": artifact.config_path,
                     "risk_summary": "Native Claude approval requires the HOL Guard approval password.",
                     "risk_signals": ["approval_gate_required", "claude_native_approval"],
-                    "action_envelope_json": _action_envelope_json(action_envelope),
+                    "action_envelope_json": action_envelope.to_dict() if action_envelope is not None else None,
                 }
             ]
         },
