@@ -696,6 +696,7 @@ mod guard_store_effect_legacy;
 mod guard_store_effect_ops;
 mod guard_store_effect_presence;
 mod guard_store_effect_reviews;
+mod guard_store_egress_cloud;
 mod guard_store_egress_code_host;
 mod guard_store_egress_credentials;
 mod guard_store_egress_outbox;
