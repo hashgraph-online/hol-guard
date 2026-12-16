@@ -12,7 +12,6 @@ import pytest
 from codex_plugin_scanner.guard import workspace_assessment_runner as runner
 from codex_plugin_scanner.guard import workspace_assessment_store as assessments
 from codex_plugin_scanner.guard import workspace_assessment_worker as worker
-from codex_plugin_scanner.guard import workspace_hook_config_findings as hook_findings
 from codex_plugin_scanner.guard.config import load_guard_config
 from codex_plugin_scanner.guard.runtime import workspace_assessment_sync as sync
 from codex_plugin_scanner.guard.store import GuardStore
@@ -136,7 +135,7 @@ def test_a_configuration_the_scan_could_not_read_leaves_the_run_partial(
 
 def test_a_hook_scan_at_its_cap_marks_findings_truncated() -> None:
     coverage = with_rule_coverage(
-        hook_findings.HOOK_CONFIG_DETECTOR,
+        "hook_config_v1",
         EMPTY_COVERAGE,
         hooks_result(native_finding(), status="incomplete", truncation_reasons=["max_findings"]),
     )
@@ -156,7 +155,7 @@ def test_a_hook_scan_at_its_cap_marks_findings_truncated() -> None:
     ],
 )
 def test_an_unreadable_hook_result_is_an_error(payload: dict[str, object]) -> None:
-    coverage = with_rule_coverage(hook_findings.HOOK_CONFIG_DETECTOR, EMPTY_COVERAGE, payload)
+    coverage = with_rule_coverage("hook_config_v1", EMPTY_COVERAGE, payload)
     assert (coverage["status"], coverage["reasons"]) == ("partial", ["hook_config_incomplete"])
     assert coverage["detectors"]["hook_config_v1"] == "error"
 
@@ -191,8 +190,8 @@ def test_an_unreadable_hook_result_is_an_error(payload: dict[str, object]) -> No
 )
 def test_a_malformed_finding_is_dropped_and_leaves_the_scan_incomplete(bad: dict[str, object]) -> None:
     result = hooks_result(native_finding(**bad))
-    assert project_rule_findings(hook_findings.HOOK_CONFIG_DETECTOR, result) == []
-    coverage = with_rule_coverage(hook_findings.HOOK_CONFIG_DETECTOR, EMPTY_COVERAGE, result)
+    assert project_rule_findings("hook_config_v1", result) == []
+    coverage = with_rule_coverage("hook_config_v1", EMPTY_COVERAGE, result)
     assert coverage["detectors"]["hook_config_v1"] == "incomplete"
     assert coverage["hook_config"]["truncation_reasons"] == ["invalid_finding"]
 
@@ -211,8 +210,8 @@ def test_every_configuration_the_runtime_reads_is_accepted() -> None:
         ".github/hooks/ci.json",
     ]
     result = hooks_result(*(native_finding(finding_id=f"{index:032x}", path=path) for index, path in enumerate(paths)))
-    assert [item["path"] for item in project_rule_findings(hook_findings.HOOK_CONFIG_DETECTOR, result)] == paths
-    coverage = with_rule_coverage(hook_findings.HOOK_CONFIG_DETECTOR, EMPTY_COVERAGE, result)
+    assert [item["path"] for item in project_rule_findings("hook_config_v1", result)] == paths
+    coverage = with_rule_coverage("hook_config_v1", EMPTY_COVERAGE, result)
     assert coverage["detectors"]["hook_config_v1"] == "complete"
 
 

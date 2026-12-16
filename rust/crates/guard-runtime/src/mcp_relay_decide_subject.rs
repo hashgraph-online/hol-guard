@@ -3,6 +3,7 @@
 
 use super::view::HarnessView;
 use super::McpRelayDecideRequestV1;
+use crate::browser_page_scope::with_step_page;
 use crate::context_digest::python_strip;
 use crate::local_store_read::STORE_FILE_NAME;
 use guard_contracts::{
@@ -35,8 +36,11 @@ pub(super) fn subject(
         artifact: BrowserMcpArtifactV1 {
             name: artifact.name.clone(),
             command: artifact.command.clone(),
-            metadata: with_page(
+            // The artifact hash is computed before this, so the page never changes which saved
+            // decisions match.
+            metadata: with_step_page(
                 &artifact.metadata,
+                &crate::browser_grant_scope::arguments_map(&request.arguments),
                 request.browser_page.as_ref().map(|page| page.url.as_str()),
             ),
         },
@@ -201,24 +205,3 @@ pub(super) fn connection_hash(
 fn object(value: Option<&Value>) -> Option<&Map<String, Value>> {
     value.and_then(Value::as_object)
 }
-
-/// The metadata key the browser intent reads the open page from.
-const CURRENT_PAGE_KEY: &str = "browser_current_page_url";
-
-/// `metadata` with the page the relay reports, so a call that names no page of its own (a click
-/// or a fill) is read on the page it acts on: a consent page reaches step detection and the
-/// saved intent. Metadata that already names a page keeps it. The artifact hash is computed
-/// before this, so the page never changes which saved decisions match.
-fn with_page(metadata: &Map<String, Value>, page: Option<&str>) -> Map<String, Value> {
-    let mut metadata = metadata.clone();
-    if let Some(page) = page.filter(|page| !page.is_empty()) {
-        metadata
-            .entry(CURRENT_PAGE_KEY)
-            .or_insert_with(|| Value::String(page.to_owned()));
-    }
-    metadata
-}
-
-#[cfg(test)]
-#[path = "mcp_relay_decide_subject_tests.rs"]
-mod tests;

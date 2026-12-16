@@ -8,9 +8,11 @@ import {
   BrowserConnectError,
   confirmBrowserConnect,
   normalizePreview,
+  normalizeUpdates,
   parseBrowserConnectPath,
 } from "./browser-connect-api";
-import { BrowserConnectPage, connectFailureMessage, ReadyBody } from "./browser-connect-page";
+import { DriverUpdateCards, offeredUpdates } from "../browser-area/browser-area-updates";
+import { BrowserConnectPage, ConnectedBody, connectFailureMessage, ReadyBody } from "./browser-connect-page";
 import { dashboardSessionScope, sessionScopeCanDecide } from "../dashboard-session-scope";
 
 // The page address names one driver and one AI tool, and nothing else.
@@ -30,12 +32,26 @@ for (const other of [
 }
 assert.equal(browserConnectPath({ driver: "playwright", harness: "cursor" }), "/extensions/browser/connect/playwright/cursor");
 
+// A third segment pins an exact stable version, and only that.
+assert.deepEqual(parseBrowserConnectPath("/extensions/browser/connect/playwright/codex/1.2.3"), {
+  driver: "playwright",
+  harness: "codex",
+  version: "1.2.3",
+});
+for (const version of ["latest", "1.2", "1.2.3-beta.1", "01.2.3", "1.2.3.4", ""]) {
+  assert.equal(parseBrowserConnectPath(`/extensions/browser/connect/playwright/codex/${version}`), null, version);
+}
+assert.equal(
+  browserConnectPath({ driver: "playwright", harness: "codex", version: "1.2.3" }),
+  "/extensions/browser/connect/playwright/codex/1.2.3",
+);
+
 const answer = {
   driver: { id: "browser.playwright-mcp", label: "Playwright MCP" },
   harness: { id: "codex", label: "Codex" },
   settings_path: "~/.codex/config.toml",
   server_name: "playwright",
-  entry: { command: "npx", args: ["-y", "@playwright/mcp@latest", "--isolated"] },
+  entry: { command: "npx", args: ["-y", "@playwright/mcp@0.0.86", "--isolated"] },
   action: "add",
   connected_as: [],
   problem: null,
@@ -69,7 +85,7 @@ const render = (overrides: Partial<typeof preview>, error: string | null = null,
 // A writable preview shows the file, the entry, the isolated profile, the restart and one confirm button.
 const ready = render({});
 assert.match(ready, /~\/\.codex\/config\.toml/);
-assert.match(ready, /@playwright\/mcp@latest/);
+assert.match(ready, /@playwright\/mcp@0\.0\.86/);
 assert.match(ready, /--isolated/);
 assert.match(ready, /Isolated\./);
 assert.match(ready, /Restart Codex/);
@@ -92,6 +108,86 @@ assert.match(connectFailureMessage(new BrowserConnectError("unauthorized", 401))
 const connected = render({ action: "already_connected", connectedAs: ["web"], challenge: null });
 assert.match(connected, /Already connected as web/);
 assert.doesNotMatch(connected, /<button/);
+assert.deepEqual(preview.floatingEntries, []);
+assert.equal(preview.pinNote, null);
+// A connected entry that lets the version float says how to pin it.
+const floatingPreview = normalizePreview({
+  ...answer,
+  action: "already_connected",
+  connected_as: ["web"],
+  floating_entries: ["web", 7, ""],
+  pin_note: "Pin it by changing the package to `@playwright/mcp@0.0.86` in the entry's arguments.",
+  challenge: null,
+});
+assert.deepEqual(floatingPreview.floatingEntries, ["web"]);
+const floating = render(floatingPreview);
+assert.match(floating, /not on the version Guard connects/);
+assert.match(floating, /@playwright\/mcp@0\.0\.86/);
+assert.match(floating, /~\/\.codex\/config\.toml/);
+assert.doesNotMatch(floating, /Nothing needs to change/);
+assert.doesNotMatch(floating, /<button/);
+// An entry at a version Guard never recorded says how to record it.
+const unrecorded = render(normalizePreview({
+  ...answer,
+  action: "already_connected",
+  connected_as: ["web"],
+  unrecorded_version: "0.0.99",
+  unrecorded_note: "To record that version, run `hol-guard browser connect playwright --harness codex --pin 0.0.99`.",
+  challenge: null,
+}));
+assert.match(unrecorded, /has not recorded version 0\.0\.99/);
+assert.match(unrecorded, /--pin 0\.0\.99/);
+assert.doesNotMatch(unrecorded, /Nothing needs to change/);
+// A floating entry beside it does not hide how to record the unrecorded version.
+const floatingBesideUnrecorded = render(normalizePreview({
+  ...answer,
+  action: "already_connected",
+  connected_as: ["pw", "old", "other"],
+  floating_entries: ["other"],
+  pin_note: "Pin it.",
+  unrecorded_version: "0.0.40",
+  unrecorded_note: "To record that version, run `hol-guard browser connect playwright --harness codex --pin 0.0.40`.",
+  challenge: null,
+}));
+assert.match(floatingBesideUnrecorded, /not on the version Guard connects/);
+assert.match(floatingBesideUnrecorded, /Pin it\./);
+assert.match(floatingBesideUnrecorded, /--pin 0\.0\.40/);
+// A re-pin names the other entries it leaves floating.
+const repinBeside = render(normalizePreview({ ...answer, action: "repin", floating_entries: ["other"], pin_note: "Pin it." }));
+assert.match(repinBeside, /leaves your other entries for this driver as they are/);
+assert.match(repinBeside, /other: Pin it\./);
+// An entry pinned by hand that Guard has not recorded offers one confirmation that only records it.
+const recordPreview = normalizePreview({ ...answer, action: "already_connected", connected_as: ["web"], records_only: true });
+assert.equal(recordPreview.recordsOnly, true);
+assert.equal(preview.recordsOnly, false);
+const record = render(recordPreview);
+assert.match(record, /has not recorded this version yet/);
+assert.match(record, /Record this version/);
+assert.doesNotMatch(record, /Already connected/);
+assert.doesNotMatch(record, /leaves your other entries/);
+// Entries beside the one being recorded are named before and after the confirmation.
+const recordBeside = normalizePreview({
+  ...answer,
+  action: "already_connected",
+  connected_as: ["web", "other"],
+  records_only: true,
+  floating_entries: ["other"],
+  pin_note: "Pin it.",
+  unrecorded_version: "0.0.40",
+  unrecorded_note: "An entry starts Playwright MCP 0.0.40, which Guard has not recorded.",
+});
+for (const html of [
+  render(recordBeside),
+  renderToStaticMarkup(createElement(ConnectedBody, { preview: recordBeside, driverRecorded: true })),
+]) {
+  assert.match(html, /leaves your other entries for this driver as they are/);
+  assert.match(html, /other: Pin it\./);
+  assert.match(html, /Playwright MCP 0\.0\.40, which Guard has not recorded/);
+}
+assert.match(render(recordBeside), /Record this version/);
+const doneAlone = renderToStaticMarkup(createElement(ConnectedBody, { preview: recordPreview, driverRecorded: true }));
+assert.match(doneAlone, /is connected to/);
+assert.doesNotMatch(doneAlone, /leaves your other entries/);
 const conflict = render({ action: "conflict", problem: "The file has a different entry named playwright.", challenge: null });
 assert.match(conflict, /different entry named playwright/);
 assert.doesNotMatch(conflict, /Connect Playwright MCP/);
@@ -130,6 +226,151 @@ await assert.rejects(confirmBrowserConnect({ ...preview, challenge: null }), (er
 // The fetch allowlist takes the connect routes and still refuses neighbours.
 for (const path of ["/v1/browser/drivers/connect/apply", "/v1/browser/drivers/connections/x", "/v1/browser/drivers/connect?x=1"]) {
   await assert.rejects(fetchBrowserProtectionApi(path), /Invalid browser protection API path/, path);
+}
+
+// A confirmation answers whether Guard recorded the driver version, and a
+// record-only confirmation that could not record says so.
+{
+  const storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  const hadWindow = "window" in globalThis;
+  const previousWindow = (globalThis as { window?: unknown }).window;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    location: { origin: "http://localhost:4174", pathname: "/", search: "", hash: "" },
+    sessionStorage: storage, localStorage: storage,
+  } });
+  const previousFetch = globalThis.fetch;
+  try {
+    for (const recorded of [true, false]) {
+      globalThis.fetch = async () => new Response(JSON.stringify({ connected: true, driver_recorded: recorded }), { status: 200 });
+      assert.deepEqual(await confirmBrowserConnect(preview), { driverRecorded: recorded });
+    }
+    globalThis.fetch = async () => new Response(
+      JSON.stringify({ error: "driver_not_recorded", message: "Guard could not record the driver version. Try again in a moment." }),
+      { status: 503 },
+    );
+    const refused = await confirmBrowserConnect(preview).then(() => null, (error: unknown) => error);
+    assert.ok(refused instanceof BrowserConnectError);
+    assert.equal(refused.code, "driver_not_recorded");
+    assert.equal(connectFailureMessage(refused), "Guard could not record the driver version. Try again in a moment.");
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (hadWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: previousWindow });
+    else delete (globalThis as { window?: unknown }).window;
+  }
+}
+
+// A version chosen by hand shows its card and its warnings before Connect,
+// and a re-pin says it changes the version rather than adding an entry.
+{
+  const pinned = normalizePreview({
+    ...answer,
+    action: "repin",
+    pin: {
+      version: "99.0.0",
+      shipped: false,
+      published_at: "2026-02-01T00:00:00+00:00",
+      same_publisher: false,
+      warnings: ["A different account published 99.0.0 than the version Guard ships."],
+    },
+  });
+  assert.equal(pinned.action, "repin");
+  assert.deepEqual(pinned.pin, {
+    version: "99.0.0",
+    shipped: false,
+    publishedAt: "2026-02-01T00:00:00+00:00",
+    samePublisher: false,
+    warnings: ["A different account published 99.0.0 than the version Guard ships."],
+  });
+  const html = render(pinned, null, false);
+  assert.match(html, /changes the version its Playwright MCP entry starts/);
+  assert.match(html, /chosen by hand/);
+  assert.match(html, /Published 2026-02-01/);
+  assert.match(html, /Check this version before you connect it/);
+  assert.match(html, /A different account published 99\.0\.0/);
+  assert.match(html, /Pin version 99\.0\.0/);
+  assert.equal(normalizePreview(answer).pin, null);
+  // Recording a hand-pinned version grants the same approval, so it shows the same facts first.
+  const recordOnly = render(normalizePreview({ ...answer, action: "already_connected", connected_as: ["web"], records_only: true, pin: pinned.pin && {
+    version: "99.0.0", shipped: false, published_at: "2026-02-01T00:00:00+00:00", same_publisher: false,
+    warnings: ["A different account published 99.0.0 than the version Guard ships."],
+  } }), null, false);
+  assert.match(recordOnly, /Record this version/);
+  assert.match(recordOnly, /chosen by hand/);
+  assert.match(recordOnly, /Check this version before you connect it/);
+  assert.match(recordOnly, /A different account published 99\.0\.0/);
+}
+
+// The update check offers only a version past the cool-down, for the AI tools
+// that already start the driver, and each button opens a version-bound page.
+{
+  const updates = normalizeUpdates({
+    updates: [
+      { driver: "browser.playwright-mcp", label: "Playwright MCP", pinned_version: "0.0.86", harnesses: ["codex", "cursor"],
+        update: { state: "available", version: "0.0.90", same_publisher: true } },
+      { driver: "browser.chrome-devtools-mcp", label: "Chrome DevTools MCP", pinned_version: "1.0.0", harnesses: ["codex"],
+        update: { state: "waiting", version: "1.1.0", offered_after: "2026-03-08T00:00:00+00:00" } },
+    ],
+  });
+  assert.equal(updates.length, 2);
+  assert.deepEqual(offeredUpdates(updates).map((row) => row.driver), ["browser.playwright-mcp"]);
+  const html = renderToStaticMarkup(createElement(DriverUpdateCards, { updates }));
+  assert.match(html, /Update available: Playwright MCP 0\.0\.86 to 0\.0\.90, same publisher/);
+  assert.match(html, /href="\/extensions\/browser\/connect\/browser\.playwright-mcp\/codex\/0\.0\.90"/);
+  assert.match(html, /Update in Cursor/);
+  assert.doesNotMatch(html, /Chrome DevTools/);
+  const changed = [{ ...updates[0], state: "publisher_changed" as const }];
+  const changedHtml = renderToStaticMarkup(createElement(DriverUpdateCards, { updates: changed }));
+  assert.match(changedHtml, /from a different publisher/);
+  assert.doesNotMatch(changedHtml, /<a /, "a publisher change offers no update link");
+  assert.match(changedHtml, /--pin 0\.0\.90/, "it says how to pin by hand");
+  const unknown = [{ ...updates[0], state: "publisher_unknown" as const }];
+  const unknownHtml = renderToStaticMarkup(createElement(DriverUpdateCards, { updates: unknown }));
+  assert.match(unknownHtml, /publisher unknown/);
+  assert.doesNotMatch(unknownHtml, /different publisher|not the one that published/);
+  assert.doesNotMatch(unknownHtml, /<a /, "an unknown publisher offers no update link");
+  // An entry the person wrote is named, with the steps to change it by hand.
+  const manual = normalizeUpdates({
+    updates: [{ driver: "browser.playwright-mcp", label: "Playwright MCP", pinned_version: "0.0.86",
+      harnesses: [], manual_harnesses: ["cursor"], update: { state: "available", version: "0.0.90" } }],
+  });
+  const manualHtml = renderToStaticMarkup(createElement(DriverUpdateCards, { updates: manual }));
+  assert.match(manualHtml, /Guard does not change this entry/);
+  assert.match(manualHtml, /--harness cursor --pin 0\.0\.90/);
+  assert.doesNotMatch(manualHtml, /<a /);
+  assert.equal(renderToStaticMarkup(createElement(DriverUpdateCards, { updates: [] })), "");
+  assert.deepEqual(normalizeUpdates({ updates: "nope" }), []);
+}
+
+// A confirmation for a hand-pinned version names that version, so the
+// session bound to it can match; the shipped version sends none.
+{
+  const storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  const hadWindow = "window" in globalThis;
+  const previousWindow = (globalThis as { window?: unknown }).window;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    location: { origin: "http://localhost:4174", pathname: "/", search: "", hash: "" },
+    sessionStorage: storage, localStorage: storage,
+  } });
+  const previousFetch = globalThis.fetch;
+  const bodies: Record<string, unknown>[] = [];
+  try {
+    globalThis.fetch = async (_input, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ connected: true, driver_recorded: true }), { status: 200 });
+    };
+    const pin = { version: "99.0.0", shipped: false, publishedAt: null, samePublisher: true, warnings: [] };
+    await confirmBrowserConnect({ ...preview, pin }, "99.0.0");
+    const shipped = { ...preview, pin: { ...pin, version: "0.0.86", shipped: true } };
+    await confirmBrowserConnect(shipped, "0.0.86");
+    await confirmBrowserConnect(shipped);
+    assert.equal(bodies[0].version, "99.0.0");
+    assert.equal(bodies[1].version, "0.0.86", "a link that names the shipped version keeps it, so the entry moves back");
+    assert.equal("version" in bodies[2], false, "a link without a version sends none");
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (hadWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: previousWindow });
+    else delete (globalThis as { window?: unknown }).window;
+  }
 }
 
 console.log("browser-connect tests passed");

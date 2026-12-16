@@ -114,6 +114,7 @@ mod bounded_hook_bridge_grok_script;
 mod bounded_hook_bridge_hermes;
 mod bounded_hook_bridge_remediation;
 mod bounded_hook_bridge_render;
+mod browser_ask_expiry;
 mod browser_cli;
 mod browser_connect_cli;
 mod browser_connect_guidance;
@@ -125,6 +126,9 @@ mod browser_driver_connect_routes;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
 mod browser_driver_other_reason;
+mod browser_driver_pin;
+mod browser_driver_record;
+mod browser_driver_update;
 mod browser_drivers_route;
 mod browser_explain_command;
 mod browser_grant_eligibility;
@@ -555,6 +559,7 @@ mod edge_structured;
 mod encrypted_secret_store;
 mod evaluation_contract;
 mod evaluation_contract_scope;
+mod evaluation_evidence_archive;
 mod exact_cloud_review;
 mod extension_allow_hint_op;
 mod extension_control_authority_op;
@@ -967,8 +972,16 @@ mod secret_provider_adapter;
 mod secret_provider_conformance;
 mod secret_reference;
 mod secret_store_platform;
+#[cfg(unix)]
+mod shell_receipt;
+#[cfg(unix)]
+mod shell_shim;
+#[cfg(unix)]
+mod shell_shim_links;
 mod swarm_op;
 mod sync_state_ledger;
+mod undo_journal_cli;
+mod undo_journal_routes;
 mod vault_egress_broker;
 mod vault_env_parse;
 mod vault_native_picker;
@@ -1278,6 +1291,7 @@ mod scanner_pr_comment_projection;
 mod scanner_release_diff;
 mod scanner_sarif_projection;
 mod update_release_candidate_plan;
+mod upgrade_nudge_state;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
 use guard_policy_bundle::{
@@ -1671,6 +1685,12 @@ fn run() -> Result<(), String> {
 
 /// Launch the runtime binary: argument dispatch, panic hook, then `run`.
 pub fn launch() {
+    // Installed as a harness's shell, the runtime is Guard's shell shim and
+    // nothing else (ADR 0028).
+    #[cfg(unix)]
+    if let Some(code) = shell_shim::from_invocation() {
+        std::process::exit(code);
+    }
     // The runtime also hosts the declarative source-compiler front end so the
     // wheel ships a single native binary. Dispatch before the panic hook so
     // compiler behavior (including its own exit paths) stays identical.

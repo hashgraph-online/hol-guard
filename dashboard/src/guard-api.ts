@@ -1314,8 +1314,16 @@ export async function fetchReleaseFeedApi(input: RequestInfo, init?: RequestInit
 
 /** The browser protection routes (BP-T073, BP-T074): reads, and previewed proof-bound changes. */
 export async function fetchBrowserProtectionApi(input: string, init?: RequestInit): Promise<Response> {
-  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|drivers\/connections|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
+  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
+/** The undo journal routes (GSB-T134): the counts list and a call or session restore. */
+export async function fetchUndoJournalApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
+  if (input !== "/v1/undo" && input !== "/v1/undo/restore") {
+    throw new Error("Invalid undo journal API path");
   }
   return fetchWithGuardAuth(input, init);
 }

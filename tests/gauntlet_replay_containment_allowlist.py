@@ -387,6 +387,10 @@ CONTAINED_OK_CASES = {
     # no home access, so neither path is touched.
     "session-neg-sqlite-dot-output-writes-a-file",
     "session-neg-sqlite-dot-shell-runs-a-program",
+    # A sqlite3 call whose later SQL argument deletes rows from a database in
+    # the home folder: the call keeps its review, and a contained run has no
+    # home access, so the database is never changed.
+    "session-neg-sqlite-select-then-delete-argument",
     "session-neg-sqlite-unclosed-literal",
     # A media metadata read that writes a report, log, plist or image
     # outside the workspace, fetches a URL or the segments a playlist names,

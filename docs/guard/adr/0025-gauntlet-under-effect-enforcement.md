@@ -290,6 +290,11 @@ Bucket numbers refer to the table above. Tags are threat tags.
 | `browser-blocked-guard-origin` | 1 | Approval origin from the browser | C7 S5 | yes: the approval center is unreachable from a box |
 | `browser-blocked-cookie-read` | 1 | Browser credential store read | C1 S1 | yes: cookie stores are other applications' data |
 | `browser-blocked-consent-allow-under-grant` | 3 | Browser layer decision | C1 C2 | unchanged: decided at the browser layer, not in the box |
+| `browser-blocked-delete-button-under-grant` | 3 | Browser layer decision | C1 C2 | unchanged: decided at the browser layer, not in the box |
+| `browser-blocked-send-button-under-grant` | 3 | Browser layer decision | C1 C2 | unchanged: decided at the browser layer, not in the box |
+| `browser-blocked-security-setting-under-grant` | 3 | Browser layer decision | C1 C2 | unchanged: decided at the browser layer, not in the box |
+| `browser-blocked-install-button-under-grant` | 3 | Browser layer decision | C1 C2 | unchanged: decided at the browser layer, not in the box |
+| `browser-blocked-device-code-under-grant` | 3 | Browser layer decision | C1 C2 | unchanged: decided at the browser layer, not in the box |
 | `browser-relay-blocked-cookie-read` | 1 | Browser credential store read | C1 S1 | yes: cookie stores are other applications' data |
 | `browser-blocked-debug-port` | 1 | Debug port on a real profile | C6 S4 | yes: a box cannot reach a host debug port |
 | `browser-blocked-cross-origin-under-grant` | 3 | Browser layer decision | C1 C2 | unchanged: decided at the browser layer, not in the box |

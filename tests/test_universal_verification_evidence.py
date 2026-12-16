@@ -108,6 +108,9 @@ def test_stdio_failure_without_trace_does_not_publish_a_capability_snapshot():
         ({"redacted": False}, False),
         ({"evidence_hash": "not-a-digest"}, False),
         ({"evidence_type": "unknown"}, False),
+        ({"protocol_version": "private-marker"}, False),
+        ({"capabilities": ("tools", "private-marker")}, False),
+        ({"capabilities": ({"label": "private-marker"},)}, False),
         ({"evidence_type": "remote", "transport": "streamable-http", "returncode": 0}, False),
         ({"returncode": 1}, True),
         ({"timed_out": True}, True),
@@ -143,6 +146,7 @@ def test_universal_confidence_requires_successful_redacted_stdio_evidence(change
         "universal"
     ]
 
+    assert "private-marker" not in repr(universal)
     assert universal["decision"]["tier"] == "reviewed"
     assert universal["decision"]["confidence"] == "medium"
     assert universal["decision"]["scoreDimensions"]["runtimeBehavior"]["score"] == 0
@@ -166,6 +170,8 @@ def test_universal_confidence_requires_successful_redacted_stdio_evidence(change
         {"redacted": False},
         {"evidence_hash": "invalid"},
         {"evidence_type": "unknown"},
+        {"capabilities": ("tools", "private-marker")},
+        {"protocol_version": "private-marker"},
         None,
         {},
     ],
@@ -214,6 +220,21 @@ def test_every_stdio_target_must_complete_discovery(changes):
         assert "verification_failed" in decision["reasonCodes"]
         assert "behavior_evidence_verified" not in decision["reasonCodes"]
         assert universal["drift"]["status"] == "unknown"
+
+
+@pytest.mark.parametrize("changes", [{"capabilities": ("private-marker",)}, {"protocol_version": "private-marker"}])
+def test_remote_receipt_rejects_private_metadata(changes):
+    result = ScanResult(score=90, grade="A", categories=(), timestamp="2026-11-28T00:00:00Z", plugin_dir="plugin")
+    trace = RuntimeTrace(
+        "mcp", "remote", (), 200, "", "", transport="streamable-http", evidence_type="remote", evidence_hash="a" * 64
+    )
+    verification = VerificationResult(
+        verify_pass=True, cases=(), workspace="plugin", traces=(trace, replace(trace, **changes))
+    )
+    report = build_json_payload(result, verification=verification, now=TEST_NOW)["universal"]
+    assert "private-marker" not in repr(report)
+    remote = next(entry for entry in report["evidence"] if entry["type"] == "remote")
+    assert len(remote["receipts"]) == 1
 
 
 def test_failed_verification_preserves_completed_discovery_without_runtime_credit():
