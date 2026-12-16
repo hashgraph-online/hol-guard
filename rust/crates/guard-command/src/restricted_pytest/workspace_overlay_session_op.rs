@@ -81,27 +81,42 @@ pub(crate) fn evaluate(operation: &str, input: &serde_json::Value) -> Option<ser
                 return Err(invalid());
             }
             let mut record = read_record(&input.record)?;
-            let synced = sync(
+            let mut synced = Synced::default();
+            let outcome = sync_into(
                 &input.upper,
                 &input.workspace,
                 &input.write_denials,
                 &mut record,
                 input.apply.as_ref(),
                 input.started_ns,
+                &mut synced,
             );
             // A sync that fails after applying some paths still keeps what
             // it settled, so the record matches the workspace.
             write_record(&input.record, &record)?;
-            synced
+            Ok((synced, outcome))
         });
     Some(match result {
-        Ok(synced) => serde_json::json!({"value": {
-            "applied": paths(&synced.applied),
-            "held": paths(&synced.held),
-            "conflicts": paths(&synced.conflicts),
-            "failed": paths(&synced.failed),
-            "pending": paths(&synced.pending),
-        }}),
+        Ok((synced, outcome)) => {
+            // A sync that failed after applying or moving aside some paths
+            // still names them, marked incomplete, so the caller keeps its
+            // undo copies and reports what was left in the workspace.
+            let incomplete = outcome.is_err();
+            if let Err(error) = outcome {
+                if synced.applied.is_empty() && synced.leftover.is_empty() {
+                    return Some(crate::restricted_command::error_reply(error));
+                }
+            }
+            serde_json::json!({"value": {
+                "applied": paths(&synced.applied),
+                "held": paths(&synced.held),
+                "conflicts": paths(&synced.conflicts),
+                "failed": paths(&synced.failed),
+                "leftover": paths(&synced.leftover),
+                "pending": paths(&synced.pending),
+                "incomplete": incomplete,
+            }})
+        }
         Err(error) => crate::restricted_command::error_reply(error),
     })
 }
