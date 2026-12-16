@@ -157,7 +157,7 @@ fn every_schema_verb_is_a_compiler_verb() {
     ))
     .unwrap();
     let names = schema["$defs"]["verb"]["enum"].as_array().unwrap();
-    assert_eq!(names.len(), 27);
+    assert_eq!(names.len(), 28);
     for name in names {
         let name = name.as_str().unwrap();
         let verb = super::text::verb_from_manifest(name).expect(name);
