@@ -101,8 +101,9 @@ INSTRUCTION_TOOLS = (
 @pytest.mark.parametrize(("identity", "name"), INSTRUCTION_TOOLS)
 def test_a_free_text_instruction_tool_is_never_below_privileged(identity: str, name: str) -> None:
     tool = next(tool for tool in _profile(identity)["tools"] if tool["name"] == name)
-    # Free text that another agent or interpreter carries out (BPN-T036): both verbs are privileged.
-    assert tool["verb"] in {"Delegate", "Evaluate"}
+    # Free text that another agent or interpreter carries out (BPN-T036). Acting tools are
+    # privileged; a read-only one (extract, observe) is DelegateRead, which asks on a shared browser.
+    assert tool["verb"] in {"Delegate", "DelegateRead", "Evaluate"}
     assert tool["script"]
 
 

@@ -8,12 +8,6 @@ import pytest
 from jsonschema import Draft202012Validator
 
 import tests.guard_cloud_review_contract as contract_adapter
-from codex_plugin_scanner.guard.contracts.guard_cloud_review import (
-    COMMAND_RESULT_CONTRACT_PATH,
-    COMMAND_RESULT_CONTRACT_VERSION,
-    load_exact_command_result_contract,
-    validate_exact_command_result,
-)
 from tests.guard_cloud_review_contract import (
     CONTRACT_PATH,
     CONTRACT_VERSION,
@@ -26,6 +20,12 @@ from tests.guard_cloud_review_contract import (
     status_values,
     validate_review_result,
     validate_reviewability_case,
+)
+from tests.guard_cloud_review_result_oracle import (
+    COMMAND_RESULT_CONTRACT_PATH,
+    COMMAND_RESULT_CONTRACT_VERSION,
+    load_exact_command_result_contract,
+    validate_exact_command_result,
 )
 
 

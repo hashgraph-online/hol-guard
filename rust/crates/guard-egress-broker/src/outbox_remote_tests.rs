@@ -127,3 +127,17 @@ fn a_broken_chunk_is_an_error() {
         response(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nhello\r\n").unwrap();
     assert!(parsed.read_all(100).is_none());
 }
+
+#[test]
+fn the_outbox_sends_only_git_and_code_host_credentials() {
+    use guard_contracts::CredentialFamilyV1 as Family;
+    assert!(outbox_lends(Family::GitHttps));
+    assert!(outbox_lends(Family::CodeHostApi));
+    for family in [
+        Family::CloudCli,
+        Family::ClusterApi,
+        Family::PackageRegistry,
+    ] {
+        assert!(!outbox_lends(family), "{family:?}");
+    }
+}
