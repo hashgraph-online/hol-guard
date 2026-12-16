@@ -222,3 +222,19 @@ fn a_signing_key_needs_clean_parts() {
     assert!(Lent::signing("K".to_owned(), "s".to_owned(), Some(String::new())).is_none());
     assert!(Lent::signing("K".to_owned(), "s".to_owned(), None).is_some());
 }
+
+#[test]
+fn reads_that_return_scripts_output_or_task_tokens_are_held() {
+    for action in [
+        "GetDocument",
+        "GetCommandInvocation",
+        "DescribeStateMachine",
+        "DescribeStateMachineForExecution",
+        "GetActivityTask",
+    ] {
+        assert!(!read_action(action), "{action}");
+    }
+    for action in ["DescribeInstances", "ListStateMachines", "ListDocuments"] {
+        assert!(read_action(action), "{action}");
+    }
+}

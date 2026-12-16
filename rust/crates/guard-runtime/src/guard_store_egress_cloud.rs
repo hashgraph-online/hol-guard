@@ -17,7 +17,11 @@ use zeroize::Zeroizing;
 
 const CREDENTIALS_FILE: &str = ".aws/credentials";
 const CONFIG_FILE: &str = ".aws/config";
-const DEFAULT: &str = "default";
+/// The default profile's header in the credentials file.
+const CREDENTIALS_DEFAULT: &[&str] = &["default"];
+/// The default profile's headers in the configuration file, which also
+/// spells it as a named profile.
+const CONFIG_DEFAULT: &[&str] = &["default", "profile default", "profile \"default\""];
 /// Keys that make a profile something other than a static key pair.
 const INDIRECT: &[&str] = &[
     "credential_process",
@@ -33,15 +37,18 @@ const MAX_REGION: usize = 32;
 /// profile is indirect.
 pub(crate) fn lend(home: &Path) -> Option<Lent> {
     let text = Zeroizing::new(read_capped(&home.join(CREDENTIALS_FILE))?);
-    let entries = section(&text, DEFAULT);
+    let entries = section(&text, CREDENTIALS_DEFAULT)?;
     // The CLI merges the default profile of both files, so a role or
     // process named in the configuration file makes the key pair indirect
-    // as well. An unreadable configuration file names nothing.
-    let config = read_capped(&home.join(CONFIG_FILE)).map(Zeroizing::new);
-    let configured = config
-        .as_deref()
-        .map(|text| section(text, DEFAULT))
-        .unwrap_or_default();
+    // as well. Only an absent configuration file names nothing: one the
+    // broker refuses to read (a link, a special file, an oversized one)
+    // could name a role, so nothing is lent.
+    let path = home.join(CONFIG_FILE);
+    let configured = match read_capped(&path).map(Zeroizing::new) {
+        Some(config) => section(&config, CONFIG_DEFAULT)?,
+        None if absent(&path) => Vec::new(),
+        None => return None,
+    };
     if entries
         .iter()
         .chain(&configured)
@@ -63,10 +70,14 @@ fn single(entries: &[(String, Zeroizing<String>)], name: &str) -> Option<Option<
     found.next().is_none().then_some(first)
 }
 
+fn absent(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// The region of the default profile, when it is a plain region name.
 pub(crate) fn region(home: &Path) -> Option<String> {
     let text = read_capped(&home.join(CONFIG_FILE))?;
-    let entries = section(&text, DEFAULT);
+    let entries = section(&text, CONFIG_DEFAULT)?;
     let region = entries
         .iter()
         .find(|(key, _)| key == "region")
@@ -79,9 +90,11 @@ pub(crate) fn region(home: &Path) -> Option<String> {
     plain.then_some(region)
 }
 
-/// The `key = value` lines of the `[name]` section. A section the file
-/// names twice is read once, from its first header.
-fn section(text: &str, name: &str) -> Vec<(String, Zeroizing<String>)> {
+/// The `key = value` lines of the section any of `names` heads, with the
+/// spaces inside a header collapsed. `None` when the file heads that
+/// section more than once: which one the CLI reads is not for the broker to
+/// guess, so the profile lends nothing.
+fn section(text: &str, names: &[&str]) -> Option<Vec<(String, Zeroizing<String>)>> {
     let mut entries = Vec::new();
     let mut inside = false;
     let mut seen = false;
@@ -94,7 +107,11 @@ fn section(text: &str, name: &str) -> Vec<(String, Zeroizing<String>)> {
             .strip_prefix('[')
             .and_then(|rest| rest.strip_suffix(']'))
         {
-            inside = !seen && header.trim() == name;
+            let header = header.split_whitespace().collect::<Vec<_>>().join(" ");
+            inside = names.contains(&header.as_str());
+            if inside && seen {
+                return None;
+            }
             seen |= inside;
             continue;
         }
@@ -108,7 +125,7 @@ fn section(text: &str, name: &str) -> Vec<(String, Zeroizing<String>)> {
             ));
         }
     }
-    entries
+    Some(entries)
 }
 
 #[cfg(test)]

@@ -58,3 +58,38 @@ fn only_a_plain_region_reaches_the_box() {
     let none = home(None, Some("[profile other]\nregion = eu-west-2\n"));
     assert!(region(none.path()).is_none());
 }
+
+const PAIR: &str = "[default]\naws_access_key_id = GUARDTESTKEYID0001\naws_secret_access_key = synthetic-secret-value\n";
+
+#[test]
+fn a_role_under_the_named_default_profile_header_lends_nothing() {
+    for header in ["[profile default]", "[profile  \"default\"]", "[ default ]"] {
+        let config = format!("{header}\nrole_arn = arn:synthetic:role/example\n");
+        let home = home(Some(PAIR), Some(&config));
+        assert!(lend(home.path()).is_none(), "{header}");
+    }
+    let home = home(Some(PAIR), Some("[profile default]\nregion = eu-west-2\n"));
+    assert!(lend(home.path()).is_some());
+    assert_eq!(region(home.path()).as_deref(), Some("eu-west-2"));
+}
+
+#[test]
+fn a_default_profile_headed_twice_lends_nothing() {
+    let doubled = format!("{PAIR}[default]\naws_access_key_id = GUARDTESTKEYID0002\n");
+    assert!(lend(home(Some(&doubled), None).path()).is_none());
+    let config =
+        "[default]\nregion = eu-west-2\n[profile default]\nrole_arn = arn:synthetic:role/example\n";
+    let home = home(Some(PAIR), Some(config));
+    assert!(lend(home.path()).is_none());
+    assert_eq!(region(home.path()), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_configuration_file_the_broker_will_not_read_lends_nothing() {
+    let home = home(Some(PAIR), None);
+    let elsewhere = home.path().join("elsewhere-config");
+    fs::write(&elsewhere, "[default]\nregion = eu-west-2\n").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, home.path().join(".aws/config")).unwrap();
+    assert!(lend(home.path()).is_none());
+}

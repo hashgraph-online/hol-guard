@@ -57,6 +57,20 @@ const ACTION_SERVICES: &[&str] = &[
     "states",
     "sts",
 ];
+/// Reads whose answer is a body a person often keeps a secret in, or a token
+/// that acts for a workflow, though no word in the name says so: a run
+/// document's content, a command's output, a workflow definition or an
+/// execution's input and output, and an activity's task token.
+const HELD_READS: &[&str] = &[
+    "GetDocument",
+    "GetCommandInvocation",
+    "ListCommandInvocations",
+    "DescribeStateMachine",
+    "DescribeStateMachineForExecution",
+    "DescribeExecution",
+    "GetExecutionHistory",
+    "GetActivityTask",
+];
 /// Words that mark a read as one that returns or mints a secret, or
 /// returns text a person often keeps one in: start-up scripts, console
 /// output, task and template definitions, environment settings.
@@ -293,6 +307,7 @@ fn read_action(action: &str) -> bool {
             })
         })
         && !SECRET_WORDS.iter().any(|word| action.contains(word))
+        && !HELD_READS.contains(&action)
 }
 
 fn region(label: &str) -> bool {
