@@ -19,6 +19,7 @@ from ..models import CheckResult, Finding, IntegrationResult, Severity
 from ..path_support import read_text_file_within_root
 from ..skill_frontmatter import parse_skill_metadata, skill_frontmatter_end
 from .best_practices import skill_optional_field_issue
+from .skill_resources import check_skill_resources
 
 _CHECK_NAME = "Local skill file references"
 _RULE_ID = "SKILL_LOCAL_REFERENCE_UNAVAILABLE"
@@ -303,6 +304,10 @@ def check_bundled_skill_references(
             )
             gaps.append(IntegrationResult(name=f"skill-file-references:{label}", status="unavailable", message=message))
             continue
+        layout, layout_gap = check_skill_resources(root, f"skill-resources:{label}", file_path=path)
+        checks.append(layout)
+        if layout_gap:
+            gaps.append(layout_gap)
         optional = _check_optional_fields(content, path)
         checks.append(optional)
         if not optional.completed:

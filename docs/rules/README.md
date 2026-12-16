@@ -21,6 +21,14 @@ the scanner.
 ### skills-dir-missing
 The declared skills directory is missing. Remove the stale declaration or add the directory with valid skill files.
 
+### skill-resource-unavailable
+The scanner could not check the entire layout of `scripts/`, `references/` or `assets/`.
+These folders are optional. If included, bundle regular files in readable directories.
+Replace links or special files and exclude build output. Each folder has a limit of
+4,096 entries across 32 levels of subdirectories. This check inspects file types,
+including items without a Markdown link. It never runs scripts or reads asset contents.
+The report marks coverage as partial and names only the affected folder and skill.
+
 ### skill-frontmatter-invalid
 A skill document has invalid or incomplete frontmatter. Correct the field named in the finding.
 For standalone skills, review the optional field constraints in the [Agent Skills specification](https://agentskills.io/specification#frontmatter).
