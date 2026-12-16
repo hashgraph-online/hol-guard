@@ -105,8 +105,13 @@ assert(
 );
 assert(
   temporaryMcpSummary(siteOptions, "session-site", "session") ===
+    "Allow · playwright · Open and read pages · docs.example.test · This session",
+  "a reading card's session grant names reading only",
+);
+assert(
+  temporaryMcpSummary({ ...siteOptions, category: "browser_interaction" }, "session-site", "session") ===
     "Allow · playwright · Routine tools · docs.example.test · This session",
-  "the session-site summary names routine tools",
+  "an acting card's session grant names routine tools",
 );
 assert(temporaryMcpTargetLabel("site-category", siteOptions) === "Navigate on docs.example.test", "site-category names verb and site");
 assert(temporaryMcpTargetLabel("site", siteOptions) === "Routine calls on docs.example.test", "site names the site");
@@ -144,6 +149,7 @@ const siteHtml = renderToStaticMarkup(
 );
 assert(siteHtml.includes("This session"), "session duration is offered");
 assert(siteHtml.includes("current browser session only"), "session-site explains its reach");
+assert(siteHtml.includes("Clicking and typing there ask first"), "a reading card says acting asks again");
 assert(siteHtml.includes("at the latest"), "session duration shows its upper bound");
 assert(siteHtml.includes("sm:grid-cols-5"), "five durations fit one row");
 assert(!siteHtml.includes("sha256-site-binding"), "site card never renders the server fingerprint");

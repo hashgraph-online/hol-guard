@@ -65,7 +65,7 @@ The choices are:
   | This kind of action on this site | One routine action type (for example typing) by this driver on this origin | 15 minutes, 1 hour, 5 hours |
   | All routine actions on this site | Every routine action by this driver on this origin | 15 minutes, 1 hour, 5 hours |
   | All routine actions on this site group | Every routine action on the registrable domain, for example every `*.example.test` origin | 15 minutes, 1 hour, 5 hours |
-  | This session on this site | Routine actions on this origin for this agent session only. Offered for shared profiles. | Session (at most 5 hours) |
+  | This session on this site | Routine actions on this origin for this agent session only. Offered for shared profiles. From a card about opening or reading a page, it covers opening and reading only. | Session (at most 5 hours) |
   | Always allow this action on this site | One routine verb, for example click, on this origin, with no time limit. Offered in `isolated` and `dedicated` profiles. | Until you remove it |
 
 - **Block on this site** stops every browser call on this origin until you forget the block.
@@ -215,6 +215,10 @@ It is on by default for the two drivers in the table above, when all of these ar
 - the entry starts exactly the version and options Guard connects, through `npx`.
 - Google Chrome is installed in its standard place.
 
+Guard also checks where pages go. A link, a timer, a script, a redirect, a form or a popup that leads to
+another site is held before the page loads, and you get a card for that site. After you allow a site, the
+agent can open and read its pages for the rest of the session. Clicking and typing there still ask.
+
 Guard starts Chrome with a new, empty profile when the driver first connects, and closes it and removes
 that profile when the driver disconnects.
 
@@ -241,7 +245,8 @@ Known limits:
 - A driver that loses its connection gets a new browser when it connects again, without the old tabs.
 - Driver tools that change the browser itself, such as clipboard access or a Lighthouse audit, can be
   held even after you allow the call.
-- Guard checks what the driver sends. It does not yet stop a page that moves itself to another site.
+- Going back to a page the browser kept in memory, or a page that replaces itself with inline data, is
+  not held.
 
 ## From the terminal
 

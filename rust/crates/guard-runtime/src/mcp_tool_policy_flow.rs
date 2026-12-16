@@ -19,6 +19,7 @@ use guard_contracts::{
 use serde_json::{json, Map, Value};
 
 use crate::approval_proof_op::{claim_disposition, fresh_tool_approval, Disposition};
+use crate::browser_read_sites as read_sites;
 use crate::mcp_tool_policy_composio::{provider_floor_blocks, requires_action_review};
 use crate::mcp_tool_policy_decision::{replaced, with_reuse, Current, Decision};
 use crate::mcp_tool_policy_grants::browser_intent;
@@ -272,6 +273,12 @@ fn apply_temporary_grant(
                     break;
                 }
             }
+        }
+        if current.action == GuardAction::Review
+            && read_sites::covers(subject, intent, &current.risk_categories, ctx.page_url)
+        {
+            let allow = GuardAction::Allow;
+            current = replaced(current, allow, "temporary-mcp-grant", read_sites::SUMMARY);
         }
     }
     if composio {

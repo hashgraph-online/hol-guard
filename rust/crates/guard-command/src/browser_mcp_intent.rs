@@ -19,6 +19,7 @@ use crate::browser_first_party_drivers::{
     first_party_operation_intent, first_party_profile_mode, first_party_server_driver,
     BROWSERMCP_DRIVER_ID, CHROME_DEVTOOLS_DRIVER_ID, PLAYWRIGHT_DRIVER_ID, PUPPETEER_DRIVER_ID,
 };
+use crate::browser_new_tab::intent_with_arguments;
 use crate::browser_relay_intent::{is_relayed, relayed_call};
 use crate::cloud_audit_sync::{urlparse_path_end, urlsplit, urlunsplit, UrlSplit};
 use crate::local_supply_chain::{unquote_plus, urlencode};
@@ -663,6 +664,7 @@ fn normalize_with_arguments<'a>(
     };
     let arguments = read_arguments()?;
     let target = target_url(&arguments.values);
+    let intent = intent_with_arguments(intent, operation, arguments.values.get("action"), target);
     Ok(Some(intent_for(
         artifact, &server, operation, intent, target, &arguments,
     )))
@@ -903,7 +905,9 @@ pub(crate) fn browser_risk_facts(
         (call.intent, call.url, call.sensitive_surfaces)
     } else {
         let intent = classify_operation(operation, &server)?;
-        (intent, target_url(&values), Vec::new())
+        let url = target_url(&values);
+        let intent = intent_with_arguments(intent, operation, values.get("action"), url);
+        (intent, url, Vec::new())
     };
     let current_page = optional_str(artifact.metadata.get("browser_current_page_url"));
     let target = argument_target.or(current_page);

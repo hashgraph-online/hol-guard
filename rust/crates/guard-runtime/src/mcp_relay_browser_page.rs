@@ -121,6 +121,11 @@ impl BrowserPage {
         self.covering = coverage;
     }
 
+    /// Whether this is the server of a driver whose browser Guard started.
+    pub(crate) fn drives_started_browser(&self) -> bool {
+        matches!(self.covering, Coverage::Started(_))
+    }
+
     /// The allowed call `message` will be written: it opens a cover for its destination, or a
     /// page cover for the known page's origin when it names none, armed only when the call is
     /// written (`browser_relay_cover.rs`).

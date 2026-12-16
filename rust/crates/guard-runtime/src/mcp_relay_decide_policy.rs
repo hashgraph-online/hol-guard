@@ -65,7 +65,8 @@ pub(super) fn run_policy(
                     crate::browser_grant_scope::answer(connection, None, &need).or_else(|| {
                         let home = Some(std::path::Path::new(catalog.guard_home))
                             .filter(|home| !home.as_os_str().is_empty());
-                        crate::relay_session_handoff::answer(home, &need)
+                        crate::browser_agent_site_grants::answer(connection, home, &need)
+                            .or_else(|| crate::relay_session_handoff::answer(home, &need))
                             .or_else(|| crate::relay_approved_call::answer(home, &need))
                     });
                 let result = match scope

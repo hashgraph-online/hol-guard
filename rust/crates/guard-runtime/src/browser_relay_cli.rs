@@ -14,6 +14,7 @@ use guard_browser_relay::serve::{DeciderFactory, Relay, RelayConfig};
 use guard_browser_relay::upstream::Upstream;
 use guard_command::browser_relay_action::RELAY_SERVER_NAME;
 
+use crate::browser_driver_page_load::{listed_tools, PageLoads};
 use crate::browser_relay_call_cover::Coverage;
 use crate::browser_relay_decider::AuthorityDecider;
 use crate::mcp_relay_args::{normalize_workspace, RelayArgs};
@@ -169,12 +170,8 @@ pub(crate) fn relay_args(options: &Options, command: String) -> RelayArgs {
     }
 }
 
-/// A decider for one driver connection, over a fresh resident authority whose lane is ready.
-pub(crate) fn connection_decider(
-    args: &RelayArgs,
-    launch: &Launch,
-    coverage: Coverage,
-) -> Box<dyn RelayDecider> {
+/// A fresh resident authority for one server whose lane is ready, or is still warming up.
+fn ready_authority(args: &RelayArgs, launch: &Launch) -> ResidentRelayAuthority {
     let mut authority = ResidentRelayAuthority::new(args, launch, &ProcessFacts::current());
     let workspace = authority.lane_workspace().unwrap_or_default().to_owned();
     let mut kick = DaemonKick::new(args, &[], std::path::Path::new(&workspace));
@@ -185,8 +182,34 @@ pub(crate) fn connection_decider(
     );
     note(&gate);
     let warming = matches!(gate, Gate::NotReady(_));
-    let authority = authority.with_kick(Box::new(kick)).warming(warming);
-    Box::new(AuthorityDecider::new(authority, Vec::new()).covered(coverage))
+    authority.with_kick(Box::new(kick)).warming(warming)
+}
+
+/// The server of a connected driver, as the MCP relay of this process runs it.
+#[derive(Clone)]
+pub(crate) struct DriverServer {
+    pub(crate) args: RelayArgs,
+    pub(crate) launch: Launch,
+}
+
+/// A decider for one driver connection. `driver` is the server page loads are decided on, when
+/// Guard started the browser.
+pub(crate) fn connection_decider(
+    args: &RelayArgs,
+    launch: &Launch,
+    coverage: Coverage,
+    driver: Option<DriverServer>,
+) -> Box<dyn RelayDecider> {
+    let mut decider =
+        AuthorityDecider::new(ready_authority(args, launch), Vec::new()).covered(coverage);
+    if let (Coverage::Started(package), Some(driver)) = (coverage, driver) {
+        decider = decider.page_loads(PageLoads::new(
+            package,
+            Box::new(listed_tools),
+            Box::new(move || ready_authority(&driver.args, &driver.launch)),
+        ));
+    }
+    Box::new(decider)
 }
 
 fn fail(reason: &str, status: i32) -> i32 {
@@ -238,7 +261,7 @@ pub(crate) fn run(argv: &[String]) -> i32 {
     // The endpoint carries the capability: printed once, here, and never logged.
     println!("{}", relay.endpoint());
     let factory: Arc<DeciderFactory> =
-        Arc::new(move || connection_decider(&args, &launch, Coverage::None));
+        Arc::new(move || connection_decider(&args, &launch, Coverage::None, None));
     match relay.serve(factory) {
         Ok(()) => 0,
         Err(error) => fail(&format!("listener stopped: {error}"), 1),

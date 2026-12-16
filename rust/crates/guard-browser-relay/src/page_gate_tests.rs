@@ -307,10 +307,37 @@ fn a_driver_may_open_only_a_blank_tab() {
 }
 
 #[test]
+fn a_form_load_names_the_site_that_sent_it() {
+    for (header, source) in [
+        (
+            json!({"Origin": "https://docs.example.com"}),
+            Some("https://docs.example.com"),
+        ),
+        (
+            json!({"origin": "https://docs.example.com"}),
+            Some("https://docs.example.com"),
+        ),
+        (json!({"Origin": "null"}), None),
+        (json!({}), None),
+    ] {
+        let mut running = attached();
+        let chrome = &mut running.chrome;
+        let request = json!({"url": OTHER_SITE, "method": "POST", "headers": header});
+        chrome.say(paused("T1", "T1", request));
+        chrome.expect("Fetch.failRequest");
+        let asked = running.asked.lock().unwrap().clone();
+        assert_eq!(asked[0].source.as_deref(), source, "{header}");
+        chrome.stream.shutdown(Shutdown::Both).unwrap();
+        running.gate.join().unwrap();
+    }
+}
+
+#[test]
 fn a_load_reads_as_the_navigation_that_asks_for_it() {
     let load = |method: &str| PageLoad {
         url: OTHER_SITE.to_owned(),
         method: method.to_owned(),
+        source: None,
         redirected: false,
     };
     let get = load("GET").facts();

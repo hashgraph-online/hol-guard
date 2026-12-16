@@ -267,11 +267,19 @@ fn is_browser_call(name: &str, server: &str) -> bool {
 }
 
 /// A random id for this relay's agent session: 128 bits as lowercase hex. The resident counts
-/// provider-caused reviews per session under it (`provider_noise_session.rs`).
+/// provider-caused reviews per session under it (`provider_noise_session.rs`), and keeps the
+/// session's read list under it (`browser_read_sites.rs`).
+///
+/// One process relays for one agent session, and its protocol relay decides page loads and
+/// commands beside the tool calls, so every part of the process names the same session.
 fn noise_session() -> Option<String> {
+    static SESSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    if let Some(session) = SESSION.get() {
+        return Some(session.clone());
+    }
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).ok()?;
-    Some(hex::encode(bytes))
+    Some(SESSION.get_or_init(|| hex::encode(bytes)).clone())
 }
 
 /// One decide request as the bytes the resident reads it from.

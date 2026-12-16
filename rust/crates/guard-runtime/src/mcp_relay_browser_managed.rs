@@ -26,7 +26,7 @@ use guard_browser_relay::upstream::{StartedBrowser, Upstream, STARTED_BROWSER_PA
 
 use crate::browser_driver_connect::{Driver, DRIVERS};
 use crate::browser_relay_call_cover::Coverage;
-use crate::browser_relay_cli::{connection_decider, relay_args, Options, HARNESSES};
+use crate::browser_relay_cli::{connection_decider, relay_args, DriverServer, Options, HARNESSES};
 use crate::mcp_relay_args::RelayArgs;
 use crate::mcp_relay_launch::{prepare, Launch};
 use crate::mcp_relay_started_browser::GuardBrowser;
@@ -187,13 +187,18 @@ pub(crate) fn manage(
         }
         let coverage = Coverage::Started(driver.package());
         let environment = launch.launch_env.clone();
+        // Page loads are decided on the driver's own server, as it is configured.
+        let server = DriverServer {
+            args: args.clone(),
+            launch: launch.clone(),
+        };
         let mut browser = None;
         let started = start_for_driver(driver, args, launch, |options| {
             let prepared = Arc::new(GuardBrowser::prepare(&args.guard_home, &environment)?);
             browser = Some(prepared.clone());
             let relay = Relay::bind_started(prepared as Arc<dyn StartedBrowser>)
                 .map_err(|_| "the relay cannot listen")?;
-            serve_relay(relay, &options, coverage, inherited, cwd)
+            serve_relay(relay, &options, coverage, Some(server), inherited, cwd)
         });
         return Ok(Managed {
             coverage: if started { coverage } else { Coverage::None },
@@ -207,7 +212,7 @@ pub(crate) fn manage(
             upstream_header: None,
         })
         .map_err(|_| "browser relay managed mode cannot listen")?;
-        serve_relay(relay, &options, Coverage::Named, inherited, cwd)
+        serve_relay(relay, &options, Coverage::Named, None, inherited, cwd)
     })?;
     Ok(Managed {
         coverage: if named {
@@ -311,6 +316,7 @@ fn serve_relay(
     relay: Relay,
     options: &Options,
     coverage: Coverage,
+    driver: Option<DriverServer>,
     inherited: &BTreeMap<String, String>,
     cwd: &Path,
 ) -> Result<String, String> {
@@ -322,7 +328,7 @@ fn serve_relay(
     let relay_launch = prepare(&relay_args, inherited, cwd)?;
     let endpoint = relay.endpoint();
     let factory: Arc<DeciderFactory> =
-        Arc::new(move || connection_decider(&relay_args, &relay_launch, coverage));
+        Arc::new(move || connection_decider(&relay_args, &relay_launch, coverage, driver.clone()));
     std::thread::Builder::new()
         .name("guard-browser-relay-listener".to_owned())
         .spawn(move || {

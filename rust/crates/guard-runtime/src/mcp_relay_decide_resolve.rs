@@ -175,9 +175,21 @@ fn resolve_saved(
             redaction_level: admitted
                 .redaction_level(view.receipt_redaction_level.as_deref())
                 .map(str::to_owned),
+            opened: opened_site(&subject)?,
             noise,
         },
         packaged,
+    ))
+}
+
+/// The site `subject` opens, which its session may keep reading once the call is let through.
+fn opened_site(
+    subject: &guard_contracts::McpToolPolicySubjectV1,
+) -> Result<Option<crate::browser_read_sites::OpenedSite>, &'static str> {
+    let intent = crate::mcp_tool_policy_grants::browser_intent(subject)?;
+    Ok(crate::browser_read_sites::OpenedSite::of(
+        subject,
+        intent.as_ref(),
     ))
 }
 

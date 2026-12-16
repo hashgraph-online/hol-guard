@@ -38,6 +38,9 @@ pub struct PageLoad {
     pub url: String,
     /// The HTTP method: `POST` for a submitted form.
     pub method: String,
+    /// The site that sent a form, as the browser names it in the request's `Origin` header.
+    /// `None` when the request has no such header or hides it (`null`).
+    pub source: Option<String>,
     /// A server answered the load before this one with a redirect to here.
     pub redirected: bool,
 }
@@ -255,6 +258,7 @@ impl PageGate {
                 let load = PageLoad {
                     url: url.to_owned(),
                     method: text("/request/method").unwrap_or_default().to_owned(),
+                    source: source_site(params.pointer("/request/headers")),
                     redirected: text("/redirectedRequestId").is_some(),
                 };
                 decider.page_load(&load) == RelayDecision::Forward
@@ -272,6 +276,15 @@ impl PageGate {
         self.send(method, params, session)?;
         Ok(())
     }
+}
+
+/// The origin in a paused request's `Origin` header.
+fn source_site(headers: Option<&Value>) -> Option<String> {
+    let headers = headers?.as_object()?;
+    let (_, value) = headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("origin"))?;
+    origin(value.as_str()?)
 }
 
 /// Holds every page load.

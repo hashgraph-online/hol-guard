@@ -38,7 +38,7 @@ use crate::browser_driver_ledger::{
 };
 use crate::browser_grant_eligibility::{grant_tier, surface_clean};
 use crate::browser_session_schema::{ensure_browser_session_schema, is_digest};
-use crate::browser_site_grant::{site_scope, site_selector, site_targets};
+use crate::browser_site_grant::{covering_selectors, site_scope, site_targets};
 use crate::local_store_read::STORE_FILE_NAME;
 #[cfg(test)]
 use crate::mcp_tool_policy_flow::Stop;
@@ -412,7 +412,7 @@ pub(crate) fn site_grant_selectors<S: AsRef<str>>(scoped: &Value, risks: &[S]) -
     site_targets(&scope)
         .into_iter()
         .filter(|target| tier.allows(target, clean))
-        .filter_map(|target| site_selector(&scope, target, category))
+        .flat_map(|target| covering_selectors(&scope, target, category))
         .collect()
 }
 
@@ -453,3 +453,7 @@ mod tests;
 #[cfg(test)]
 #[path = "browser_grant_scope_catalog_tests.rs"]
 mod catalog_tests;
+
+#[cfg(test)]
+#[path = "browser_grant_scope_ledger_tests.rs"]
+mod ledger_tests;

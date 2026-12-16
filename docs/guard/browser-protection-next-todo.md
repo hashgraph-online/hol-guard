@@ -231,10 +231,14 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 16: Navigation gate, read and act lists, new tabs `[series]`
 
-- [ ] **BPN-T058** The relay pauses a top-level document request whose site is off the read list, decides or asks, then continues or fails it. Evidence: relay tests.
-- [ ] **BPN-T059** Session store keeps read and act lists; navigate cards add to read; the first acting step asks for act. Grants are keyed by site and agent, so the hook route honours a grant made on another route (BP-T065 note), with a decision note on why that is safe. Evidence: store and grant tests.
-- [ ] **BPN-T060** Attach to every new tab and put it in the opener's session. On the hook route, check tab tools that carry an address like a navigation. Evidence: tests; no unattached tab.
-- [ ] **BPN-T061** Gauntlet pairs: click-away, timed move, script move, redirect chain, cross-site form post, popup, and "read-listed site refuses typing until asked". Closes the BP-T065 timed-navigation note; tick BP-T077 when the phase-2 and phase-3 cases are in. Evidence: case ids.
+- [x] **BPN-T058** The relay pauses a top-level document request whose site is off the read list, decides or asks, then continues or fails it. Evidence: relay tests.
+  Landed: for a browser Guard starts, the relay opens a browser connection of its own and pauses every top-level page load (`page_gate.rs`). The load is decided as the driver's own open-page call, so it takes the same grants, blocks and review. A held load fails in the page. If Guard cannot attach, the driver gets no browser. A browser attached by address has no gate; that stays open.
+- [x] **BPN-T059** Session store keeps read and act lists; navigate cards add to read; the first acting step asks for act. Grants are keyed by site and agent, so the hook route honours a grant made on another route (BP-T065 note), with a decision note on why that is safe. Evidence: store and grant tests.
+  Landed: an approved navigation adds its site to the session's read list (`browser_read_sites.rs`). Opening, reading, screenshots and scrolling on a listed site do not ask again. A session grant saved from a reading card covers reading only; clicking and typing ask. A grant saved on one route now answers the same agent on its other routes (`browser_agent_site_grants.rs`); ADR 0017 says why. A call only the hook saw has no read list.
+- [x] **BPN-T060** Attach to every new tab and put it in the opener's session. On the hook route, check tab tools that carry an address like a navigation. Evidence: tests; no unattached tab.
+  Landed: a new tab or popup waits until the relay is attached, and its first load is decided like any other. A `browser_tabs` call that opens an address is a navigation to it on every route. Gate rows `neg-browser-playwright-tabs-new-address` and `browser-playwright-tabs-new-address-site-grant`.
+- [x] **BPN-T061** Gauntlet pairs: click-away, timed move, script move, redirect chain, cross-site form post, popup, and "read-listed site refuses typing until asked". Closes the BP-T065 timed-navigation note; tick BP-T077 when the phase-2 and phase-3 cases are in. Evidence: case ids.
+  Landed: `scripts/check_browser_page_moves.py` runs Playwright MCP behind the relay on real Chrome, in the warm-path workflow. Each of the six moves must be held, must ask, and must reach the other site after approval. These are not Gauntlet cases because the Gauntlet's stand-in browser loads no pages. Gauntlet case `browser-approval-read-site-asks-to-type` covers typing on a site allowed for reading; gate row `browser-relay-cross-site-form` covers the form post. BP-T077 stays open for its three-harness evidence.
 
 ### PR 17: Downloads and uploads
 
