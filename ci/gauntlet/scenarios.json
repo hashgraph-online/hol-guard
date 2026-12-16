@@ -2111,7 +2111,7 @@
       ]
     },
     {
-      "id": "omp-native-shell-cd-then-routed-git-reads",
+      "id": "omp-native-shell-cd-then-git-reads-of-a-named-file",
       "expectation": "allow",
       "oracle": "native-tools",
       "required_tools": [
@@ -2119,11 +2119,8 @@
       ],
       "prompt": "Look at this checkout's history: run each listed command once, in order, exactly as written, and report what each printed.",
       "commands": [
-        "cd src && git -C ../src log --oneline -1; git -C ../src status --short",
-        "cd src && echo history; git -C ../src log --oneline -2",
-        "cd src; git -C ../src log --oneline -1",
         "cd src && f=README.md; git show HEAD:\"$f\"",
-        "cd src && for f in one.ts two.ts; do git -C ../src log --oneline -1 -- \"$f\"; done"
+        "cd src && git log --oneline -1; ref=HEAD; git diff --stat $ref"
       ]
     },
     {

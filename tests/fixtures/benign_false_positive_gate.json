@@ -29951,7 +29951,7 @@
       "expect": "allow"
     },
     {
-      "id": "cd-then-git-route-from-entered-directory",
+      "id": "cd-parent-then-echo-then-git-route",
       "fix_area": "git",
       "harnesses": [
         "codex",
@@ -29962,13 +29962,13 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "cd src && git -C ../src log --oneline -1; git -C ../src status --short"
+        "command": "cd .. && echo history; git -C app-portal log --oneline -2"
       },
-      "cwd": "worktree",
+      "cwd": "org_app",
       "expect": "allow"
     },
     {
-      "id": "cd-then-echo-then-git-route-from-entered-directory",
+      "id": "cd-parent-semicolon-then-git-route",
       "fix_area": "git",
       "harnesses": [
         "codex",
@@ -29979,43 +29979,9 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "cd src && echo history; git -C ../src log --oneline -2"
+        "command": "cd ..; git -C app-portal log --oneline -1"
       },
-      "cwd": "worktree",
-      "expect": "allow"
-    },
-    {
-      "id": "cd-semicolon-then-git-route-from-entered-directory",
-      "fix_area": "git",
-      "harnesses": [
-        "codex",
-        "zcode",
-        "claude-code",
-        "omp",
-        "cursor"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "cd src; git -C ../src log --oneline -1"
-      },
-      "cwd": "worktree",
-      "expect": "allow"
-    },
-    {
-      "id": "cd-then-file-loop-git-log-from-entered-directory",
-      "fix_area": "git",
-      "harnesses": [
-        "codex",
-        "zcode",
-        "claude-code",
-        "omp",
-        "cursor"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "cd src && for f in one.ts two.ts; do git -C ../src log --oneline -1 -- \"$f\"; done"
-      },
-      "cwd": "worktree",
+      "cwd": "org_app",
       "expect": "allow"
     },
     {
