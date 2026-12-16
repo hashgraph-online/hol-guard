@@ -47,6 +47,11 @@ fn decide(home: &Path, harness: &str, command: &str) -> (String, String) {
 
 #[test]
 fn names_git_and_ls_print_reach_a_reader_without_a_review() {
+    // Names without NUL separators reach a reader only inside the workspace
+    // sandbox, which a Linux host without a usable bubblewrap cannot start.
+    if !guard_command::pretool::workspace_sandbox_available() {
+        return;
+    }
     let (home, _cleanup) = layout("allow");
     let mut asked = Vec::new();
     for harness in ["omp", "claude-code", "codex", "zcode"] {
@@ -60,6 +65,9 @@ fn names_git_and_ls_print_reach_a_reader_without_a_review() {
             "git ls-files '*.ts' | xargs wc -l | sort -rn | head -5",
             "git ls-files | grep '\\.ts$' | xargs wc -l",
             "git ls-files | grep -v test | head -20 | xargs grep -ln export",
+            "git ls-files | grep -ve test | xargs wc -l",
+            "git ls-files | grep '^src/.*ts$' | xargs wc -l",
+            "git ls-files | grep -E \"(one|two)[.]ts$\" | xargs wc -l",
             "git --no-pager diff --name-only HEAD | xargs wc -l",
             "git diff --name-only --cached | sort -u | xargs ls -la",
             "ls docs/*.md | xargs wc -l",
@@ -114,6 +122,15 @@ fn a_child_that_acts_or_a_stage_that_changes_the_names_still_asks() {
             "git ls-files src | awk '{print \"/etc/\" $1}' | xargs cat",
             "git ls-files src | sort -o out.txt | xargs wc -l",
             "git ls-files src | grep one ~/.ssh/id_ed25519 | xargs wc -l",
+            // `-e` takes the rest of its cluster, so the last word is a file.
+            "git ls-files src | grep -ev README.md | xargs wc -l",
+            "git ls-files src | grep -ee README.md | xargs cat",
+            "ls src | grep -iev README.md | xargs cat",
+            // The shell can turn one unquoted word into a pattern and files.
+            "git ls-files src | grep R* | xargs cat",
+            "git ls-files src | grep {one,README.md} | xargs cat",
+            "git ls-files src | grep $PATTERN | xargs cat",
+            "git ls-files src | grep \"$PATTERN\" | xargs cat",
             "ls ~/.ssh | xargs cat",
             "cd ~/.ssh && ls | xargs cat",
             "git ls-files src | xargs cat ~/.ssh/id_ed25519",

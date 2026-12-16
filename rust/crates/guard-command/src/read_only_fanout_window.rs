@@ -91,10 +91,16 @@ fn line_selection(segment: &CommandSegmentV1) -> bool {
         && match segment.executable.as_deref() {
             Some("grep" | "egrep" | "fgrep") => {
                 arguments.split_last().is_some_and(|(pattern, options)| {
+                    // `-e` takes the rest of its cluster as the pattern, so
+                    // in `-ev name` the last word is a file. It only ends one.
+                    let last_option = |word: &String| {
+                        let before = word.strip_suffix('e').unwrap_or(word);
+                        before == "-" || flags(&[before.to_owned()], "viEFwxPh")
+                    };
                     !pattern.starts_with('-')
+                        && one_word(pattern, &segment.text)
                         && options.split_last().is_none_or(|(last, first)| {
-                            flags(first, "viEFwxPh")
-                                && (last == "-e" || flags(std::slice::from_ref(last), "viEFwxPhe"))
+                            flags(first, "viEFwxPh") && last_option(last)
                         })
                 })
             }
@@ -102,6 +108,23 @@ fn line_selection(segment: &CommandSegmentV1) -> bool {
             Some("uniq") => arguments.is_empty(),
             _ => false,
         }
+}
+
+/// Whether the shell passes `pattern` on as the one word it is. An unquoted
+/// wildcard, brace or expansion can become several words, of which every one
+/// after the first is a file `grep` reads instead of the pipe, and a quoted
+/// expansion can begin with a dash.
+fn one_word(pattern: &str, text: &str) -> bool {
+    let expands = pattern.contains('`')
+        || pattern.match_indices('$').any(|(at, _)| {
+            pattern[at + 1..]
+                .starts_with(|next: char| !matches!(next, '|' | ')' | '/' | ' ' | '\\'))
+        });
+    let quoted = |quote: char| text.contains(&format!("{quote}{pattern}{quote}"));
+    if expands {
+        return quoted('\'');
+    }
+    !pattern.contains(['*', '?', '[', '{', '~', ' ']) || quoted('\'') || quoted('"')
 }
 
 /// Filters an agent puts between a listing and `xargs`.
