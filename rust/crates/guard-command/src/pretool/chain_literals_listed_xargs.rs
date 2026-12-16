@@ -31,9 +31,12 @@ pub(super) fn piped(stages: &[Vec<String>]) -> Option<Piped> {
         (1..=3).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())
     };
     let (mut at, mut marker) = (1, None);
-    let (mut null_separated, mut needs_names) = (false, false);
+    let (mut null_separated, mut needs_names, mut batched) = (false, false, false);
     while let Some(word) = words.get(at).filter(|word| word.starts_with('-')) {
         at += 1;
+        batched |= ["-n", "-L", "--max-args="]
+            .iter()
+            .any(|name| word.starts_with(name));
         match word.as_str() {
             "-0" | "--null" => null_separated = true,
             "-r" | "--no-run-if-empty" => needs_names = true,
@@ -56,6 +59,9 @@ pub(super) fn piped(stages: &[Vec<String>]) -> Option<Piped> {
     }
     let marked = match marker {
         None => None,
+        // Only one of the two takes effect, and which one depends on their
+        // order and on the version of `xargs`.
+        Some(_) if batched => return None,
         Some(marker) => {
             if marker.is_empty()
                 || !marker

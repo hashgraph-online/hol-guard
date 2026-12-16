@@ -3,6 +3,9 @@
 
 use super::super::ShellCommandSubstitution;
 
+#[path = "chain_literals_assigned_globs.rs"]
+mod globs;
+
 /// Words that open a group, a loop or a conditional, or negate a status.
 const COMPOUND_WORDS: &str = "! [[ case coproc do done elif else esac fi for foreach function if \
     repeat select then time until while";
@@ -37,12 +40,9 @@ pub(super) fn expands(body: &str) -> bool {
     single || double || escaped
 }
 
-/// Whether `body` is one pipeline: no unquoted list operator, grouping or
-/// comment. Written in place of its assignment it then runs as one command
-/// of the chain, as it did inside the substitution, and a `cd` it makes
-/// cannot reach the commands after it. An unquoted pattern is refused too,
-/// as `awk ?f` may expand to `awk -f`, unless a `/` ahead of it in its word
-/// makes every match a path: `docs/*.md`.
+/// Whether `body` is one pipeline: no unquoted list operator, grouping, comment
+/// or pattern that is not a path to read. In place of its assignment it runs as
+/// one command, and a `cd` it makes cannot reach the commands after it.
 pub(super) fn one_pipeline(body: &str) -> bool {
     let (mut single, mut double, mut escaped) = (false, false, false);
     let (mut previous, mut path) = (' ', false);
@@ -67,7 +67,7 @@ pub(super) fn one_pipeline(body: &str) -> bool {
                 '&' if !double
                     && previous == '>'
                     && characters.peek().is_some_and(char::is_ascii_digit) => {}
-                '*' | '?' | '[' if !double && !path => return false,
+                '*' | '?' | '[' if !double && !(path && globs::only_files(body)) => return false,
                 ';' | '&' | '(' | ')' | '{' | '}' | '#' if !double => return false,
                 '|' if !double && previous == '|' => return false,
                 _ => {}

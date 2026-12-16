@@ -13,6 +13,11 @@ const QUIET: &str = "[ basename cat cut date dirname echo false find git grep he
 /// text a reader reads.
 const GIT_READS: &str = "blame diff grep log ls-files rev-parse show status";
 
+/// The pattern a stand-in search looks for. A search of a folder holding an
+/// environment file is allowed when its pattern is not in that file, so the
+/// stand-in has to match every line: a reader shows the file whole.
+const EVERY_LINE: &str = ".";
+
 fn listed(list: &str, word: &str) -> bool {
     list.split_ascii_whitespace().any(|entry| entry == word)
 }
@@ -294,9 +299,26 @@ fn search(program: &str, raw: &[String], arguments: &[String]) -> Option<Listing
     {
         return None;
     }
+    // Forced colour puts escape codes around each name.
+    if arguments.iter().enumerate().any(|(at, word)| {
+        let when = match word.split_once('=') {
+            Some(("--color" | "--colour", when)) => Some(when),
+            _ if listed("--color --colour", word) => arguments.get(at + 1).map(String::as_str),
+            _ => return false,
+        };
+        !when.is_some_and(|when| listed("never auto", when))
+    }) {
+        return None;
+    }
+    let names_only = |word: &str| {
+        word == "--files-with-matches"
+            || word
+                .strip_prefix('-')
+                .is_some_and(|flags| !flags.is_empty() && flags.chars().all(|flag| flag == 'l'))
+    };
     let content: Vec<String> = raw
         .iter()
-        .filter(|word| !listed("-l --files-with-matches", word))
+        .filter(|word| !names_only(word))
         .map(|word| {
             if word.starts_with('-') && !word.starts_with("--") && word.len() > 2 {
                 word.replace('l', "")
@@ -386,7 +408,7 @@ fn recursive(roots: Vec<String>, include: &str, links: bool, on_disk: bool) -> O
     }
     let operands: Vec<String> = roots.iter().map(|root| format!("'{root}'")).collect();
     Some(Listing {
-        content: format!("grep -rn {include}x {}", operands.join(" ")),
+        content: format!("grep -rn {include}{EVERY_LINE} {}", operands.join(" ")),
         roots,
         links,
         patterns: false,
@@ -425,7 +447,7 @@ fn entries(raw: &[String], arguments: &[String]) -> Option<Listing> {
         .collect();
     Some(Listing {
         roots: roots.into_iter().cloned().collect(),
-        content: format!("grep -n x {}", operands.join(" ")),
+        content: format!("grep -n {EVERY_LINE} {}", operands.join(" ")),
         links: true,
         patterns: true,
         flat: true,

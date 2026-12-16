@@ -8,7 +8,8 @@ use serde_json::json;
 /// A repository with `docs`, `src`, a `notes` folder whose file names the
 /// shell would split, a `gone` folder whose index holds such a name that is no
 /// longer on disk, a `menu` folder whose file name Git prints in its own quoted
-/// spelling, and a `deploy` folder holding an environment file.
+/// spelling, and `deploy` and `stage` folders that each hold an environment
+/// file. The one in `stage` has no letter `x` in it.
 fn repository(label: &str) -> (std::path::PathBuf, std::path::PathBuf, FixtureCleanup) {
     let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "guard-listed-file-reads-{label}-{}",
@@ -29,6 +30,9 @@ fn repository(label: &str) -> (std::path::PathBuf, std::path::PathBuf, FixtureCl
         ("gone/x deploy/a.md", "fixture\n"),
         ("deploy/.env", "SAMPLE_VALUE=fixture\n"),
         ("deploy/readme.md", "fixture\n"),
+        ("stage/.env", "SAMPLE_VALUE=plain\n"),
+        ("stage/readme.md", "fixture\n"),
+        ("tools/count.awk", "fixture\n"),
         ("menu/caf\u{e9}.md", "fixture\n"),
         ("do\"cs/.env", "SAMPLE_VALUE=fixture\n"),
         ("do'cs/.env", "SAMPLE_VALUE=fixture\n"),
@@ -122,6 +126,15 @@ const REVIEWED: &[&str] = &[
     "f=$(grep -rl fixture deploy | head -1); cat $f",
     "cat $(find deploy -type f)",
     "cat $(ls -t deploy/.env*)",
+    // A search for a letter that file lacks would say nothing about it.
+    "cat $(find stage -type f)",
+    "f=$(find stage -type f | head -1); cat \"$f\"",
+    "find stage -type f | xargs cat",
+    "git ls-files -o stage | xargs cat",
+    "cat $(ls stage/.env*)",
+    // The first file the shell finds is the program `awk` runs.
+    "v=$(awk tools/*.awk); echo \"$v\"",
+    "v=$(cat docs/guide.md | awk tools/*.awk | head -1); echo \"$v\"",
     // A quote inside other quotes is part of the folder's name.
     "cat \"$(find 'do\"cs' -type f | head -1)\"",
     "cat \"$(find \"do'cs\" -type f | head -1)\"",
@@ -155,6 +168,7 @@ const REVIEWED: &[&str] = &[
     "git ls-files docs | xargs rm -f",
     "git ls-files docs | xargs sed -i s/a/b/",
     "git ls-files docs | xargs -I{} cp {} /tmp/out",
+    "git ls-files docs | xargs -n2 -I{} cat {}",
     "git ls-files src | xargs -n1 bash",
     "git ls-files docs | xargs sh -c 'cat .env'",
     // The pattern picks files by a credential's name.

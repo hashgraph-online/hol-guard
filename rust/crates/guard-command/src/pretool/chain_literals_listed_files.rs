@@ -8,7 +8,8 @@
 //!
 //! - **The folder is readable.** A content search of every root the listing
 //!   names (`content`) is allowed as a command of its own, so no file the
-//!   listing can print holds anything that search could not already show.
+//!   listing can print holds anything that search could not already show. The
+//!   search matches every line, unless the listing itself searched for text.
 //! - **The words are the names.** An unquoted expansion is split on blanks and
 //!   matched as patterns, so a file called `x --files0-from=list` would hand
 //!   the reader words of its own. Every entry below the roots is checked
@@ -259,13 +260,15 @@ impl Edit {
     }
 }
 
-/// Whether a reader left without a file may search the working directory.
+/// Whether a reader left without a file may search or list the working
+/// directory.
 fn searches_without_operands(words: &[String]) -> bool {
     let child: Vec<String> = words.iter().map(|word| unquoted(word)).collect();
     !matches!(
         child.first().map(String::as_str),
         Some("sed" | "echo" | "basename" | "dirname")
-    ) && !fanout::bounded_without_operands(&child)
+    ) && (child.first().is_some_and(|program| program == "ls")
+        || !fanout::bounded_without_operands(&child))
 }
 
 /// Whether the next word after `before` is a file the program reads. The

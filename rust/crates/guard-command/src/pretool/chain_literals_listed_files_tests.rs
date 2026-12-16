@@ -16,20 +16,23 @@ fn a_listing_names_the_search_that_reads_its_files() {
         ),
         ("rg -l 'a b' src docs | head -1", "rg 'a b' src docs"),
         ("rg --files-with-matches a src", "rg a src"),
-        ("find docs -name '*.md' | head -1", "grep -rn x 'docs'"),
+        ("rg -ll a src", "rg a src"),
+        ("rg -l --color never a src", "rg --color never a src"),
+        ("grep -rl --color=auto a src", "grep -r --color=auto a src"),
+        ("find docs -name '*.md' | head -1", "grep -rn . 'docs'"),
         (
             "find docs -type f -name '*.md' | sort | tail -n 2",
-            "grep -rn --include='*.md' x 'docs'",
+            "grep -rn --include='*.md' . 'docs'",
         ),
         (
             "git ls-files src | grep -v test | head -3",
-            "grep -rn x 'src'",
+            "grep -rn . 'src'",
         ),
         (
             "git grep -l TODO -- src 2>/dev/null | head -1",
-            "grep -rn x 'src'",
+            "grep -rn . 'src'",
         ),
-        ("ls -t docs/*.md | head -1", "grep -n x docs/*.md"),
+        ("ls -t docs/*.md | head -1", "grep -n . docs/*.md"),
     ] {
         assert_eq!(listing(body).expect(body).content, content, "{body}");
     }
@@ -40,6 +43,10 @@ fn a_listing_that_prints_anything_but_whole_names_is_refused() {
     for body in [
         "grep -rn TODO src",
         "grep -rl TODO",
+        "grep -rl --color=always TODO src",
+        "grep -rl --color TODO src",
+        "rg -l --color=always TODO src",
+        "rg -l --color always TODO src",
         "grep -rlZ TODO src",
         "grep '-rl' TODO src",
         "rg -l0 TODO src",
@@ -167,6 +174,10 @@ fn an_xargs_stage_says_where_the_names_go() {
         "ls a/*.md | xargs -p cat",
         "ls a/*.md | xargs -d, cat",
         "ls a/*.md | xargs -I{} cat a",
+        "ls a/*.md | xargs -n2 -I{} cat {}",
+        "ls a/*.md | xargs -I{} -n 2 cat {}",
+        "ls a/*.md | xargs -I{} -L1 cat {}",
+        "ls a/*.md | xargs --max-args=2 -I{} cat {}",
         "ls a/*.md | xargs -I{} cat {}.bak",
         "ls a/*.md | xargs -n $x cat",
     ] {
@@ -246,6 +257,15 @@ fn ls_of_a_pattern_needs_files_only() {
 #[test]
 fn a_link_a_listing_would_print_is_refused() {
     let tree = Tree::new("link", &["a.md"]);
+    for arguments in [&["init", "--quiet"][..], &["add", "src"]] {
+        let mut command = std::process::Command::new("git");
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+            command.env_remove(name);
+        }
+        let status = command.arg("-C").arg(&tree.0).args(arguments).status();
+        assert!(status.unwrap().success(), "git {arguments:?}");
+    }
+    assert!(tree.plain("git ls-files src", false));
     std::os::unix::fs::symlink("/etc/hosts", tree.0.join("src/b.md")).unwrap();
     assert!(!tree.plain("ls src/*.md", true));
     assert!(!tree.plain("find src -name '*.md'", true));
