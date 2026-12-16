@@ -86,6 +86,7 @@ def build_verification_payload(result: VerificationResult) -> dict[str, object]:
                 "capabilities": list(trace.capabilities),
                 "evidenceHash": trace.evidence_hash,
                 **({"skillManifestSha256": trace.skill_manifest_sha256} if trace.skill_manifest_sha256 else {}),
+                **({"skillSnapshot": trace.skill_snapshot.to_payload()} if trace.skill_snapshot else {}),
                 **({"toolInventorySha256": trace.tool_inventory_sha256} if trace.tool_inventory_sha256 else {}),
                 "redacted": trace.redacted,
                 "evidenceType": trace.evidence_type,
@@ -842,11 +843,16 @@ def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> Veri
 
 
 def verify_mcp_skill(
-    plugin_dir: Path, server_name: str, skill_uri: str, *, expected_manifest: str | None = None
+    plugin_dir: Path,
+    server_name: str,
+    skill_uri: str,
+    *,
+    expected_manifest: str | None = None,
+    expected_origin: str | None = None,
 ) -> VerificationResult:
     """Check one explicitly selected skill without contacting other configured servers."""
     payload = _read_json(plugin_dir, plugin_dir / ".mcp.json")
-    return verify_selected_skill(plugin_dir, payload, server_name, skill_uri, expected_manifest)
+    return verify_selected_skill(plugin_dir, payload, server_name, skill_uri, expected_manifest, expected_origin)
 
 
 def verify_plugin(plugin_dir: str | Path, *, online: bool = False, behavior: bool = False) -> VerificationResult:

@@ -12,6 +12,7 @@ from typing import Any, NamedTuple
 from .artifact_graph import project_artifact_graph
 from .capabilities import observed_capability_drift, public_observation
 from .checks.operational_security import DEPENDENCY_LOCKFILE_CHECK
+from .dependency_declarations import dependency_source_counts
 from .evidence_lifetime import evidence_expiry, evidence_freshness, parse_timestamp, resolve_evidence_max_age_hours
 from .models import ScanResult
 from .scanner_analyzer_availability import analyzer_availability
@@ -311,8 +312,16 @@ def build_universal_result(
         "surfaces": list(result.ecosystems),
         **surface_binding,
     }
+    edges = artifact_graph["edges"]
+    declared = sum(edge["type"] == "declaresDependency" for edge in edges) if isinstance(edges, list) else 0
+    source_counts = dependency_source_counts(result)
     evidence_core = {
         "type": "static",
+        **(
+            {"dependencySources": source_counts}
+            if not artifact_graph["truncated"] and source_counts and declared == sum(source_counts.values())
+            else {}
+        ),
         **surface_binding,
         "producer": "plugin-scanner",
         "scannerVersion": __version__,

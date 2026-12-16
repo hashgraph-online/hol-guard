@@ -104,3 +104,29 @@ fn the_envelope_starts_nothing_off_linux() {
     assert_eq!(failure.reason, SANDBOX_UNAVAILABLE);
     assert_eq!(failure.exit_code, 126);
 }
+
+#[test]
+fn help_before_the_harness_command_is_the_envelope_s_own() {
+    assert!(asks_for_help(&args(&["--help"])));
+    assert!(asks_for_help(&args(&["--strict", "-h"])));
+    assert!(asks_for_help(&args(&["--harness", "codex", "--help"])));
+    assert!(!asks_for_help(&args(&[
+        "--harness",
+        "codex",
+        "--",
+        "agent",
+        "--help"
+    ])));
+    assert!(!asks_for_help(&args(&[
+        "--harness",
+        "codex",
+        "agent",
+        "--help"
+    ])));
+    assert!(!asks_for_help(&args(&[
+        "--guard-home",
+        "--help",
+        "--harness",
+        "codex"
+    ])));
+}

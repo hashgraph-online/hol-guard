@@ -39,6 +39,9 @@ pub(super) struct Keeper {
     journal: Journal,
     session: String,
     group: String,
+    /// Where a restore writes, when the records are read through a path
+    /// that ends with the session.
+    restore_root: Option<std::path::PathBuf>,
     _pin: Pin,
 }
 
@@ -54,8 +57,17 @@ impl Keeper {
             journal,
             session: session.to_owned(),
             group,
+            restore_root: None,
             _pin: pin,
         })
+    }
+
+    /// Records restore to `root`, the tree the records are read from by
+    /// another path.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(super) fn restoring_to(mut self, root: &Path) -> Self {
+        self.restore_root = Some(root.to_path_buf());
+        self
     }
 
     fn begin(&self, root: &Path, message: &str) -> Result<CallWriter, Failure> {
@@ -64,6 +76,11 @@ impl Keeper {
             .begin(&self.session, root, Origin::Run)
             .map_err(|error| held(&error, message))?;
         writer.set_group(&self.group);
+        if let Some(restore_root) = &self.restore_root {
+            writer
+                .restore_to(restore_root)
+                .map_err(|error| held(&error, message))?;
+        }
         Ok(writer)
     }
 
@@ -206,13 +223,15 @@ pub(super) fn keep_layers(
 }
 
 /// Keeps the workspace paths a session envelope sync is about to apply,
-/// named relative to `root`, and commits the record before any is applied.
+/// named relative to `root`, and publishes the record before any is
+/// applied, so a sync that dies part way is still undoable. [`settle_applied`]
+/// then narrows it to what the sync wrote.
 #[cfg(target_os = "linux")]
 pub(super) fn keep_applied(
     keeper: &Keeper,
     root: &std::path::Path,
     applied: &[std::path::PathBuf],
-) -> Result<(), Failure> {
+) -> Result<Option<CallWriter>, Failure> {
     let changes: Vec<_> = applied
         .iter()
         .map(|path| guard_command::restricted_pytest::OverlayChange {
@@ -220,10 +239,37 @@ pub(super) fn keep_applied(
             whole: true,
         })
         .collect();
-    if let Some(writer) = keeper.keep_overlay(root, &changes, false, NOT_APPLIED)? {
-        writer.commit().map_err(|error| held(&error, NOT_APPLIED))?;
-    }
-    Ok(())
+    let Some(mut writer) = keeper.keep_overlay(root, &changes, false, NOT_APPLIED)? else {
+        return Ok(None);
+    };
+    writer
+        .publish()
+        .map_err(|error| held(&error, NOT_APPLIED))?;
+    Ok(Some(writer))
+}
+
+/// Commits the record [`keep_applied`] published with only the paths the
+/// sync wrote, and what is below them. A path the sync left alone, such as
+/// one the host changed meanwhile, is not the session's to undo.
+#[cfg(target_os = "linux")]
+pub(super) fn settle_applied(
+    writer: Option<CallWriter>,
+    written: &[std::path::PathBuf],
+) -> Result<(), Failure> {
+    use std::os::unix::ffi::OsStrExt;
+    let Some(mut writer) = writer else {
+        return Ok(());
+    };
+    writer.retain(|kept| {
+        guard_undo_journal::record::decode(&kept.path).is_some_and(|path| {
+            let path = Path::new(std::ffi::OsStr::from_bytes(&path));
+            written.iter().any(|done| path.starts_with(done))
+        })
+    });
+    writer
+        .commit()
+        .map(|_| ())
+        .map_err(|error| held(&error, NOT_APPLIED))
 }
 
 /// The failure a journal error becomes. It names the limit, never a path.
