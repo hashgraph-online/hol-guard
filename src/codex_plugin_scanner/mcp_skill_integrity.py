@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import SplitResult, unquote, urlsplit
 
-from .skill_frontmatter import parse_skill_metadata
+from .skill_frontmatter import parse_skill_metadata, skill_field_issue
 
 _SKILL_DIGEST = re.compile(r"sha256:[0-9a-fA-F]{64}")
 _URI_CHARACTERS = re.compile(r"[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+")
@@ -48,13 +48,9 @@ def has_skill_manifest(skill: object) -> bool:
     frontmatter = skill.get("frontmatter")
     if path is None or path[-1] != "SKILL.md" or not isinstance(frontmatter, dict):
         return False
-    if not all(
-        isinstance(frontmatter.get(field), str) and frontmatter[field].strip() for field in ("name", "description")
-    ):
-        return False
     directory = path[:-1]
     directory_name = directory[-1] if directory and directory[-1] else address.netloc
-    if frontmatter["name"] != directory_name:
+    if skill_field_issue(frontmatter, directory_name) is not None:
         return False
     resources = skill.get("resources")
     if resources == "dynamic":
@@ -133,7 +129,7 @@ class SkillFile:
                 return False
             if frontmatter is None:
                 return True
-            parsed = parse_skill_metadata(data.decode("utf-8"))
+            parsed = parse_skill_metadata(data.decode("utf-8"), verify=True)
             return _same_metadata(parsed, frontmatter)
         except (binascii.Error, RecursionError, TypeError, ValueError):
             return False

@@ -22,6 +22,19 @@ _SERVER = textwrap.dedent("""
     asset_uri = "skill:///fixture/example.txt"
     frontmatter = {"name": "fixture", "description": "Private example"}
     body = "---\\nname: fixture\\ndescription: Private example\\n---\\nExample document.\\n"
+    if mode == "duplicate-name":
+        body = body.replace("name: fixture", "name: other\\nname: fixture")
+    if mode == "duplicate-description":
+        body = body.replace("description:", "description: Other\\ndescription:")
+    if mode == "duplicate-tools":
+        frontmatter["allowed-tools"] = "Read"
+        body = body.replace("name: fixture", "name: fixture\\nallowed-tools: Write\\nallowed-tools: Read")
+    if mode == "duplicate-metadata":
+        frontmatter["metadata"] = {"version": "second"}
+        body = body.replace("name: fixture", "name: fixture\\nmetadata: {version: first, version: second}")
+    if mode == "invalid-metadata":
+        frontmatter["metadata"] = {"version": 123}
+        body = body.replace("name: fixture", "name: fixture\\nmetadata: {version: 123}")
     files = {uri: body.encode(), asset_uri: b"A supporting example."}
     if mode == "updated":
         files[asset_uri] = b"B supporting example."
@@ -56,7 +69,7 @@ _SERVER = textwrap.dedent("""
                 "uri": uri, "frontmatter": frontmatter, "resources": "dynamic" if mode == "dynamic" else manifest,
             })
         elif request["method"] == "resources/read":
-            assert mode not in {"discovery-only", "dynamic", "over-budget"}
+            assert mode not in {"discovery-only", "dynamic", "over-budget", "invalid-metadata"}
             resource = request["params"]["uri"]
             if resource == uri:
                 contents = {"uri": uri, "text": body}
@@ -81,6 +94,11 @@ _SERVER = textwrap.dedent("""
         ("over-budget", "skill-over-budget"),
         ("byte-drift", "skill-mismatch"),
         ("frontmatter-drift", "skill-mismatch"),
+        ("duplicate-name", "skill-mismatch"),
+        ("duplicate-description", "skill-mismatch"),
+        ("duplicate-tools", "skill-mismatch"),
+        ("duplicate-metadata", "skill-mismatch"),
+        ("invalid-metadata", "skill-unavailable"),
     ],
 )
 def test_stdio_reads_only_the_explicitly_requested_skill(tmp_path: Path, mode: str, classification: str | None):

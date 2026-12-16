@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import cast
 
@@ -9,6 +10,40 @@ import yaml
 from yaml.nodes import MappingNode
 
 from .path_support import read_text_file_within_root, resolves_within_root
+
+_SKILL_NAME_RE = re.compile(r"^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+
+def skill_field_issue(fields: dict[str, object], directory: str) -> str | None:
+    name, description = fields.get("name"), fields.get("description")
+    if not isinstance(name, str) or not name or not isinstance(description, str) or not description.strip():
+        return "name and description are required"
+    if not _SKILL_NAME_RE.fullmatch(name) or name != directory:
+        return "name must match its directory and use lowercase hyphenated form"
+    if len(description) > 1024:
+        return "description must be at most 1024 characters"
+    return skill_optional_field_issue(fields)
+
+
+def skill_optional_field_issue(fields: dict[str, object]) -> str | None:
+    for name in ("license", "compatibility", "allowed-tools"):
+        if name not in fields:
+            continue
+        value = fields[name]
+        if not isinstance(value, str):
+            return f"{name} must be a string"
+        if name == "compatibility" and not value.strip():
+            return "compatibility must be a non-empty string"
+        if name == "compatibility" and len(value) > 500:
+            return "compatibility must be at most 500 characters"
+
+    if "metadata" in fields:
+        metadata = fields["metadata"]
+        if not isinstance(metadata, dict) or any(
+            not isinstance(key, str) or not isinstance(value, str) for key, value in metadata.items()
+        ):
+            return "metadata must map strings to strings"
+    return None
 
 
 class _SkillLoader(yaml.SafeLoader):
@@ -19,18 +54,16 @@ class _SkillLoader(yaml.SafeLoader):
 
 
 class _VerificationLoader(_SkillLoader):
-    def get_single_node(self) -> yaml.Node | None:
-        node = super().get_single_node()
-        if isinstance(node, MappingNode):
-            seen: set[str] = set()
-            for key, _ in node.value:
-                if not isinstance(key, yaml.ScalarNode) or key.tag != "tag:yaml.org,2002:str":
-                    raise yaml.YAMLError("Skill field names must be plain string keys")
-                if key.value in ("name", "description"):
-                    if key.value in seen:
-                        raise yaml.YAMLError("Duplicate required skill field")
-                    seen.add(key.value)
-        return node
+    def flatten_mapping(self, node: MappingNode) -> None:
+        # Check every mapping before the YAML loader can overwrite a repeated key.
+        seen: set[str] = set()
+        for key, _ in node.value:
+            if not isinstance(key, yaml.ScalarNode) or key.tag != "tag:yaml.org,2002:str":
+                raise yaml.YAMLError("Skill field names must be plain string keys")
+            if key.value in seen:
+                raise yaml.YAMLError("Duplicate skill field")
+            seen.add(key.value)
+        super().flatten_mapping(node)
 
 
 def resolve_skill_files(root: Path, skills_dir: Path) -> tuple[tuple[Path, ...], bool]:

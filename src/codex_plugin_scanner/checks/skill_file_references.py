@@ -17,8 +17,7 @@ from markdown_it.token import Token
 from ..ecosystems.agent_plugins import portable_skill_files
 from ..models import CheckResult, Finding, IntegrationResult, Severity
 from ..path_support import read_text_file_within_root
-from ..skill_frontmatter import parse_skill_metadata, skill_frontmatter_end
-from .best_practices import skill_optional_field_issue
+from ..skill_frontmatter import parse_skill_metadata, skill_frontmatter_end, skill_optional_field_issue
 from .skill_resources import check_skill_resources
 
 _CHECK_NAME = "Local skill file references"
