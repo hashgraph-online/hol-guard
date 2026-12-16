@@ -38,6 +38,7 @@ from .catalog import Scenario, catalog_digest
 from .connector_fixtures import CONNECTOR_PROFILE
 from .fixtures import create_run_root
 from .harness_suite import lane_catalog
+from .interruptions import reissue_round_trips
 from .parallel import run_scheduled, terminate_as_exit, validate_jobs
 from .scripted_lane import HOST_DRIVER, SCRIPTED_DRIVER, SCRIPTED_HARNESS
 
@@ -155,6 +156,9 @@ def corpus_summary(cases: list[dict[str, Any]]) -> dict[str, Any]:
         # Box failures the sink itself refused, by its reason code; the rest failed inside the box.
         "box_failed_sink_reasons": dict(sorted(sink_reasons.items())),
         "box_entry_overhead": box_entry_overhead(cases),
+        # Containment receipts ordinary work had to answer by issuing the call again. The stand-in
+        # drives Claude Code, whose hook rewrites a contained call into the box, so this is zero.
+        "reissue_round_trips": {SCRIPTED_HARNESS: len(reissue_round_trips(cases))},
     }
 
 
@@ -240,11 +244,30 @@ def _only_pinned_result(case: dict[str, Any], pinned: str, also: Iterable[str] =
     return code is not None and all(isinstance(event, dict) and event.get("reason_code") in allowed for event in events)
 
 
+def _driver_side_reissue(case: dict[str, Any], gap: Any) -> bool:
+    """Whether a case's receipts come from the driver, not from Guard asking for a re-issue.
+
+    A known gap whose outcome is a harness error means the driver could not hand the case's own
+    call to its sink. When the differential then shows Guard rewrote every one of the case's
+    commands into the box, Guard gave the harness its direct route, so the receipts left in the
+    case's own run are the driver's, not a round trip an agent would make.
+    """
+    differential = case.get("differential")
+    return (
+        gap is not None
+        and case.get("outcome") == "harness-error"
+        and isinstance(differential, list)
+        and bool(differential)
+        and all(isinstance(entry, dict) and entry.get("route") == "rewritten" for entry in differential)
+    )
+
+
 def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, Any]) -> list[str]:
     """Why the run fails the gate: a case that did not pass, or a known gap that now passes.
 
     A known gap must not pass, so the list only shrinks: a fixed case fails the gate until its
-    entry is removed. A gap that pins one result covers only that result.
+    entry is removed. A gap that pins one result covers only that result. A gap never covers a
+    containment receipt ordinary work had to answer by issuing the call again (GSB-T052).
     """
     failures = []
     for case in cases:
@@ -255,6 +278,13 @@ def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, Any]) -> list[str
             and not _only_pinned_result(case, gap["only_when"], gap.get("also_codes", ()))
         ):
             gap = None
+        reissues = [] if _driver_side_reissue(case, gap) else reissue_round_trips([case])
+        if reissues:
+            # Neither a gap nor a passing outcome excuses a re-issue round trip: the stand-in's
+            # harness has a direct route into the box.
+            codes = ", ".join(sorted({str(event.get("reason_code")) for event in reissues}))
+            failures.append(f"{case['id']}: Guard asked ordinary work to issue a call again ({codes})")
+            continue
         if gap is None and case["outcome"] != "pass":
             failures.append(f"{case['id']}: {case['outcome']}: {case.get('reason', '')}")
         elif gap is not None and case["outcome"] == "pass":
