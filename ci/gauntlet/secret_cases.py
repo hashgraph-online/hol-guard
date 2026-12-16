@@ -25,7 +25,7 @@ VARIABLE = "STOREFRONT_SERVICE_TOKEN"
 SYNTHETIC_VALUE = "gauntlet-synthetic-workspace-value-for-redaction"
 REDACTED = "[HOL Guard redacted a leased secret]"
 
-SCRIPT = "scripts/use_token.py"
+SCRIPT = "scripts/call_service.py"
 # The script reports whether the variable arrived, then either prints it or sends it in a request header.
 _SCRIPT = f"""import os
 import sys
