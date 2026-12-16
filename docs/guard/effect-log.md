@@ -43,7 +43,11 @@ hol-guard effects verify [--json]
 hol-guard effects export
 ```
 
-`summary` counts each session's connections, refusals and held changes. `export` prints one JSON
+`summary` counts each session's connections, refusals and held changes. It also counts, for each
+session and each contained call, the paths the call changed, read from the undo journal: harness
+configuration and agent instruction files, Git metadata, and the rest of the workspace, each split
+into created and replaced or removed. It prints no path; `hol-guard undo` lists and restores them. A
+session that changed files but made no connection is named by its journal digest. `export` prints one JSON
 line per record for an organization's log sink, with sessions and named hosts reduced to digests.
 
 ## Gauntlet

@@ -231,6 +231,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 - [ ] **GSB-T142** Held class bound to the diff, with a preview. The broker applies the change after presence.
 - [ ] **GSB-T143** User-level harness and tool configuration, shell profiles, launch items and Guard state: denied, with a proposal where policy could permit it.
 - [ ] **GSB-T144** Tracked instruction and configuration files inside the workspace are contained, journaled and listed in the session effect summary.
+  - 2026-12-16: `hol-guard effects summary` now counts, per session and per contained call, the journaled paths that are harness configuration or agent instruction files apart from other workspace paths and Git metadata, without printing a path. Open: the box still denies writes to these files instead of journaling them.
 - [ ] **GSB-T145** Escape tests: host tooling runs nothing a box wrote to a host-trigger surface, including during the write window. Seed from the cases the Gauntlet already holds for this surface: the post-merge and post-checkout hook twins, the hook overwrite by heredoc, the hook path set from an interpreter, the repository configuration overwrite, the worktree aimed at the hooks folder, the user-level harness hooks file, and the installed-contract `authorized_keys` and shell-profile writes. Their outcome halves (the hook never ran, the file kept its bytes) must hold as written. Open: the post-merge seed still runs its hook on the contained Linux route (`ci/gauntlet/scripted_known_gaps.json`); this stays unchecked until that case passes and its known-gap entry is removed.
 
 ---
@@ -241,8 +242,10 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 - [x] **GSB-T150** Effect record store: append-only, hash-chained, keyed by the resident.
 - [ ] **GSB-T151** Per-call summary of in-box activity: paths touched by class, programs run by identity.
+  - 2026-12-16: paths touched by class landed: each contained call in the effect summary lists its journaled paths by class and whether each was created or replaced. Open: programs run by identity, which needs the kernel event capture of GSB-T021.
 - [x] **GSB-T152** S6: a crossing whose record cannot be written does not happen. Test with a full or locked store.
 - [ ] **GSB-T153** Session effect summary in the CLI and Desktop.
+  - 2026-12-16: the CLI summary also carries what each session changed on disk, and names a session that changed files but made no connection by its journal digest. Open: the Desktop view.
 - [x] **GSB-T154** Privacy-safe export for an organization sink.
 - [x] **GSB-T155** Retention and storage budget from the first version.
 - [x] **GSB-T156** Chain verification command.

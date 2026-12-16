@@ -23,7 +23,8 @@ const HELP: &str = "\n\nShow what sandboxed sessions reached outside the sandbox
 Guard keeps one record for each connection a sandboxed command makes, in two \
 logs of 4 MiB each; the oldest records go first.\n\n\
 actions:\n\
-  summary   count each session's connections, refusals and held changes\n\
+  summary   count each session's connections, refusals, held changes and \
+the files its contained calls changed, by class\n\
   verify    check that no record was edited, removed or reordered\n\
   export    print one JSON line per record for an organization's log sink\n\n\
 options:\n\
@@ -159,18 +160,40 @@ fn counts(value: &Value) -> String {
         .join(", ")
 }
 
+/// The lines naming what a session's contained calls changed on disk.
+fn changes(changes: &Value) -> String {
+    let calls = changes.get("calls").and_then(Value::as_u64).unwrap_or(0);
+    if calls == 0 {
+        return "  changed: nothing journaled\n".to_owned();
+    }
+    let number = |name: &str| changes.get(name).and_then(Value::as_u64).unwrap_or(0);
+    format!(
+        "  changed in {calls} contained call{}: {} ({} created, {} replaced or removed)\n",
+        if calls == 1 { "" } else { "s" },
+        counts(&changes["paths"]),
+        number("created"),
+        number("replaced"),
+    )
+}
+
 fn render(report: &Value) -> String {
     if let Some(sessions) = report.get("sessions").and_then(Value::as_array) {
         if sessions.is_empty() {
-            return "No sandboxed session has reached outside the sandbox.\n".to_owned();
+            return "No sandboxed session has reached outside the sandbox or changed a file.\n"
+                .to_owned();
         }
         let mut text = String::new();
         for session in sessions {
             let id = session.get("session").and_then(Value::as_str).unwrap_or("");
+            let journal = session.get("journal").and_then(Value::as_str);
             let number = |name: &str| session.get(name).and_then(Value::as_u64).unwrap_or(0);
+            let name = match (id.is_empty(), journal) {
+                (false, _) => id.to_owned(),
+                (true, Some(journal)) => format!("(journal {journal})"),
+                (true, None) => "(unidentified)".to_owned(),
+            };
             text.push_str(&format!(
-                "session {}\n  reached: {}\n  refused: {}\n  held: {}\n  hosts: {}\n  {} bytes sent, {} received\n",
-                if id.is_empty() { "(unidentified)" } else { id },
+                "session {name}\n  reached: {}\n  refused: {}\n  held: {}\n  hosts: {}\n  {} bytes sent, {} received\n",
                 counts(&session["crossings"]),
                 counts(&session["refusals"]),
                 counts(&session["effects"]),
@@ -178,6 +201,7 @@ fn render(report: &Value) -> String {
                 number("sent"),
                 number("received"),
             ));
+            text.push_str(&changes(&session["changes"]));
         }
         return text;
     }

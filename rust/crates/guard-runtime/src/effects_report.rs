@@ -17,6 +17,8 @@ use guard_egress_broker::audit_log::MAX_AUDIT_BYTES;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::effects_changes;
+
 pub(crate) const SCHEMA: &str = "guard-effects-cli.v1";
 const EXPORT_SCHEMA: &str = "guard-effect-export.v1";
 /// Routes on which the broker reached a destination.
@@ -36,7 +38,9 @@ fn number(record: &Map<String, Value>, name: &str) -> u64 {
 
 /// Each session's connections, counted: crossings by route, refusals and
 /// held effects by code, bytes each way, and the hosts reached. Opening
-/// records are not counted: each connection's closing record is.
+/// records are not counted: each connection's closing record is. Each
+/// session also carries what its contained calls changed on disk, counted by
+/// class from the undo journal.
 pub(crate) fn summary(home: &Path, only: Option<&str>) -> Value {
     #[derive(Default)]
     struct Session {
@@ -77,9 +81,18 @@ pub(crate) fn summary(home: &Path, only: Option<&str>) -> Value {
         session.sent += number(&record, "sent");
         session.received += number(&record, "received");
     }
-    let sessions: Vec<Value> = sessions
+    let mut changes = effects_changes::by_session(home);
+    if let Some(only) = only {
+        let wanted = effects_changes::digest(only);
+        changes.retain(|journal, _| *journal == wanted);
+        if !changes.is_empty() {
+            sessions.entry(only.to_owned()).or_default();
+        }
+    }
+    let mut sessions: Vec<Value> = sessions
         .into_iter()
         .map(|(id, session)| {
+            let journaled = changes.remove(&effects_changes::digest(&id));
             json!({
                 "session": id,
                 "first_ms": session.first_ms,
@@ -90,9 +103,15 @@ pub(crate) fn summary(home: &Path, only: Option<&str>) -> Value {
                 "hosts": session.hosts,
                 "sent": session.sent,
                 "received": session.received,
+                "changes": journaled,
             })
         })
         .collect();
+    // A session that changed files but made no connection is named only by
+    // its journal digest: the journal keeps no session id.
+    sessions.extend(changes.into_iter().map(
+        |(journal, journaled)| json!({"session": "", "journal": journal, "changes": journaled}),
+    ));
     json!({"schema": SCHEMA, "status": "ok", "sessions": sessions})
 }
 

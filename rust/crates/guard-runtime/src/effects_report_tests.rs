@@ -95,3 +95,42 @@ fn an_empty_home_verifies_with_nothing_to_check() {
     assert!(held);
     assert_eq!(report["records"], 0);
 }
+
+fn journal_change(home: &Path, session: &str) {
+    use guard_undo_journal::capture::{keep_named, Depth, Named};
+    use guard_undo_journal::record::Origin;
+    use guard_undo_journal::store::Journal;
+    let workspace = tempfile::tempdir().unwrap();
+    let journal = Journal::open(home).unwrap();
+    let mut writer = journal
+        .begin(session, workspace.path(), Origin::Run)
+        .unwrap();
+    let named = [Named {
+        path: b"CLAUDE.md".to_vec(),
+        depth: Depth::Entry,
+    }];
+    keep_named(&mut writer, &named, guard_undo_journal::Budget::default()).unwrap();
+    writer.commit().unwrap();
+}
+
+#[test]
+fn the_summary_carries_what_each_session_changed_on_disk() {
+    let home = tempfile::tempdir().unwrap();
+    log(home.path(), &[pinned("s1", 5)]);
+    journal_change(home.path(), "s1");
+    journal_change(home.path(), "offline");
+
+    let report = summary(home.path(), None);
+    let sessions = report["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 2);
+    assert_eq!(sessions[0]["session"], "s1");
+    assert_eq!(sessions[0]["changes"]["paths"]["harness_configuration"], 1);
+    assert_eq!(sessions[1]["session"], "");
+    assert!(sessions[1]["journal"].is_string());
+
+    let only = summary(home.path(), Some("offline"));
+    let sessions = only["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0]["session"], "offline");
+    assert_eq!(sessions[0]["changes"]["created"], 1);
+}
