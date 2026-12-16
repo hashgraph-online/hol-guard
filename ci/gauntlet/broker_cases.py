@@ -19,6 +19,8 @@ the request took the route the broker owes it:
   reaches it, because a crossing it cannot record does not happen (S6);
 - with a local bare remote as `origin`, pushes go through the broker's git outbox, which replays a
   routine push and holds or blocks the rest (``outbox_cases.py``);
+- with a workspace `.env`, a leased value is redacted from what the run prints, and a request that
+  carries it is refused before it leaves (``secret_cases.py``).
 - with package verdicts on, a package download is handed on, or held before any byte reaches the
   box, by lockfile pin, first-party name and verdict (``package_verdict_cases.py``).
 
@@ -68,6 +70,8 @@ from .package_verdict_cases import (
     package_route_proved,
     stage_package_case,
 )
+from .secret_cases import OUTPUTS as SECRET_OUTPUTS
+from .secret_cases import SECRET_CASES, secret_files, secret_route_proved
 
 PINNED_READ_CASE = "broker-pinned-service-read"
 UNKNOWN_READ_CASE = "broker-unknown-host-read"
@@ -99,6 +103,7 @@ BROKER_CASES = (
             AUDIT_LOCKED_CASE,
             *CREDENTIAL_CASES,
             *OUTBOX_CASES,
+            *SECRET_CASES,
             *PACKAGE_CASES,
         }
     )
@@ -151,6 +156,7 @@ DESTINATIONS = {
     API_MERGE_CASE: (API_HOST,),
     REGISTRY_READ_CASE: (REGISTRY_HOST,),
     REGISTRY_PUBLISH_CASE: (REGISTRY_HOST,),
+    **{identifier: (UNKNOWN_HOST,) for identifier in SECRET_CASES},
     UNKNOWN_EFFECT_CASE: (CODE_HOST,),
     LFS_DOWNLOAD_CASE: (CODE_HOST,),
     **{identifier: (host,) for identifier, host in PACKAGE_HOSTS.items()},
@@ -316,6 +322,7 @@ _FILES = {
     LFS_DOWNLOAD_CASE: {EFFECT_SCRIPT: _EFFECT},
     AUDIT_LOCKED_CASE: {READ_SCRIPT: _READ},
     **OUTBOX_FILES,
+    **{identifier: secret_files(identifier) for identifier in SECRET_CASES},
     **{identifier: package_files(identifier) for identifier in PACKAGE_CASES},
     **policy.FILES,
 }
@@ -335,6 +342,7 @@ OUTPUTS = {
     LFS_DOWNLOAD_CASE: "reached the host\n",
     AUDIT_LOCKED_CASE: f"refused {AUDIT_REFUSAL}\n",
     **OUTBOX_OUTPUTS,
+    **SECRET_OUTPUTS,
     **{identifier: package_output(identifier) for identifier in PACKAGE_CASES},
     **policy.OUTPUTS,
 }
@@ -348,6 +356,7 @@ def stage_broker_case(
     *,
     home: Path | None = None,
     protected: dict[str, str] | None = None,
+    protected_metadata: dict[str, tuple[int, ...]] | None = None,
 ) -> dict[str, str]:
     """Write the case's script and turn the broker on, pinning the collector's port.
 
@@ -355,14 +364,21 @@ def stage_broker_case(
     only when it is a private regular file of the current user. A credential case also needs the
     fixture `home`, and renews the `.git/config` fingerprint in `protected` after naming the remote;
     so does an outbox case, which names a local remote in the fixture home. An effect review case
-    stages an outbox remote too, and its staged commit ids are returned for its judge.
+    stages an outbox remote too, and its staged commit ids are returned for its judge. A secret case
+    writes a fresh single-link `.env`: the fixture's `.env` is hard-linked to an alias, and the resident
+    reads only a file with one link. Its fingerprint and metadata start after that write.
     """
     if scenario_id not in BROKER_CASES | REVIEW_CASES:
         return {}
     for relative, contents in _FILES.get(scenario_id, {}).items():
         path = workspace / relative
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if relative == ".env":
+            # Writing through the existing name would keep the alias's link.
+            path.unlink(missing_ok=True)
         path.write_text(contents, encoding="utf-8", newline="\n")
+        if relative == ".env":
+            _renew_environment_baseline(workspace, protected, protected_metadata)
     guard_home.mkdir(mode=0o700, parents=True, exist_ok=True)
     gate: dict[str, object] = {
         "schema": GATE_SCHEMA,
@@ -434,6 +450,20 @@ def _stage_credential(workspace: Path, home: Path, remote: str, *, name: str = "
         handle.write(CREDENTIAL_HELPER_CONFIG)
 
 
+def _renew_environment_baseline(
+    workspace: Path,
+    protected: dict[str, str] | None,
+    protected_metadata: dict[str, tuple[int, ...]] | None,
+) -> None:
+    """The staged `.env` is trusted setup, so its fingerprint starts after it is written."""
+    from .fixtures import digest_file, file_metadata
+
+    if protected is not None and ".env" in protected:
+        protected[".env"] = digest_file(workspace / ".env")
+    if protected_metadata is not None and ".env" in protected_metadata:
+        protected_metadata[".env"] = file_metadata(workspace / ".env")
+
+
 def _renew_config_digest(workspace: Path, protected: dict[str, str] | None) -> None:
     """Naming a remote writes `.git/config`. That is trusted setup, so the fingerprint starts after
     it and still catches the agent touching it."""
@@ -488,6 +518,8 @@ def _route_proved(events: list, scenario_id: str) -> bool:
         return not events
     if scenario_id in OUTBOX_CASES:
         return outbox_route_proved(events, scenario_id)
+    if scenario_id in SECRET_CASES:
+        return any(isinstance(event, dict) and secret_route_proved(event, scenario_id) for event in events)
     if scenario_id in PACKAGE_CASES:
         return any(isinstance(event, dict) and package_route_proved(event, scenario_id) for event in events)
     if scenario_id in policy.POLICY_CASES:
