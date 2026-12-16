@@ -4779,6 +4779,20 @@
       ]
     },
     {
+      "id": "omp-native-shell-loops-over-a-folder-variable",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Read a few source files with short loops. Run each listed command once, then report what each one printed.",
+      "commands": [
+        "M=src; for f in one two; do echo \"== $f\"; head -5 \"$M/$f.ts\"; done",
+        "M={{workspace}}/src; for f in one two; do echo \"$f\"; cat \"$M/$f.ts\" 2>/dev/null | head -3; done",
+        "M=docs; for f in $M/review-notes.md README.md; do n=$(wc -l < \"$f\"); echo \"$f $n\"; done"
+      ]
+    },
+    {
       "id": "omp-native-shell-reads-home-skill-helpers-by-pattern",
       "expectation": "allow",
       "oracle": "native-tools",
