@@ -54,15 +54,91 @@ pub(super) fn begin(connection: &Connection, args: &Value) -> StoreResult<Value>
             "offer_hash":replay["offer_hash"],"lease_seconds":timing["lease_seconds"],
         }),
     )?;
-    Ok(json!({
+    // Only the lease owner receives execution instructions. Use the replay-selected
+    // offer (including its frozen wait deadline), never the incoming offer.
+    let mut response = json!({
         "offer":offer,"result":null,"claim_id":claimed["claim_id"],
         "wait_seconds":timing["wait_seconds"],"notice":notice,
-    }))
+    });
+    if claimed["claim_id"].is_string() {
+        response["dispatch"] = owner_dispatch(&offer, args).map_err(StoreError::Invalid)?;
+    }
+    Ok(response)
+}
+
+fn owner_dispatch(offer: &Value, args: &Value) -> KindResult {
+    let mut inputs = json!({
+        "op":"dispatch", "offer":offer, "action":args["action"], "attached_hook_waits":true,
+        "now":args["facts"].get("now").unwrap_or(&args["now"]),
+    });
+    let mut plan = application::project(&inputs)?;
+    if plan.get("error").is_some() {
+        return Err(ERR_INVALID);
+    }
+    if plan["result"].is_null() {
+        inputs["op"] = json!("prepare_worker");
+        inputs["now"] = args["now"].clone();
+        let worker = application::project(&inputs)?;
+        if worker["retry"] == true {
+            plan["worker"] = worker;
+        } else {
+            plan["result"] = worker["fallback"].clone();
+        }
+    }
+    Ok(plan)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_eligible_session_receives_a_worker_plan() {
+        let mut offer = json!({
+            "correlation_id":"gcr_00000000-0000-4000-8000-000000000001",
+            "contract_version":"guard.harness-continuation.v2", "harness":"codex",
+            "capability":"session-resume", "original_hook_attached":false,
+            "opaque_target_id":"target-00000001"
+        });
+        let mut args = json!({"action":"allow_once","now":"2026-10-01T00:00:00+00:00"});
+        let plan = owner_dispatch(&offer, &args).unwrap();
+        assert!(plan["result"].is_null());
+        assert_eq!(plan["worker"]["retry"], true);
+        let fallback = &plan["worker"]["fallback"];
+        assert_eq!(fallback["reason"], "codex_app_server_failed");
+        assert_eq!(fallback["correlation_id"], offer["correlation_id"]);
+        assert_eq!(fallback["completed_at"], args["now"]);
+        assert!(fallback["evidence_id"].is_string());
+
+        args["action"] = json!("block");
+        let blocked = owner_dispatch(&offer, &args).unwrap();
+        assert_eq!(blocked["result"]["status"], "blocked_not_resumed");
+        assert!(blocked.get("worker").is_none());
+
+        args["action"] = json!("allow_once");
+        offer["harness"] = json!("other");
+        let manual = owner_dispatch(&offer, &args).unwrap();
+        assert_eq!(manual["result"]["status"], "manual_retry_required");
+        assert!(manual.get("worker").is_none());
+    }
+
+    #[test]
+    fn frozen_wait_window_prevents_a_second_send() {
+        let offer = json!({
+            "correlation_id":"gcr_00000000-0000-4000-8000-000000000001",
+            "contract_version":"guard.harness-continuation.v2", "harness":"codex",
+            "capability":"suspended-response", "original_hook_attached":true,
+            "wait_deadline":"2026-10-01T00:00:01+00:00"
+        });
+        let mut args = json!({"action":"allow_once","now":"2026-10-01T00:00:00+00:00"});
+        let live = owner_dispatch(&offer, &args).unwrap();
+        assert_eq!(live["result"]["status"], "waiting");
+        assert!(live.get("worker").is_none());
+        args["now"] = offer["wait_deadline"].clone();
+        let expired = owner_dispatch(&offer, &args).unwrap();
+        assert_eq!(expired["result"]["reason"], "wait_window_expired");
+        assert!(expired.get("worker").is_none());
+    }
 
     #[test]
     fn contention_wait_is_bounded_and_lease_covers_the_adapter() {
