@@ -72,6 +72,7 @@ BACKFILLED_CASES = (
     "omp-native-grep-recursive-screens-folder-with-capture",
     "omp-native-report-script-pass-names-output",
     "omp-native-grep-vault-tool-program-folders",
+    "omp-native-grep-path-globs-beside-a-test-key",
     "python-heredoc-accented-text-in-strings-and-comments",
     "omp-native-rg-system-header-tree",
     "omp-native-cat-hidden-project-script-in-sibling-checkout",
@@ -333,6 +334,15 @@ def test_the_program_folder_case_commits_the_vault_tool_code(tmp_path: Path) -> 
     ]
     found = _run("grep -rln export vault", fixture.workspace, fixture.home).stdout.split()
     assert sorted(found) == ["vault/packages/credentials-sdk/src/index.ts", "vault/src/main.ts"]
+
+
+def test_the_path_glob_case_commits_a_test_key_no_glob_names(tmp_path: Path) -> None:
+    scenario_id = "omp-native-grep-path-globs-beside-a-test-key"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    tracked = _run("git ls-files web", fixture.workspace, fixture.home).stdout.split()
+    assert "web/__tests__/fixtures/tls/loopback-server.key" in tracked
+    found = _run("grep -l test web/__tests__/*.test.ts web/app/*.tsx", fixture.workspace, fixture.home).stdout.split()
+    assert found == ["web/__tests__/scroll.test.ts"]
 
 
 def test_the_project_config_case_commits_the_runner_settings(tmp_path: Path) -> None:

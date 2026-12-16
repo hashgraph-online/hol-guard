@@ -37,6 +37,7 @@ pub(super) use absent::absent_search_root;
 mod grep_include;
 pub(super) use grep_include::{
     grep_include_scope_proven, grep_include_walk_proven, grep_skill_tree_proven,
+    path_glob_grep_proven,
 };
 use std::cell::Cell;
 use std::path::{Path, PathBuf};

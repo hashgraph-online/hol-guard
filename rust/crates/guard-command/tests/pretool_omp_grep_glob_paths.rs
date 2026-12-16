@@ -2,8 +2,10 @@
 //! An Oh My Pi `grep` whose `path` holds a glob searches only files below
 //! the folder before the glob. It is allowed when a search of that whole
 //! folder would be, with no ignore file narrowing it and no link below it
-//! leading out. A sensitive file anywhere below the folder, a link that
-//! leaves it, or a selector that could climb out of it keeps review.
+//! leading out, or when nothing its last part can name there is sensitive. A
+//! sensitive file the glob can name, a link that leaves the folder, or a
+//! selector that could climb out of it keeps review. Each path of a list
+//! needs its own proof.
 
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use guard_contracts::PreToolResultV1;
@@ -96,16 +98,146 @@ fn a_glob_below_a_clean_folder_is_allowed() {
 }
 
 #[test]
-fn a_sensitive_file_below_the_folder_keeps_review_even_when_ignored() {
+fn a_glob_that_can_name_a_sensitive_file_keeps_review_even_when_ignored() {
     let f = fixture("env");
     write(f.project.join("src/.env"), "synthetic fixture\n");
+    write(f.project.join("src/lib/server.key"), "synthetic fixture\n");
     // An ignore file does not narrow the proof: a glob may select what it
     // excludes.
-    write(f.project.join("src/.gitignore"), ".env\n");
-    for path in ["src/**/*.ts", "src/*.ts", "**/*.md", "docs/*.md; src/*.ts"] {
+    write(f.project.join("src/.gitignore"), ".env\n*.key\n");
+    for path in [
+        "src/*",
+        "src/**",
+        "src/**/*",
+        "src/.e*",
+        "src/**/*.key",
+        "src/**/*.KEY",
+        "src/**/s*",
+        "src/{index.ts,.env}",
+        "src/**/*.{ts,key}",
+        "docs/*.md; src/**/*.key",
+    ] {
         assert!(!allowed(&grep(&f, path)), "{path}");
     }
     assert!(allowed(&grep(&f, "docs/*.md")));
+}
+
+#[test]
+fn a_glob_that_cannot_name_the_sensitive_file_beside_it_is_allowed() {
+    let f = fixture("beside");
+    write(f.project.join("src/.env"), "synthetic fixture\n");
+    write(f.project.join("src/lib/server.key"), "synthetic fixture\n");
+    for path in [
+        "src/*.ts",
+        "src/**/*.ts",
+        "src/**/*.{ts,tsx}",
+        "**/*.md",
+        "*.ts",
+        "docs/*.md; src/*.ts",
+        "docs/*.md,src/*.ts",
+        "docs/*.md src/**/*.ts",
+        "{src,docs}/**/*.{ts,md}",
+    ] {
+        let result = grep(&f, path);
+        assert!(allowed(&result), "{path}: {}", result.reason_code);
+    }
+}
+
+#[test]
+fn a_folder_the_glob_names_is_searched_whole() {
+    let f = fixture("named-folder");
+    // The host opens every file below a folder its glob selects.
+    write(
+        f.project.join("src/suite.test.ts/deep/server.key"),
+        "synthetic fixture\n",
+    );
+    for path in [
+        "src/*.ts",
+        "src/**/*.test.ts",
+        "**/*.ts",
+        "src/{suite,x}.test.ts",
+    ] {
+        assert!(!allowed(&grep(&f, path)), "{path}");
+    }
+    assert!(allowed(&grep(&f, "src/**/util*")));
+}
+
+#[test]
+fn every_path_of_a_comma_or_space_list_needs_its_own_proof() {
+    let f = fixture("lists");
+    write(f.project.join("vault/server.key"), "synthetic fixture\n");
+    for path in [
+        "src/*.ts,vault",
+        "src/*.ts,vault/*",
+        "src/*.ts vault",
+        "src/*.ts vault/*",
+        "src/*.ts\tvault",
+        "src/*.ts, vault",
+        "src/*.ts,docs vault",
+        "src/*.ts,vault/server.key",
+        "src/*.ts ~/secret-dir",
+        "src/*.ts,~/.ssh/*",
+        "src,vault",
+        "src vault",
+        "vault,",
+        "!vault-notes",
+        "src/{index,lib/util}.ts,vault",
+    ] {
+        assert!(!allowed(&grep(&f, path)), "{path}");
+    }
+    for path in [
+        "src/*.ts,docs",
+        "src docs",
+        "src/{index,other}.ts,docs/*.md",
+    ] {
+        let result = grep(&f, path);
+        assert!(allowed(&result), "{path}: {}", result.reason_code);
+    }
+    // A folder whose own name holds the separator is one path.
+    write(f.project.join("my notes, old/a.md"), "synthetic fixture\n");
+    assert!(allowed(&grep(&f, "my notes, old")));
+}
+
+#[test]
+fn every_path_of_a_listing_needs_its_own_proof() {
+    let f = fixture("listings");
+    let glob = |path: &str| {
+        evaluate_pre_tool_envelope_with_context(
+            "omp",
+            "PreToolUse",
+            &json!({"tool_name": "glob", "tool_input": {"path": path}}),
+            None,
+            None,
+            f.home.to_str(),
+            f.project.to_str(),
+        )
+    };
+    for path in [
+        "src/*.ts,~/secret-dir/**",
+        "src/*.ts ~/secret-dir/**",
+        "src/*.ts,/etc/**",
+        "src/*.ts /etc/**",
+        "src,~/secret-dir",
+        "src ~/secret-dir",
+    ] {
+        assert!(!allowed(&glob(path)), "{path}");
+    }
+    for path in ["src/*.ts,docs/*.md", "src/*.ts docs/*.md"] {
+        let result = glob(path);
+        assert!(allowed(&result), "{path}: {}", result.reason_code);
+    }
+}
+
+#[test]
+fn an_excluding_entry_only_narrows_a_search() {
+    let f = fixture("exclusions");
+    assert!(allowed(&grep(&f, "src;!*.test.ts")));
+    assert!(allowed(&grep(&f, "!*.test.ts")));
+    write(f.project.join("vault/server.key"), "synthetic fixture\n");
+    // Only an exclusion searches the whole session folder.
+    assert!(!allowed(&grep(&f, "!*.test.ts")));
+    assert!(!allowed(&grep(&f, "vault;!*.test.ts")));
+    assert!(allowed(&grep(&f, "src;!*.test.ts")));
 }
 
 #[test]
@@ -148,7 +280,6 @@ fn a_selector_that_could_leave_the_folder_keeps_review() {
         "../../home/.ssh/*",
         "~/.ss*/*",
         "~/*/.env",
-        "{src,docs}/*.ts",
         "src/{lib,../../.ssh}/*",
         "src/[.][.]/*",
         "src/\\*.ts",

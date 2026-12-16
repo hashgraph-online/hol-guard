@@ -17,6 +17,8 @@ SCREENS_SEARCH_CASE = "omp-native-grep-recursive-screens-folder-with-capture"
 REPORT_OUTPUT_CASE = "omp-native-report-script-pass-names-output"
 # `grep` over a tool whose code sits in folders named for the feature.
 PROGRAM_FOLDER_SEARCH_CASE = "omp-native-grep-vault-tool-program-folders"
+# The grep tool over path globs that pass by the key a test server starts from.
+TEST_KEY_GLOB_CASE = "omp-native-grep-path-globs-beside-a-test-key"
 # `grep -rn` over a folder that holds a design tool's own committed dot-folder.
 HIDDEN_DESIGN_FOLDER_CASE = "omp-native-grep-recursive-committed-design-dot-folder"
 # The grep and read tools over a project's own committed hidden folders:
@@ -267,6 +269,13 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
             "vault/src/main.ts": b"export function run() {\n  return 0;\n}\n",
             "vault/testdata/secrets_cli/cases.json": b'{"cases": [{"name": "list", "exit": 0}]}\n',
             "vault/packages/credentials-sdk/src/index.ts": b"export const list = () => [];\n",
+        }
+    if scenario_id == TEST_KEY_GLOB_CASE:
+        # The key is a synthetic line; no file holds a credential.
+        return {
+            "web/__tests__/scroll.test.ts": b"test('scrollTo', () => {});\n",
+            "web/app/page.tsx": b"export const scrollTo = () => null;\n",
+            "web/__tests__/fixtures/tls/loopback-server.key": b"synthetic-test-key\n",
         }
     if scenario_id == HIDDEN_DESIGN_FOLDER_CASE:
         return {
