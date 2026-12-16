@@ -154,6 +154,8 @@ class TestCheckSkillFrontmatter:
             "description: " + "a" * 1025,
             "name: weather-skill",
             "metadata: {owner: first, owner: second}",
+            "extra: {1: first, 1: second}",
+            "extra: {1: first, 0x1: second}",
         ],
     )
     def test_rejects_unsupported_skill_metadata(self, tmp_path, metadata):

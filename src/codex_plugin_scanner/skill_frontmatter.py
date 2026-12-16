@@ -58,18 +58,17 @@ class _StandaloneLoader(_SkillLoader):
 
     def flatten_mapping(self, node: MappingNode) -> None:
         # Check every mapping before the YAML loader can overwrite a repeated key.
-        seen: set[str] = set()
+        seen: set[object] = set()
         for key, _ in node.value:
             if not isinstance(key, yaml.ScalarNode):
                 raise yaml.YAMLError("Skill field names must be plain string keys")
-            if key.tag != "tag:yaml.org,2002:str":
-                if self.require_string_keys:
-                    raise yaml.YAMLError("Skill field names must be plain string keys")
-                # Let the local field validator explain invalid metadata keys.
-                continue
-            if key.value in seen:
+            if self.require_string_keys and key.tag != "tag:yaml.org,2002:str":
+                raise yaml.YAMLError("Skill field names must be plain string keys")
+            # Use the same key as the resulting mapping, including equivalent numeric forms.
+            identity: object = self.construct_object(key)
+            if identity in seen:
                 raise yaml.YAMLError("Duplicate skill field")
-            seen.add(key.value)
+            seen.add(identity)
         super().flatten_mapping(node)
 
 
