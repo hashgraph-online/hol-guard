@@ -38,9 +38,15 @@ def offer_session_json(metadata: Mapping[str, object]) -> str:
     # Older residents read just the flat aliases. Never copy the operation or
     # other metadata into the request, even when a target cannot be encoded.
     session = {key: value for key in _THREAD_KEYS if isinstance(value := metadata.get(key), str)}
-    if session and all(isinstance(metadata.get(key), (str, type(None))) for key in (*_THREAD_KEYS, *_LOCATION_KEYS)):
+    if session:
         try:
-            locations = {key: metadata[key] for key in _LOCATION_KEYS if key in metadata}
+            # Native selection skips non-text aliases. Keep the earlier encoding
+            # refusal for invalid values without sending nested metadata.
+            for key in (*_THREAD_KEYS, *_LOCATION_KEYS):
+                raw = metadata.get(key)
+                if raw is not None and not isinstance(raw, str):
+                    json.dumps(raw, allow_nan=False)
+            locations = {key: value for key in _LOCATION_KEYS if isinstance(value := metadata.get(key), str)}
             encoded = json.dumps({**session, "probe": {**_roots(), "metadata": locations}}, allow_nan=False)
             if len(encoded) <= 1024 * 1024:
                 return encoded

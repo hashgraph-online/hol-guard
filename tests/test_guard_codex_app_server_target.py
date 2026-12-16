@@ -71,7 +71,9 @@ def test_offer_only_carries_target_fields_and_rejects_bad_locations():
         "home_dir": str(Path.home()),
         "temp_dir": tempfile.gettempdir(),
     }
-    for invalid in (object(), {"nested": "omit"}, "x" * (1024 * 1024)):
+    mixed = {**metadata, "threadId": 42, "app_server_socket": 7, "appServerSocket": {"nested": "omit"}}
+    assert json.loads(offer_session_json(mixed)) == {**session, "probe": probe}
+    for invalid in (object(), float("nan"), "x" * (1024 * 1024)):
         assert json.loads(offer_session_json({**metadata, "app_server_socket": invalid})) == {**session, "probe": None}
 
 
@@ -85,7 +87,12 @@ def test_offer_checks_the_recorded_socket_without_another_process(tmp_path, monk
     )
     store = GuardStore(tmp_path / "home")
     with codex_app_server() as server:
-        metadata = {"threadId": "thread-one", "appServerSocket": str(server.socket_path)}
+        metadata = {
+            "threadId": "thread-one",
+            "session_id": 42,
+            "app_server_socket": 7,
+            "appServerSocket": str(server.socket_path),
+        }
 
         def facts():
             return continuation_offer_facts(
