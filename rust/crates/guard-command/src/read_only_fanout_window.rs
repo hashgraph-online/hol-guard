@@ -27,9 +27,17 @@ pub(crate) fn xargs_reads_names(
                 execution_context,
                 arguments,
             )
-    }) || through_line_filters(segments, pipeline_index, execution_context)
-        .is_some_and(|(producer, filter_index)| lists_names(producer, filter_index))
+    }) || (!splits_at_nul(arguments)
+        && through_line_filters(segments, pipeline_index, execution_context)
+            .is_some_and(|(producer, filter_index)| lists_names(producer, filter_index)))
         || super::process::xargs_reports(segments, pipeline_index, execution_context, arguments)
+}
+
+/// Whether an `xargs` reads names that end at a NUL. A name holding a newline
+/// is one name to it and two lines to a filter, so `sort` or `tail` could put
+/// the second half, such as `-i`, at the front of a name.
+fn splits_at_nul(arguments: &[String]) -> bool {
+    super::xargs(arguments).is_some_and(|xargs| xargs.null_separated)
 }
 
 /// `head` or `tail` keeping a count of whole lines from the pipe:

@@ -124,6 +124,11 @@ fn a_child_that_acts_or_a_stage_that_changes_the_names_still_asks() {
             "git ls-files src | grep one ~/.ssh/id_ed25519 | xargs wc -l",
             // `-e` takes the rest of its cluster, so the last word is a file.
             "git ls-files src | grep -ev README.md | xargs wc -l",
+            // A filter splits a name that holds a newline, so the second half
+            // could open the next name with a dash.
+            "git ls-files -z src | sort | xargs -0 sed -n 1,20p",
+            "git ls-files -z src | tail -1 | xargs -0 sed -n 1,20p",
+            "git ls-files -z src | grep -v x | xargs --null rg -n export",
             "git ls-files src | grep -ee README.md | xargs cat",
             "ls src | grep -iev README.md | xargs cat",
             // The shell can turn one unquoted word into a pattern and files.
