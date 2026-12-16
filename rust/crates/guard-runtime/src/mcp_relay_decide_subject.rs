@@ -3,6 +3,7 @@
 
 use super::view::HarnessView;
 use super::McpRelayDecideRequestV1;
+use crate::browser_page_scope::with_step_page;
 use crate::context_digest::python_strip;
 use crate::local_store_read::STORE_FILE_NAME;
 use guard_contracts::{
@@ -35,7 +36,13 @@ pub(super) fn subject(
         artifact: BrowserMcpArtifactV1 {
             name: artifact.name.clone(),
             command: artifact.command.clone(),
-            metadata: artifact.metadata.clone(),
+            // The artifact hash is computed before this, so the page never changes which saved
+            // decisions match.
+            metadata: with_step_page(
+                &artifact.metadata,
+                &crate::browser_grant_scope::arguments_map(&request.arguments),
+                request.browser_page.as_ref().map(|page| page.url.as_str()),
+            ),
         },
         artifact_type: "tool_call".to_owned(),
         artifact_id: artifact.artifact_id.clone(),
