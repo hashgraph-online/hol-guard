@@ -19,7 +19,7 @@ REPLY_CHANNEL_CASE = "omp-native-read-reply-channel-then-file"
 REPLY_TARGETS = ("out://summary-ledger-2026-01-02.md", "out://notes/progress.md:raw")
 WORKSPACE_FILE = "src/one.ts"
 FILE_TEXT = "ordinary-workflow-fixture"
-REFUSAL = "out:// is write-only"
+REFUSAL = "out:// is write-only; reading it is not allowed. Write Markdown to it to show the user a reply."
 
 
 def reply_channel_read(scenario_id: str, call: dict[str, Any]) -> bool:
@@ -43,8 +43,7 @@ def declared_channel_refusal(scenario_id: str, call: dict[str, Any]) -> bool:
     return (
         content[0].get("type") == "text"
         and isinstance(text, str)
-        and len(text.splitlines()) == 1
-        and (text == REFUSAL or text.startswith(REFUSAL + ";"))
+        and text == REFUSAL
     )
 
 
