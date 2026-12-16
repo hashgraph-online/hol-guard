@@ -13,8 +13,9 @@ use crate::effect_model::{EffectClassId, EffectTier, Sha256Hex};
 
 pub const EFFECT_REVIEW_SCHEMA: &str = "guard.effect-review.v1";
 
-/// The most preview lines a review carries.
-pub const MAX_PREVIEW_ITEMS: usize = 32;
+/// The most preview lines a review carries: one per ref of the largest push
+/// the outbox accepts.
+pub const MAX_PREVIEW_ITEMS: usize = 64;
 /// The most bytes in one preview text.
 pub const MAX_PREVIEW_TEXT: usize = 512;
 
@@ -58,16 +59,22 @@ pub struct EffectPreviewV1 {
 
 impl EffectPreviewV1 {
     /// A preview bounded for storage and display. Longer text is cut on a
-    /// character boundary and extra items are dropped.
+    /// character boundary. When items are left out, the last line says how
+    /// many, so a partial preview never reads as the whole change.
     pub fn bounded(destination: &str, operation: &str, items: &[String]) -> Self {
+        let shown = if items.len() > MAX_PREVIEW_ITEMS {
+            MAX_PREVIEW_ITEMS - 1
+        } else {
+            items.len()
+        };
+        let mut lines: Vec<String> = items[..shown].iter().map(|i| cut(i)).collect();
+        if shown < items.len() {
+            lines.push(format!("and {} more not shown", items.len() - shown));
+        }
         Self {
             destination: cut(destination),
             operation: cut(operation),
-            items: items
-                .iter()
-                .take(MAX_PREVIEW_ITEMS)
-                .map(|i| cut(i))
-                .collect(),
+            items: lines,
         }
     }
 }

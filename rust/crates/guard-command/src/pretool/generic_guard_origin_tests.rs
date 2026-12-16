@@ -167,3 +167,61 @@ fn a_relative_write_is_read_from_the_working_directory() {
     assert_eq!(result.minimum_action, "block", "{result:?}");
     assert_eq!(result.reason_code, "native_guard_state_write", "{result:?}");
 }
+
+#[test]
+fn a_write_spelled_from_the_home_folder_is_blocked() {
+    let home = guard_home("generic-write-tilde", Some(PORT));
+    let folder = home.0.parent().unwrap().to_path_buf();
+    let name = home.0.file_name().unwrap().to_string_lossy().into_owned();
+    let payload = json!({"tool_name": "Write", "tool_input": {
+        "file_path": format!("~/{name}/guard.db"), "content": "x"}});
+    let result = with_guard_home(&home.0, || {
+        crate::pretool::evaluate_pre_tool_envelope_with_context(
+            "claude-code",
+            "PreToolUse",
+            &payload,
+            None,
+            None,
+            folder.to_str(),
+            Some(env!("CARGO_MANIFEST_DIR")),
+        )
+    });
+    assert_eq!(result.minimum_action, "block", "{result:?}");
+    assert_eq!(result.reason_code, "native_guard_state_write", "{result:?}");
+}
+
+#[test]
+fn a_guard_home_that_is_the_home_folder_leaves_tilde_writes_to_review() {
+    let home = guard_home("generic-write-tilde-home", Some(PORT));
+    let payload = json!({"tool_name": "Write", "tool_input": {
+        "file_path": "~/.agent/plans/plan.md", "content": "x"}});
+    let result = with_guard_home(&home.0, || {
+        crate::pretool::evaluate_pre_tool_envelope_with_context(
+            "claude-code",
+            "PreToolUse",
+            &payload,
+            None,
+            None,
+            home.0.to_str(),
+            Some(env!("CARGO_MANIFEST_DIR")),
+        )
+    });
+    assert_ne!(result.reason_code, "native_guard_state_write", "{result:?}");
+}
+
+#[test]
+fn a_doubled_slash_after_tilde_stays_under_the_user_home() {
+    // `~//abs` and `~/abs` both name a folder inside the user home, not the
+    // Guard home that `abs` spells from the root.
+    for prefix in ["~/", "~//"] {
+        let result = evaluate_in("generic-write-tilde-slashes", "claude-code", |home| {
+            let rest = home.to_string_lossy().trim_start_matches('/').to_owned();
+            json!({"tool_name": "Write", "tool_input": {
+                "file_path": format!("{prefix}{rest}/note.txt"), "content": "x"}})
+        });
+        assert_ne!(
+            result.reason_code, "native_guard_state_write",
+            "{prefix}: {result:?}"
+        );
+    }
+}

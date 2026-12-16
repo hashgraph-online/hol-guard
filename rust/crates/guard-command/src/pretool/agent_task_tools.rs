@@ -70,7 +70,7 @@ pub(super) fn bounded_task_tool(
 /// override, Guard bypass and data-transfer wording that a prompt is reviewed
 /// for. The host stores the text and the model reads it back on a later turn,
 /// so the same words keep the same review here.
-pub(super) fn inert_task_text(input: &Map<String, Value>) -> bool {
+pub(in super::super) fn inert_task_text(input: &Map<String, Value>) -> bool {
     let mut texts = Vec::new();
     collect_text(input.values(), &mut texts, 0);
     !super::super::extract::brief_carries_attack(&texts)

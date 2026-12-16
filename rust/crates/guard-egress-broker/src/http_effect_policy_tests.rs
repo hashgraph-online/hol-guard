@@ -57,3 +57,41 @@ fn a_rule_on_either_class_that_named_a_request_applies() {
     let unruled = pinned(&EffectPolicySet::default(), effect);
     assert!(unruled.passes());
 }
+
+#[test]
+fn a_rule_on_any_pack_action_sharing_the_target_applies() {
+    // Two actions share one target; the pack keeps the stricter delete, and
+    // a rule that denies the update still reads the request.
+    let packs = PackCatalog::new(&[
+        route(
+            "docs.example-cloud.test",
+            "POST",
+            "/v1/documents/{id}:batchUpdate",
+            ActionClassV2::Update,
+            false,
+        ),
+        route(
+            "docs.example-cloud.test",
+            "POST",
+            "/v1/documents/{id}:batchUpdate",
+            ActionClassV2::Delete,
+            false,
+        ),
+    ]);
+    let request = request(
+        CredentialFamilyV1::GitHttps,
+        Use::Pass,
+        "docs.example-cloud.test",
+        "POST",
+        "/v1/documents/d1:batchUpdate",
+        b"{}",
+    );
+    let unruled = credential_under(&EffectPolicySet::default(), &packs, &request, None);
+    assert_eq!(unruled.tier, EffectTier::HeldCrossing);
+    let denied = policy("cloud.update.held", EffectPolicyOutcome::Denied);
+    let result = credential_under(&denied, &packs, &request, None);
+    assert_eq!(
+        (result.id, result.tier),
+        ("cloud.update.held", EffectTier::Denied)
+    );
+}
