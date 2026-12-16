@@ -149,10 +149,14 @@ fn a_revoked_device_is_listed_as_revoked() {
         revoke(&connection, &Args(&map)).unwrap(),
         json!({ "revoked": false })
     );
-    assert_eq!(
-        devices(&connection).unwrap()["devices"][0]["revokedAt"],
-        json!(NOW)
-    );
+    let listed = devices(&connection).unwrap();
+    let revoked = listed["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|device| device["deviceId"] == id)
+        .unwrap();
+    assert_eq!(revoked["revokedAt"], json!(NOW));
 }
 
 #[test]
