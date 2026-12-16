@@ -134,6 +134,9 @@ pub struct Context {
     pub reserved_ports: BTreeSet<u16>,
     /// The git outbox, when pushes from this session go through it.
     pub outbox: Option<std::sync::Arc<crate::outbox::Outbox>>,
+    /// Workspace secrets the box holds as placeholders, by the host each is
+    /// exchanged at (GSB-T192). The gate names each host, so it is pinned.
+    pub exchanges: crate::exchange::Exchanges,
     /// The cloud action packs' HTTP actions, which name the effect class of
     /// a request they match (GSB-T101).
     pub packs: std::sync::Arc<crate::http_effect::PackCatalog>,
@@ -146,6 +149,17 @@ pub struct Context {
     /// The effect policy every class this session's requests take is read
     /// against (GSB-T160). Empty leaves each class at its tier's default.
     pub effect_policy: std::sync::Arc<guard_contracts::EffectPolicySet>,
+}
+
+/// The registry source a download from `host` is checked under, when the
+/// session checks package downloads and lends no credential for it.
+fn registry_route(context: &Context, host: &Host) -> Option<PinSource> {
+    let source = context.pins.source(host)?;
+    (context.packages.is_some()
+        && (mediated(source, host)
+            || (source == PinSource::ReadCatalog && context.pins.registry(host)))
+        && !context.credentials.lends_for(host))
+    .then_some(source)
 }
 
 pub fn route(context: &Context, destination: &Destination) -> Route {
@@ -167,14 +181,23 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
             _ => Route::Deny(Refusal::UnknownHost),
         };
     }
+    // A registry the broker checks downloads from keeps that check even when
+    // the gate binds a workspace secret to it: the registry route exchanges
+    // the placeholder too.
+    if let Some(source) = registry_route(context, &destination.host) {
+        return Route::Registry(source);
+    }
+    // A host the gate binds a workspace secret to is read on 443, so the
+    // broker sees where it exchanges the placeholder. A lent credential for
+    // the same host keeps its own route.
+    if destination.port == 443
+        && context.exchanges.binds(&destination.host)
+        && !context.credentials.lends_for(&destination.host)
+    {
+        let source = context.pins.source(&destination.host);
+        return Route::Credential(source.unwrap_or(PinSource::SecretDestination));
+    }
     if let Some(source) = context.pins.source(&destination.host) {
-        if context.packages.is_some()
-            && (mediated(source, &destination.host)
-                || (source == PinSource::ReadCatalog && context.pins.registry(&destination.host)))
-            && !context.credentials.lends_for(&destination.host)
-        {
-            return Route::Registry(source);
-        }
         let lends = destination.port == 443 && context.credentials.lends_for(&destination.host);
         if source == PinSource::ProjectRegistry {
             // A file the repository carries named this host: package reads

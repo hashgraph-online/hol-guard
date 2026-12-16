@@ -425,6 +425,7 @@ mod continuation_lineage;
 mod continuation_metadata;
 mod continuation_resolution_copy;
 mod continuation_store;
+mod continuation_worker_client;
 #[cfg(test)]
 mod contributed_mcp_catalog_test_support;
 mod contributed_mcp_decision_op;
@@ -700,6 +701,7 @@ mod guard_store_egress_credentials;
 mod guard_store_egress_outbox;
 mod guard_store_egress_packs;
 mod guard_store_egress_registry;
+mod guard_store_egress_secrets;
 mod guard_store_egress_session;
 mod guard_store_evidence;
 mod guard_store_exact_cloud_apply;

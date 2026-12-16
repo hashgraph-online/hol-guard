@@ -2331,10 +2331,14 @@ function ProfileDevices({ scope, profile, refresh }) {
   const [confirmed, confirm] = reactExports.useState("");
   const [now, setNow] = reactExports.useState(Date.now);
   const title = reactExports.useRef(null);
+  const warning = reactExports.useId();
+  const restore = reactExports.useRef("");
+  const label2 = (action, key) => `${action} for ${profile.name}, ${code(key)}`;
   const ticket = reactExports.useRef(0);
   const { id, thisDevice } = profile;
   async function load(input) {
     const current = ++ticket.current;
+    title.current?.focus();
     setBusy(true);
     setError(false);
     confirm("");
@@ -2344,6 +2348,11 @@ function ProfileDevices({ scope, profile, refresh }) {
       if ("updated" in result) result = await profileDevices(scope, id, { action: "review_devices" });
       if (ticket.current !== current) return;
       if ("updated" in result || thisDevice !== "devices" in result) throw new Error();
+      if ("devices" in result) {
+        for (const codes of [result.pending.map((r) => code(r.requestId)), result.devices.map((d) => code(d.id))]) {
+          if (new Set(codes).size !== codes.length) throw new Error();
+        }
+      }
       setData(result);
       setNow(Date.now());
     } catch {
@@ -2356,7 +2365,6 @@ function ProfileDevices({ scope, profile, refresh }) {
     }
   }
   reactExports.useEffect(() => {
-    title.current?.focus();
     void load({ action: thisDevice ? "review_devices" : "request_device" });
     return () => {
       ticket.current++;
@@ -2401,6 +2409,7 @@ function ProfileDevices({ scope, profile, refresh }) {
               {
                 type: "checkbox",
                 disabled: busy,
+                "aria-label": label2("The codes match", requestId),
                 checked: confirmed === requestId,
                 onChange: (e) => confirm(e.target.checked ? requestId : "")
               }
@@ -2410,6 +2419,7 @@ function ProfileDevices({ scope, profile, refresh }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             ActionButton,
             {
+              "aria-label": label2("Allow device", requestId),
               disabled: busy || confirmed !== requestId,
               onClick: () => void load({ action: "approve_device", request_id: requestId }),
               children: "Allow device"
@@ -2419,6 +2429,7 @@ function ProfileDevices({ scope, profile, refresh }) {
             ActionButton,
             {
               variant: "quiet",
+              "aria-label": label2("Deny", requestId),
               disabled: busy,
               onClick: () => void load({ action: "deny_device", request_id: requestId }),
               children: "Deny"
@@ -2430,10 +2441,48 @@ function ProfileDevices({ scope, profile, refresh }) {
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: device.current ? "This computer" : "Other computer" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono", children: code(device.id) }),
         !device.current && (confirmed === device.id ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Unlink this computer from the profile? Its existing Network access will remain active." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy, onClick: () => void load({ action: "remove_device", device_id: device.id }), children: "Confirm unlink" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => confirm(""), children: "Cancel" })
-        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => confirm(device.id), children: "Unlink device" }))
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: warning, children: "Unlink the other computer from this profile? Its existing Network access will remain active." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              autoFocus: true,
+              variant: "quiet",
+              "aria-label": label2("Cancel", device.id),
+              "aria-describedby": warning,
+              disabled: busy,
+              onClick: () => {
+                restore.current = device.id;
+                confirm("");
+              },
+              children: "Cancel"
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              "aria-label": label2("Confirm unlink", device.id),
+              "aria-describedby": warning,
+              disabled: busy,
+              onClick: () => void load({ action: "remove_device", device_id: device.id }),
+              children: "Confirm unlink"
+            }
+          )
+        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+          ActionButton,
+          {
+            variant: "quiet",
+            "aria-label": label2("Unlink device", device.id),
+            ref: (button) => {
+              if (button && restore.current === device.id) {
+                restore.current = "";
+                button.focus();
+              }
+            },
+            disabled: busy,
+            onClick: () => confirm(device.id),
+            children: "Unlink device"
+          }
+        ))
       ] }, device.id)),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void load({ action: "review_devices" }), children: "Refresh devices" })
     ] }),
@@ -2461,6 +2510,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
   const resume = reactExports.useRef(void 0);
   const [edit, setEdit] = reactExports.useState();
   const returnFocus = reactExports.useRef(null);
+  const resultNotice = reactExports.useRef(null);
   const [pending, setPending] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
   const [consent, setConsent] = reactExports.useState(false);
@@ -2480,7 +2530,8 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
   reactExports.useEffect(() => {
     const form = editor.current;
     if (!form) {
-      returnFocus.current?.focus();
+      const target2 = returnFocus.current ?? resultNotice.current;
+      if (document.activeElement === document.body) target2?.focus();
       returnFocus.current = null;
       return;
     }
@@ -2545,7 +2596,10 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
         const connected = result.profiles[0].name === input.name ? "Device connected." : "Already connected. We kept your existing work name. Choose Rename to change it.";
         setNotice(onInviteSetup ? connected : connected + " Choose a Network to join or create your own.");
       }
-      if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
+      if (input.action === "create") {
+        returnFocus.current = null;
+        setNotice("Profile added. Your default is unchanged.");
+      }
       if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
       if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
     } catch (reason) {
@@ -2586,7 +2640,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     ] }),
     open && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: inviteExpired, className: "mt-4 min-w-0 space-y-3 border-t border-slate-200 pt-4", children: [
       pending && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking your device and profiles…" }),
-      notice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: notice }),
+      notice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", ref: resultNotice, tabIndex: -1, children: notice }),
       consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void run() }),
       error && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error }),
@@ -2649,11 +2703,14 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
           )
         ] }, profile.id)),
         current && !current.thisDevice && !devices && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose your profile, then approve this computer on a linked device." }),
-        current?.thisDevice && !devices && !edit && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        current?.thisDevice && !devices && !target && /* @__PURE__ */ jsxRuntimeExports.jsx(
           ActionButton,
           {
             variant: "quiet",
-            disabled: pending,
+            disabled: pending || !!edit,
+            ref: (button) => {
+              if (button && edit && "create" in edit) returnFocus.current = button;
+            },
             onClick: () => {
               setEdit({ create: crypto.randomUUID() });
               setNotice("");
