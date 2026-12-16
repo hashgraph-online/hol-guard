@@ -48,10 +48,17 @@ struct Input {
     /// Workspace profiles only: `guard-run:<run id>`, written into every
     /// deny rule so the run's denials can be counted.
     denial_tag: Option<String>,
+    /// Workspace profiles only: the file the run's box may read, and its
+    /// sibling it may not, so the sink can find every process the box holds
+    /// once the run ends (`workspace_box_marks`).
+    box_marker: Option<PathBuf>,
+    box_sentinel: Option<PathBuf>,
 }
 
 #[path = "collection_links.rs"]
 mod collection_links;
+#[path = "workspace_box_marks.rs"]
+mod workspace_box_marks;
 #[cfg(test)]
 #[path = "workspace_grant_profile_tests.rs"]
 mod workspace_grant_profile_tests;

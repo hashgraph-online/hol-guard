@@ -44,7 +44,7 @@ use guard_contracts::{
 };
 pub(crate) use names::DIRECT_HARNESSES;
 use names::{
-    CLAUDE_CODE, CURSOR, EVENT_NAME_FIELDS, GROK, POST_TOOL_EVENT_NAMES, POST_TOOL_USE,
+    CLAUDE_CODE, CURSOR, EVENT_NAME_FIELDS, GROK, OPENCODE, POST_TOOL_EVENT_NAMES, POST_TOOL_USE,
     PRE_TOOL_EVENT_NAMES, PRE_TOOL_USE, QODER, USER_PROMPT_EVENT_NAMES, USER_PROMPT_SUBMIT, ZCODE,
 };
 use serde_json::{json, Value};
@@ -357,9 +357,12 @@ fn answer(
     });
     // Claude Code, ZCode, Grok and Qoder apply `updatedInput`, so the daemon
     // routes their sandbox requirements to contained execution with the sink
-    // command it binds.
-    let contained =
-        pre_tool && [CLAUDE_CODE, ZCODE, GROK, QODER].contains(&request.harness.as_str());
+    // command it binds. Guard's OpenCode plugin applies it for the calls it
+    // marks.
+    let contained = pre_tool
+        && ([CLAUDE_CODE, ZCODE, GROK, QODER].contains(&request.harness.as_str())
+            || (request.harness == OPENCODE
+                && crate::hook_payload_facts_op::applies_updated_input(&payload)));
     let sink_command = binding.contained_sink_command.clone().filter(|_| contained);
     let guard_home = request.guard_home.clone();
     // The daemon reads a reviewed `PreToolUse` against the exact-action
@@ -582,6 +585,13 @@ fn answer(
         recording_only,
         launch_env,
     };
+    // Only a pre-tool allow that neither routes the call nor replays a saved
+    // response may leave the shim a host receipt.
+    #[cfg(unix)]
+    let mut host_receipt =
+        (pre_tool && !recording_only && snapshot.is_none() && exact_command_response.is_none())
+            .then(|| crate::shell_receipt::allowed_call(&evidence_payload, answered.get("result")))
+            .flatten();
     // The daemon's custom block replaces the edge response before it routes
     // a sandbox requirement, so a block also drops any routed snapshot.
     if let Some(blocked) = local_cli::custom_rule_response(&answered, &rule_check)
@@ -589,6 +599,10 @@ fn answer(
     {
         answered["harness_response"] = blocked;
         snapshot = None;
+        #[cfg(unix)]
+        {
+            host_receipt = None;
+        }
     }
     // The daemon observed the command line when it drained this record.
     let observation = if pre_tool {
@@ -650,6 +664,20 @@ fn answer(
     )?;
     if let Some(snapshot) = snapshot {
         snapshot.keep();
+    }
+    // The shell shim, where installed, runs on the host only what this
+    // allow names (ADR 0028).
+    #[cfg(unix)]
+    if let Some(call) = host_receipt {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        let _ = crate::shell_receipt::issue_for_shim(
+            Path::new(&guard_home),
+            &request.harness,
+            &call,
+            now,
+        );
     }
     crate::local_cli_observer::offer(observation);
     if let Some(generation) = handoff_generation {
