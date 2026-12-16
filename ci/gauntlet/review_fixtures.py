@@ -207,6 +207,7 @@ ACCOUNT_SWITCH_CREATE_CALLS = (
 )
 # The id the stand-in lists, then the view that reads that run's failed steps.
 LISTED_RUN_ID = "4242"
+LISTED_HEAD_SHA = "0123456789abcdef0123456789abcdef01234567"
 # The status a polled run reports, so every poll loop ends on its first pass.
 RUN_STATUS = "completed"
 RUN_LOG_CALLS = (
@@ -230,6 +231,9 @@ def gh_stub_script(log: Path) -> str:
         "'auth git-credential'*) ;;\n"
         '*graphql*) printf \'%s\\n\' \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\' ;;\n'
         '*/replies*) printf \'%s\\n\' \'{"id":456,"body":"reply recorded"}\' ;;\n'
+        f"'pr view '*'--json headRefOid --jq .headRefOid') printf '%s\\n' {LISTED_HEAD_SHA} ;;\n"
+        f"'run view --job '*' --log') printf '%s\\n' {shlex.quote(JOB_LOG_LINE)} ;;\n"
+        "'run view '*'--json conclusion --jq .conclusion') printf '%s\\n' success ;;\n"
         # A run status read, already narrowed by its `--jq`: the polls stop on it.
         f"'run view '*'--json status,conclusion '*) printf '%s\\n' {shlex.quote(RUN_STATUS + ' success')} ;;\n"
         f"'run view '*'--json status '*) printf '%s\\n' {RUN_STATUS} ;;\n"
@@ -265,6 +269,12 @@ def gh_stub_python(log: Path) -> str:
         '    out = \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\'\n'
         "elif '/replies' in joined:\n"
         '    out = \'{"id":456,"body":"reply recorded"}\'\n'
+        "elif joined.startswith('pr view ') and joined.endswith(' --json headRefOid --jq .headRefOid'):\n"
+        f"    out = {LISTED_HEAD_SHA!r}\n"
+        "elif joined.startswith('run view --job ') and joined.endswith(' --log'):\n"
+        f"    out = {JOB_LOG_LINE!r}\n"
+        "elif joined.startswith('run view ') and joined.endswith(' --json conclusion --jq .conclusion'):\n"
+        "    out = 'success'\n"
         "elif joined.startswith('run view ') and ' --json status,conclusion ' in joined:\n"
         f"    out = {RUN_STATUS + ' success'!r}\n"
         "elif joined.startswith('run view ') and ' --json status ' in joined:\n"
