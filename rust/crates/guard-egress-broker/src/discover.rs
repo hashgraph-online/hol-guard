@@ -297,6 +297,11 @@ fn strip_scheme_prefix(value: &str) -> &str {
 /// The file's text, when it is a regular file within the cap. A link is
 /// not followed.
 pub fn read_capped(path: &Path) -> Option<String> {
+    read_within(path, MAX_FILE_BYTES)
+}
+
+/// [`read_capped`] with a cap of the caller's choosing.
+pub fn read_within(path: &Path, cap: u64) -> Option<String> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -306,13 +311,11 @@ pub fn read_capped(path: &Path) -> Option<String> {
     }
     let file = options.open(path).ok()?;
     let metadata = file.metadata().ok()?;
-    if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
+    if !metadata.is_file() || metadata.len() > cap {
         return None;
     }
     let mut text = String::new();
-    file.take(MAX_FILE_BYTES + 1)
-        .read_to_string(&mut text)
-        .ok()?;
+    file.take(cap + 1).read_to_string(&mut text).ok()?;
     Some(text)
 }
 
