@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 from . import __version__
 from ._scanner_commands import _scan_with_policy
 from .action_environment import drop_external_analyzer_credentials
+from .action_policy_inputs import read_release_baseline, with_action_policy
 from .action_report_native import NativeActionReportError
 from .action_scan_reports import action_report_findings, prepare_action_scan_reports
 from .cli_ui import build_verification_text
@@ -585,19 +586,10 @@ def main() -> int:
             trust_repository_policy=trust_repository_policy,
             diff_base=diff_base,
         )
-        try:
-            (
-                raw_result,
-                result,
-                resolved_profile,
-                policy_eval,
-                _effective_score,
-                _config_path,
-                _baseline_path,
-            ) = _scan_with_policy(args, Path(plugin_dir).resolve())
-        except ConfigError:
-            print("Could not load scanner config or baseline. Check file access and syntax.", file=sys.stderr)
+        scan = with_action_policy(lambda: _scan_with_policy(args, Path(plugin_dir).resolve()))
+        if scan is None:
             return finish(1)
+        raw_result, result, resolved_profile, policy_eval, _effective_score, _config_path, _baseline_path = scan
         workspace = _read_env("GITHUB_WORKSPACE")
         if include_annotations and mode != "scan":
             try:
@@ -637,18 +629,9 @@ def main() -> int:
             release_line = line
 
         if diff_base:
-            try:
-                baseline_value = json.loads(Path(diff_base).read_text(encoding="utf-8"))
-            except (OSError, UnicodeError, json.JSONDecodeError):
-                print("Could not read DIFF_BASE. Check file access and UTF-8 JSON syntax.", file=sys.stderr)
+            release_baseline = read_release_baseline(diff_base)
+            if release_baseline is None:
                 return finish(1)
-            if not isinstance(baseline_value, dict):
-                print(
-                    "DIFF_BASE must contain a JSON object.",
-                    file=sys.stderr,
-                )
-                return finish(1)
-            release_baseline = baseline_value
         if mode == "scan":
             if upload_sarif:
                 if output_format != "sarif":
