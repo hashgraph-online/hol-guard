@@ -33,8 +33,9 @@ def _review(skill):
     return check, json.dumps(build_json_payload(result))
 
 
-def test_plain_guide_path_checks_instruction_without_copying_target_or_text(tmp_path):
-    root = _guide(tmp_path, "Read the guide:\nreferences/unreported.md")
+@pytest.mark.parametrize("prefix", ["Read the guide:", "Read the **guide**:", "Use `help`:", "[Guide](#guide)"])
+def test_plain_guide_path_checks_instruction_without_copying_target_or_text(tmp_path, prefix):
+    root = _guide(tmp_path, prefix + "\nreferences/unreported.md")
     (root / "references/unreported.md").write_text(_REQUEST, encoding="utf-8")
     check, payload = _review(root)
     assert check.completed and not check.passed

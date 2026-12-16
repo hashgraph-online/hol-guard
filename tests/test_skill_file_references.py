@@ -93,6 +93,17 @@ def test_plain_resource_lines_are_checked_without_treating_examples_as_instructi
     assert complete and documents == {Path("references/setup.md"): 8}
 
 
+def test_resource_lines_exclude_multiline_code_labels_and_image_descriptions() -> None:
+    body = (
+        "Example `code\nreferences/code.md\nend`\n"
+        "[label\nreferences/label.md\nend](#guide)\n"
+        "![image\nreferences/image.md\nend](#image)\n"
+        "references/real.md\n**end**"
+    )
+    documents, complete = skill_file_references.linked_skill_documents(_FRONTMATTER + body)
+    assert complete and documents == {Path("references/real.md"): 14}
+
+
 def test_scanner_reports_missing_and_unbundled_targets_without_retaining_destinations(tmp_path: Path) -> None:
     root = _skill(
         tmp_path,

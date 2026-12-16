@@ -27,7 +27,7 @@ _MAX_MARKDOWN_BYTES = 64 * 1024
 _MAX_LOCAL_TARGETS = 512
 _MAX_FINDINGS = 32
 _INLINE_NESTING_LIMIT = "skill_reference_inline_nesting_limit"
-_RESOURCE_LINE = re.compile(r"(?:\./)?(?:scripts|references|assets)/(?:[\w.-]+/)*[\w.-]+\.\w+")
+_RESOURCE_LINE = re.compile(r"(?:\./)?(?:scripts|references|assets)/(?:[\w.-]+/)*[\w.-]+\.\w+(?=[ \t]*(?:\n|$))")
 
 
 class _SkillReferenceInlineParser(ParserInline):
@@ -57,8 +57,25 @@ def _link_with_offset(state: StateInline, silent: bool) -> bool:
     return matched
 
 
+def _resource_line(state: StateInline, silent: bool) -> bool:
+    """Only recognize paths at a real line break outside code spans and link labels."""
+    if silent or state.linkLevel or state.pending:
+        return False
+    if state.pos and (not state.tokens or state.tokens[-1].type not in {"softbreak", "hardbreak"}):
+        return False
+    matched = _RESOURCE_LINE.match(state.src, state.pos)
+    if not matched:
+        return False
+    resource = state.push("skill_resource", "", 0)
+    resource.meta["skill_link_offset"] = state.pos
+    resource.attrSet("href", matched.group())
+    state.pos = matched.end()
+    return True
+
+
 _MARKDOWN = MarkdownIt("commonmark")
 _MARKDOWN.inline = _SkillReferenceInlineParser()
+_MARKDOWN.inline.ruler.before("text", "skill_resource", _resource_line)
 _MARKDOWN.inline.ruler.at("link", _link_with_offset)
 
 
@@ -83,13 +100,6 @@ def _local_markdown_targets(
     for block in blocks:
         if block.type != "inline":
             continue
-        # A skill can point to a bundled resource on its own line without a link.
-        # Restrict this to plain paragraphs, never examples inside code or link labels.
-        if block.map and all(child.type in {"text", "softbreak", "hardbreak"} for child in block.children or ()):
-            for offset, raw in enumerate(block.content.split("\n")):
-                path = raw.strip()
-                if _RESOURCE_LINE.fullmatch(path):
-                    yield path, body_start + block.map[0] + offset + 1, False
         line = None
         if block.map is not None and block.map[1] == block.map[0] + 1:
             line = body_start + block.map[0] + 1
@@ -101,9 +111,11 @@ def _local_markdown_targets(
                 # Image descriptions are parsed separately, starting at offset zero.
                 use_offsets = block_relative and child.type != "image"
                 pending.extend((nested, use_offsets) for nested in reversed(child.children))
-            if child.type not in {"link_open", "image"}:
+            if child.type == "skill_resource" and not block_relative:
                 continue
-            target = child.attrGet("href" if child.type == "link_open" else "src")
+            if child.type not in {"link_open", "image", "skill_resource"}:
+                continue
+            target = child.attrGet("src" if child.type == "image" else "href")
             if not isinstance(target, str):
                 continue
             local = _local_path(target)
