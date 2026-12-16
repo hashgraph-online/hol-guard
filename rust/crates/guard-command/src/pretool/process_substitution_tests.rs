@@ -1,4 +1,4 @@
-use super::project;
+use super::{project, strongest};
 
 /// The envelope answer for `command`. The projection runs on the envelope
 /// path, so the single-command entry point would read past it and prove
@@ -170,4 +170,39 @@ fn a_captured_secret_or_program_keeps_its_review() {
     ] {
         assert_ne!(decide(raw).0, "allow", "{raw}");
     }
+}
+
+fn answer(action: &str, reason: &str) -> guard_contracts::PreToolResultV1 {
+    let mut result = super::super::evaluate_pre_tool_envelope_with_context(
+        "zcode",
+        "PreToolUse",
+        &serde_json::json!({"tool_name": "Bash", "tool_input": {"command": "true"}}),
+        None,
+        None,
+        None,
+        None,
+    );
+    result.minimum_action = action.into();
+    result.policy_action = action.into();
+    result.reason_code = reason.into();
+    result.explicitly_benign = action == "allow";
+    result
+}
+
+#[test]
+fn a_warning_about_an_inner_command_reaches_the_whole_call() {
+    let outer = || answer("allow", "native_exact_safe_command");
+    let warned = || answer("warn", "native_command_extension_warning");
+    let whole = strongest(vec![outer(), outer(), warned()]).unwrap();
+    assert_eq!(whole.minimum_action, "warn");
+    assert_eq!(whole.reason_code, "native_command_extension_warning");
+    assert!(!whole.explicitly_benign);
+
+    let quiet = strongest(vec![outer(), outer()]).unwrap();
+    assert_eq!(quiet.minimum_action, "allow");
+    assert!(strongest(vec![
+        warned(),
+        answer("review", "native_command_review_required")
+    ])
+    .is_none());
 }

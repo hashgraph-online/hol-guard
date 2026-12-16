@@ -62,14 +62,25 @@ pub(super) fn proven(
         let payload = super::payload_with_command(payload, command, text);
         super::chain_literals::rejudge(evaluate(&payload), &payload, context, &evaluate)
     };
-    if !substitution
-        .inner
-        .iter()
-        .all(|inner| reads_only(&judge(inner)))
-    {
+    let mut answers = Vec::with_capacity(substitution.inner.len() + 1);
+    answers.push(judge(&substitution.command));
+    answers.extend(substitution.inner.iter().map(|inner| judge(inner)));
+    strongest(answers)
+}
+
+/// The answer the whole call takes from its parts, or `None` when one of them
+/// does not settle on its own. The command around the substitutions comes
+/// first and speaks for the call, unless a part carries a warning it lacks: a
+/// rule set to warn about `sort` still warns when `sort` runs inside `<(...)`.
+fn strongest(answers: Vec<PreToolResultV1>) -> Option<PreToolResultV1> {
+    if !answers.iter().all(reads_only) {
         return None;
     }
-    Some(judge(&substitution.command)).filter(reads_only)
+    let warned = answers
+        .iter()
+        .position(|answer| answer.minimum_action == "warn")
+        .unwrap_or(0);
+    answers.into_iter().nth(warned)
 }
 
 /// Replace every `<(...)` in `raw` with a plain operand, or `None` when any of
