@@ -98032,7 +98032,8 @@
         "command": "python3 -c \"\nimport os, pathlib\np = pathlib.Path('.env')\np.write_text('x')\np.chmod(0o600)\nos.environ.pop('LESS', None)\n\""
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "shell-loop-labels-checks-joined-on-one-line",
