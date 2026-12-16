@@ -110,19 +110,50 @@ fn a_sync_applies_a_new_file_and_holds_a_git_hook() {
 #[test]
 fn a_stop_signal_the_launcher_receives_reaches_the_harness() {
     use std::os::unix::process::ExitStatusExt;
-    let mut child = Command::new("/bin/sh")
-        .args(["-c", "sleep 30"])
-        .spawn()
-        .unwrap();
     let received = AtomicI32::new(0);
+    // A backend with no harness below its init yet keeps the signal.
+    let mut alone = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    received.store(nix::sys::signal::Signal::SIGTERM as i32, Ordering::SeqCst);
+    forward_stop(&received, alone.id());
+    assert!(alone.try_wait().unwrap().is_none());
+    assert_eq!(
+        received.swap(0, Ordering::SeqCst),
+        nix::sys::signal::Signal::SIGTERM as i32
+    );
+    let _ = alone.kill();
+    let _ = alone.wait();
+    let mut child = sandbox_like();
     // Nothing received: nothing is sent.
     forward_stop(&received, child.id());
     assert!(child.try_wait().unwrap().is_none());
     received.store(nix::sys::signal::Signal::SIGTERM as i32, Ordering::SeqCst);
-    forward_stop(&received, child.id());
+    wait_for_harness(&received, child.id());
     let status = child.wait().unwrap();
-    assert_eq!(status.signal(), Some(15));
+    // The harness took the signal; the backend and the init did not.
+    assert_eq!(status.signal(), None);
+    assert_eq!(status.code(), Some(128 + 15));
     assert_eq!(received.load(Ordering::SeqCst), 0);
+}
+
+/// A backend whose child, standing for the sandbox's init, runs the
+/// harness and exits with its status.
+fn sandbox_like() -> std::process::Child {
+    Command::new("/bin/sh")
+        .args(["-c", "/bin/sh -c '/bin/sleep 30; exit $?'; exit $?"])
+        .spawn()
+        .unwrap()
+}
+
+/// Forward until the harness below the backend has started and taken it.
+fn wait_for_harness(received: &AtomicI32, backend: u32) {
+    for _ in 0..200 {
+        forward_stop(received, backend);
+        if received.load(Ordering::SeqCst) == 0 {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the harness never started");
 }
 
 #[test]
@@ -136,14 +167,13 @@ fn a_stop_signal_reaches_a_running_harness_without_waiting_for_the_loop() {
         nix::sys::signal::Signal::SIGINT as i32
     );
     stop.received.store(0, Ordering::SeqCst);
-    let mut child = Command::new("/bin/sh")
-        .args(["-c", "sleep 30"])
-        .spawn()
-        .unwrap();
+    let mut child = sandbox_like();
     stop.child
         .store(i32::try_from(child.id()).unwrap(), Ordering::SeqCst);
     deliver(&stop, nix::sys::signal::Signal::SIGTERM as i32);
+    // A harness still starting is reached by the loop's next attempt.
+    wait_for_harness(&stop.received, child.id());
     let status = child.wait().unwrap();
-    assert_eq!(status.signal(), Some(15));
+    assert_eq!(status.code(), Some(128 + 15));
     assert_eq!(stop.received.load(Ordering::SeqCst), 0);
 }
