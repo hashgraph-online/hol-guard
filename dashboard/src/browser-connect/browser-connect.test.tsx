@@ -138,6 +138,20 @@ const unrecorded = render(normalizePreview({
 assert.match(unrecorded, /has not recorded version 0\.0\.99/);
 assert.match(unrecorded, /--pin 0\.0\.99/);
 assert.doesNotMatch(unrecorded, /Nothing needs to change/);
+// A floating entry beside it does not hide how to record the unrecorded version.
+const floatingBesideUnrecorded = render(normalizePreview({
+  ...answer,
+  action: "already_connected",
+  connected_as: ["pw", "old", "other"],
+  floating_entries: ["other"],
+  pin_note: "Pin it.",
+  unrecorded_version: "0.0.40",
+  unrecorded_note: "To record that version, run `hol-guard browser connect playwright --harness codex --pin 0.0.40`.",
+  challenge: null,
+}));
+assert.match(floatingBesideUnrecorded, /not on the version Guard connects/);
+assert.match(floatingBesideUnrecorded, /Pin it\./);
+assert.match(floatingBesideUnrecorded, /--pin 0\.0\.40/);
 // A re-pin names the other entries it leaves floating.
 const repinBeside = render(normalizePreview({ ...answer, action: "repin", floating_entries: ["other"], pin_note: "Pin it." }));
 assert.match(repinBeside, /leaves your other entries for this driver as they are/);

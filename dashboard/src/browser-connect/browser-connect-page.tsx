@@ -306,6 +306,7 @@ export function ReadyBody(props: {
       <Notice tone="attention" role="status">
         <p className="font-semibold">Connected as {preview.floatingEntries.join(", ")}, but not on the version Guard connects.</p>
         {preview.pinNote ? <p>{preview.pinNote}</p> : null}
+        {preview.unrecordedNote ? <p>{preview.unrecordedNote}</p> : null}
         <p>Settings file: {preview.settingsPath}</p>
         <p>{preview.restartNote}</p>
       </Notice>
