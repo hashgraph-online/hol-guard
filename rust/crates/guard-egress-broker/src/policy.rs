@@ -251,6 +251,17 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
                 Route::Deny(Refusal::HeldEffect)
             };
         }
+        // A box that holds a leased secret value gets no blind tunnel to a
+        // remote host: on 443 the broker reads each request and refuses one
+        // that carries the value, and any other port is refused (GSB-T072).
+        // A pinned loopback service is answered above and stays a tunnel.
+        if context.credentials.holds_lease() {
+            return if destination.port == 443 {
+                Route::Credential(source)
+            } else {
+                Route::Deny(Refusal::HeldEffect)
+            };
+        }
         return Route::Tunnel(source);
     }
     match context.profile {
