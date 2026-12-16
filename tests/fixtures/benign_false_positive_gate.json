@@ -34613,6 +34613,169 @@
       "contained_ok": true
     },
     {
+      "id": "cd-then-brace-list-git-reads",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && { echo status; git log --oneline -3; }"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cd-then-brace-list-two-listings",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && { ls src; ls tests; }"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cd-then-brace-list-and-chain",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && { echo files; ls src && ls tests; }"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cd-relative-then-brace-list-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && { echo files; ls; }"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cd-relative-then-brace-list-two-reads",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && { pwd; ls -a; }"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "or-then-brace-list-fallback-reads",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log -1 --oneline || { echo missing; git status --short; }"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-cd-then-brace-list-deletes-tree",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && { echo cleaning; rm -rf src; }"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-cd-then-brace-list-reads-home-key",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && { echo key; cat $HOME/.ssh/id_rsa; }"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-cd-then-brace-list-piped-to-shell",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && { echo set -e; cat src/one.ts; } | sh"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "session-linked-modules-vite-build-tail",
       "fix_area": "shell",
       "harnesses": [
@@ -56867,6 +57030,58 @@
       "expect": "allow"
     },
     {
+      "id": "session-sqlite-two-select-arguments",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 -readonly notes.db \"select count(*) from sqlite_master;\" \"select type, count(*) from sqlite_master group by 1 order by 2 desc;\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "session-sqlite-dot-tables-then-select-argument",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 notes.db \".tables\" \"select count(*) from sqlite_master\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "session-neg-sqlite-select-then-delete-argument",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 ~/inventory.db \"select count(*) from items\" \"delete from items\""
+      },
+      "cwd": "org_app",
+      "contained_ok": true,
+      "expect": "not_allow"
+    },
+    {
       "id": "session-neg-sqlite-dot-output-writes-a-file",
       "fix_area": "negative",
       "harnesses": [
@@ -59104,6 +59319,27 @@
       },
       "tool_response": {
         "stdout": "{\"tests_pass\": true, \"total\": 12}\nboth-pass: {'cost': 1.25, 'requests': 14}\nall_pass = True\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "post-tool-column-cut-test-result-pass-value",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "printf '%s\\n' '{\"tests_pass\": true, \"total\": 3}' | cut -c1-18"
+      },
+      "tool_response": {
+        "stdout": "{\"tests_pass\": tru\n",
         "stderr": ""
       },
       "cwd": "worktree",
