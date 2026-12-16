@@ -305,10 +305,19 @@ def test_codex_app_server_result_is_bounded_and_opaque(
         "codex_plugin_scanner.guard.continuation_runtime._run_store_continuation_plan",
         _successful_isolated_plan,
     )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.continuation_runtime.codex_app_server_target_reachable",
-        lambda _metadata: True,
-    )
+    from codex_plugin_scanner.guard import continuation_runtime
+
+    authority = continuation_runtime.native_runner_authority
+
+    def earlier_resident(kind, args, **kwargs):
+        if kind == "continuation_offer_target":
+            session = json.loads(args["session_json"])
+            session.pop("probe")
+            args = {**args, "session_json": json.dumps(session)}
+        return authority(kind, args, **kwargs)
+
+    monkeypatch.setattr(continuation_runtime, "native_runner_authority", earlier_resident)
+    monkeypatch.setattr(continuation_runtime, "codex_app_server_target_reachable", lambda _metadata: True)
 
     payload = continue_request_after_application(
         store,

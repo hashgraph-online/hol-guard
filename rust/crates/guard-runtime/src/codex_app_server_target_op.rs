@@ -31,6 +31,43 @@ struct Request {
     cwd: Option<String>,
 }
 
+impl Request {
+    fn reachable(&self) -> bool {
+        let probe = ContinueRequest {
+            approval_request_id: "",
+            action: "",
+            home_dir: self.home_dir.as_deref(),
+            temp_dir: self.temp_dir.as_deref(),
+            cwd: self.cwd.as_deref(),
+            timeout_ms: 0,
+        };
+        target_reachable(&probe, &self.metadata)
+    }
+}
+
+/// The legacy session map carries the thread aliases. Only use the thread
+/// already selected for the opaque offer, never another ID from the probe.
+pub(crate) fn offer_reachable(session: &str, target: &str) -> bool {
+    #[derive(Deserialize)]
+    struct Session {
+        probe: Request,
+    }
+
+    if session.len() as u64 > MAX_REQUEST_BYTES {
+        return false;
+    }
+    let Ok(Session { mut probe }) = serde_json::from_str(session) else {
+        return false;
+    };
+    if probe.home_dir.is_none() || probe.temp_dir.is_none() || probe.cwd.is_none() {
+        return false;
+    }
+    probe
+        .metadata
+        .insert("codex_thread_id".into(), json!(target));
+    probe.reachable()
+}
+
 pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     reader
@@ -42,15 +79,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
     }
     let request: Request = serde_json::from_slice(&bytes)
         .map_err(|_| "codex_app_server_target_request_invalid".to_owned())?;
-    let probe = ContinueRequest {
-        approval_request_id: "",
-        action: "",
-        home_dir: request.home_dir.as_deref(),
-        temp_dir: request.temp_dir.as_deref(),
-        cwd: request.cwd.as_deref(),
-        timeout_ms: 0,
-    };
-    serde_json::to_vec(&json!({"reachable": target_reachable(&probe, &request.metadata)}))
+    serde_json::to_vec(&json!({"reachable": request.reachable()}))
         .map_err(|_| "codex_app_server_target_response_encode_failed".to_owned())
 }
 

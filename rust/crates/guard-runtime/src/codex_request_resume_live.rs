@@ -83,8 +83,8 @@ struct OfferTargetArgs {
     session_json: String,
 }
 
-/// Classify which recorded target, if any, may be used for an offer. The
-/// caller only transports the socket probe when it is needed.
+/// Prove the selected session only when a live hook cannot receive the decision.
+/// Older clients omit the probe and expect an instruction to run it separately.
 pub(crate) fn dispatch_offer_target(args: &Value, guard_home: &str) -> KindResult {
     let OfferTargetArgs {
         harness,
@@ -127,13 +127,24 @@ pub(crate) fn dispatch_offer_target(args: &Value, guard_home: &str) -> KindResul
     let opaque_target_id = target
         .as_deref()
         .map(|target| opaque_target(&harness, target));
-    Ok(json!({
+    let eligible = harness == "codex" && !attached && !unavailable && target.is_some();
+    let integrated = session.get("probe").is_some();
+    let mut facts = json!({
         "harness": harness,
         "original_hook_attached": attached,
         "wait_deadline": deadline,
         "opaque_target_id": opaque_target_id,
-        "probe_session": harness == "codex" && !attached && !unavailable && target.is_some(),
-    }))
+        "probe_session": eligible && !integrated,
+    });
+    if integrated {
+        facts["session_target_verified"] = json!(
+            eligible
+                && target.as_deref().is_some_and(|id| {
+                    crate::codex_app_server_target_op::offer_reachable(&session_json, id)
+                })
+        );
+    }
+    Ok(facts)
 }
 
 pub(crate) fn opaque_target(harness: &str, target: &str) -> String {

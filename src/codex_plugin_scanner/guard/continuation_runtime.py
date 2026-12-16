@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple, cast
 
-from .codex_app_server_target import codex_app_server_target_reachable
+from .codex_app_server_target import codex_app_server_target_reachable, offer_session_json
 from .codex_resume import StoreContinuationPlan, run_store_continuation_plan
 from .continuation_contract import (
     ContinuationAction,
@@ -39,15 +39,6 @@ from .native_runner_authority import (
 from .store import GuardStore
 from .store_continuation import continuation_store_call
 
-_SESSION_KEYS = (
-    "codex_thread_id",
-    "thread_id",
-    "threadId",
-    "conversation_id",
-    "conversationId",
-    "session_id",
-    "sessionId",
-)
 _run_store_continuation_plan = run_store_continuation_plan
 
 
@@ -204,12 +195,14 @@ def continuation_offer_facts(
             "harness": harness if isinstance(harness, str) else None,
             "observed_at": observed_at.isoformat(),
             "live": live_hook_target_args(operation, metadata),
-            "session_json": json.dumps(
-                {key: value for key in _SESSION_KEYS if isinstance(value := metadata.get(key), str)}
-            ),
+            "session_json": offer_session_json(metadata),
         },
         guard_home=store.guard_home,
     )
+    # Only an older resident can ask for a separate one-shot proof.
+    verified = facts.get("session_target_verified")
+    if "session_target_verified" not in facts and facts.get("probe_session") is True:
+        verified = codex_app_server_target_reachable(metadata)
     deadline = facts["wait_deadline"]
     return ContinuationOfferFacts(
         facts["harness"],
@@ -217,7 +210,7 @@ def continuation_offer_facts(
         facts["original_hook_attached"],
         datetime.fromisoformat(deadline) if deadline is not None else None,
         facts["opaque_target_id"],
-        facts["probe_session"] and codex_app_server_target_reachable(metadata),
+        verified is True,
     )
 
 
