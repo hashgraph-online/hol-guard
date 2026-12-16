@@ -85,11 +85,13 @@ def _local_markdown_targets(
         if block.map is not None and block.map[1] == block.map[0] + 1:
             line = body_start + block.map[0] + 1
         breaks = [index for index, char in enumerate(block.content) if char == "\n"] if line is None else []
-        pending = list(reversed(block.children or ()))
+        pending = [(child, True) for child in reversed(block.children or ())]
         while pending:
-            child = pending.pop()
+            child, block_relative = pending.pop()
             if child.children and (include_image_descriptions or child.type != "image"):
-                pending.extend(reversed(child.children))
+                # Image descriptions are parsed separately, starting at offset zero.
+                use_offsets = block_relative and child.type != "image"
+                pending.extend((nested, use_offsets) for nested in reversed(child.children))
             if child.type not in {"link_open", "image"}:
                 continue
             target = child.attrGet("href" if child.type == "link_open" else "src")
@@ -99,7 +101,7 @@ def _local_markdown_targets(
             if local is not None:
                 source_line = line
                 offset = child.meta.get("skill_link_offset")
-                if source_line is None and block.map and isinstance(offset, int):
+                if source_line is None and block_relative and block.map and isinstance(offset, int):
                     source_line = body_start + block.map[0] + 1 + bisect_left(breaks, offset)
                 yield local, source_line, child.type == "image"
 
