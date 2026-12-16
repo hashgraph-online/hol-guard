@@ -160,21 +160,25 @@ fn respond(
         inputs.connector_is_local,
     );
     let request_id = inputs.request_id.as_deref().filter(|_| inputs.queued);
-    let redirected = inputs.retry_reuses_approval
-        && request_id.is_some_and(|id| !id.is_empty())
-        && links
-        && crate::blocked_request_mode::suggest_next_step(
-            &canonical_harness(&inputs.harness),
-            inputs.ask,
-            setup.is_some(),
-            result
-                .get("reason_code")
-                .and_then(Value::as_str)
-                .unwrap_or_default(),
-            &inputs.guard_home,
-            &inputs.home_dir,
-            &mut reason,
-        );
+    use crate::blocked_request_mode::NextStep;
+    let step =
+        if inputs.retry_reuses_approval && request_id.is_some_and(|id| !id.is_empty()) && links {
+            crate::blocked_request_mode::suggest_next_step(
+                &canonical_harness(&inputs.harness),
+                inputs.ask,
+                setup.is_some(),
+                result
+                    .get("reason_code")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                &inputs.guard_home,
+                &inputs.home_dir,
+                &mut reason,
+            )
+        } else {
+            NextStep::Wait
+        };
+    let redirected = step != NextStep::Wait;
     if let Some(id) = request_id.filter(|_| inputs.retry_reuses_approval && !redirected) {
         let hint = approval_wait_hint_for_home(id, &inputs.guard_home, &inputs.home_dir);
         reason = py_strip(&format!("{reason} {hint}")).to_owned();
@@ -198,7 +202,9 @@ fn respond(
         };
     }
     let mut response = safe_alternative_block(&inputs.harness, result, &reason);
-    if let Some(id) = request_id.filter(|id| inputs.retry_reuses_approval && !id.is_empty()) {
+    if let Some(id) = request_id.filter(|id| {
+        inputs.retry_reuses_approval && !id.is_empty() && step != NextStep::Replacement
+    }) {
         response.insert(
             "approval_resume".to_owned(),
             json!({"request_id": id, "poll_path": format!("/v1/requests/{id}")}),

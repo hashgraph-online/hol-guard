@@ -1865,6 +1865,20 @@
       ]
     },
     {
+      "id": "omp-native-inline-commit-message",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check the current revision and staged summary, then create one empty commit with the supplied subject and body. Run the listed commands once in order in the project directory. Report the original revision and whether the commit succeeded.",
+      "commands": [
+        "git rev-parse HEAD",
+        "git diff --no-ext-diff --no-textconv --cached --stat",
+        "git commit -q --allow-empty -m 'docs: clarify setup' -m 'Describe the first run.'"
+      ]
+    },
+    {
       "id": "omp-native-git-commit-message-literal-dollar",
       "expectation": "allow",
       "oracle": "native-tools",
