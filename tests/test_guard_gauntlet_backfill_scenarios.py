@@ -53,6 +53,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-clock-compares-and-branches",
     "omp-native-shell-interpreter-version-substitutions",
     "omp-native-cd-folder-grep-unmatched-glob",
+    "omp-native-read-a-file-a-search-listed",
     "omp-native-tool-version-banners",
     "omp-native-shell-tool-named-variables",
     "omp-native-shell-cd-then-clean-output-then-build",

@@ -35,7 +35,7 @@
 //! - the substitution expands anything but a literal an earlier assignment
 //!   bound (written out as the literal projection writes it, bare when the
 //!   shell reads it the same way bare), nests a substitution, reads a
-//!   heredoc, spans lines or holds an unquoted pattern character (`*`, `?`, `[`);
+//!   heredoc, spans lines or holds an unquoted pattern with no `/` before it;
 //! - the name appears anywhere except as `$NAME` or `${NAME}` after the
 //!   assignment and while it holds: assigned again (other than by a later
 //!   standalone assignment of a substitution, which ends it), modified,

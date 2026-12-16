@@ -475,6 +475,8 @@ mod line_number;
 
 #[path = "chain_literals_gh_id.rs"]
 mod gh_id;
+#[path = "chain_literals_listed_files.rs"]
+pub(super) mod listed_files;
 
 #[path = "chain_literals_temp_cd.rs"]
 pub(crate) mod temp_cd;

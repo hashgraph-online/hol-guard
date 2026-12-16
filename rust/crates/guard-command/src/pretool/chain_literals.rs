@@ -161,7 +161,7 @@ fn project(
     // unrolls to: the substitutions there read the written words, which the
     // stand-ins judge one by one. A `~/` word unrolls only while the shell's
     // HOME is the declared home.
-    let opened = inert::project(&command, allowed).or_else(|| {
+    let opened = inert::listed_files::project_in(&command, context, allowed).or_else(|| {
         let home = context.home_dir.filter(|_| context.shell_home_matches);
         // A conditional or polling loop opens as the steps written inside it.
         let unrolled: String = crate::pretool::for_loop_unroll::unroll_at(&command, home)
@@ -217,7 +217,7 @@ fn project(
     // A substitution that reads `$PWD` or `$HOME` (`t=$(head -1 "$PWD/a")`)
     // opens once those name the literal directory they expand to.
     let reopened = (opened.is_none() && base != command)
-        .then(|| inert::project(base, allowed))
+        .then(|| inert::listed_files::project_in(base, context, allowed))
         .flatten();
     let base = reopened.as_deref().unwrap_or(base);
     let Some(substituted) = loop_settings_hold

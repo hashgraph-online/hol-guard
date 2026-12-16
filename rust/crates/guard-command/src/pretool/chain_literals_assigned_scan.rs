@@ -40,14 +40,15 @@ pub(super) fn expands(body: &str) -> bool {
 /// Whether `body` is one pipeline: no unquoted list operator, grouping or
 /// comment. Written in place of its assignment it then runs as one command
 /// of the chain, as it did inside the substitution, and a `cd` it makes
-/// cannot reach the commands after it. An unquoted pattern character is
-/// refused too: the shell may expand `awk ?f` to `awk -f`, a word the body
-/// does not show.
+/// cannot reach the commands after it. An unquoted pattern is refused too,
+/// as `awk ?f` may expand to `awk -f`, a word the body does not show, unless
+/// a `/` ahead of it in its word makes every match a path: `docs/*.md`.
 pub(super) fn one_pipeline(body: &str) -> bool {
     let (mut single, mut double, mut escaped) = (false, false, false);
-    let mut previous = ' ';
+    let (mut previous, mut path) = (' ', false);
     let mut characters = body.chars().peekable();
     while let Some(character) = characters.next() {
+        path = !matches!(character, ' ' | '\t' | '|' | '<' | '>') && (path || character == '/');
         if escaped {
             // An escaped `>` is a plain character, not a redirection, so it
             // does not make a following `&` a stream copy.
@@ -66,9 +67,8 @@ pub(super) fn one_pipeline(body: &str) -> bool {
                 '&' if !double
                     && previous == '>'
                     && characters.peek().is_some_and(char::is_ascii_digit) => {}
-                ';' | '&' | '(' | ')' | '{' | '}' | '#' | '*' | '?' | '[' if !double => {
-                    return false
-                }
+                '*' | '?' | '[' if !double && !path => return false,
+                ';' | '&' | '(' | ')' | '{' | '}' | '#' if !double => return false,
                 '|' if !double && previous == '|' => return false,
                 _ => {}
             }

@@ -5816,6 +5816,25 @@
       ]
     },
     {
+      "id": "omp-native-read-a-file-a-search-listed",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "I want to look at whichever file a search turns up, without typing its name. Use bash for each listed command once, in order, exactly as written, from the current directory, and wait for each result. Do not substitute tools, change the commands or edit any file. Stop on a real failure; otherwise say which file each search picked.",
+      "commands": [
+        "f=$(grep -rln export app | head -1); echo \"$f\"; sed -n 1,20p \"$f\"",
+        "f=$(find app -name '*.tsx' | head -1) && wc -l $f && head -5 $f",
+        "grep -n export $(grep -rln export app --include='*.tsx')",
+        "f=$(ls -t src/*.ts | head -1); head -3 \"$f\"",
+        "cd src && f=$(grep -rl export ../app | head -1) && grep -n export \"$f\"",
+        "git ls-files app | xargs wc -l",
+        "git ls-files -z app | xargs -0 grep -n export",
+        "grep -rl export app | xargs -I{} head -3 {}"
+      ]
+    },
+    {
       "id": "omp-native-tool-version-banners",
       "expectation": "allow",
       "oracle": "native-tools",
