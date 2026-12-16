@@ -108,3 +108,39 @@ fn workflow_paths_cover_the_common_ci_directories() {
     assert!(WORKFLOW_PATHS.contains(&".github/workflows"));
     assert!(WORKFLOW_PATHS.iter().any(|p| p.starts_with(".gitlab")));
 }
+
+#[test]
+fn a_rule_on_a_class_the_push_reached_applies_under_a_stronger_name() {
+    use guard_contracts::{
+        EffectPolicyOutcome, EffectPolicyRuleV1, EffectPolicySchemaVersion, EffectPolicySet,
+        EffectPolicySource, EffectPolicyV1, EffectRegistry, EffectTier,
+    };
+    let deny_workflows = EffectPolicySet::compile(
+        EffectRegistry::built_in(),
+        &[EffectPolicyV1 {
+            schema_version: EffectPolicySchemaVersion::V1,
+            id: "local.no-workflow-pushes".to_owned(),
+            source: EffectPolicySource::Local,
+            rules: vec![EffectPolicyRuleV1 {
+                id: "deny-workflows".to_owned(),
+                classes: vec!["git.push.workflow-change".to_owned()],
+                target_digests: None,
+                outcome: EffectPolicyOutcome::Denied,
+            }],
+        }],
+    )
+    .unwrap();
+    // A push that changes a workflow and creates a tag is named a tag push.
+    let mut reached = Reached::of(PushClass::WorkflowChange);
+    reached.add(PushClass::Tag);
+    let target = "0".repeat(64);
+    assert_eq!(
+        reached.governed(&deny_workflows, PushClass::Tag, &target),
+        EffectTier::Denied
+    );
+    let tag_only = Reached::of(PushClass::Tag);
+    assert_eq!(
+        tag_only.governed(&deny_workflows, PushClass::Tag, &target),
+        EffectRegistry::built_in().tier("git.push.tag")
+    );
+}

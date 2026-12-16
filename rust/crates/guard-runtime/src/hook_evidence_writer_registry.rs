@@ -352,6 +352,20 @@ pub(crate) fn acknowledge_current_drained_fatal(guard_home: &Path, id: &str) -> 
     .unwrap_or(false)
 }
 
+/// Install a fresh writer for tests that need a stable read of its slot.
+/// Unlike `with_writer`, this fixture does not start the contained-run watcher.
+#[cfg(test)]
+pub(super) fn install_unwatched_test_writer(guard_home: &Path, source: &str) {
+    let home = canonical_home(guard_home);
+    let slot = slot(&home);
+    let mut held = slot.writer.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(
+        held.is_none(),
+        "the fixture home must have an empty writer slot"
+    );
+    *held = Some(build(&home, source).expect("fixture writer"));
+}
+
 #[cfg(all(test, unix))]
 pub(crate) fn seed_drained_fatal(guard_home: &Path) -> Value {
     with_writer(&canonical_home(guard_home), "fixture", |writer| {

@@ -5,6 +5,7 @@ import sqlite3
 import threading
 import time
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,7 +13,12 @@ from typing import Any
 import pytest
 
 from codex_plugin_scanner.guard.codex_resume import StoreContinuationPlan, run_store_continuation_plan
-from codex_plugin_scanner.guard.continuation_contract import ContinuationCoordinator, ContinuationOffer
+from codex_plugin_scanner.guard.continuation_contract import (
+    ContinuationCoordinator,
+    ContinuationOffer,
+    ContinuationResult,
+    ContinuationStatus,
+)
 from codex_plugin_scanner.guard.continuation_runtime import continue_request_after_application
 from codex_plugin_scanner.guard.native_continuation_authority import application_projection, offer_wire
 from codex_plugin_scanner.guard.store import GuardStore
@@ -45,6 +51,58 @@ def test_store_coordinator_sends_once_without_python_spawn(tmp_path: Path, monke
         assert first["continuationStatus"] == replay["continuationStatus"] == "resumed"
         assert first["continuationEvidenceId"] == replay["continuationEvidenceId"]
         assert len(server.continuations()) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "cancel", "expected"),
+    [
+        ("resumed", True, "accepted"),
+        ("already_resumed", True, "accepted"),
+        ("failed", True, "continuation_cancelled"),
+        ("manual_retry_required", False, "continuation_adapter_timeout"),
+    ],
+)
+@pytest.mark.parametrize("legacy", [False, True])
+def test_worker_reply_racing_client_deadline(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: ContinuationStatus,
+    cancel: bool,
+    expected: str,
+    legacy: bool,
+) -> None:
+    now = datetime.now(timezone.utc)
+    offer = ContinuationOffer(
+        correlation_id="gcr_00000000-0000-4000-8000-000000000001",
+        harness="codex",
+        capability="session-resume",
+        opaque_target_id="target-5ea53fd7828d937ba78623f4265fcfc3",
+        original_hook_attached=False,
+    )
+    coordinator = ContinuationCoordinator[object](
+        store_plan=StoreContinuationPlan(str(tmp_path), "race", now.isoformat()),
+    )
+    clock = SimpleNamespace(monotonic=lambda: 10.0)
+    sent = threading.Event()
+
+    def reply(*_args: object, **_kwargs: object) -> ContinuationResult:
+        sent.set()
+        clock.monotonic = lambda: 11.0
+        return ContinuationResult(offer.correlation_id, offer.capability, status, "accepted", now, "evidence_123")
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.continuation_contract.time", clock)
+    monkeypatch.setattr("codex_plugin_scanner.guard.codex_resume.run_store_continuation_plan", reply)
+    dispatch = application_projection(
+        "dispatch", offer=offer_wire(offer), action="allow_once", now=now.isoformat(), attached_hook_waits=False
+    )
+    if legacy:
+        dispatch.pop("worker_outcomes", None)
+    result = coordinator.execute_admitted(
+        offer, action="allow_once", timeout_seconds=1.0, cancelled=lambda: sent.is_set() and cancel, dispatch=dispatch
+    )
+    assert sent.is_set()
+    assert result.reason == expected
+    assert result.status == (status if expected == "accepted" else "failed")
 
 
 def test_legacy_worker_preparation_uses_adapter_deadline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

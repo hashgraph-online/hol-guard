@@ -41,6 +41,13 @@ The result describes one test write. It grants no permission, changes no trust
 score and does not establish durability after a machine crash. Ordinary scans
 and `verify --behavior` never run this test.
 
+When using `compare_disposable_write`, Guard checks release identity and
+freshness before opening the session and again after shutdown. If the first
+check fails, Guard leaves the session closed. If the second check fails, the
+server may already have written the file. Guard returns the probe outcome
+even when it cannot compare that outcome with the release declarations.
+The caller must ensure the fixture launches the measured bytes.
+
 ## Check a server's dry-run promise
 
 For a trusted fixture whose `write_file` tool accepts a boolean `dry_run`, use
@@ -63,3 +70,44 @@ even if the reply was lost, the tool timed out or shutdown failed. A timestamp c
 Short-lived changes can escape detection on coarse clocks. This check cannot
 observe network activity or changes outside the directory. It never classifies
 other calls as safe based on the tool name, annotations or this result.
+
+## Compare the write with one scanned package
+
+Use the local comparison only with a trusted test harness. Measure the immutable
+package at scan time and again when launching it. Use the full verified source
+revision at both points. A package name, receipt ID or digest supplied by the
+server cannot establish what ran. The harness must bind the session factory to
+the measured package and isolate the server.
+
+```python
+from codex_plugin_scanner.runtime_comparison import PackageMeasurement, compare_disposable_write
+
+scan = PackageMeasurement(scan_revision, scanned_bytes, scanned_at, scan_expires_at)
+outcome, comparison = await compare_disposable_write(
+    local_session_factory,
+    scanned_package,
+    scan,
+    launched_revision=launch_revision,
+    launched_bytes=launch_bytes,
+    complete=("calls", "writes"),
+    enabled=True,
+    allow_disposable_write=True,
+)
+```
+
+Use Unix seconds for timestamps and the individual `PackageSummary` from the
+scan. Mark a category complete only when the manifest fully specifies its
+allowed values and the scanner parsed them all. Omit any category with implicit,
+wildcard or ambiguous declarations. The default leaves all categories unknown
+when observed. Comparison expires at the earlier of the supplied expiry and
+24 hours after measurement.
+
+Check the write outcome first. A server can acknowledge a declared tool call
+and still lose the write. When readback confirms a write that the package
+explicitly disclaims, the report shows `calls: matched`, `writes: undeclared`
+and one `review` result. Untested effects stay `unobserved`. A missing or stale
+binding returns `unavailable`. A disabled comparison or unavailable native
+runtime returns no comparison. The write probe has its own permission switch.
+
+The local result contains no paths, arguments, destinations or score. It
+provides no permission to run another command and sends nothing to a service.
