@@ -145,7 +145,16 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         metavar="DIGEST",
         help="Compare --mcp-skill with skillManifestSha256 from a trusted JSON verification report.",
     )
+    verify_parser.add_argument(
+        "--expect-skill-origin-sha256",
+        metavar="DIGEST",
+        help="Check skillSnapshot.originSha256 against the server command and skill address before launch.",
+    )
     verify_parser.add_argument("--format", choices=("text", "json"), default="text")
+
+    layout = subparsers.add_parser("verify-hosted-plugin", help="Check an Agents API plugin ZIP without extracting it")
+    layout.add_argument("archive", help="Local ZIP containing one plugin folder")
+    layout.add_argument("--metadata", help="Local JSON with the upload request's name and description")
 
     release_parser = subparsers.add_parser("verify-release", help="Verify a release artifact's GitHub build provenance")
     release_parser.add_argument("artifact", help="Path to the downloaded release artifact")

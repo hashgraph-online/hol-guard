@@ -157,7 +157,8 @@ fn repair_url(guard_home: &Path) -> Result<Option<String>, Unreproducible> {
     match signed_page_url(
         &page,
         PROTECTION_REPAIR_SURFACE,
-        || crate::daemon_policy_authority::load_guard_daemon_auth_token(guard_home),
+        // Agent text: no session once presence is enrolled (GSB-T120).
+        || crate::native_review_link::agent_link_token(guard_home),
         now,
     ) {
         RepairPage::Signed(url) => Ok(Some(url)),

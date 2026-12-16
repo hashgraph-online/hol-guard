@@ -341,6 +341,7 @@ The scanner recognizes Codex plugin manifests, interface metadata, declared asse
   On HTTP 429, verification reports the rate limit and any valid `Retry-After` delay. It stops probing that origin for the rest of the run.
   See [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
 - `verify` skips stdio execution by default. Opt in with `--behavior` or [verify one MCP skill](docs/trust/mcp-skill-verification.md).
+- Filesystem MCP maintainers can [check that a test write persisted](docs/trust/mcp-write-verification.md) in a separate, opt-in Python test.
 
 See the [Codex plugin documentation](https://developers.openai.com/codex/plugins) and [Model Context Protocol specification](https://modelcontextprotocol.io) for upstream formats.
 
