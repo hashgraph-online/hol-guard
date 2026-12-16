@@ -1,44 +1,19 @@
-"""Phase 15: Evidence store — table, indexes, CRUD, search, export, compaction.
+"""Evidence store schema, record type, and native store adapters.
 
 The native resident (``guard_store`` op) owns the evidence reads and writes;
-this module keeps the schema the store creates at startup, the record type
-and the redacted exports.
+this module keeps the schema the store creates at startup and the record type.
+The native dashboard route owns redacted exports.
 """
 
 from __future__ import annotations
 
-import csv
-import io
 import json
-import re
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Protocol
 
-from .redaction import redact_local_path, redact_sensitive_text, redact_text
-
-EXPORT_PRIVACY_WARNING = (
-    "Evidence exports redact detector details, local user paths, and token-like values. "
-    "Review the file before sharing it outside your team."
-)
-
-_EXPORT_COLUMNS: tuple[str, ...] = (
-    "evidence_id",
-    "action_id",
-    "request_id",
-    "harness",
-    "workspace",
-    "signal_id",
-    "category",
-    "severity",
-    "confidence",
-    "summary",
-    "action_identity",
-    "created_at",
-)
-_CSV_FORMULA_TRIGGER_PATTERN = re.compile(r"^[=+\-@\t\r\n]")
 _EVIDENCE_LIST_COLUMNS: tuple[str, ...] = (
     "evidence_id",
     "action_id",
@@ -247,104 +222,6 @@ def count_evidence(
     return int(
         store._native_store_call("count_evidence", {"harness": harness, "category": category, "severity": severity})
     )
-
-
-def _redact_export_value(value: object) -> object:
-    if isinstance(value, str):
-        redacted = redact_text(value).text
-        return redact_sensitive_text(redact_local_path(redacted))
-    if isinstance(value, list):
-        return [_redact_export_value(item) for item in value]
-    if isinstance(value, tuple):
-        return [_redact_export_value(item) for item in value]
-    if isinstance(value, dict):
-        return {str(key): _redact_export_value(item) for key, item in value.items()}
-    return value
-
-
-def evidence_record_to_dict(record: EvidenceRecord, *, redact_fields: set[str] | None = None) -> dict[str, object]:
-    active_redact_fields = {"details"} if redact_fields is None else redact_fields
-    row: dict[str, object] = {
-        "evidence_id": record.evidence_id,
-        "action_id": record.action_id,
-        "request_id": record.request_id,
-        "harness": record.harness,
-        "workspace": record.workspace,
-        "signal_id": record.signal_id,
-        "category": record.category,
-        "severity": record.severity,
-        "confidence": record.confidence,
-        "summary": record.summary,
-        "action_identity": record.action_identity,
-        "created_at": record.created_at,
-    }
-    if "details" not in active_redact_fields:
-        row["details"] = record.details
-    return {key: _redact_export_value(value) for key, value in row.items()}
-
-
-def export_evidence_payload(
-    store: _NativeStore,
-    *,
-    limit: int = 10_000,
-    redact_fields: tuple[str, ...] | None = None,
-) -> dict[str, object]:
-    redact_set = {"details"} if redact_fields is None else set(redact_fields)
-    records = list_evidence(store, limit=limit, include_details="details" not in redact_set)
-    rows = [evidence_record_to_dict(record, redact_fields=redact_set) for record in records]
-    return {
-        "exported_at": _now_iso(),
-        "privacy_warning": EXPORT_PRIVACY_WARNING,
-        "redaction": {
-            "details": "omitted" if "details" in redact_set else "redacted",
-            "local_paths": "redacted",
-            "token_like_values": "redacted",
-        },
-        "total_rows": len(rows),
-        "items": rows,
-    }
-
-
-def export_evidence_json(
-    store: _NativeStore,
-    *,
-    limit: int = 10_000,
-    redact_fields: tuple[str, ...] | None = None,
-) -> str:
-    """Export evidence records as redacted JSON with sharing guidance."""
-
-    return json.dumps(export_evidence_payload(store, limit=limit, redact_fields=redact_fields), indent=2)
-
-
-def export_evidence_csv(
-    store: _NativeStore,
-    *,
-    limit: int = 10_000,
-    redact_fields: tuple[str, ...] | None = None,
-) -> str:
-    payload = export_evidence_payload(store, limit=limit, redact_fields=redact_fields)
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(("privacy_warning", payload["privacy_warning"]))
-    writer.writerow(("exported_at", payload["exported_at"]))
-    writer.writerow(("total_rows", payload["total_rows"]))
-    writer.writerow(())
-    writer.writerow(_EXPORT_COLUMNS)
-    items = payload.get("items")
-    if isinstance(items, list):
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            writer.writerow([_sanitize_csv_formula_cell(item.get(column, "")) for column in _EXPORT_COLUMNS])
-    return output.getvalue()
-
-
-def _sanitize_csv_formula_cell(value: object) -> object:
-    if not isinstance(value, str):
-        return value
-    if _CSV_FORMULA_TRIGGER_PATTERN.match(value):
-        return f"'{value}"
-    return value
 
 
 def clear_evidence(store: _NativeStore) -> int:
