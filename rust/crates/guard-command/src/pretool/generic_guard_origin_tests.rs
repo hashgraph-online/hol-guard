@@ -17,9 +17,18 @@ fn evaluate_in(
     harness: &str,
     payload: impl FnOnce(&std::path::Path) -> Value,
 ) -> PreToolResultV1 {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
+    evaluate_from(home, harness, |home| (payload(home), root))
+}
+
+/// `evaluate_in` from a working directory the payload builder picks.
+fn evaluate_from(
+    home: &str,
+    harness: &str,
+    payload: impl FnOnce(&std::path::Path) -> (Value, std::path::PathBuf),
+) -> PreToolResultV1 {
     let home = guard_home(home, Some(PORT));
-    let payload = payload(&home.0);
+    let (payload, root) = payload(&home.0);
     with_guard_home(&home.0, || {
         crate::pretool::evaluate_pre_tool_envelope_with_context(
             harness,
@@ -144,4 +153,75 @@ fn a_write_reaching_the_home_through_a_link_and_dot_dot_is_blocked() {
     });
     assert_eq!(result.minimum_action, "block", "{result:?}");
     assert_eq!(result.reason_code, "native_guard_state_write", "{result:?}");
+}
+
+#[test]
+fn a_relative_write_is_read_from_the_working_directory() {
+    let result = evaluate_from("generic-write-relative", "claude-code", |home| {
+        let name = home.file_name().unwrap().to_string_lossy().into_owned();
+        let parent = home.parent().unwrap().to_path_buf();
+        let payload = json!({"tool_name": "Write", "tool_input": {
+            "file_path": format!("{name}/guard.db"), "content": "x"}});
+        (payload, parent)
+    });
+    assert_eq!(result.minimum_action, "block", "{result:?}");
+    assert_eq!(result.reason_code, "native_guard_state_write", "{result:?}");
+}
+
+#[test]
+fn a_write_spelled_from_the_home_folder_is_blocked() {
+    let home = guard_home("generic-write-tilde", Some(PORT));
+    let folder = home.0.parent().unwrap().to_path_buf();
+    let name = home.0.file_name().unwrap().to_string_lossy().into_owned();
+    let payload = json!({"tool_name": "Write", "tool_input": {
+        "file_path": format!("~/{name}/guard.db"), "content": "x"}});
+    let result = with_guard_home(&home.0, || {
+        crate::pretool::evaluate_pre_tool_envelope_with_context(
+            "claude-code",
+            "PreToolUse",
+            &payload,
+            None,
+            None,
+            folder.to_str(),
+            Some(env!("CARGO_MANIFEST_DIR")),
+        )
+    });
+    assert_eq!(result.minimum_action, "block", "{result:?}");
+    assert_eq!(result.reason_code, "native_guard_state_write", "{result:?}");
+}
+
+#[test]
+fn a_guard_home_that_is_the_home_folder_leaves_tilde_writes_to_review() {
+    let home = guard_home("generic-write-tilde-home", Some(PORT));
+    let payload = json!({"tool_name": "Write", "tool_input": {
+        "file_path": "~/.agent/plans/plan.md", "content": "x"}});
+    let result = with_guard_home(&home.0, || {
+        crate::pretool::evaluate_pre_tool_envelope_with_context(
+            "claude-code",
+            "PreToolUse",
+            &payload,
+            None,
+            None,
+            home.0.to_str(),
+            Some(env!("CARGO_MANIFEST_DIR")),
+        )
+    });
+    assert_ne!(result.reason_code, "native_guard_state_write", "{result:?}");
+}
+
+#[test]
+fn a_doubled_slash_after_tilde_stays_under_the_user_home() {
+    // `~//abs` and `~/abs` both name a folder inside the user home, not the
+    // Guard home that `abs` spells from the root.
+    for prefix in ["~/", "~//"] {
+        let result = evaluate_in("generic-write-tilde-slashes", "claude-code", |home| {
+            let rest = home.to_string_lossy().trim_start_matches('/').to_owned();
+            json!({"tool_name": "Write", "tool_input": {
+                "file_path": format!("{prefix}{rest}/note.txt"), "content": "x"}})
+        });
+        assert_ne!(
+            result.reason_code, "native_guard_state_write",
+            "{prefix}: {result:?}"
+        );
+    }
 }

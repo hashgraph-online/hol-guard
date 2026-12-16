@@ -161,9 +161,7 @@ fn replay_result(value: &Value, offer: &Value, action: &Value, hash: &str) -> Va
     };
     let completed = text(&value["continuation_completed_at"])
         .filter(|value| has_time_zone(value))
-        .and_then(guard_contracts::canonical_utc_timestamp)
-        // Python `isoformat()` spelling: whole seconds drop the fraction.
-        .and_then(|value| crate::guard_store_json::add_seconds_isoformat(&value, 0));
+        .and_then(public::replay_completed_at);
     let evidence = value["continuation_evidence"]
         .as_array()
         .and_then(|values| values.iter().find(|v| v.is_object()))

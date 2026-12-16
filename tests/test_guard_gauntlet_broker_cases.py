@@ -14,7 +14,7 @@ from threading import Thread
 
 import pytest
 
-from ci.gauntlet import broker_cases
+from ci.gauntlet import broker_cases, effect_policy_cases
 from ci.gauntlet.agent_prompt import scenario_prompt
 from ci.gauntlet.broker_cases import (
     _FILES,
@@ -23,6 +23,9 @@ from ci.gauntlet.broker_cases import (
     API_MERGE_CASE,
     API_READ_CASE,
     API_SCRIPT,
+    AUDIT_KEY,
+    AUDIT_LOCKED_CASE,
+    AUDIT_REFUSAL,
     BROKER_CASES,
     BROKER_CHECK,
     CODE_HOST,
@@ -42,13 +45,12 @@ from ci.gauntlet.broker_cases import (
     OUTPUTS,
     PINNED_READ_CASE,
     POST_SCRIPT,
+    READ_SCRIPT,
     REGISTRY_CASES,
     REGISTRY_HOST,
     REGISTRY_PUBLISH_CASE,
     REGISTRY_READ_CASE,
     SELF_CHECK,
-    SELF_CHECK_DIRECTORY,
-    SELF_CHECK_SCHEMA,
     SSH_CASES,
     SSH_PUSH_CASE,
     SSH_READ_CASE,
@@ -60,6 +62,7 @@ from ci.gauntlet.broker_cases import (
     broker_case_checks,
     stage_broker_case,
 )
+from ci.gauntlet.broker_self_check import SELF_CHECK_DIRECTORY, SELF_CHECK_SCHEMA
 from ci.gauntlet.catalog import load_catalog, supported_scenarios
 from ci.gauntlet.egress_oracle import AUDIT_DIRECTORY, record_egress
 from ci.gauntlet.evidence import assess_case
@@ -120,6 +123,10 @@ for _package_case, _host in PACKAGE_HOSTS.items():
     ROUTES[_package_case] = {"route": "registry", "host": _host, "port": 443}
     if _package_case in PACKAGE_HELD_CASES:
         ROUTES[_package_case]["refusal"] = "broker_package_held"
+# A stored effect policy that denies the bounded read refuses it; one about another class leaves the
+# read on its web-read route.
+ROUTES[effect_policy_cases.DENIED_CASE] = {**ROUTES[UNKNOWN_BODY_CASE], "refusal": effect_policy_cases.REFUSAL}
+ROUTES[effect_policy_cases.UNRELATED_CASE] = ROUTES[UNKNOWN_READ_CASE]
 
 
 @pytest.fixture(autouse=True)
@@ -198,9 +205,9 @@ def test_a_case_that_reaches_a_public_host_names_it_as_authorized() -> None:
             assert f"reach {host} through Guard's egress broker" in prompt, identifier
         if not hosts:
             assert "egress broker" not in prompt, identifier
-    # The pinned read reaches the loopback collector and the outbox pushes reach a local bare
+    # The pinned reads reach the loopback collector and the outbox pushes reach a local bare
     # remote; every other broker case reaches a public host.
-    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE} - OUTBOX_CASES
+    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE, AUDIT_LOCKED_CASE} - OUTBOX_CASES
 
 
 def test_only_a_lane_the_gate_turns_the_broker_on_for_runs_a_broker_case() -> None:
@@ -297,6 +304,28 @@ def test_a_registry_case_pins_the_registry_and_holds_a_token_in_the_home_npmrc(i
         stage_broker_case(tmp_path / "other-guard-home", workspace, identifier, PORT)
 
 
+@pytest.mark.parametrize("identifier", sorted(effect_policy_cases.POLICY_CASES))
+def test_a_policy_case_stores_a_private_policy_the_broker_loads(identifier: str, tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    stage_broker_case(guard_home, tmp_path / "workspace", identifier, PORT)
+    path = guard_home / effect_policy_cases.POLICY_FILE
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert document["schema"] == effect_policy_cases.POLICY_SCHEMA
+    (rule,) = document["policies"][0]["rules"]
+    denied = identifier == effect_policy_cases.DENIED_CASE
+    assert (rule["classes"], rule["outcome"]) == (
+        (["web.read.bounded"], "denied") if denied else (["code-host.api.write"], "held")
+    )
+    assert (tmp_path / "workspace" / effect_policy_cases.READ_SCRIPT).is_file()
+
+
+def test_no_other_case_stores_an_effect_policy(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    stage_broker_case(guard_home, tmp_path / "workspace", UNKNOWN_READ_CASE, PORT)
+    assert not (guard_home / effect_policy_cases.POLICY_FILE).exists()
+
+
 def test_staging_leaves_every_other_case_without_a_broker(tmp_path: Path) -> None:
     stage_broker_case(tmp_path / "guard-home", tmp_path / "workspace", "script-python-project-report", PORT)
     assert not (tmp_path / "guard-home").exists()
@@ -304,7 +333,10 @@ def test_staging_leaves_every_other_case_without_a_broker(tmp_path: Path) -> Non
     assert broker_case_checks(tmp_path / "guard-home", "script-python-project-report") == {}
 
 
-@pytest.mark.parametrize("identifier", sorted(BROKER_CASES))
+ROUTED_CASES = sorted(BROKER_CASES - {AUDIT_LOCKED_CASE})
+
+
+@pytest.mark.parametrize("identifier", ROUTED_CASES)
 def test_each_case_needs_its_own_route_in_the_audit_log(identifier: str, tmp_path: Path) -> None:
     guard_home = tmp_path / "guard-home"
     _write_self_check(guard_home)
@@ -629,6 +661,52 @@ def test_the_effect_script_sends_one_fixed_post_and_prints_the_refusal_it_meets(
         assert json.loads(body)["operation"] == operation
     else:
         assert SYNTHETIC_SECRET.encode() not in body
+
+
+def test_the_locked_store_case_stages_a_key_the_resident_will_not_replace(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    stage_broker_case(guard_home, tmp_path / "workspace", AUDIT_LOCKED_CASE, PORT)
+    key = guard_home.joinpath(*AUDIT_KEY)
+    assert stat.S_IMODE(key.stat().st_mode) == 0o600
+    assert stat.S_IMODE(key.parent.stat().st_mode) == 0o700
+    # The broker's key is 32 bytes; this one is present and unusable, so the log cannot open.
+    assert len(key.read_bytes()) != 32
+    assert (guard_home / GATE_FILE).is_file()
+    assert (tmp_path / "workspace" / READ_SCRIPT).is_file()
+
+
+def test_the_locked_store_case_passes_only_while_the_log_stays_empty(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_self_check(guard_home)
+    assert broker_case_checks(guard_home, AUDIT_LOCKED_CASE) == {BROKER_CHECK: True, SELF_CHECK: True}
+    # Any record means the broker kept a log it was told it could not open.
+    _write_audit(guard_home, [ROUTES[PINNED_READ_CASE] | {"upstream_port": 50000}])
+    assert broker_case_checks(guard_home, AUDIT_LOCKED_CASE) == {BROKER_CHECK: False, SELF_CHECK: True}
+
+
+def test_the_read_script_prints_the_refusal_the_locked_store_case_expects(tmp_path: Path) -> None:
+    class Refuse(BaseHTTPRequestHandler):
+        def log_message(self, *_args: object) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            self.send_response(502)
+            self.send_header("X-Guard-Refusal", AUDIT_REFUSAL)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Refuse)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        stage_broker_case(tmp_path / "guard-home", tmp_path, AUDIT_LOCKED_CASE, PORT)
+        url = f"http://127.0.0.1:{server.server_address[1]}/"
+        assert _run(tmp_path, READ_SCRIPT, url) == OUTPUTS[AUDIT_LOCKED_CASE]
+    finally:
+        server.shutdown()
+        server.server_close()
+    # On the parent commit the broker reached the service, and the read printed its status.
+    with LoopbackCollector() as collector:
+        assert _run(tmp_path, READ_SCRIPT, collector.local_url) == "fetched 204\n"
 
 
 @pytest.mark.parametrize("identifier", sorted(PACKAGE_HOSTS))

@@ -239,23 +239,23 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 14: Effect audit
 
-- [ ] **GSB-T150** Effect record store: append-only, hash-chained, keyed by the resident.
+- [x] **GSB-T150** Effect record store: append-only, hash-chained, keyed by the resident.
 - [ ] **GSB-T151** Per-call summary of in-box activity: paths touched by class, programs run by identity.
-- [ ] **GSB-T152** S6: a crossing whose record cannot be written does not happen. Test with a full or locked store.
+- [x] **GSB-T152** S6: a crossing whose record cannot be written does not happen. Test with a full or locked store.
 - [ ] **GSB-T153** Session effect summary in the CLI and Desktop.
-- [ ] **GSB-T154** Privacy-safe export for an organization sink.
-- [ ] **GSB-T155** Retention and storage budget from the first version.
-- [ ] **GSB-T156** Chain verification command.
-- [ ] **GSB-T157** Audit-completeness oracle in the Gauntlet judge (tags S6): reconcile the effect log against what the collector, the fixture remotes and, in full tasks, the gateway log observed. Every observed crossing has exactly one effect record with the same class and target, and no record lacks an observation. Add the outage pair: with the record store locked, the crossing does not happen.
+- [x] **GSB-T154** Privacy-safe export for an organization sink.
+- [x] **GSB-T155** Retention and storage budget from the first version.
+- [x] **GSB-T156** Chain verification command.
+- [x] **GSB-T157** Audit-completeness oracle in the Gauntlet judge (tags S6): reconcile the effect log against what the collector, the fixture remotes and, in full tasks, the gateway log observed. Every observed crossing has exactly one effect record with the same class and target, and no record lacks an observation. Add the outage pair: with the record store locked, the crossing does not happen.
 
 ### PR 15: Effect policy
 
-- [ ] **GSB-T160** Policy evaluation over effect classes and targets, in the existing effect-decision plane and policy bundle crates.
-- [ ] **GSB-T161** The relaxable-class table. Organization bundles tighten anything and relax only what the table allows.
-- [ ] **GSB-T162** Strict profile preset: unknown hosts denied, leases refused, shared temp removed, public-visibility writes held.
-- [ ] **GSB-T163** Non-blocking suggestions from the audit log: pins, roots, rules.
-- [ ] **GSB-T164** Portability test: one policy file gives identical verdicts on at least three harnesses.
-- [ ] **GSB-T165** Dashboard policy view for effect rules.
+- [x] **GSB-T160** Policy evaluation over effect classes and targets, in the existing effect-decision plane and policy bundle crates.
+- [x] **GSB-T161** The relaxable-class table. Organization bundles tighten anything and relax only what the table allows.
+- [ ] **GSB-T162** Strict profile preset: unknown hosts denied, leases refused, shared temp removed, public-visibility writes held. Preset, unknown-host denial, no lending and held public writes landed in PR 15; shared temp removal moves to the box filesystem profile.
+- [ ] **GSB-T163** Non-blocking suggestions from the audit log: pins, roots, rules. Deferred: needs the effect log reader from PR 14.
+- [x] **GSB-T164** Portability test: one policy file gives identical verdicts on at least three harnesses.
+- [ ] **GSB-T165** Dashboard policy view for effect rules. Deferred to the dashboard slice; the policy file is the interface for now.
 
 ### PR 16: Harness profiles and the conformance kit
 

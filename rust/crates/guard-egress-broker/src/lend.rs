@@ -110,8 +110,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
                 Some(Call::Rpc(repository, Service::ReceivePack)) => {
                     return outbox_serve::https_push(box_tls, request, outbox, repository, rest);
                 }
-                // The refs a push starts from; the advertisement itself
-                // changes nothing.
+                // The refs a push starts from; the advertisement changes nothing.
                 Some(Call::Advertise(repository, Service::ReceivePack)) => {
                     return outbox_serve::https_advertise(box_tls, request, outbox, repository);
                 }
@@ -130,7 +129,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             body,
             credential: lent.is_some(),
         };
-        http_effect::credential(&session.context.packs, &request)
+        http_effect::credential_governed(&session.context, &request)
     };
     if early == Some(Use::Held) {
         return held(box_tls, classify(Use::Held, &[]).id);
@@ -186,8 +185,13 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     if usage == Use::Held {
         return held(box_tls, effect.id);
     }
-    let answered = !effect.passes()
-        && effect_release::http_released(session, request.name, head, family, effect, &body);
+    let released = (!effect.passes())
+        .then(|| effect_release::http_released(session, request.name, head, family, effect, &body))
+        .flatten();
+    let answered = released.is_some();
+    // Told whether the request may have reached the host: an Allow once
+    // answer spent on one that never left is put back.
+    let settle = |sent: bool| released.iter().for_each(|r| r.settle(session, sent));
     if !effect.passes() && !answered {
         return held(box_tls, effect.id);
     }
@@ -200,17 +204,18 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         && effect.id != "git.fetch.pinned"
         && lent.is_none_or(|lent| lent.family() == CredentialFamilyV1::GitHttps);
     if web {
-        if let Err(refusal) = terminate::admit_web_read(session, head, request.name, &head.target) {
+        if let Err(refusal) = terminate::admit_pinned_read(session, head, request.name) {
             return deny(box_tls, 403, refusal);
         }
     }
     // A large-file download batch with nothing lent is a POST the web-read
     // rule would refuse, so it pays the web-read budget for what it sends
-    // and keeps the web-read response bound.
+    // and keeps the web-read response bound. One refused never left.
     let batch = early == Some(Use::Pass) && effect.id == "git.fetch.pinned";
     if batch {
         let sent = (head.size + body.len() + request.name.len()) as u64;
         if let Err(refusal) = session.budget().charge(sent) {
+            settle(false);
             return deny(box_tls, 403, refusal);
         }
     }
@@ -236,10 +241,12 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             host: &host,
             authorization: authorization.as_deref().map(String::as_str),
             length,
-            strip_credentials: !exchanged
-                && (authorization.is_some()
-                    || api
-                    || lent.is_none_or(|lent| placeholder(lent.family()))),
+            // Answers bind no credential header: a released request sends none of the box's.
+            strip_credentials: answered
+                || (!exchanged
+                    && (authorization.is_some()
+                        || api
+                        || lent.is_none_or(|lent| placeholder(lent.family())))),
             identity: learning.is_some() || exchanged,
             exchange: exchanged.then_some((exchanges, &destination.host)),
             signing: cloud.is_some(),
@@ -259,15 +266,18 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     };
     let mut upstream = match connected {
         Ok(upstream) => upstream,
-        Err(refusal) => return deny(box_tls, 502, refusal),
+        Err(refusal) => {
+            settle(false);
+            return deny(box_tls, 502, refusal);
+        }
     };
-    if upstream
+    let written = upstream
         .tls
         .write_all(&outgoing)
         .and_then(|()| upstream.tls.write_all(&body))
-        .and_then(|()| upstream.tls.flush())
-        .is_err()
-    {
+        .and_then(|()| upstream.tls.flush());
+    settle(true);
+    if written.is_err() {
         return deny(box_tls, 502, Refusal::Upstream);
     }
     drop(outgoing);

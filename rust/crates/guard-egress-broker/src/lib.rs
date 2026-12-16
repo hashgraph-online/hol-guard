@@ -18,6 +18,7 @@
 //! one audit event that names a pinned host but only digests an unknown one.
 
 pub mod audit;
+pub mod audit_chain;
 pub mod audit_log;
 pub mod authority;
 mod authority_validity;
@@ -37,6 +38,7 @@ mod database_relay;
 mod database_statement;
 mod database_wire;
 pub mod discover;
+pub mod effect_policy_file;
 pub mod effect_release;
 pub mod environment_file;
 pub mod exchange;
@@ -71,7 +73,7 @@ pub mod session;
 pub mod splice;
 mod terminate;
 
-pub use audit::{Audit, Event, NoAudit};
+pub use audit::{Audit, Event, NoAudit, Unwritable};
 pub use audit_log::FileAudit;
 pub use authority::{Authority, AuthorityError};
 pub use cluster_lend::{Cluster, ClusterAuthentication};

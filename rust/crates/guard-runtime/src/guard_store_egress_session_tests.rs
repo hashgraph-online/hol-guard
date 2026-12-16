@@ -236,6 +236,79 @@ fn a_local_remote_outside_the_workspace_is_named_in_the_outbox() {
 }
 
 #[test]
+fn a_stored_effect_policy_rebuilds_the_session_and_a_bad_one_opens_none() {
+    let guard_home = temp_home("egress-effect-policy");
+    let workspace = guard_home.join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    turn_on(&guard_home, "omp", Profile::Standard);
+    let open = || {
+        open_session(
+            &guard_home,
+            &Args(&args("omp", "a", &workspace, &guard_home)),
+        )
+        .unwrap()
+    };
+    let first = open();
+    assert_eq!(first["enabled"], json!(true));
+    let policy = guard_contracts::EffectPolicyV1 {
+        schema_version: guard_contracts::EffectPolicySchemaVersion::V1,
+        id: "local.no-web-reads".to_owned(),
+        source: guard_contracts::EffectPolicySource::Local,
+        rules: vec![guard_contracts::EffectPolicyRuleV1 {
+            id: "deny-web-reads".to_owned(),
+            classes: vec!["web.read.bounded".to_owned()],
+            target_digests: None,
+            outcome: guard_contracts::EffectPolicyOutcome::Denied,
+        }],
+    };
+    effect_policy_file::write(
+        &guard_home,
+        &effect_policy_file::EffectPolicies::new(vec![policy]),
+    )
+    .unwrap();
+    // The old session holds the old rules, so it is not reused.
+    let governed = open();
+    assert_eq!(governed["enabled"], json!(true));
+    assert_ne!(first["proxy_url"], governed["proxy_url"]);
+    assert_eq!(governed["proxy_url"], open()["proxy_url"]);
+    // A policy file that does not load opens no broker, so the box keeps
+    // its deny-everything network instead of losing the rules.
+    std::fs::write(effect_policy_file::effect_policy_path(&guard_home), b"{").unwrap();
+    assert_eq!(open(), json!({"enabled": false}));
+}
+
+#[test]
+fn a_strict_run_still_rewrites_ssh_remotes_without_lending() {
+    let guard_home = temp_home("egress-strict-ssh");
+    let workspace = guard_home.join("work");
+    let git = workspace.join(".git");
+    std::fs::create_dir_all(git.join("objects")).unwrap();
+    std::fs::create_dir_all(git.join("refs/heads")).unwrap();
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(
+        git.join("config"),
+        "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\
+         [remote \"origin\"]\n\turl = git@github.com:example-org/public-repo.git\n",
+    )
+    .unwrap();
+    let harnesses: BTreeSet<String> = ["omp".to_owned()].into_iter().collect();
+    let gate = gate::Gate::new(harnesses, Profile::Strict, BTreeSet::new())
+        .unwrap()
+        .with_credentials([CredentialFamilyV1::GitHttps].into_iter().collect());
+    gate::write(&guard_home, &gate).unwrap();
+    let reply = open_session(
+        &guard_home,
+        &Args(&args("omp", "strict-ssh", &workspace, &guard_home)),
+    )
+    .unwrap();
+    assert_eq!(reply["enabled"], json!(true));
+    assert!(
+        !reply["git_ssh_hosts"].as_array().unwrap().is_empty(),
+        "{reply}"
+    );
+}
+
+#[test]
 fn a_changed_default_region_rebuilds_the_session() {
     let guard_home = temp_home("egress-region");
     let workspace = guard_home.join("work");

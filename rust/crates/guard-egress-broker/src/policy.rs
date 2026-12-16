@@ -68,6 +68,9 @@ pub enum Refusal {
     /// A request to a mediated registry that is not a download: publish,
     /// login, token, owner or audit traffic.
     RegistryWrite,
+    /// The audit log could not keep the record of a connection, so the
+    /// broker does not make it (S6).
+    AuditUnavailable,
 }
 
 impl Refusal {
@@ -94,6 +97,7 @@ impl Refusal {
             Refusal::PackageHeld => "broker_package_held",
             Refusal::PackageBlocked => "broker_package_blocked",
             Refusal::RegistryWrite => "broker_registry_write",
+            Refusal::AuditUnavailable => "broker_audit_unavailable",
         }
     }
 }
@@ -146,6 +150,9 @@ pub struct Context {
     pub release: Option<std::sync::Arc<dyn crate::effect_release::EffectRelease>>,
     /// Package knowledge, when this session's installs are mediated.
     pub packages: Option<std::sync::Arc<crate::registry_verdict::Packages>>,
+    /// The effect policy every class this session's requests take is read
+    /// against (GSB-T160). Empty leaves each class at its tier's default.
+    pub effect_policy: std::sync::Arc<guard_contracts::EffectPolicySet>,
 }
 
 /// The registry source a download from `host` is checked under, when the
@@ -347,6 +354,7 @@ pub fn refusal_text(refusal: Refusal) -> &'static str {
         Refusal::RegistryWrite => {
             "HOL Guard's sandbox only downloads from package registries; publishing and account changes happen outside the box."
         }
+        Refusal::AuditUnavailable => "HOL Guard's sandbox could not record that connection.",
     }
 }
 

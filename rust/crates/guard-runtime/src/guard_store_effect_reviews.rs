@@ -279,7 +279,7 @@ pub(crate) fn record(
     let class = &effect.binding.class;
     let migrated = effect.tier >= EffectTier::HeldCrossing
         && !migration_done(connection, class)?
-        && legacy_reaches(connection, class, now);
+        && command_approval_reaches(connection, class, now);
     let preview = serde_json::to_string(&effect.preview)
         .map_err(|_| StoreError::Invalid("effect_review_invalid"))?;
     let changed = connection.execute(
@@ -313,10 +313,10 @@ fn migration_done(connection: &Connection, class: &EffectClassId) -> StoreResult
     )?)
 }
 
-/// Whether an unexpired command approval saved before effect binding names
-/// a command that reaches `class`. A store without those tables has none.
-fn legacy_reaches(connection: &Connection, class: &EffectClassId, now: &str) -> bool {
-    let Some(reaches) = crate::guard_store_effect_legacy::matcher(class.as_str()) else {
+/// Whether an unexpired saved command approval names a command that reaches
+/// `class`. A store without those tables has none.
+fn command_approval_reaches(connection: &Connection, class: &EffectClassId, now: &str) -> bool {
+    let Some(reaches) = crate::guard_store_effect_command_reach::matcher(class.as_str()) else {
         return false;
     };
     let Ok(mut statement) = connection.prepare(
@@ -376,14 +376,14 @@ fn build(fields: [String; 7], migrated: bool) -> StoreResult<EffectReviewV1> {
 const COLUMNS: &str =
     "review_id, effect_digest, kind, effect_class, tier, effect_key, preview, migrated";
 
-/// The pending reviews, oldest first.
+/// The newest pending reviews, oldest first: holds nobody answered never hide a current one.
 pub(crate) fn pending(connection: &Connection) -> StoreResult<Vec<EffectReviewV1>> {
     if !exists(connection, "guard_effect_reviews")? {
         return Ok(Vec::new());
     }
     let mut statement = connection.prepare(&format!(
-        "select {COLUMNS} from guard_effect_reviews where state = 'pending' \
-         order by created_at, review_id limit ?1"
+        "select {COLUMNS} from (select {COLUMNS}, created_at from guard_effect_reviews where \
+         state = 'pending' order by created_at desc, review_id desc limit ?1) order by created_at, review_id"
     ))?;
     let rows = statement.query_map([MAX_LISTED], |row| {
         Ok((review(row)?, row.get::<_, bool>(7)?))

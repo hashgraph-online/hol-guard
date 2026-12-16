@@ -43,12 +43,18 @@ impl Resolve for FakeResolver {
     }
 }
 
+/// Keeps every record; refuses every opening record while `refuse` is set,
+/// like a log whose store is full or locked.
 #[derive(Default)]
-pub struct Recorder(Mutex<Vec<Event>>);
+pub struct Recorder(Mutex<Vec<Event>>, pub std::sync::atomic::AtomicBool);
 
 impl Audit for Recorder {
     fn record(&self, event: &Event) {
         self.0.lock().unwrap().push(event.clone());
+    }
+
+    fn admit(&self, _event: &Event) -> bool {
+        !self.1.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 
@@ -223,6 +229,7 @@ impl Rig {
             exchanges: Default::default(),
             packs: Default::default(),
             release: None,
+            effect_policy: Default::default(),
             packages: None,
         }
     }
