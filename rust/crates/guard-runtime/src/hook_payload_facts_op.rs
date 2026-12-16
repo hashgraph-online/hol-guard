@@ -99,8 +99,21 @@ pub(crate) fn cli_admission_result(
     environment: Option<Value>,
 ) -> Value {
     let maximum = MAX_CLI_HOOK_BUDGET_SECONDS;
-    let budget = hook_budget_seconds(remaining_hint(payload, false).unwrap_or(maximum), maximum);
-    let mut result = json!({"event_name": runtime_event(payload), "budget_seconds": budget});
+    let transport = remaining_hint(payload, false)
+        .unwrap_or(maximum)
+        .min(maximum);
+    // The review floor must never extend the caller's raw capture window.
+    // Only return a selector: a path may contain bytes the JSON reply cannot echo.
+    let use_cwd = payload
+        .get("cwd")
+        .and_then(Value::as_str)
+        .is_some_and(|cwd| std::path::Path::new(cwd).is_absolute());
+    let mut result = json!({
+        "event_name": runtime_event(payload),
+        "budget_seconds": hook_budget_seconds(transport, maximum),
+        "transport_seconds": transport,
+        "use_payload_cwd": use_cwd,
+    });
     if let Some(environment) = environment {
         result["execution_environment"] = environment;
     }
@@ -327,6 +340,19 @@ fn launch_target(
 
 pub(crate) fn receipt_only(payload: &Map<String, Value>) -> bool {
     payload.get("guard_containment_receipt_only") == Some(&Value::Bool(true))
+}
+
+/// The field Guard's OpenCode plugin sets on a `bash` call whose command it
+/// replaces with a routed `updatedInput`. OpenCode itself has no such hook
+/// contract, so a plugin from an older release, which would run the original
+/// command instead, never sets it and keeps the call's review.
+pub(crate) const APPLIES_UPDATED_INPUT_FIELD: &str = "guard_applies_updated_input";
+
+/// Whether the caller applies a routed `updatedInput` itself. A caller that
+/// sets the field without applying it gains nothing: the call it would then
+/// run is its own, outside any hook.
+pub(crate) fn applies_updated_input(payload: &Map<String, Value>) -> bool {
+    payload.get(APPLIES_UPDATED_INPUT_FIELD) == Some(&Value::Bool(true))
 }
 
 /// Edge reviews and claimed retries use the same artifact and launch identity.
