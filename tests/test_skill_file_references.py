@@ -22,6 +22,20 @@ def _skill(tmp_path: Path, body: str) -> Path:
     return root
 
 
+def test_unparseable_bundled_metadata_keeps_reference_findings(tmp_path: Path) -> None:
+    skill = tmp_path / "skills" / "map-reader"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text(
+        "---\nname: map-reader\ndescription: Read maps.\nmetadata: [unreported-value\n---\n[Map](missing.md)",
+        encoding="utf-8",
+    )
+
+    checks, gaps = skill_file_references.check_bundled_skill_references(tmp_path, tmp_path, 1, set())
+    assert [(gap.name, gap.status) for gap in gaps] == [("skill-optional-fields:1:1", "partial")]
+    assert [f.rule_id for check in checks for f in check.findings] == ["SKILL_LOCAL_REFERENCE_UNAVAILABLE"]
+    assert "unreported-value" not in repr((checks, gaps))
+
+
 def test_bundled_skill_alias_is_excluded_when_scanned_as_standalone(tmp_path: Path) -> None:
     physical_folder = tmp_path / "skill-content"
     physical_folder.mkdir()

@@ -54,6 +54,7 @@ fn installed_network_notes_follow_review_and_withdrawal() {
     let first = compile(query);
     assert!(first.to_string().contains(remote), "{first}");
     let pending = result(propose(&first, "orchid:first", note));
+    let competing = result(propose(&first, "orchid:competing", "Review on Thursday."));
     let pid = &pending["proposal_id"];
     let detail = data(fixture.ask_input(
         "workspace",
@@ -61,8 +62,18 @@ fn installed_network_notes_follow_review_and_withdrawal() {
     ));
     assert!(detail["proposal"]["documents"].to_string().contains(note));
     assert_eq!(data(admit(pid))["state"], "admitted");
+    assert_eq!(
+        admit(&competing["proposal_id"])["code"],
+        "native_context_assistance_context_conflict"
+    );
+    let rejected = data(fixture.ask_input(
+        "workspace_access",
+        json!({"action":"reject_proposal","scope_id":id,"proposal_id":competing["proposal_id"]}),
+    ));
+    assert_eq!(rejected["state"], "rejected");
     let shared = compile("orchid checklist Tuesday review");
     assert!(shared.to_string().contains(note), "{shared}");
+    assert!(!shared.to_string().contains("Review on Thursday."));
     let second = result(propose(&shared, "orchid:next", "Review again on Friday."));
 
     std::fs::write(config, original).unwrap();
