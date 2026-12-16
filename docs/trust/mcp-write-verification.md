@@ -12,7 +12,7 @@ Set startup and shutdown limits in your fixture. The tool call has a five-second
 timeout and the check never retries it.
 
 ```python
-from codex_plugin_scanner import verify_disposable_write
+from codex_plugin_scanner.mcp_write_verification import verify_disposable_write
 
 
 async def test_persists_file(local_session_factory):

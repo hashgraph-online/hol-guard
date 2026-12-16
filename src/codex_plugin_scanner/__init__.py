@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING
 from .version import __version__
 
 if TYPE_CHECKING:
-    from .mcp_write_verification import verify_disposable_write
     from .models import (
         GRADE_LABELS,
         CategoryResult,
@@ -45,7 +44,6 @@ __all__ = [
     "__version__",
     "get_grade",
     "scan_plugin",
-    "verify_disposable_write",
 ]
 
 
@@ -61,9 +59,4 @@ def __getattr__(name: str) -> object:
 
         globals()[name] = scan_plugin
         return scan_plugin
-    if name == "verify_disposable_write":
-        from .mcp_write_verification import verify_disposable_write
-
-        globals()[name] = verify_disposable_write
-        return verify_disposable_write
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

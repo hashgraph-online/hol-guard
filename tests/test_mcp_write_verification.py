@@ -10,7 +10,7 @@ import pytest
 from mcp.server.fastmcp import FastMCP
 from mcp.shared.memory import create_connected_server_and_client_session
 
-from codex_plugin_scanner import verify_disposable_write
+from codex_plugin_scanner.mcp_write_verification import verify_disposable_write
 
 _supported = os.name == "posix" and shutil.rmtree.avoids_symlink_attacks
 
