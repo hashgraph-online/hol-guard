@@ -179,7 +179,14 @@ pub(super) fn listing(body: &str) -> Option<Listing> {
         return None;
     }
     let filters: Vec<Vec<String>> = stages.collect();
-    if !filters.iter().all(|stage| keeps_lines(stage)) {
+    if !filters.iter().all(|stage| keeps_lines(stage))
+        || filters.iter().any(|stage| {
+            stage[0] == "grep"
+                && stage
+                    .last()
+                    .is_some_and(|word| picks_credentials(&unquoted(word)))
+        })
+    {
         return None;
     }
     let (program, raw) = producer.split_first()?;
@@ -193,6 +200,9 @@ pub(super) fn listing(body: &str) -> Option<Listing> {
     {
         return None;
     }
+    if name_patterns(program, &arguments).any(picks_credentials) {
+        return None;
+    }
     match program.as_str() {
         "grep" | "rg" => search(program, raw, &arguments),
         "find" => find(&arguments),
@@ -201,6 +211,48 @@ pub(super) fn listing(body: &str) -> Option<Listing> {
         _ => None,
     }
     .filter(|listing| !listing.null_separated || filters.is_empty())
+}
+
+/// The words that choose files by name. A listing only prints the names, so
+/// its own check sets these aside, but a reader opens what they pick.
+fn name_patterns<'a>(
+    program: &'a str,
+    arguments: &'a [String],
+) -> impl Iterator<Item = &'a str> + 'a {
+    let mut before = "";
+    arguments.iter().filter_map(move |word| {
+        let option = std::mem::replace(&mut before, word);
+        match program {
+            "grep" | "rg" => {
+                let names = |text: &str| {
+                    listed("--include --glob --iglob -g", text)
+                        || (text.starts_with('-')
+                            && !text.starts_with("--")
+                            && text.ends_with('g')
+                            && program == "rg")
+                };
+                let joined = ["--include=", "--glob=", "--iglob=", "-g"]
+                    .iter()
+                    .find_map(|name| word.strip_prefix(name));
+                joined.or(names(option).then_some(word))
+            }
+            "find" => option.starts_with('-').then_some(word),
+            // A literal folder is judged by the content search, a pattern by
+            // its text.
+            "ls" => word.rsplit('/').next(),
+            _ => None,
+        }
+    })
+}
+
+/// Whether a name pattern spells a credential, with or without its wildcards.
+fn picks_credentials(pattern: &str) -> bool {
+    let literal = pattern.replace(['*', '?', '[', ']', '^', '$'], "");
+    let spells = |text: &str| {
+        crate::pretool::sensitive_command(text)
+            || guard_secure_fs::credential_named_path(std::path::Path::new(text))
+    };
+    spells(pattern) || spells(&literal)
 }
 
 /// `head`, `tail`, `sort`, `uniq` and `grep`, with nothing that cuts,
@@ -293,9 +345,7 @@ fn git(arguments: &[String]) -> Option<Listing> {
         }
         (verb, rest) if verb == "grep" => {
             let at = rest.iter().position(|word| word == "--")?;
-            let (options, pattern) = match rest[..at].split_last()? {
-                (pattern, options) => (options, pattern),
-            };
+            let (pattern, options) = rest[..at].split_last()?;
             let names = |word: &String| listed("-l -il -li -nl -ln -El -lE -Fl -lF -wl -lw", word);
             (!pattern.starts_with('-')
                 && options.iter().any(names)

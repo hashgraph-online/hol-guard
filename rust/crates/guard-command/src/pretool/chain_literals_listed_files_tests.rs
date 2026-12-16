@@ -72,6 +72,28 @@ fn a_listing_that_prints_anything_but_whole_names_is_refused() {
 }
 
 #[test]
+fn a_listing_that_picks_credential_names_is_refused() {
+    for body in [
+        "find src -name '*password*'",
+        "find src -name \"*password*\" | head -3",
+        "find src -type f -iname '*secret*'",
+        "find src -path '*/credentials/*' -type f",
+        "find src -type f -name '.env*'",
+        "grep -rl TODO src --include='*password*'",
+        "rg -l TODO src -g '*password*'",
+        "rg -l TODO src --glob='.env*'",
+        "git ls-files src | grep password",
+        "git ls-files src | grep -i 'pass.*word\\|password'",
+        "find src -type f | grep '\\.env'",
+        "ls -t src/*.password | head -1",
+    ] {
+        assert!(listing(body).is_none(), "{body}");
+    }
+    // The text a search looks for in files says nothing about their names.
+    assert!(listing("grep -rl password src").is_some());
+}
+
+#[test]
 fn a_chain_step_that_can_write_is_not_a_read() {
     for read in [
         "cat a 2>/dev/null",

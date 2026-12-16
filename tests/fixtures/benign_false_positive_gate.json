@@ -768,7 +768,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "cd src && f=$(grep -rl export ../app | head -1) && grep -n export \"$f\""
+        "command": "cd src && f=$(grep -rl default ../app | head -1) && grep -n default \"$f\""
       },
       "cwd": "worktree",
       "expect": "allow"

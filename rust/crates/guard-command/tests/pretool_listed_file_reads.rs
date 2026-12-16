@@ -105,8 +105,12 @@ const READS: &[&str] = &[
     "git ls-files --others --exclude-standard docs | xargs -n1 basename",
     "ls docs/*.md | xargs -n1 basename",
     "ls -t docs/*.md | head -2 | xargs -I{} head -3 {}",
-    "cd docs && grep -rl fixture . | xargs grep -n fixture | head -3",
 ];
+
+/// Guard can already run these in the workspace sandbox without asking, and
+/// where it cannot, the listing proves them.
+const SANDBOXED_OR_READ: &[&str] =
+    &["cd docs && grep -rl fixture . | xargs grep -n fixture | head -3"];
 
 const REVIEWED: &[&str] = &[
     // The folder holds an environment file, so no listing of it is readable.
@@ -141,6 +145,15 @@ const REVIEWED: &[&str] = &[
     "git ls-files docs | xargs -I{} cp {} /tmp/out",
     "git ls-files src | xargs -n1 bash",
     "git ls-files docs | xargs sh -c 'cat .env'",
+    // The pattern picks files by a credential's name.
+    "find src -name \"*password*\" | xargs cat",
+    "find src -name \"*password*\" | head -3 | xargs cat",
+    "cat $(find src -type f -name '*password*')",
+    "f=$(find src -type f -name '*password*' | head -1); cat \"$f\"",
+    "f=$(git ls-files src | grep password | head -1); cat \"$f\"",
+    "git ls-files src | grep -i password | xargs cat",
+    "grep -rl fixture src --include='*password*' | xargs cat",
+    "cat $(rg -l fixture src -g '*password*')",
     // A name only the index holds would become two words.
     "git ls-files gone | xargs cat",
     "cat $(git ls-files gone)",
@@ -156,6 +169,12 @@ fn a_file_a_search_listed_is_read_like_any_other() {
         for command in READS {
             let action = action(&home, &app, harness, command);
             if action != "allow" {
+                asked.push(format!("{harness}: {action}: {command}"));
+            }
+        }
+        for command in SANDBOXED_OR_READ {
+            let action = action(&home, &app, harness, command);
+            if !matches!(action.as_str(), "allow" | "sandbox-required") {
                 asked.push(format!("{harness}: {action}: {command}"));
             }
         }

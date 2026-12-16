@@ -5851,7 +5851,7 @@
         "f=$(find app -name '*.tsx' | head -1) && wc -l $f && head -5 $f",
         "grep -n export $(grep -rln export app --include='*.tsx')",
         "f=$(ls -t src/*.ts | head -1); head -3 \"$f\"",
-        "cd src && f=$(grep -rl export ../app | head -1) && grep -n export \"$f\"",
+        "cd src && f=$(grep -rl default ../app | head -1) && grep -n default \"$f\"",
         "git ls-files app | xargs wc -l",
         "git ls-files -z app | xargs -0 grep -n export",
         "grep -rl export app | xargs -I{} head -3 {}"
