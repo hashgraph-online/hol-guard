@@ -72,9 +72,10 @@ pub(super) fn only_reads(words: &[String]) -> bool {
                     // `ls-files -o` lists the untracked files.
                     && (rest[0] == "ls-files"
                         || !options.any(|word| {
-                            ["--o", "-o", "-O"]
-                                .iter()
-                                .any(|name| word.starts_with(name))
+                            word.as_str() != "--oneline"
+                                && ["--o", "-o", "-O"]
+                                    .iter()
+                                    .any(|name| word.starts_with(name))
                         }))
             }
             _ => true,
