@@ -105,3 +105,52 @@ def test_live_completion_settles_the_worker_reply_in_the_store(
         if peer == "older"
         else ["complete_codex_live_review"]
     )
+
+
+@pytest.mark.parametrize("peer", ["published", "gathered", "legacy", "lost", "invalid", "mismatch"])
+def test_live_fallback_projects_once_without_repeating_an_audited_lookup(peer: str) -> None:
+    projection = {"precheck": {"facts": {"request_id": "r1", "authority_resolved": False}}, "authority_resolved": False}
+    calls: list[str] = []
+
+    class Store(_OneCallStore):
+        def get_approval_request(self, request_id: str) -> dict[str, object]:
+            return {
+                "request_id": "other" if peer == "mismatch" else request_id,
+                "resolution_action": "allow",
+                "harness": "codex",
+            }
+
+        def get_request_resume(self, request_id: str) -> dict[str, object]:
+            assert peer == "legacy"
+            return {"status": "sent"}
+
+        def _native_store_call(self, method: str, args: Mapping[str, object]) -> object:
+            assert method == "codex_live_allow_authority"
+            assert args["precheck_projection"] is True
+            if args.get("native_evidence"):
+                calls.append("published")
+                if peer == "published":
+                    return projection
+                raise _unavailable("native_guard_store_codex_live_evidence_required")
+            calls.append("gathered")
+            if peer == "lost":
+                raise NativeGuardStoreUnavailable("lost")
+            if peer == "invalid":
+                return {"precheck": None}
+            if peer == "legacy":
+                return None
+            return projection
+
+    store = Store()
+    if peer in {"lost", "invalid"}:
+        with pytest.raises(NativeGuardStoreUnavailable):
+            store.prepare_codex_live_fallback("r1", now="2026-10-30T00:00:00+00:00")
+    else:
+        reply = store.prepare_codex_live_fallback("r1", now="2026-10-30T00:00:00+00:00")
+        if peer == "legacy":
+            assert reply["previous"] == {"status": "sent"}
+        elif peer == "mismatch":
+            assert reply == {"authority_resolved": False, "precheck": None}
+        else:
+            assert reply == projection
+    assert calls == ([] if peer == "mismatch" else ["published"] if peer == "published" else ["published", "gathered"])
