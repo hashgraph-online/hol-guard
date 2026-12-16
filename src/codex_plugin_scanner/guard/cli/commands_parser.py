@@ -114,6 +114,14 @@ def _configure_guard_parser(guard_parser: argparse.ArgumentParser) -> None:
         value_flags=("--call", "--session", "--path"),
         schema="guard-undo-cli.v1",
     )
+    configure_forward(
+        guard_subparsers,
+        "effects",
+        "Show what sandboxed sessions reached outside the sandbox, and check the record",
+        needs_resident=False,
+        value_flags=("--session",),
+        schema="guard-effects-cli.v1",
+    )
 
 __all__ = [
     "_add_aibom_cli_args",

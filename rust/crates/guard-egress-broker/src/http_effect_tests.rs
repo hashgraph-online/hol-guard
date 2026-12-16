@@ -223,6 +223,28 @@ fn registry_and_code_host_requests_take_their_family_class() {
         ),
         (
             request(
+                CredentialFamilyV1::ClusterApi,
+                Use::Lend,
+                host,
+                "GET",
+                "/api/v1/nodes",
+                b"",
+            ),
+            "cluster.api.read",
+        ),
+        (
+            request(
+                CredentialFamilyV1::ClusterApi,
+                Use::Held,
+                host,
+                "DELETE",
+                "/api/v1/namespaces/default/pods/one",
+                b"",
+            ),
+            UNKNOWN,
+        ),
+        (
+            request(
                 CredentialFamilyV1::CloudCli,
                 Use::Held,
                 host,
