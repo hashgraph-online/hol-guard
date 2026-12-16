@@ -385,8 +385,7 @@ pub(super) fn single_segment<'a>(path: &'a str, prefix: &str, suffix: &str) -> O
     (!segment.is_empty() && !segment.contains('/')).then_some(segment)
 }
 
-/// Read request ids, most recently read first, as `get_read_state` pages and
-/// orders them.
+/// Read request ids most recently read first, keeping rowid order for ties.
 pub(super) fn read_state(config: &ReadConfig, reads: &NativeReads) -> Option<Vec<Value>> {
     let mut marks: Vec<(String, String)> = Vec::new();
     let mut after = Value::Null;
@@ -479,3 +478,7 @@ mod tests {
         assert_eq!(body["expectedPolicyGeneration"], 3);
     }
 }
+
+#[cfg(test)]
+#[path = "daemon_edge_read_state_tests.rs"]
+mod read_state_tests;

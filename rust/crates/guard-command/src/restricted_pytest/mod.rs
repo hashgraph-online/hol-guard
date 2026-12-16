@@ -280,7 +280,7 @@ pub use workspace_linux::remove_overlay_root as remove_workspace_overlay_root;
 /// mode, at the path the box sees it.
 pub use workspace_linux::{
     EGRESS_FORWARDER_IN_BOX, EGRESS_FORWARD_VERB, ENVELOPE_BROKER_SOCKET, ENVELOPE_HOOK_SOCKET,
-    ENVELOPE_TRUST_DIR,
+    ENVELOPE_PROBE, ENVELOPE_TRUST_DIR, STRICT_VM_MARKER,
 };
 #[cfg(test)]
 mod parity_tests;
