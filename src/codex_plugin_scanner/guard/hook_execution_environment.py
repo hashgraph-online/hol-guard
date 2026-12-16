@@ -90,5 +90,5 @@ def collect_hook_execution_environment() -> dict[str, object]:
 
     from .native_payload_facts import native_cli_hook_admission
 
-    _, _, environment = native_cli_hook_admission({}, started_at=time.monotonic(), capture_environment=True)
+    environment = native_cli_hook_admission({}, started_at=time.monotonic(), capture_environment=True).environment
     return environment if environment is not None else unverified_environment()

@@ -19,7 +19,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import NamedTuple, cast
 
 from .mdm.runtime_request import RequestWithFeatures, runtime_answer
 from .native_execution import _resident_request
@@ -48,7 +48,12 @@ _CLI_STDIN_ENVIRONMENT_MAX_BYTES = 12_000
 _CLI_INPUT_MAX_BYTES = 6 * 1024 * 1024
 _CLI_INPUT_WIRE_LIMIT = 2 * _CLI_INPUT_MAX_BYTES + _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES
 
-CliAdmission = tuple[str | None, float, dict[str, object] | None]
+
+class CliAdmission(NamedTuple):
+    event: str | None
+    deadline: float
+    environment: dict[str, object] | None
+    workspace: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +198,8 @@ def native_cli_hook_admission(
     from .hook_execution_environment import cli_hook_environment_inputs
 
     wire, transport_seconds = _cli_admission_wire(payload)
+    if isinstance(cwd := payload.get("cwd"), str):
+        wire["cwd"] = cwd
     environment_identity: dict[str, object] = {}
 
     def with_environment(features: tuple[str, ...]) -> Mapping[str, object] | str:
@@ -223,7 +230,7 @@ def native_cli_hook_admission(
         output_limit=(_CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES if capture_environment else 64 * 1024),
         deadline=lookup_deadline,
     )
-    return _cli_admission_answer(facts, started_at, environment_identity)
+    return _cli_admission_answer(facts, started_at, environment_identity, payload)
 
 
 def current_hook_execution_environment(*, deadline: float) -> dict[str, object]:
@@ -233,14 +240,14 @@ def current_hook_execution_environment(*, deadline: float) -> dict[str, object]:
 
     started = time.monotonic()
     if started < deadline:
-        _, _, environment = native_cli_hook_admission(
+        admission = native_cli_hook_admission(
             {},
             started_at=started,
             capture_environment=True,
             deadline=min(deadline, started + _CLI_ENVIRONMENT_LOOKUP_SECONDS),
         )
-        if environment is not None:
-            return environment
+        if admission.environment is not None:
+            return admission.environment
     return unverified_environment()
 
 
@@ -350,8 +357,8 @@ def _admitted_stdin(
     # Use the earliest plausible capture time, including subprocess startup
     # and response transport in the review budget.
     started_at = min(received_at, launched_at + elapsed / 1_000)
-    admission = _cli_admission_answer(facts, started_at, identity)
-    payload, admission = _bound_captured_cli_input(payload, admission, started_at, received_at)
+    admission = _cli_admission_answer(facts, started_at, identity, payload)
+    payload, admission = _bound_captured_cli_input(payload, admission, facts, started_at, received_at)
     return NativeCliStdinCapture(None, (payload, admission, started_at))
 
 
@@ -418,21 +425,34 @@ def native_cli_hook_input(
     decoded = None if "input_error" in facts else _cli_input_payload(facts)
     if decoded is None:
         return _expired_cli_input(transport_fields, started_at)
-    admission = _cli_admission_answer(facts, started_at, identity)
+    admission = _cli_admission_answer(facts, started_at, identity, decoded)
     if event_file is not None:
-        return _bound_captured_cli_input(decoded, admission, started_at, time.monotonic())
+        return _bound_captured_cli_input(decoded, admission, facts, started_at, time.monotonic())
     return decoded, admission
 
 
 def _bound_captured_cli_input(
-    payload: dict[str, object], admission: CliAdmission, started_at: float, received_at: float
+    payload: dict[str, object],
+    admission: CliAdmission,
+    facts: Mapping[str, object],
+    started_at: float,
+    received_at: float,
 ) -> tuple[dict[str, object], CliAdmission]:
-    fields, transport_seconds = _cli_admission_wire(payload)
-    deadline = started_at + transport_seconds
+    if "transport_seconds" in facts:
+        limit = facts["transport_seconds"]
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, (int, float))
+            or not 0 <= limit <= _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
+        ):
+            return _expired_cli_input(payload, started_at)
+    else:
+        # Older runtimes sent only the review budget, which has a minimum.
+        _, limit = _cli_admission_wire(payload)
+    deadline = started_at + limit
     if received_at >= deadline:
-        return _expired_cli_input(fields, deadline)
-    event, review_deadline, environment = admission
-    return payload, (event, min(review_deadline, deadline), environment)
+        return _expired_cli_input(payload, deadline)
+    return payload, admission._replace(deadline=min(admission.deadline, deadline))
 
 
 def _cli_input_payload(facts: Mapping[str, object]) -> dict[str, object] | None:
@@ -446,17 +466,20 @@ def _cli_input_payload(facts: Mapping[str, object]) -> dict[str, object] | None:
 
 
 def _expired_cli_input(fields: Mapping[str, object], deadline: float) -> tuple[dict[str, object], CliAdmission]:
-    outage_fields = {key: fields[key] for key in _HOOK_EVENT_KEYS if key in fields}
+    outage_fields = {key: fields[key] for key in _HOOK_EVENT_KEYS if isinstance(fields.get(key), str)}
     if outage_fields:
-        return outage_fields, (None, deadline, None)
-    return {}, ("PreToolUse", deadline, None)
+        return outage_fields, CliAdmission(None, deadline, None)
+    return {}, CliAdmission("PreToolUse", deadline, None)
 
 
 def _cli_admission_answer(
-    facts: Mapping[str, object] | None, started_at: float, environment_identity: Mapping[str, object]
+    facts: Mapping[str, object] | None,
+    started_at: float,
+    environment_identity: Mapping[str, object],
+    payload: Mapping[str, object],
 ) -> CliAdmission:
     if facts is None:
-        return None, started_at, None
+        return CliAdmission(None, started_at, None)
     event, budget = facts.get("event_name"), facts.get("budget_seconds")
     if (
         isinstance(event, str)
@@ -468,8 +491,17 @@ def _cli_admission_answer(
         environment = None
         if environment_identity and isinstance(projected, dict):
             environment = {**cast("dict[str, object]", projected), **environment_identity}
-        return event, started_at + budget, environment
-    return None, started_at, None
+        cwd = payload.get("cwd")
+        if "use_payload_cwd" in facts:
+            selected = facts["use_payload_cwd"]
+            if type(selected) is not bool or (selected and not isinstance(cwd, str)):
+                return CliAdmission(None, started_at, None)
+        else:
+            # Admission replies predating the native workspace selector.
+            selected = isinstance(cwd, str) and Path(cwd).is_absolute()
+        workspace = Path(cwd) if selected and isinstance(cwd, str) else None
+        return CliAdmission(event, started_at + budget, environment, workspace)
+    return CliAdmission(None, started_at, None)
 
 
 __all__ = [

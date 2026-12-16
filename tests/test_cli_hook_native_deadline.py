@@ -45,7 +45,7 @@ def test_hinted_deadline_bounds_blocked_policy_readiness(tmp_path):
     worker.policy_snapshot_publisher = BlockedPublisher()  # type: ignore[assignment]
     started = time.monotonic()
     try:
-        event, deadline, _ = native_cli_hook_admission({**_PAYLOAD, "guard_remaining_ms": 1500}, started_at=started)
+        event, deadline, _, _ = native_cli_hook_admission({**_PAYLOAD, "guard_remaining_ms": 1500}, started_at=started)
         assert event == "PreToolUse"
         snapshot = worker._native_policy_snapshot(tmp_path / "workspace", deadline=deadline)
     finally:
@@ -56,7 +56,7 @@ def test_hinted_deadline_bounds_blocked_policy_readiness(tmp_path):
 
 def test_non_finite_seconds_leave_the_ms_hint_available():
     started = time.monotonic()
-    event, deadline, _ = native_cli_hook_admission(
+    event, deadline, _, _ = native_cli_hook_admission(
         {**_PAYLOAD, "guard_remaining_seconds": float("nan"), "guard_remaining_ms": 2000},
         started_at=started,
     )
@@ -66,7 +66,7 @@ def test_non_finite_seconds_leave_the_ms_hint_available():
 
 def test_cli_hook_without_a_hint_reviews_under_the_explicit_maximum():
     before = time.monotonic()
-    event, deadline, _ = native_cli_hook_admission(_PAYLOAD, started_at=before)
+    event, deadline, _, _ = native_cli_hook_admission(_PAYLOAD, started_at=before)
     # The edge's own default is 0.75 s; a one-shot CLI hook gets the full budget.
     assert event == "PreToolUse"
     assert deadline - before == pytest.approx(9.75)
@@ -94,7 +94,7 @@ def test_cold_cli_lookup_deadline_stays_within_the_harness_budget(monkeypatch, h
     monkeypatch.setattr(native_payload_facts, "runtime_answer", unavailable)
     result = native_cli_hook_admission({**_PAYLOAD, **hints}, started_at=started)
     assert deadlines == [pytest.approx(started + expected_seconds)]
-    assert result == (None, started, None)
+    assert result == (None, started, None, None)
 
 
 @pytest.mark.parametrize("local_projection", [False, True])
@@ -139,6 +139,7 @@ def test_cli_projects_lookup_fields_without_forwarding_the_full_environment(monk
         "PreToolUse",
         102.0,
         expected,
+        None,
     )
 
 
@@ -174,7 +175,8 @@ def test_cli_keeps_legacy_admission_when_combined_environment_request_is_too_lar
         return {"event_name": "PreToolUse", "budget_seconds": 2.0, "execution_environment": {}}
 
     monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
-    assert native_cli_hook_admission(payload, started_at=100.0, capture_environment=True) == ("PreToolUse", 102.0, None)
+    result = native_cli_hook_admission(payload, started_at=100.0, capture_environment=True)
+    assert result == ("PreToolUse", 102.0, None, None)
 
 
 def test_cli_input_returns_payload_and_admission_together(monkeypatch):
@@ -199,7 +201,7 @@ def test_cli_input_returns_payload_and_admission_together(monkeypatch):
     monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
     assert native_cli_hook_input(raw_text=raw, started_at=start) == (
         json.loads(raw),
-        ("PreToolUse", 100.75, None),
+        ("PreToolUse", 100.75, None, None),
     )
 
 
@@ -210,7 +212,7 @@ def test_cli_input_fallback_uses_the_existing_admission_window(monkeypatch, curr
 
     result = native_cli_hook_input(raw_text="{}", started_at=100.0)
 
-    assert result == ({}, ("PreToolUse", current_time, None))
+    assert result == ({}, ("PreToolUse", current_time, None, None))
 
 
 def test_a_short_escaped_hint_bounds_cli_input_even_if_the_runtime_is_cold(monkeypatch):
@@ -225,7 +227,7 @@ def test_a_short_escaped_hint_bounds_cli_input_even_if_the_runtime_is_cold(monke
 
     assert native_cli_hook_input(raw_text=raw, started_at=100.0) == (
         {"hook_event_name": "PostToolUse"},
-        (None, 100.3, None),
+        (None, 100.3, None, None),
     )
 
 
@@ -242,7 +244,7 @@ def test_cli_lookup_timeout_retains_the_event_without_a_budget_hint(monkeypatch,
 
     assert native_cli_hook_input(raw_text=raw, started_at=100.0) == (
         {"hook_event_name": event},
-        (None, 110.0, None),
+        (None, 110.0, None, None),
     )
 
 
@@ -259,3 +261,15 @@ def test_missing_native_projection_preserves_names_without_granting_exemptions(m
     assert stamp["git_config_no_system"] is False
     assert stamp["library_search_paths"] == {}
     assert "node_options_inert" not in stamp
+
+
+@pytest.mark.parametrize("selection", [True, False, "yes"])
+def test_workspace_comes_from_the_admission_reply(monkeypatch, tmp_path, selection):
+    def answer(_feature, _command, request, **_kwargs):
+        assert request["cwd"] == str(tmp_path)
+        return {"event_name": "PreToolUse", "budget_seconds": 2, "use_payload_cwd": selection}
+
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
+    result = native_cli_hook_admission({"cwd": str(tmp_path)}, started_at=100.0)
+    assert result.workspace == (tmp_path if selection is True else None)
+    assert result.deadline == (102.0 if isinstance(selection, bool) else 100.0)

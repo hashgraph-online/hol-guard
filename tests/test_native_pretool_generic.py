@@ -18,6 +18,7 @@ from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_review.hook_fail_closed import render_pre_tool, render_pre_tool_review
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_edge import _decode_edge, review_evidence_parts
+from codex_plugin_scanner.guard.native_payload_facts import CliAdmission
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.guard_signed_approval_fixtures import short_signed_link
 from tests.native_pretool_edge_fixtures import _edge, _sync_receipt
@@ -208,6 +209,29 @@ def test_result_helper_has_no_untyped_result_payload() -> None:
     result = edge["result"]
     assert isinstance(result, dict)
     assert not any(key in result for key in ("raw_payload", "command", "path", "url", "prompt"))
+
+
+@pytest.mark.parametrize("explicit", [True, False])
+def test_cli_workspace_uses_the_admitted_selection_unless_overridden(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, explicit: bool
+) -> None:
+    guard = tmp_path / "guard"
+    override = tmp_path / "override" if explicit else None
+    admitted = tmp_path / "admitted"
+    seen = []
+    monkeypatch.setattr(
+        commands_hook_native_authority, "try_native_hook_authority", lambda **kw: seen.append(kw["workspace"]) or {}
+    )
+    monkeypatch.setattr(commands_hook_native_authority, "emit_hook_review", lambda *_a, **_kw: 0)
+    commands_hook_native_authority.route_native_hook(
+        argparse.Namespace(harness="cursor"),
+        context=HarnessContext(tmp_path, override, guard),
+        payload={"cwd": str(tmp_path / "unselected")},
+        runtime_workspace=override,
+        store=GuardStore(guard),
+        admission=CliAdmission("PreToolUse", commands_hook_native_authority.time.monotonic() + 5.0, None, admitted),
+    )
+    assert seen == [override or admitted]
 
 
 def test_supported_cli_pretool_unavailability_does_not_use_source_ref_fallback(
@@ -456,7 +480,7 @@ def test_cli_frames_raw_payload_before_harness_normalization(
         seen["admission"] = kwargs["admission"]
         return 17
 
-    admission = ("PreToolUse", 105.0, None)
+    admission = CliAdmission("PreToolUse", 105.0, None)
     monkeypatch.setattr(commands_hook, "resolve_runtime_hook_harness", attribute_harness)
     monkeypatch.setattr(commands_hook, "native_cli_hook_input", lambda **_kwargs: (raw_payload, admission))
     monkeypatch.setattr(commands_hook, "route_native_hook", route_native)
