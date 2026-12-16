@@ -56,8 +56,8 @@ const MAX_PASSES: usize = 32;
 
 /// Programs that only read and print, for [`settings_hold`].
 const READERS: &[&str] = &[
-    "[", "cat", "echo", "file", "grep", "head", "ls", "printf", "rg", "stat", "tail",
-    "test", "true", "wc",
+    "[", "cat", "echo", "file", "grep", "head", "ls", "printf", "rg", "stat", "tail", "test",
+    "true", "wc",
 ];
 
 /// Tracks how many constructs are open while the list is read.
