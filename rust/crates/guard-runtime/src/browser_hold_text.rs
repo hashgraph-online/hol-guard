@@ -2,7 +2,9 @@
 //!
 //! A stored row whose call a first-party driver profile classifies carries a
 //! browser card. Its hook reply then names the site, says whether the agent
-//! should wait for the person, and tells it not to retry in a loop.
+//! should wait for the person, and tells it not to retry in a loop. BPN-T031
+//! adds the one line for an expiry: the card is not lost, and the person can
+//! put it back in the queue from the Browser area.
 //!
 //! The approval link stays in the reply for every profile mode, shared ones
 //! included: `docs/guard/approval-invariant.md` requires every executable
@@ -40,7 +42,9 @@ pub(crate) fn browser_hold_note(
             "Guard is holding this browser action on {site} until the person reviews it. \
              Wait for their decision and do not retry the action in a loop. \
              If a wait ends with the review still pending and you have no other work, \
-             end your turn and give the person the approval link."
+             end your turn and give the person the approval link. \
+             If the review expires unanswered, ask the person to open HOL Guard, \
+             where Browser lists recent expired reviews with Ask again."
         )
     } else {
         format!(

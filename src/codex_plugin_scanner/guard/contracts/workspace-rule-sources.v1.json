@@ -1,0 +1,9 @@
+[
+  ["skill_content_v1", "skills"],
+  ["mcp_config_v1", null],
+  ["hook_config_v1", "hooks"],
+  ["plugin_manifest_v1", "plugins"],
+  ["ci_workflow_v1", "workflows"],
+  ["editor_task_v1", "editor_tasks"],
+  ["instruction_file_v1", "instructions"]
+]

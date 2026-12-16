@@ -114,6 +114,7 @@ mod bounded_hook_bridge_grok_script;
 mod bounded_hook_bridge_hermes;
 mod bounded_hook_bridge_remediation;
 mod bounded_hook_bridge_render;
+mod browser_ask_expiry;
 mod browser_cli;
 mod browser_connect_cli;
 mod browser_connect_guidance;
