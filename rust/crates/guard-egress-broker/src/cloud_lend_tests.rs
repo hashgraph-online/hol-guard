@@ -240,6 +240,14 @@ fn reads_that_return_scripts_output_or_task_tokens_are_held() {
         "DescribeConnection",
         "DescribeAutomationExecutions",
         "GetMaintenanceWindowTask",
+        "DescribeAssociation",
+        "ListAssociationVersions",
+        "DescribeVpnConnections",
+        "GetVpnConnectionDeviceSampleConfiguration",
+        "DescribeSpotFleetRequests",
+        "DescribeSpotInstanceRequests",
+        "DescribeStackSet",
+        "DescribeChangeSet",
     ] {
         assert!(!read_action(action), "{action}");
     }

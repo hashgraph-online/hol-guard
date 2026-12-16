@@ -78,8 +78,9 @@ const HELD_READS: &[&str] = &[
 /// Words that mark a read as one that returns or mints a secret, or
 /// returns text a person often keeps one in: start-up scripts and launch
 /// settings, console output, task and template definitions, environment
-/// settings, and run commands, automations and maintenance tasks with their
-/// parameters and output.
+/// settings, run commands, automations, associations and maintenance tasks
+/// with their parameters and output, tunnel keys, spot launch settings, and
+/// stack set and change set templates.
 const SECRET_WORDS: &[&str] = &[
     "Secret",
     "Credential",
@@ -104,6 +105,11 @@ const SECRET_WORDS: &[&str] = &[
     "Command",
     "Automation",
     "MaintenanceWindow",
+    "Association",
+    "Vpn",
+    "Spot",
+    "StackSet",
+    "ChangeSet",
 ];
 /// Signing headers the box sent, replaced by the broker's own.
 const SIGNING_HEADERS: &[&str] = &["x-amz-date", "x-amz-security-token", "x-amz-content-sha256"];
