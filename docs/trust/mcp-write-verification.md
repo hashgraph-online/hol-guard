@@ -42,8 +42,10 @@ score and does not establish durability after a machine crash. Ordinary scans
 and `verify --behavior` never run this test.
 
 When using `compare_disposable_write`, Guard checks release identity and
-freshness before opening the session and again after shutdown. If the native
-comparison is unavailable or the release differs, the session stays closed.
+freshness before opening the session and again after shutdown. If the first
+check fails, Guard leaves the session closed. If the second check fails, the
+server may already have written the file. Guard returns the probe outcome
+even when it cannot compare that outcome with the release declarations.
 The caller must ensure the fixture launches the measured bytes.
 
 ## Check a server's dry-run promise
