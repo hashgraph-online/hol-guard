@@ -275,7 +275,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         headline: headline(&agent, action, site.as_deref()),
         verb: action.verb,
         site: BrowserCardSiteV1 {
-            origin,
+            origin: origin.clone(),
             first_visit_in_task: request.first_visit_in_task,
             left_granted_site: request.left_granted_site,
             registrable_domain: host
