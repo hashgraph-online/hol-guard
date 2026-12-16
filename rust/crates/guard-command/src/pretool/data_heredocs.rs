@@ -142,7 +142,7 @@ fn owning_command(line: &[char]) -> Option<String> {
 /// Commands that may come before the `cat` on its line. None of them can
 /// define a function, set a variable such as `PATH` (unlike `printf -v`), or
 /// run text of its own.
-const EARLIER_STEPS: &[&str] = &["cd", "mkdir", "test", "[", "echo", "touch", "true"];
+const EARLIER_STEPS: &[&str] = &["cd", "mkdir", "test", "[", "echo", "touch", "true", "false"];
 
 /// `before` ends outside every quote, escape, backquote and parenthesis.
 fn clean_line_start(before: &[char]) -> bool {

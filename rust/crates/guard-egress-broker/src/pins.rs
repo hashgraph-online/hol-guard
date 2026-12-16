@@ -6,7 +6,7 @@
 //! provider hosts and the read-host catalog. The broker keeps the set it was
 //! given. Nothing the box writes later, a changed remote included, reaches it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
@@ -39,6 +39,10 @@ pub struct Pins {
     /// Loopback ports the user pinned as development services (T073). A
     /// box never reaches another local port through the broker.
     services: BTreeMap<u16, PinSource>,
+    /// Hosts a registry setting names, whatever source a host keeps. A host
+    /// that is both a repository remote and a package registry keeps its
+    /// remote source, and its package downloads are still judged.
+    registries: BTreeSet<Host>,
 }
 
 /// The most pins one session holds. A project that declares more than this
@@ -70,6 +74,7 @@ impl Pins {
         }
         for registry in &inputs.user_registries {
             if let Some(host) = url_host(registry) {
+                pins.add_registry(&host);
                 pins.add(host, PinSource::UserRegistry);
             }
         }
@@ -86,6 +91,7 @@ impl Pins {
         // Last, so a host any other source names keeps that source.
         for registry in &inputs.project_registries {
             if let Some(host) = url_host(registry) {
+                pins.add_registry(&host);
                 pins.add(host, PinSource::ProjectRegistry);
             }
         }
@@ -107,6 +113,17 @@ impl Pins {
             return;
         }
         self.hosts.entry(host).or_insert(source);
+    }
+
+    fn add_registry(&mut self, host: &Host) {
+        if matches!(host, Host::Name(_)) && !host.is_local() && self.registries.len() < MAX_PINS {
+            self.registries.insert(host.clone());
+        }
+    }
+
+    /// Whether a registry setting names this host.
+    pub fn registry(&self, host: &Host) -> bool {
+        self.registries.contains(host)
     }
 
     pub fn source(&self, host: &Host) -> Option<PinSource> {

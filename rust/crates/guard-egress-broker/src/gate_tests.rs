@@ -233,3 +233,17 @@ fn secret_destinations_round_trip_and_bad_ones_turn_the_gate_off() {
     write_raw(home.path(), text, 0o600);
     assert_eq!(read(home.path()), None);
 }
+
+#[test]
+fn package_verdicts_are_off_unless_the_gate_turns_them_on() {
+    let home = tempfile::tempdir().unwrap();
+    let off = r#"{"schema":"guard.egress-broker.v1","harnesses":["omp"]}"#;
+    write_raw(home.path(), off, 0o600);
+    assert!(!read(home.path()).unwrap().package_verdicts);
+    let on = r#"{"schema":"guard.egress-broker.v1","harnesses":["omp"],"package_verdicts":true}"#;
+    write_raw(home.path(), on, 0o600);
+    assert!(read(home.path()).unwrap().package_verdicts);
+    let gate = Gate::new(harnesses(&["omp"]), Profile::Standard, BTreeSet::new()).unwrap();
+    let text = serde_json::to_string(&gate).unwrap();
+    assert!(!text.contains("package_verdicts"));
+}
