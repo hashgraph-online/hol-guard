@@ -42,8 +42,9 @@ session the next time a run asks for one, as changing the broker gate does.
   SHA-256 of the host, method and path, without the query.
 - Among the rules that match a crossing, the tightest outcome above the tier default wins.
 - A rule may relax a class below its default only when the class table marks the class
-  `relaxable`. Today that is `git.push.tag`, `cloud.draft.held`, `cloud.update.held` and
-  `mcp.tool.held`. An exact selector that tries to relax any other class makes the whole file fail
+  `relaxable`. Today that is `cloud.draft.held`, `cloud.update.held` and `mcp.tool.held`. No push
+  class relaxes: a push takes the strictest class of everything it carries, so relaxing one push
+  class would let a mixed push skip the review its other refs or content need. An exact selector that tries to relax any other class makes the whole file fail
   to load; a prefix selector simply does not relax the classes it cannot.
 - A denied tier is never relaxed, and a crossing nobody pinned is never left held: a held outcome
   there becomes a refusal, because there is nobody to lend the request to.

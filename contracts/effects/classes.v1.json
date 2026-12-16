@@ -146,7 +146,7 @@
         "oldObject",
         "newObject"
       ],
-      "relaxable": true,
+      "relaxable": false,
       "source": "built-in"
     },
     {

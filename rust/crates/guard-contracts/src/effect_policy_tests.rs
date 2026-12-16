@@ -82,15 +82,20 @@ fn a_rule_may_tighten_any_class() {
 fn only_a_relaxable_class_relaxes() {
     let set = compile(&[policy(
         EffectPolicySource::Organization,
-        vec![rule("tags", &["git.push.tag"], EffectPolicyOutcome::Notify)],
+        vec![rule(
+            "tools",
+            &["mcp.tool.held"],
+            EffectPolicyOutcome::Notify,
+        )],
     )])
     .expect("relaxable class");
     assert_eq!(
-        outcome(&set, "git.push.tag", None),
+        outcome(&set, "mcp.tool.held", None),
         EffectPolicyOutcome::Notify
     );
 
     for fixed in [
+        "git.push.tag",
         "git.push.protected",
         "git.push.known-secret",
         "unknown",
@@ -111,43 +116,43 @@ fn only_a_relaxable_class_relaxes() {
 fn a_prefix_relaxes_only_the_relaxable_classes_under_it() {
     let set = compile(&[policy(
         EffectPolicySource::Organization,
-        vec![rule("pushes", &["git.push.*"], EffectPolicyOutcome::Silent)],
+        vec![rule("cloud", &["cloud.*"], EffectPolicyOutcome::Silent)],
     )])
     .expect("prefix compiles");
     assert_eq!(
-        outcome(&set, "git.push.tag", None),
+        outcome(&set, "cloud.draft.held", None),
         EffectPolicyOutcome::Silent
     );
     assert_eq!(
-        outcome(&set, "git.push.force", None),
+        outcome(&set, "cloud.delete.held", None),
         EffectPolicyOutcome::Held
     );
     assert_eq!(
-        outcome(&set, "git.push.protected", None),
+        outcome(&set, "cloud.admin.held", None),
         EffectPolicyOutcome::Held
-    );
-    assert_eq!(
-        outcome(&set, "git.push.known-secret", None),
-        EffectPolicyOutcome::Denied
     );
 }
 
 #[test]
 fn a_rule_at_or_above_the_default_wins_over_a_relaxation() {
-    // The organization pins tags to held by naming the default; a local
+    // The organization pins tool calls to held by naming the default; a local
     // relaxation then has no effect, whichever document comes first.
     let organization = policy(
         EffectPolicySource::Organization,
-        vec![rule("tags", &["git.push.tag"], EffectPolicyOutcome::Held)],
+        vec![rule("tools", &["mcp.tool.held"], EffectPolicyOutcome::Held)],
     );
     let local = policy(
         EffectPolicySource::Local,
-        vec![rule("tags", &["git.push.tag"], EffectPolicyOutcome::Silent)],
+        vec![rule(
+            "tools",
+            &["mcp.tool.held"],
+            EffectPolicyOutcome::Silent,
+        )],
     );
     for order in [[organization.clone(), local.clone()], [local, organization]] {
         let set = compile(&order).expect("compiles");
         assert_eq!(
-            outcome(&set, "git.push.tag", None),
+            outcome(&set, "mcp.tool.held", None),
             EffectPolicyOutcome::Held
         );
     }
