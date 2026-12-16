@@ -120,6 +120,27 @@ fn status_names_whether_the_setting_takes_effect_on_this_host() {
     assert!(out.contains("keep their reviews here"), "{out}");
 }
 
+#[cfg(unix)]
+#[test]
+fn the_envelope_verb_takes_the_guard_home_the_cli_puts_before_it() {
+    let forwarded = super::envelope_arguments(&args(&[
+        "--guard-home",
+        "/g",
+        "envelope",
+        "--harness",
+        "codex",
+        "--",
+        "agent",
+    ]))
+    .unwrap();
+    assert_eq!(
+        forwarded,
+        args(&["--guard-home", "/g", "--harness", "codex", "--", "agent"])
+    );
+    assert!(super::envelope_arguments(&args(&["--guard-home", "/g", "entry", "status"])).is_none());
+    assert!(super::envelope_arguments(&args(&["entry", "on"])).is_none());
+}
+
 #[test]
 fn the_subcommand_is_found_after_the_forwarded_guard_home() {
     // The public command forwards `--guard-home DIR` ahead of the subcommand.
