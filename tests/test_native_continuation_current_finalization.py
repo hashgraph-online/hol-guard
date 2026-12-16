@@ -18,7 +18,7 @@ from codex_plugin_scanner.guard.native_runner_authority import (
     native_runner_authority,
 )
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.test_guard_continuation_runtime import NOW, _seed_request
+from tests.test_guard_continuation_runtime import NOW, _live_codex_wait_metadata, _seed_request
 
 
 @pytest.mark.parametrize("resident", ["current", "older", "unanswered"])
@@ -172,3 +172,33 @@ def test_legacy_owner_notifies_once_before_publication(
     replay = continue_request_after_application(store, request_row=request, action="allow", now=NOW)
     assert "localManualRetryNotification" not in replay
     assert len(notices) == 1
+
+
+def test_legacy_waiting_acknowledgment_reconciles_live_completion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import continuation_runtime
+
+    store = GuardStore(tmp_path / "legacy-wait")
+    request = _seed_request(store, harness="codex", request_id="live", metadata=_live_codex_wait_metadata())
+    submit = continuation_runtime.continuation_store_call
+    completed: list[object] = []
+
+    def legacy_writer(store: GuardStore, call: str, **fields: Any) -> dict[str, Any]:
+        fields.pop("publish", None)
+        reply = submit(store, call, **fields)
+        if call == "store_finalize_current":
+            assert reply["finalized"] is True
+            assert fields["result"]["status"] == "waiting"
+            outcome = store._native_store_call(
+                "record_codex_live_completion",
+                {"request_id": "live", "action": "allow", "now": "2026-08-24T12:00:01+00:00"},
+            )
+            assert outcome is not None
+            completed.append(outcome["continuationEvidenceId"])
+        return reply
+
+    monkeypatch.setattr(continuation_runtime, "continuation_store_call", legacy_writer)
+    returned = continue_request_after_application(store, request_row=request, action="allow_once", now=NOW)
+    assert returned["continuationStatus"] == "resumed"
+    assert completed == [returned["continuationEvidenceId"]]

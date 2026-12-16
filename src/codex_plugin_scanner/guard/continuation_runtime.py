@@ -291,13 +291,16 @@ def _persist_attempt(
             _notify_manual_retry(store, request_id, notice)
         return publication
     # Earlier writers acknowledged the transaction without projecting its winner.
-    if finalized["finalized"] is True:
+    # A waiting write may already have been superseded by the attached hook.
+    if finalized["finalized"] is True and result.status != "waiting":
         # Deliver the acknowledged owner's prompt even if projection later fails.
         if claim_id is not None and notice is not None and result.status == "manual_retry_required":
             _notify_manual_retry(store, request_id, notice)
         return _payload(offer, result, replayed=claim_id is None)
     _, _, authoritative = _stored_continuation_replay(store, request_id, offer=offer, action=action)
     if authoritative is None:
+        if finalized["finalized"] is True:
+            return _payload(offer, result, replayed=claim_id is None)
         raise RuntimeError("continuation publication missing bound evidence")
     return _payload(offer, authoritative, replayed=True)
 
