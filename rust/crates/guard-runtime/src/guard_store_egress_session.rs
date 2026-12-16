@@ -282,6 +282,7 @@ fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> St
         "database_server": entry.session.context.credentials.database().map(|database| {
             json!({"user": database.user(), "name": database.name()})
         }),
+        "container_engine": entry.session.context.credentials.container().is_some(),
         "outbox": entry.session.context.outbox.is_some(),
         "outbox_remotes": entry
             .outbox_remotes

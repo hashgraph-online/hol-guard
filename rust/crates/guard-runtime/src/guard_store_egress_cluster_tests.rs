@@ -120,11 +120,13 @@ fn only_the_home_folder_file_is_read_and_only_when_asked() {
     std::fs::write(home.path().join(".kube/config"), text).unwrap();
     assert!(lend(home.path()).is_some());
     let asked = BTreeSet::from([CredentialFamilyV1::ClusterApi]);
-    let lent = lend_tools(Credentials::default(), &asked, home.path());
+    let lent = lend_tools(Credentials::default(), &asked, home.path(), home.path());
     assert!(lent.cluster().is_some());
     assert!(lent.known().found_in(TOKEN.as_bytes()));
     let unasked = BTreeSet::from([CredentialFamilyV1::GitHttps]);
-    assert!(lend_tools(Credentials::default(), &unasked, home.path())
-        .cluster()
-        .is_none());
+    assert!(
+        lend_tools(Credentials::default(), &unasked, home.path(), home.path())
+            .cluster()
+            .is_none()
+    );
 }

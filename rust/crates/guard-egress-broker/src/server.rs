@@ -260,7 +260,7 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
         busy(&mut stream, shared, "");
         return;
     };
-    if opens_database(&stream, shared) {
+    if crate::database_lend::opens(&stream, shared) {
         let outcome = crate::database_lend::serve(stream, shared, unidentified);
         shared.audit.record(&outcome);
         return;
@@ -305,6 +305,9 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     }
     let outcome = if head.method == "CONNECT" {
         connect(stream, shared, &session, &head, rest)
+    } else if head.target.starts_with('/') {
+        // Origin form: the box's container client, sent here as its engine.
+        crate::container_lend::serve(stream, shared, &session, &head, rest)
     } else {
         terminate::plain(stream, shared, &session, &head, rest)
     };
@@ -320,16 +323,6 @@ fn busy(stream: &mut TcpStream, shared: &Shared, session: &str) {
     shared
         .audit
         .record(&audit::refusal_event(session, Refusal::Busy, None));
-}
-
-/// Whether the box opened the database protocol: a length's zero first byte.
-fn opens_database(stream: &TcpStream, shared: &Shared) -> bool {
-    let mut first = [0u8; 1];
-    stream
-        .set_read_timeout(Some(shared.config.head_deadline))
-        .is_ok()
-        && matches!(stream.peek(&mut first), Ok(1))
-        && first[0] == 0
 }
 
 /// The session whose token a database client presented as its password.

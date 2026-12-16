@@ -224,6 +224,8 @@ pub struct Credentials {
     cluster: Option<Arc<crate::cluster_lend::Cluster>>,
     /// The database the broker signs in to for the box (GSB-T222).
     database: Option<Arc<crate::database_lend::Database>>,
+    /// The container engine the broker screens requests to (GSB-T223).
+    container: Option<Arc<crate::container_lend::Engine>>,
     known: Arc<KnownSecrets>,
     scope: Arc<Mutex<Scope>>,
 }
@@ -252,6 +254,7 @@ impl Credentials {
             cloud: None,
             cluster: None,
             database: None,
+            container: None,
             known: Arc::new(known),
             scope: Arc::default(),
         }
@@ -307,6 +310,18 @@ impl Credentials {
             self.database = Some(Arc::new(database));
         }
         self
+    }
+
+    /// Screen the box's container requests to `engine`. It holds no secret,
+    /// so nothing is registered with the filter.
+    pub fn with_container(mut self, engine: crate::container_lend::Engine) -> Self {
+        self.container = Some(Arc::new(engine));
+        self
+    }
+
+    /// The container engine lent, when there is one.
+    pub fn container(&self) -> Option<&crate::container_lend::Engine> {
+        self.container.as_deref()
     }
 
     /// The database lent to, when there is one.
@@ -426,7 +441,8 @@ pub fn family_use(lent: &Lent, method: &str, target: &str) -> Option<Use> {
         CredentialFamilyV1::CodeHostApi
         | CredentialFamilyV1::CloudCli
         | CredentialFamilyV1::ClusterApi
-        | CredentialFamilyV1::RemoteDatabase => None,
+        | CredentialFamilyV1::RemoteDatabase
+        | CredentialFamilyV1::ContainerEngine => None,
         CredentialFamilyV1::PackageRegistry => Some(crate::registry_lend::registry_use(
             method,
             target,

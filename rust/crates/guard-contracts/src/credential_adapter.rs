@@ -37,6 +37,10 @@ pub enum CredentialFamilyV1 {
     /// A remote database, for the password the person's own database
     /// password file holds (GSB-T222).
     RemoteDatabase,
+    /// The person's own container engine, for the socket the engine's
+    /// client reaches it on (GSB-T223). It holds no secret, but every
+    /// request through it acts on the host.
+    ContainerEngine,
 }
 
 /// Where the resident finds the credential.
@@ -70,6 +74,10 @@ pub enum CredentialDiscoveryV1 {
     /// lends nothing. The server's own authority file is used when the
     /// person keeps one, and the public web roots otherwise.
     DatabasePasswordFile,
+    /// The engine socket the client's current context names under the home
+    /// folder, or the system socket when no other context is current. A
+    /// context that reaches the engine over the network lends nothing.
+    ContainerEngineSocket,
 }
 
 /// What a box sees in place of the credential.
@@ -100,6 +108,10 @@ pub enum BoxViewV1 {
     /// with the session token as its password. The real server, password
     /// and password file are absent.
     PlaceholderDatabaseConnection,
+    /// A client configuration that points the engine client at the broker
+    /// and names the session in a header it sends with every request. The
+    /// engine socket is absent.
+    PlaceholderContainerEngine,
 }
 
 /// How the broker applies the credential to a request it lends it to.
@@ -131,6 +143,9 @@ pub enum CredentialApplicationV1 {
     /// The broker signs in to the server itself, with SCRAM or a password
     /// over TLS it verified, and with read-only transactions by default.
     DatabaseSignIn,
+    /// The broker passes each request it allows to the engine socket and
+    /// labels what the box creates as the session's own.
+    ContainerEngineRelay,
 }
 
 /// The requests a family lends its credential to. A held effect to the same
@@ -166,6 +181,12 @@ pub enum LentRoutesV1 {
     /// A drop, truncate, unbounded delete or update, any other write, a
     /// setting and every statement it cannot read is a held effect.
     DatabaseReads,
+    /// Reads, and requests on containers the session created. A mount
+    /// outside the workspace, privileged mode, host namespaces, devices,
+    /// added capabilities, relaxed security options, image pushes, builds,
+    /// deletes of anything the session did not create, and every request it
+    /// does not know are held effects.
+    ContainerRequests,
 }
 
 /// What a box's git does with an SSH remote of a host the family covers.
@@ -263,6 +284,17 @@ pub const CREDENTIAL_ADAPTERS_V1: &[CredentialAdapterV1] = &[
         box_view: BoxViewV1::PlaceholderDatabaseConnection,
         application: CredentialApplicationV1::DatabaseSignIn,
         lent_routes: LentRoutesV1::DatabaseReads,
+        ssh_remotes: SshRemotesV1::Unchanged,
+    },
+    CredentialAdapterV1 {
+        family: CredentialFamilyV1::ContainerEngine,
+        discovery: CredentialDiscoveryV1::ContainerEngineSocket,
+        // The client configuration, which can hold registry logins, and the
+        // contexts that name other engines.
+        secret_class_paths: &[".docker/config.json", ".docker/contexts"],
+        box_view: BoxViewV1::PlaceholderContainerEngine,
+        application: CredentialApplicationV1::ContainerEngineRelay,
+        lent_routes: LentRoutesV1::ContainerRequests,
         ssh_remotes: SshRemotesV1::Unchanged,
     },
 ];

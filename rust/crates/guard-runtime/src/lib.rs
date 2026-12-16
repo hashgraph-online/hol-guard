@@ -693,6 +693,7 @@ mod guard_store_devices;
 mod guard_store_egress_cloud;
 mod guard_store_egress_cluster;
 mod guard_store_egress_code_host;
+mod guard_store_egress_container;
 mod guard_store_egress_credentials;
 mod guard_store_egress_database;
 mod guard_store_egress_outbox;

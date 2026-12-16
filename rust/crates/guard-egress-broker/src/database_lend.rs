@@ -127,6 +127,16 @@ impl Database {
 
 type Upstream = StreamOwned<ClientConnection, TcpStream>;
 
+/// Whether the box opened the database protocol: a length's zero first byte.
+pub(crate) fn opens(stream: &TcpStream, shared: &Shared) -> bool {
+    let mut first = [0u8; 1];
+    stream
+        .set_read_timeout(Some(shared.config.head_deadline))
+        .is_ok()
+        && matches!(stream.peek(&mut first), Ok(1))
+        && first[0] == 0
+}
+
 /// Serve one box connection that opened the database protocol. The box
 /// signs in with its session token as the password.
 pub(crate) fn serve(mut stream: TcpStream, shared: &Shared, unidentified: Slot<'_>) -> Event {

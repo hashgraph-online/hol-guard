@@ -79,12 +79,14 @@ impl Cloud {
 }
 
 /// The tool credentials a session reply lends: a cloud key pair (GSB-T220)
-/// a cluster API credential (GSB-T221) and a database password (GSB-T222).
+/// a cluster API credential (GSB-T221), a database password (GSB-T222) and
+/// a container engine (GSB-T223).
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Tools {
     cloud: Option<Cloud>,
     cluster: Option<cluster::Cluster>,
     database: Option<database::Database>,
+    container: Option<container::Container>,
 }
 
 impl Tools {
@@ -93,6 +95,7 @@ impl Tools {
             cloud: from_payload(payload),
             cluster: cluster::from_payload(payload),
             database: database::from_payload(payload),
+            container: container::from_payload(payload),
         }
     }
 
@@ -110,6 +113,9 @@ impl Tools {
         if let Some(database) = &self.database {
             database.apply(environment);
         }
+        if let Some(container) = &self.container {
+            container.apply(private_tmp, environment)?;
+        }
         match &self.cluster {
             Some(cluster) => cluster.apply(private_tmp, authority, environment),
             None => Ok(()),
@@ -119,6 +125,8 @@ impl Tools {
 
 #[path = "contained_workspace_sink_egress_cluster.rs"]
 mod cluster;
+#[path = "contained_workspace_sink_egress_container.rs"]
+mod container;
 #[path = "contained_workspace_sink_egress_database.rs"]
 mod database;
 

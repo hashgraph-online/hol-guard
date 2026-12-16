@@ -38,6 +38,9 @@ pub enum PinSource {
     /// The database the person's own password file names (GSB-T222). The
     /// broker dials it itself; a box never reaches it directly.
     DatabaseConfiguration,
+    /// The person's own container engine socket (GSB-T223). The broker
+    /// reaches it itself; a box never reaches it directly.
+    ContainerEngine,
 }
 
 /// The pin set of one session.
