@@ -153,3 +153,44 @@ fn an_operand_that_assigns_a_variable_is_reviewed() {
         }
     }
 }
+
+/// `A && cd src; cat page.txt` reads in the starting folder when `A` fails.
+#[test]
+fn a_step_the_shell_runs_without_the_cd_is_read_where_the_command_started() {
+    let fixture = fixture();
+    let root = &fixture.0;
+    std::fs::write(root.join("src/page.txt"), "ordinary fixture\n").unwrap();
+    std::fs::write(root.join("src/notes.txt"), "ordinary fixture\n").unwrap();
+    std::os::unix::fs::symlink(root.join(".env"), root.join("page.txt")).unwrap();
+    for (command, allowed) in [
+        ("false && cd src; cat page.txt", false),
+        ("test -d missing && cd src; cat page.txt", false),
+        ("test -d missing && cd src && pwd; cat page.txt", false),
+        ("test -d missing && cd src && ls || cat page.txt", false),
+        (
+            "test -d missing && cd src; pwd; cat page.txt | head -3",
+            false,
+        ),
+        ("grep -q absent notes.txt && cd src; cat page.txt", false),
+        ("false && echo src && cd src; cat page.txt", false),
+        ("test -d src && cd ./src; cat page.txt", false),
+        ("! echo src && cd src; cat page.txt", false),
+        // `&&` and `|` skip the read together with the `cd`.
+        ("test -d missing && cd src && cat page.txt", true),
+        ("test -d missing && cd src && cat page.txt | head -3", true),
+        // The `cd` runs whatever came before it.
+        ("test -d missing; cd src && cat page.txt", true),
+        ("echo src && cd src; cat page.txt", true),
+        ("test -d missing || echo none && cd src; cat page.txt", true),
+        ("test -d src && cd src; cat page.txt", true),
+        ("[ -d src ] && cd src; cat page.txt", true),
+        // The read is an ordinary one in either folder.
+        ("test -d missing && cd src; cat notes.txt", true),
+        ("test -d missing && cd src; ls; echo \"exit=$?\"", true),
+    ] {
+        for harness in HARNESSES {
+            let action = evaluate(harness, command, root);
+            assert_eq!(action == "allow", allowed, "{harness}: {command}: {action}");
+        }
+    }
+}
