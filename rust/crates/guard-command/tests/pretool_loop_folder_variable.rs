@@ -74,6 +74,8 @@ fn a_loop_over_a_private_or_changing_folder_is_not_allowed() {
         "M=src; for f in one two; do echo \"$f\"; cat $M/$f.ts > ~/.zshrc; done",
         "M=src; for f in one two; do echo \"$f\"; M=../.ssh; cat $M/id_ed25519; done",
         "M=src; for f in a b; do M=/tmp; cat $M/$f; done",
+        "M=src; for f in id_ed25519; do M=src/../../.ssh; cat \"$M/$f\"; done",
+        "M=docs\\;N=docs; for f in id_ed25519; do echo \"$f\"; cat \"$N/../../.ssh/$f\"; done",
         "M=src; for f in a; do M=/tmp/outside; echo hi > $M/$f; done",
         "X=rm; for f in notes.md; do echo \"$f\"; $X $f; done",
         "M=src; for f in one.ts; do echo \"$f\" # '\nM=../.ssh # '\ncat $M/$f; done",

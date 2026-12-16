@@ -27,7 +27,7 @@ const MAX_SPLICED_BYTES: usize = crate::MAX_COMMAND_BYTES;
 /// The loop's own name is not written in: `for M in ...` rebinds `M`.
 fn plain_assignments(before: &str, construct: &str) -> String {
     // A comment, another line, or a quote can hide a separator or a value.
-    if before.contains(['#', '\n', '\'', '"', '`']) {
+    if before.contains(['#', '\n', '\'', '"', '`', '\\']) {
         return construct.to_owned();
     }
     let iterator = loop_name(construct);
@@ -62,7 +62,7 @@ fn plain_assignments(before: &str, construct: &str) -> String {
 fn literal_value(value: &str) -> bool {
     !value.is_empty()
         && !value.contains([
-            '$', '`', ' ', '\t', ';', '&', '|', '(', ')', '<', '>', '#', '\'', '"',
+            '$', '`', ' ', '\t', ';', '&', '|', '(', ')', '<', '>', '#', '\'', '"', '\\',
         ])
 }
 
@@ -75,9 +75,13 @@ fn body_sets(construct: &str, name: &str) -> bool {
         .split_once(" do")
         .map(|(_, rest)| rest)
         .unwrap_or(construct);
+    // The value may start with a letter, so `NAME=` is a match at its left
+    // edge alone. `M=src/../../.ssh` still changes `M`.
+    let assignments = [format!("{name}="), format!("{name}+=")];
+    if assignments.iter().any(|form| word_starts(body, form)) {
+        return true;
+    }
     let forms = [
-        format!("{name}="),
-        format!("{name}+="),
         format!("read {name}"),
         format!("unset {name}"),
         format!("export {name}"),
@@ -89,6 +93,22 @@ fn body_sets(construct: &str, name: &str) -> bool {
         format!("eval {name}"),
     ];
     forms.iter().any(|form| word_has(body, form))
+}
+
+fn word_starts(text: &str, form: &str) -> bool {
+    let mut rest = text;
+    while let Some(index) = rest.find(form) {
+        let boundary = index == 0
+            || rest[..index]
+                .chars()
+                .next_back()
+                .is_some_and(|c| !(c.is_ascii_alphanumeric() || c == '_'));
+        if boundary {
+            return true;
+        }
+        rest = &rest[index + 1..];
+    }
+    false
 }
 
 fn word_has(text: &str, form: &str) -> bool {
@@ -119,17 +139,6 @@ fn loop_name(construct: &str) -> Option<&str> {
     plain_name(name).then_some(name)
 }
 
-/// Whether `at` sits inside single quotes, where the shell does not expand.
-fn in_single_quotes(chars: &[char], at: usize) -> bool {
-    let mut quoted = false;
-    for character in chars.iter().take(at) {
-        if *character == '\'' {
-            quoted = !quoted;
-        }
-    }
-    quoted
-}
-
 fn plain_name(name: &str) -> bool {
     let mut chars = name.chars();
     matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
@@ -141,12 +150,35 @@ fn replace_name(text: &str, name: &str, value: &str) -> String {
     let name: Vec<char> = name.chars().collect();
     let mut out = String::new();
     let mut index = 0;
+    let mut single = false;
+    let mut double = false;
     while index < chars.len() {
+        let character = chars[index];
+        if !single && character == '\\' {
+            out.push(character);
+            index += 1;
+            if let Some(escaped) = chars.get(index) {
+                out.push(*escaped);
+                index += 1;
+            }
+            continue;
+        }
+        if character == '\'' && !double {
+            single = !single;
+            out.push(character);
+            index += 1;
+            continue;
+        }
+        if character == '"' && !single {
+            double = !double;
+            out.push(character);
+            index += 1;
+            continue;
+        }
         let braced = chars.get(index) == Some(&'$') && chars.get(index + 1) == Some(&'{');
         let start = index + 1 + usize::from(braced);
-        let matches_name = !in_single_quotes(&chars, index)
-            && chars.get(index) == Some(&'$')
-            && chars[start..].starts_with(&name);
+        let matches_name =
+            !single && chars.get(index) == Some(&'$') && chars[start..].starts_with(&name);
         let end = start + name.len();
         let continues = !braced
             && chars
