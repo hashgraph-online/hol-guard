@@ -27,7 +27,7 @@ fn saved(home: &Path) -> Value {
 fn connecting_records_the_pinned_package_version_and_integrity() {
     let home = store();
     let playwright = driver("browser.playwright-mcp").expect("driver");
-    assert!(record(home.path(), playwright, NOW).expect("recorded"));
+    assert!(record(home.path(), playwright, &Pin::shipped(playwright), NOW).expect("recorded"));
     assert_eq!(
         saved(home.path()),
         json!({"drivers": [{
@@ -45,10 +45,16 @@ fn connecting_records_the_pinned_package_version_and_integrity() {
 fn a_second_driver_is_added_and_a_reconnect_replaces_its_own_record() {
     let home = store();
     for driver in &DRIVERS {
-        assert!(record(home.path(), driver, NOW).expect("recorded"));
+        assert!(record(home.path(), driver, &Pin::shipped(driver), NOW).expect("recorded"));
     }
     let playwright = driver("browser.playwright-mcp").expect("driver");
-    assert!(record(home.path(), playwright, "2026-12-15T00:00:00.000000Z").expect("recorded"));
+    assert!(record(
+        home.path(),
+        playwright,
+        &Pin::shipped(playwright),
+        "2026-12-15T00:00:00.000000Z"
+    )
+    .expect("recorded"));
     let drivers = saved(home.path())["drivers"]
         .as_array()
         .cloned()
@@ -72,7 +78,7 @@ fn connecting_a_new_version_keeps_the_record_of_an_older_one() {
         "connected_at": NOW,
     }]})
     .to_string();
-    let merged = merged(Some(&older), playwright, NOW);
+    let merged = merged(Some(&older), playwright, &Pin::shipped(playwright), NOW);
     let versions: Vec<&str> = merged["drivers"]
         .as_array()
         .expect("drivers")
@@ -83,10 +89,25 @@ fn connecting_a_new_version_keeps_the_record_of_an_older_one() {
 }
 
 #[test]
+fn a_record_with_another_integrity_is_not_the_pin() {
+    let playwright = driver("browser.playwright-mcp").expect("driver");
+    let home = store();
+    let shipped = Pin::shipped(playwright);
+    record(home.path(), playwright, &shipped, NOW).expect("record");
+    assert!(is_recorded(home.path(), playwright, &shipped));
+    let mut republished = shipped;
+    republished.integrity = "sha512-other".to_owned();
+    assert!(!is_recorded(home.path(), playwright, &republished));
+    record(home.path(), playwright, &republished, NOW).expect("record");
+    assert!(is_recorded(home.path(), playwright, &republished));
+    assert_eq!(recorded_versions(home.path(), playwright), ["0.0.86"]);
+}
+
+#[test]
 fn without_a_guard_store_nothing_is_created() {
     let home = tempfile::tempdir().expect("guard home");
     let playwright = driver("browser.playwright-mcp").expect("driver");
-    assert!(!record(home.path(), playwright, NOW).expect("no store"));
+    assert!(!record(home.path(), playwright, &Pin::shipped(playwright), NOW).expect("no store"));
     assert!(!home.path().join("guard.db").exists());
 }
 
@@ -99,7 +120,7 @@ fn a_malformed_saved_value_starts_over() {
         r#"{"drivers": "x"}"#,
         r#"{"drivers": [1, "a"]}"#,
     ] {
-        let merged = merged(Some(raw), playwright, NOW);
+        let merged = merged(Some(raw), playwright, &Pin::shipped(playwright), NOW);
         assert_eq!(merged["drivers"].as_array().map(Vec::len), Some(1), "{raw}");
     }
 }
