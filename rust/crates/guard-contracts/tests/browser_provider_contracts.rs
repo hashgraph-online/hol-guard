@@ -250,6 +250,7 @@ fn card_round_trips_and_checks_invariant() {
             BrowserCardChoiceV1::SiteGrant,
         ],
         steps: vec![],
+        step: None,
     };
     assert_eq!(card.profile_line, BrowserCardProfileLineV1::Shared);
     assert!(card.keeps_approval_invariant());

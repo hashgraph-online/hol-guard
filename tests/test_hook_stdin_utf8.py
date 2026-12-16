@@ -65,7 +65,7 @@ def test_failed_native_input_retains_only_event_metadata(monkeypatch: pytest.Mon
     raw = json.dumps({"event": "Stop", "tool_input": {"command": "pwd"}})
     assert native_payload_facts.native_cli_hook_input(raw_text=raw, started_at=10.0) == (
         {"event": "Stop"},
-        (None, 10.0, None),
+        (None, 10.0, None, None),
     )
 
 
@@ -187,12 +187,12 @@ def test_cli_routes_native_stdin_without_rereading_it(
 
     def admit(*, raw_text: str, started_at: float) -> tuple[dict[str, object], native_payload_facts.CliAdmission]:
         assert complete and raw_text == text and started_at == 12.0
-        return _PAYLOAD, ("PreToolUse", 12.3, None)
+        return dict(_PAYLOAD), native_payload_facts.CliAdmission("PreToolUse", 12.3, None)
 
     def review(_args, *, started_at, payload, admission, **_kwargs):
         assert started_at == (12.0 if complete else 10.0)
         assert payload == (_PAYLOAD if complete else {})
-        assert admission == ("PreToolUse", 12.3 if complete else 10.0, None)
+        assert admission == ("PreToolUse", 12.3 if complete else 10.0, None, None)
         return 0
 
     monkeypatch.setattr(commands_hook, "time", SimpleNamespace(monotonic=lambda: now))
@@ -257,7 +257,7 @@ def test_cli_routes_combined_native_stdin_without_reopening_or_readmitting(
     def review(_args, *, started_at, payload, admission, **_kwargs):
         assert started_at == pytest.approx(10.3)
         assert payload == ({"hook_event_name": "PreToolUse"} if expired else original)
-        assert admission == (None if expired else "PreToolUse", pytest.approx(expected_deadline), None)
+        assert admission == (None if expired else "PreToolUse", pytest.approx(expected_deadline), None, None)
         return 0
 
     monkeypatch.setattr(subprocess, "run", run)
@@ -289,7 +289,7 @@ def test_native_cli_input_reads_relative_event_file_in_the_caller_directory(
     result = native_payload_facts.native_cli_hook_input(event_file=str(path), started_at=started_at)
 
     assert result is not None
-    payload, (event, deadline, _) = result
+    payload, (event, deadline, _, _) = result
     assert payload == _PAYLOAD
     assert event == "PreToolUse"
     assert deadline > started_at
@@ -317,7 +317,7 @@ def test_event_file_timeout_never_reopens_the_file_or_restarts_admission(
     def review(_args, *, started_at, admission, payload, **_kwargs):
         assert started_at == 10.0
         assert payload == {}
-        assert admission == ("PreToolUse", 20.0, None)
+        assert admission == ("PreToolUse", 20.0, None, None)
         return 0
 
     monkeypatch.setattr(commands_hook, "route_native_hook", review)
@@ -356,7 +356,7 @@ def test_native_event_file_refusal_does_not_open_the_file_in_python(
 
     def review(_args, *, payload, admission, started_at, **_kwargs):
         assert payload == {}
-        assert admission == ("PreToolUse", started_at, None)
+        assert admission == ("PreToolUse", started_at, None, None)
         return 2
 
     monkeypatch.setattr(Path, "open", reject_python_read)
@@ -384,4 +384,28 @@ def test_native_event_file_respects_an_expired_embedded_limit(monkeypatch: pytes
 
     result = native_payload_facts.native_cli_hook_input(event_file="hook.json", started_at=10.0)
 
-    assert result == ({"hook_event_name": "PreToolUse"}, (None, 10.03, None))
+    assert result == ({"hook_event_name": "PreToolUse"}, (None, 10.03, None, None))
+
+
+@pytest.mark.parametrize("limit", [False, None, -1, 11, "1", float("nan")])
+def test_invalid_capture_limit_expires_without_forwarding_tool_input(monkeypatch, limit):
+    reply = {"payload": _PAYLOAD, "event_name": "PreToolUse", "budget_seconds": 2, "transport_seconds": limit}
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", lambda *_a, **_kw: reply)
+    result = native_payload_facts.native_cli_hook_input(event_file="hook.json", started_at=10.0)
+    assert result == ({"hook_event_name": "PreToolUse"}, (None, 10.0, None, None))
+
+
+def test_capture_uses_native_transport_limit_without_reinterpreting_hints(monkeypatch, tmp_path):
+    payload = {**_PAYLOAD, "cwd": str(tmp_path), "guard_remaining_seconds": 8}
+    reply = {
+        "payload": payload,
+        "event_name": "PreToolUse",
+        "budget_seconds": 0.1,
+        "transport_seconds": 0.03,
+        "use_payload_cwd": True,
+    }
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", lambda *_a, **_kw: reply)
+    monkeypatch.setattr(native_payload_facts, "time", SimpleNamespace(monotonic=lambda: 10.01))
+    monkeypatch.setattr(native_payload_facts, "_cli_admission_wire", lambda *_a: pytest.fail("second admission"))
+    result = native_payload_facts.native_cli_hook_input(event_file="hook.json", started_at=10.0)
+    assert result == (payload, ("PreToolUse", 10.03, None, tmp_path))

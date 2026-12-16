@@ -107,6 +107,22 @@ fn cli_admission_uses_a_bounded_seconds_or_milliseconds_hint() {
 }
 
 #[test]
+fn cli_admission_limits_transport_separately_from_review() {
+    let root = std::env::current_dir().unwrap();
+    for (seconds, expected) in [(0.0, 0.0), (-1.0, 0.05), (3.0, 3.0), (12.0, 10.0)] {
+        let request = json!({
+            "guard_remaining_seconds": seconds,
+            "guard_remaining_ms": 50,
+            "cwd": root,
+        });
+        let reply = cli_admission(request.to_string().as_bytes()).unwrap();
+        assert_eq!(reply["transport_seconds"], expected);
+        assert_eq!(reply["use_payload_cwd"], true);
+        assert!(reply.get("cwd").is_none());
+    }
+}
+
+#[test]
 fn cli_admission_projects_lookup_fields_without_stamping_a_partial_environment_identity() {
     let payload = json!({
         "hook_event_name": "PostToolUse",
