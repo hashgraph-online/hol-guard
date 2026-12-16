@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import multiprocessing
 import queue
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import InitVar, dataclass, replace
 from datetime import datetime, timezone
-from typing import Any, Generic, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
 from .native_continuation_authority import (
     application_projection,
@@ -17,6 +18,21 @@ from .native_continuation_authority import (
     offer_wire,
     result_dto,
 )
+
+if TYPE_CHECKING:
+    from .codex_resume import StoreContinuationPlan
+
+
+class _Cancellation(threading.Event):
+    def __init__(self, cancelled: Callable[[], bool]) -> None:
+        super().__init__()
+        self._cancelled = cancelled
+
+    def is_set(self) -> bool:
+        if not super().is_set() and self._cancelled():
+            self.set()
+        return super().is_set()
+
 
 ContinuationCapability = Literal["suspended-response", "session-resume", "retry-only", "unsupported"]
 ContinuationStatus = Literal[
@@ -97,6 +113,7 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
         *,
         record_attempt: AttemptSink,
         notify_manual_retry: FallbackNotifier,
+        store_plan: StoreContinuationPlan | None = None,
         isolated_plan: ExecutionPlan | None = None,
         isolated_runner: IsolatedRunner[ExecutionPlan] | None = None,
         attached_hook_waits: bool = False,
@@ -104,6 +121,7 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
     ) -> None:
         self._record_attempt: AttemptSink = record_attempt
         self._notify_manual_retry: FallbackNotifier = notify_manual_retry
+        self._store_plan = store_plan
         self._isolated_plan: ExecutionPlan | None = isolated_plan
         self._isolated_runner: IsolatedRunner[ExecutionPlan] | None = isolated_runner
         self._attached_hook_waits: bool = attached_hook_waits
@@ -178,6 +196,33 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
             if evidence is None:
                 raise ValueError("missing continuation failure evidence")
             return replace(evidence, completed_at=self._now())
+
+        if self._store_plan is not None:
+            from .codex_resume import run_store_continuation_plan
+            from .native_process_stop_scope import native_process_stop_scope
+
+            deadline = time.monotonic() + timeout_seconds
+            stop = _Cancellation(cancelled)
+            try:
+                with native_process_stop_scope(stop):
+                    answer = run_store_continuation_plan(
+                        self._store_plan,
+                        offer,
+                        action,
+                        timeout_seconds,
+                        stop_event=stop,
+                        deadline=deadline,
+                        preserve_claim=True,
+                    )
+            except (OSError, RuntimeError, TypeError, ValueError):
+                answer = None
+            if answer is not None and answer.status in ("resumed", "already_resumed"):
+                return answer
+            if stop.is_set():
+                return failure("cancelled")
+            if time.monotonic() >= deadline:
+                return failure("timeout")
+            return answer if answer is not None else failure("adapter_error")
 
         if self._isolated_plan is None or self._isolated_runner is None:
             return failure("unavailable")
