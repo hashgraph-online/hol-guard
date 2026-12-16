@@ -10,7 +10,6 @@ from typing import cast
 
 from jsonschema.exceptions import ValidationError
 
-from codex_plugin_scanner.guard.contracts.guard_cloud_review import validate_exact_command_result
 from codex_plugin_scanner.guard.review_contracts import (
     normalize_remote_approval_decision,
     validated_remote_approval_envelope,
@@ -22,6 +21,7 @@ from codex_plugin_scanner.guard.runtime.cloud_review_event_delivery import (
 )
 from tests.guard_cloud_review_contract import load_fixtures, validate_review_result
 from tests.guard_cloud_review_hardening_support import exact_job_store
+from tests.guard_cloud_review_result_oracle import validate_exact_command_result
 
 _FUZZ_SEED = 0xC10D5EED
 
