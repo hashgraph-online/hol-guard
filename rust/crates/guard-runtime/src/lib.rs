@@ -425,6 +425,7 @@ mod continuation_lineage;
 mod continuation_metadata;
 mod continuation_resolution_copy;
 mod continuation_store;
+mod continuation_worker_client;
 #[cfg(test)]
 mod contributed_mcp_catalog_test_support;
 mod contributed_mcp_decision_op;
