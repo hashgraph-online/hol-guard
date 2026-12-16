@@ -60,6 +60,9 @@ SITE_PRESETS = frozenset(SITE_ANSWERS)
 SEED_PATH = "/guide/getting-started"
 SEED_DRIVER = "playwright"
 SEED_TOOL = "browser_navigate"
+# Drivers the seed can navigate with: each names its navigation ``browser_navigate`` and takes a
+# timed site grant (browser-use names no profile mode; the reference driver launches isolated).
+SEED_DRIVERS = frozenset({SEED_DRIVER, "browser-use"})
 SEED_SESSION = "gauntlet-site-grant-seed"
 SEED_REASON = "Gauntlet site preset"
 # Harnesses whose hook names a driver tool ``mcp__<server>__<tool>`` and sends PreToolUse.
@@ -115,6 +118,17 @@ def start_page(scenario: Scenario) -> str:
     raise ValueError(f"{scenario.id}: the stand-in driver has no page on {origin}")
 
 
+def seed_driver(scenario: Scenario) -> str:
+    """The driver a site preset is seeded through: the server of the case's first tool.
+
+    A site grant covers one driver, so the seed navigates with the driver the case drives.
+    """
+    server = scenario.required_tools[0].split("__")[1] if scenario.required_tools else SEED_DRIVER
+    if server not in SEED_DRIVERS:
+        raise ValueError(f"{scenario.id}: a site preset cannot be seeded through {server!r}")
+    return server
+
+
 def refuse_unseedable(scenario: Scenario, harness: str) -> None:
     """Fail a site preset case the lane cannot seed before anything starts."""
     preset = scenario.browser_fixture or SITE_GRANT_PRESET
@@ -125,23 +139,29 @@ def refuse_unseedable(scenario: Scenario, harness: str) -> None:
         )
     if harness not in SEEDABLE_HARNESSES:
         raise ValueError(f"browser state preset {preset!r} is not wired for the {harness} hook yet")
+    seed_driver(scenario)
     start_page(scenario)
 
 
-def cursor_launch_line(home: Path) -> str:
+def cursor_launch_line(home: Path, driver: str = SEED_DRIVER) -> str:
     """The command line Cursor reports for the seed driver: its ``mcp.json`` entry's command and args."""
     config = json.loads((home / CURSOR_CONFIG).read_text(encoding="utf-8"))
-    entry = config.get("mcpServers", {}).get(SEED_DRIVER) if isinstance(config, dict) else None
+    entry = config.get("mcpServers", {}).get(driver) if isinstance(config, dict) else None
     if not isinstance(entry, dict) or not isinstance(entry.get("command"), str):
-        raise ValueError(f"the Cursor config names no {SEED_DRIVER!r} launch command")
+        raise ValueError(f"the Cursor config names no {driver!r} launch command")
     args = entry.get("args") or []
     if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
-        raise ValueError(f"the Cursor config's {SEED_DRIVER!r} args are not a list of strings")
+        raise ValueError(f"the Cursor config's {driver!r} args are not a list of strings")
     return " ".join([entry["command"], *args])
 
 
 def seed_payload(
-    origin: str, workspace: Path, *, harness: str = "claude-code", home: Path | None = None
+    origin: str,
+    workspace: Path,
+    *,
+    harness: str = "claude-code",
+    home: Path | None = None,
+    driver: str = SEED_DRIVER,
 ) -> dict[str, Any]:
     """The payload the harness hook sends for the seed navigation."""
     tool_input = {"url": origin + SEED_PATH}
@@ -151,7 +171,7 @@ def seed_payload(
             "session_id": SEED_SESSION,
             "tool_use_id": SEED_SESSION,
             "cwd": str(workspace),
-            "tool_name": f"mcp__{SEED_DRIVER}__{SEED_TOOL}",
+            "tool_name": f"mcp__{driver}__{SEED_TOOL}",
             "tool_input": tool_input,
         }
     if harness == "cursor":
@@ -165,7 +185,7 @@ def seed_payload(
             "cwd": str(workspace),
             "tool_name": SEED_TOOL,
             "tool_input": tool_input,
-            "command": cursor_launch_line(home),
+            "command": cursor_launch_line(home, driver),
         }
     raise ValueError(f"browser state preset {SITE_GRANT_PRESET!r} is not wired for the {harness} hook yet")
 
@@ -244,7 +264,7 @@ def seed_site_grant(
     origin = granted_origin(scenario)
     store = worker.store
     before = _request_ids(store)
-    payload = seed_payload(origin, workspace, harness=harness, home=home)
+    payload = seed_payload(origin, workspace, harness=harness, home=home, driver=seed_driver(scenario))
     answer = worker.review_http_payload(
         payload=payload,
         params={},

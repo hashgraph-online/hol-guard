@@ -18,9 +18,13 @@
 //! one audit event that names a pinned host but only digests an unknown one.
 
 pub mod audit;
+pub mod audit_chain;
 pub mod audit_log;
 pub mod authority;
 mod authority_validity;
+mod cloud_lend;
+mod cloud_sign;
+pub mod cluster_lend;
 pub mod code_host;
 mod code_host_graphql;
 mod code_host_graphql_parse;
@@ -30,13 +34,19 @@ mod code_host_value;
 pub mod credential;
 pub mod custody;
 pub mod discover;
+pub mod effect_policy_file;
+pub mod effect_release;
+pub mod environment_file;
+pub mod exchange;
 pub mod gate;
 pub mod host;
+pub mod http_effect;
 pub mod known_secret;
 mod lend;
 mod limits;
 pub mod outbox;
 mod outbox_classify;
+mod outbox_effect;
 mod outbox_http;
 mod outbox_queue;
 pub mod outbox_remote;
@@ -59,10 +69,13 @@ pub mod session;
 pub mod splice;
 mod terminate;
 
-pub use audit::{Audit, Event, NoAudit};
+pub use audit::{Audit, Event, NoAudit, Unwritable};
 pub use audit_log::FileAudit;
 pub use authority::{Authority, AuthorityError};
+pub use cluster_lend::{Cluster, ClusterAuthentication};
 pub use credential::{Credentials, Lent};
+pub use effect_release::{EffectRelease, HeldEffect, Release};
+pub use exchange::Exchanges;
 pub use host::{Destination, Host};
 pub use outbox::{LiteralScreen, Outbox, OutboxConfig};
 pub use outbox_queue::Held;
@@ -70,7 +83,7 @@ pub use outbox_remote::{PinnedRemote, Remote, OUTBOX_HOST};
 pub use pins::{PinInputs, PinSource, Pins};
 pub use policy::{Context, Profile, Refusal, Route};
 pub use resolve::{Resolve, SystemResolver};
-pub use server::{Broker, Config, Parts, Reserved};
+pub use server::{Broker, Completer, Config, Parts, Reserved};
 pub use session::Session;
 
 /// The TLS client configuration the broker uses toward real hosts: the

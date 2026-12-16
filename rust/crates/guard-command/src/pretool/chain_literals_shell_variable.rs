@@ -15,6 +15,9 @@
 //! the same lists), a family a program does read in lower case (npm reads
 //! `npm_config_*`), or a name that marks a credential or a proxy.
 
+#[path = "author_names.rs"]
+pub(crate) mod author_names;
+
 use super::{listed, ordinary_name, CREDENTIAL_MARKERS, SPECIAL_NAMES};
 use crate::command_compatibility::environment;
 
@@ -78,7 +81,7 @@ fn lowercase_ordinary_name(name: &str) -> bool {
             .any(|prefix| upper.starts_with(prefix))
         && !CREDENTIAL_MARKERS
             .split_ascii_whitespace()
-            .any(|marker| upper.contains(marker))
+            .any(|marker| author_names::carries_marker(&upper, marker))
         && !environment::trust_anchor_environment_name(name)
         && !environment::endpoint_steering_environment_name(name)
         && !environment::credential_routing_environment_name(name)

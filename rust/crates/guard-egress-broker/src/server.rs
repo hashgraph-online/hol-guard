@@ -167,21 +167,51 @@ impl Broker {
         self.shared.unidentified.load(Ordering::SeqCst)
     }
 
-    /// Replay a push the session's outbox holds, now that it is
-    /// authorized, and keep the remote's answer for the box's retry. The
-    /// remote's HTTP status, or `None` when nothing is held under `digest`.
-    pub fn complete(&self, session: &Session, digest: &str) -> Option<u16> {
+    /// Replay a push the session's outbox holds, when a saved answer or
+    /// grant covers it, and keep the remote's answer for the box's retry.
+    /// `None` when nothing is held under `digest`, or nothing covers it.
+    pub fn complete(&self, session: &Session, digest: &str) -> Option<crate::outbox::Replayed> {
+        self.completer().complete(session, digest)
+    }
+
+    /// What replays held pushes, kept apart from the broker so a replay
+    /// runs without the lock its owner keeps the broker under.
+    pub fn completer(&self) -> Completer {
+        Completer {
+            shared: self.shared.clone(),
+        }
+    }
+}
+
+/// Replays the pushes a session's outbox holds. See [`Broker::complete`].
+#[derive(Clone)]
+pub struct Completer {
+    shared: Arc<Shared>,
+}
+
+impl Completer {
+    pub fn complete(&self, session: &Session, digest: &str) -> Option<crate::outbox::Replayed> {
         let outbox = session.context.outbox.as_deref()?;
         let transport = crate::outbox_remote::Transport {
             shared: &self.shared,
             session,
             program: outbox.git(),
         };
-        let (class, stored) = crate::outbox::complete(outbox, &transport, digest)?;
+        let crate::outbox::Completed::Replayed {
+            class,
+            stored,
+            sent,
+        } = crate::outbox::complete(outbox, &transport, digest, true)
+        else {
+            return None;
+        };
         let mut event = audit::event(&session.id, &Route::Outbox, None, 0, 0);
         event.effect = Some(class.id());
         self.shared.audit.record(&event);
-        Some(stored.status)
+        Some(crate::outbox::Replayed {
+            status: stored.status,
+            sent,
+        })
     }
 }
 
@@ -409,6 +439,7 @@ pub(crate) fn open_upstream(
     // One deadline covers the lookup and every attempt: a name with many
     // unreachable addresses holds its places for one connect timeout, not
     // one per address.
+    audit::admit(shared.audit.as_ref(), &session.id, route, destination)?;
     let deadline = std::time::Instant::now() + shared.config.connect_timeout;
     let addresses: Vec<SocketAddr> = if destination.host.is_local() {
         destination

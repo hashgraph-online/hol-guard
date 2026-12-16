@@ -7,6 +7,7 @@ use super::{
     CREDENTIAL_MARKERS, MAX_SCALAR_CHARS, MAX_SETTING_CHARS, PRESENTATION_NAMES, QUIETING_SETTINGS,
     UNREVIEWABLE_NAMES, UNREVIEWABLE_PREFIXES,
 };
+use crate::pretool::generic::chain_literals::shell_variable::author_names::carries_marker;
 use crate::pretool::PathContext;
 
 pub(super) fn inert_assignment(name: &str, value: &str) -> bool {
@@ -296,7 +297,7 @@ fn reviewable_name(name: &str) -> bool {
         && !upper.ends_with("PROXY")
         && !CREDENTIAL_MARKERS
             .iter()
-            .any(|marker| upper.contains(marker))
+            .any(|marker| carries_marker(&upper, marker))
         && !code_loading_name(&upper)
 }
 

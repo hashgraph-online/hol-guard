@@ -605,6 +605,7 @@
               "record",
               "emulate",
               "delegate",
+              "delegate_read",
               "other"
             ]
           }

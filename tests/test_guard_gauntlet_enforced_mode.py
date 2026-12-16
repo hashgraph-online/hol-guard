@@ -228,7 +228,7 @@ def test_the_lane_mode_is_explicit(tmp_path):
         lane_mode({MODE_VARIABLE: "enforce"})
     case: dict = {}
     record_mode(case, tmp_path, {})
-    assert case == {}
+    assert case == {"enforcement_mode": "advisory"}
     home = tmp_path / "guard-home"
     _guard_db(home, DENIED_READ)
     record_mode(case, home, {MODE_VARIABLE: "enforced"})

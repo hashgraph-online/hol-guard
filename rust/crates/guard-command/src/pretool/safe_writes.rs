@@ -175,12 +175,11 @@ fn bounded_write_target(
                 && home_spelling_matches_target(&target, &canonical, home_dir, home)
                 && !home_execution_control_target(&canonical, home, &workspace, literal_names)
         });
-    // A plan note is a document, not harness configuration, so it is the one
-    // thing the harness-directory and hidden-name screens let through.
-    let plan_note = !directory
-        && verified_home
-            .as_deref()
-            .is_some_and(|home| plan_notes::plan_note_path(&canonical, home));
+    // A plan note, or the folder a plan keeps its notes in, is no harness
+    // configuration, so it is the one thing the harness-directory and hidden-name screens let through.
+    let plan_note = verified_home
+        .as_deref()
+        .is_some_and(|home| plan_notes::plan_path(&canonical, home, directory));
     // Plugins, hooks, settings and instruction files that a harness loads on
     // its next start are reviewed even inside the workspace.
     if !plan_note

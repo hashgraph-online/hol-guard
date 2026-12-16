@@ -14,6 +14,8 @@ const ID_LEN: usize = 40;
 const MAX_PKT: usize = 65520;
 /// The most ref updates one push may carry.
 pub(crate) const MAX_UPDATES: usize = 64;
+// A review shows every update of the largest push the outbox takes.
+const _: () = assert!(MAX_UPDATES <= guard_contracts::MAX_PREVIEW_ITEMS);
 const MAX_REF: usize = 255;
 const MAX_OPTIONS: usize = 32;
 /// The capabilities a push may announce. Anything else is a protocol the

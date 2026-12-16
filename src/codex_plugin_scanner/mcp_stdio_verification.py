@@ -11,9 +11,14 @@ import tempfile
 from pathlib import Path
 
 from .integrations.scanner_subprocess import run_bounded_scanner_process, scrubbed_scanner_env
-from .mcp_stdio_protocol import (
+from .mcp_skill_integrity import SkillSnapshot, skill_origin
+from .mcp_stdio_capabilities import (
     _DISCOVERY_FIELDS,
     MCP_PROTOCOL_VERSIONS,
+    _valid_legacy_mcp_initialization,
+    _valid_modern_mcp_discovery,
+)
+from .mcp_stdio_protocol import (
     _complete_list_result,
     _lifecycle_result,
     _mcp_probe_input,
@@ -22,7 +27,6 @@ from .mcp_stdio_protocol import (
     _mcp_trace_summary,
     _McpDiscoveryPages,
     _tool_inventory,
-    _valid_modern_mcp_discovery,
 )
 from .verification_case import RuntimeTrace, VerificationCase
 
@@ -71,12 +75,24 @@ def probe_mcp_stdio_server(
     server: object,
     *,
     skill_uri: str | None = None,
+    expected_origin: str | None = None,
 ) -> tuple[list[VerificationCase], RuntimeTrace | None]:
     command, command_error = _resolve_mcp_stdio_command(plugin_dir, server)
     if command is None:
         return [
             VerificationCase(
                 "mcp", f"stdio execution:{name}", False, command_error or "Unsafe MCP stdio command", "sandbox"
+            )
+        ], None
+    origin = skill_origin(name, command, skill_uri) if skill_uri is not None else None
+    if expected_origin is not None and origin != expected_origin.lower():
+        return [
+            VerificationCase(
+                "mcp",
+                "Skill origin",
+                False,
+                "Skill address or launch command changed. Server was not started.",
+                "skill-origin-changed",
             )
         ], None
     launch_failure = VerificationCase(
@@ -139,8 +155,7 @@ def probe_mcp_stdio_server(
                 return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
         replies = _mcp_responses_by_id(messages)
         init_result = _lifecycle_result(replies)
-        negotiated_version = init_result.get("protocolVersion") if init_result is not None else None
-        if negotiated_version == MCP_PROTOCOL_VERSIONS[1]:
+        if _valid_legacy_mcp_initialization(init_result):
             protocol_version = MCP_PROTOCOL_VERSIONS[1]
     capabilities = init_result.get("capabilities") if isinstance(init_result, dict) else None
     allowed_capabilities = {"tools", "resources", "prompts", "logging", "completions", "tasks", "extensions"}
@@ -155,8 +170,9 @@ def probe_mcp_stdio_server(
         required_fields.add("skills")
     successful_fields = pages.completed_fields(replies) if protocol_version else set()
     invalid_tools = False
+    analyzer_unavailable = False
     if protocol_version and "tools" in required_fields | successful_fields:
-        from .mcp_tool_schema import has_tool_schema, valid_tool_schemas
+        from .mcp_tool_schema import SchemaAnalyzerUnavailableError, has_tool_schema, valid_tool_schemas
 
         tools = []
         for request_id in pages.requests["tools"]:
@@ -165,20 +181,29 @@ def probe_mcp_stdio_server(
                 tools.extend(page["tools"])
         modern = protocol_version == MCP_PROTOCOL_VERSIONS[0]
         invalid_tools = not all(has_tool_schema(tool, modern=modern) for tool in tools)
-        if "tools" in successful_fields and (invalid_tools or not valid_tool_schemas(tools)):
-            successful_fields.remove("tools")
-            invalid_tools = True
-    discovery_complete = required_fields.issubset(successful_fields)
+        if "tools" in successful_fields:
+            try:
+                invalid_tools = invalid_tools or not valid_tool_schemas(tools)
+            except SchemaAnalyzerUnavailableError:
+                analyzer_unavailable = True
+            if invalid_tools or analyzer_unavailable:
+                successful_fields.remove("tools")
+    discovery_complete = not analyzer_unavailable and required_fields.issubset(successful_fields)
     incomplete_pages = any(
         page_result.get("nextCursor") is not None
         for field in required_fields - successful_fields
         for request_id in pages.requests[field]
         if (page_result := _complete_list_result(replies.get(request_id, {}), field, pages.protocol)) is not None
     )
+    discovery_classification = "protocol"
     if discovery_complete:
+        discovery_classification = "read-only-probe"
         discovery_message = f"MCP discovery responses were observed for {', '.join(sorted(successful_fields))}"
         if "skills" in successful_fields and skill_uri is None:
             discovery_message += ". Skill discovery inspected metadata only"
+    elif analyzer_unavailable:
+        discovery_classification = "unavailable"
+        discovery_message = "Tool schema analyzer unavailable. Reinstall the scanner with its dependencies and retry."
     elif invalid_tools:
         discovery_message = "Check tool schemas for invalid fields, unsupported dialects or excessive complexity"
     elif incomplete_pages:
@@ -212,6 +237,7 @@ def probe_mcp_stdio_server(
         digest.update(inventory_hash.encode("ascii"))
     skill_status = None
     manifest_hash = None
+    snapshot = None
     if skill_uri is not None:
         skill_status = "unavailable"
         if result.returncode == 0 and not result.timed_out:
@@ -222,10 +248,16 @@ def probe_mcp_stdio_server(
             else []
         )
         digest.update(json.dumps([name, skill_uri, skill_status, verified_files], ensure_ascii=True).encode("ascii"))
-        if verified_files and discovery_complete:
+        if verified_files and discovery_complete and origin is not None:
             # The trace includes diagnostics and response order, which can change independently of the files.
             manifest = json.dumps(["mcp-skill-v1", name, skill_uri, verified_files], separators=(",", ":"))
             manifest_hash = hashlib.sha256(manifest.encode("ascii")).hexdigest()
+            hints = pages.skill_cache(replies)
+            if hints is None:
+                digest.update(b"skill-cache-invalid")
+            else:
+                snapshot = SkillSnapshot(origin, manifest_hash, len(verified_files), *hints)
+                digest.update(json.dumps(snapshot.to_payload(), sort_keys=True).encode("ascii"))
     trace = RuntimeTrace(
         component="mcp",
         name="stdio",
@@ -242,6 +274,7 @@ def probe_mcp_stdio_server(
         discovery_complete=discovery_complete,
         evidence_hash=digest.hexdigest(),
         skill_manifest_sha256=manifest_hash,
+        skill_snapshot=snapshot,
         tool_inventory_sha256=inventory_hash,
         captured_stdout_bytes=stdout_size,
         captured_stderr_bytes=len(stderr),
@@ -285,7 +318,7 @@ def probe_mcp_stdio_server(
             f"stdio discovery:{name}",
             discovery_complete,
             discovery_message,
-            "read-only-probe" if discovery_complete else "protocol",
+            discovery_classification,
         ),
         VerificationCase(
             "mcp",
@@ -312,4 +345,14 @@ def probe_mcp_stdio_server(
                 f"skill-{skill_status}",
             )
         )
+        if manifest_hash is not None and snapshot is None:
+            cases.append(
+                VerificationCase(
+                    "mcp",
+                    f"stdio skill cache:{name}",
+                    False,
+                    "Return valid ttlMs and cacheScope on every resources/read response. Refetch before use.",
+                    "skill-cache-invalid",
+                )
+            )
     return cases, trace
