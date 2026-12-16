@@ -199,3 +199,7 @@ pub(in crate::pretool) fn package_profile(reason: &str) -> bool {
 pub(in crate::pretool) fn redirected_profile(reason: &str) -> bool {
     package_profile(reason) || reason == "native_pytest_readonly_containment_required"
 }
+
+#[cfg(test)]
+#[path = "redirect_join_tests.rs"]
+mod tests;
