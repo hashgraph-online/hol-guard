@@ -156,7 +156,6 @@ fn wait_for_harness(received: &AtomicI32, backend: u32) {
 
 #[test]
 fn a_stop_signal_reaches_a_running_harness_without_waiting_for_the_loop() {
-    use std::os::unix::process::ExitStatusExt;
     let stop = StopSignals::default();
     // No harness yet: the signal is kept for it.
     deliver(&stop, nix::sys::signal::Signal::SIGINT as i32);
