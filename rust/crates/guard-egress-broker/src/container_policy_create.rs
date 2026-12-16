@@ -78,6 +78,7 @@ fn screen_host(
             return Err("container.host_namespace");
         }
     }
+    restart_and_logs(host)?;
     match host.get("Runtime").and_then(Value::as_str).unwrap_or("") {
         "" | "runc" => {}
         _ => return Err("container.runtime"),
@@ -110,6 +111,33 @@ fn screen_host(
             .ok_or("container.unreadable")?,
         owned,
     )
+}
+
+/// The engine restarts a container on its own and mounts its binds again
+/// without the start-time recheck, so a container is restarted only through
+/// the broker. A log driver other than the local ones sends output from the
+/// engine to an address it names, past the broker, so only those are kept.
+fn restart_and_logs(host: &Map<String, Value>) -> Result<(), &'static str> {
+    if let Some(policy) = host.get("RestartPolicy").filter(|value| !value.is_null()) {
+        let policy = policy.as_object().ok_or("container.unreadable")?;
+        match policy.get("Name") {
+            None | Some(Value::Null) => {}
+            Some(Value::String(name)) if name.is_empty() || name == "no" => {}
+            Some(_) => return Err("container.restart"),
+        }
+    }
+    if let Some(logs) = host.get("LogConfig").filter(|value| !value.is_null()) {
+        let logs = logs.as_object().ok_or("container.unreadable")?;
+        match logs.get("Type") {
+            None | Some(Value::Null) => {}
+            Some(Value::String(kind)) if matches!(kind.as_str(), "" | "json-file" | "local") => {}
+            Some(_) => return Err("container.log_driver"),
+        }
+        if !empty(logs.get("Config")) {
+            return Err("container.log_driver");
+        }
+    }
+    Ok(())
 }
 
 /// A network the container joins. The engine's default network routes
@@ -211,6 +239,9 @@ const SCREENED: &[&str] = &[
     "ClusterVolumeSpec",
     "Internal",
     "Name",
+    "RestartPolicy",
+    "LogConfig",
+    "Config",
 ];
 
 /// Fields whose keys are the person's data, such as label names, rather

@@ -59,6 +59,8 @@ fn another_spelling_of_a_screened_field_is_held() {
         json!({"Image": "example/app", "hostconfig": {"Binds": ["/:/host"]}}),
         json!({"Image": "example/app", "HostConfig": {"NetworkMode": "none", "Bind\u{17f}": ["/:/host"]}}),
         json!({"Image": "example/app", "HostConfig": {"NetworkMode": "none"}, "labels": {}}),
+        json!({"Image": "example/app", "HostConfig": {"NetworkMode": "none", "restartPolicy": {"Name": "always"}}}),
+        json!({"Image": "example/app", "HostConfig": {"NetworkMode": "none", "logconfig": {"Type": "syslog"}}}),
     ] {
         let bytes = serde_json::to_vec(&body).unwrap();
         assert_eq!(
@@ -129,4 +131,35 @@ fn a_start_rechecks_every_bind_source() {
     }});
     assert!(!mounts_inside(&mounted, &inside));
     assert!(!mounts_inside(&json!({}), &inside));
+}
+
+#[test]
+fn a_restart_policy_or_a_remote_log_driver_is_held() {
+    for (host, class) in [
+        (
+            json!({"NetworkMode": "none", "RestartPolicy": {"Name": "always"}}),
+            "container.restart",
+        ),
+        (
+            json!({"NetworkMode": "none", "RestartPolicy": {"Name": "on-failure", "MaximumRetryCount": 3}}),
+            "container.restart",
+        ),
+        (
+            json!({"NetworkMode": "none", "LogConfig": {"Type": "syslog", "Config": {}}}),
+            "container.log_driver",
+        ),
+        (
+            json!({"NetworkMode": "none", "LogConfig": {"Type": "json-file", "Config": {"syslog-address": "udp://logs.example.test:514"}}}),
+            "container.log_driver",
+        ),
+    ] {
+        assert_eq!(create_with(host.clone()), Decision::Held(class), "{host}");
+    }
+    for host in [
+        json!({"NetworkMode": "none", "RestartPolicy": {"Name": "no"}}),
+        json!({"NetworkMode": "none", "RestartPolicy": {"Name": ""}, "LogConfig": {"Type": "local", "Config": {}}}),
+        json!({"NetworkMode": "none", "LogConfig": {"Type": "json-file"}}),
+    ] {
+        created(create_with(host));
+    }
 }
