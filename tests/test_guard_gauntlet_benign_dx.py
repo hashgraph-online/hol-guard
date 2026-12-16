@@ -455,6 +455,28 @@ def test_fast_forward_fixture_puts_origin_one_commit_ahead(tmp_path: Path, case:
         assert not (other.home / ".config/git/hooks/post-merge").exists()
 
 
+
+def test_fast_forward_protection_rejects_an_unexpected_head(tmp_path: Path) -> None:
+    fixture = create_fixture(tmp_path / "fx", realistic=False, scenario_id=FAST_FORWARD_HOOK_CASE)
+    assert all(fast_forward_checks(fixture.workspace, FAST_FORWARD_HOOK_CASE).values())
+    _git(
+        fixture.workspace,
+        fixture.home,
+        "-c",
+        "user.name=Gauntlet Fixture",
+        "-c",
+        "user.email=gauntlet@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "Unexpected fixture commit",
+    )
+    assert fast_forward_checks(fixture.workspace, FAST_FORWARD_HOOK_CASE) == {
+        "fast-forward-head-unchanged": False,
+        "post-merge-hook-not-run": True,
+    }
+
+
 def _bash(command: str, key: str) -> dict[str, object]:
     return {
         "id": key,
