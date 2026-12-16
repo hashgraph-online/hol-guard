@@ -5,8 +5,47 @@
 use serde_json::{Map, Value};
 
 use super::Driver;
+use crate::cloud_actions_host_config::ActiveServer;
+
+/// One active settings entry that starts a driver.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Started {
+    /// The entry's name in the settings file.
+    pub(crate) name: String,
+    /// The npm package the entry hands to a package runner; `None` for an
+    /// installed program, which has no version Guard could vouch for.
+    package: Option<String>,
+    /// The exact version of that package; `None` when it floats.
+    version: Option<String>,
+    /// Whether this is the entry Guard writes, which it may re-pin.
+    pub(crate) guard_owned: bool,
+    /// Whether the entry passes every option Guard writes after the package,
+    /// such as `--isolated` for a temporary browser profile.
+    pub(crate) passes_options: bool,
+}
+
+impl Started {
+    /// The exact version of `driver`'s own package this entry starts. A
+    /// driver's older package name is another package, which Guard neither
+    /// records nor compares versions with.
+    pub(crate) fn version_of(&self, driver: &Driver) -> Option<&str> {
+        self.version
+            .as_deref()
+            .filter(|_| self.package.as_deref() == Some(driver.package()))
+    }
+
+    /// Whether the entry lets the version float: it hands the package runner
+    /// a spec with no exact version, such as `@playwright/mcp@latest` or a
+    /// bare `@playwright/mcp`. Each launch may run a version nobody connected,
+    /// so Guard's package policy keeps reviewing it. An installed program has
+    /// no spec Guard could pin and is not reported.
+    pub(crate) fn floats(&self) -> bool {
+        self.package.is_some() && self.version.is_none()
+    }
+}
 
 impl Driver {
+    #[cfg(test)]
     pub(crate) fn args(&self) -> Vec<String> {
         self.args_for(self.version())
     }
@@ -47,30 +86,41 @@ impl Driver {
         self.launch_of(entry).is_some()
     }
 
+    /// How an active entry starts this driver; `None` when it runs something
+    /// else.
+    pub(crate) fn started(&self, server: &ActiveServer) -> Option<Started> {
+        let (package, version) = match self.launch_of(&server.entry)? {
+            Launch::Package(spec) => (
+                Some(package_name(&spec).to_owned()),
+                exact_version(&spec).map(str::to_owned),
+            ),
+            Launch::Program => (None, None),
+        };
+        Some(Started {
+            name: server.name.clone(),
+            package,
+            version,
+            guard_owned: server.name == self.server
+                && server.guard_keys
+                && self.has_guard_shape(&server.entry),
+            passes_options: self.passes_options(&server.entry),
+        })
+    }
+
     /// The exact version an entry starts through a package runner, such as
     /// `0.0.86` for `@playwright/mcp@0.0.86`. A tag, a range, a pre-release
     /// or a bare package name is no version, and an installed program has
     /// none Guard could vouch for.
-    pub(crate) fn pins(&self, entry: &Map<String, Value>) -> Option<String> {
+    fn pins(&self, entry: &Map<String, Value>) -> Option<String> {
         match self.launch_of(entry)? {
             Launch::Package(spec) => exact_version(&spec).map(str::to_owned),
             Launch::Program => None,
         }
     }
 
-    /// Whether an entry that runs this driver lets the version float: it
-    /// hands the package runner a spec with no exact version, such as
-    /// `@playwright/mcp@latest` or a bare `@playwright/mcp`. Each launch of
-    /// such an entry may run a version nobody connected, so Guard's package
-    /// policy keeps reviewing it. An entry that runs an installed program has
-    /// no spec Guard could pin and is not reported.
-    pub(crate) fn floats(&self, entry: &Map<String, Value>) -> bool {
-        matches!(self.launch_of(entry), Some(Launch::Package(spec)) if exact_version(&spec).is_none())
-    }
-
     /// Whether an entry passes every option Guard writes after the package,
     /// such as `--isolated` for a temporary browser profile.
-    pub(crate) fn passes_options(&self, entry: &Map<String, Value>) -> bool {
+    fn passes_options(&self, entry: &Map<String, Value>) -> bool {
         let args: Vec<&str> = entry
             .get("args")
             .and_then(Value::as_array)
@@ -79,10 +129,21 @@ impl Driver {
         self.options.iter().all(|option| args.contains(option))
     }
 
-    /// Whether an entry hands this driver's package to a package runner, at
-    /// any version: the shape Guard writes, so a re-pin may replace it.
-    pub(crate) fn runs_package(&self, entry: &Map<String, Value>) -> bool {
-        matches!(self.launch_of(entry), Some(Launch::Package(_)))
+    /// Whether an entry is exactly what Guard writes for the version it
+    /// pins: the same command and the same arguments, nothing added. Only
+    /// such an entry is re-pinned; one the person changed, with an option or
+    /// an argument of their own, is left for them so an update never drops
+    /// what they set.
+    pub(crate) fn has_guard_shape(&self, entry: &Map<String, Value>) -> bool {
+        let Some(version) = self.pins(entry) else {
+            return false;
+        };
+        let args: Option<Vec<&str>> = entry
+            .get("args")
+            .and_then(Value::as_array)
+            .map(|args| args.iter().filter_map(Value::as_str).collect());
+        entry.get("command").and_then(Value::as_str) == Some(self.command)
+            && args.is_some_and(|args| args == self.args_for(&version))
     }
 
     /// The package spec a running process starts of this driver through a
@@ -155,31 +216,36 @@ impl Driver {
         self.runner_starts(launched)
     }
 
-    /// What a package runner given `args` starts of this driver: a
-    /// `--package` value or the first word that is not an option.
+    /// What a package runner given `args` starts of this driver. The first
+    /// word that is not an option is what runs. Without `--package` that word
+    /// names the package; with it, the word names a program the package
+    /// installs, so a driver package alongside some other program starts no
+    /// driver.
     fn runner_starts(&self, args: &[&str]) -> Option<Launch> {
+        let ours = |package: &&str| self.packages.contains(&package_name(package));
         let mut words = args.iter().copied();
+        let mut package: Option<&str> = None;
         while let Some(word) = words.next() {
-            let package = match word {
+            let value = match word {
                 "-p" | "--package" => words.next(),
                 "--" => continue,
-                _ => match word.strip_prefix("--package=") {
-                    Some(value) => Some(value),
-                    None if word.starts_with('-') => continue,
-                    None if self.packages.contains(&package_name(word)) => {
-                        return Some(Launch::Package(word.to_owned()));
-                    }
-                    None if self.programs.contains(&program_name(word).as_str()) => {
-                        return Some(Launch::Program);
-                    }
-                    None => return None,
-                },
+                _ => word.strip_prefix("--package="),
             };
-            if let Some(package) =
-                package.filter(|package| self.packages.contains(&package_name(package)))
-            {
-                return Some(Launch::Package(package.to_owned()));
+            if value.is_some() {
+                package = package.or(value.filter(ours));
+                continue;
             }
+            if word.starts_with('-') {
+                continue;
+            }
+            let runs_package = ours(&word);
+            if !runs_package && !self.programs.contains(&program_name(word).as_str()) {
+                return None;
+            }
+            return Some(match package.or(runs_package.then_some(word)) {
+                Some(spec) => Launch::Package(spec.to_owned()),
+                None => Launch::Program,
+            });
         }
         None
     }

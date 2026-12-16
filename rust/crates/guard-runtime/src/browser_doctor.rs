@@ -221,7 +221,7 @@ fn entry_checks(plan: &Plan) -> Vec<Check> {
             ),
             connect_fix(driver, plan.harness),
         )
-    } else if let Some(version) = &plan.pinned_launch {
+    } else if let Some(version) = plan.pinned_launch() {
         pass(
             "pinned",
             format!("The entry pins {}@{version}.", driver.package()),
@@ -235,7 +235,7 @@ fn entry_checks(plan: &Plan) -> Vec<Check> {
         )
     });
     if driver.isolated() {
-        checks.push(if plan.isolated_launch == Some(true) {
+        checks.push(if plan.isolated_launch() {
             pass("profile", "The driver uses its own temporary browser profile (--isolated).".to_owned())
         } else {
             fail("profile", "The entry runs the driver without --isolated, so it can use your everyday browser profile.".to_owned(), format!("Add --isolated after the package in the entry, or run `hol-guard browser connect {} --harness {}` to rewrite it.", driver.id, plan.harness))

@@ -44,7 +44,7 @@ fn a_version_past_the_cool_down_from_the_same_publisher_is_available() {
         UpdateCheck::Available {
             version: "1.1.0".to_owned(),
             integrity: "sha512-1.1.0".to_owned(),
-            same_publisher: true,
+            same_publisher: Some(true),
         }
     );
     assert_eq!(answer.to_json()["state"], "available");
@@ -94,7 +94,7 @@ fn a_publisher_change_is_never_offered_in_one_click() {
     assert!(matches!(
         answer,
         UpdateCheck::Available {
-            same_publisher: false,
+            same_publisher: Some(false),
             ..
         }
     ));
@@ -106,10 +106,11 @@ fn a_publisher_change_is_never_offered_in_one_click() {
     assert!(matches!(
         unknown,
         UpdateCheck::Available {
-            same_publisher: false,
+            same_publisher: None,
             ..
         }
     ));
+    assert_eq!(unknown.to_json()["state"], "publisher_unknown");
 }
 
 #[test]
@@ -126,6 +127,10 @@ fn pre_releases_and_older_versions_are_never_offered() {
     assert_eq!(stable("1.2"), None);
     assert_eq!(stable("1.2.3.4"), None);
     assert_eq!(stable("1.10.0"), Some([1, 10, 0]));
+    assert_eq!(stable("999999999.0.0"), Some([999_999_999, 0, 0]));
+    for refused in ["01.2.3", "1.02.3", "1.2.00", "1234567890.0.0"] {
+        assert_eq!(stable(refused), None, "{refused}");
+    }
 }
 
 #[test]

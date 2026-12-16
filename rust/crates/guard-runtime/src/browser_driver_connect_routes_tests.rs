@@ -4,11 +4,17 @@ use std::fs;
 use serde_json::{json, Value};
 
 use super::{
-    answer, connections_with, owns, ConnectContext, CONNECT, CONNECTIONS, CONNECT_PREVIEW, UPDATES,
+    answer, connections_with, needs_ledger, owns, registry_driver, ConnectContext, CONNECT,
+    CONNECTIONS, CONNECT_PREVIEW, UPDATES,
 };
 use crate::browser_driver_connect::Environment;
 use crate::daemon_route_paths::browser_connect_session_allowed;
 use crate::provider_integration_proof::ProofLedger;
+
+#[path = "browser_driver_connect_entries_tests.rs"]
+mod entries;
+#[path = "browser_driver_connect_routes_restart_tests.rs"]
+mod restart;
 
 struct Rig {
     home: tempfile::TempDir,
@@ -401,35 +407,75 @@ fn a_hand_pin_from_another_publisher_says_so_on_the_card() {
 }
 
 #[test]
-fn a_tool_still_running_the_old_server_is_told_to_restart() {
-    let rig = Rig::new();
-    let args = crate::browser_driver_connect::driver("browser.playwright-mcp")
-        .unwrap()
-        .args();
-    let settings = json!({"mcpServers": {"playwright": {"command": "npx", "args": args}}});
-    fs::write(rig.home.path().join(".claude.json"), settings.to_string()).unwrap();
-    let words = |line: &str| line.split(' ').map(str::to_owned).collect();
-    let old = [
-        crate::browser_driver_running::Proc {
-            pid: 10,
-            parent: None,
-            argv: words("claude"),
-        },
-        crate::browser_driver_running::Proc {
-            pid: 11,
-            parent: Some(10),
-            argv: words("npx -y @playwright/mcp@0.0.70"),
-        },
-    ];
-    let reply = connections_with(&rig.environment, &old);
-    let rows = reply.body["connections"].as_array().unwrap();
-    let claude = rows
+fn each_ai_tool_is_checked_against_the_version_it_starts() {
+    let mut rig = Rig::new();
+    with_store(&rig);
+    confirmed(
+        &mut rig,
+        &json!({"driver": "playwright", "harness": "codex"}),
+    );
+    confirmed(
+        &mut rig,
+        &json!({"driver": "playwright", "harness": "cursor"}),
+    );
+    rig.registry = Some(registry_with_newer("maintainer"));
+    let pinned = json!({"driver": "playwright", "harness": "cursor", "version": "99.0.0"});
+    confirmed(&mut rig, &pinned);
+    let (status, updates) = rig.call(UPDATES, &json!({}));
+    assert_eq!(status, 200, "{updates}");
+    let rows = updates["updates"].as_array().unwrap();
+    let behind = rows
         .iter()
-        .find(|row| row["harness"] == "claude-code" && row["driver"] == "browser.playwright-mcp")
-        .unwrap();
-    assert_eq!(claude["restart"]["restart_required"], true);
-    assert!(rows
+        .find(|row| row["pinned_version"] == "0.0.86")
+        .expect("the AI tool left on the shipped version keeps its row");
+    assert_eq!(behind["harnesses"], json!(["codex"]), "{updates}");
+    assert_eq!(behind["update"]["state"], "available", "{updates}");
+    assert_eq!(behind["update"]["version"], "99.0.0");
+    let moved = rows
         .iter()
-        .filter(|row| row["harness"] != "claude-code")
-        .all(|row| row["restart"].is_null()));
+        .find(|row| row["pinned_version"] == "99.0.0")
+        .expect("the re-pinned AI tool has its own row");
+    assert_eq!(moved["harnesses"], json!(["cursor"]), "{updates}");
+    assert_eq!(moved["update"]["state"], "current", "{updates}");
+}
+
+#[test]
+fn an_update_never_rewrites_an_entry_the_person_changed() {
+    let mut rig = Rig::new();
+    with_store(&rig);
+    let settings = r#"{"mcpServers": {"playwright": {"command": "npx", "args": ["-y", "@playwright/mcp@0.0.86", "--isolated", "--browser", "firefox"]}}}"#;
+    fs::write(rig.home.path().join(".claude.json"), settings).unwrap();
+    rig.registry = Some(registry_with_newer("maintainer"));
+    let pinned = json!({"driver": "playwright", "harness": "claude-code", "version": "99.0.0"});
+    let (status, preview) = rig.call(CONNECT_PREVIEW, &pinned);
+    assert_eq!(status, 200, "{preview}");
+    assert_ne!(preview["action"], "repin", "{preview}");
+    assert_eq!(preview["action"], "conflict", "{preview}");
+    assert_eq!(
+        fs::read_to_string(rig.home.path().join(".claude.json")).unwrap(),
+        settings
+    );
+}
+
+#[test]
+fn only_a_hand_pinned_preview_or_connect_reads_the_registry_before_the_lock() {
+    assert!(needs_ledger(CONNECT_PREVIEW) && needs_ledger(CONNECT));
+    assert!(!needs_ledger(UPDATES) && !needs_ledger(CONNECTIONS));
+    let pinned = br#"{"driver": "playwright", "harness": "codex", "version": "99.0.0"}"#;
+    let found = registry_driver(CONNECT_PREVIEW, pinned).map(|driver| driver.id);
+    assert_eq!(found, Some("browser.playwright-mcp"));
+    assert_eq!(
+        registry_driver(CONNECT, pinned).map(|driver| driver.id),
+        found
+    );
+    let shipped = crate::browser_driver_connect::driver("playwright").unwrap();
+    let at_shipped =
+        json!({"driver": "playwright", "harness": "codex", "version": shipped.version()});
+    assert!(registry_driver(CONNECT_PREVIEW, at_shipped.to_string().as_bytes()).is_none());
+    assert!(registry_driver(
+        CONNECT_PREVIEW,
+        br#"{"driver": "playwright", "harness": "codex"}"#
+    )
+    .is_none());
+    assert!(registry_driver(UPDATES, pinned).is_none());
 }

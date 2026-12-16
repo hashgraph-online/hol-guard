@@ -26,6 +26,49 @@ pub(crate) struct ServerPlan {
     pub(crate) entry: Value,
 }
 
+/// One server entry an AI tool starts.
+pub(crate) struct ActiveServer {
+    pub(crate) name: String,
+    pub(crate) entry: Map<String, Value>,
+    /// Whether the entry has exactly the keys Guard writes, so replacing it
+    /// drops no setting of the person's.
+    pub(crate) guard_keys: bool,
+}
+
+/// The entries in `text` that are not turned off; none for an AI tool Guard
+/// does not edit or settings it cannot read.
+pub(crate) fn active_servers(ai_tool: &str, text: &str) -> Vec<ActiveServer> {
+    let Some(tool) = tool(ai_tool) else {
+        return Vec::new();
+    };
+    let written = Fields::Bridge {
+        command: String::new(),
+        args: Vec::new(),
+    }
+    .wanted(tool);
+    document(tool, text)
+        .and_then(|document| servers(tool, &document))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(_, entry)| !turned_off(entry))
+        .filter_map(|(name, entry)| match entry {
+            Value::Object(entry) => Some(ActiveServer {
+                guard_keys: same_keys(&written, &entry),
+                name,
+                entry,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether `existing` has exactly the keys of the entry Guard writes.
+fn same_keys(written: &Value, existing: &Map<String, Value>) -> bool {
+    written.as_object().is_some_and(|written| {
+        written.len() == existing.len() && written.keys().all(|key| existing.contains_key(key))
+    })
+}
+
 /// The plan for adding `name` launching `command args`; `None` for an AI tool
 /// Guard does not edit. `launches` says whether an existing entry already runs
 /// the same server under any name.
@@ -116,10 +159,10 @@ pub(crate) fn plan_server_replace(
         .and_then(|document| servers(tool, &document).map(|servers| (document, servers)))
         .ok()?;
     let existing = present.get(name)?.as_object()?;
-    let same_keys = entry.as_object().is_some_and(|wanted| {
-        wanted.len() == existing.len() && wanted.keys().all(|key| existing.contains_key(key))
-    });
-    if !same_keys || !replaceable(existing) || Value::Object(existing.clone()) == entry {
+    if !same_keys(&entry, existing)
+        || !replaceable(existing)
+        || Value::Object(existing.clone()) == entry
+    {
         return None;
     }
     let rendered = render_named_edit(tool, before, name, &fields)

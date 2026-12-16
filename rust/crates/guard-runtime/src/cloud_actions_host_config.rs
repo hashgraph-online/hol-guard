@@ -27,7 +27,8 @@ use self::address::{display_url, points_at};
 use self::fields::{guard_fields, Fields};
 use self::json_text::{dump_like, is_blank, json_root, lookup, parse_json, set, upsert, Node};
 pub(crate) use self::server::{
-    entry_turned_off, plan_server_replace, plan_server_text, ServerPlan,
+    active_servers, entry_turned_off, plan_server_replace, plan_server_text, ActiveServer,
+    ServerPlan,
 };
 use self::toml_text::{toml_edit_entry, toml_remove_entry};
 

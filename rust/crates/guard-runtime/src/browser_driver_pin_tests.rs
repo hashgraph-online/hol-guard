@@ -1,4 +1,9 @@
+use std::path::Path;
+
 use chrono::{DateTime, Utc};
+use guard_command::egress_caller::EgressPolicy;
+use guard_command::restricted_archive::RestrictedArchiveDownload;
+use guard_contracts::{EgressNeedV1, EgressOutcomeV1, EgressSuppliedV1};
 use serde_json::{json, Map, Value};
 
 use super::*;
@@ -154,4 +159,129 @@ fn an_unreadable_registry_refuses_a_hand_pin() {
     let driver = &DRIVERS[0];
     let failure = requested(driver.id, Some("99.1.0"), &|_| None).unwrap_err();
     assert_eq!(failure.code, "registry_unavailable");
+}
+
+#[test]
+fn a_version_that_cannot_be_pinned_is_refused_without_a_registry_read() {
+    let reads = std::cell::Cell::new(0);
+    let registry = |_: &Driver| {
+        reads.set(reads.get() + 1);
+        None
+    };
+    for version in ["latest", "^1.2.3", "1.2", "1.2.3-beta.1", "01.2.3"] {
+        assert_eq!(
+            code(
+                requested(DRIVERS[0].id, Some(version), &registry)
+                    .map(|pin| pin.expect("a named version"))
+            ),
+            "version_invalid",
+            "{version}"
+        );
+    }
+    assert_eq!(reads.get(), 0);
+}
+
+/// A caller that answers every exchange with the next canned outcome.
+struct Canned {
+    outcomes: Vec<EgressOutcomeV1>,
+    asked: Vec<EgressNeedV1>,
+    supplied: Vec<EgressSuppliedV1>,
+}
+
+impl Canned {
+    fn new(outcomes: Vec<EgressOutcomeV1>) -> Self {
+        Self {
+            outcomes,
+            asked: Vec::new(),
+            supplied: Vec::new(),
+        }
+    }
+}
+
+impl CallerEgress for Canned {
+    fn spool_dir(&self) -> &Path {
+        Path::new("")
+    }
+
+    fn fulfil(&mut self, needs: &[EgressNeedV1]) -> Result<(), &'static str> {
+        for need in needs {
+            self.asked.push(need.clone());
+            self.supplied.push(EgressSuppliedV1 {
+                class: need.class.clone(),
+                method: need.method.clone(),
+                url: need.url.clone(),
+                body_sha256: need.body_sha256.clone(),
+                occurrence: need.occurrence,
+                outcome: self.outcomes.remove(0),
+            });
+        }
+        Ok(())
+    }
+
+    fn supplied(&self) -> &[EgressSuppliedV1] {
+        &self.supplied
+    }
+
+    fn claim_archives(
+        &mut self,
+        _descriptors: Option<&Value>,
+    ) -> Result<Vec<RestrictedArchiveDownload>, &'static str> {
+        Err("no archive is downloaded")
+    }
+}
+
+fn response(status: u16, body: &str) -> EgressOutcomeV1 {
+    EgressOutcomeV1::Response {
+        status,
+        headers: std::collections::BTreeMap::new(),
+        body: Some(body.to_owned()),
+        body_file: None,
+    }
+}
+
+#[test]
+fn the_registry_read_is_performed_by_the_caller_and_answered() {
+    let driver = &DRIVERS[0];
+    let published = document(driver, &[]);
+    let body = Value::Object(published.clone()).to_string();
+    let mut caller = Canned::new(vec![response(200, &body)]);
+    assert_eq!(
+        registry_document_through(driver, &mut caller),
+        Some(published.clone())
+    );
+    assert_eq!(caller.asked.len(), 1);
+    assert_eq!(caller.asked[0].method, "GET");
+    assert_eq!(
+        caller.asked[0].url,
+        "https://registry.npmjs.org/@playwright%2fmcp"
+    );
+    // A gateway error is retried through the same caller.
+    let mut busy = Canned::new(vec![
+        response(503, ""),
+        response(503, ""),
+        response(200, &body),
+    ]);
+    assert_eq!(
+        registry_document_through(driver, &mut busy),
+        Some(published)
+    );
+    assert_eq!(busy.asked.len(), 3);
+}
+
+#[test]
+fn a_network_policy_that_refuses_the_registry_leaves_it_unread() {
+    struct NoPublicRegistry;
+    impl EgressPolicy for NoPublicRegistry {
+        fn validate(&self, _url: &str) -> Result<(), String> {
+            Err("managed_public_registry_disabled".to_owned())
+        }
+    }
+    let driver = &DRIVERS[0];
+    let mut refused = CallerEgressFulfilment::new(&NoPublicRegistry);
+    assert_eq!(registry_document_through(driver, &mut refused), None);
+    let mut unreadable = CallerEgressFulfilment::refusing("managed_policy_unreadable");
+    assert_eq!(registry_document_through(driver, &mut unreadable), None);
+    // A caller that cannot answer leaves nothing behind for the next read.
+    let mut later = Canned::new(vec![response(200, "{}")]);
+    assert!(registry_document_through(driver, &mut later).is_some());
 }

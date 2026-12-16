@@ -73,7 +73,9 @@ pub(crate) fn run_in(
         Ok(plan) => plan,
         Err(failure) => return fail(failure.code, &failure.message, out, err),
     };
-    let pinned = (!plan.pin.is_shipped(plan.driver)).then_some(plan.pin.version.as_str());
+    // Any version named on the command line stays in the link, the shipped
+    // one too: naming it is what moves an entry Guard pinned elsewhere back.
+    let pinned = request.pin.map(|_| plan.pin.version.as_str());
     let home = Path::new(guard_home);
     let records_only = plan.records_only(home);
     let link = if plan.writes() || records_only {
@@ -101,11 +103,16 @@ pub(crate) fn run_in(
         };
         answer["written"] = json!(false);
         answer["records_only"] = json!(records_only);
+        answer["unrecorded_version"] = json!(plan.unrecorded_version(home));
+        answer["unrecorded_note"] = json!(plan.unrecorded_note(home));
         let _ = writeln!(out, "{answer}");
         return 0;
     }
     let reason = gap.as_ref().map(|(_, message)| message.as_str());
     let _ = out.write_all(render(&plan, url.map(String::as_str), reason).as_bytes());
+    if let Some(note) = plan.unrecorded_note(home) {
+        let _ = writeln!(out, "\n{note}");
+    }
     0
 }
 
@@ -116,12 +123,6 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>, reason: Option<&str>) -> S
     let harness = connect::harness_label(plan.harness).unwrap_or(plan.harness);
     let restart = connect::restart_note(plan.harness);
     match plan.server.action {
-        "already_connected" if !plan.floating.is_empty() => format!(
-            "{driver} is already connected to {harness} as {}.\n{}\nSettings file: {}\n{restart}\n",
-            plan.server.connected_as.join(", "),
-            connect::pin_note(plan.driver),
-            plan.path.display(),
-        ),
         // A link or a link failure here means the pinned version is not
         // recorded yet, so the AI tool's launch of it is still reviewed.
         "already_connected" if link.is_some() || reason.is_some() => {
@@ -137,16 +138,23 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>, reason: Option<&str>) -> S
             };
             format!(
                 "{driver} is already connected to {harness} as {}, but Guard has not recorded \
-                 version {}, so starting it is still reviewed.\n{confirm}\n{restart}\n",
+                 version {}, so starting it is still reviewed.\n\n{}{confirm}\n{restart}\n",
                 plan.server.connected_as.join(", "),
-                plan.driver.version(),
+                plan.pin.version,
+                floating_note(plan),
             )
         }
+        "already_connected" if !plan.floating.is_empty() => format!(
+            "{driver} is already connected to {harness} as {}.\n{}\nSettings file: {}\n{restart}\n",
+            plan.server.connected_as.join(", "),
+            connect::pin_note(plan.driver),
+            plan.path.display(),
+        ),
         "already_connected" => format!(
             "{driver} is already connected to {harness} as {}.\n{restart}\n",
             plan.server.connected_as.join(", ")
         ),
-        "create_file" | "add" => {
+        "create_file" | "add" | "repin" => {
             let entry = serde_json::to_string_pretty(&plan.server.entry)
                 .unwrap_or_else(|_| Value::Null.to_string());
             let confirm = match link {
@@ -161,8 +169,17 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>, reason: Option<&str>) -> S
                 ),
             };
             let profile = isolated_note(plan);
+            let heading = if plan.server.action == "repin" {
+                format!(
+                    "Change {driver} in {harness} to version {}",
+                    plan.pin.version
+                )
+            } else {
+                format!("Connect {driver} to {harness}")
+            };
+            let others = floating_note(plan);
             format!(
-                "Connect {driver} to {harness}\n\nSettings file: {}\nServer {}:\n{entry}\n\n{profile}{confirm}\n{restart}\n",
+                "{heading}\n\nSettings file: {}\nServer {}:\n{entry}\n\n{profile}{others}{confirm}\n{restart}\n",
                 plan.path.display(),
                 plan.driver.server,
             )
@@ -176,6 +193,18 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>, reason: Option<&str>) -> S
             plan.path.display()
         ),
     }
+}
+
+/// The entries left starting the driver without an exact version.
+fn floating_note(plan: &Plan) -> String {
+    if plan.floating.is_empty() {
+        return String::new();
+    }
+    format!(
+        "Guard does not change {}, which also starts this driver.\n{}\n\n",
+        plan.floating.join(", "),
+        connect::pin_note(plan.driver)
+    )
 }
 
 /// What the entry's browser can see, so nobody assumes it shares their tabs.

@@ -19,6 +19,9 @@ use crate::{
 
 #[path = "browser_cli_args.rs"]
 mod args;
+#[cfg(test)]
+#[path = "browser_cli_connect_tests.rs"]
+mod connect_tests;
 #[path = "browser_cli_render.rs"]
 mod render;
 #[cfg(test)]

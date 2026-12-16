@@ -4,8 +4,9 @@
 //! public registry's document for the driver package and says what the
 //! Browser area may offer: nothing, a newer version still inside the
 //! cool-down, a newer version from the same publisher that one click may
-//! re-pin, or a newer version from another publisher, which is never offered
-//! in one click and can only be pinned by hand with its own card.
+//! re-pin, or a newer version from another publisher, or one whose publisher
+//! cannot be compared, which is never offered in one click and can only be
+//! pinned by hand with its own card.
 
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Map, Value};
@@ -33,12 +34,14 @@ pub(crate) enum UpdateCheck {
         version: String,
         offered_after: DateTime<Utc>,
     },
-    /// A newer version past the cool-down; one click may re-pin it when
-    /// `same_publisher`, else only a by-hand pin with its own card.
+    /// A newer version past the cool-down; one click may re-pin it only
+    /// when `same_publisher` is `Some(true)`, else only a by-hand pin with
+    /// its own card. `None` means the registry does not name the publisher
+    /// of one of the two versions.
     Available {
         version: String,
         integrity: String,
-        same_publisher: bool,
+        same_publisher: Option<bool>,
     },
 }
 
@@ -71,13 +74,16 @@ pub(crate) fn releases(document: &Map<String, Value>) -> Vec<Release> {
 }
 
 /// A stable `major.minor.patch` version as numbers; `None` for a
-/// pre-release, build tag or anything else, which is never offered.
+/// pre-release, build tag or anything else, which is never offered. A part
+/// with a leading zero or more than nine digits is refused too: the registry
+/// publishes no such version, and the connect page's address refuses it.
 pub(crate) fn stable(version: &str) -> Option<[u64; 3]> {
     let mut parts = version.split('.');
     let mut numbers = [0_u64; 3];
     for number in &mut numbers {
         let part = parts.next()?;
-        if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+        let digits = !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+        if !digits || part.len() > 9 || (part.len() > 1 && part.starts_with('0')) {
             return None;
         }
         *number = part.parse().ok()?;
@@ -113,8 +119,9 @@ pub(crate) fn check(pinned: &str, releases: &[Release], now: DateTime<Utc>) -> U
         .iter()
         .find(|(_, _, published, _)| *published + cool_down <= now)
     {
-        let same_publisher =
-            pinned_publisher.is_some() && release.publisher.as_deref() == pinned_publisher;
+        let same_publisher = pinned_publisher
+            .zip(release.publisher.as_deref())
+            .map(|(pinned, offered)| pinned == offered);
         return UpdateCheck::Available {
             version: release.version.clone(),
             integrity: (*integrity).to_owned(),
@@ -148,7 +155,11 @@ impl UpdateCheck {
                 same_publisher,
                 ..
             } => json!({
-                "state": if *same_publisher { "available" } else { "publisher_changed" },
+                "state": match same_publisher {
+                    Some(true) => "available",
+                    Some(false) => "publisher_changed",
+                    None => "publisher_unknown",
+                },
                 "version": version,
                 "same_publisher": same_publisher,
             }),

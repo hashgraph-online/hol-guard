@@ -64,6 +64,9 @@ export type BrowserConnectPreview = {
   floatingEntries: string[];
   /** What to change so those entries start the connected version. */
   pinNote: string | null;
+  /** A version an entry starts that Guard never recorded, and how to record it. */
+  unrecordedVersion: string | null;
+  unrecordedNote: string | null;
   /** The entry already starts the pinned version; confirming only records it. */
   recordsOnly: boolean;
   pin: BrowserDriverPin | null;
@@ -138,6 +141,8 @@ export function normalizePreview(payload: unknown): BrowserConnectPreview {
     restartNote: text(payload.restart_note) ?? "Restart the AI tool to load the browser tools.",
     floatingEntries: texts(payload.floating_entries),
     pinNote: text(payload.pin_note),
+    unrecordedVersion: text(payload.unrecorded_version),
+    unrecordedNote: text(payload.unrecorded_note),
     recordsOnly: payload.records_only === true,
     pin: normalizePin(payload.pin),
     challenge: text(payload.challenge),
@@ -169,16 +174,18 @@ export async function previewBrowserConnect(target: BrowserConnectTarget): Promi
  * Writes the previewed entry and answers whether Guard recorded the driver
  * version. A file changed since the preview answers `settings_changed` (409);
  * a confirmation that only records answers `driver_not_recorded` (503) when
- * the store cannot be written.
+ * the store cannot be written. `version` is the one the link named, sent
+ * even when it is the shipped version: naming it is what moves an entry Guard
+ * pinned at another version back.
  */
-export async function confirmBrowserConnect(preview: BrowserConnectPreview): Promise<{ driverRecorded: boolean; wrote: string[] }> {
+export async function confirmBrowserConnect(preview: BrowserConnectPreview, version?: string): Promise<{ driverRecorded: boolean; wrote: string[] }> {
   if (preview.challenge === null) throw new BrowserConnectError("browser_nothing_to_change", 400);
   const answer = await post("/v1/browser/drivers/connect", {
     driver: preview.driverId,
     harness: preview.harness,
     before_sha256: preview.beforeSha256,
     proof: preview.challenge,
-    ...(preview.pin && !preview.pin.shipped ? { version: preview.pin.version } : {}),
+    ...(version ? { version } : {}),
   });
   const wrote = isRecord(answer.wrote) ? texts(answer.wrote.lines) : [];
   return { driverRecorded: answer.driver_recorded === true, wrote };
@@ -189,15 +196,17 @@ export type BrowserDriverUpdate = {
   driver: string;
   label: string;
   pinnedVersion: string | null;
-  /** AI tools whose settings already start this driver. */
+  /** AI tools that start this version from the entry Guard wrote, which one click re-pins. */
   harnesses: string[];
+  /** AI tools that start it from an entry of the person's own, changed only by hand. */
+  manualHarnesses: string[];
   /** `waiting` is younger than the cool-down and is not offered yet. */
-  state: "current" | "waiting" | "available" | "publisher_changed" | "unknown";
+  state: "current" | "waiting" | "available" | "publisher_changed" | "publisher_unknown" | "unknown";
   version: string | null;
   offeredAfter: string | null;
 };
 
-const UPDATE_STATES: readonly BrowserDriverUpdate["state"][] = ["current", "waiting", "available", "publisher_changed", "unknown"];
+const UPDATE_STATES: readonly BrowserDriverUpdate["state"][] = ["current", "waiting", "available", "publisher_changed", "publisher_unknown", "unknown"];
 
 export function normalizeUpdates(payload: unknown): BrowserDriverUpdate[] {
   if (!isRecord(payload) || !Array.isArray(payload.updates)) return [];
@@ -212,6 +221,7 @@ export function normalizeUpdates(payload: unknown): BrowserDriverUpdate[] {
       label: text(row.label) ?? driver,
       pinnedVersion: text(row.pinned_version),
       harnesses: texts(row.harnesses),
+      manualHarnesses: texts(row.manual_harnesses),
       state,
       version: text(update.version),
       offeredAfter: text(update.offered_after),

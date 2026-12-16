@@ -156,7 +156,7 @@ pub(crate) fn stale(environment: &Environment, procs: &[Proc]) -> Vec<Stale> {
                 if plan.server.action != "already_connected" {
                     return None;
                 }
-                let pinned = plan.pinned_launch?;
+                let pinned = plan.pinned_launch()?.to_owned();
                 let running = stale_spec(procs, harness, driver, &pinned)?;
                 Some(Stale {
                     driver: driver.id,

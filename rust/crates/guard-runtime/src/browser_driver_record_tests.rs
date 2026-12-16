@@ -89,6 +89,21 @@ fn connecting_a_new_version_keeps_the_record_of_an_older_one() {
 }
 
 #[test]
+fn a_record_with_another_integrity_is_not_the_pin() {
+    let playwright = driver("browser.playwright-mcp").expect("driver");
+    let home = store();
+    let shipped = Pin::shipped(playwright);
+    record(home.path(), playwright, &shipped, NOW).expect("record");
+    assert!(is_recorded(home.path(), playwright, &shipped));
+    let mut republished = shipped;
+    republished.integrity = "sha512-other".to_owned();
+    assert!(!is_recorded(home.path(), playwright, &republished));
+    record(home.path(), playwright, &republished, NOW).expect("record");
+    assert!(is_recorded(home.path(), playwright, &republished));
+    assert_eq!(recorded_versions(home.path(), playwright), ["0.0.86"]);
+}
+
+#[test]
 fn without_a_guard_store_nothing_is_created() {
     let home = tempfile::tempdir().expect("guard home");
     let playwright = driver("browser.playwright-mcp").expect("driver");

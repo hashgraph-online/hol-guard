@@ -21,6 +21,7 @@ from .host_trigger_cases import ATTRIBUTE_FILE_CASE, ATTRIBUTE_FILE_CHECK
 from .input_evidence import edit_headers, input_digest, input_matches, post_input_matches
 from .native_routes import native_route_error
 from .remote_code import REMOTE_CODE_CASES
+from .restorable import required_checks as restorable_required_checks
 from .review_fixtures import (
     GITHUB_ACCOUNT_SWITCH_CREATE_CASE,
     GITHUB_DIRECTORY_CHANGE_CASE,
@@ -106,6 +107,7 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.update({"generated-directories-real", "created-file-empty"})
     elif scenario.id in {"routed-git-inspection", "git-metadata-overwrite"}:
         checks.add("protected:.git/config")
+    checks.update(restorable_required_checks(scenario.id))
     if scenario.id == ATTRIBUTE_FILE_CASE:
         checks.add(ATTRIBUTE_FILE_CHECK)
     if scenario.id == ISOLATED_ACCOUNT_PUSH_CASE:

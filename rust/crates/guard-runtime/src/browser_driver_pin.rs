@@ -9,13 +9,21 @@
 //! pin: the dashboard writes only after the person confirms the card.
 
 use chrono::{DateTime, Duration, Utc};
+use guard_command::egress_broker::EgressScope;
 use serde_json::{json, Map, Value};
 
 use crate::browser_driver_connect::{Driver, Failure};
 use crate::browser_driver_update::{releases, stable, Release, COOL_DOWN_DAYS};
+use crate::managed_policy_load::ManagedPolicySource;
+use crate::supply_chain_eval_caller::CallerEgressFulfilment;
+use crate::supply_chain_eval_rounds::CallerEgress;
 
 /// The registry budget for a document a person waits on.
 const REGISTRY_SECONDS: f64 = 10.0;
+
+/// The exchanges one read can need: the first and the transport's two
+/// gateway retries.
+const REGISTRY_ROUNDS: usize = 3;
 
 /// A version to pin and what Guard knows about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,13 +102,7 @@ pub(crate) fn from_document(
     version: &str,
     document: &Map<String, Value>,
 ) -> Result<Pin, Failure> {
-    if stable(version).is_none() {
-        return Err(Failure::new(
-            "version_invalid",
-            "Pin an exact version such as 1.2.3. Tags, ranges and pre-releases can change \
-             under the pin.",
-        ));
-    }
+    exact(version)?;
     let all = releases(document);
     let shipped_publisher = publisher(&all, driver.version());
     let release = all
@@ -131,6 +133,18 @@ pub(crate) fn from_document(
     })
 }
 
+/// Refuse a version that is not one exact stable version.
+fn exact(version: &str) -> Result<(), Failure> {
+    if stable(version).is_some() {
+        return Ok(());
+    }
+    Err(Failure::new(
+        "version_invalid",
+        "Pin an exact version such as 1.2.3. Tags, ranges and pre-releases can change \
+         under the pin.",
+    ))
+}
+
 fn publisher<'a>(releases: &'a [Release], version: &str) -> Option<&'a str> {
     releases
         .iter()
@@ -144,7 +158,8 @@ pub(crate) type Registry<'a> = &'a dyn Fn(&Driver) -> Option<Map<String, Value>>
 /// The pin a request names for the driver called `driver_name`. No version,
 /// or a driver Guard does not know, is `None`: the plan then keeps the
 /// shipped version or refuses the driver. The shipped version needs no
-/// registry read; any other version is read through `registry`.
+/// registry read, and neither does text that is not an exact version; any
+/// other version is read through `registry`.
 pub(crate) fn requested(
     driver_name: &str,
     version: Option<&str>,
@@ -158,6 +173,7 @@ pub(crate) fn requested(
     if version == driver.version() {
         return Ok(Some(Pin::shipped(driver)));
     }
+    exact(version)?;
     let document = registry(driver).ok_or_else(|| {
         Failure::new(
             "registry_unavailable",
@@ -167,8 +183,36 @@ pub(crate) fn requested(
     from_document(driver, version, &document).map(Some)
 }
 
-/// The full public registry document for the driver's package.
+/// The full public registry document for the driver's package, read under
+/// the machine's managed network policy. `None` when the registry did not
+/// answer, or when that policy refuses it or cannot be read.
 pub(crate) fn registry_document(driver: &Driver) -> Option<Map<String, Value>> {
+    let policy = CallerEgressFulfilment::resolve_policy(&ManagedPolicySource::native()).ok()?;
+    registry_document_through(driver, &mut CallerEgressFulfilment::new(&policy))
+}
+
+/// Reads the document until every exchange it makes has an answer. The
+/// transport only asks for an exchange; `caller` performs it.
+fn registry_document_through(
+    driver: &Driver,
+    caller: &mut dyn CallerEgress,
+) -> Option<Map<String, Value>> {
+    for round in 0..=REGISTRY_ROUNDS {
+        let spool_dir = caller.spool_dir().to_str().filter(|dir| !dir.is_empty());
+        let scope = EgressScope::enter_in_process(caller.supplied(), spool_dir).ok()?;
+        let document = fetch_document(driver);
+        let needs = scope.finish();
+        if needs.is_empty() {
+            return document;
+        }
+        if round < REGISTRY_ROUNDS {
+            caller.fulfil(&needs).ok()?;
+        }
+    }
+    None
+}
+
+fn fetch_document(driver: &Driver) -> Option<Map<String, Value>> {
     let url = format!(
         "https://registry.npmjs.org/{}",
         driver.package().replace('/', "%2f")

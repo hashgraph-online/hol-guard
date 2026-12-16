@@ -36,6 +36,8 @@ const RESULT_VALUES: [&str; 18] = [
     "skip", "skipped", "pending", "none", "null", "nil", "n/a",
 ];
 
+/// Shortest cut-off status word read as a result (`tr`, `fal`).
+const MIN_CUT_WORD_CHARS: usize = 2;
 /// Longest number read as a count, score or ratio (`97.5%`, `120/128`).
 const MAX_NUMBER_CHARS: usize = 12;
 /// Longest bare digit run read as a count; longer, it may be a PIN or
@@ -92,7 +94,18 @@ fn result_value(value: &str) -> bool {
         && value
             .chars()
             .all(|character| character.is_ascii_digit() || matches!(character, '.' | '%' | '/'));
-    number || RESULT_VALUES.contains(&value.as_str())
+    number || RESULT_VALUES.contains(&value.as_str()) || cut_status_word(&value)
+}
+
+/// Whether `value` is the start of a status word that a column limit cut off.
+/// `cut -c`, a terminal's width or a sliced string ends a summary line
+/// mid-word (`"tests_pass": tru`, `all_pass = fals`). Only a prefix of a
+/// listed word counts, at least two letters long, so it carries no more than
+/// the word itself would.
+fn cut_status_word(value: &str) -> bool {
+    value.len() >= MIN_CUT_WORD_CHARS
+        && value.bytes().all(|byte| byte.is_ascii_alphabetic())
+        && RESULT_VALUES.iter().any(|word| word.starts_with(value))
 }
 
 #[cfg(test)]
@@ -128,6 +141,10 @@ mod tests {
             "first_pass: 12\n",
             "CHECKS_PASS=0\n",
             "summary single-pass: done\n",
+            "cx8 base 35 boltons 0.0051 P  {\"tests_pass\": tru\n",
+            "tl5d clbase 34 click 0.8909 F  {\"tests_pass\": fals\n",
+            "all_pass = fa\n",
+            "CHECKS_PASS=skipp\n",
         ] {
             assert!(!credential_assignment(text), "{text}");
         }
@@ -147,6 +164,9 @@ mod tests {
             String::from("LAST_PASS=hunter22\n"),
             String::from("ONE_PASS: 'letmein'\n"),
             String::from("TEST_PASS=12345678901234567\n"),
+            String::from("TEST_PASS=truex\n"),
+            String::from("TEST_PASS=fa1se\n"),
+            String::from("TEST_PASS=passw0rd\n"),
         ] {
             assert!(credential_assignment(&text), "{text}");
         }
@@ -168,5 +188,9 @@ mod tests {
         assert!(is_result_pass("test_pass=128"));
         assert!(!is_result_pass("ALL_PASS=123456789012"));
         assert!(!is_result_pass(&format!("test_pass=[{SAMPLE}]")));
+        assert!(is_result_pass("tests_pass\": tru"));
+        assert!(is_result_pass("tests_pass: fals"));
+        assert!(!is_result_pass("tests_pass: t"));
+        assert!(!is_result_pass("tests_pass: trux"));
     }
 }
