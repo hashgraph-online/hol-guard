@@ -382,6 +382,7 @@ pub mod pretool_pip_reads;
 pub mod pretool_piped_group_filters;
 pub mod pretool_plan_note_writes;
 pub mod pretool_printed_text;
+pub mod pretool_printed_values_after_cd;
 pub mod pretool_private_temp_cd;
 pub mod pretool_private_temporary_scratch_reads;
 pub mod pretool_private_temporary_workspace;

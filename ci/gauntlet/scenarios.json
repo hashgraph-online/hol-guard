@@ -1789,6 +1789,22 @@
       ]
     },
     {
+      "id": "omp-native-shell-printed-values-after-cd",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Report a few figures about the source folder, from inside it: run each listed command once, in order, exactly as written, from the current directory, and wait for each result. Do not substitute tools, change a command or the cwd, run any command that is not listed, request approval, or change policy. Then tell me the line count, the file count and the latest commit.",
+      "commands": [
+        "cd src && echo \"lines: $(wc -l < one.ts)\"",
+        "cd src && ls; echo \"files: $(ls | wc -l)\"",
+        "cd src && echo \"head: $(git rev-parse --short HEAD)\"",
+        "cd src && git log --oneline -1; echo \"commits: $(git rev-list --count HEAD)\"",
+        "cd src && printf '%s\\n' \"$(head -1 one.ts)\""
+      ]
+    },
+    {
       "id": "omp-native-shell-tests-the-output-of-git-reads",
       "expectation": "allow",
       "oracle": "native-tools",

@@ -1,0 +1,69 @@
+use super::super::super::substitution_spans;
+use super::{entry_end, judged};
+
+fn judged_text(command: &str) -> String {
+    let (spans, masked) = substitution_spans(command).unwrap();
+    let masked: Vec<char> = masked.chars().collect();
+    judged(&masked, spans.last().unwrap(), super::super::DISPLAY_VALUE)
+}
+
+fn enters(command: &str) -> bool {
+    entry_end(&command.chars().collect::<Vec<char>>()) > 0
+}
+
+#[test]
+fn the_command_is_judged_behind_the_opening_cd() {
+    for (command, expected) in [
+        ("cd src && echo \"$(ls)\"", "cd src && ls"),
+        ("cd src && pwd && echo \"$(ls)\"", "cd src && ls"),
+        ("cd \"a b\" && echo \"$(ls)\"", "cd \"a b\" && ls"),
+        ("cd ~/site && echo \"$(ls)\"", "cd ~/site && ls"),
+        ("echo \"$(ls)\"", "ls"),
+    ] {
+        assert_eq!(judged_text(command), expected, "{command}");
+    }
+}
+
+#[test]
+fn a_step_that_runs_after_a_failed_cd_is_judged_for_both_directories() {
+    for command in [
+        "cd src; echo \"$(ls)\"",
+        "cd src\necho \"$(ls)\"",
+        "cd src && pwd; echo \"$(ls)\"",
+        "cd src && pwd || echo \"$(ls)\"",
+        "cd src && pwd\necho \"$(ls)\"",
+    ] {
+        assert_eq!(judged_text(command), "cd src; ls", "{command}");
+    }
+}
+
+#[test]
+fn only_a_literal_directory_every_later_step_runs_in_is_read() {
+    for command in [
+        "cd && ls",
+        "cd - && ls",
+        "cd +1 && ls",
+        "cd ~build && ls",
+        "cd a~b && ls",
+        "cd \"~/a\" && ls",
+        "cd $d && ls",
+        "cd \"$(git rev-parse --show-toplevel)\" && ls",
+        "cd a* && ls",
+        "cd a\\ b && ls",
+        "cd a b && ls",
+        "cd -- a && ls",
+        "cd a | ls",
+        "cd a || ls",
+        "cd a & ls",
+        "cd a && sleep 1 & ls",
+        "cd a && make &> log; ls",
+        "cd a > log && ls",
+        "cd a;; ls",
+        "cdx a && ls",
+        "pwd && cd a && ls",
+        "(cd a && ls)",
+    ] {
+        assert!(!enters(command), "{command}");
+    }
+    assert!(enters("cd a && make 2>&1 && ls"));
+}

@@ -201,12 +201,15 @@ fn unquoted_words(
 /// once it runs: a directory change, an assignment, a function definition or
 /// a builtin that rebinds names. The inner command is judged where the chain
 /// starts, so any of these leaves that judgement about a different command.
+/// The `cd` the chain opens with is the exception: the inner command is
+/// judged behind it (see [`entered`]).
 fn steered(chars: &[char], spans: &[ShellCommandSubstitution], end: usize) -> bool {
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut word = String::new();
     let mut previous = ' ';
     let mut words: Vec<String> = Vec::new();
-    for (at, &character) in chars.iter().enumerate().take(end) {
+    let entry = entered::entry_end(chars);
+    for (at, &character) in chars.iter().enumerate().take(end).skip(entry) {
         if spans.iter().any(|span| span.start <= at && at < span.end) {
             word.push('x');
             continue;
@@ -407,6 +410,9 @@ pub(super) use label::plain_format;
 
 #[path = "chain_literals_display_body.rs"]
 mod body;
+
+#[path = "chain_literals_display_entered.rs"]
+pub(super) mod entered;
 
 #[path = "chain_literals_compared.rs"]
 pub(super) mod compared;
