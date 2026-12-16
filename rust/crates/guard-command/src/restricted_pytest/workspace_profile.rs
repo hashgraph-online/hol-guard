@@ -93,7 +93,7 @@ const TOOLCHAIN_FILES: &[&str] = &[
     "/System/Library/OpenSSL/openssl.cnf",
 ];
 
-fn invalid() -> RestrictedPytestError {
+pub(super) fn invalid() -> RestrictedPytestError {
     RestrictedPytestError::new(
         PYTEST_INVALID_COMMAND_REASON_CODE,
         "Invalid workspace sandbox request.",
@@ -632,6 +632,7 @@ pub(super) fn compose_with(
             filter(&[guard_home], "subpath")
         ));
     }
+    lines.extend(super::workspace_box_marks::rules(input)?);
     let profile = super::super::denial_tag::tagged(lines, input.denial_tag.as_deref())?.join("\n");
     // The self-check before each run (GSB-T066): whatever composed the
     // profile, the box may hold only loopback network by port. Anything

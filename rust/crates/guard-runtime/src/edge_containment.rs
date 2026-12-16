@@ -32,6 +32,7 @@ pub(super) const ROUTED: &str = "routed";
 pub(super) const KEPT: &str = "kept";
 const SINK_ROUTE: &str = "sink";
 const CURSOR: &str = "cursor";
+const OPENCODE: &str = "opencode";
 const ROUTED_REASON: &str = "native_contained_execution_routed";
 /// A review pauses for approval before any containment step.
 const REVIEW_ACTIONS: [&str; 2] = ["review", "require-reapproval"];
@@ -196,7 +197,9 @@ fn inputs(
     ContainmentRewriteInputsV1 {
         harness: harness.to_owned(),
         platform: host_platform().to_owned(),
-        bridge: false,
+        // OpenCode's plugin, unlike the harness, applies the rewrite, and
+        // says so on each call it rewrites.
+        bridge: harness == OPENCODE && crate::hook_payload_facts_op::applies_updated_input(payload),
         receipt_only: crate::hook_payload_facts_op::receipt_only(payload),
         event_name: payload_text(&["hook_event_name", "hookEventName"]),
         tool_name: payload_text(&["tool_name", "toolName"]),

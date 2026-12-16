@@ -24,6 +24,26 @@ Guard evaluates local artifacts in this order:
 5. Record a receipt and optional diff
 6. Launch the harness only if the effective action is not `block`
 
+### Reading local install scans
+
+The optional `scanner_context` field in `guard-consumer.v2` describes the local
+scan that informed the install recommendation. Older clients and runtimes may
+omit it. In `guard.local-scan-context.v1`, `declared` lists the capability
+labels that pass the scanner's public snapshot filter. An empty list cannot
+prove the integration has no capabilities. A declaration does not establish
+that a tool ran or that Guard approved it.
+
+The `local-install` profile reports the highest finding severity and the
+selected Cisco policy. Check the integration status separately to see which
+analyzers ran. Static evidence expires 30 days after collection. A future or
+unreadable collection time yields unknown freshness. Recheck `expires_at`
+before displaying a saved result.
+
+The source binding is `local-only`. The revision and package digest stay null
+because the local snapshot hash includes the path and score. It cannot identify
+the bytes of a published release. Never use this context to approve a call or
+match a remote receipt.
+
 The local product loop is:
 
 1. `hol-guard start` detects supported harnesses and suggests the next step

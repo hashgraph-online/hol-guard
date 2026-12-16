@@ -126,6 +126,8 @@ mod tests;
 #[cfg(test)]
 #[path = "work/incoming_tests.rs"]
 mod work_tests;
+#[cfg(test)]
+pub(crate) use work_tests::deliver_test_document;
 
 pub(super) fn reset_send_window(state: &mut State, id: &str, epoch: u64) {
     state

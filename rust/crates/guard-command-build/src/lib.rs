@@ -422,6 +422,8 @@ pub use guard_hook_payload::{
 
 #[path = "../../guard-command/src/command_parse_surface.rs"]
 mod command_parse_surface;
+#[path = "../../guard-command/src/harness_delivery.rs"]
+pub mod harness_delivery;
 #[path = "../../guard-command/src/adapters/hook/hook_adapter_envelope_tables.rs"]
 mod hook_adapter_envelope_tables;
 #[path = "../../guard-command/src/adapters/hook/hook_adapter_envelope_text.rs"]

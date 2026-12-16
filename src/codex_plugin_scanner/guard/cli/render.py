@@ -2254,6 +2254,17 @@ def _build_consumer_summary_table(payload: dict[str, object]) -> Table:
         body.add_row("Categories", ", ".join(categories))
     if packages:
         body.add_row("Packages", str(len(packages)))
+    context = payload.get("scanner_context")
+    if isinstance(context, dict) and context.get("schema_version") == "guard.local-scan-context.v1":
+        labels = _coerce_string_list(context.get("declared"))
+        preview = ", ".join(labels[:5]) or "No public labels reported"
+        if len(labels) > 5:
+            preview += f"\n+{len(labels) - 5} more in JSON"
+        body.add_row("Declared", Text(preview))
+        body.add_row("Scan profile", Text(str(context.get("profile") or "unknown")))
+        body.add_row("Cisco policy", Text(str(context.get("cisco_policy") or "unknown")))
+        body.add_row("At scan time", Text(str(context.get("freshness") or "unknown")))
+        body.add_row("Evidence expires", Text(str(context.get("expires_at") or "unknown")))
     if isinstance(recommendation, dict):
         body.add_row("Recommended action", _action_text(str(recommendation.get("action", "review"))))
         body.add_row("Reason", str(recommendation.get("reason") or "No recommendation detail provided."))
