@@ -120,9 +120,11 @@ fn serve_hooks(socket: &Path, events: mpsc::Sender<()>) -> Outcome<()> {
 /// thread it starts, and taken on a thread of their own. Called before the
 /// session starts any other thread, so neither signal can stop the launcher
 /// before it forwards the signal to the harness and runs the final sync.
-fn take_stop_signals() -> Arc<AtomicI32> {
+/// Once the harness runs, the signal thread passes each signal straight on,
+/// so a stop never waits for a sync in progress.
+fn take_stop_signals() -> Arc<StopSignals> {
     use nix::sys::signal::{SigSet, Signal};
-    let received = Arc::new(AtomicI32::new(0));
+    let received = Arc::new(StopSignals::default());
     let mut set = SigSet::empty();
     set.add(Signal::SIGINT);
     set.add(Signal::SIGTERM);
@@ -132,11 +134,32 @@ fn take_stop_signals() -> Arc<AtomicI32> {
             .name("envelope-signals".to_owned())
             .spawn(move || {
                 while let Ok(signal) = set.wait() {
-                    shared.store(signal as i32, Ordering::SeqCst);
+                    deliver(&shared, signal as i32);
                 }
             });
     }
     received
+}
+
+/// Stop signals the launcher took, and the harness they go to.
+#[derive(Default)]
+struct StopSignals {
+    /// A signal taken before the harness started, forwarded once it does.
+    received: AtomicI32,
+    /// The harness's process id while it runs, and 0 otherwise.
+    child: AtomicI32,
+}
+
+/// Send `signal` to the running harness, or keep it for the harness about
+/// to start.
+fn deliver(stop: &StopSignals, signal: i32) {
+    stop.received.store(signal, Ordering::SeqCst);
+    let child = stop.child.load(Ordering::SeqCst);
+    if let Ok(child) = u32::try_from(child) {
+        if child > 0 {
+            forward_stop(&stop.received, child);
+        }
+    }
 }
 
 /// Pass a stop signal the launcher received on to the harness.
@@ -328,13 +351,17 @@ pub(super) fn run(options: &Options) -> Outcome<i32> {
         .current_dir(&workspace)
         .spawn()
         .map_err(start)?;
+    stop.child
+        .store(i32::try_from(child.id()).unwrap_or(0), Ordering::SeqCst);
     let mut last = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().map_err(start)? {
+            stop.child.store(0, Ordering::SeqCst);
             break status;
         }
-        // The harness stops on its own and the final sync still runs.
-        forward_stop(&stop, child.id());
+        // A signal taken before the harness started; the harness stops on
+        // its own and the final sync still runs.
+        forward_stop(&stop.received, child.id());
         let reported = events.recv_timeout(POLL).is_ok();
         if reported || last.elapsed() >= QUIET {
             while events.try_recv().is_ok() {}

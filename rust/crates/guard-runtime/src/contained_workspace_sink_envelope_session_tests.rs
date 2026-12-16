@@ -122,3 +122,26 @@ fn a_stop_signal_the_launcher_receives_reaches_the_harness() {
     assert_eq!(status.signal(), Some(15));
     assert_eq!(received.load(Ordering::SeqCst), 0);
 }
+
+#[test]
+fn a_stop_signal_reaches_a_running_harness_without_waiting_for_the_loop() {
+    use std::os::unix::process::ExitStatusExt;
+    let stop = StopSignals::default();
+    // No harness yet: the signal is kept for it.
+    deliver(&stop, nix::sys::signal::Signal::SIGINT as i32);
+    assert_eq!(
+        stop.received.load(Ordering::SeqCst),
+        nix::sys::signal::Signal::SIGINT as i32
+    );
+    stop.received.store(0, Ordering::SeqCst);
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", "sleep 30"])
+        .spawn()
+        .unwrap();
+    stop.child
+        .store(i32::try_from(child.id()).unwrap(), Ordering::SeqCst);
+    deliver(&stop, nix::sys::signal::Signal::SIGTERM as i32);
+    let status = child.wait().unwrap();
+    assert_eq!(status.signal(), Some(15));
+    assert_eq!(stop.received.load(Ordering::SeqCst), 0);
+}

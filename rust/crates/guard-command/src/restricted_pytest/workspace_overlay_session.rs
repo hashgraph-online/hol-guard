@@ -178,14 +178,15 @@ fn host_changed_below(
 /// again: a host edit made since the comparison puts it back and reads as a
 /// conflict (`Ok(false)`), so the edit is never replaced. The entry moved
 /// aside is removed once the change is in place, and put back if it fails.
+/// An applied file or symlink carries the state it installed.
 fn apply_guarded(
     change: &Change,
     upper: &Path,
     workspace: &Path,
     live: &str,
-) -> Result<bool, RestrictedPytestError> {
+) -> Result<Option<Option<String>>, RestrictedPytestError> {
     if change.kind == Kind::Directory {
-        return apply_change(change, upper, workspace).map(|()| true);
+        return apply_change(change, upper, workspace).map(Some);
     }
     let target = workspace.join(&change.relative);
     let aside = if live == ABSENT {
@@ -199,30 +200,41 @@ fn apply_guarded(
             }
             fs::rename(&target, aside)
         })?;
-        if !holds(live, &state(&aside)?) {
-            restore(&aside, &target);
-            return Ok(false);
+        // Every step after the move puts the entry back when it fails.
+        match state(&aside) {
+            Ok(held) if holds(live, &held) => {}
+            Ok(_) => return restore(&aside, &target).map(|()| None),
+            Err(error) => return restore(&aside, &target).and(Err(error)),
         }
         Some(aside)
     };
-    if state(&target)? != ABSENT {
-        // The host made the path while the live entry was aside.
-        if let Some(aside) = &aside {
-            let _ = remove(aside);
-        }
-        return Ok(false);
-    }
-    match apply_change(change, upper, workspace) {
-        Ok(()) => {
+    match state(&target) {
+        Ok(now) if now == ABSENT => {}
+        Ok(_) => {
+            // The host made the path while the live entry was aside.
             if let Some(aside) = &aside {
                 let _ = remove(aside);
             }
-            Ok(true)
+            return Ok(None);
+        }
+        Err(error) => {
+            if let Some(aside) = &aside {
+                restore(aside, &target)?;
+            }
+            return Err(error);
+        }
+    }
+    match apply_change(change, upper, workspace) {
+        Ok(installed) => {
+            if let Some(aside) = &aside {
+                let _ = remove(aside);
+            }
+            Ok(Some(installed))
         }
         Err(error) => {
             if let Some(aside) = &aside {
                 let _ = remove(&target);
-                restore(aside, &target);
+                restore(aside, &target)?;
             }
             Err(error)
         }
@@ -230,11 +242,13 @@ fn apply_guarded(
 }
 
 /// Put an entry moved aside back at `target`, never over something the host
-/// made there meanwhile.
-fn restore(aside: &Path, target: &Path) {
-    if target.symlink_metadata().is_err() {
-        let _ = fs::rename(aside, target);
+/// made there meanwhile. An entry that cannot go back is reported, so the
+/// path reads as failed rather than silently missing.
+fn restore(aside: &Path, target: &Path) -> Result<(), RestrictedPytestError> {
+    if target.symlink_metadata().is_ok() {
+        return Err(failed());
     }
+    fs::rename(aside, target).map_err(|_| failed())
 }
 
 /// Check the session overlay in `upper` against `workspace`, and when
@@ -322,9 +336,9 @@ pub(crate) fn sync(
             waiting.push(relative.clone());
             continue;
         }
-        match apply_guarded(change, upper, workspace, &live) {
-            Ok(true) => {}
-            Ok(false) => {
+        let installed = match apply_guarded(change, upper, workspace, &live) {
+            Ok(Some(installed)) => installed,
+            Ok(None) => {
                 synced.conflicts.push(relative.clone());
                 waiting.push(relative.clone());
                 continue;
@@ -334,7 +348,7 @@ pub(crate) fn sync(
                 waiting.push(relative.clone());
                 continue;
             }
-        }
+        };
         if change.kind == Kind::NewDirectory {
             created.push(relative.clone());
         }
@@ -345,13 +359,10 @@ pub(crate) fn sync(
                 record.remove(&path);
             }
         }
-        // The envelope may have rewritten a file since `wanted` was read; the
-        // record keeps what the workspace really holds now.
-        let settled = match change.kind {
-            Kind::File | Kind::Symlink => state(&target)?,
-            _ => wanted,
-        };
-        record.insert(relative.clone(), settled);
+        // The envelope may have rewritten a file since `wanted` was read, and
+        // the host may write the path once it is installed. The record keeps
+        // what the copy installed, so a later host edit reads as one.
+        record.insert(relative.clone(), installed.unwrap_or(wanted));
         synced.applied.push(relative.clone());
     }
     // New directories were writable while their children were applied.

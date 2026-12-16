@@ -394,3 +394,25 @@ fn a_name_that_is_not_utf8_is_held() {
     assert_eq!(synced.held, vec![PathBuf::from(name)]);
     assert!(!l.workspace.join(name).exists());
 }
+
+#[test]
+fn an_applied_file_and_link_report_the_state_they_installed() {
+    let l = layers("installed");
+    write(&l.upper.join("notes.txt"), "synthetic body");
+    std::os::unix::fs::symlink("notes.txt", l.upper.join("alias")).unwrap();
+    for (name, kind) in [("notes.txt", Kind::File), ("alias", Kind::Symlink)] {
+        let change = Change {
+            relative: PathBuf::from(name),
+            kind,
+        };
+        let installed = apply_change(&change, &l.upper, &l.workspace).unwrap();
+        assert_eq!(installed, Some(state(&l.workspace.join(name)).unwrap()));
+    }
+    // A host edit after the copy reads as a change from the recorded state.
+    let mut record = Record::new();
+    write(&l.upper.join("later.txt"), "session copy");
+    sync_twice(&l, &mut record);
+    let recorded = record.get(Path::new("later.txt")).cloned().unwrap();
+    write(&l.workspace.join("later.txt"), "host copy");
+    assert_ne!(state(&l.workspace.join("later.txt")).unwrap(), recorded);
+}

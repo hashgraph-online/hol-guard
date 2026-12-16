@@ -9,6 +9,26 @@ use std::path::{Path, PathBuf};
 
 use super::workspace_overlay::{changes, Kind};
 
+/// Copy `source` into `output` and return the hex SHA-256 of the bytes
+/// written, so the caller records exactly what it installed.
+pub(super) fn copy_hashing(
+    mut source: &std::fs::File,
+    output: &mut std::fs::File,
+) -> std::io::Result<String> {
+    use sha2::Digest;
+    use std::io::{Read, Write};
+    let mut hasher = sha2::Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        let read = source.read(&mut buffer)?;
+        if read == 0 {
+            return Ok(hex::encode(hasher.finalize()));
+        }
+        hasher.update(&buffer[..read]);
+        output.write_all(&buffer[..read])?;
+    }
+}
+
 /// One path the overlay changes, relative to the root it is applied to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OverlayChange {

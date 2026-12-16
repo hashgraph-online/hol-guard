@@ -13,7 +13,7 @@ use super::profiles::workspace_profile::{
     bare_head_pattern, git_exec_pattern, protected_patterns, ref_store_repository_pattern,
 };
 use super::workspace_linked::LinkedGit;
-use super::workspace_overlay_paths::open_beneath;
+use super::workspace_overlay_paths::{copy_hashing, open_beneath};
 use super::*;
 use regex::Regex;
 use std::fs::{FileTimes, OpenOptions};
@@ -300,10 +300,16 @@ fn commit(staging: &Path, target: &Path) -> Result<(), RestrictedPytestError> {
 
 /// Copy the file at `relative` in `upper` over `target`. The source is opened
 /// once, without following a link, and its mode and time are read from that
-/// handle, so all three describe the same file.
-fn copy_file(upper: &Path, relative: &Path, target: &Path) -> Result<(), RestrictedPytestError> {
+/// handle, so all three describe the same file. Returns the state it
+/// installed, hashed from the bytes written.
+fn copy_file(
+    upper: &Path,
+    relative: &Path,
+    target: &Path,
+) -> Result<String, RestrictedPytestError> {
     let source = open_beneath(upper, relative).map_err(|_| failed())?;
     let metadata = source.metadata().map_err(|_| failed())?;
+    let digest = std::cell::RefCell::new(String::new());
     let staging = stage(target, |path| {
         let mut output = OpenOptions::new()
             .write(true)
@@ -311,34 +317,47 @@ fn copy_file(upper: &Path, relative: &Path, target: &Path) -> Result<(), Restric
             .custom_flags(libc::O_NOFOLLOW)
             .mode(0o600)
             .open(path)?;
-        let written = std::io::copy(&mut &source, &mut output)
-            .and_then(|_| {
-                output.set_permissions(fs::Permissions::from_mode(metadata.mode() & 0o777))
-            })
-            .and_then(|_| output.set_times(FileTimes::new().set_modified(metadata.modified()?)));
-        if let Err(error) = written {
-            let _ = fs::remove_file(path);
-            // Any failure after creation must not read as a name collision.
-            return Err(std::io::Error::other(error));
+        let written = copy_hashing(&source, &mut output).and_then(|hash| {
+            output.set_permissions(fs::Permissions::from_mode(metadata.mode() & 0o777))?;
+            output.set_times(FileTimes::new().set_modified(metadata.modified()?))?;
+            Ok(hash)
+        });
+        match written {
+            Ok(hash) => *digest.borrow_mut() = hash,
+            Err(error) => {
+                let _ = fs::remove_file(path);
+                // Any failure after creation must not read as a name collision.
+                return Err(std::io::Error::other(error));
+            }
         }
         Ok(())
     })?;
-    commit(&staging, target)
+    commit(&staging, target)?;
+    Ok(format!(
+        "file:{:o}:{}",
+        metadata.mode() & 0o777,
+        digest.into_inner()
+    ))
 }
 
-fn copy_symlink(source: &Path, target: &Path) -> Result<(), RestrictedPytestError> {
+fn copy_symlink(source: &Path, target: &Path) -> Result<String, RestrictedPytestError> {
+    use sha2::Digest;
+    use std::os::unix::ffi::OsStrExt;
     let destination = fs::read_link(source).map_err(|_| failed())?;
     let staging = stage(target, |path| {
         std::os::unix::fs::symlink(&destination, path)
     })?;
-    commit(&staging, target)
+    commit(&staging, target)?;
+    let digest = sha2::Sha256::digest(destination.as_os_str().as_bytes());
+    Ok(format!("link:{}", hex::encode(digest)))
 }
 
+/// Apply one change. A file or symlink returns the state it installed.
 fn apply_change(
     change: &Change,
     upper: &Path,
     workspace: &Path,
-) -> Result<(), RestrictedPytestError> {
+) -> Result<Option<String>, RestrictedPytestError> {
     let source = upper.join(&change.relative);
     let target = workspace.join(&change.relative);
     // Each parent is an earlier change that left a real directory.
@@ -350,12 +369,12 @@ fn apply_change(
         return Err(failed());
     }
     match change.kind {
-        Kind::Whiteout => remove(&target),
+        Kind::Whiteout => remove(&target).map(|()| None),
         Kind::Directory => target
             .symlink_metadata()
             .ok()
             .filter(|metadata| metadata.is_dir())
-            .map(|_| ())
+            .map(|_| None)
             .ok_or_else(failed),
         Kind::NewDirectory => {
             remove(&target)?;
@@ -363,10 +382,11 @@ fn apply_change(
             fs::DirBuilder::new()
                 .mode(mode | 0o700)
                 .create(&target)
+                .map(|()| None)
                 .map_err(|_| failed())
         }
-        Kind::File => copy_file(upper, &change.relative, &target),
-        Kind::Symlink => copy_symlink(&source, &target),
+        Kind::File => copy_file(upper, &change.relative, &target).map(Some),
+        Kind::Symlink => copy_symlink(&source, &target).map(Some),
     }
 }
 
