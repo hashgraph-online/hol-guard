@@ -173,3 +173,40 @@ fn progress_shaped_text_printed_by_a_test_keeps_the_output_untouched() {
     compact_bash_output(&mut progress_only, &payload("Bash", PYTEST), "claude-code");
     assert!(updated_stdout(&progress_only).is_some_and(|out| out.contains(" passed]")));
 }
+
+#[test]
+fn a_long_failure_traceback_keeps_its_failing_lines_and_location() {
+    let mut text = [
+        "============================= test session starts ==============================",
+        "collected 1 item",
+        "",
+        "tests/test_long.py F [100%]",
+        "",
+        "=================================== FAILURES ===================================",
+        "_________________________________ test_long __________________________________",
+        "",
+        "    def test_long():",
+    ]
+    .join("\n");
+    for step in 0..12 {
+        text.push_str(&format!("\n        prepare_{step}()"));
+    }
+    for line in [
+        ">       assert compute() == 4",
+        "E       assert 3 == 4",
+        "",
+        "tests/test_long.py:15: AssertionError",
+        "========================= 1 failed in 0.02s =========================",
+    ] {
+        text.push('\n');
+        text.push_str(line);
+    }
+    let mut response = allowed();
+    compact_bash_output(&mut response, &payload("Bash", &text), "claude-code");
+    let stdout = updated_stdout(&response).unwrap_or_default();
+    assert!(stdout.contains("    def test_long():\n    [... 9 source lines;"));
+    assert!(stdout
+        .contains("        prepare_11()\n>       assert compute() == 4\nE       assert 3 == 4"));
+    assert!(stdout.contains("tests/test_long.py:15: AssertionError"));
+    assert!(!stdout.contains("prepare_8()"));
+}
