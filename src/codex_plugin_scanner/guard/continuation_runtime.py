@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import NamedTuple, cast
 
 from .codex_app_server_target import codex_app_server_target_reachable, offer_session_json
-from .codex_resume import StoreContinuationPlan
+from .codex_resume import ContinuationPendingError, StoreContinuationPlan
 from .continuation_contract import (
     ContinuationAction,
     ContinuationCoordinator,
@@ -77,6 +77,13 @@ def continue_request_after_application(
     offer = offer_dto(admission["offer"], admitted=True)
     previous = result_dto(admission["result"])
     claim_id = admission["claim_id"]
+
+    def pending() -> dict[str, object]:
+        return native_runner_authority(
+            "continuation_pending_claim",
+            {"offer": offer_wire(offer), "now": observed_at.isoformat(), "action": normalized_action},
+        )
+
     if previous is None and claim_id is None:
         deadline = time.monotonic() + admission["wait_seconds"]
         answered, previous = wait_for_claim_result(
@@ -94,10 +101,7 @@ def continue_request_after_application(
                 time.sleep(remaining)
             _, _, previous = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
         if previous is None:
-            return native_runner_authority(
-                "continuation_pending_claim",
-                {"offer": offer_wire(offer), "now": observed_at.isoformat(), "action": normalized_action},
-            )
+            return pending()
     if previous is not None:
         _persist_attempt(store, request_id=request_id, action=normalized_action, offer=offer, result=previous, now=now)
         return _payload(offer, previous, replayed=True)
@@ -125,13 +129,17 @@ def continue_request_after_application(
         ),
         attached_hook_waits=True,
     )
-    result = coordinator.continue_after_application(
-        offer,
-        action=normalized_action,
-        timeout_seconds=timeout_seconds,
-        cancelled=cancelled,
-        _admitted_dispatch=dispatch,
-    )
+    try:
+        result = coordinator.continue_after_application(
+            offer,
+            action=normalized_action,
+            timeout_seconds=timeout_seconds,
+            cancelled=cancelled,
+            _admitted_dispatch=dispatch,
+        )
+    except ContinuationPendingError:
+        # Do not publish terminal evidence for a send whose answer was lost.
+        return pending()
     _, _, authoritative = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
     if authoritative is not None:
         return _payload(offer, authoritative, replayed=authoritative.evidence_id != result.evidence_id)

@@ -96,26 +96,33 @@ def test_resident_settles_after_waiting_client_is_cancelled(tmp_path: Path) -> N
         store.resolve_approval_request(
             "cancel-worker", resolution_action="allow", resolution_scope="artifact", reason="reviewed", resolved_at=now
         )
-        plan = StoreContinuationPlan(str(store.guard_home), "cancel-worker", now)
-        offer = ContinuationOffer(
-            correlation_id="gcr_00000000-0000-4000-8000-000000000001",
-            harness="codex",
-            capability="session-resume",
-            opaque_target_id="target-5ea53fd7828d937ba78623f4265fcfc3",
-            original_hook_attached=False,
-        )
+        row = store.get_approval_request("cancel-worker")
+        assert row is not None
         try:
-            result = run_store_continuation_plan(plan, offer, "allow_once", 10.0, stop_event=cancelled)
+            result = continue_request_after_application(
+                store,
+                request_row=row,
+                action="allow_once",
+                now=now,
+                timeout_seconds=10.0,
+                cancelled=cancelled.is_set,
+                headless=False,
+            )
             assert cancelled.is_set()
             assert time.monotonic() - accepted[0] < 4
-            assert result.status == "failed"
+            assert result["continuationStatus"] == "waiting"
+            assert not store.list_events(event_name="review.continuation.attempt")
         finally:
             release.set()
         deadline = time.monotonic() + 5
         while (store.get_request_resume("cancel-worker") or {}).get("status") != "sent":
             assert time.monotonic() < deadline, "resident did not settle the accepted send"
             time.sleep(0.05)
-        assert run_store_continuation_plan(plan, offer, "allow_once", 5.0).status == "already_resumed"
+        replay = continue_request_after_application(
+            store, request_row=row, action="allow_once", now="2026-05-19T10:00:31+00:00", headless=False
+        )
+        assert replay["continuationStatus"] == "already_resumed"
+        assert len(store.list_events(event_name="review.continuation.attempt")) == 1
         assert len(server.continuations()) == 1
 
 

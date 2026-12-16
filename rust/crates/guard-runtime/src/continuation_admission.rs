@@ -52,6 +52,11 @@ fn completed_session(offer: &Value, args: &Value, prior: &Value) -> KindResult {
 // A single resume row backs both probe outcomes. Serialize writers even
 // when their offer hashes differ, under the same immediate transaction.
 fn claim_session(connection: &Connection, args: &Value) -> StoreResult<Value> {
+    // The resident can outlive the caller's lease. Even a matching owner
+    // must wait for settlement rather than turn an in-flight send into failure.
+    if args["send_status"] == "in_progress" {
+        return Ok(json!({"claim_id":null}));
+    }
     let keys = [
         args["request_id"].clone(),
         args["action"].clone(),
@@ -64,10 +69,7 @@ fn claim_session(connection: &Connection, args: &Value) -> StoreResult<Value> {
     // Lease expiry alone cannot revoke that owner's right to finish. A matching
     // session can still recover its own lease and observe the existing send.
     if !competing.is_empty()
-        && matches!(
-            args["send_status"].as_str(),
-            Some("sent" | "already_sent" | "in_progress")
-        )
+        && matches!(args["send_status"].as_str(), Some("sent" | "already_sent"))
     {
         return Ok(json!({"claim_id":null}));
     }
@@ -200,6 +202,10 @@ mod tests {
             args["send_status"] = json!(status);
             assert!(claim_session(&db, &args).unwrap()["claim_id"].is_null());
         }
+        args["offer_hash"] = json!("session");
+        args["send_status"] = json!("in_progress");
+        args["new_claim_id"] = json!("too-early");
+        assert!(claim_session(&db, &args).unwrap()["claim_id"].is_null());
         let owner: String = db
             .query_row(
                 "select claim_id from guard_continuation_claims where offer_hash='session'",

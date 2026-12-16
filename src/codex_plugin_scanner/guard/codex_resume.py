@@ -96,6 +96,10 @@ def retry_request_resume(
     return resume
 
 
+class ContinuationPendingError(Exception):
+    """The resident may still be settling the send for this claim."""
+
+
 class StoreContinuationPlan(NamedTuple):
     guard_home: str
     request_id: str
@@ -111,6 +115,7 @@ def run_store_continuation_plan(
     *,
     stop_event: threading.Event | None = None,
     deadline: float | None = None,
+    preserve_claim: bool = False,
 ) -> ContinuationResult:
     """Deliver an admitted worker request once, returning only bound evidence."""
     from .mdm.runtime_request import runtime_answer
@@ -141,17 +146,32 @@ def run_store_continuation_plan(
         home, home / "guard.db", "worker", plan.request_id, plan.observed_at, action, False, timeout_seconds
     )
     request["worker_offer"] = wire
-    result = runtime_answer(
-        "native-continuation-worker-client-v1",
-        "continuation-worker-client",
-        request,
-        output_limit=4096,
-        deadline=deadline,
-        bounded_input=True,
-        stop_event=stop_event,
-        allow_windows_breakaway=True,
-    )
-    return result_dto(result) or fallback
+    dispatched = False
+
+    def mark_dispatched() -> None:
+        nonlocal dispatched
+        dispatched = True
+
+    try:
+        result = runtime_answer(
+            "native-continuation-worker-client-v1",
+            "continuation-worker-client",
+            request,
+            output_limit=4096,
+            deadline=deadline,
+            bounded_input=True,
+            stop_event=stop_event,
+            allow_windows_breakaway=True,
+            on_dispatch=mark_dispatched,
+        )
+        answer = result_dto(result)
+    except (KeyError, OSError, RuntimeError, TypeError, ValueError):
+        if dispatched and preserve_claim:
+            raise ContinuationPendingError from None
+        raise
+    if answer is None and dispatched and preserve_claim:
+        raise ContinuationPendingError
+    return answer or fallback
 
 
 def local_request_resume(

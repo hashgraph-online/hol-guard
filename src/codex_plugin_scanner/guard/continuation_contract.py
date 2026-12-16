@@ -206,10 +206,18 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
             try:
                 with native_process_stop_scope(stop):
                     answer = run_store_continuation_plan(
-                        self._store_plan, offer, action, timeout_seconds, stop_event=stop, deadline=deadline
+                        self._store_plan,
+                        offer,
+                        action,
+                        timeout_seconds,
+                        stop_event=stop,
+                        deadline=deadline,
+                        preserve_claim=True,
                     )
             except (OSError, RuntimeError, TypeError, ValueError):
                 answer = None
+            if answer is not None and answer.status in ("resumed", "already_resumed"):
+                return answer
             if stop.is_set():
                 return failure("cancelled")
             if time.monotonic() >= deadline:
