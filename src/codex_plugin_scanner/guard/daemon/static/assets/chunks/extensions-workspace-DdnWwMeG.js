@@ -10622,17 +10622,45 @@ function DriverRestartCards(props) {
     `${restart.driver}:${restart.harness}`
   )) });
 }
+const RESTART_REFRESH_MS = 15e3;
+const windowPage = {
+  onFocus: (listener) => {
+    window.addEventListener("focus", listener);
+    return () => window.removeEventListener("focus", listener);
+  },
+  every: (listener, ms) => {
+    const timer = window.setInterval(listener, ms);
+    return () => window.clearInterval(timer);
+  },
+  hidden: () => document.hidden
+};
+function watchDriverRestarts(load, show, page = windowPage) {
+  let asked = 0;
+  let shown = 0;
+  let live = true;
+  const read = () => {
+    asked += 1;
+    const turn = asked;
+    load().then((rows) => {
+      if (!live || turn < shown) return;
+      shown = turn;
+      show(rows);
+    }).catch(() => void 0);
+  };
+  read();
+  const stopFocus = page.onFocus(read);
+  const stopTimer = page.every(() => {
+    if (!page.hidden()) read();
+  }, RESTART_REFRESH_MS);
+  return () => {
+    live = false;
+    stopFocus();
+    stopTimer();
+  };
+}
 function DriverRestarts() {
   const [restarts, setRestarts] = reactExports.useState([]);
-  reactExports.useEffect(() => {
-    let live = true;
-    fetchBrowserDriverRestarts().then((rows) => {
-      if (live) setRestarts(rows);
-    }).catch(() => void 0);
-    return () => {
-      live = false;
-    };
-  }, []);
+  reactExports.useEffect(() => watchDriverRestarts(fetchBrowserDriverRestarts, setRestarts), []);
   return /* @__PURE__ */ jsxRuntimeExports.jsx(DriverRestartCards, { restarts });
 }
 const OFFERED_STATES = ["available", "publisher_changed", "publisher_unknown"];
