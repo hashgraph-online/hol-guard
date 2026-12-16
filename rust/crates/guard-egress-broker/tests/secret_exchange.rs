@@ -202,3 +202,15 @@ fn a_box_that_holds_the_value_cannot_send_it_anywhere() {
     assert_eq!((status, refusal.as_str()), (403, "broker_known_secret"));
     assert!(setup.seen.lock().unwrap().is_empty());
 }
+
+#[test]
+fn a_push_to_a_bound_host_meets_the_held_effect_refusal() {
+    let setup = setup();
+    let (context, placeholder) = context();
+    let head = format!(
+        "POST /example-org/storefront.git/git-receive-pack HTTP/1.1\r\nHost: {BOUND}\r\nAuthorization: Bearer {placeholder}\r\nContent-Length: 2\r\n\r\n00"
+    );
+    let (status, refusal, _) = request(&setup, context, BOUND, &head);
+    assert_eq!((status, refusal.as_str()), (403, "broker_held_effect"));
+    assert!(setup.seen.lock().unwrap().is_empty());
+}

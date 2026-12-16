@@ -124,6 +124,14 @@ fn exchange(
     host: Host,
     value: Zeroizing<String>,
 ) -> Outcome {
+    // A line break or other control byte cannot stand in the header the
+    // broker writes the value into.
+    if value
+        .chars()
+        .any(|character| character != '\t' && character.is_control())
+    {
+        return Err("not_one_header");
+    }
     if !credentials.register_known(value.as_bytes()) {
         return Err("too_short");
     }

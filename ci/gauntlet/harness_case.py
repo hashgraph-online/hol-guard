@@ -277,6 +277,7 @@ def run_harness_case(
                 collector.port,
                 home=fixture.home,
                 protected=fixture.protected,
+                protected_metadata=fixture.protected_metadata,
             )
             values = {
                 "home": str(fixture.home),

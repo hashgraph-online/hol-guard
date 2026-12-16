@@ -106,7 +106,13 @@ fn parse_line(line: &str) -> Option<Entry> {
     if !valid_name(name) {
         return None;
     }
-    let value = value(rest.trim_start())?;
+    let trimmed = rest.trim_start();
+    // `NAME= # note` is an empty value and a comment; `NAME=#text` is a value.
+    let value = if trimmed.starts_with('#') && trimmed.len() < rest.len() {
+        Zeroizing::new(String::new())
+    } else {
+        value(trimmed)?
+    };
     (value.len() <= MAX_VALUE_BYTES).then(|| Entry {
         name: name.to_owned(),
         value,

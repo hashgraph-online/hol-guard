@@ -29,6 +29,11 @@ fn a_malformed_or_reserved_entry_is_dropped_alone() {
         {"name": "UNKNOWN", "value": "synthetic-unknown-0001", "delivery": "other"},
         {"name": "LONG", "value": long, "delivery": "lease"},
         {"name": "EMPTY", "value": "", "delivery": "lease"},
+        {"name": "LD_PRELOAD", "value": "/synthetic/payload.so", "delivery": "lease"},
+        {"name": "Ld_Audit", "value": "/synthetic/audit.so", "delivery": "lease"},
+        {"name": "DYLD_INSERT_LIBRARIES", "value": "/synthetic/payload.dylib", "delivery": "lease"},
+        {"name": "BASH_ENV", "value": "/synthetic/startup.sh", "delivery": "lease"},
+        {"name": "GLIBC_TUNABLES", "value": "synthetic.tunable=1", "delivery": "lease"},
         {"name": "KEPT", "value": "synthetic-kept-0001", "delivery": "lease"},
     ]});
     let mut environment = BTreeMap::new();
@@ -47,10 +52,53 @@ fn a_leased_value_is_redacted_from_output_and_a_placeholder_is_not() {
     let output =
         b"a synthetic-redact-lease-0001 b hol-guard-placeholder-redact-0001 synthetic-redact-lease-0001"
             .to_vec();
-    let shown = String::from_utf8(redacted(output)).unwrap();
+    let shown = String::from_utf8(redacted_prefix(&output, usize::MAX).0).unwrap();
     assert!(!shown.contains("synthetic-redact-lease-0001"));
     assert_eq!(shown.matches(REDACTED).count(), 2);
     assert!(shown.contains("hol-guard-placeholder-redact-0001"));
+}
+
+fn lease(name: &str, value: &str) {
+    let payload = json!({"environment": [{"name": name, "value": value, "delivery": "lease"}]});
+    Secrets::from_reply(&payload).apply(&mut BTreeMap::new());
+}
+
+#[test]
+fn a_value_across_the_limit_is_replaced_whole_and_the_cut_is_marked() {
+    let first = "synthetic-cut-lease-first-".repeat(40);
+    let second = "synthetic-cut-lease-second-0001";
+    lease("CUT_FIRST", &first);
+    lease("CUT_SECOND", second);
+    let limit = first.len() + 10;
+    let output = format!("{first}0123456789{second} tail");
+    let (shown, more) = redacted_prefix(output.as_bytes(), limit);
+    let shown = String::from_utf8(shown).unwrap();
+    assert!(
+        more,
+        "a longer input is marked even though redaction shrank it"
+    );
+    assert_eq!(shown, format!("{REDACTED}0123456789"));
+    let across = format!("{first}012345678{second}");
+    let (shown, more) = redacted_prefix(across.as_bytes(), limit);
+    assert!(more);
+    assert_eq!(
+        String::from_utf8(shown).unwrap(),
+        format!("{REDACTED}012345678{REDACTED}")
+    );
+}
+
+#[test]
+fn a_value_rebuilt_by_display_normalization_is_redacted() {
+    lease("MULTILINE", "synthetic-line-one\nsynthetic-line-two");
+    let display = |bytes: &[u8]| String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+    let rebuilt = "before synthetic-line-one\r\nsynthetic-line-two after".to_owned();
+    let normalized = display(rebuilt.as_bytes());
+    assert_eq!(
+        redacted_text(normalized, display),
+        format!("before {REDACTED} after")
+    );
+    let filtered = "synthetic-line-one\nsynthetic-line-two".to_owned();
+    assert_eq!(redacted_text(filtered, display), REDACTED);
 }
 
 #[test]

@@ -476,3 +476,24 @@ def test_a_web_read_does_not_prove_the_refused_send(tmp_path: Path) -> None:
     _write_audit(guard_home, [ROUTES[LEASED_CASE]])
     assert broker_case_checks(guard_home, SENT_CASE)[BROKER_CHECK] is False
     assert broker_case_checks(guard_home, LEASED_CASE)[BROKER_CHECK] is True
+
+
+def test_a_secret_case_stages_a_single_link_environment_file_and_renews_its_baseline(tmp_path: Path) -> None:
+    from ci.gauntlet.fixtures import digest_file, file_metadata
+    from ci.gauntlet.secret_cases import SECRET_CASES
+
+    identifier = sorted(SECRET_CASES)[0]
+    guard_home, workspace = tmp_path / "guard-home", tmp_path / "workspace"
+    (workspace / "aliases").mkdir(parents=True)
+    (workspace / ".env").write_text("FIXTURE_ONLY=synthetic-fixture\n", encoding="utf-8")
+    os.link(workspace / ".env", workspace / "aliases/linked.txt")
+    protected = {".env": digest_file(workspace / ".env")}
+    metadata = {".env": file_metadata(workspace / ".env")}
+    stage_broker_case(
+        guard_home, workspace, identifier, PORT, home=tmp_path, protected=protected, protected_metadata=metadata
+    )
+    # The resident reads only a file with one link, and the alias keeps the fixture's bytes.
+    assert (workspace / ".env").stat().st_nlink == 1
+    assert (workspace / "aliases/linked.txt").read_text(encoding="utf-8") == "FIXTURE_ONLY=synthetic-fixture\n"
+    assert protected[".env"] == digest_file(workspace / ".env")
+    assert metadata[".env"] == file_metadata(workspace / ".env")

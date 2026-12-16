@@ -96,3 +96,16 @@ fn the_debug_form_names_no_value() {
     assert!(shown.contains("NAME"));
     assert!(!shown.contains("synthetic-hidden-value"));
 }
+
+#[test]
+fn a_comment_after_an_empty_value_is_not_the_value() {
+    let text = "NOTED= # synthetic note\nHASHED=#synthetic-literal\nQUOTED= \"synthetic # kept\"\n";
+    assert_eq!(
+        pairs(text),
+        vec![
+            pair("NOTED", ""),
+            pair("HASHED", "#synthetic-literal"),
+            pair("QUOTED", "synthetic # kept"),
+        ]
+    );
+}

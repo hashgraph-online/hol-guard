@@ -45,7 +45,22 @@ fn an_empty_value_or_a_full_session_binds_nothing() {
     assert!(exchanges
         .bind(host("api.example.test"), Zeroizing::new(String::new()))
         .is_none());
-    for _ in 0..MAX_EXCHANGES {
+    for value in [
+        "synthetic-token\r\nX-Injected: 1",
+        "synthetic-line-one\nsynthetic-line-two",
+        "synthetic\u{7f}token",
+    ] {
+        assert!(exchanges
+            .bind(host("api.example.test"), Zeroizing::new(value.to_owned()))
+            .is_none());
+    }
+    assert!(exchanges
+        .bind(
+            host("api.example.test"),
+            Zeroizing::new("synthetic\ttoken".to_owned())
+        )
+        .is_some());
+    for _ in 1..MAX_EXCHANGES {
         exchanges
             .bind(host("api.example.test"), Zeroizing::new(VALUE.to_owned()))
             .unwrap();

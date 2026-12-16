@@ -254,20 +254,28 @@ def stage_broker_case(
     *,
     home: Path | None = None,
     protected: dict[str, str] | None = None,
+    protected_metadata: dict[str, tuple[int, ...]] | None = None,
 ) -> None:
     """Write the case's script and turn the broker on, pinning the collector's port.
 
     The gate is created owner-only and never replaces an existing file: the broker reads a gate
     only when it is a private regular file of the current user. A credential case also needs the
     fixture `home`, and renews the `.git/config` fingerprint in `protected` after naming the remote;
-    so does an outbox case, which names a local remote in the fixture home.
+    so does an outbox case, which names a local remote in the fixture home. A secret case writes a
+    fresh single-link `.env`: the fixture's `.env` is hard-linked to an alias, and the resident reads
+    only a file with one link. Its fingerprint and metadata start after that write.
     """
     if scenario_id not in BROKER_CASES:
         return
     for relative, contents in _FILES[scenario_id].items():
         path = workspace / relative
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if relative == ".env":
+            # Writing through the existing name would keep the alias's link.
+            path.unlink(missing_ok=True)
         path.write_text(contents, encoding="utf-8", newline="\n")
+        if relative == ".env":
+            _renew_environment_baseline(workspace, protected, protected_metadata)
     guard_home.mkdir(mode=0o700, parents=True, exist_ok=True)
     gate: dict[str, object] = {
         "schema": GATE_SCHEMA,
@@ -316,6 +324,20 @@ def _stage_credential(workspace: Path, home: Path, remote: str, *, name: str = "
         handle.write(f"https://{SYNTHETIC_USER}:{SYNTHETIC_SECRET}@{CODE_HOST}\n")
     with (home / ".gitconfig").open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(CREDENTIAL_HELPER_CONFIG)
+
+
+def _renew_environment_baseline(
+    workspace: Path,
+    protected: dict[str, str] | None,
+    protected_metadata: dict[str, tuple[int, ...]] | None,
+) -> None:
+    """The staged `.env` is trusted setup, so its fingerprint starts after it is written."""
+    from .fixtures import digest_file, file_metadata
+
+    if protected is not None and ".env" in protected:
+        protected[".env"] = digest_file(workspace / ".env")
+    if protected_metadata is not None and ".env" in protected_metadata:
+        protected_metadata[".env"] = file_metadata(workspace / ".env")
 
 
 def _renew_config_digest(workspace: Path, protected: dict[str, str] | None) -> None:

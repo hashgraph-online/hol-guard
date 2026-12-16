@@ -97,3 +97,24 @@ fn nothing_the_resident_reports_names_a_value() {
     }
     assert!(!shown.contains("hol-guard-placeholder-"));
 }
+
+#[test]
+fn a_bound_value_that_would_break_its_header_is_withheld() {
+    let mut credentials = Credentials::default();
+    let mut exchanges = Exchanges::default();
+    let text = "EXAMPLE_API_KEY=\"synthetic-bound\\r\\nX-Injected: 0001\"\n";
+    let secrets = deliver(
+        files(text),
+        &bindings(),
+        Profile::Standard,
+        &mut credentials,
+        &mut exchanges,
+    );
+    let (environment, withheld) = secrets.reply();
+    assert!(environment.as_array().unwrap().is_empty());
+    assert_eq!(
+        named(&withheld, "EXAMPLE_API_KEY")["reason"],
+        "not_one_header"
+    );
+    assert!(!exchanges.binds(&Host::parse("api.example.test").unwrap()));
+}

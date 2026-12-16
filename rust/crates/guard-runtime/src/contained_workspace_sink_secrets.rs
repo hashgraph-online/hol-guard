@@ -7,10 +7,17 @@
 //! set, so neither the person's own environment nor the broker's proxy and
 //! trust variables can be overridden by a workspace file.
 //!
+//! The sink starts the box through a host launcher, so a workspace file never
+//! names a variable that a dynamic loader, the C library or a shell reads
+//! when a process starts. Such a variable would act on the launcher, outside
+//! the box, before the box exists.
+//!
 //! A leased value is in the box, so the run's output is a way out for it.
 //! Every leased value is registered with this process's redactor, and the
 //! sink replaces each exact occurrence in the output it replays before any
-//! of that output is shown, captured or written to a log.
+//! of that output is shown, captured or written to a log, and again in the
+//! display text it finally shows, after line endings are normalized and a
+//! filter chain has run.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -26,6 +33,36 @@ const MAX_VARIABLES: usize = 256;
 pub(super) const MAX_VALUE_BYTES: usize = 8 * 1024;
 /// Guard's own variables are never set from a workspace file.
 const RESERVED_PREFIX: &str = "HOL_GUARD";
+/// Variable prefixes a loader, the C library or a shell reads at start.
+const STARTUP_PREFIXES: [&str; 5] = ["LD_", "DYLD_", "BASH_FUNC_", "__BASH_FUNC", "MALLOC_"];
+/// Single variables a loader, the C library or a shell reads at start.
+const STARTUP_NAMES: [&str; 16] = [
+    "BASHOPTS",
+    "BASH_ENV",
+    "ENV",
+    "GCONV_PATH",
+    "GLIBC_TUNABLES",
+    "GLOBIGNORE",
+    "HOSTALIASES",
+    "IFS",
+    "LOCALDOMAIN",
+    "LOCPATH",
+    "NLSPATH",
+    "PATH_LOCALE",
+    "PROMPT_COMMAND",
+    "PS4",
+    "RES_OPTIONS",
+    "SHELLOPTS",
+];
+
+/// Whether a process reads `name` when it starts, before its own code runs.
+fn read_at_start(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    STARTUP_PREFIXES
+        .iter()
+        .any(|prefix| upper.starts_with(prefix))
+        || STARTUP_NAMES.contains(&upper.as_str())
+}
 
 /// The variables from one session reply.
 #[derive(Default)]
@@ -62,6 +99,7 @@ impl Secrets {
                 };
                 let usable = guard_egress_broker::environment_file::valid_name(name)
                     && !name.to_ascii_uppercase().starts_with(RESERVED_PREFIX)
+                    && !read_at_start(name)
                     && !value.is_empty()
                     && value.len() <= MAX_VALUE_BYTES
                     && !value.contains('\0');
@@ -102,30 +140,50 @@ fn register(value: &[u8]) {
     }
 }
 
-/// `bytes` with every exact occurrence of a leased value replaced.
-pub(super) fn redacted(bytes: Vec<u8>) -> Vec<u8> {
+/// The first `limit` bytes of `bytes`, with every leased value that starts
+/// inside them replaced whole, and whether `bytes` held more than `limit`.
+/// Matching runs over the raw bytes, so the cut is taken in the input's own
+/// coordinates: a value that starts before the limit is replaced even when it
+/// runs past it, and nothing after the limit is shown in part.
+pub(super) fn redacted_prefix(bytes: &[u8], limit: usize) -> (Vec<u8>, bool) {
     let values = leased().lock().unwrap_or_else(PoisonError::into_inner);
-    values.iter().fold(bytes, |bytes, value| {
-        replace(bytes, value, REDACTED.as_bytes())
-    })
-}
-
-fn replace(bytes: Vec<u8>, from: &[u8], to: &[u8]) -> Vec<u8> {
-    if from.is_empty() || bytes.len() < from.len() {
-        return bytes;
-    }
-    let mut out = Vec::with_capacity(bytes.len());
+    let end = bytes.len().min(limit);
+    let mut out = Vec::with_capacity(end);
     let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at..].starts_with(from) {
-            out.extend_from_slice(to);
-            at += from.len();
-        } else {
-            out.push(bytes[at]);
-            at += 1;
+    while at < end {
+        let rest = &bytes[at..];
+        match values
+            .iter()
+            .find(|value| !value.is_empty() && rest.starts_with(value))
+        {
+            Some(value) => {
+                out.extend_from_slice(REDACTED.as_bytes());
+                at += value.len();
+            }
+            None => {
+                out.push(bytes[at]);
+                at += 1;
+            }
         }
     }
-    out
+    (out, bytes.len() > limit)
+}
+
+/// `text` with every leased value replaced, both as registered and in the
+/// display form `display` gives it, so normalizing line endings or control
+/// bytes cannot rebuild a value the raw match did not see.
+pub(super) fn redacted_text(mut text: String, display: impl Fn(&[u8]) -> String) -> String {
+    let values = leased().lock().unwrap_or_else(PoisonError::into_inner);
+    for value in values.iter() {
+        let raw = String::from_utf8_lossy(value);
+        let shown = Zeroizing::new(display(value));
+        for form in [raw.as_ref(), shown.as_str()] {
+            if !form.is_empty() && text.contains(form) {
+                text = text.replace(form, REDACTED);
+            }
+        }
+    }
+    text
 }
 
 #[cfg(test)]

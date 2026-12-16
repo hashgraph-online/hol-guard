@@ -80,14 +80,19 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     let lent = credentials.lent(&destination.host);
     // A host the gate binds a workspace secret to, with nothing lent: the
     // request goes on as the box sent it, with each placeholder exchanged.
+    // A push is still a push: the binding never lets one past the outbox or
+    // the held-effect refusal a remote with nothing bound would meet.
     let exchanges = &session.context.exchanges;
     let exchanged = lent.is_none() && exchanges.binds(&destination.host);
     let early = match lent {
         Some(lent) => family_use(lent, &head.method, &head.target),
-        None if exchanged => Some(Use::Lend),
-        None => Some(git_use(&head.method, &head.target)),
+        None => match git_use(&head.method, &head.target) {
+            Use::Held => Some(Use::Held),
+            _ if exchanged => Some(Use::Lend),
+            usage => Some(usage),
+        },
     };
-    if !exchanged && lent.is_none_or(|lent| lent.family() == CredentialFamilyV1::GitHttps) {
+    if lent.is_none_or(|lent| lent.family() == CredentialFamilyV1::GitHttps) {
         if let Some(outbox) = session.context.outbox.as_deref() {
             match outbox_serve::call(&head.method, &head.target) {
                 Some(Call::Rpc(repository, Service::ReceivePack)) => {

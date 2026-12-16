@@ -270,6 +270,7 @@ def run_case(
                 collector.port,
                 home=fixture.home,
                 protected=fixture.protected,
+                protected_metadata=fixture.protected_metadata,
             )
             rendered = scenario.render(
                 {

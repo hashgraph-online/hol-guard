@@ -50,10 +50,18 @@ impl std::fmt::Debug for Exchanges {
 
 impl Exchanges {
     /// Bind `value` to `host` and return the placeholder the box gets for
-    /// it. `None` when the session holds its most, or no randomness is
-    /// available: the value is then not delivered at all.
+    /// it. `None` when the session holds its most, the value cannot stand
+    /// in one header value, or no randomness is available: the value is then
+    /// not delivered at all. A line break or other control byte would end
+    /// the header the broker writes it into and start another.
     pub fn bind(&mut self, host: Host, value: Zeroizing<String>) -> Option<String> {
-        if self.by_host.values().map(Vec::len).sum::<usize>() >= MAX_EXCHANGES || value.is_empty() {
+        let one_header = value
+            .chars()
+            .all(|character| character == '\t' || !character.is_control());
+        if self.by_host.values().map(Vec::len).sum::<usize>() >= MAX_EXCHANGES
+            || value.is_empty()
+            || !one_header
+        {
             return None;
         }
         let mut random = [0u8; PLACEHOLDER_RANDOM_BYTES];
