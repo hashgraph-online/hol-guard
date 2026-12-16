@@ -245,8 +245,12 @@ fn mask_formatter_pairs(value: &str, names_code: &Regex, hardware: bool) -> Stri
     static BARE_FORMATTER: OnceLock<Regex> = OnceLock::new();
     static NO_OBJECT: OnceLock<Regex> = OnceLock::new();
     let no_object = NO_OBJECT.get_or_init(|| {
-        Regex::new(concat!(
-            r"(?i)^(?:[ \t]*(?:$|[\n.,;:!?)\]`'\x22/&+])|[ \t]+(?:and|or|then|checks?|pass(?:es|ed|ing)?|fail(?:s|ed|ing)?|clean|green|ok|steps?|jobs?|before|after|are|is|were|was|both|too|must|should|needs?|has|have|will|runs?)\b)"
+        // Only a sentence end, a closing quote or a status word may follow:
+        // a comma, colon, slash or line break can lead into an object, as in
+        // `lint and format: the T7`. After `and`/`or` only another check may
+        // follow, as in `ruff check/format and mypy clean`.
+        Regex::new(&format!(
+            r"(?i)^[`'\x22)\]]*(?:[ \t]*$|[.;!?][`'\x22)\]]*(?:\s|$)|[ \t]+(?:(?:and|or)[ \t]+(?:then\b|(?:the[ \t]+)?(?:unit[ \t]+)?tests?\b|(?:the[ \t]+)?test[ \t]+suite\b|{FORMATTER}|mypy\b|pyright\b|pytest\b|clippy\b|eslint\b|tsc\b|lint\b|type-?check)|checks?|pass(?:es|ed|ing)?|fail(?:s|ed|ing)?|clean|green|ok|steps?|jobs?|before|after|are|is|were|was|both|too|must|should|needs?|has|have|will|runs?)\b)"
         ))
         .expect("bounded pair end")
     });
