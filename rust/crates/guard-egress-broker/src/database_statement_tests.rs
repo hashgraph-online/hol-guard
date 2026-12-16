@@ -187,3 +187,15 @@ fn an_escape_string_keeps_its_escapes_across_a_continuation() {
         StatementClass::Drop
     );
 }
+
+#[test]
+fn a_comment_between_string_parts_leaves_the_statement_unreadable() {
+    for text in [
+        "select E'a' --c\n'b\\' '; delete from t -- '",
+        "select 'a' --c\n'b'",
+        "select 'a' /* c */\n'b'",
+    ] {
+        assert_eq!(classify(text.as_bytes()), StatementClass::Unknown, "{text}");
+    }
+    assert_eq!(classify(b"select 'a' -- note\n"), StatementClass::Read);
+}

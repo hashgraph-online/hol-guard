@@ -387,18 +387,44 @@ fn lex(text: &str) -> Option<Vec<Token>> {
 /// The length of the string at the start of `text`, with every part that
 /// continues it. The server joins quoted parts separated only by whitespace
 /// holding a line break into one string, and the first part's `E` governs
-/// every part, so each is read with the same escapes.
+/// every part, so each is read with the same escapes. The server also lets a
+/// line comment sit in that gap; rather than model where it does, a quote
+/// after any comment in the gap leaves the statement unreadable.
 fn string(text: &str, escapes: bool) -> Option<usize> {
     let mut end = quoted(text, b'\'', escapes)?;
     loop {
         let rest = &text[end..];
-        let gap = rest
-            .find(|c: char| !c.is_ascii_whitespace())
-            .unwrap_or(rest.len());
-        if !rest[..gap].contains(['\n', '\r']) || !rest[gap..].starts_with('\'') {
+        let (gap, commented) = string_gap(rest)?;
+        if !rest[gap..].starts_with('\'') {
+            return Some(end);
+        }
+        if commented {
+            return None;
+        }
+        if !rest[..gap].contains(['\n', '\r']) {
             return Some(end);
         }
         end += gap + quoted(&rest[gap..], b'\'', escapes)?;
+    }
+}
+
+/// The whitespace and comments at the start of `text`: their length, and
+/// whether any comment was among them.
+fn string_gap(text: &str) -> Option<(usize, bool)> {
+    let (mut at, mut commented) = (0, false);
+    loop {
+        let rest = &text[at..];
+        if rest.starts_with(|c: char| c.is_ascii_whitespace()) {
+            at += 1;
+        } else if rest.starts_with("--") {
+            commented = true;
+            at += rest.find(['\n', '\r']).unwrap_or(rest.len());
+        } else if rest.starts_with("/*") {
+            commented = true;
+            at += block_comment(rest)?;
+        } else {
+            return Some((at, commented));
+        }
     }
 }
 
