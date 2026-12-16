@@ -272,22 +272,29 @@ fn every_entry_must_pin_the_driver_and_the_fix_is_an_edit() {
 #[test]
 fn an_option_the_package_runner_keeps_does_not_isolate_the_driver() {
     let spec = format!("@playwright/mcp@{}", pinned());
-    for (words, isolated) in [
-        (vec!["exec", "--isolated", "--", &spec], false),
-        (vec!["exec", "-y", &spec, "--isolated"], false),
-        (vec!["exec", "-y", &spec, "--", "--isolated"], true),
-        (vec!["exec", "-y", "--", &spec, "--isolated"], true),
+    // With a `--` before the package, npm already passes on everything that follows it.
+    for (words, fix) in [
+        (
+            vec!["exec", "--isolated", "--", &spec],
+            Some("Add --isolated after the package"),
+        ),
+        (
+            vec!["exec", "-y", &spec, "--isolated"],
+            Some("Add `-- --isolated` after the package"),
+        ),
+        (vec!["exec", "-y", &spec, "--", "--isolated"], None),
+        (vec!["exec", "-y", "--", &spec, "--isolated"], None),
     ] {
         let home = tempfile::tempdir().unwrap();
         let settings = json!({"mcpServers": {"playwright": {"command": "npm", "args": words}}});
         fs::write(home.path().join(".claude.json"), settings.to_string()).unwrap();
         claude_hooks(home.path());
         let sections = run(home.path(), &[], true, None);
-        let expected: &[&str] = if isolated { &[] } else { &["profile"] };
+        let expected: &[&str] = if fix.is_none() { &[] } else { &["profile"] };
         assert_eq!(failed(&sections), expected, "{words:?}");
-        if !isolated {
-            let fix = fix_of(&sections, "profile");
-            assert!(fix.contains("`-- --isolated`"), "{fix}");
+        if let Some(fix) = fix {
+            let given = fix_of(&sections, "profile");
+            assert!(given.contains(fix), "{given}");
         }
     }
 }
