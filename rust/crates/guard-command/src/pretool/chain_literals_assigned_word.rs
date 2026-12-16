@@ -75,15 +75,33 @@ fn literal_word_end(head: &[char], mut index: usize) -> Option<usize> {
     Some(index)
 }
 
-/// Whether the name at `at` is the subcommand word of a plain `git` command,
-/// as `rev` is in `git rev-parse` once an earlier round wrote a capture out
-/// in place. Git reads that word as the command it runs, never as a shell
-/// variable, so it reads no value. `git` must be the whole command word
-/// before it, with only blanks between.
-pub(super) fn git_subcommand(chars: &[char], begin: usize, at: usize) -> bool {
+/// Whether the name at `at` is a word `git` or `gh` reads for itself and the
+/// shell only passes on, so it reads no value: the subcommand of a plain `git`
+/// command, as `rev` is in `git rev-parse` once an earlier round wrote a
+/// capture out in place, or the name of an option, as `job` is in
+/// `gh run view --job "$job"`.
+///
+/// `git` or `gh` must be the whole command word. Arithmetic reads `--job` as
+/// a step down of the variable, so an option name behind a bracket is refused.
+pub(super) fn read_by_the_tool(chars: &[char], begin: usize, at: usize) -> bool {
     let before: String = chars[begin..at].iter().collect();
-    before
-        .trim_start_matches([' ', '\t'])
-        .strip_prefix("git")
-        .is_some_and(|gap| !gap.is_empty() && gap.chars().all(|c| matches!(c, ' ' | '\t')))
+    let blank = |c: char| matches!(c, ' ' | '\t');
+    let mut command = before.trim_start_matches(blank);
+    for opener in ["do", "then", "else"] {
+        if let Some(rest) = command.strip_prefix(opener) {
+            if rest.starts_with(blank) {
+                command = rest.trim_start_matches(blank);
+                break;
+            }
+        }
+    }
+    let Some((program, words)) = command.split_once(blank) else {
+        return false;
+    };
+    let option = before.trim_end_matches('-');
+    (program == "git" && words.chars().all(blank))
+        || (matches!(program, "git" | "gh")
+            && option.len() < before.len()
+            && option.ends_with(blank)
+            && !words.contains(['(', '[', '`']))
 }

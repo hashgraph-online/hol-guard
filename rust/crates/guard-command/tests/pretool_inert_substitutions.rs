@@ -336,6 +336,8 @@ fn looked_up_ids_reach_every_github_read_as_a_typed_id_does() {
         "for name in $(gh pr list --json title --jq '.[].title'); do gh api repos/example-org/widgets/branches/$name; done",
         // A file named by an id is not read as an id.
         "for id in $(gh run list --limit 3 --json databaseId --jq '.[].databaseId'); do bash $id; done",
+        "for id in $(gh run list --limit 3 --json databaseId --jq '.[].databaseId'); do cat \"$((id))\"; done",
+        "for id in $(gh run list --limit 3 --json databaseId --jq '.[].databaseId'); do cat \"$[id]\"; done",
     ] {
         let result = evaluate(&root, &controls, command);
         assert_ne!(result.minimum_action, "allow", "{command}");

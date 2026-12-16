@@ -53,6 +53,8 @@ GITHUB_COUNTED_POLL_CASE = "omp-native-shell-counted-poll-loops"
 GITHUB_POLL_PIPELINE_CASE = "omp-native-shell-poll-reads-through-a-pipeline"
 # Changes into a scratch folder, fetches a CI job log there, then reads it.
 GITHUB_CD_THEN_READS_CASE = "omp-native-cd-then-github-read-then-reads"
+# Reads jobs, runs and logs by an id an earlier lookup in the same command printed.
+GITHUB_LOOKED_UP_ID_CASE = "omp-native-github-reads-by-looked-up-id"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -77,6 +79,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_COUNTED_POLL_CASE,
         GITHUB_POLL_PIPELINE_CASE,
         GITHUB_CD_THEN_READS_CASE,
+        GITHUB_LOOKED_UP_ID_CASE,
         ISOLATED_ACCOUNT_PUSH_CASE,
     }
 )
@@ -230,6 +233,8 @@ def gh_stub_script(log: Path) -> str:
         # A run status read, already narrowed by its `--jq`: the polls stop on it.
         f"'run view '*'--json status,conclusion '*) printf '%s\\n' {shlex.quote(RUN_STATUS + ' success')} ;;\n"
         f"'run view '*'--json status '*) printf '%s\\n' {RUN_STATUS} ;;\n"
+        # A job lookup narrowed to one id by its `--jq`.
+        f"*'/jobs --jq '*|'run view '*'--json jobs '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
         f"'run list '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
         f"*--log-failed*) printf '%s\\n' {shlex.quote(RUN_LOG_LINE)} ;;\n"
         f"*/actions/jobs/*/logs) printf '%s\\n' {shlex.quote(JOB_LOG_LINE)} ;;\n"
@@ -264,6 +269,8 @@ def gh_stub_python(log: Path) -> str:
         f"    out = {RUN_STATUS + ' success'!r}\n"
         "elif joined.startswith('run view ') and ' --json status ' in joined:\n"
         f"    out = {RUN_STATUS!r}\n"
+        "elif '/jobs --jq ' in joined or (joined.startswith('run view ') and ' --json jobs ' in joined):\n"
+        f"    out = {LISTED_RUN_ID!r}\n"
         "elif joined.startswith('run list '):\n"
         f"    out = {LISTED_RUN_ID!r}\n"
         "elif '--log-failed' in joined:\n"

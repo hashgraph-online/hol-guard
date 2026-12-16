@@ -73,7 +73,7 @@ fn stored<'a>(words: &[&'a str]) -> Option<&'a str> {
             return None;
         }
         match option {
-            "--json" => json = true,
+            "--json" if !json => json = true,
             // `HOST/OWNER/NAME` asks another server, whose ids are its own.
             "--repo" | "-R" if value.matches('/').count() != 1 => return None,
             "--jq" | "-q" if expression.is_none() => expression = Some(value),

@@ -5,7 +5,8 @@
 //! that number. GitHub reads every id the same way. A file does not: one named
 //! by a real id may exist where none is named by the stand-in. So the name may
 //! be used only by `gh`, `echo` and `printf`, and never as the file a
-//! redirection opens.
+//! redirection opens. Arithmetic reads a name without its `$`, so a body with
+//! `$((...))`, `((...))` or `$[...]` is refused.
 
 use crate::shell_structure::ShellCommandSubstitution;
 
@@ -24,7 +25,10 @@ pub(super) fn ids_only_reach_gh(
         let text: String = chars[from..to].iter().collect();
         text.contains(&format!("${name}")) || text.contains(&format!("${{{name}"))
     };
+    let body: String = chars[list.end..].iter().collect();
     if name.is_empty()
+        || body.contains("((")
+        || body.contains("$[")
         || spans
             .iter()
             .any(|span| span.start >= list.end && uses(span.start, span.end))

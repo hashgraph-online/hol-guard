@@ -170,7 +170,7 @@ fn inline_span(
         if at == assignment.name_start
             || own_word
             || quoted_escape(masked, spans, at)
-            || (at > assignment.value_end && word::git_subcommand(chars, begins[at], at))
+            || (at > assignment.value_end && word::read_by_the_tool(chars, begins[at], at))
             || rebound.is_some_and(|start| at >= start)
         {
             continue;
