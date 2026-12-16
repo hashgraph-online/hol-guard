@@ -138,12 +138,16 @@ def continue_request_after_application(
         if not isinstance(pending_response, dict):
             raise ValueError("missing pending continuation projection") from None
         return pending_response
-    publication = _persist_attempt(
-        store, request_id=request_id, action=normalized_action, offer=offer, result=result, now=now, claim_id=claim_id
+    return _persist_attempt(
+        store,
+        request_id=request_id,
+        action=normalized_action,
+        offer=offer,
+        result=result,
+        now=now,
+        claim_id=claim_id,
+        notice=notice,
     )
-    if publication.get("localManualRetryNotification") is True:
-        _notify_manual_retry(store, request_id, notice)
-    return publication
 
 
 def _request_offer_args(
@@ -252,6 +256,7 @@ def _persist_attempt(
     result: ContinuationResult,
     now: str,
     claim_id: str | None = None,
+    notice: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
     fields = dict(
         request_id=request_id,
@@ -281,16 +286,20 @@ def _persist_attempt(
             **fields,
         )
     if "publication" in finalized:
-        return cast(dict[str, object], finalized["publication"])
+        publication = cast(dict[str, object], finalized["publication"])
+        if notice is not None and publication.get("localManualRetryNotification") is True:
+            _notify_manual_retry(store, request_id, notice)
+        return publication
     # Earlier writers acknowledged the transaction without projecting its winner.
-    if claim_id is None:
-        return _payload(offer, result, replayed=True)
+    if finalized["finalized"] is True:
+        # Deliver the acknowledged owner's prompt even if projection later fails.
+        if claim_id is not None and notice is not None and result.status == "manual_retry_required":
+            _notify_manual_retry(store, request_id, notice)
+        return _payload(offer, result, replayed=claim_id is None)
     _, _, authoritative = _stored_continuation_replay(store, request_id, offer=offer, action=action)
-    if authoritative is not None:
-        return _payload(offer, authoritative, replayed=authoritative.evidence_id != result.evidence_id)
-    if finalized["finalized"] is not True:
+    if authoritative is None:
         raise RuntimeError("continuation publication missing bound evidence")
-    return _payload(offer, result, replayed=False)
+    return _payload(offer, authoritative, replayed=True)
 
 
 def _snapshot_source(request_row: Mapping[str, object] | None) -> str | None:

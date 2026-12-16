@@ -137,3 +137,38 @@ def test_finalization_uses_latest_operation_and_only_retries_a_bound_unknown(
     assert math.isnan(metadata["legacy_score"])
     assert metadata["continuation"]["evidence_id"] == result["continuationEvidenceId"]
     assert len(store.list_events(event_name="review.continuation.terminal")) == 1
+
+
+@pytest.mark.parametrize("projection_fails", [False, True])
+def test_legacy_owner_notifies_once_before_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, projection_fails: bool
+) -> None:
+    from codex_plugin_scanner.guard import continuation_runtime
+
+    store = GuardStore(tmp_path / "legacy")
+    request = _seed_request(store, harness="pi", request_id="legacy", metadata={})
+    notices: list[object] = []
+    submit = continuation_runtime.continuation_store_call
+
+    def legacy_writer(store: GuardStore, call: str, **fields: Any) -> dict[str, Any]:
+        fields.pop("publish", None)
+        return submit(store, call, **fields)
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("projection unavailable")
+
+    monkeypatch.setattr(continuation_runtime, "continuation_store_call", legacy_writer)
+    monkeypatch.setattr(continuation_runtime, "notify_pending_approval_once", notices.append)
+    monkeypatch.setattr(store, "get_request_continuation_replay", unavailable)
+    with monkeypatch.context() as during_write:
+        if projection_fails:
+            during_write.setattr(continuation_runtime, "_payload", unavailable)
+            with pytest.raises(RuntimeError, match="projection unavailable"):
+                continue_request_after_application(store, request_row=request, action="allow", now=NOW)
+        else:
+            first = continue_request_after_application(store, request_row=request, action="allow", now=NOW)
+            assert first["localManualRetryNotification"] is True
+    assert len(notices) == 1
+    replay = continue_request_after_application(store, request_row=request, action="allow", now=NOW)
+    assert "localManualRetryNotification" not in replay
+    assert len(notices) == 1
