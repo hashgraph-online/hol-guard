@@ -8,6 +8,9 @@
 //! `codex_thread_continue_op::target_reachable`.
 
 use std::io::Read;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -32,7 +35,7 @@ struct Request {
 }
 
 impl Request {
-    fn reachable(&self) -> bool {
+    fn reachable(&self, deadline: Option<Instant>) -> bool {
         let probe = ContinueRequest {
             approval_request_id: "",
             action: "",
@@ -41,7 +44,7 @@ impl Request {
             cwd: self.cwd.as_deref(),
             timeout_ms: 0,
         };
-        target_reachable(&probe, &self.metadata)
+        target_reachable(&probe, &self.metadata, deadline)
     }
 }
 
@@ -65,7 +68,45 @@ pub(crate) fn offer_reachable(session: &str, target: &str) -> bool {
     probe
         .metadata
         .insert("codex_thread_id".into(), json!(target));
-    probe.reachable()
+    bounded_probe(Duration::from_millis(500), move |deadline| {
+        probe.reachable(Some(deadline))
+    })
+}
+
+// Name service and filesystem lookups can block before the socket timeout
+// starts. A timed-out lookup keeps its slot until it actually finishes.
+fn bounded_probe(budget: Duration, check: impl FnOnce(Instant) -> bool + Send + 'static) -> bool {
+    static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+    const LIMIT: usize = 8;
+    struct Slot;
+    impl Drop for Slot {
+        fn drop(&mut self) {
+            ACTIVE.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+
+    let deadline = Instant::now() + budget;
+    if ACTIVE
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+            (count < LIMIT).then_some(count + 1)
+        })
+        .is_err()
+    {
+        return false;
+    }
+    let slot = Slot;
+    let (tx, rx) = mpsc::sync_channel(1);
+    let worker = std::thread::Builder::new()
+        .name("continuation-probe".into())
+        .spawn(move || {
+            let _slot = slot;
+            if Instant::now() < deadline {
+                let _ = tx.send(check(deadline));
+            }
+        });
+    worker.is_ok()
+        && rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) == Ok(true)
+        && Instant::now() < deadline
 }
 
 pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
@@ -79,7 +120,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
     }
     let request: Request = serde_json::from_slice(&bytes)
         .map_err(|_| "codex_app_server_target_request_invalid".to_owned())?;
-    serde_json::to_vec(&json!({"reachable": request.reachable()}))
+    serde_json::to_vec(&json!({"reachable": request.reachable(None)}))
         .map_err(|_| "codex_app_server_target_response_encode_failed".to_owned())
 }
 

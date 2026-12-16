@@ -49,6 +49,31 @@ fn default_socket(home: &Path) -> PathBuf {
 }
 
 #[test]
+fn an_expired_lookup_cannot_open_the_socket_or_report_success() {
+    let home = short_dir();
+    let listener = listen(&default_socket(home.path()));
+    listener.set_nonblocking(true).unwrap();
+    let request: Request = serde_json::from_value(json!({
+        "metadata":{"thread_id":"thread-safe-0001"}, "home_dir":home.path()
+    }))
+    .unwrap();
+    assert!(!request.reachable(Some(Instant::now())));
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+
+    let (release, wait) = mpsc::channel();
+    let start = Instant::now();
+    assert!(!bounded_probe(Duration::from_millis(100), move |_| {
+        let _ = wait.recv_timeout(Duration::from_secs(5));
+        true
+    }));
+    assert!(start.elapsed() < Duration::from_secs(4));
+    let _ = release.send(());
+}
+
+#[test]
 fn offer_probes_only_the_selected_session_and_never_returns_paths() {
     let home = short_dir();
     let path = home.path().join("control.sock");
