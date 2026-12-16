@@ -5,7 +5,7 @@ pub(in crate::agent_network_local) fn valid_recipient_uaid(uaid: &str) -> bool {
     (6..=512).contains(&uaid.len())
         && ADDRESS.get_or_init(|| {
             regex::Regex::new(r"^uaid:[A-Za-z0-9:._-]+(?:;[A-Za-z][A-Za-z0-9_-]*=(?:[A-Za-z0-9:._@~-]|%[0-9A-Fa-f]{2})+)*$")
-                .expect("Network UAID format")
+                .expect("Cluster UAID format")
         }).is_match(uaid)
 }
 
