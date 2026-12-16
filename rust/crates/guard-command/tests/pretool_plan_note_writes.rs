@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 mod managed_config;
+mod with_controls;
 
 struct Fixture {
     root: PathBuf,
