@@ -48,6 +48,8 @@ mod output;
 mod overlay;
 #[path = "contained_workspace_sink_paths.rs"]
 mod paths;
+#[path = "contained_workspace_sink_secrets.rs"]
+mod secrets;
 #[path = "contained_workspace_sink_plan.rs"]
 mod plan_check;
 #[path = "contained_workspace_sink_process.rs"]

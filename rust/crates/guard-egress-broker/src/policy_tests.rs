@@ -15,6 +15,7 @@ fn context(profile: Profile) -> Context {
         credentials: Credentials::default(),
         reserved_ports: [7000, 5474].into_iter().collect(),
         outbox: None,
+        exchanges: Default::default(),
     }
 }
 
@@ -205,4 +206,32 @@ fn refusal_codes_are_distinct() {
     ];
     let codes: BTreeSet<_> = all.iter().map(|r| r.code()).collect();
     assert_eq!(codes.len(), all.len());
+}
+
+#[test]
+fn a_secret_destination_is_terminated_on_443_only() {
+    let mut exchanges = crate::exchange::Exchanges::default();
+    exchanges.bind(
+        Host::parse("api.example.test").unwrap(),
+        zeroize::Zeroizing::new("synthetic-exchange-value-0001".to_owned()),
+    );
+    for profile in [Profile::Strict, Profile::Standard] {
+        let context = Context {
+            exchanges: exchanges.clone(),
+            ..context(profile)
+        };
+        assert_eq!(
+            route(&context, &at("api.example.test:443")),
+            Route::Credential(PinSource::SecretDestination)
+        );
+        assert_ne!(
+            route(&context, &at("api.example.test:8443")),
+            Route::Credential(PinSource::SecretDestination)
+        );
+        // A pinned host keeps its own source.
+        assert_eq!(
+            route(&context, &at("docs.example.test:443")),
+            Route::Tunnel(PinSource::ReadCatalog)
+        );
+    }
 }

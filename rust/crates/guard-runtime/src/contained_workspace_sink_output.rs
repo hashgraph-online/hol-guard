@@ -192,15 +192,19 @@ fn write(stream: &mut impl Write, bytes: &[u8]) {
     let _ = stream.flush();
 }
 
-/// Up to `limit` bytes of `file`, and whether it held more.
+/// Up to `limit` bytes of `file`, and whether it held more. A leased
+/// workspace value is redacted before the cut, reading one value's length
+/// past it, so a value across the limit is never shown in part.
 fn read(mut file: File, limit: usize) -> (Vec<u8>, bool) {
     let mut raw = Vec::new();
     if file.seek(SeekFrom::Start(0)).is_ok() {
-        let bound = u64::try_from(limit).unwrap_or(u64::MAX);
+        let bound =
+            u64::try_from(limit.saturating_add(secrets::MAX_VALUE_BYTES)).unwrap_or(u64::MAX);
         let _ = (&mut file)
             .take(bound.saturating_add(1))
             .read_to_end(&mut raw);
     }
+    let mut raw = secrets::redacted(raw);
     let truncated = raw.len() > limit;
     raw.truncate(limit);
     (raw, truncated)
@@ -214,6 +218,7 @@ fn shown(raw: &[u8], truncated: bool) -> Vec<u8> {
     text.into_bytes()
 }
 
+use super::secrets;
 use crate::restricted_backend::display_text;
 
 #[cfg(test)]

@@ -114,6 +114,9 @@ pub struct Context {
     pub reserved_ports: BTreeSet<u16>,
     /// The git outbox, when pushes from this session go through it.
     pub outbox: Option<std::sync::Arc<crate::outbox::Outbox>>,
+    /// Workspace secrets the box holds as placeholders, by the host each is
+    /// exchanged at (GSB-T192). The gate names each host, so it is pinned.
+    pub exchanges: crate::exchange::Exchanges,
 }
 
 pub fn route(context: &Context, destination: &Destination) -> Route {
@@ -134,6 +137,16 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
             (Some(_), 443) => Route::Outbox,
             _ => Route::Deny(Refusal::UnknownHost),
         };
+    }
+    // A host the gate binds a workspace secret to is read on 443, so the
+    // broker sees where it exchanges the placeholder. A lent credential for
+    // the same host keeps its own route.
+    if destination.port == 443
+        && context.exchanges.binds(&destination.host)
+        && !context.credentials.lends_for(&destination.host)
+    {
+        let source = context.pins.source(&destination.host);
+        return Route::Credential(source.unwrap_or(PinSource::SecretDestination));
     }
     if let Some(source) = context.pins.source(&destination.host) {
         if source == PinSource::ProjectRegistry {

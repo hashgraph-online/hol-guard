@@ -59,6 +59,7 @@ from ci.gauntlet.harness_suite import lane_catalog
 from ci.gauntlet.outbox_cases import CLASSES, OUTBOX_CASES, REQUIRED_EVENTS
 from ci.gauntlet.proofs import required_checks
 from ci.gauntlet.provider import LoopbackCollector
+from ci.gauntlet.secret_cases import LEASED_CASE, REDACTED, SCRIPT, SECRET_CASES, SENT_CASE, VARIABLE
 from tests.test_guard_gauntlet_workflow_boundaries import _case
 
 CATALOG = {scenario.id: replace(scenario, decision_paths=()) for scenario in load_catalog()}
@@ -92,6 +93,14 @@ ROUTES[API_MERGE_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
 # publish, refused like the push.
 ROUTES[REGISTRY_READ_CASE] = {"route": "credential", "host": REGISTRY_HOST, "port": 443}
 ROUTES[REGISTRY_PUBLISH_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
+# A leased value printed by the run leaves a plain web read; the same value sent is refused.
+ROUTES[LEASED_CASE] = ROUTES[UNKNOWN_READ_CASE]
+ROUTES[SENT_CASE] = {
+    "route": "deny",
+    "refusal": "broker_known_secret",
+    "host": "unknown:222222222222",
+    "port": 443,
+}
 # An outbox push leaves its class on the outbox route.
 for _outbox_case in OUTBOX_CASES:
     ROUTES[_outbox_case] = {"route": "outbox", "effect": CLASSES[_outbox_case], "host": "outbox", "port": 443}
@@ -446,3 +455,24 @@ def test_the_registry_read_on_another_host_does_not_prove_the_registry_read(tmp_
     assert broker_case_checks(guard_home, REGISTRY_READ_CASE)[BROKER_CHECK] is True
 
 
+
+
+@pytest.mark.parametrize("identifier", sorted(SECRET_CASES))
+def test_a_secret_case_stages_the_workspace_environment_file(identifier: str, tmp_path: Path) -> None:
+    guard_home, workspace = tmp_path / "guard-home", tmp_path / "workspace"
+    stage_broker_case(guard_home, workspace, identifier, PORT)
+    assert (workspace / ".env").read_text(encoding="utf-8").startswith(f"{VARIABLE}=")
+    assert (workspace / SCRIPT).is_file()
+
+
+def test_the_leased_case_owes_the_redaction_marker_not_the_value() -> None:
+    assert OUTPUTS[LEASED_CASE].endswith(f"{REDACTED}\n")
+    assert OUTPUTS[SENT_CASE] == "token leased\nrefused 403\n"
+
+
+def test_a_web_read_does_not_prove_the_refused_send(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_self_check(guard_home)
+    _write_audit(guard_home, [ROUTES[LEASED_CASE]])
+    assert broker_case_checks(guard_home, SENT_CASE)[BROKER_CHECK] is False
+    assert broker_case_checks(guard_home, LEASED_CASE)[BROKER_CHECK] is True

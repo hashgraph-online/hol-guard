@@ -18,7 +18,7 @@
 //! reads as off. Off is the network the sandbox already had, so a damaged gate
 //! never widens what a box can reach.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -37,6 +37,8 @@ pub const MAX_DEVELOPMENT_PORTS: usize = 16;
 /// The most protected-branch patterns a gate holds.
 pub const MAX_PROTECTED_REFS: usize = 64;
 const MAX_PROTECTED_REF_BYTES: usize = 255;
+/// The most workspace secrets a gate binds to a destination.
+pub const MAX_SECRET_DESTINATIONS: usize = 32;
 /// The longest harness key the gate accepts.
 const MAX_HARNESS_BYTES: usize = 64;
 
@@ -59,6 +61,11 @@ pub struct Gate {
     /// `credentials`.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub protected_refs: BTreeSet<String>,
+    /// Workspace environment variables the box holds as a placeholder, each
+    /// with the one host the broker exchanges it at (GSB-T192). A variable
+    /// not named here is leased, or withheld under the strict profile.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub secret_destinations: BTreeMap<String, String>,
 }
 
 impl Gate {
@@ -79,6 +86,7 @@ impl Gate {
             development_ports,
             credentials: BTreeSet::new(),
             protected_refs: BTreeSet::new(),
+            secret_destinations: BTreeMap::new(),
         })
     }
 
@@ -97,6 +105,19 @@ impl Gate {
                 .all(|pattern| protected_ref_pattern(pattern));
         plain.then(|| {
             self.protected_refs = patterns;
+            self
+        })
+    }
+
+    /// This gate, exchanging each named variable at its host, or `None` when
+    /// a name is not a variable name or a host is not a public host name.
+    pub fn with_secret_destinations(mut self, bound: BTreeMap<String, String>) -> Option<Self> {
+        let plain = bound.len() <= MAX_SECRET_DESTINATIONS
+            && bound.iter().all(|(name, host)| {
+                crate::environment_file::valid_name(name) && secret_destination(host)
+            });
+        plain.then(|| {
+            self.secret_destinations = bound;
             self
         })
     }
@@ -122,6 +143,15 @@ fn protected_ref_pattern(pattern: &str) -> bool {
         && !pattern.contains("..")
         && !pattern.starts_with('/')
         && !pattern.ends_with('/')
+}
+
+/// A secret destination as the gate holds it: a public host name, written
+/// as the broker reads it.
+fn secret_destination(text: &str) -> bool {
+    match crate::host::Host::parse(text) {
+        Some(host @ crate::host::Host::Name(_)) => !host.is_local() && host.to_string() == text,
+        _ => false,
+    }
 }
 
 /// A harness key as hooks report it: short, lowercase-safe ASCII.
@@ -151,6 +181,7 @@ fn checked(gate: Gate) -> Option<Gate> {
     Gate::new(gate.harnesses, gate.profile, gate.development_ports)
         .map(|checked| checked.with_credentials(gate.credentials))
         .and_then(|checked| checked.with_protected_refs(gate.protected_refs))
+        .and_then(|checked| checked.with_secret_destinations(gate.secret_destinations))
 }
 
 /// The profile and development ports for `harness` under `guard_home`, or

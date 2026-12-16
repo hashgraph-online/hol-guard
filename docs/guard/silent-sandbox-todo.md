@@ -278,12 +278,18 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 18: Secrets in the box
 
-- [ ] **GSB-T190** Align with `docs/guard/secret-management-todo.md`. Reuse its contracts; add none that duplicate them.
-- [ ] **GSB-T191** Workspace environment files are secret-class for direct reads. Values reach processes by injection.
-- [ ] **GSB-T192** Placeholder exchange at the bound destination.
-- [ ] **GSB-T193** Leases register the value with the known-secret filter. Exact-value redaction applies to tool output before it reaches the model.
-- [ ] **GSB-T194** The strict profile refuses leases.
-- [ ] **GSB-T195** Tests with synthetic values prove no value reaches logs, receipts or telemetry.
+- [x] **GSB-T190** Align with `docs/guard/secret-management-todo.md`. Reuse its contracts; add none that duplicate them.
+  - [ADR 0030](adr/0030-secrets-in-the-box.md): workspace variables reuse the broker's lending, known-secret filter and refusal codes. No new custody store, reference format or delivery contract.
+- [x] **GSB-T191** Workspace environment files are secret-class for direct reads. Values reach processes by injection.
+  - The box still cannot read `.env` or `.env.local`. The resident reads them on the host (owned, not linked, bounded) and the run gets each variable in its environment.
+- [x] **GSB-T192** Placeholder exchange at the bound destination.
+  - A variable the gate binds to a host (`secret_destinations`) reaches the box as a placeholder. The broker swaps in the value only in requests to that host on 443, and refuses the value anywhere else.
+- [x] **GSB-T193** Leases register the value with the known-secret filter. Exact-value redaction applies to tool output before it reaches the model.
+  - An unbound variable is leased: its value is in the box, the broker refuses it on every route, and the run's captured output has each leased value replaced before it is returned.
+- [x] **GSB-T194** The strict profile refuses leases.
+  - Under the strict profile an unbound variable is withheld (`lease_refused`); bound placeholders still work.
+- [x] **GSB-T195** Tests with synthetic values prove no value reaches logs, receipts or telemetry.
+  - Broker exchange tests, the session reply tests and the output redaction tests use synthetic values and check the audit record, the reply and `Debug` output.
 
 ### PR 19 `[series: design, implementation, conformance]`: Windows workspace-write box
 
