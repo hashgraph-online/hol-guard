@@ -194,6 +194,19 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
             Route::Deny(Refusal::HeldEffect)
         };
     }
+    // The cluster credential goes only to its server, on the server's own
+    // port, where the broker reads each request (GSB-T221).
+    if let Some(cluster) = context
+        .credentials
+        .cluster()
+        .filter(|cluster| cluster.host() == &destination.host)
+    {
+        return if destination.port == cluster.port() {
+            Route::Credential(PinSource::ClusterConfiguration)
+        } else {
+            Route::Deny(Refusal::HeldEffect)
+        };
+    }
     // A registry the broker checks downloads from keeps that check even when
     // the gate binds a workspace secret to it: the registry route exchanges
     // the placeholder too.

@@ -87,6 +87,8 @@ struct Entry {
     outbox_remotes: Vec<(String, String)>,
     /// The cloud CLI region the box signs for, while a key pair is lent.
     cloud_region: Option<String>,
+    /// The namespace the lent cluster context selects.
+    cluster_namespace: Option<String>,
     /// The stamp of the cloud CLI files the session's lending read.
     cloud_inputs: Vec<Option<(u64, std::time::SystemTime)>>,
     /// The workspace variables the box gets, and those it does not. A
@@ -280,6 +282,9 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
         .lends_cloud()
         .then(|| region_now.clone())
         .flatten();
+    let cluster_namespace = credentials
+        .cluster()
+        .and_then(|cluster| cluster.namespace().map(str::to_owned));
     // The outbox serves the repository's own remotes, not the API host.
     let repository_remotes = inputs.remotes.clone();
     // The API host is pinned only while its token is lent: the
@@ -358,6 +363,7 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
                 git_https,
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
                 cloud_region,
+                cluster_namespace,
                 cloud_inputs,
                 secrets,
                 unattended: gate.unattended,
@@ -396,6 +402,10 @@ fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> St
         "registry_tokens": registry_tokens(&entry.session.context.credentials),
         "cloud_signing": entry.session.context.credentials.lends_cloud(),
         "cloud_region": entry.cloud_region,
+        "cluster_server": entry.session.context.credentials.cluster().map(|cluster| {
+            format!("https://{}:{}", cluster.host(), cluster.port())
+        }),
+        "cluster_namespace": entry.cluster_namespace,
         "outbox": entry.session.context.outbox.is_some(),
         "outbox_remotes": entry
             .outbox_remotes

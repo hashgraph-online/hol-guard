@@ -168,6 +168,9 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             None,
             true,
         ),
+        None if lent.is_some_and(|lent| lent.family() == CredentialFamilyV1::ClusterApi) => {
+            (crate::cluster_lend::verdict(head, &body), None, true)
+        }
         None => {
             let scope = credentials
                 .scope()
@@ -228,6 +231,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         Some(signed) => Some(signed.authorization.clone()),
         None => lent
             .filter(|lent| usage == Use::Lend && lent.covers(&head.target) && cloud.is_none())
+            .filter(|lent| lent.has_header())
             .map(|lent| lent.authorization()),
     };
     let length = (announced || !body.is_empty()).then_some(body.len());
@@ -251,7 +255,16 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
                 .map_or(&[][..], |signed| signed.headers.as_slice()),
         },
     );
-    let mut upstream = match terminate::upstream(request) {
+    // A cluster's server is verified against its own authority, and sees
+    // the client certificate when that is the credential.
+    let cluster = credentials
+        .cluster()
+        .filter(|_| lent.is_some_and(|lent| lent.family() == CredentialFamilyV1::ClusterApi));
+    let connected = match cluster {
+        Some(cluster) => terminate::upstream_with(request, cluster.upstream()),
+        None => terminate::upstream(request),
+    };
+    let mut upstream = match connected {
         Ok(upstream) => upstream,
         Err(refusal) => {
             settle(false);
