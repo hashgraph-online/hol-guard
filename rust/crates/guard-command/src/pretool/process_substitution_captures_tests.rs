@@ -91,6 +91,8 @@ fn joined_steps_and_a_merged_stream_are_read_but_a_job_is_not() {
     for raw in [
         "diff <(sort a.txt &) b.txt",
         "diff <(sort a.txt & ls) b.txt",
+        "diff <(sort a.txt \\>& ls) b.txt",
+        "diff <(sort a.txt '>'& ls) b.txt",
         "diff <(sort a.txt 2>&1 &) b.txt",
         "diff <(ls && sort a.txt &) b.txt",
         "diff <(sort a.txt &> b.txt) b.txt",

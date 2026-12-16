@@ -221,11 +221,12 @@ fn readable_body(body: &str) -> bool {
 }
 
 /// Whether an `&` in `body` starts a background job. `&&` joins two steps the
-/// proof reads in turn, and `2>&1` names a descriptor.
+/// proof reads in turn, and `2>&1` names a descriptor. In `ls \>& cat` the
+/// backslash makes the `>` an argument, so the `&` after it is the operator.
 fn runs_a_job(body: &str) -> bool {
     let rest = body.replace("&&", "");
     rest.match_indices('&')
-        .any(|(at, _)| !rest[..at].ends_with('>'))
+        .any(|(at, _)| !rest[..at].ends_with('>') || rest[..at].ends_with("\\>"))
 }
 
 /// Whether the `#` at `at` begins a word, where the shell starts a comment
