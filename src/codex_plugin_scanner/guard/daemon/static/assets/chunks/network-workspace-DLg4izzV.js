@@ -1285,6 +1285,9 @@ class NetworkConsentRequired extends Error {
 class NetworkAuthorizationUnavailable extends Error {
 }
 class NetworkAlphaAccessRequired extends Error {
+  constructor() {
+    super("This device needs current Networks alpha access. Ask your alpha administrator to renew access for this build, then try again.");
+  }
 }
 class NetworkSelectionChanged extends Error {
 }
@@ -1740,7 +1743,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
       setNeedsConsent(true);
       setError("Choose Networks when you connect Guard Cloud. You’ll confirm any fee separately.");
     } else if (reason instanceof NetworkAlphaAccessRequired) {
-      setError("This device needs current Networks alpha access. Ask your alpha administrator to renew access for this build, then retry here.");
+      setError(reason.message);
     } else if (reason instanceof NetworkSelectionChanged) {
       setError("Check your Cloud workspace and the selected agent. Guard could not verify this registration.");
     } else if (reason instanceof AgentNetworkEnrollmentConflictError) {
@@ -2331,10 +2334,14 @@ function ProfileDevices({ scope, profile, refresh }) {
   const [confirmed, confirm] = reactExports.useState("");
   const [now, setNow] = reactExports.useState(Date.now);
   const title = reactExports.useRef(null);
+  const warning = reactExports.useId();
+  const restore = reactExports.useRef("");
+  const label2 = (action, key) => `${action} for ${profile.name}, ${code(key)}`;
   const ticket = reactExports.useRef(0);
   const { id, thisDevice } = profile;
   async function load(input) {
     const current = ++ticket.current;
+    title.current?.focus();
     setBusy(true);
     setError(false);
     confirm("");
@@ -2344,6 +2351,11 @@ function ProfileDevices({ scope, profile, refresh }) {
       if ("updated" in result) result = await profileDevices(scope, id, { action: "review_devices" });
       if (ticket.current !== current) return;
       if ("updated" in result || thisDevice !== "devices" in result) throw new Error();
+      if ("devices" in result) {
+        for (const codes of [result.pending.map((r) => code(r.requestId)), result.devices.map((d) => code(d.id))]) {
+          if (new Set(codes).size !== codes.length) throw new Error();
+        }
+      }
       setData(result);
       setNow(Date.now());
     } catch {
@@ -2356,7 +2368,6 @@ function ProfileDevices({ scope, profile, refresh }) {
     }
   }
   reactExports.useEffect(() => {
-    title.current?.focus();
     void load({ action: thisDevice ? "review_devices" : "request_device" });
     return () => {
       ticket.current++;
@@ -2401,6 +2412,7 @@ function ProfileDevices({ scope, profile, refresh }) {
               {
                 type: "checkbox",
                 disabled: busy,
+                "aria-label": label2("The codes match", requestId),
                 checked: confirmed === requestId,
                 onChange: (e) => confirm(e.target.checked ? requestId : "")
               }
@@ -2410,6 +2422,7 @@ function ProfileDevices({ scope, profile, refresh }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             ActionButton,
             {
+              "aria-label": label2("Allow device", requestId),
               disabled: busy || confirmed !== requestId,
               onClick: () => void load({ action: "approve_device", request_id: requestId }),
               children: "Allow device"
@@ -2419,6 +2432,7 @@ function ProfileDevices({ scope, profile, refresh }) {
             ActionButton,
             {
               variant: "quiet",
+              "aria-label": label2("Deny", requestId),
               disabled: busy,
               onClick: () => void load({ action: "deny_device", request_id: requestId }),
               children: "Deny"
@@ -2430,10 +2444,48 @@ function ProfileDevices({ scope, profile, refresh }) {
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: device.current ? "This computer" : "Other computer" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono", children: code(device.id) }),
         !device.current && (confirmed === device.id ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Unlink this computer from the profile? Its existing Network access will remain active." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy, onClick: () => void load({ action: "remove_device", device_id: device.id }), children: "Confirm unlink" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => confirm(""), children: "Cancel" })
-        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => confirm(device.id), children: "Unlink device" }))
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: warning, children: "Unlink the other computer from this profile? Its existing Network access will remain active." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              autoFocus: true,
+              variant: "quiet",
+              "aria-label": label2("Cancel", device.id),
+              "aria-describedby": warning,
+              disabled: busy,
+              onClick: () => {
+                restore.current = device.id;
+                confirm("");
+              },
+              children: "Cancel"
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              "aria-label": label2("Confirm unlink", device.id),
+              "aria-describedby": warning,
+              disabled: busy,
+              onClick: () => void load({ action: "remove_device", device_id: device.id }),
+              children: "Confirm unlink"
+            }
+          )
+        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+          ActionButton,
+          {
+            variant: "quiet",
+            "aria-label": label2("Unlink device", device.id),
+            ref: (button) => {
+              if (button && restore.current === device.id) {
+                restore.current = "";
+                button.focus();
+              }
+            },
+            disabled: busy,
+            onClick: () => confirm(device.id),
+            children: "Unlink device"
+          }
+        ))
       ] }, device.id)),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void load({ action: "review_devices" }), children: "Refresh devices" })
     ] }),
@@ -2461,6 +2513,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
   const resume = reactExports.useRef(void 0);
   const [edit, setEdit] = reactExports.useState();
   const returnFocus = reactExports.useRef(null);
+  const resultNotice = reactExports.useRef(null);
   const [pending, setPending] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
   const [consent, setConsent] = reactExports.useState(false);
@@ -2480,7 +2533,8 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
   reactExports.useEffect(() => {
     const form = editor.current;
     if (!form) {
-      returnFocus.current?.focus();
+      const target2 = returnFocus.current ?? resultNotice.current;
+      if (document.activeElement === document.body) target2?.focus();
       returnFocus.current = null;
       return;
     }
@@ -2510,13 +2564,13 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     return () => onInviteSetup(false);
   }, [pending, onInviteSetup]);
   reactExports.useEffect(() => {
-    if (consent) return;
+    if (consent || error instanceof NetworkAlphaAccessRequired) return;
     const hide = () => {
       if (document.hidden) close();
     };
     document.addEventListener("visibilitychange", hide);
     return () => document.removeEventListener("visibilitychange", hide);
-  }, [consent]);
+  }, [consent, error]);
   async function run(input = { action: "list" }) {
     if (active.current || inviteExpired) return;
     active.current = true;
@@ -2545,13 +2599,16 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
         const connected = result.profiles[0].name === input.name ? "Device connected." : "Already connected. We kept your existing work name. Choose Rename to change it.";
         setNotice(onInviteSetup ? connected : connected + " Choose a Network to join or create your own.");
       }
-      if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
+      if (input.action === "create") {
+        returnFocus.current = null;
+        setNotice("Profile added. Your default is unchanged.");
+      }
       if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
       if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
     } catch (reason) {
       if (ticket !== generation.current) return;
       setPage(void 0);
-      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable) && "name" in input) resume.current = input;
+      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable || reason instanceof NetworkAlphaAccessRequired) && "name" in input) resume.current = input;
       if (reason instanceof NetworkConsentRequired) {
         setConsent(true);
         return;
@@ -2560,7 +2617,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
         setEdit(void 0);
         setName(void 0);
       }
-      if (reason instanceof NetworkAlphaAccessRequired) setError("Device profiles need a verified alpha build.");
+      if (reason instanceof NetworkAlphaAccessRequired) setError(reason);
       else if (reason instanceof NetworkAuthorizationUnavailable) {
         setError("Guard couldn’t verify your sign-in. Check your connection, unlock your device if needed, then refresh profiles.");
       } else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
@@ -2586,11 +2643,11 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     ] }),
     open && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: inviteExpired, className: "mt-4 min-w-0 space-y-3 border-t border-slate-200 pt-4", children: [
       pending && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking your device and profiles…" }),
-      notice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: notice }),
+      notice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", ref: resultNotice, tabIndex: -1, children: notice }),
       consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void run() }),
       error && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void run(), children: "Refresh profiles" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: typeof error === "string" ? error : error.message }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void run(), children: error instanceof NetworkAlphaAccessRequired ? "Check alpha access" : "Refresh profiles" })
       ] }),
       page && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-slate-600", children: [
@@ -2649,11 +2706,14 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
           )
         ] }, profile.id)),
         current && !current.thisDevice && !devices && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose your profile, then approve this computer on a linked device." }),
-        current?.thisDevice && !devices && !edit && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        current?.thisDevice && !devices && !target && /* @__PURE__ */ jsxRuntimeExports.jsx(
           ActionButton,
           {
             variant: "quiet",
-            disabled: pending,
+            disabled: pending || !!edit,
+            ref: (button) => {
+              if (button && edit && "create" in edit) returnFocus.current = button;
+            },
             onClick: () => {
               setEdit({ create: crypto.randomUUID() });
               setNotice("");
@@ -3234,14 +3294,18 @@ function Connection({ agent, label: label2 }) {
     ] })
   ] });
 }
-function NetworkSwarm({ agents, loading, unavailable }) {
+function NetworkSwarm({ networkName, agents, loading, unavailable }) {
   const [selected, select] = reactExports.useState("");
   const [list, setList] = reactExports.useState(false);
   const [query, setQuery] = reactExports.useState("");
   if (unavailable) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Agent records unavailable. Check recovery and reconnect." });
   if (loading) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking agents…" });
   const members = agents.filter((agent) => agent.state !== "revoked");
-  if (!members.length) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "No agents paired or pending in this Network. Open Agents to add one." });
+  if (!members.length) return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "wrap-anywhere", children: [
+    "No agents paired or pending in ",
+    networkName,
+    ". Open Agents to add one."
+  ] });
   const current = members.find((agent) => agent.agent_id === selected) ?? members[0];
   if (!current) return null;
   const labels2 = rosterLabels(members);
@@ -3331,11 +3395,12 @@ function NetworkSwarm({ agents, loading, unavailable }) {
     ] }, current.agent_id + ":" + current.fingerprint_prefix)
   ] });
 }
-function focusNetworkName(input) {
-  if (!input) return;
-  window.setTimeout(() => {
-    if (input.isConnected && document.activeElement === document.body) input.focus();
+function focusNetworkName(node) {
+  if (!node) return;
+  const timer = window.setTimeout(() => {
+    if (node.isConnected && document.activeElement === document.body) node.focus();
   }, 120);
+  return () => window.clearTimeout(timer);
 }
 function focusSetupError(node) {
   if (node && document.activeElement === document.body) node.focus();
@@ -3753,10 +3818,22 @@ function NetworkWorkspace(props) {
       }
     ),
     !routeNetworkId && profiles,
-    /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { className: "flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200", "aria-label": "Network sections", children: tabs.map(([value, label2]) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
-      setSection({ route, tab: value });
-      if (value === "context") refreshNetworkStatus();
-    }, className: `min-h-11 grow ${routeNetworkId ? "basis-[23%]" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? "border-brand-blue text-blue-700" : "border-transparent text-slate-600"}`, "aria-current": activeTab === value ? "page" : void 0, children: label2 }, value)) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { className: "flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200", "aria-label": "Network sections", children: tabs.map(([value, label2]) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "button",
+      {
+        type: "button",
+        ref: value === "swarm" && selectedNetwork ? focusNetworkName : void 0,
+        "aria-label": value === "swarm" && selectedNetwork ? `Swarm · ${networkLabel(selectedNetwork)}` : void 0,
+        onClick: () => {
+          setSection({ route, tab: value });
+          if (value === "context") refreshNetworkStatus();
+        },
+        className: `min-h-11 grow ${routeNetworkId ? "basis-[23%]" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? "border-brand-blue text-blue-700" : "border-transparent text-slate-600"}`,
+        "aria-current": activeTab === value ? "page" : void 0,
+        children: label2
+      },
+      value
+    )) }),
     showMembershipFirst && membership,
     savedNetwork && activeTab === "agents" && profiles,
     routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: status ? "This Network is no longer on this device." : "Checking membership…" }),
@@ -3777,6 +3854,7 @@ function NetworkWorkspace(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         NetworkSwarm,
         {
+          networkName: networkLabel(selectedNetwork),
           agents: roster,
           loading: rosterState === "loading",
           unavailable: rosterState === "failed" || !!status?.recovery_required

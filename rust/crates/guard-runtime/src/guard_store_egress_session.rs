@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use guard_contracts::CredentialFamilyV1;
 use guard_egress_broker::{
     code_host, custody, discover, gate, registry_pins, registry_verdict, Broker, Config, Context,
-    FileAudit, Host, NoAudit, Parts, Pins, Profile, Session, SystemResolver,
+    Exchanges, FileAudit, Host, NoAudit, Parts, Pins, Profile, Session, SystemResolver,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -34,6 +34,7 @@ use sha2::{Digest, Sha256};
 
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{StoreError, StoreResult};
+use crate::guard_store_egress_secrets::{self as secrets, Secrets};
 
 pub(crate) const METHOD: &str = "open_egress_session";
 const INVALID: StoreError = StoreError::Invalid("egress_session_invalid");
@@ -81,6 +82,11 @@ struct Entry {
     cloud_region: Option<String>,
     /// The namespace the lent cluster context selects.
     cluster_namespace: Option<String>,
+    /// The stamp of the cloud CLI files the session's lending read.
+    cloud_inputs: Vec<Option<(u64, std::time::SystemTime)>>,
+    /// The workspace variables the box gets, and those it does not. A
+    /// session whose files or bindings changed is rebuilt, not reused.
+    secrets: Secrets,
     /// The gate's `unattended` flag the releaser was built with. A changed
     /// flag rebuilds the session, so no restart is needed.
     unattended: bool,
@@ -160,18 +166,38 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         return Ok(json!({"enabled": false}));
     };
     let families = gate.credentials;
+    let destinations = gate.secret_destinations.clone();
+    let files = secrets::read(Path::new(workspace));
     // A pinned development service is reached by name through the broker,
     // so the sink leaves `localhost` out of the run's proxy bypass list.
     let pinned_local = !development_ports.is_empty();
     let key = session_key(harness, session_id, workspace);
+    // The default profile's region is read on every run, outside the hub's
+    // lock, so a changed region rebuilds the session instead of the box
+    // reaching the old region's endpoints.
+    let region_now = families
+        .contains(&CredentialFamilyV1::CloudCli)
+        .then(|| crate::guard_store_egress_cloud::region(Path::new(home)))
+        .flatten();
+    // The files lending reads are stamped on every run too: a key pair that
+    // changed, appeared or went away rebuilds the session.
+    let cloud_inputs = if families.contains(&CredentialFamilyV1::CloudCli) {
+        crate::guard_store_egress_cloud::inputs(Path::new(home))
+    } else {
+        Vec::new()
+    };
     let cell = HUB.get_or_init(|| Mutex::new(None));
     let fits = |entry: &Entry, now: Instant| {
         entry.profile == profile
             && entry.development_ports == development_ports
             && entry.families == families
             && entry.protected_refs == gate.protected_refs
+            && entry.secrets.digest == files.digest
+            && entry.secrets.destinations == destinations
             && entry.unattended == gate.unattended
             && entry.package_verdicts == gate.package_verdicts
+            && region_fits(entry, region_now.as_deref())
+            && entry.cloud_inputs == cloud_inputs
             && (families.is_empty() || now.duration_since(entry.opened) < LENDING_TTL)
     };
     {
@@ -203,7 +229,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         .chain(&inputs.project_registries)
         .cloned()
         .collect();
-    let credentials = crate::guard_store_egress_credentials::lend(
+    let mut credentials = crate::guard_store_egress_credentials::lend(
         &families,
         &inputs.remotes,
         &registries,
@@ -217,11 +243,11 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     };
     let cloud_region = credentials
         .lends_cloud()
-        .then(|| crate::guard_store_egress_cloud::region(Path::new(home)))
+        .then(|| region_now.clone())
         .flatten();
     let cluster_namespace = credentials
         .cluster()
-        .and_then(|_| crate::guard_store_egress_cluster::namespace(Path::new(home)));
+        .and_then(|cluster| cluster.namespace().map(str::to_owned));
     // The outbox serves the repository's own remotes, not the API host.
     let repository_remotes = inputs.remotes.clone();
     // The API host is pinned only while its token is lent: the
@@ -251,12 +277,21 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             &git_ssh_hosts,
             gate.protected_refs.iter().cloned().collect(),
         );
+        let mut exchanges = Exchanges::default();
+        let secrets = secrets::deliver(
+            files,
+            &destinations,
+            profile,
+            &mut credentials,
+            &mut exchanges,
+        );
         let context = Context {
             profile,
             pins: Pins::derive(&inputs),
             credentials,
             reserved_ports: reserved,
             outbox: outbox.as_ref().map(|built| built.outbox.clone()),
+            exchanges,
             packs: crate::guard_store_egress_packs::catalog(),
             release: Some(Arc::new(
                 crate::guard_store_effect_ops::StoreRelease::new(guard_home)
@@ -282,6 +317,8 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
                 cloud_region,
                 cluster_namespace,
+                cloud_inputs,
+                secrets,
                 unattended: gate.unattended,
             },
         );
@@ -302,6 +339,7 @@ fn package_verdicts(guard_home: &Path, workspace: &Path) -> Arc<registry_verdict
 fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> StoreResult<Value> {
     let entry = hub.sessions.get(key).ok_or(UNAVAILABLE)?;
     let port = hub.broker.port();
+    let (environment, withheld) = entry.secrets.reply();
     Ok(json!({
         "enabled": true,
         "port": port,
@@ -330,7 +368,15 @@ fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> St
             .iter()
             .map(|(id, url)| json!({"id": id, "url": url}))
             .collect::<Vec<_>>(),
+        "environment": environment,
+        "withheld": withheld,
     }))
+}
+
+/// Whether a stored session's region is still the default profile's. A
+/// session that lends no cloud key pair has no region to go stale.
+fn region_fits(entry: &Entry, region_now: Option<&str>) -> bool {
+    !entry.session.context.credentials.lends_cloud() || entry.cloud_region.as_deref() == region_now
 }
 
 /// The npm configuration key, `//host/path/`, of each registry the session

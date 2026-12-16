@@ -211,6 +211,50 @@ fn registry_and_code_host_requests_take_their_family_class() {
             "code-host.api.read",
         ),
         (
+            request(
+                CredentialFamilyV1::CloudCli,
+                Use::Lend,
+                host,
+                "POST",
+                "/",
+                b"Action=DescribeInstances",
+            ),
+            "cloud.api.read",
+        ),
+        (
+            request(
+                CredentialFamilyV1::ClusterApi,
+                Use::Lend,
+                host,
+                "GET",
+                "/api/v1/nodes",
+                b"",
+            ),
+            "cluster.api.read",
+        ),
+        (
+            request(
+                CredentialFamilyV1::ClusterApi,
+                Use::Held,
+                host,
+                "DELETE",
+                "/api/v1/namespaces/default/pods/one",
+                b"",
+            ),
+            UNKNOWN,
+        ),
+        (
+            request(
+                CredentialFamilyV1::CloudCli,
+                Use::Held,
+                host,
+                "POST",
+                "/",
+                b"",
+            ),
+            UNKNOWN,
+        ),
+        (
             request(api, Use::Lend, host, "POST", "/repos/o/r/issues", b"{}"),
             "code-host.api.write",
         ),

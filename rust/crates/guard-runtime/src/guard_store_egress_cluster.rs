@@ -79,17 +79,11 @@ pub(crate) fn lend(home: &Path) -> Option<Cluster> {
     from_text(&text)
 }
 
-/// The namespace the current context selects, when it is a plain name, so
-/// the box's client reads the same namespace by default.
-pub(crate) fn namespace(home: &Path) -> Option<String> {
-    let text = Zeroizing::new(read_capped(&home.join(CONFIG_FILE))?);
-    namespace_in(&text)
-}
-
-pub(crate) fn namespace_in(text: &str) -> Option<String> {
-    let document = crate::hermes_yaml::load(text).ok()?.ok()?;
+/// The namespace a parsed configuration's current context selects, when it
+/// is a plain name, so the box's client reads the same namespace by default.
+fn namespace_of(document: &PyVal) -> Option<String> {
     let current = document.get("current-context")?.as_str()?;
-    let context = entry(&document, "contexts", current, "context")?;
+    let context = entry(document, "contexts", current, "context")?;
     let namespace = context.get("namespace")?.as_str()?;
     plain_namespace(namespace).then(|| namespace.to_owned())
 }
@@ -139,12 +133,16 @@ pub(crate) fn from_text(text: &str) -> Option<Cluster> {
         },
         _ => return None,
     };
+    // The namespace comes from this same document, so a context switch
+    // between two reads can never pair one context's server with another's
+    // namespace.
     Cluster::new(
         &destination.host.to_string(),
         destination.port,
         &authority,
         authentication,
     )
+    .map(|cluster| cluster.with_namespace(namespace_of(&document)))
 }
 
 /// The `name`d entry of the `list` key, unwrapped to its `field` map.
