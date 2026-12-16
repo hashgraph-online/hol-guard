@@ -255,7 +255,8 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 - [x] **GSB-T160** Policy evaluation over effect classes and targets, in the existing effect-decision plane and policy bundle crates.
 - [x] **GSB-T161** The relaxable-class table. Organization bundles tighten anything and relax only what the table allows.
-- [ ] **GSB-T162** Strict profile preset: unknown hosts denied, leases refused, shared temp removed, public-visibility writes held. Preset, unknown-host denial, no lending and held public writes landed in PR 15; shared temp removal moves to the box filesystem profile.
+- [x] **GSB-T162** Strict profile preset: unknown hosts denied, leases refused, shared temp removed, public-visibility writes held. Preset, unknown-host denial, no lending and held public writes landed in PR 15; shared temp removal moves to the box filesystem profile.
+  - 2026-12-16: shared temp removed. A contained run under the strict profile gets no session `$TMPDIR`, so each call keeps its temporary files in its own private directory. Test in `contained_prompt_grants_tests.rs`.
 - [ ] **GSB-T163** Non-blocking suggestions from the audit log: pins, roots, rules. Deferred: needs the effect log reader from PR 14.
 - [x] **GSB-T164** Portability test: one policy file gives identical verdicts on at least three harnesses.
 - [ ] **GSB-T165** Dashboard policy view for effect rules. Deferred to the dashboard slice; the policy file is the interface for now.
