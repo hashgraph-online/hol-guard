@@ -67,7 +67,7 @@ pub(super) fn one_pipeline(body: &str) -> bool {
                 '&' if !double
                     && previous == '>'
                     && characters.peek().is_some_and(char::is_ascii_digit) => {}
-                '*' | '?' | '[' if !double && !(path && globs::only_files(body)) => return false,
+                '*' | '?' | '[' if !(double || path && globs::only_files(body)) => return false,
                 ';' | '&' | '(' | ')' | '{' | '}' | '#' if !double => return false,
                 '|' if !double && previous == '|' => return false,
                 _ => {}
