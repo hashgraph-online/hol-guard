@@ -32,7 +32,6 @@ pub(crate) const DECISIONS_METHOD: &str = "list_effect_decisions";
 pub(crate) const REMOVE_METHOD: &str = "remove_effect_decision";
 
 const UNSIGNED: StoreError = StoreError::Invalid("effect_decision_unsigned");
-const INVALID: StoreError = StoreError::Invalid("effect_review_invalid");
 const BUSY: Duration = Duration::from_secs(2);
 
 /// The install's policy-integrity key, when it resolves.
