@@ -1285,6 +1285,9 @@ class NetworkConsentRequired extends Error {
 class NetworkAuthorizationUnavailable extends Error {
 }
 class NetworkAlphaAccessRequired extends Error {
+  constructor() {
+    super("This device needs current Networks alpha access. Ask your alpha administrator to renew access for this build, then try again.");
+  }
 }
 class NetworkSelectionChanged extends Error {
 }
@@ -1740,7 +1743,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
       setNeedsConsent(true);
       setError("Choose Networks when you connect Guard Cloud. You’ll confirm any fee separately.");
     } else if (reason instanceof NetworkAlphaAccessRequired) {
-      setError("This device needs current Networks alpha access. Ask your alpha administrator to renew access for this build, then retry here.");
+      setError(reason.message);
     } else if (reason instanceof NetworkSelectionChanged) {
       setError("Check your Cloud workspace and the selected agent. Guard could not verify this registration.");
     } else if (reason instanceof AgentNetworkEnrollmentConflictError) {
@@ -2605,7 +2608,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     } catch (reason) {
       if (ticket !== generation.current) return;
       setPage(void 0);
-      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable) && "name" in input) resume.current = input;
+      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable || reason instanceof NetworkAlphaAccessRequired) && "name" in input) resume.current = input;
       if (reason instanceof NetworkConsentRequired) {
         setConsent(true);
         return;
@@ -2614,7 +2617,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
         setEdit(void 0);
         setName(void 0);
       }
-      if (reason instanceof NetworkAlphaAccessRequired) setError("Device profiles need a verified alpha build.");
+      if (reason instanceof NetworkAlphaAccessRequired) setError(reason);
       else if (reason instanceof NetworkAuthorizationUnavailable) {
         setError("Guard couldn’t verify your sign-in. Check your connection, unlock your device if needed, then refresh profiles.");
       } else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
@@ -2643,8 +2646,8 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
       notice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", ref: resultNotice, tabIndex: -1, children: notice }),
       consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void run() }),
       error && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void run(), children: "Refresh profiles" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: typeof error === "string" ? error : error.message }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void run(), children: error instanceof NetworkAlphaAccessRequired ? "Check alpha access" : "Refresh profiles" })
       ] }),
       page && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-slate-600", children: [
