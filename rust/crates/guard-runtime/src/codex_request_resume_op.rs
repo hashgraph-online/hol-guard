@@ -213,6 +213,22 @@ pub(crate) fn seed(connection: &Connection, call: &Call<'_>) -> StoreResult<Opti
     store::resume(connection, call.request_id)
 }
 
+// Only known pre-send failures can be retried automatically. A disconnected
+// socket after a write is not proof that the chat did not receive the turn.
+pub(crate) fn uncertain_delivery(resume: &Value) -> bool {
+    resume["status"] == "failed"
+        && !matches!(
+            resume["reason"].as_str(),
+            Some(
+                "socket_not_available"
+                    | "unsafe_socket_path"
+                    | "session_target_changed"
+                    | "session_not_found"
+                    | "unsafe_thread_id"
+            )
+        )
+}
+
 /// `retry_request_resume`.
 pub(crate) fn retry(
     connection: &Connection,
@@ -253,16 +269,7 @@ pub(crate) fn retry(
         }
         Some("in_progress") => return Ok(Outcome::Resume(Some(resume))),
         // A lost turn acknowledgement cannot authorize automatic redelivery.
-        Some("failed")
-            if expected_action.is_some()
-                && !force
-                && matches!(
-                    resume["reason"].as_str(),
-                    Some(
-                        "turn_start_timeout" | "turn_start_error" | "codex_app_server_unconfirmed"
-                    )
-                ) =>
-        {
+        Some("failed") if expected_action.is_some() && !force && uncertain_delivery(&resume) => {
             return Ok(Outcome::Resume(Some(resume)))
         }
         _ => {}

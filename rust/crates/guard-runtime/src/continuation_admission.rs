@@ -123,7 +123,7 @@ fn recover_send(
         || args["action"] != "allow_once"
         || row["resolution_action"] != "allow"
         || row["harness"] != "codex"
-        || !matches!(row["status"].as_str(), Some("sent" | "failed"))
+        || (row["status"] != "sent" && !crate::codex_request_resume_op::uncertain_delivery(row))
         || !matches!(
             offer["capability"].as_str(),
             Some("retry-only" | "session-resume")
@@ -156,7 +156,7 @@ fn recover_send(
         return Ok(None);
     }
     Ok(Some(
-        json!({"offer":original,"offer_hash":hash,"sent":row["status"]=="sent"}),
+        json!({"offer":original,"offer_hash":hash,"sent":row["status"]=="sent","attempt_at":claim["claimed_at"]}),
     ))
 }
 
@@ -229,7 +229,13 @@ pub(super) fn begin(connection: &Connection, args: &Value) -> StoreResult<Value>
     if claimed["claim_id"].is_string() {
         let mut plan = owner_dispatch(&offer, args).map_err(StoreError::Invalid)?;
         if let Some(saved) = recovery {
-            // Preserve the claim fence, but never issue another worker for a settled attempt.
+            // Renew ownership and expiry, retaining the attempt timestamp in
+            // this transaction if recovery itself exits before publication.
+            super::exec(connection,
+                "update guard_continuation_claims set claimed_at=? where request_id=? and offer_hash=? and action=? and claim_id=?",
+                &[saved["attempt_at"].clone(),args["request_id"].clone(),replay["offer_hash"].clone(),args["action"].clone(),claimed["claim_id"].clone()])?;
+            plan["check_cancel"] = json!(false);
+            plan["recheck_cancel"] = json!(false);
             let mut result = plan["worker"]["fallback"].take();
             if !result.is_object() {
                 return Err(StoreError::Invalid(ERR_INVALID));
@@ -320,6 +326,29 @@ mod tests {
             )
             .unwrap();
         assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn recovery_requires_an_attempt_that_may_have_reached_the_chat() {
+        use crate::codex_request_resume_op::uncertain_delivery;
+        for reason in [
+            "socket_not_available",
+            "unsafe_socket_path",
+            "session_target_changed",
+        ] {
+            assert!(!uncertain_delivery(
+                &json!({"status":"failed","reason":reason})
+            ));
+        }
+        for reason in [
+            "turn_start_timeout",
+            "TimeoutError",
+            "missing_turn_start_response",
+        ] {
+            assert!(uncertain_delivery(
+                &json!({"status":"failed","reason":reason})
+            ));
+        }
     }
 
     #[test]

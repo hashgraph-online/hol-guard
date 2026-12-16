@@ -137,8 +137,23 @@ def test_resident_settles_after_waiting_client_is_cancelled(
             release.set()
         if outcome == "missing_socket":
             server.socket_path.unlink()
+
+            def interrupted(*_args: object, **_kwargs: object) -> None:
+                raise RuntimeError("interrupted recovery")
+
+            with monkeypatch.context() as crash:
+                crash.setattr(continuation_runtime, "_persist_attempt", interrupted)
+                with pytest.raises(RuntimeError, match="interrupted recovery"):
+                    continue_request_after_application(
+                        store, request_row=row, action="allow_once", now="2026-05-19T10:00:31+00:00", headless=False
+                    )
         replay = continue_request_after_application(
-            store, request_row=row, action="allow_once", now="2026-05-19T10:00:31+00:00", headless=False
+            store,
+            request_row=row,
+            action="allow_once",
+            now="2026-05-19T10:01:02+00:00",
+            headless=False,
+            cancelled=cancelled.is_set,
         )
         if outcome == "lost_ack":
             assert replay["continuationStatus"] == "failed"
