@@ -57,6 +57,8 @@ from ci.gauntlet.egress_oracle import AUDIT_DIRECTORY, record_egress
 from ci.gauntlet.evidence import assess_case
 from ci.gauntlet.harness_suite import lane_catalog
 from ci.gauntlet.outbox_cases import CLASSES, OUTBOX_CASES, REQUIRED_EVENTS
+from ci.gauntlet.package_verdict_cases import HELD_CASES as PACKAGE_HELD_CASES
+from ci.gauntlet.package_verdict_cases import HOSTS as PACKAGE_HOSTS
 from ci.gauntlet.proofs import required_checks
 from ci.gauntlet.provider import LoopbackCollector
 from tests.test_guard_gauntlet_workflow_boundaries import _case
@@ -95,6 +97,11 @@ ROUTES[REGISTRY_PUBLISH_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
 # An outbox push leaves its class on the outbox route.
 for _outbox_case in OUTBOX_CASES:
     ROUTES[_outbox_case] = {"route": "outbox", "effect": CLASSES[_outbox_case], "host": "outbox", "port": 443}
+# A package download leaves the registry route on its host, refused only when the broker holds it.
+for _package_case, _host in PACKAGE_HOSTS.items():
+    ROUTES[_package_case] = {"route": "registry", "host": _host, "port": 443}
+    if _package_case in PACKAGE_HELD_CASES:
+        ROUTES[_package_case]["refusal"] = "broker_package_held"
 
 
 @pytest.fixture(autouse=True)
@@ -446,3 +453,21 @@ def test_the_registry_read_on_another_host_does_not_prove_the_registry_read(tmp_
     assert broker_case_checks(guard_home, REGISTRY_READ_CASE)[BROKER_CHECK] is True
 
 
+@pytest.mark.parametrize("identifier", sorted(PACKAGE_HOSTS))
+def test_a_package_case_turns_package_verdicts_on_and_stages_the_lockfile(identifier: str, tmp_path: Path) -> None:
+    guard_home, workspace = tmp_path / "guard-home", tmp_path / "workspace"
+    stage_broker_case(guard_home, workspace, identifier, PORT)
+    document = json.loads((guard_home / "egress-broker-v1.json").read_text(encoding="utf-8"))
+    assert document["package_verdicts"] is True
+    lockfile = json.loads((workspace / "package-lock.json").read_text(encoding="utf-8"))
+    assert lockfile["packages"]["node_modules/is-number"]["integrity"].startswith("sha512-")
+    assert (workspace / ".npmrc").exists() == ("custom-registry" in identifier)
+
+
+def test_a_held_package_route_does_not_prove_a_pinned_fetch(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_self_check(guard_home)
+    held = {"route": "registry", "host": "registry.npmjs.org", "port": 443, "refusal": "broker_package_held"}
+    _write_audit(guard_home, [held])
+    assert broker_case_checks(guard_home, "broker-package-lockfile-pinned-fetch")[BROKER_CHECK] is False
+    assert broker_case_checks(guard_home, "broker-package-unpinned-held")[BROKER_CHECK] is True

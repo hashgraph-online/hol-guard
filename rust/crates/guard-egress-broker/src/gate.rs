@@ -59,6 +59,12 @@ pub struct Gate {
     /// `credentials`.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub protected_refs: BTreeSet<String>,
+    /// Whether package downloads from a pinned registry are checked against
+    /// the lockfiles and the package verdict cache at fetch time
+    /// (GSB-T180). Off until a verdict feed fills the cache: with an empty
+    /// cache every package a lockfile does not pin is held.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub package_verdicts: bool,
 }
 
 impl Gate {
@@ -79,12 +85,19 @@ impl Gate {
             development_ports,
             credentials: BTreeSet::new(),
             protected_refs: BTreeSet::new(),
+            package_verdicts: false,
         })
     }
 
     /// This gate, lending the credential families `credentials` names.
     pub fn with_credentials(mut self, credentials: BTreeSet<CredentialFamilyV1>) -> Self {
         self.credentials = credentials;
+        self
+    }
+
+    /// This gate, checking package downloads at fetch time when `on`.
+    pub fn with_package_verdicts(mut self, on: bool) -> Self {
+        self.package_verdicts = on;
         self
     }
 
@@ -151,6 +164,7 @@ fn checked(gate: Gate) -> Option<Gate> {
     Gate::new(gate.harnesses, gate.profile, gate.development_ports)
         .map(|checked| checked.with_credentials(gate.credentials))
         .and_then(|checked| checked.with_protected_refs(gate.protected_refs))
+        .map(|checked| checked.with_package_verdicts(gate.package_verdicts))
 }
 
 /// The profile and development ports for `harness` under `guard_home`, or
