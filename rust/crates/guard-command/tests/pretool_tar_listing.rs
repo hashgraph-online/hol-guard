@@ -9,16 +9,17 @@ fn write(path: PathBuf, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-/// A home holding one project with archives in it. The archive bytes do not
-/// matter: the decision reads only the command and the names.
-fn home() -> PathBuf {
-    let home = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/pretool-tar-listing")
-        .join(format!(
-            "home-{}-{}",
-            std::process::id(),
-            crate::unique_nanos::unique_nanos()
-        ));
+/// A home holding one project with archives in it, removed when the guard
+/// drops. The archive bytes do not matter: the decision reads only the command
+/// and the names.
+fn home() -> (tempfile::TempDir, PathBuf) {
+    let parent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pretool-tar-listing");
+    std::fs::create_dir_all(&parent).unwrap();
+    let root = tempfile::Builder::new()
+        .prefix("home-")
+        .tempdir_in(parent)
+        .unwrap();
+    let home = root.path().join("home");
     let project = home.join("project");
     std::fs::create_dir_all(project.join(".git")).unwrap();
     write(project.join("README.md"), "# Fixture\n");
@@ -29,7 +30,8 @@ fn home() -> PathBuf {
     write(home.join(".ssh/id_rsa"), "synthetic key\n");
     std::fs::create_dir_all(project.join("linked")).unwrap();
     std::os::unix::fs::symlink(home.join(".ssh/id_rsa"), project.join("linked/app.tgz")).unwrap();
-    std::fs::canonicalize(home).unwrap()
+    let home = std::fs::canonicalize(home).unwrap();
+    (root, home)
 }
 
 fn action(home: &Path, harness: &str, command: &str, names: &[&str]) -> String {
@@ -59,7 +61,7 @@ fn action(home: &Path, harness: &str, command: &str, names: &[&str]) -> String {
 
 #[test]
 fn listing_a_tar_archive_proceeds() {
-    let home = home();
+    let (_root, home) = home();
     for command in [
         "tar -tf app.tar",
         "tar -tzf release/app-1.4.0.tgz",
@@ -89,6 +91,7 @@ fn listing_a_tar_archive_proceeds() {
         "tar -tzf /tmp/guard-missing-app-1.4.0.tgz | head",
         "tar -tzf /tmp/guard-missing-app-1.4.0.tgz | grep -c .",
         "tar -tzf ../other/app.tgz",
+        "tar -tzf ~/other/app.tgz",
         "ls release; tar -tzf release/app-1.4.0.tgz",
         "for a in release/app-1.4.0.tgz release/app-1.4.1.tgz; do tar -tzf \"$a\"; done",
         "gtar -tf app.tar",
@@ -106,7 +109,7 @@ fn listing_a_tar_archive_proceeds() {
 
 #[test]
 fn a_tar_command_that_does_more_keeps_its_review() {
-    let home = home();
+    let (_root, home) = home();
     for command in [
         // Other modes, alone or beside the listing.
         "tar -xzf release/app-1.4.0.tgz",
@@ -151,6 +154,13 @@ fn a_tar_command_that_does_more_keeps_its_review() {
         "tar -tf ~/.ssh/id_rsa",
         "tar -tzf linked/app.tgz",
         "tar -tzf linked/*.tgz",
+        // A name tar reads as written and the path checks read as another.
+        "tar -tf '~/other/app.tgz'",
+        "tar -tf \\~/other/app.tgz",
+        "tar --list --file=~/other/app.tgz",
+        "tar -tf~/other/app.tgz",
+        "tar -tf 'app.tar '",
+        "tar -tf ' app.tar'",
         // An earlier step could put a link at a missing temporary name.
         "ln -s ~/.ssh/id_rsa /tmp/guard-missing-app.tgz; tar -tzf /tmp/guard-missing-app.tgz",
         "tar -xf app.tar -C /tmp; tar -tzf /tmp/guard-missing-app.tgz | head",
@@ -178,7 +188,7 @@ fn a_tar_command_that_does_more_keeps_its_review() {
 
 #[test]
 fn an_inherited_tar_variable_keeps_the_review() {
-    let home = home();
+    let (_root, home) = home();
     let command = "tar -tzf release/app-1.4.0.tgz";
     assert!(action(&home, "codex", command, &["PATH"]).starts_with("allow"));
     for name in [

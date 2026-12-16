@@ -95,6 +95,8 @@ pub(super) fn safe_tar_arguments(
             .environment_names
             .iter()
             .any(|name| STEERING_VARIABLES.contains(&name.to_ascii_uppercase().as_str()))
+        // A quoted `~` stays a folder of that name under the working directory.
+        || !super::directory_targets::home_targets_unquoted(segment)
     {
         return false;
     }
@@ -208,7 +210,14 @@ fn archive_readable(
     force_local: bool,
     context: PathContext<'_>,
 ) -> bool {
-    if archive.is_empty() || archive.starts_with('-') || archive.contains(BRACES) {
+    // The path checks trim a name and read a leading `~` as home. Tar does
+    // neither, and the shell expands a `~` only where a word starts.
+    if archive.is_empty()
+        || archive.trim() != archive
+        || archive.starts_with('-')
+        || (archive.starts_with('~') && !own_word)
+        || archive.contains(BRACES)
+    {
         return false;
     }
     let readable = |name: &str| {
