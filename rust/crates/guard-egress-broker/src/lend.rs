@@ -5,9 +5,14 @@
 //!
 //! - a request the family lends to (a git fetch) goes upstream with every
 //!   credential header the box sent removed and the broker's own added;
-//! - a held effect (a git push) is refused in the box;
+//! - a held effect (a git push) is refused in the box, unless a saved answer
+//!   covers a class a pack or the unknown rule holds (GSB-T111);
 //! - anything else goes upstream as the box sent it, with no credential;
 //!   on a repository host it meets the web-read rule and its bound first.
+//!
+//! Every request also gets an effect class (GSB-T101). A cloud action pack
+//! that matches the request can hold what the family would lend, and a
+//! request no rule names is `unknown`, which is held here (GSB-T102).
 //!
 //! The body is read whole, up to a bound, so the known-secret filter sees it
 //! before any byte leaves, and it is sent on with a fresh `Content-Length`
@@ -24,7 +29,10 @@ use crate::audit::{self, Event};
 use crate::code_host;
 use crate::code_host_lend;
 use crate::credential::{family_use, git_use, Use};
-use crate::host::Destination;
+use crate::effect_release;
+use crate::exchange::Exchanges;
+use crate::host::{Destination, Host};
+use crate::http_effect::{self, CredentialRequest};
 use crate::known_secret::KnownSecrets;
 use crate::outbox_remote::Service;
 use crate::outbox_serve::{self, Call};
@@ -66,6 +74,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     let Request {
         session,
         destination,
+        name,
         head,
         ..
     } = *request;
@@ -73,13 +82,27 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         let _ = respond(box_tls, status, refusal);
         audit::refusal_event(&session.id, refusal, Some(destination))
     };
+    let held = |box_tls: &mut BoxTls, effect: &'static str| Event {
+        effect: Some(effect),
+        ..deny(box_tls, 403, Refusal::HeldEffect)
+    };
     let credentials = &session.context.credentials;
     // A repository remote with nothing lent is read here too, under the git
     // rule, so a push to it meets the outbox or the held-effect refusal.
     let lent = credentials.lent(&destination.host);
+    // A host the gate binds a workspace secret to, with nothing lent: the
+    // request goes on as the box sent it, with each placeholder exchanged.
+    // A push is still a push: the binding never lets one past the outbox or
+    // the held-effect refusal a remote with nothing bound would meet.
+    let exchanges = &session.context.exchanges;
+    let exchanged = lent.is_none() && exchanges.binds(&destination.host);
     let early = match lent {
         Some(lent) => family_use(lent, &head.method, &head.target),
-        None => Some(git_use(&head.method, &head.target)),
+        None => match git_use(&head.method, &head.target) {
+            Use::Held => Some(Use::Held),
+            _ if exchanged => Some(Use::Lend),
+            usage => Some(usage),
+        },
     };
     if lent.is_none_or(|lent| lent.family() == CredentialFamilyV1::GitHttps) {
         if let Some(outbox) = session.context.outbox.as_deref() {
@@ -87,8 +110,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
                 Some(Call::Rpc(repository, Service::ReceivePack)) => {
                     return outbox_serve::https_push(box_tls, request, outbox, repository, rest);
                 }
-                // The refs a push starts from; the advertisement itself
-                // changes nothing.
+                // The refs a push starts from; the advertisement changes nothing.
                 Some(Call::Advertise(repository, Service::ReceivePack)) => {
                     return outbox_serve::https_advertise(box_tls, request, outbox, repository);
                 }
@@ -96,22 +118,35 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             }
         }
     }
+    let classify = |usage: Use, body: &[u8]| {
+        let request = CredentialRequest {
+            // Nothing lent: the git rule read the request, so it is judged as one.
+            family: lent.map_or(CredentialFamilyV1::GitHttps, |lent| lent.family()),
+            usage,
+            host: name,
+            method: &head.method,
+            target: &head.target,
+            body,
+            credential: lent.is_some(),
+        };
+        http_effect::credential_governed(&session.context, &request)
+    };
     if early == Some(Use::Held) {
-        return deny(box_tls, 403, Refusal::HeldEffect);
-    }
-    // A repository remote is trusted with a git fetch and no more, lent or
-    // not: any other request meets the web-read rule an unknown host would.
-    let web = early == Some(Use::Pass)
-        && lent.is_none_or(|lent| lent.family() == CredentialFamilyV1::GitHttps);
-    if web {
-        if let Err(refusal) = terminate::admit_web_read(session, head, request.name) {
-            return deny(box_tls, 403, refusal);
-        }
+        return held(box_tls, classify(Use::Held, &[]).id);
     }
     let announced = match head.has_body() {
         Ok(announced) => announced,
         Err(refusal) => return deny(box_tls, 400, refusal),
     };
+    // A read sends nothing up. On the git rule, lent or not, and on a lent
+    // package registry a GET or HEAD that announces a body is refused before
+    // the box is told to send it.
+    let read = ["GET", "HEAD"]
+        .iter()
+        .any(|method| head.method.eq_ignore_ascii_case(method));
+    if announced && read && early.is_some() {
+        return deny(box_tls, 403, Refusal::WebReadBody);
+    }
     if announced && expects_continue(head) && continue_box(box_tls).is_err() {
         return audit::refusal_event(&session.id, Refusal::BadRequest, Some(destination));
     }
@@ -128,6 +163,14 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     // headers never leave, lent or not, so the box's placeholder never does.
     let (usage, learning, api) = match early {
         Some(usage) => (usage, None, false),
+        None if lent.is_some_and(|lent| lent.family() == CredentialFamilyV1::CloudCli) => (
+            crate::cloud_lend::verdict(head, &destination.host, &body),
+            None,
+            true,
+        ),
+        None if lent.is_some_and(|lent| lent.family() == CredentialFamilyV1::ClusterApi) => {
+            (crate::cluster_lend::verdict(head, &body), None, true)
+        }
         None => {
             let scope = credentials
                 .scope()
@@ -137,15 +180,60 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             (verdict.usage, verdict.learning, true)
         }
     };
+    let effect = classify(usage, &body);
+    let family = lent.map_or(CredentialFamilyV1::GitHttps, |lent| lent.family());
     if usage == Use::Held {
-        return deny(box_tls, 403, Refusal::HeldEffect);
+        return held(box_tls, effect.id);
+    }
+    let released = (!effect.passes())
+        .then(|| effect_release::http_released(session, request.name, head, family, effect, &body))
+        .flatten();
+    let answered = released.is_some();
+    // Told whether the request may have reached the host: an Allow once
+    // answer spent on one that never left is put back.
+    let settle = |sent: bool| released.iter().for_each(|r| r.settle(session, sent));
+    if !effect.passes() && !answered {
+        return held(box_tls, effect.id);
+    }
+    // A repository remote is trusted with a git fetch and no more, lent or
+    // not: any other request the catalog lets pass still meets the web-read
+    // rule an unknown host would. One no rule names was held above, and one a
+    // saved answer released was reviewed as it stands.
+    let web = early == Some(Use::Pass)
+        && !answered
+        && effect.id != "git.fetch.pinned"
+        && lent.is_none_or(|lent| lent.family() == CredentialFamilyV1::GitHttps);
+    if web {
+        if let Err(refusal) = terminate::admit_pinned_read(session, head, request.name) {
+            return deny(box_tls, 403, refusal);
+        }
+    }
+    // A large-file download batch with nothing lent is a POST the web-read
+    // rule would refuse, so it pays the web-read budget for what it sends
+    // and keeps the web-read response bound. One refused never left.
+    let batch = early == Some(Use::Pass) && effect.id == "git.fetch.pinned";
+    if batch {
+        let sent = (head.size + body.len() + request.name.len()) as u64;
+        if let Err(refusal) = session.budget().charge(sent) {
+            settle(false);
+            return deny(box_tls, 403, refusal);
+        }
     }
     // A git fetch of a repository the workspace's remotes do not name goes
     // on with no credential, as a public read.
-    let authorization = lent
-        .filter(|lent| usage == Use::Lend && lent.covers(&head.target))
-        .map(|lent| lent.authorization());
     let host = terminate::host_header(destination, 443);
+    let cloud = lent.filter(|lent| lent.family() == CredentialFamilyV1::CloudCli);
+    // A cloud request is signed again for the request the broker sends.
+    let signed = cloud
+        .filter(|_| usage == Use::Lend)
+        .and_then(|lent| crate::cloud_lend::sign(lent, head, &host, &body));
+    let authorization = match &signed {
+        Some(signed) => Some(signed.authorization.clone()),
+        None => lent
+            .filter(|lent| usage == Use::Lend && lent.covers(&head.target) && cloud.is_none())
+            .filter(|lent| lent.has_header())
+            .map(|lent| lent.authorization()),
+    };
     let length = (announced || !body.is_empty()).then_some(body.len());
     let outgoing = lent_head(
         head,
@@ -153,23 +241,43 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             host: &host,
             authorization: authorization.as_deref().map(String::as_str),
             length,
-            strip_credentials: authorization.is_some()
-                || api
-                || lent.is_none_or(|lent| placeholder(lent.family())),
-            identity: learning.is_some(),
+            // Answers bind no credential header: a released request sends none of the box's.
+            strip_credentials: answered
+                || (!exchanged
+                    && (authorization.is_some()
+                        || api
+                        || lent.is_none_or(|lent| placeholder(lent.family())))),
+            identity: learning.is_some() || exchanged,
+            exchange: exchanged.then_some((exchanges, &destination.host)),
+            signing: cloud.is_some(),
+            added: signed
+                .as_ref()
+                .map_or(&[][..], |signed| signed.headers.as_slice()),
         },
     );
-    let mut upstream = match terminate::upstream(request) {
-        Ok(upstream) => upstream,
-        Err(refusal) => return deny(box_tls, 502, refusal),
+    // A cluster's server is verified against its own authority, and sees
+    // the client certificate when that is the credential.
+    let cluster = credentials
+        .cluster()
+        .filter(|_| lent.is_some_and(|lent| lent.family() == CredentialFamilyV1::ClusterApi));
+    let connected = match cluster {
+        Some(cluster) => terminate::upstream_with(request, cluster.upstream()),
+        None => terminate::upstream(request),
     };
-    if upstream
+    let mut upstream = match connected {
+        Ok(upstream) => upstream,
+        Err(refusal) => {
+            settle(false);
+            return deny(box_tls, 502, refusal);
+        }
+    };
+    let written = upstream
         .tls
         .write_all(&outgoing)
         .and_then(|()| upstream.tls.write_all(&body))
-        .and_then(|()| upstream.tls.flush())
-        .is_err()
-    {
+        .and_then(|()| upstream.tls.flush());
+    settle(true);
+    if written.is_err() {
         return deny(box_tls, 502, Refusal::Upstream);
     }
     drop(outgoing);
@@ -185,16 +293,17 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         code_host_lend::learn(&mut scope, learning, body);
     };
     let framed = response_frame::response(&mut upstream.tls, head);
-    let (received, stopped) = if authorization.is_some() || learning.is_some() {
+    let screened = authorization.is_some() || exchanged;
+    let (received, stopped) = if screened || learning.is_some() {
         let learned = learning.map(|learning| move |body: &[u8]| learn(&learning, body));
         let known = credentials.known();
-        match response_screen::relay(framed, box_tls, known, authorization.is_some(), learned) {
+        match response_screen::relay(framed, box_tls, known, screened, learned) {
             Ok(copied) => copied,
             Err(refusal) => return deny(box_tls, 502, refusal),
         }
     } else {
         // A web read keeps the web-read bound; a family's own pass does not.
-        let limit = if web {
+        let limit = if web || batch {
             request.shared.config.max_web_read_response
         } else {
             u64::MAX
@@ -204,6 +313,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     Event {
         sent: (head.size + body.len()) as u64,
         received,
+        effect: Some(effect.id),
         refusal: stopped
             .then(|| Refusal::KnownSecret.code())
             .or(upstream.through.refusal),
@@ -238,6 +348,13 @@ pub(crate) struct Outgoing<'a> {
     pub(crate) strip_credentials: bool,
     /// Ask for an unencoded response, which the broker reads to learn from.
     pub(crate) identity: bool,
+    /// Remove the signing headers the box sent: the broker signs again.
+    pub(crate) signing: bool,
+    /// Headers the broker's own signature covers.
+    pub(crate) added: &'a [(&'static str, String)],
+    /// The session's placeholders and the host they are exchanged at, on a
+    /// request to a host the gate binds a workspace secret to.
+    pub(crate) exchange: Option<(&'a Exchanges, &'a Host)>,
 }
 
 /// The head sent upstream: the box's end-to-end headers less its framing,
@@ -250,6 +367,9 @@ pub(crate) fn lent_head(head: &Head, outgoing: &Outgoing<'_>) -> Zeroizing<Vec<u
         length,
         strip_credentials,
         identity,
+        signing,
+        added,
+        exchange,
     } = *outgoing;
     // The response is read to learn from, or screened as it streams back to
     // a lent request; both need it uncompressed.
@@ -263,17 +383,27 @@ pub(crate) fn lent_head(head: &Head, outgoing: &Outgoing<'_>) -> Zeroizing<Vec<u
         let credential = strip_credentials
             && (CREDENTIAL_HEADERS.contains(&lower.as_str()) || code_host::drops_header(&lower));
         let encoding = identity && lower == "accept-encoding";
-        if REFRAMED.contains(&lower.as_str()) || credential || encoding {
+        let signature = signing && crate::cloud_lend::drops_header(&lower);
+        if REFRAMED.contains(&lower.as_str()) || credential || encoding || signature {
             continue;
         }
         out.push_str(&name);
         out.push_str(": ");
-        out.push_str(&value);
+        match exchange {
+            Some((exchanges, host)) => out.push_str(&exchanges.swapped(host, &value)),
+            None => out.push_str(&value),
+        }
         out.push_str("\r\n");
     }
     if let Some(authorization) = authorization {
         out.push_str("Authorization: ");
         out.push_str(authorization);
+        out.push_str("\r\n");
+    }
+    for (name, value) in added {
+        out.push_str(name);
+        out.push_str(": ");
+        out.push_str(value);
         out.push_str("\r\n");
     }
     if identity {

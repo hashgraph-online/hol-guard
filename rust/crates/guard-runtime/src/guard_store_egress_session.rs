@@ -23,10 +23,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use guard_contracts::CredentialFamilyV1;
+use guard_contracts::{CredentialFamilyV1, EffectPolicySet};
 use guard_egress_broker::{
-    code_host, custody, discover, gate, Broker, Config, Context, FileAudit, Host, NoAudit, Parts,
-    Pins, Profile, Session, SystemResolver,
+    code_host, custody, discover, effect_policy_file, gate, registry_pins, registry_verdict,
+    Broker, Config, Context, Exchanges, FileAudit, Host, Parts, Pins, Profile, Session,
+    SystemResolver, Unwritable,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -34,6 +35,7 @@ use sha2::{Digest, Sha256};
 
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{StoreError, StoreResult};
+use crate::guard_store_egress_secrets::{self as secrets, Secrets};
 
 pub(crate) const METHOD: &str = "open_egress_session";
 const INVALID: StoreError = StoreError::Invalid("egress_session_invalid");
@@ -71,10 +73,30 @@ struct Entry {
     /// The protected ref patterns the outbox was built with. A session
     /// whose outbox holds older patterns is rebuilt, not reused.
     protected_refs: BTreeSet<String>,
+    /// Whether the session checks package downloads at fetch time.
+    package_verdicts: bool,
+    /// The effect policy the session was opened under. A changed policy
+    /// rebuilds the session, as a changed gate does.
+    effect_policy: Arc<EffectPolicySet>,
     /// SSH remote hosts the box's git reaches over HTTPS instead.
     git_ssh_hosts: Vec<String>,
+    /// Whether the gate turns git over HTTPS on, which is what rewrites SSH
+    /// remotes, lent or not.
+    git_https: bool,
     /// Each local remote's outbox id and the text the workspace names it by.
     outbox_remotes: Vec<(String, String)>,
+    /// The cloud CLI region the box signs for, while a key pair is lent.
+    cloud_region: Option<String>,
+    /// The namespace the lent cluster context selects.
+    cluster_namespace: Option<String>,
+    /// The stamp of the cloud CLI files the session's lending read.
+    cloud_inputs: Vec<Option<(u64, std::time::SystemTime)>>,
+    /// The workspace variables the box gets, and those it does not. A
+    /// session whose files or bindings changed is rebuilt, not reused.
+    secrets: Secrets,
+    /// The gate's `unattended` flag the releaser was built with. A changed
+    /// flag rebuilds the session, so no restart is needed.
+    unattended: bool,
 }
 
 struct Hub {
@@ -84,6 +106,38 @@ struct Hub {
 }
 
 static HUB: OnceLock<Mutex<Option<Hub>>> = OnceLock::new();
+
+/// Replay the push a live session's outbox holds under `digest`, now that
+/// its review is answered. The broker's lock is released before the replay
+/// reaches the remote. Whether the replay reached it: the release spends an
+/// Allow once answer itself, and gives it back when nothing was sent.
+pub(crate) fn complete_held(digest: &str) -> bool {
+    let Some(cell) = HUB.get() else {
+        return false;
+    };
+    let (completer, sessions) = {
+        let Ok(slot) = cell.lock() else {
+            return false;
+        };
+        let Some(hub) = slot.as_ref() else {
+            return false;
+        };
+        let holding: Vec<Arc<Session>> =
+            hub.sessions
+                .values()
+                .filter(|entry| {
+                    entry.session.context.outbox.as_ref().is_some_and(|outbox| {
+                        outbox.held().iter().any(|held| held.digest == digest)
+                    })
+                })
+                .map(|entry| entry.session.clone())
+                .collect();
+        (hub.broker.completer(), holding)
+    };
+    sessions
+        .iter()
+        .any(|session| completer.complete(session, digest).is_some_and(|r| r.sent))
+}
 
 /// The method as the resident runs it. Outside the resident there is no
 /// broker to open a session on.
@@ -98,8 +152,21 @@ pub(crate) fn open(
 }
 
 /// Open or reuse the session `args` names, when the gate under `guard_home`
-/// turns the broker on for its harness.
+/// turns the broker on for its harness. An attempt whose policy changed
+/// while it was lending is retried, so it never replaces a session opened
+/// under the newer rules; one that keeps losing opens no broker.
 fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
+    for _ in 0..OPEN_ATTEMPTS {
+        if let Some(answer) = open_attempt(guard_home, args)? {
+            return Ok(answer);
+        }
+    }
+    Ok(json!({"enabled": false}))
+}
+
+const OPEN_ATTEMPTS: usize = 3;
+
+fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
     let harness = args.str("harness")?;
     let session_id = args.str("session")?;
     let (workspace, home) = (args.str("workspace")?, args.str("home")?);
@@ -113,22 +180,61 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         return Err(INVALID);
     }
     let Some(gate) = gate::read(guard_home) else {
-        return Ok(json!({"enabled": false}));
+        return Ok(Some(json!({"enabled": false})));
     };
     let Some((profile, development_ports)) = gate.for_harness(harness) else {
-        return Ok(json!({"enabled": false}));
+        return Ok(Some(json!({"enabled": false})));
     };
-    let families = gate.credentials;
+    // A policy file that is there and does not load opens no broker: the run
+    // keeps the box's deny-everything network rather than lose the rules.
+    let Ok(effect_policy) = effect_policy_file::load_for(guard_home, profile) else {
+        return Ok(Some(json!({"enabled": false})));
+    };
+    let effect_policy = Arc::new(effect_policy);
+    // SSH remotes are rewritten to HTTPS whenever the gate turns git over
+    // HTTPS on, so a strict run still reaches a public remote anonymously.
+    let git_https = gate.credentials.contains(&CredentialFamilyV1::GitHttps);
+    // The strict profile lends nothing (GSB-T162): a run under it reaches a
+    // code host or registry only as an anonymous read.
+    let families = if profile == Profile::Strict {
+        BTreeSet::new()
+    } else {
+        gate.credentials
+    };
+    let destinations = gate.secret_destinations.clone();
+    let files = secrets::read(Path::new(workspace));
     // A pinned development service is reached by name through the broker,
     // so the sink leaves `localhost` out of the run's proxy bypass list.
     let pinned_local = !development_ports.is_empty();
     let key = session_key(harness, session_id, workspace);
+    // The default profile's region is read on every run, outside the hub's
+    // lock, so a changed region rebuilds the session instead of the box
+    // reaching the old region's endpoints.
+    let region_now = families
+        .contains(&CredentialFamilyV1::CloudCli)
+        .then(|| crate::guard_store_egress_cloud::region(Path::new(home)))
+        .flatten();
+    // The files lending reads are stamped on every run too: a key pair that
+    // changed, appeared or went away rebuilds the session.
+    let cloud_inputs = if families.contains(&CredentialFamilyV1::CloudCli) {
+        crate::guard_store_egress_cloud::inputs(Path::new(home))
+    } else {
+        Vec::new()
+    };
     let cell = HUB.get_or_init(|| Mutex::new(None));
     let fits = |entry: &Entry, now: Instant| {
         entry.profile == profile
             && entry.development_ports == development_ports
             && entry.families == families
+            && entry.git_https == git_https
             && entry.protected_refs == gate.protected_refs
+            && entry.secrets.digest == files.digest
+            && entry.secrets.destinations == destinations
+            && entry.unattended == gate.unattended
+            && entry.package_verdicts == gate.package_verdicts
+            && entry.effect_policy == effect_policy
+            && region_fits(entry, region_now.as_deref())
+            && entry.cloud_inputs == cloud_inputs
             && (families.is_empty() || now.duration_since(entry.opened) < LENDING_TTL)
     };
     {
@@ -140,7 +246,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         let now = Instant::now();
         hub.expire(now);
         if hub.sessions.get(&key).is_some_and(|entry| fits(entry, now)) {
-            return answer(hub, &key, profile, pinned_local);
+            return answer(hub, &key, profile, pinned_local).map(Some);
         }
     }
     // Discovery reads the workspace and lending runs the person's Git
@@ -160,18 +266,25 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         .chain(&inputs.project_registries)
         .cloned()
         .collect();
-    let credentials = crate::guard_store_egress_credentials::lend(
+    let mut credentials = crate::guard_store_egress_credentials::lend(
         &families,
         &inputs.remotes,
         &registries,
         Path::new(home),
         Path::new(workspace),
     );
-    let git_ssh_hosts = if families.contains(&CredentialFamilyV1::GitHttps) {
+    let git_ssh_hosts = if git_https {
         crate::guard_store_egress_credentials::ssh_spellings(&inputs.remotes)
     } else {
         Vec::new()
     };
+    let cloud_region = credentials
+        .lends_cloud()
+        .then(|| region_now.clone())
+        .flatten();
+    let cluster_namespace = credentials
+        .cluster()
+        .and_then(|cluster| cluster.namespace().map(str::to_owned));
     // The outbox serves the repository's own remotes, not the API host.
     let repository_remotes = inputs.remotes.clone();
     // The API host is pinned only while its token is lent: the
@@ -189,6 +302,13 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     hub.expire(now);
     // Another run of the same session may have opened it meanwhile.
     if !hub.sessions.get(&key).is_some_and(|entry| fits(entry, now)) {
+        // The policy may have changed while this attempt was lending; a
+        // session another run opened under the newer rules must not be
+        // replaced by one built from the older read.
+        match effect_policy_file::load_for(guard_home, profile) {
+            Ok(current) if current == *effect_policy => {}
+            _ => return Ok(None),
+        }
         if let Some(stale) = hub.sessions.remove(&key) {
             close(&hub.broker, stale);
         }
@@ -201,12 +321,30 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             &git_ssh_hosts,
             gate.protected_refs.iter().cloned().collect(),
         );
+        let mut exchanges = Exchanges::default();
+        let secrets = secrets::deliver(
+            files,
+            &destinations,
+            profile,
+            &mut credentials,
+            &mut exchanges,
+        );
         let context = Context {
             profile,
             pins: Pins::derive(&inputs),
             credentials,
             reserved_ports: reserved,
             outbox: outbox.as_ref().map(|built| built.outbox.clone()),
+            exchanges,
+            packs: crate::guard_store_egress_packs::catalog(),
+            release: Some(Arc::new(
+                crate::guard_store_effect_ops::StoreRelease::new(guard_home)
+                    .with_unattended(gate.unattended),
+            ) as Arc<dyn guard_egress_broker::EffectRelease>),
+            packages: gate
+                .package_verdicts
+                .then(|| package_verdicts(guard_home, Path::new(workspace))),
+            effect_policy: effect_policy.clone(),
         };
         let session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
         let session = hub.broker.open(session);
@@ -219,18 +357,36 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 development_ports: development_ports.clone(),
                 families: families.clone(),
                 protected_refs: gate.protected_refs.clone(),
+                package_verdicts: gate.package_verdicts,
+                effect_policy,
                 git_ssh_hosts,
+                git_https,
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
+                cloud_region,
+                cluster_namespace,
+                cloud_inputs,
+                secrets,
+                unattended: gate.unattended,
             },
         );
     }
-    answer(hub, &key, profile, pinned_local)
+    answer(hub, &key, profile, pinned_local).map(Some)
+}
+
+/// The workspace's lockfile pins and the saved package verdicts, read once
+/// when the session opens. A lockfile or cache that cannot be read adds
+/// nothing, so its packages are held rather than passed.
+fn package_verdicts(guard_home: &Path, workspace: &Path) -> Arc<registry_verdict::Packages> {
+    let mut packages = registry_verdict::Packages::new(registry_verdict::DEFAULT_MIN_RELEASE_AGE);
+    registry_pins::load(workspace, guard_home, &mut packages);
+    Arc::new(packages)
 }
 
 /// The sink's reply for the open session `key` names.
 fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> StoreResult<Value> {
     let entry = hub.sessions.get(key).ok_or(UNAVAILABLE)?;
     let port = hub.broker.port();
+    let (environment, withheld) = entry.secrets.reply();
     Ok(json!({
         "enabled": true,
         "port": port,
@@ -244,13 +400,27 @@ fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> St
         "code_host_token": Host::parse(code_host::API_HOST)
             .is_some_and(|api| entry.session.context.credentials.lends_for(&api)),
         "registry_tokens": registry_tokens(&entry.session.context.credentials),
+        "cloud_signing": entry.session.context.credentials.lends_cloud(),
+        "cloud_region": entry.cloud_region,
+        "cluster_server": entry.session.context.credentials.cluster().map(|cluster| {
+            format!("https://{}:{}", cluster.host(), cluster.port())
+        }),
+        "cluster_namespace": entry.cluster_namespace,
         "outbox": entry.session.context.outbox.is_some(),
         "outbox_remotes": entry
             .outbox_remotes
             .iter()
             .map(|(id, url)| json!({"id": id, "url": url}))
             .collect::<Vec<_>>(),
+        "environment": environment,
+        "withheld": withheld,
     }))
+}
+
+/// Whether a stored session's region is still the default profile's. A
+/// session that lends no cloud key pair has no region to go stale.
+fn region_fits(entry: &Entry, region_now: Option<&str>) -> bool {
+    !entry.session.context.credentials.lends_cloud() || entry.cloud_region.as_deref() == region_now
 }
 
 /// The npm configuration key, `//host/path/`, of each registry the session
@@ -315,11 +485,11 @@ fn start(guard_home: &Path) -> Option<Hub> {
         config: Config::default(),
         authority: Arc::new(authority),
         resolver: Arc::new(SystemResolver),
-        // The log is evidence, not a gate: a log that cannot open leaves the
-        // broker running without one.
+        // Nothing crosses unrecorded (S6): a log that cannot open leaves a
+        // broker that refuses every connection with a plain reason.
         audit: match FileAudit::open(guard_home) {
             Ok(log) => Arc::new(log),
-            Err(_) => Arc::new(NoAudit),
+            Err(_) => Arc::new(Unwritable),
         },
         upstream_tls: guard_egress_broker::public_upstream_tls().ok()?,
     })

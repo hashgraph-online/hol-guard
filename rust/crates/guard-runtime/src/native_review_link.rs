@@ -495,6 +495,9 @@ mod relay;
 pub(crate) use relay::RELAY_SIGNED_LINK;
 pub(crate) use relay::{redirect_relay, with_relay_note};
 
+#[path = "native_review_link_presence.rs"]
+mod presence;
+pub(crate) use presence::{agent_link_token, agent_review_reason};
 #[cfg(test)]
 #[path = "native_review_link_tests.rs"]
 mod tests;

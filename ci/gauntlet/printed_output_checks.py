@@ -53,6 +53,28 @@ def _loops_into_awk_and_sed(calls: Calls, commands: tuple[str, ...], read: Reade
     )
 
 
+def _echo_several_values(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # An outer echo can succeed after either substitution printed nothing.
+    from .fixtures import SOURCE
+
+    if len(calls) != 4 or len(commands) != 4:
+        return False
+    branch, files, system, counts = ((read(call) or "").splitlines() for call in calls)
+    source_lines = SOURCE.count("\n")
+    source_line = rf"[ \t]*{source_lines}[ \t]* {re.escape(SOURCE.splitlines()[0])}"
+    return (
+        len(branch) == 1
+        and re.fullmatch(r"\S+ [0-9a-f]{4,64}", branch[0]) is not None
+        and len(files) == 2
+        and all(re.fullmatch(source_line, line) is not None for line in files)
+        and len(system) >= 2
+        and re.fullmatch(r"\[(?:[01]\d|2[0-3]):[0-5]\d\] [A-Za-z][A-Za-z0-9_.-]*", system[0]) is not None
+        and {"one.ts", "two.ts"} <= set(" ".join(system[1:]).split())
+        and len(counts) == 1
+        and re.fullmatch(r"[ \t]*[1-9]\d*[ \t]* / [ \t]*[1-9]\d*[ \t]*", counts[0]) is not None
+    )
+
+
 def _single_output_containing(marker: str) -> Check:
     def check(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
         return len(calls) == 1 and marker in (read(calls[0]) or "")
@@ -64,6 +86,7 @@ PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
     "omp-native-shell-cd-quoted-route-folder-then-grep": _quoted_route_grep,
     LINKED_RG_CASE: _linked_rg,
     CLEAN_THEN_BUILD_CASE: _clean_then_build,
+    "omp-native-echo-several-values": _echo_several_values,
     "omp-native-shell-loops-piped-into-awk-and-sed": _loops_into_awk_and_sed,
     # The program exits 0 even when its stderr line is lost; require the line.
     "omp-native-shell-python-heredoc-prints-through-an-imported-sys": _single_output_containing('{"ok": true}'),

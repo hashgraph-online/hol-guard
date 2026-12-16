@@ -28,6 +28,12 @@ pub enum CredentialFamilyV1 {
     /// Private package registries the person's own package manager
     /// configuration authenticates to.
     PackageRegistry,
+    /// A cloud provider's request-signed API, for the static key pair the
+    /// person's own cloud CLI configuration holds (GSB-T220).
+    CloudCli,
+    /// A cluster's API server, for the token or client certificate the
+    /// person's own cluster client configuration holds (GSB-T221).
+    ClusterApi,
 }
 
 /// Where the resident finds the credential.
@@ -43,6 +49,18 @@ pub enum CredentialDiscoveryV1 {
     /// configuration pins. Workspace files are never read for a credential:
     /// the box can write them.
     RegistryConfiguration,
+    /// The default profile of the person's own cloud CLI credentials file
+    /// under the home folder: a static key pair, with a session token when
+    /// the profile holds one. A profile that runs a process or reads a
+    /// single sign-on cache lends nothing. Workspace files are never read.
+    CloudCredentialsFile,
+    /// The current context of the person's own cluster client configuration
+    /// file under the home folder: a static token or an inline client
+    /// certificate, for a server named by host name and verified against
+    /// the cluster authority the file carries inline. A context that runs a
+    /// process, names a file, or skips verification lends nothing. Neither
+    /// the workspace nor an environment variable names the file.
+    ClusterConfiguration,
 }
 
 /// What a box sees in place of the credential.
@@ -61,6 +79,14 @@ pub enum BoxViewV1 {
     /// the box's environment. Environment settings outrank the files, so
     /// npm sends the placeholder, which the broker removes.
     PlaceholderRegistryConfiguration,
+    /// A fixed placeholder key pair in the variables the cloud CLI reads
+    /// first, so the CLI signs every request with a key that grants
+    /// nothing. The broker discards that signature and signs again.
+    PlaceholderSigningKey,
+    /// A cluster client configuration in the box's private directory, named
+    /// by the variable the client reads first: the same server, the box
+    /// authority as its certificate authority, and a placeholder token.
+    PlaceholderClusterConfiguration,
 }
 
 /// How the broker applies the credential to a request it lends it to.
@@ -79,6 +105,16 @@ pub enum CredentialApplicationV1 {
     /// header the box sent is removed first, on every request to the
     /// registry host, lent or not.
     RegistryAuthorization,
+    /// The request is signed again with the real key pair (signature
+    /// version 4), for the region and service the box's own signature
+    /// names. Every credential and signing header the box sent is removed
+    /// first, on every request to a cloud API host, lent or not.
+    RequestSigning,
+    /// The token as `Authorization: Bearer`, or the client certificate on
+    /// the broker's own TLS connection, which it verifies against the
+    /// cluster's authority alone. The box's `Authorization` header is
+    /// removed first, on every request to the server, lent or not.
+    ClusterAuthentication,
 }
 
 /// The requests a family lends its credential to. A held effect to the same
@@ -101,6 +137,15 @@ pub enum LentRoutesV1 {
     /// registry's account or token endpoints. Every other request (publish,
     /// unpublish, tag, owner, access, login, token) is a held effect.
     RegistryReads,
+    /// Reads: an action named as a describe, list, get, head or lookup, or
+    /// a `GET` or `HEAD` to a REST service, on the provider's regional or
+    /// global API hosts. An action that returns or mints a secret, and
+    /// every other request, is a held effect.
+    CloudReads,
+    /// Reads: a `GET` or `HEAD` of the API's own paths, watches included. A
+    /// read of secrets, an exec, attach, port-forward or proxy call, a
+    /// connection upgrade, and every other request is a held effect.
+    ClusterReads,
 }
 
 /// What a box's git does with an SSH remote of a host the family covers.
@@ -167,6 +212,27 @@ pub const CREDENTIAL_ADAPTERS_V1: &[CredentialAdapterV1] = &[
         box_view: BoxViewV1::PlaceholderRegistryConfiguration,
         application: CredentialApplicationV1::RegistryAuthorization,
         lent_routes: LentRoutesV1::RegistryReads,
+        ssh_remotes: SshRemotesV1::Unchanged,
+    },
+    CredentialAdapterV1 {
+        family: CredentialFamilyV1::CloudCli,
+        discovery: CredentialDiscoveryV1::CloudCredentialsFile,
+        // The key pair file and the configuration that can name a process
+        // or a single sign-on session for the same profiles.
+        secret_class_paths: &[".aws/credentials", ".aws/config"],
+        box_view: BoxViewV1::PlaceholderSigningKey,
+        application: CredentialApplicationV1::RequestSigning,
+        lent_routes: LentRoutesV1::CloudReads,
+        ssh_remotes: SshRemotesV1::Unchanged,
+    },
+    CredentialAdapterV1 {
+        family: CredentialFamilyV1::ClusterApi,
+        discovery: CredentialDiscoveryV1::ClusterConfiguration,
+        // The default client configuration, which holds the token or key.
+        secret_class_paths: &[".kube/config"],
+        box_view: BoxViewV1::PlaceholderClusterConfiguration,
+        application: CredentialApplicationV1::ClusterAuthentication,
+        lent_routes: LentRoutesV1::ClusterReads,
         ssh_remotes: SshRemotesV1::Unchanged,
     },
 ];

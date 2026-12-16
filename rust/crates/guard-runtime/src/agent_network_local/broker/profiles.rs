@@ -4,6 +4,112 @@ fn invalid() -> (u16, Value) {
     (400, json!({"error":"invalid_profile_request"}))
 }
 
+#[test]
+fn sender_preview_requires_same_profile_name_scope_and_device() {
+    let id = "ab58bd48-df58-4521-8d86-3b99b618a950";
+    let selection = SenderSelection {
+        scope: "example".into(),
+        profile_id: id.into(),
+        name: "River".into(),
+    };
+    let page = json!({"scope":"example","profiles":[{"id":id,"name":"River","thisDevice":true}]});
+    assert!(selection.matches(&page));
+    let saved = selection.snapshot("team");
+    assert_ne!(saved.profile_tag, selection.snapshot("another").profile_tag);
+    let renamed = SenderSelection {
+        name: "Lake".into(),
+        scope: "example".into(),
+        profile_id: id.into(),
+    };
+    assert_eq!(saved.profile_tag, renamed.snapshot("team").profile_tag);
+    assert_eq!(saved.name, "River");
+    let replaced = SenderSelection {
+        name: "River".into(),
+        scope: "example".into(),
+        profile_id: "8945ec64-e39a-46f1-a5da-18565b508c46".into(),
+    };
+    assert_ne!(saved.profile_tag, replaced.snapshot("team").profile_tag);
+    for (field, value) in [
+        ("name", json!("Lake")),
+        ("id", json!("8945ec64-e39a-46f1-a5da-18565b508c46")),
+        ("thisDevice", json!(false)),
+    ] {
+        let mut changed = page.clone();
+        changed["profiles"][0][field] = value;
+        assert!(!selection.matches(&changed));
+    }
+    assert!(!selection.matches(&json!({"scope":"example","profiles":[]})));
+    let mut changed = page;
+    changed["scope"] = json!("another");
+    assert!(!selection.matches(&changed));
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::agent_network_local) struct SenderSelection {
+    scope: String,
+    profile_id: String,
+    name: String,
+}
+
+impl SenderSelection {
+    fn matches(&self, page: &Value) -> bool {
+        page["scope"] == self.scope
+            && page["profiles"].as_array().is_some_and(|items| {
+                items.iter().any(|p| {
+                    p["id"] == self.profile_id && p["thisDevice"] == true && p["name"] == self.name
+                })
+            })
+    }
+
+    pub(in crate::agent_network_local) fn resolve(
+        &self,
+        home: &Path,
+        network: &str,
+    ) -> Result<SenderSnapshot, (u16, Value)> {
+        if !is_uuid(&self.profile_id) || !valid_name(&json!(self.name)) {
+            return Err(invalid());
+        }
+        let page = manage(home, &json!({"profile_version":1,"action":"list"}))?;
+        if !self.matches(&page) {
+            return Err((409, json!({"error":"network_selection_changed"})));
+        }
+        Ok(self.snapshot(network))
+    }
+
+    fn snapshot(&self, network: &str) -> SenderSnapshot {
+        let tag = Sha256::new()
+            .chain_update(b"guard-network-profile/v1\0")
+            .chain_update(network)
+            .chain_update([0])
+            .chain_update(self.profile_id.to_ascii_lowercase())
+            .finalize();
+        SenderSnapshot {
+            name: self.name.clone(),
+            profile_tag: hex::encode(tag),
+        }
+    }
+}
+
+// A claim by the signing endpoint. Never use this as an authorization grant.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::agent_network_local) struct SenderSnapshot {
+    pub(in crate::agent_network_local) name: String,
+    profile_tag: String,
+}
+
+impl SenderSnapshot {
+    pub(in crate::agent_network_local) fn valid(&self) -> bool {
+        valid_name(&json!(self.name))
+            && self.profile_tag.len() == 64
+            && self
+                .profile_tag
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }
+}
+
 fn valid_name(value: &Value) -> bool {
     value.as_str().is_some_and(|name| {
         !name.is_empty() && name.trim() == name && name.encode_utf16().count() <= 80 &&

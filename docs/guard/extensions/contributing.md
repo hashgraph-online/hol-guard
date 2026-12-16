@@ -127,6 +127,8 @@ request with the case that exposed it.
 | Cloud action pack | A provider's hosted actions, run by a host from a reviewed pack | Follow the separate [cloud action pack guide](cloud-action-pack-contributing.md) |
 | Browser driver profile | How Guard classifies a browser MCP server's tools | Follow the separate [browser driver guide](browser-driver-contributing.md) |
 | Provider integration | A security product's evidence on browser reviews | Follow the separate [provider integration guide](provider-integration-contributing.md) |
+| Effect class | A named crossing Guard holds or denies in enforced mode | Follow the [effect class guide](effect-classes.md) |
+| Harness profile | How Guard places an agent harness in its workspace box | Follow the separate [harness profile guide](harness-profile-contributing.md) |
 | Documentation or publisher listing | Examples, references, public presentation, or attribution | Docs or an optional listing sidecar, plus public directory checks |
 
 For a new Extension or a material authority change, open a draft pull request with the

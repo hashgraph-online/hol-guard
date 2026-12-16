@@ -1459,6 +1459,7 @@ dependencies = [
 name = "guard-contracts"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "hex",
  "hmac 0.12.1",
  "serde",
@@ -1475,6 +1476,7 @@ dependencies = [
  "getrandom 0.3.4",
  "guard-contracts",
  "hex",
+ "hmac 0.12.1",
  "idna",
  "libc",
  "nix",

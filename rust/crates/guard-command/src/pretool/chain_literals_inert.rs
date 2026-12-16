@@ -150,10 +150,12 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
             _ => ("`", "`"),
         };
         // A `gh api` endpoint slot is one double-quoted word, where `?` and
-        // `&` in a query are literal and match nothing.
+        // `&` in a query are literal and match nothing. The same holds for a
+        // whole quoted word a print shows.
         if substitution.start < cursor
             || (patterned_word(&patterned, substitution)
-                && !display::gh_endpoint::endpoint_slot(&masked, &substitutions, substitution))
+                && !display::gh_endpoint::endpoint_slot(&masked, &substitutions, substitution)
+                && !display::printed_word(&masked, &substitutions, substitution))
         {
             return None;
         }
