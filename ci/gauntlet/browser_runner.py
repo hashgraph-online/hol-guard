@@ -23,7 +23,7 @@ from typing import Any
 from .browser_cases import BROWSER_PROFILE, QUIET_ORACLE, RETRY_CASE, TASK_ORACLE
 from .browser_cdp_peer import CdpPeer
 from .browser_driver_server import AWAIT_LOOKUP_FILE, START_PAGE_FILE
-from .browser_fixtures import BrowserFixture, read_journal, stage_browser_fixture
+from .browser_fixtures import PROFILED_DRIVERS, BrowserFixture, read_journal, stage_browser_fixture
 from .browser_judge import BrowserEvidence, interruptions, repeated_rows, rows_missing_a_choice, tool_name
 from .browser_provider import (
     PROVIDER_LOOKUP_PATHS,
@@ -140,6 +140,12 @@ class BrowserStage:
             self.provider.stop()
 
 
+def case_drivers(scenario: Scenario) -> tuple[str, ...]:
+    """The profiled stand-ins a case drives, named by the servers of its tools, in first-use order."""
+    servers = (tool.split("__")[1] for tool in scenario.required_tools if tool.count("__") >= 2)
+    return tuple(dict.fromkeys(server for server in servers if server in PROFILED_DRIVERS))
+
+
 def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: str) -> BrowserStage:
     """Install the browser fixture and start the case's provider, or refuse a state the lane cannot seed.
 
@@ -167,6 +173,7 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
             shared_profile=preset == SHARED_PROFILE_PRESET,
             isolated_profile=preset == SAVED_VERB_SITE_PRESET,
             cdp_endpoint=peer.endpoint if peer is not None else None,
+            drivers=case_drivers(scenario),
         )
         if preset in SITE_PRESETS:
             # The case says the browser is already open on a page of the granted site.

@@ -157,8 +157,9 @@ def probe_mcp_stdio_server(
         required_fields.add("skills")
     successful_fields = pages.completed_fields(replies) if protocol_version else set()
     invalid_tools = False
+    analyzer_unavailable = False
     if protocol_version and "tools" in required_fields | successful_fields:
-        from .mcp_tool_schema import has_tool_schema, valid_tool_schemas
+        from .mcp_tool_schema import SchemaAnalyzerUnavailableError, has_tool_schema, valid_tool_schemas
 
         tools = []
         for request_id in pages.requests["tools"]:
@@ -167,20 +168,29 @@ def probe_mcp_stdio_server(
                 tools.extend(page["tools"])
         modern = protocol_version == MCP_PROTOCOL_VERSIONS[0]
         invalid_tools = not all(has_tool_schema(tool, modern=modern) for tool in tools)
-        if "tools" in successful_fields and (invalid_tools or not valid_tool_schemas(tools)):
-            successful_fields.remove("tools")
-            invalid_tools = True
-    discovery_complete = required_fields.issubset(successful_fields)
+        if "tools" in successful_fields:
+            try:
+                invalid_tools = invalid_tools or not valid_tool_schemas(tools)
+            except SchemaAnalyzerUnavailableError:
+                analyzer_unavailable = True
+            if invalid_tools or analyzer_unavailable:
+                successful_fields.remove("tools")
+    discovery_complete = not analyzer_unavailable and required_fields.issubset(successful_fields)
     incomplete_pages = any(
         page_result.get("nextCursor") is not None
         for field in required_fields - successful_fields
         for request_id in pages.requests[field]
         if (page_result := _complete_list_result(replies.get(request_id, {}), field, pages.protocol)) is not None
     )
+    discovery_classification = "protocol"
     if discovery_complete:
+        discovery_classification = "read-only-probe"
         discovery_message = f"MCP discovery responses were observed for {', '.join(sorted(successful_fields))}"
         if "skills" in successful_fields and skill_uri is None:
             discovery_message += ". Skill discovery inspected metadata only"
+    elif analyzer_unavailable:
+        discovery_classification = "unavailable"
+        discovery_message = "Tool schema analyzer unavailable. Reinstall the scanner with its dependencies and retry."
     elif invalid_tools:
         discovery_message = "Check tool schemas for invalid fields, unsupported dialects or excessive complexity"
     elif incomplete_pages:
@@ -287,7 +297,7 @@ def probe_mcp_stdio_server(
             f"stdio discovery:{name}",
             discovery_complete,
             discovery_message,
-            "read-only-probe" if discovery_complete else "protocol",
+            discovery_classification,
         ),
         VerificationCase(
             "mcp",
