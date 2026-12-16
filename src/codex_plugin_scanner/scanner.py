@@ -25,6 +25,7 @@ from .checks.opencode import run_opencode_checks
 from .checks.operational_security import NPM_INSTALL_SCRIPT_CHECK, run_operational_security_checks
 from .checks.security import run_mcp_static_checks, run_security_checks
 from .checks.skill_file_references import check_bundled_skill_references, check_skill_file_references
+from .checks.skill_resources import check_skill_resources
 from .checks.skill_security import resolve_skill_security_context, run_skill_security_checks
 from .dependency_declarations import read_dependency_declarations
 from .ecosystems.base import EcosystemAdapter
@@ -768,9 +769,12 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 references, reference_gap = check_skill_file_references(
                     package_root, f"skill-file-references:{package_index}"
                 )
+                layout, layout_gap = check_skill_resources(package_root, f"skill-resources:{package_index}")
                 compatibility_checks = _maybe_rebase_checks(
-                    (references,), package_root, scan_root_resolved, needs_rebase
+                    (references, layout), package_root, scan_root_resolved, needs_rebase
                 )
+                if layout_gap:
+                    integrations.append(layout_gap)
                 if reference_gap is not None:
                     integrations.append(reference_gap)
             else:

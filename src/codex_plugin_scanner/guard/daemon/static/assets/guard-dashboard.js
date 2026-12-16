@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-TB-eaq17.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-_Y1bPxez.js","assets/chunks/index-CvgQ7WCf.js","assets/chunks/connect-guard-cloud-button-C9-MNuhe.js","assets/chunks/home-dashboard-pKAeV6Sq.js","assets/chunks/home-protection-module-DCKBnZbD.js","assets/chunks/supply-chain-protection-stats-Dipps--M.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-BQIOjrFa.js","assets/chunks/harness-version-label-DYy_BvhS.js","assets/chunks/guard-repair-control-DFXg6e_i.js","assets/chunks/settings-workspace-SGr4BsQ0.js","assets/chunks/integrations-workspace-Co6fIGa0.js","assets/chunks/vault-workspace-DkgJ_Lj4.js","assets/chunks/extensions-workspace-CP4LBxXV.js","assets/chunks/app-detail-workspace-CtOBC69R.js","assets/chunks/harness-action-errors-EoKarro9.js","assets/chunks/supply-chain-hub-workspace-DG86h2R1.js","assets/chunks/policy-workspace-page-68RE2ndP.js","assets/chunks/about-workspace-DTYvZVbN.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-TB-eaq17.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-_Y1bPxez.js","assets/chunks/index-CvgQ7WCf.js","assets/chunks/connect-guard-cloud-button-C9-MNuhe.js","assets/chunks/home-dashboard-pKAeV6Sq.js","assets/chunks/home-protection-module-DCKBnZbD.js","assets/chunks/supply-chain-protection-stats-Dipps--M.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-BQIOjrFa.js","assets/chunks/harness-version-label-DYy_BvhS.js","assets/chunks/guard-repair-control-DFXg6e_i.js","assets/chunks/settings-workspace-CVgR_lS6.js","assets/chunks/integrations-workspace-Co6fIGa0.js","assets/chunks/vault-workspace-DkgJ_Lj4.js","assets/chunks/extensions-workspace-CP4LBxXV.js","assets/chunks/app-detail-workspace-CtOBC69R.js","assets/chunks/harness-action-errors-EoKarro9.js","assets/chunks/supply-chain-hub-workspace-DG86h2R1.js","assets/chunks/policy-workspace-page-68RE2ndP.js","assets/chunks/about-workspace-DTYvZVbN.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -39771,7 +39771,7 @@ function ApprovalExtensionRecommendationCard(props) {
   const [busy, setBusy] = reactExports.useState(false);
   const inFlight = reactExports.useRef(false);
   const [error, setError] = reactExports.useState(null);
-  const [savedMessage, setSavedMessage] = reactExports.useState(null);
+  const [savedMessage2, setSavedMessage] = reactExports.useState(null);
   const copy = reactExports.useMemo(
     () => recommendation ? approvalExtensionRecommendationCopy(recommendation) : null,
     [recommendation]
@@ -39913,12 +39913,12 @@ function ApprovalExtensionRecommendationCard(props) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "approval-extension-recommendation-title", className: "text-sm font-semibold text-brand-dark", children: copy.title }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm leading-relaxed text-brand-dark/80", children: copy.body }),
             authorityUnavailable && /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionAuthoritySetup, { watch, commandText: copy.commandText }),
-            justEnrolled && savedMessage === null && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm font-medium text-brand-green-text", role: "status", children: "This device is set up. You can now approve and always allow from here." }),
+            justEnrolled && savedMessage2 === null && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm font-medium text-brand-green-text", role: "status", children: "This device is set up. You can now approve and always allow from here." }),
             !resolutionAvailable && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", children: "Inspect this permission in Extensions. Approving this request once is unavailable." }),
-            savedMessage && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm font-medium text-brand-green-text", role: "status", children: savedMessage }),
+            savedMessage2 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm font-medium text-brand-green-text", role: "status", children: savedMessage2 }),
             error && !confirmOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-purple", role: "alert", children: error }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 flex flex-wrap items-center gap-2", children: [
-              resolutionAvailable && !authorityUnavailable && savedMessage === null && gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx(
+              resolutionAvailable && !authorityUnavailable && savedMessage2 === null && gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx(
                 ActionButton,
                 {
                   variant: "primary",
@@ -39927,7 +39927,7 @@ function ApprovalExtensionRecommendationCard(props) {
                   children: copy.primaryLabel
                 }
               ),
-              resolutionAvailable && !authorityUnavailable && savedMessage === null && !gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: "/settings?section=approval", variant: "outline", children: "Set up approval password" }),
+              resolutionAvailable && !authorityUnavailable && savedMessage2 === null && !gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: "/settings?section=approval", variant: "outline", children: "Set up approval password" }),
               reviewLinks
             ] }),
             gateReady && gateLocked && !authorityUnavailable && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-2 text-xs text-slate-500", children: [
@@ -45795,6 +45795,11 @@ const CHOICE_COPY = {
 function reviewHeading(review) {
   return review.kind === "held" ? "Waiting for your answer" : "Guard refused this effect";
 }
+function savedMessage(review, released) {
+  if (review.kind === "proposal") return "Saved. The next attempt goes through.";
+  if (released) return "Saved and released.";
+  return "Saved. Guard releases it on the agent's next attempt.";
+}
 function reviewSummary(review) {
   if (review.kind === "proposal") {
     return "Your policy could permit this. Nothing is waiting; your answer applies the next time the agent tries it.";
@@ -45833,12 +45838,7 @@ function EffectReviewCard(props) {
       }
       const result = await (props.answer ?? answerEffectReview)({ reviewId: review.reviewId, choice, ...proof, presence });
       setAnswered(true);
-      let saved = "Saved. Guard releases it on the agent's next attempt.";
-      if (review.kind === "proposal") {
-        saved = "Saved. The next attempt goes through.";
-      } else if (result.released) {
-        saved = "Saved and released.";
-      }
+      const saved = savedMessage(review, result.released);
       setMessage(saved);
       props.onAnswered?.(review.reviewId, saved);
     } catch (error) {
@@ -45893,7 +45893,8 @@ function EffectReviewCard(props) {
         ] })
       ] }, option))
     ] }),
-    answered ? null : unsignable ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-prose text-sm leading-6 text-brand-dark", children: DESKTOP_ONLY }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    !answered && unsignable ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-prose text-sm leading-6 text-brand-dark", children: DESKTOP_ONLY }) : null,
+    !answered && !unsignable ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         ApprovalProofFieldInputs,
         {
@@ -45907,7 +45908,7 @@ function EffectReviewCard(props) {
         }
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => void submit(), disabled, children: busy ? "Saving answer…" : `Save: ${CHOICE_COPY[choice].label}` })
-    ] }),
+    ] }) : null,
     message ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", "aria-live": "polite", className: "text-sm leading-6 text-brand-dark", children: message }) : null
   ] });
 }
@@ -46644,7 +46645,7 @@ const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() =
 const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-_Y1bPxez.js"), true ? __vite__mapDeps([5,6,7,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-pKAeV6Sq.js"), true ? __vite__mapDeps([8,9,10,11,12,13,14]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-BQIOjrFa.js"), true ? __vite__mapDeps([15,16,7,14,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-SGr4BsQ0.js"), true ? __vite__mapDeps([18,17,14,6,19,7,2,11]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-CVgR_lS6.js"), true ? __vite__mapDeps([18,17,14,6,19,7,2,11]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-DkgJ_Lj4.js"), true ? __vite__mapDeps([20,12]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",

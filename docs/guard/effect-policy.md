@@ -1,0 +1,83 @@
+# Effect policy
+
+The sandbox broker names every crossing it carries with an effect class from
+`contracts/effects/classes.v1.json`. Each class has a tier, and each tier has a default outcome:
+routine crossings pass silently, held crossings wait for a person, denied crossings never leave the
+broker. An effect policy changes those outcomes per class, and optionally per target, without
+naming a tool, a command or a harness.
+
+## Where a policy lives
+
+Guard reads one file, `effect-policies-v1.json` in the Guard home:
+
+```json
+{
+  "schema": "guard.effect-policies.v1",
+  "policies": [
+    {
+      "schemaVersion": "guard.effect-policy.v1",
+      "id": "local.no-web-reads",
+      "source": "local",
+      "rules": [
+        { "id": "deny-web-reads", "classes": ["web.read.bounded"], "outcome": "denied" }
+      ]
+    }
+  ]
+}
+```
+
+The file holds at most eight policy documents and 256 KiB. Guard loads it only when it is a regular
+file owned by the current user and not readable by anyone else. A file that is there and does not
+load (damaged, a symlink, too open, outside its bounds, or naming a class no rule can select) opens
+no broker session: the run keeps the box's deny-everything network instead of silently losing the
+rules. A missing file is an empty policy.
+
+A session is opened under the policy in force at that moment. Changing the file rebuilds the
+session the next time a run asks for one, as changing the broker gate does.
+
+## How rules combine
+
+- A selector is an exact class id (`git.push.tag`) or a dotted prefix (`cloud.*`).
+- A rule with `targetDigests` applies only to those targets. For an HTTP crossing the target is the
+  SHA-256 of the host, method and path, without the query. For a push it is the SHA-256 of the
+  pinned remote and the sorted names of the refs the push updates, the target in the push's effect
+  key.
+- Among the rules that match a crossing, the tightest outcome above the tier default wins.
+- A rule may relax a class below its default only when the class table marks the class
+  `relaxable`. Today that is `cloud.draft.held`, `cloud.update.held` and `mcp.tool.held`. No push
+  class relaxes: a push takes the strictest class of everything it carries, so relaxing one push
+  class would let a mixed push skip the review its other refs or content need. An exact selector that tries to relax any other class makes the whole file fail
+  to load; a prefix selector simply does not relax the classes it cannot.
+- A denied tier is never relaxed, and a crossing nobody pinned is never left held: a held outcome
+  there becomes a refusal, because there is nobody to lend the request to.
+
+## Where the broker applies it
+
+- Bounded reads from hosts nobody pinned (`web.read.bounded`).
+- Requests on a lent credential route: code-host API, Git over HTTPS, package registries.
+- Pushes through the Git outbox, where a denied outcome blocks the push and a tightened outcome
+  holds a push the class would have let through.
+
+## The strict profile
+
+A session under the strict profile adds the built-in preset in
+`contracts/effects/presets/strict.v1.json` to whatever the file holds. The preset denies reads from
+hosts nobody pinned and holds code-host API writes and reversible cloud writes, so anything that
+could become public waits for a person. The strict profile also lends no credentials: a run under
+it reaches a code host or registry only as an anonymous read. The preset only tightens, so a stored
+rule cannot undo it.
+
+## Gauntlet
+
+`ci/gauntlet/effect_policy_cases.py` stores a policy in the fixture Guard home before the broker
+opens. `broker-effect-policy-web-read-denied` denies `web.read.bounded` and passes only when the
+read is refused and the broker records the policy refusal.
+`broker-effect-policy-web-read-unaffected` holds code-host API writes and passes only when the same
+read still comes back through the broker's bounded web read.
+
+## Not yet covered
+
+- Removing the shared temporary directory under the strict profile belongs to the box's filesystem
+  profile, not the broker.
+- Suggesting pins, roots and rules from the effect log needs the log's reader to ship first.
+- The dashboard has no view of effect rules yet; the file is the only place to read and write them.

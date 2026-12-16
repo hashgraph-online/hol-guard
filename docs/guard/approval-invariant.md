@@ -225,7 +225,7 @@ Changing any of these produces a new command, and Guard asks again.
 | Effect key and effect digest | `rust/crates/guard-contracts/src/effect_model.rs` (`compute_effect_key`, `compute_effect_digest`); the review and its two choices in `rust/crates/guard-contracts/src/effect_review.rs` (`EffectReviewV1`, `EffectDecisionV1::covers`) |
 | Effect-bound Allow once and Always allow for a held crossing, with presence proof | the broker consults the session's releaser before it holds: `rust/crates/guard-egress-broker/src/effect_release.rs` (`check`), at the outbox hold and on the unchanged retry of a held push (`outbox_effect.rs`) and the held credential route in `lend.rs`; the saved answers, signed with the local authority key, in `rust/crates/guard-runtime/src/guard_store_effect_reviews.rs` (`release`, `answer`); the answer itself in `rust/crates/guard-runtime/src/guard_store_effect_ops.rs`, reached only through the dashboard's high-risk gate |
 | Proposal with both choices for a denial policy could permit | `rust/crates/guard-egress-broker/src/effect_release.rs` (`proposal`), recorded from the unpinned-host refusal in `rust/crates/guard-egress-broker/src/terminate.rs` (`proposal_answered`) |
-| One more ask for a saved command approval that reaches a held class | `rust/crates/guard-runtime/src/guard_store_effect_reviews.rs` (`legacy_reaches`, `migration_done`) with the command forms in `rust/crates/guard-runtime/src/guard_store_effect_legacy.rs` |
+| One more ask for a saved command approval that reaches a held class | `rust/crates/guard-runtime/src/guard_store_effect_reviews.rs` (`command_approval_reaches`, `migration_done`) with the command forms in `rust/crates/guard-runtime/src/guard_store_effect_command_reach.rs` |
 
 ## Regression tests
 

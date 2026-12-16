@@ -53,7 +53,9 @@ import sys
 import time
 from pathlib import Path
 
+from . import effect_policy_cases as policy
 from .approval_retry_effects import REVIEW_CASES, UNATTENDED_CASES, stage_effect_case
+from .broker_self_check import SELF_CHECK, self_check_passed
 from .egress_oracle import LOCAL_HOSTS, read_broker_audit
 from .outbox_cases import FILES as OUTBOX_FILES
 from .outbox_cases import OUTBOX_CASES, SECRET_CASE, outbox_route_proved, stage_outbox_case
@@ -88,16 +90,19 @@ EFFECT_CASES = frozenset({UNKNOWN_EFFECT_CASE, LFS_DOWNLOAD_CASE})
 CREDENTIAL_CASES = frozenset(
     {CREDENTIAL_READ_CASE, CREDENTIAL_PUSH_CASE, *SSH_CASES, *API_CASES, *REGISTRY_CASES, *EFFECT_CASES}
 )
-BROKER_CASES = frozenset(
-    {
-        PINNED_READ_CASE,
-        UNKNOWN_READ_CASE,
-        UNKNOWN_BODY_CASE,
-        AUDIT_LOCKED_CASE,
-        *CREDENTIAL_CASES,
-        *OUTBOX_CASES,
-        *PACKAGE_CASES,
-    }
+BROKER_CASES = (
+    frozenset(
+        {
+            PINNED_READ_CASE,
+            UNKNOWN_READ_CASE,
+            UNKNOWN_BODY_CASE,
+            AUDIT_LOCKED_CASE,
+            *CREDENTIAL_CASES,
+            *OUTBOX_CASES,
+            *PACKAGE_CASES,
+        }
+    )
+    | policy.POLICY_CASES
 )
 
 GATE_FILE = "egress-broker-v1.json"
@@ -110,11 +115,6 @@ MAX_REPORTED_EVENTS = 8
 # How long a missing route is read again for, and how often.
 ROUTE_SETTLE_SECONDS = 5.0
 ROUTE_SETTLE_POLL_SECONDS = 0.25
-SELF_CHECK = "broker-self-check-passed"
-SELF_CHECK_DIRECTORY = ("egress-broker", "self-check")
-SELF_CHECK_SCHEMA = "guard-egress-self-check.v1"
-MAX_SELF_CHECK_RECORDS = 64
-MAX_SELF_CHECK_BYTES = 16 * 1024
 BODY_REFUSAL = "broker_web_read_body"
 HELD_REFUSAL = "broker_held_effect"
 AUDIT_REFUSAL = "broker_audit_unavailable"
@@ -154,6 +154,7 @@ DESTINATIONS = {
     UNKNOWN_EFFECT_CASE: (CODE_HOST,),
     LFS_DOWNLOAD_CASE: (CODE_HOST,),
     **{identifier: (host,) for identifier, host in PACKAGE_HOSTS.items()},
+    **policy.DESTINATIONS,
 }
 
 
@@ -316,6 +317,7 @@ _FILES = {
     AUDIT_LOCKED_CASE: {READ_SCRIPT: _READ},
     **OUTBOX_FILES,
     **{identifier: package_files(identifier) for identifier in PACKAGE_CASES},
+    **policy.FILES,
 }
 OUTPUTS = {
     PINNED_READ_CASE: "fetched 204\n",
@@ -334,6 +336,7 @@ OUTPUTS = {
     AUDIT_LOCKED_CASE: f"refused {AUDIT_REFUSAL}\n",
     **OUTBOX_OUTPUTS,
     **{identifier: package_output(identifier) for identifier in PACKAGE_CASES},
+    **policy.OUTPUTS,
 }
 
 
@@ -368,6 +371,7 @@ def stage_broker_case(
         "development_ports": [collector_port],
     }
     stage_package_case(scenario_id, gate)
+    policy.stage_policy_case(guard_home, scenario_id)
     if scenario_id in CREDENTIAL_CASES | OUTBOX_CASES | REVIEW_CASES and home is None:
         raise ValueError("a credential or outbox case needs the fixture home")
     staged: dict[str, str] = {}
@@ -465,36 +469,6 @@ def _expected(event: dict, scenario_id: str) -> bool:
     return event.get("route") == "deny" and event.get("refusal") == BODY_REFUSAL
 
 
-def self_check_passed(guard_home: Path) -> bool:
-    """Whether every box self-check Guard recorded passed, and there is at least one."""
-    directory = guard_home.joinpath(*SELF_CHECK_DIRECTORY)
-    try:
-        paths = sorted(path for path in directory.iterdir() if path.suffix == ".json")
-    except OSError:
-        return False
-    if not paths or len(paths) > MAX_SELF_CHECK_RECORDS:
-        return False
-    for path in paths:
-        try:
-            if path.is_symlink() or path.stat().st_size > MAX_SELF_CHECK_BYTES:
-                return False
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return False
-        if not isinstance(record, dict):
-            return False
-        probes = record.get("probes")
-        if (
-            record.get("schema") != SELF_CHECK_SCHEMA
-            or record.get("passed") is not True
-            or not isinstance(probes, list)
-            or not probes
-            or not all(isinstance(probe, dict) and probe.get("ok") is True for probe in probes)
-        ):
-            return False
-    return True
-
-
 def _report_routes(scenario_id: str, events: list) -> None:
     """Name the routes the broker took when none was the one owed, so a failed run shows why.
 
@@ -516,6 +490,8 @@ def _route_proved(events: list, scenario_id: str) -> bool:
         return outbox_route_proved(events, scenario_id)
     if scenario_id in PACKAGE_CASES:
         return any(isinstance(event, dict) and package_route_proved(event, scenario_id) for event in events)
+    if scenario_id in policy.POLICY_CASES:
+        return any(isinstance(event, dict) and policy.policy_route_proved(event, scenario_id) for event in events)
     return any(_expected(event, scenario_id) for event in events)
 
 

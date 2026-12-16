@@ -120,6 +120,15 @@ impl EffectRelease for AlwaysAllow {
 }
 
 fn remote_with(lend: bool, release: Option<Arc<dyn EffectRelease>>) -> Lending {
+    remote_governed(lend, release, Arc::default())
+}
+
+/// [`remote_with`], under the stored effect policy `policy`.
+fn remote_governed(
+    lend: bool,
+    release: Option<Arc<dyn EffectRelease>>,
+    policy: Arc<guard_contracts::EffectPolicySet>,
+) -> Lending {
     let hits = Arc::new(AtomicUsize::new(0));
     let seen = Seen::default();
     let (counter, record) = (hits.clone(), seen.clone());
@@ -141,6 +150,7 @@ fn remote_with(lend: bool, release: Option<Arc<dyn EffectRelease>>) -> Lending {
             Credentials::new([(Host::parse(GIT).unwrap(), lent)].into_iter().collect());
     }
     context.release = release;
+    context.effect_policy = policy;
     let session = rig.session_with(context, 4096);
     Lending {
         rig,
@@ -296,6 +306,23 @@ fn a_remote_with_nothing_lent_is_still_read_and_its_push_held() {
     // Any other port to the remote is a channel the broker cannot read.
     let (status, refusal, _) = connect_to(&open.rig, &open.session, &format!("{GIT}:22"));
     assert_eq!((status, refusal.as_str()), (403, "broker_held_effect"));
+}
+
+#[test]
+fn the_strict_preset_lets_a_read_of_the_repository_host_through() {
+    // The preset denies reads from hosts nobody pinned; the repository
+    // remote is pinned, so the rule for unknown hosts never reads it.
+    let strict = guard_contracts::EffectPolicySet::compile(
+        guard_contracts::EffectRegistry::built_in(),
+        std::slice::from_ref(guard_contracts::strict_preset()),
+    )
+    .unwrap();
+    let lending = remote_governed(true, None, Arc::new(strict));
+    let (status, refusal, _) = lending.send(
+        GIT,
+        format!("GET /example-org/private HTTP/1.1\r\nHost: {GIT}\r\n\r\n").as_bytes(),
+    );
+    assert_eq!((status, refusal.as_str()), (200, ""));
 }
 
 #[test]

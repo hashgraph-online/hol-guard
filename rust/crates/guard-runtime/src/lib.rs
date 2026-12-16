@@ -693,7 +693,7 @@ mod guard_store_contained_root;
 mod guard_store_continuity_write;
 mod guard_store_db;
 mod guard_store_devices;
-mod guard_store_effect_legacy;
+mod guard_store_effect_command_reach;
 mod guard_store_effect_ops;
 mod guard_store_effect_presence;
 mod guard_store_effect_reviews;
@@ -965,6 +965,7 @@ mod pyyaml_dump;
 mod restricted_backend;
 mod runtime_output;
 mod runtime_output_directory;
+mod sandbox_mode_cli;
 #[allow(dead_code)]
 mod secret_audit;
 mod secret_broker;

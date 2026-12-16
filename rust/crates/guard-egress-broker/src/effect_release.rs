@@ -112,8 +112,7 @@ pub(crate) fn http_binding(
     body: &[u8],
 ) -> Option<EffectBindingV1> {
     let class = EffectClassId::try_from(class.to_owned()).ok()?;
-    let path = target.split(['?', '#']).next().unwrap_or("");
-    let target_digest = digest(&[host.as_bytes(), method.as_bytes(), path.as_bytes()])?;
+    let target_digest = http_target_digest(host, method, target)?;
     let credential = match credential {
         Some(c) => Some(digest(&[c.as_bytes(), host.as_bytes()])?),
         None => None,
@@ -164,8 +163,9 @@ fn bound_headers(headers: &[(String, String)]) -> String {
 }
 
 /// The proposal for a request refused on a host nobody pinned, when policy
-/// could permit its class: both choices, bound to the class, host, method
-/// and path. `unknown` is never proposed, since no policy can permit it.
+/// could permit its class: both choices, bound to the class, host, method,
+/// target and the end-to-end headers the request would forward. `unknown`
+/// is never proposed, since no policy can permit it.
 pub(crate) fn proposal(
     session: &str,
     class: &str,
@@ -173,6 +173,7 @@ pub(crate) fn proposal(
     host: &str,
     method: &str,
     target: &str,
+    headers: &[(String, String)],
 ) -> Option<HeldEffect> {
     if class == crate::http_effect::UNKNOWN {
         return None;
@@ -181,9 +182,17 @@ pub(crate) fn proposal(
         session: session.to_owned(),
         kind: EffectReviewKindV1::Proposal,
         tier,
-        binding: http_binding(class, None, host, method, target, &[], &[])?,
+        binding: http_binding(class, None, host, method, target, headers, &[])?,
         preview: http_preview(host, method, target),
     })
+}
+
+/// The target digest of a request: its host, method and path without the
+/// query. The effect key binds the same digest, so a policy rule that names
+/// it selects exactly the requests an answer would.
+pub(crate) fn http_target_digest(host: &str, method: &str, target: &str) -> Option<Sha256Hex> {
+    let path = target.split(['?', '#']).next().unwrap_or("");
+    digest(&[host.as_bytes(), method.as_bytes(), path.as_bytes()])
 }
 
 /// SHA-256 over length-prefixed parts, so no two part lists collide.
@@ -203,11 +212,24 @@ pub(crate) fn http_preview(host: &str, method: &str, target: &str) -> EffectPrev
     EffectPreviewV1::bounded(host, method, &[path.to_owned()])
 }
 
-/// Whether a saved answer releases a request a cloud action pack or the
-/// unknown rule holds (GSB-T111). The family's own refusals and denied
-/// classes are never released; a held one records a review when no answer
-/// covers it. The released effect comes back so the caller can settle it
-/// once the send has run or failed.
+/// A request a saved answer released, to settle once it is known whether
+/// the request left: an Allow once answer it spent is put back when the
+/// request never reached the host.
+#[derive(Debug)]
+pub(crate) struct Released(HeldEffect);
+
+impl Released {
+    pub(crate) fn settle(&self, session: &Session, sent: bool) {
+        if let Some(releaser) = session.context.release.as_deref() {
+            releaser.settled(&self.0, sent);
+        }
+    }
+}
+
+/// The saved answer that releases a request a cloud action pack or the
+/// unknown rule holds (GSB-T111), if one does. The family's own refusals and
+/// denied classes are never released; a held one records a review when no
+/// answer covers it.
 pub(crate) fn http_released(
     session: &Session,
     name: &str,
@@ -215,7 +237,7 @@ pub(crate) fn http_released(
     family: CredentialFamilyV1,
     effect: http_effect::Classified,
     body: &[u8],
-) -> Option<HeldEffect> {
+) -> Option<Released> {
     if effect.tier != EffectTier::HeldCrossing {
         return None;
     }
@@ -228,7 +250,7 @@ pub(crate) fn http_released(
         name,
         &head.method,
         &head.target,
-        &head.headers,
+        &head.forwarded_headers(),
         body,
     ) else {
         return None;
@@ -242,16 +264,7 @@ pub(crate) fn http_released(
     };
     check(session.context.release.as_deref(), &held)
         .releases()
-        .then_some(held)
-}
-
-/// Tell the session's releaser whether a request `http_released` let go
-/// reached the remote, so an Allow once answer spent on a request that never
-/// left is put back.
-pub(crate) fn http_settled(session: &Session, released: Option<&HeldEffect>, sent: bool) {
-    if let (Some(effect), Some(releaser)) = (released, session.context.release.as_deref()) {
-        releaser.settled(effect, sent);
-    }
+        .then_some(Released(held))
 }
 
 #[cfg(test)]

@@ -147,6 +147,9 @@ pub struct Context {
     pub release: Option<std::sync::Arc<dyn crate::effect_release::EffectRelease>>,
     /// Package knowledge, when this session's installs are mediated.
     pub packages: Option<std::sync::Arc<crate::registry_verdict::Packages>>,
+    /// The effect policy every class this session's requests take is read
+    /// against (GSB-T160). Empty leaves each class at its tier's default.
+    pub effect_policy: std::sync::Arc<guard_contracts::EffectPolicySet>,
 }
 
 pub fn route(context: &Context, destination: &Destination) -> Route {

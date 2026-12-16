@@ -250,23 +250,30 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 15: Effect policy
 
-- [ ] **GSB-T160** Policy evaluation over effect classes and targets, in the existing effect-decision plane and policy bundle crates.
-- [ ] **GSB-T161** The relaxable-class table. Organization bundles tighten anything and relax only what the table allows.
-- [ ] **GSB-T162** Strict profile preset: unknown hosts denied, leases refused, shared temp removed, public-visibility writes held.
-- [ ] **GSB-T163** Non-blocking suggestions from the audit log: pins, roots, rules.
-- [ ] **GSB-T164** Portability test: one policy file gives identical verdicts on at least three harnesses.
-- [ ] **GSB-T165** Dashboard policy view for effect rules.
+- [x] **GSB-T160** Policy evaluation over effect classes and targets, in the existing effect-decision plane and policy bundle crates.
+- [x] **GSB-T161** The relaxable-class table. Organization bundles tighten anything and relax only what the table allows.
+- [ ] **GSB-T162** Strict profile preset: unknown hosts denied, leases refused, shared temp removed, public-visibility writes held. Preset, unknown-host denial, no lending and held public writes landed in PR 15; shared temp removal moves to the box filesystem profile.
+- [ ] **GSB-T163** Non-blocking suggestions from the audit log: pins, roots, rules. Deferred: needs the effect log reader from PR 14.
+- [x] **GSB-T164** Portability test: one policy file gives identical verdicts on at least three harnesses.
+- [ ] **GSB-T165** Dashboard policy view for effect rules. Deferred to the dashboard slice; the policy file is the interface for now.
 
 ### PR 16: Harness profiles and the conformance kit
 
 - [ ] **GSB-T170** Profile data for each supported harness: delivery, state and configuration locations, provider hosts, own-sandbox switch, built-in tools with typed arguments, host UI tools.
+  - Progress: built-in profiles for claude-code, codex, cursor and omp (`harness_profile_set.rs`), each bound-checked at load. The hook-only harnesses (grok, devin, opencode, qoder, zcode) have none yet and report `no_harness_profile`, so they stay advisory.
 - [ ] **GSB-T171** Conformance kit: the escape suite and the developer-experience suite run against a profile. Concretely: the scripted Gauntlet driver over the whole catalog with that harness's delivery path, plus that harness's live Gauntlet lane in enforced mode. The live lanes already run each agent CLI with its own approvals and sandbox off, which is the configuration PRD H13 prescribes.
-- [ ] **GSB-T172** Mode label (enforced, harness-contained, advisory) in the CLI, Desktop and the health report.
+  - Open: the pair gate is in place (`QUALIFIED_PAIRS`, empty), but the conformance run that fills it needs the live lanes in enforced mode.
+- [x] **GSB-T172** Mode label (enforced, harness-contained, advisory) in the CLI, Desktop and the health report.
+  - CLI `hol-guard sandbox mode` and the health report's harness rows read one resolver (`enforcement_mode.rs`). Desktop reads the mode from the health report; its rendering lives in the Desktop repository.
 - [ ] **GSB-T173** `SPIKE`, then implementation: structural decisions for built-in tools from typed arguments, with verified no-follow snapshot reads for paths through a symlink or outside the workspace (PRD H3).
+  - Spike done (`docs/guard/harness-profiles.md`). Implementation stays open: moving the pre-tool path to profile fields changes decisions for every harness and needs its own Gauntlet pairs.
 - [ ] **GSB-T174** Resolve the unverified harness items in PRD section 17 and record each result in the profile.
-- [ ] **GSB-T175** Contribution guide for third-party harness profiles. A profile can only tighten.
+  - Recorded: Oh My Pi has no sandbox of its own; Codex and Cursor sandbox switches verified from their help text. Open: Claude Code's sandbox inside Guard's box and desktop-application shell selection need live sessions.
+- [x] **GSB-T175** Contribution guide for third-party harness profiles. A profile can only tighten.
+  - `docs/guard/extensions/harness-profile-contributing.md`.
 - [ ] **GSB-T176** Close the live-coverage gaps the Gauntlet README names, for each pair that will be claimed: a lane that can qualify its own harness and platform pair (today only the Oh My Pi lane is merge-qualifying), a live adapter for the supported harness that has none, rendered-text proof outside Oh My Pi, and a lane that reaches the package shim route (the Gauntlet strips the shim from `PATH` today). A pair with an open gap here cannot be labeled enforced.
-- [ ] **GSB-T177** Mode-label cases (tags S9): on a host where the box self-check fails, Guard reports advisory or harness-contained, never enforced, and the Gauntlet evidence records the mode each case ran in.
+- [x] **GSB-T177** Mode-label cases (tags S9): on a host where the box self-check fails, Guard reports advisory or harness-contained, never enforced, and the Gauntlet evidence records the mode each case ran in.
+  - A failed or unrun self-check never resolves to enforced (Rust pair beside the resolver); every Gauntlet case records its mode, `advisory` by default.
 
 ---
 
