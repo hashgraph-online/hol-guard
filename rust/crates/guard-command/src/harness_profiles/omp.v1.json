@@ -1,0 +1,66 @@
+{
+  "schemaVersion": "guard.harness-profile.v1",
+  "id": "harness.omp",
+  "harness": "omp",
+  "publisher": {
+    "name": "Oh My Pi",
+    "verified": false
+  },
+  "platforms": [
+    "macos",
+    "linux"
+  ],
+  "delivery": [
+    "hook-rewrite"
+  ],
+  "stateLocations": [
+    "{home}/.omp",
+    "{workspace}/.omp"
+  ],
+  "providerHosts": [],
+  "ownSandbox": {
+    "present": false,
+    "disableWhenGuardBoxed": null
+  },
+  "builtInTools": [
+    {
+      "name": "read",
+      "kind": "file-read",
+      "fields": {
+        "path": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "write",
+      "kind": "file-write",
+      "fields": {
+        "path": [
+          "path"
+        ],
+        "content": [
+          "content"
+        ]
+      }
+    },
+    {
+      "name": "edit",
+      "kind": "file-edit",
+      "fields": {
+        "path": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "bash",
+      "kind": "shell",
+      "fields": {
+        "command": [
+          "command"
+        ]
+      }
+    }
+  ]
+}
