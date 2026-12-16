@@ -252,8 +252,12 @@ def probe_mcp_stdio_server(
             # The trace includes diagnostics and response order, which can change independently of the files.
             manifest = json.dumps(["mcp-skill-v1", name, skill_uri, verified_files], separators=(",", ":"))
             manifest_hash = hashlib.sha256(manifest.encode("ascii")).hexdigest()
-            snapshot = SkillSnapshot(origin, manifest_hash, len(verified_files), *pages.skill_cache(replies))
-            digest.update(json.dumps(snapshot.to_payload(), sort_keys=True).encode("ascii"))
+            hints = pages.skill_cache(replies)
+            if hints is None:
+                digest.update(b"skill-cache-invalid")
+            else:
+                snapshot = SkillSnapshot(origin, manifest_hash, len(verified_files), *hints)
+                digest.update(json.dumps(snapshot.to_payload(), sort_keys=True).encode("ascii"))
     trace = RuntimeTrace(
         component="mcp",
         name="stdio",
@@ -341,4 +345,14 @@ def probe_mcp_stdio_server(
                 f"skill-{skill_status}",
             )
         )
+        if manifest_hash is not None and snapshot is None:
+            cases.append(
+                VerificationCase(
+                    "mcp",
+                    f"stdio skill cache:{name}",
+                    False,
+                    "Return valid ttlMs and cacheScope on every resources/read response. Refetch before use.",
+                    "skill-cache-invalid",
+                )
+            )
     return cases, trace

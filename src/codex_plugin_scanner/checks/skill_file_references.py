@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import stat
 from bisect import bisect_left
 from collections.abc import Iterator
@@ -26,6 +27,7 @@ _MAX_MARKDOWN_BYTES = 64 * 1024
 _MAX_LOCAL_TARGETS = 512
 _MAX_FINDINGS = 32
 _INLINE_NESTING_LIMIT = "skill_reference_inline_nesting_limit"
+_RESOURCE_LINE = re.compile(r"(?:\./)?(?:scripts|references|assets)/(?:[\w.-]+/)*[\w.-]+\.\w+")
 
 
 class _SkillReferenceInlineParser(ParserInline):
@@ -81,6 +83,13 @@ def _local_markdown_targets(
     for block in blocks:
         if block.type != "inline":
             continue
+        # A skill can point to a bundled resource on its own line without a link.
+        # Restrict this to plain paragraphs, never examples inside code or link labels.
+        if block.map and all(child.type in {"text", "softbreak", "hardbreak"} for child in block.children or ()):
+            for offset, raw in enumerate(block.content.split("\n")):
+                path = raw.strip()
+                if _RESOURCE_LINE.fullmatch(path):
+                    yield path, body_start + block.map[0] + offset + 1, False
         line = None
         if block.map is not None and block.map[1] == block.map[0] + 1:
             line = body_start + block.map[0] + 1
@@ -126,7 +135,7 @@ def _parse_body(body: str) -> tuple[list[Token], bool]:
 def linked_skill_documents(content: str) -> tuple[dict[Path, int | None], bool]:
     """Select one hop of local Markdown links. Do not treat images as instructions."""
     body, start = _markdown_body(content)
-    if "]" not in body:
+    if "]" not in body and not any(prefix in body for prefix in ("scripts/", "references/", "assets/")):
         return {}, True
     if len(body.encode("utf-8")) > _MAX_MARKDOWN_BYTES:
         return {}, False

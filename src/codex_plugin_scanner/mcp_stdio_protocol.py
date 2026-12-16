@@ -361,16 +361,16 @@ class _McpDiscoveryPages:
             requests.append(self._issue("resources/read", {"uri": file.uri}))
         return requests
 
-    def skill_cache(self, replies: dict[int, dict[str, object]]) -> tuple[int, str]:
+    def skill_cache(self, replies: dict[int, dict[str, object]]) -> tuple[int, str] | None:
         """Combine the verified get and file responses. Listing hints apply only to the catalog."""
         if self.skill_request_id is None:
-            return 0, "private"
+            return None
         hints: list[tuple[int, str]] = []
         for key in (self.skill_request_id, *self.skill_reads):
             result = replies.get(key, {}).get("result")
             hint = skill_cache_hint(result) if isinstance(result, dict) else None
             if hint is None:
-                return 0, "private"
+                return None
             hints.append(hint)
         return min(ttl for ttl, _ in hints), "private" if any(scope == "private" for _, scope in hints) else "public"
 

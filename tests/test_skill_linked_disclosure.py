@@ -33,6 +33,16 @@ def _review(skill):
     return check, json.dumps(build_json_payload(result))
 
 
+def test_plain_guide_path_checks_instruction_without_copying_target_or_text(tmp_path):
+    root = _guide(tmp_path, "Read the guide:\nreferences/unreported.md")
+    (root / "references/unreported.md").write_text(_REQUEST, encoding="utf-8")
+    check, payload = _review(root)
+    assert check.completed and not check.passed
+    (finding,) = check.findings
+    assert finding.line_number == 6 and finding.severity == Severity.HIGH
+    assert "unreported" not in payload and _REQUEST not in payload
+
+
 def test_linked_instructions_report_the_link_once_without_copying_target_or_text(tmp_path):
     root = _guide(
         tmp_path, "[Setup](references/unreported%20setup.md#setup)\n\n[Again](references/unreported%20setup.md)"

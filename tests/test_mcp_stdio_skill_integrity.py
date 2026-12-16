@@ -117,9 +117,9 @@ _SERVER = textwrap.dedent("""
         ("duplicate-metadata", "skill-mismatch"),
         ("invalid-metadata", "skill-unavailable"),
         ("cursor", "skill-unavailable"),
-        ("cache-invalid", "skill-mismatch"),
-        ("cache-absent", "skill-mismatch"),
-        ("cache-scope", "skill-mismatch"),
+        ("cache-invalid", "skill-verified"),
+        ("cache-absent", "skill-verified"),
+        ("cache-scope", "skill-verified"),
     ],
 )
 def test_stdio_reads_only_the_explicitly_requested_skill(tmp_path: Path, mode: str, classification: str | None):
@@ -131,9 +131,13 @@ def test_stdio_reads_only_the_explicitly_requested_skill(tmp_path: Path, mode: s
     )
     integrity = [case for case in cases if case.name == "stdio skill integrity:fixture"]
     assert [case.classification for case in integrity] == ([] if classification is None else [classification])
-    assert all(case.passed for case in cases) is (classification in {None, "skill-verified"})
+    invalid_cache = mode in {"cache-invalid", "cache-absent", "cache-scope"}
+    assert any(case.classification == "skill-cache-invalid" and not case.passed for case in cases) is invalid_cache
+    assert all(case.passed for case in cases) is (classification in {None, "skill-verified"} and not invalid_cache)
     assert trace is not None and trace.returncode == 0 and trace.discovery_complete
     assert bool(trace.skill_manifest_sha256) is (classification == "skill-verified")
+    if invalid_cache:
+        assert trace.skill_snapshot is None
     for private in ("skill:///", "Private example", "A supporting example"):
         assert private not in trace.stdout
 
@@ -178,6 +182,10 @@ def test_pin_compares_verified_content_independently_of_trace_noise(tmp_path: Pa
     code, status, reordered = scan("reordered", pin.upper())
     assert (code, status) == (0, "skill-pin-match")
     assert reordered["evidenceHash"] != baseline["evidenceHash"]
+    code, status, uncached = scan("cache-absent", pin)
+    assert (code, status) == (1, "skill-pin-match")
+    assert uncached["skillManifestSha256"] == pin
+    assert "skillSnapshot" not in uncached
     assert scan("updated", pin)[:2] == (1, "skill-pin-changed")
     assert scan("verified", pin, server="another")[:2] == (1, "skill-pin-changed")
     code, status, dynamic = scan("dynamic", pin)

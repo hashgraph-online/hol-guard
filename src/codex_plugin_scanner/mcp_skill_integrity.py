@@ -144,7 +144,7 @@ class SkillFile:
         result = response.get("result")
         if "error" in response or not isinstance(result, dict) or result.get("resultType") != "complete":
             return False
-        if skill_cache_hint(result) is None or "nextCursor" in result:
+        if "nextCursor" in result:
             return False
         contents = result.get("contents")
         if not isinstance(contents, list) or len(contents) != 1 or not isinstance(contents[0], dict):
