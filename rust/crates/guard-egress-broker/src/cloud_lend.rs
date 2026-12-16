@@ -1,0 +1,272 @@
+//! The cloud CLI rule (GSB-T220).
+//!
+//! The box's cloud CLI holds a placeholder key pair and signs with it. The
+//! broker reads the whole request, decides it by the action it names, and
+//! signs a read again with the person's key. Everything else is a held
+//! effect: a create, update, delete or run never leaves with the person's
+//! key, and neither does a read that returns or mints a secret.
+//!
+//! The provider names an action three ways, and the broker reads all three:
+//! an `X-Amz-Target` header (JSON services), an `Action` parameter in the
+//! query or a form body (query services), or the method alone (REST
+//! services, where `GET` and `HEAD` read). A request that names two
+//! different actions is held.
+
+use sha2::{Digest, Sha256};
+use time::OffsetDateTime;
+use zeroize::Zeroizing;
+
+use crate::cloud_sign::{self, Key, Signed};
+use crate::credential::{Lent, Use};
+use crate::host::Host;
+use crate::request::Head;
+
+/// The provider's API domain. Only its own regional and global endpoints
+/// are lent to; a customer's endpoint under it (a load balancer, an API
+/// gateway, a search domain) has more labels and is not.
+const DOMAIN: &str = ".amazonaws.com";
+/// Action name prefixes that read.
+const READS: &[&str] = &[
+    "Describe", "List", "Get", "Head", "Lookup", "Search", "BatchGet", "Query", "Scan",
+];
+/// Words that mark a read as one that returns or mints a secret.
+const SECRET_WORDS: &[&str] = &[
+    "Secret",
+    "Credential",
+    "Token",
+    "Password",
+    "Decrypt",
+    "DataKey",
+    "Parameter",
+    "AccessKey",
+    "PrivateKey",
+    "Login",
+    "Session",
+    "Export",
+];
+/// Signing headers the box sent, replaced by the broker's own.
+const SIGNING_HEADERS: &[&str] = &["x-amz-date", "x-amz-security-token", "x-amz-content-sha256"];
+const MAX_NAME: usize = 64;
+
+/// Whether `host` is one of the provider's own API endpoints:
+/// `service`, `service.region`, `bucket.s3` or `bucket.s3.region` below the
+/// API domain.
+pub(crate) fn api_host(host: &Host) -> bool {
+    let Host::Name(name) = host else {
+        return false;
+    };
+    let Some(labels) = name.strip_suffix(DOMAIN) else {
+        return false;
+    };
+    let labels: Vec<&str> = labels.split('.').collect();
+    if !labels.iter().all(|label| dns_label(label)) {
+        return false;
+    }
+    match labels.as_slice() {
+        [_service] => true,
+        [_, second] => region(second) || *second == "s3",
+        [_bucket, "s3", third] => region(third),
+        _ => false,
+    }
+}
+
+/// Whether a request header is one the broker removes before it signs.
+pub(crate) fn drops_header(lower: &str) -> bool {
+    SIGNING_HEADERS.contains(&lower)
+}
+
+/// The rule on the whole request.
+pub(crate) fn verdict(head: &Head, body: &[u8]) -> Use {
+    let (path, query) = head
+        .target
+        .split_once('?')
+        .unwrap_or((head.target.as_str(), ""));
+    let mut actions: Vec<String> = Vec::new();
+    for target in head.values("x-amz-target") {
+        actions.push(target.rsplit('.').next().unwrap_or_default().to_owned());
+    }
+    actions.extend(parameters(query, "Action"));
+    if form(head) {
+        match std::str::from_utf8(body) {
+            Ok(text) => actions.extend(parameters(text, "Action")),
+            Err(_) => return Use::Held,
+        }
+    }
+    actions.sort();
+    actions.dedup();
+    let rest_read = matches!(head.method.as_str(), "GET" | "HEAD");
+    match actions.as_slice() {
+        [] if rest_read && path.starts_with('/') => Use::Lend,
+        [action] if read_action(action) => Use::Lend,
+        _ => Use::Held,
+    }
+}
+
+/// The headers to add and the `Authorization` to send for a request the
+/// rule lends to, or `None` when the box did not sign it: an unsigned
+/// request goes on unsigned, with no credential.
+pub(crate) struct Applied {
+    pub authorization: Zeroizing<String>,
+    pub headers: Vec<(&'static str, String)>,
+}
+
+pub(crate) fn sign(lent: &Lent, head: &Head, host: &str, body: &[u8]) -> Option<Applied> {
+    let (region, service) = box_scope(head)?;
+    let now = OffsetDateTime::now_utc();
+    let time = format!(
+        "{:04}{:02}{:02}T{:02}{:02}{:02}Z",
+        now.year(),
+        u8::from(now.month()),
+        now.day(),
+        now.hour(),
+        now.minute(),
+        now.second()
+    );
+    let payload_hash = hex::encode(Sha256::digest(body));
+    let (path, query) = head
+        .target
+        .split_once('?')
+        .unwrap_or((head.target.as_str(), ""));
+    let path = if path.is_empty() { "/" } else { path };
+    // Most services read the path encoded twice; storage reads it as sent.
+    let path = if service == "s3" {
+        path.to_owned()
+    } else {
+        cloud_sign::encode(path.as_bytes(), true)
+    };
+    let query = cloud_sign::canonical_query(query)?;
+    let mut added: Vec<(&'static str, String)> = vec![
+        ("X-Amz-Date", time.clone()),
+        ("X-Amz-Content-Sha256", payload_hash.clone()),
+    ];
+    if let Some(token) = lent.session_token() {
+        added.push(("X-Amz-Security-Token", token.to_owned()));
+    }
+    let mut headers: Vec<(String, String)> = vec![("host".to_owned(), host.to_owned())];
+    for (name, value) in head.forwarded_headers() {
+        let lower = name.to_ascii_lowercase();
+        let signed = lower == "content-type"
+            || lower == "content-md5"
+            || (lower.starts_with("x-amz-") && !drops_header(&lower));
+        if signed {
+            push_value(&mut headers, lower, &value);
+        }
+    }
+    for (name, value) in &added {
+        push_value(&mut headers, name.to_ascii_lowercase(), value);
+    }
+    headers.sort_by(|left, right| left.0.cmp(&right.0));
+    let (access_key, secret) = lent.key_pair();
+    let authorization = cloud_sign::authorization(
+        &Key { access_key, secret },
+        &Signed {
+            method: &head.method,
+            path: &path,
+            query: &query,
+            headers: &headers,
+            payload_hash: &payload_hash,
+            time: &time,
+            region: &region,
+            service: &service,
+        },
+    );
+    Some(Applied {
+        authorization,
+        headers: added,
+    })
+}
+
+/// Repeated headers join with a comma, as the signature reads them.
+fn push_value(headers: &mut Vec<(String, String)>, name: String, value: &str) {
+    let value = cloud_sign::canonical_value(value);
+    match headers.iter_mut().find(|(seen, _)| *seen == name) {
+        Some((_, joined)) => {
+            joined.push(',');
+            joined.push_str(&value);
+        }
+        None => headers.push((name, value)),
+    }
+}
+
+/// The region and service the box's own signature names.
+fn box_scope(head: &Head) -> Option<(String, String)> {
+    let value = head.values("authorization").next()?;
+    let rest = value.strip_prefix(cloud_sign::ALGORITHM)?.trim_start();
+    let credential = rest
+        .split(',')
+        .map(str::trim)
+        .find_map(|part| part.strip_prefix("Credential="))?;
+    let parts: Vec<&str> = credential.split('/').collect();
+    let [_, date, region, service, "aws4_request"] = parts.as_slice() else {
+        return None;
+    };
+    let name = |text: &str| {
+        !text.is_empty()
+            && text.len() <= MAX_NAME
+            && text
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    };
+    (date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()) && name(region) && name(service))
+        .then(|| ((*region).to_owned(), (*service).to_owned()))
+}
+
+fn form(head: &Head) -> bool {
+    head.values("content-type").any(|value| {
+        value.split(';').next().is_some_and(|kind| {
+            kind.trim()
+                .eq_ignore_ascii_case("application/x-www-form-urlencoded")
+        })
+    })
+}
+
+/// Every value of the parameter `name` in a query or form body. A value
+/// whose escape does not decode is kept as an empty name, which no read
+/// matches.
+fn parameters(text: &str, name: &str) -> Vec<String> {
+    text.split('&')
+        .filter_map(|part| part.split_once('='))
+        .filter(|(key, _)| cloud_sign::decode(key).as_deref() == Some(name.as_bytes()))
+        .map(|(_, value)| {
+            cloud_sign::decode(&value.replace('+', " "))
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+fn read_action(action: &str) -> bool {
+    action.len() <= MAX_NAME
+        && action.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        && READS.iter().any(|prefix| {
+            action.strip_prefix(prefix).is_some_and(|rest| {
+                rest.is_empty() || rest.starts_with(|c: char| c.is_ascii_uppercase())
+            })
+        })
+        && !SECRET_WORDS.iter().any(|word| action.contains(word))
+}
+
+fn region(label: &str) -> bool {
+    let parts: Vec<&str> = label.split('-').collect();
+    parts.len() >= 3
+        && parts[0].len() == 2
+        && parts[0].bytes().all(|b| b.is_ascii_lowercase())
+        && parts[parts.len() - 1].bytes().all(|b| b.is_ascii_digit())
+        && parts[1..parts.len() - 1]
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase()))
+}
+
+fn dns_label(label: &str) -> bool {
+    !label.is_empty()
+        && label.len() <= 63
+        && !label.starts_with('-')
+        && !label.ends_with('-')
+        && label
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+#[cfg(test)]
+#[path = "cloud_lend_tests.rs"]
+mod tests;

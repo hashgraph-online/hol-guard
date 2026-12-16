@@ -77,6 +77,8 @@ struct Entry {
     git_ssh_hosts: Vec<String>,
     /// Each local remote's outbox id and the text the workspace names it by.
     outbox_remotes: Vec<(String, String)>,
+    /// The cloud CLI region the box signs for, while a key pair is lent.
+    cloud_region: Option<String>,
 }
 
 struct Hub {
@@ -175,6 +177,10 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     } else {
         Vec::new()
     };
+    let cloud_region = credentials
+        .lends_cloud()
+        .then(|| crate::guard_store_egress_cloud::region(Path::new(home)))
+        .flatten();
     // The outbox serves the repository's own remotes, not the API host.
     let repository_remotes = inputs.remotes.clone();
     // The API host is pinned only while its token is lent: the
@@ -228,6 +234,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 package_verdicts: gate.package_verdicts,
                 git_ssh_hosts,
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
+                cloud_region,
             },
         );
     }
@@ -260,6 +267,8 @@ fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> St
         "code_host_token": Host::parse(code_host::API_HOST)
             .is_some_and(|api| entry.session.context.credentials.lends_for(&api)),
         "registry_tokens": registry_tokens(&entry.session.context.credentials),
+        "cloud_signing": entry.session.context.credentials.lends_cloud(),
+        "cloud_region": entry.cloud_region,
         "outbox": entry.session.context.outbox.is_some(),
         "outbox_remotes": entry
             .outbox_remotes

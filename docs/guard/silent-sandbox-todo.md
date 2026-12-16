@@ -314,7 +314,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 21 `[series: cloud CLIs, cluster API, database, container API]`: Adapter wave two
 
-- [ ] **GSB-T220** Cloud CLI adapters with broker-side request signing.
+- [x] **GSB-T220** Cloud CLI adapters with broker-side request signing. The SigV4 family (PR 21a): the box signs with a placeholder key pair, the broker reads each request to a provider API host, lends a single read action and holds every write or secret-minting read, then signs again with the static default-profile key. Bearer-token cloud CLIs are not covered yet.
 - [ ] **GSB-T221** Cluster API authenticating proxy.
 - [ ] **GSB-T222** Database proxy with statement classification: drop, truncate, unbounded delete or update, unknown.
 - [ ] **GSB-T223** Container API proxy: mounts limited to roots, no privileged mode, no host namespaces.

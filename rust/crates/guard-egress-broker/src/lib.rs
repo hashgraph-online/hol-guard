@@ -21,6 +21,8 @@ pub mod audit;
 pub mod audit_log;
 pub mod authority;
 mod authority_validity;
+mod cloud_lend;
+mod cloud_sign;
 pub mod code_host;
 mod code_host_graphql;
 mod code_host_graphql_parse;
