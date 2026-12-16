@@ -13,14 +13,14 @@ pub(crate) use super::stderr_merge::{without_quiet_stderr, without_stderr_merge}
 
 #[path = "segment_proof_cwd.rs"]
 mod cwd;
-pub(in crate::pretool) use cwd::{verified_cd_step_target, verified_leading_cd_target};
+pub(crate) use cwd::{git_read_cwd_compound_context, verified_leading_cd_target};
 #[path = "github_metadata_text.rs"]
 mod github_metadata_text;
 #[path = "jq_filter_text.rs"]
 mod jq_filter_text;
 pub(super) use cwd::{
     after_read_prefix, cwd_read_executable, exact_safe_absolute_cd_chain, exact_safe_cwd_compound,
-    git_read_cwd_compound_context, sequenced_list_cwd_context, verified_cwd_compound_context,
+    sequenced_list_cwd_context, verified_cd_step_target, verified_cwd_compound_context,
     verified_cwd_list_context,
 };
 
@@ -719,11 +719,7 @@ pub(super) fn exact_safe_segment_with_context(
             super::find_reads::safe_find_listing_arguments(&segment.arguments, quoted)
                 || super::fanout_reads::safe_find_exec(model, segment, context)
         }
-        "xargs" => {
-            super::fanout_reads::safe_xargs(model, segment, context)
-                || super::fanout_reads::safe_listing_xargs(model, segment, context)
-                || super::fanout_reads::safe_git_xargs(model, segment, context)
-        }
+        "xargs" => super::safe_scalar::process_ids::safe_xargs(model, segment, context),
         // Operand-free `cat` after a pipe only copies the proven producer's output.
         // A quoted or escaped route file such as `'app/[[...slug]]/page.tsx'`
         // is read by its literal name, so the read screens learn which

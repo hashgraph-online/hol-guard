@@ -462,11 +462,10 @@ pub(crate) use script_content::{
 };
 pub use search_scope_tracked::proven_project_document;
 pub(crate) use segment_proof::{
-    benign_command_segments, leading_cd_segment, segments_safe_alone, without_stderr_merge,
+    benign_command_segments, git_read_cwd_compound_context, leading_cd_segment,
+    segments_safe_alone, verified_leading_cd_target, without_stderr_merge,
 };
-pub(crate) use worktree_add::entered_checkouts;
-pub(crate) use worktree_add::new_checkout_route;
-pub(crate) use worktree_add::verified_leading_cd;
+pub(crate) use worktree_add::{entered_checkouts, new_checkout_route, verified_leading_cd};
 
 /// Whether this evaluation already proved `segment` as a safe `origin`
 /// refresh or feature push.
@@ -1495,7 +1494,7 @@ fn evaluate_rewritten(
 /// list is the same as the command: a subshell `( ... )` and a brace group
 /// `{ ...; }`. `None` leaves the command exactly as it was submitted.
 pub(crate) fn ungrouped_command_list(command: &str) -> Option<String> {
-    trailing_group::unwrap(command).or_else(|| brace_group::unwrap(command))
+    trailing_group::unwrap(command).or_else(|| brace_group::unwrap_for_decision(command))
 }
 
 /// The command list a trailing group runs, when that list run in the group's

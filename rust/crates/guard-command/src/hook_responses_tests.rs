@@ -249,6 +249,43 @@ fn cursor_sink_reauthorization_reads_the_containment_receipt() {
 }
 
 #[test]
+fn opencode_renders_the_containment_receipt_its_plugin_routes_from() {
+    // Guard's OpenCode plugin runs a contained call in the sink only when the
+    // edge rewrites this receipt, and the sink re-authorizes against it under
+    // the OpenCode harness. An ordinary block here kept every OpenCode call
+    // out of the sink.
+    let verdict = obj(&json!({
+        "schema": "guard-pre-tool-result.v1",
+        "authority": "rust",
+        "decision": "deny",
+        "minimum_action": "sandbox-required",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_workspace_containment_required",
+        "reason": "protected",
+        "command_extensions": {
+            "binding": {"uncertainty_count": 0, "observations_digest": "sha256:fixture"},
+            "evaluation_error": null,
+            "observations": [],
+            "permission_observations": [],
+        },
+    }));
+    let rendered = pre_tool("opencode", &verdict);
+    assert_eq!(rendered.get("decision"), Some(&json!("deny")));
+    assert_eq!(
+        rendered.get("policy_action"),
+        Some(&json!("sandbox-required"))
+    );
+    assert_eq!(
+        rendered.get("required_execution_profile"),
+        Some(&json!("workspace-contained-v1"))
+    );
+    assert_eq!(
+        rendered["hookSpecificOutput"]["permissionDecision"],
+        json!("deny")
+    );
+}
+
+#[test]
 fn bun_eval_package_permission_keeps_the_node_eval_receipt() {
     let response = |reason_code: &str| {
         obj(&json!({

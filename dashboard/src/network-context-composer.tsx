@@ -61,6 +61,16 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  const previousReceipt = useRef(receipt);
+  useLayoutEffect(() => {
+    // A pending send replaces its trigger. Keep the keyboard near the result
+    // unless the user has moved to another control while waiting.
+    if ((receipt || previousReceipt.current) && document.activeElement === document.body) {
+      title.current?.focus();
+    }
+    previousReceipt.current = receipt;
+  }, [receipt, busy]);
   const chosen = recipients.find(r => r.key_id === recipient?.key_id && r.uaid === recipient.uaid);
   const recipientKeyId = chosen?.key_id ?? "";
   const currentRecipient = useRef(chosen);
@@ -260,7 +270,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   if (receipt) heading = "Delivery details";
   else if (work) heading = "Request work";
   return <div ref={composer} className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
-    <h3 className="font-medium text-brand-dark">{heading}</h3>
+    <h3 ref={title} tabIndex={-1} className="font-medium text-brand-dark">{heading}</h3>
     {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
         <span className="break-all">{send.recipient_uaid}</span>
