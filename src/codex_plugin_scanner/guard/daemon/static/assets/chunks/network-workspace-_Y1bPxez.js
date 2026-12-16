@@ -489,6 +489,14 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   const [error, setError] = reactExports.useState(null);
   const [confirm, setConfirm] = reactExports.useState(false);
   const [busy, setBusy] = reactExports.useState(false);
+  const title = reactExports.useRef(null);
+  const previousReceipt = reactExports.useRef(receipt);
+  reactExports.useLayoutEffect(() => {
+    if ((receipt || previousReceipt.current) && document.activeElement === document.body) {
+      title.current?.focus();
+    }
+    previousReceipt.current = receipt;
+  }, [receipt, busy]);
   const chosen = recipients.find((r) => r.key_id === recipient?.key_id && r.uaid === recipient.uaid);
   const recipientKeyId = chosen?.key_id ?? "";
   const currentRecipient = reactExports.useRef(chosen);
@@ -687,7 +695,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   if (receipt) heading = "Delivery details";
   else if (work) heading = "Request work";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: composer, className: "mt-5 space-y-3 rounded-xl border border-slate-200 p-4", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "font-medium text-brand-dark", children: heading }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { ref: title, tabIndex: -1, className: "font-medium text-brand-dark", children: heading }),
     !binding && recoverable.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Pending context sends", className: "space-y-2", children: recoverable.map((send2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all", children: send2.recipient_uaid }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "info", children: send2.state === "accepted" ? deliveryLabels.accepted : "Awaiting relay confirmation" }),

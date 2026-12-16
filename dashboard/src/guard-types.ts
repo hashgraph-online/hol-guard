@@ -1417,6 +1417,12 @@ export type GuardBrowserQuietOfferV1 = {
 
 export type GuardBrowserSiteAddressFlagV1 = "international" | "ip_address" | "local_network";
 
+export type GuardBrowserCardStepV1 = {
+  kind: GuardBrowserStepKindV1;
+  /** The name the agent gave the element. The agent writes it, so the card quotes it as theirs. */
+  agent_named: string | null;
+};
+
 export type GuardBrowserCardV1 = {
   headline: string;
   verb: GuardBrowserVerbV1;
@@ -1441,4 +1447,6 @@ export type GuardBrowserCardV1 = {
   more_provider_findings?: number;
   choices: string[];
   steps: string[];
+  /** The high-stakes step this card asks about, or null for a routine step. */
+  step?: GuardBrowserCardStepV1 | null;
 };

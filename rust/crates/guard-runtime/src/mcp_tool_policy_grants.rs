@@ -4,8 +4,8 @@
 use guard_command::browser_mcp_intent::evaluate_browser_mcp;
 use guard_command::mcp_tool_signals::browser_arguments;
 use guard_contracts::{
-    BrowserAutomationIntentV1, BrowserMcpArtifactV1, BrowserMcpRequestV1, BrowserMcpResultV1,
-    McpToolArgumentsV1, McpToolPolicySubjectV1,
+    ApprovalResolutionPlanBrowserIntentV1, BrowserAutomationIntentV1, BrowserMcpArtifactV1,
+    BrowserMcpRequestV1, BrowserMcpResultV1, McpToolArgumentsV1, McpToolPolicySubjectV1,
 };
 use serde_json::{json, Value};
 
@@ -62,6 +62,10 @@ pub(crate) fn lookup_context(
     exact_match_context(Some(&scoped))
 }
 
+fn text(value: &Option<String>) -> Option<&str> {
+    value.as_deref().filter(|value| !value.is_empty())
+}
+
 /// The exact-match context a saved browser approval is stored under.
 pub(crate) fn exact_match_context(intent: Option<&BrowserAutomationIntentV1>) -> Option<String> {
     let intent = intent?;
@@ -76,7 +80,7 @@ pub(crate) fn exact_match_context(intent: Option<&BrowserAutomationIntentV1>) ->
         .filter(|flag| !flag.is_empty())
         .collect();
     flags.sort();
-    let payload = json!({
+    let mut payload = json!({
         "intent": kind,
         "operation": intent.operation,
         "target_origin": intent.target_origin,
@@ -87,10 +91,51 @@ pub(crate) fn exact_match_context(intent: Option<&BrowserAutomationIntentV1>) ->
         "schema_hash": intent.mcp_schema_hash,
         "sensitive_surface_flags": flags,
     });
+    // BPN-T043: an Always allow on a high-stakes step is bound to that step kind. The key is
+    // left out when there is no step, so earlier saved approvals keep matching.
+    if let Some(step) = intent.step_kind.as_ref().and_then(enum_text) {
+        payload["step_kind"] = Value::String(step);
+    }
     let mut bytes = Vec::new();
     crate::context_digest_json::write_canonical_json_with_limit(&payload, &mut bytes, usize::MAX)
         .ok()?;
     String::from_utf8(bytes).ok()
+}
+
+/// `browser_mcp_exact_match_context`. An origin the relay took from the page
+/// is bound like any other: the lookup reads the same page origin, so the
+/// saved allow answers that call on that site only.
+pub(crate) fn saved_browser_context(
+    intent: &ApprovalResolutionPlanBrowserIntentV1,
+) -> Option<String> {
+    let origin = text(&intent.target_origin);
+    if text(&intent.intent).is_none() && text(&intent.operation).is_none() && origin.is_none() {
+        return None;
+    }
+    let mut flags: Vec<&str> = intent
+        .sensitive_surface_flags
+        .iter()
+        .flatten()
+        .map(String::as_str)
+        .filter(|flag| !flag.is_empty())
+        .collect();
+    flags.sort_unstable();
+    let mut context = json!({
+        "intent": text(&intent.intent),
+        "operation": text(&intent.operation),
+        "target_origin": origin,
+        "target_path_prefix": text(&intent.target_path_prefix),
+        "profile_mode": text(&intent.profile_mode),
+        "server_identity_hash": text(&intent.mcp_server_identity_hash),
+        "tool_identity_hash": text(&intent.mcp_tool_identity_hash),
+        "schema_hash": text(&intent.mcp_schema_hash),
+        "sensitive_surface_flags": flags,
+    });
+    // BPN-T043: bound like the lookup binds it, only when there is a step.
+    if let Some(step) = text(&intent.step_kind) {
+        context["step_kind"] = json!(step);
+    }
+    crate::guard_store_json::dumps_sorted(&context)
 }
 
 /// The routine grant category of a normalized browser intent, if it has one.
@@ -163,3 +208,7 @@ pub(crate) fn scope_grant_selector(server_identity_hash: &str, category: Option<
         None => format!("{SELECTOR_PREFIX}:{server_identity_hash}:server"),
     }
 }
+
+#[cfg(test)]
+#[path = "mcp_tool_policy_grants_tests.rs"]
+mod tests;
