@@ -86,4 +86,12 @@ mod tests {
     fn opencode_takes_context_through_its_guard_plugin() {
         assert!(cigar_apps(&home("opencode", None)).contains(&"opencode"));
     }
+
+    #[test]
+    fn every_cigar_app_warms_the_worker_before_its_prompt() {
+        for app in CIGAR_APPS {
+            assert!(crate::context_assistance_prompt::warms_for(app), "{app} starts cold");
+        }
+        assert!(!crate::context_assistance_prompt::warms_for("cursor"));
+    }
 }

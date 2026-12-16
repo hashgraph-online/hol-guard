@@ -438,15 +438,18 @@ fn warm(
 /// types the next prompt. Only harnesses that can receive project context wake it, only
 /// when project context is on, and never for an app with CIGAR turned off.
 pub(crate) fn wake(harness: &str, store: &PolicySnapshotStore) {
-    if (PROMPT_CONTEXT_APPS.contains(&harness)
-        || matches!(harness, "pi" | "omp")
-        || pretool::uses_handoff(harness))
-        && !cigar_off(store, None, harness)
-    {
+    if warms_for(harness) && !cigar_off(store, None, harness) {
         let service = store.context_assistance();
         service.follow_saved_settings(store.guard_home());
         service.warm_prompt_lane(store.guard_home());
     }
+}
+
+/// Every app whose prompts can carry CIGAR's note, by any route.
+pub(crate) fn warms_for(harness: &str) -> bool {
+    PROMPT_CONTEXT_APPS.contains(&harness)
+        || matches!(harness, "pi" | "omp" | "opencode")
+        || pretool::uses_handoff(harness)
 }
 
 fn attach(
