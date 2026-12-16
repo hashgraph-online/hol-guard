@@ -92,7 +92,7 @@ fn line_selection(segment: &CommandSegmentV1) -> bool {
             Some("grep" | "egrep" | "fgrep") => {
                 arguments.split_last().is_some_and(|(pattern, options)| {
                     !pattern.starts_with('-')
-                        && options.split_last().map_or(true, |(last, first)| {
+                        && options.split_last().is_none_or(|(last, first)| {
                             flags(first, "viEFwxPh")
                                 && (last == "-e" || flags(std::slice::from_ref(last), "viEFwxPhe"))
                         })
