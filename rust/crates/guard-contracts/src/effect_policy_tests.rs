@@ -266,3 +266,48 @@ fn the_strict_preset_compiles_and_only_tightens() {
         EffectPolicyOutcome::Held
     );
 }
+
+#[test]
+fn an_unattended_host_keeps_held_classes_held_whatever_the_file_says() {
+    let mut scoped = rule("scoped", &["mcp.tool.held"], EffectPolicyOutcome::Silent);
+    scoped.target_digests = Some(vec![Sha256Hex::try_from(TARGET.to_owned()).unwrap()]);
+    let set = compile(&[
+        policy(
+            EffectPolicySource::Local,
+            vec![rule(
+                "tools",
+                &["mcp.tool.held"],
+                EffectPolicyOutcome::Notify,
+            )],
+        ),
+        policy(EffectPolicySource::Organization, vec![scoped]),
+        policy(
+            EffectPolicySource::Local,
+            vec![rule(
+                "deny-reads",
+                &["web.read.bounded"],
+                EffectPolicyOutcome::Denied,
+            )],
+        ),
+    ])
+    .expect("compiles");
+    assert_eq!(
+        outcome(&set, "mcp.tool.held", Some(TARGET)),
+        EffectPolicyOutcome::Silent
+    );
+
+    // No rule here is signed, so on an unattended host none releases a held
+    // class, not even an organization rule that names its targets.
+    let unattended = set.unattended();
+    for target in [None, Some(TARGET), Some(OTHER)] {
+        assert_eq!(
+            outcome(&unattended, "mcp.tool.held", target),
+            EffectPolicyOutcome::Held
+        );
+    }
+    // Tightening still applies there.
+    assert_eq!(
+        outcome(&unattended, "web.read.bounded", None),
+        EffectPolicyOutcome::Denied
+    );
+}

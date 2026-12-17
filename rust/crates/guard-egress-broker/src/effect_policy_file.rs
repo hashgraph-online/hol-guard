@@ -80,6 +80,18 @@ pub fn load_for(guard_home: &Path, profile: Profile) -> Result<EffectPolicySet, 
     EffectPolicySet::compile(EffectRegistry::built_in(), &stored.policies).map_err(|e| e.code())
 }
 
+/// [`load_for`] on a host where no person answers reviews when
+/// `unattended` is set: there no stored rule releases a held class
+/// (GSB-T125).
+pub fn load_on(
+    guard_home: &Path,
+    profile: Profile,
+    unattended: bool,
+) -> Result<EffectPolicySet, &'static str> {
+    let set = load_for(guard_home, profile)?;
+    Ok(if unattended { set.unattended() } else { set })
+}
+
 fn stored(guard_home: &Path) -> Result<EffectPolicies, &'static str> {
     let path = effect_policy_path(guard_home);
     match std::fs::symlink_metadata(&path) {
