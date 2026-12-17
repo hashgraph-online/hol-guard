@@ -47,23 +47,7 @@ impl Dispatch {
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .is_some();
                     if active {
-                        match writer.submit(&call) {
-                            writer::Outcome::Forward => {
-                                let _ = library_call(&resident, &guard_home, call, timeout);
-                            }
-                            writer::Outcome::Complete => {}
-                            writer::Outcome::Recover(fatal) => {
-                                if let Some(call) = recovery_call(&fatal) {
-                                    let answer =
-                                        library_call(&resident, &guard_home, call, timeout);
-                                    if answer.as_ref().and_then(serde_json::Value::as_str)
-                                        == Some(fatal.id.as_str())
-                                    {
-                                        writer.acknowledge(fatal.id);
-                                    }
-                                }
-                            }
-                        }
+                        dispatch_call(&resident, &guard_home, &mut writer, call, timeout);
                     }
                 }
                 draining_bytes.fetch_sub(size, Ordering::SeqCst);
@@ -108,6 +92,54 @@ impl Dispatch {
     }
 }
 
+// Both parts stay in the original queue slot. Never put a split item back
+// on the queue where it could be overtaken by the next hook.
+fn dispatch_call(
+    resident: &Arc<Resident>,
+    guard_home: &str,
+    writer: &mut writer::Writer,
+    call: Vec<u8>,
+    timeout: Duration,
+) {
+    let mut current = call;
+    let mut next = None;
+    loop {
+        match writer.submit(&current) {
+            writer::Outcome::Split([receipt, activity]) => {
+                current = receipt;
+                next = Some(activity);
+                continue;
+            }
+            writer::Outcome::Forward => {
+                let _ = library_call(resident, guard_home, current, timeout);
+            }
+            writer::Outcome::Complete => {}
+            writer::Outcome::Recover(fatal) => {
+                if let Some(call) = recovery_call(&fatal) {
+                    let answer = library_call(resident, guard_home, call, timeout);
+                    if answer.as_ref().and_then(serde_json::Value::as_str)
+                        == Some(fatal.id.as_str())
+                    {
+                        writer.acknowledge(fatal.id);
+                    }
+                }
+            }
+        }
+        let Some(activity) = next.take() else {
+            break;
+        };
+        if resident
+            .pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_none()
+        {
+            break;
+        }
+        current = activity;
+    }
+}
+
 fn library_call(
     resident: &Arc<Resident>,
     guard_home: &str,
@@ -138,6 +170,64 @@ fn recovery_call(fatal: &writer::Fatal) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_oversized_pair_reaches_the_library_in_order_when_the_owner_is_absent() {
+        use serde_json::json;
+        use std::sync::{atomic::AtomicU64, Mutex};
+        let home = tempfile::tempdir().unwrap();
+        let guard_home = home.path().to_str().unwrap();
+        let (input, requests) = mpsc::channel();
+        let resident = Arc::new(Resident {
+            child: Mutex::new(None),
+            input,
+            queued_bytes: Arc::default(),
+            pending: Arc::new(Mutex::new(Some(Default::default()))),
+            next_id: AtomicU64::new(1),
+            evidence_bytes: Arc::default(),
+            #[cfg(any(unix, windows))]
+            workspace_publication: Mutex::new(None),
+        });
+        let pending = Arc::clone(&resident.pending);
+        let reader = thread::spawn(move || {
+            for id in 1..=2 {
+                let request = requests.recv_timeout(DISPATCH_TIMEOUT).unwrap();
+                assert_eq!(request.id, id);
+                let effect = crate::strict_json_value(
+                    request
+                        .call
+                        .strip_prefix(CALL_PREFIX)
+                        .unwrap()
+                        .strip_suffix(b"}\n")
+                        .unwrap(),
+                )
+                .unwrap();
+                let fields = &effect["fields"];
+                assert_eq!(fields["receipt"].is_object(), id == 1);
+                assert_eq!(fields["payload"].is_object(), id == 2);
+                if id == 2 {
+                    assert_eq!(fields["discovery_recorded"], true);
+                }
+                let sender = pending
+                    .lock()
+                    .unwrap()
+                    .as_mut()
+                    .unwrap()
+                    .remove(&id)
+                    .unwrap();
+                sender.send(br#"{"ok":null}"#.to_vec()).unwrap();
+            }
+        });
+        let data = "x".repeat(crate::hook_evidence_writer_op::MAX_REQUEST_BYTES / 2);
+        let effect = json!({"method":"submit_post_tool_edge_evidence", "fields":{
+            "receipt":{"data":data}, "payload":{"data":data}, "harness":"codex", "discovery_recorded":true,
+        }});
+        let call = super::super::call_body("hook.dispatch_evidence", &effect).unwrap();
+        let mut writer = writer::Writer::new(guard_home, "guard");
+        dispatch_call(&resident, guard_home, &mut writer, call, DISPATCH_TIMEOUT);
+        reader.join().unwrap();
+        assert_eq!(resident.next_id.load(Ordering::Relaxed), 3);
+    }
 
     #[test]
     fn forwards_a_pair_that_needs_the_writers_split_submission() {

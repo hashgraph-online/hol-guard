@@ -24,6 +24,8 @@ pub(super) struct Fatal {
 }
 
 pub(super) enum Outcome {
+    /// The complete post-tool envelope was too large. Neither part has been sent.
+    Split([Vec<u8>; 2]),
     /// No request was delivered. The compatibility path may submit it.
     Forward,
     /// The native writer handled it, or may have handled it before losing its reply.
@@ -53,9 +55,6 @@ impl Writer {
     }
 
     pub(super) fn submit(&mut self, call: &[u8]) -> Outcome {
-        let Ok(state) = std::fs::canonicalize(&self.state_dir) else {
-            return Outcome::Forward;
-        };
         let Some(action) = action(call) else {
             return Outcome::Forward;
         };
@@ -71,9 +70,6 @@ impl Writer {
             store_fatal_ack: self.fatal_ack.clone(),
             action,
         };
-        let Ok(digest) = request_digest_with_limit(&request, MAX_REQUEST_BYTES) else {
-            return Outcome::Forward;
-        };
         let Ok(payload) = serde_json::to_vec(&json!({
             "operation": "hook_evidence_writer",
             "request": request,
@@ -82,8 +78,14 @@ impl Writer {
             return Outcome::Forward;
         };
         if payload.len() > MAX_REQUEST_BYTES {
-            return Outcome::Forward;
+            return split_post_tool(call).map_or(Outcome::Forward, Outcome::Split);
         }
+        let Ok(state) = std::fs::canonicalize(&self.state_dir) else {
+            return Outcome::Forward;
+        };
+        let Ok(digest) = request_digest_with_limit(&request, MAX_REQUEST_BYTES) else {
+            return Outcome::Forward;
+        };
         match request_existing_owner(&state, &payload, Instant::now() + WRITER_TIMEOUT) {
             Ok(None) => Outcome::Forward,
             Ok(Some(reply)) => match reply_outcome(&reply, &request.request_id, &digest) {
@@ -110,11 +112,39 @@ impl Writer {
     }
 }
 
-fn action(call: &[u8]) -> Option<HookEvidenceWriterActionV1> {
+fn effect(call: &[u8]) -> Option<Value> {
     let body = call
         .strip_prefix(super::CALL_PREFIX)?
         .strip_suffix(b"}\n")?;
-    let mut effect = crate::strict_json_value(body).ok()?;
+    crate::strict_json_value(body).ok()
+}
+
+// Keep the original effect format for each part. If no owner is reachable,
+// the library can take that part alone without resending the other one.
+fn split_post_tool(call: &[u8]) -> Option<[Vec<u8>; 2]> {
+    let mut effect = effect(call)?;
+    if effect["method"] != "submit_post_tool_edge_evidence" {
+        return None;
+    }
+    let fields = effect.get_mut("fields")?.as_object_mut()?;
+    if !fields.get("payload")?.is_object() || !fields.get("receipt")?.is_object() {
+        return None;
+    }
+    let harness = fields.get("harness")?.as_str()?;
+    let receipt = super::super::call_body(
+        "hook.dispatch_evidence",
+        &json!({
+            "method": "submit_post_tool_edge_evidence",
+            "fields": {"harness": harness, "receipt": fields.get("receipt")?, "payload": null},
+        }),
+    )?;
+    fields.insert("receipt".to_owned(), Value::Null);
+    let activity = super::super::call_body("hook.dispatch_evidence", &effect)?;
+    Some([receipt, activity])
+}
+
+fn action(call: &[u8]) -> Option<HookEvidenceWriterActionV1> {
+    let mut effect = effect(call)?;
     let method = effect.get_mut("method")?.take();
     let fields = effect.get_mut("fields")?.as_object_mut()?;
     let mut discovery_recorded = None;
@@ -238,6 +268,53 @@ mod tests {
             writer_action("submit_post_tool_edge_evidence", fields),
             json!({"action": "submit_native_decision_receipt", "receipt": {}})
         );
+    }
+
+    #[test]
+    fn oversized_post_tool_pairs_split_before_transport_without_repeating_discovery() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("native-runtime")).unwrap();
+        let mut writer = Writer::new(home.path().to_str().unwrap(), "guard");
+        let part = "x".repeat(MAX_REQUEST_BYTES / 2);
+        let frame = json!({"method":"submit_post_tool_edge_evidence", "fields": {
+            "harness":"codex", "payload":{"data":part}, "receipt":{"data":part},
+            "discovery_recorded":true,
+        }});
+        let call =
+            crate::daemon_edge::library::call_body("hook.dispatch_evidence", &frame).unwrap();
+        let Outcome::Split([receipt, activity]) = writer.submit(&call) else {
+            panic!("expected two unsent submissions");
+        };
+        for single in [&receipt, &activity] {
+            assert!(single.len() < MAX_REQUEST_BYTES);
+            assert!(split_post_tool(single).is_none());
+        }
+        let first = serde_json::to_value(action(&receipt).unwrap()).unwrap();
+        assert_eq!(first["action"], "submit_native_decision_receipt");
+        assert_eq!(first["receipt"], frame["fields"]["receipt"]);
+        assert!(first.get("payload").is_none());
+        let second = serde_json::to_value(action(&activity).unwrap()).unwrap();
+        assert_eq!(second["action"], "submit_remaining_post_tool_activity");
+        assert_eq!(second["payload"], frame["fields"]["payload"]);
+        assert!(second.get("receipt").is_none());
+    }
+
+    #[test]
+    fn only_post_tool_pairs_can_split() {
+        let mut frame = json!({"method":"submit_post_tool_edge_evidence", "fields": {
+            "harness":"codex", "payload":{}, "receipt":{},
+        }});
+        let call = |frame: &Value| {
+            crate::daemon_edge::library::call_body("hook.dispatch_evidence", frame).unwrap()
+        };
+        let [_, activity] = split_post_tool(&call(&frame)).unwrap();
+        let second = serde_json::to_value(action(&activity).unwrap()).unwrap();
+        assert_eq!(second["action"], "submit_post_tool_activity");
+        frame["method"] = json!("submit_hook_edge_evidence");
+        assert!(split_post_tool(&call(&frame)).is_none());
+        frame["method"] = json!("submit_post_tool_edge_evidence");
+        frame["fields"]["receipt"] = Value::Null;
+        assert!(split_post_tool(&call(&frame)).is_none());
     }
 
     #[test]
