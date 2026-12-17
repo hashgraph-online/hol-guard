@@ -258,30 +258,45 @@ fn claimed_author(manifest: &serde_json::Value) -> Option<String> {
         _ => return None,
     };
     let name = named.trim();
-    let plain = !name.is_empty()
-        && name.chars().count() <= MAX_AUTHOR
-        && !name.chars().any(hidden)
+    let plain = name.chars().count() <= MAX_AUTHOR
+        && name.chars().any(char::is_alphanumeric)
+        && name.chars().all(shown)
         && !name.contains("://");
     plain.then(|| name.to_owned())
 }
 
+/// A character an author name may hold: a letter or digit that draws
+/// something, a space, or plain name punctuation. Format, control,
+/// filler and other default-ignorable characters are never shown.
+fn shown(character: char) -> bool {
+    (character.is_alphanumeric() || " .,'&-_+".contains(character)) && !hidden(character)
+}
+
 /// A character that draws nothing, or changes how the text around it is
-/// drawn.
+/// drawn: controls, format characters, fillers and variation selectors.
 fn hidden(character: char) -> bool {
     character.is_control()
         || matches!(
             character,
-            '\u{034f}'
+            '\u{00ad}'
+                | '\u{034f}'
                 | '\u{061c}'
-                | '\u{00ad}'
                 | '\u{115f}'
                 | '\u{1160}'
-                | '\u{3164}'
-                | '\u{180e}'
+                | '\u{17b4}'
+                | '\u{17b5}'
+                | '\u{180b}'..='\u{180f}'
                 | '\u{200b}'..='\u{200f}'
                 | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{2069}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{3164}'
+                | '\u{fe00}'..='\u{fe0f}'
                 | '\u{feff}'
+                | '\u{ffa0}'
+                | '\u{fff0}'..='\u{fff8}'
+                | '\u{1bca0}'..='\u{1bca3}'
+                | '\u{1d173}'..='\u{1d17a}'
+                | '\u{e0000}'..='\u{e0fff}'
         )
 }
 
