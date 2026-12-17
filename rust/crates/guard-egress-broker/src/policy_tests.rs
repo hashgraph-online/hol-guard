@@ -118,22 +118,27 @@ fn a_credential_host_is_terminated() {
 }
 
 #[test]
-fn an_initialized_submodule_is_read_on_443_alone_and_lends_nothing() {
-    for profile in [Profile::Strict, Profile::Standard] {
+fn an_initialized_submodule_with_nothing_lent_keeps_the_unknown_host_rule() {
+    for (profile, expected) in [
+        (Profile::Strict, Route::Deny(Refusal::UnknownHost)),
+        (Profile::Standard, Route::WebRead),
+    ] {
         let mut context = context(profile);
         context.pins = Pins::derive(&PinInputs {
             submodules: vec!["https://modules.example.test/team/kit.git".into()],
             ..PinInputs::default()
         });
         assert_eq!(
-            route(&context, &at("modules.example.test:443")),
-            Route::Credential(PinSource::RepositorySubmodule)
+            context
+                .pins
+                .source(&Host::parse("modules.example.test").unwrap()),
+            Some(PinSource::RepositorySubmodule)
         );
-        for port in [22, 80, 9418] {
+        for port in [443, 22, 80, 9418] {
             assert_eq!(
                 route(&context, &at(&format!("modules.example.test:{port}"))),
-                Route::Deny(Refusal::HeldEffect),
-                "{port}"
+                expected,
+                "{profile:?} {port}"
             );
         }
     }

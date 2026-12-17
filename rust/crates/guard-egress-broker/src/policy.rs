@@ -245,15 +245,18 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
         if lends {
             return Route::Credential(source);
         }
-        if matches!(
-            source,
-            PinSource::RepositoryRemote | PinSource::RepositorySubmodule
-        ) {
+        if source == PinSource::RepositorySubmodule {
+            // The repository proposed this host in `.gitmodules`. A fetch
+            // POST carries whatever the box writes, so with nothing lent the
+            // host keeps the unknown-host rule: reads in the standard
+            // profile, nothing in the strict one.
+            return unknown_host(context.profile);
+        }
+        if source == PinSource::RepositoryRemote {
             // A push to a repository remote leaves through the outbox or
             // not at all, whether or not a credential is lent: on 443 the
             // broker reads each request, and any other port is a channel it
-            // cannot read, so it is refused. An initialized submodule's
-            // host is read the same way, with nothing lent to it.
+            // cannot read, so it is refused.
             return if destination.port == 443 {
                 Route::Credential(source)
             } else {
@@ -273,7 +276,12 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
         }
         return Route::Tunnel(source);
     }
-    match context.profile {
+    unknown_host(context.profile)
+}
+
+/// The route for a host nothing the person chose names.
+fn unknown_host(profile: Profile) -> Route {
+    match profile {
         Profile::Strict => Route::Deny(Refusal::UnknownHost),
         Profile::Standard => Route::WebRead,
     }
