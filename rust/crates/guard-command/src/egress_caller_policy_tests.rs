@@ -17,6 +17,37 @@ fn explicit(url: &str) -> ManagedNetworkPolicy {
 }
 
 #[test]
+fn machine_roots_require_both_valid_bundles_and_preserve_platform_roots() {
+    let policy = ManagedNetworkPolicy {
+        ca_bundle_path: Some(PathBuf::from("/etc/managed-ca.pem")),
+        ..ManagedNetworkPolicy::unmanaged_default()
+    };
+    let platform = rcgen::generate_simple_self_signed(vec!["platform.test".into()])
+        .expect("valid test certificate");
+    let private = rcgen::generate_simple_self_signed(vec!["private.test".into()])
+        .expect("valid test certificate");
+    let pem = |der: &[u8]| {
+        let body = STANDARD.encode(der);
+        format!("-----BEGIN CERTIFICATE-----\n{body}\n-----END CERTIFICATE-----\n")
+    };
+    let system = pem(platform.cert.der());
+    let extra = pem(private.cert.der());
+    let resolve =
+        |a: &[u8], b: &[u8]| ManagedEgressPolicy::resolve_with_machine_roots(&policy, a, b);
+    let resolved = resolve(system.as_bytes(), extra.as_bytes()).expect("two trusted sources");
+    let EgressTrust::Roots(roots) = resolved.trust() else {
+        panic!("expected machine roots");
+    };
+    assert_eq!(roots.len(), 2);
+    assert_eq!(roots[0].der(), platform.cert.der().as_ref());
+    assert_eq!(roots[1].der(), private.cert.der().as_ref());
+    for invalid in [b"".as_slice(), b"garbage", pem(b"invalid").as_bytes()] {
+        assert!(resolve(system.as_bytes(), invalid).is_err());
+        assert!(resolve(invalid, extra.as_bytes()).is_err());
+    }
+}
+
+#[test]
 fn validated_proxy_url_normalises_host_and_port() {
     assert_eq!(
         validated_proxy_url("https://Proxy.Example:8443", true, "code"),

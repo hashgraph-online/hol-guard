@@ -67,6 +67,17 @@ fn need(url: &str) -> EgressNeedV1 {
 }
 
 #[test]
+fn machine_bundle_rejects_a_user_controlled_file() {
+    let root = TempDir::new().expect("temporary directory");
+    let path = root.path().join("ca.pem");
+    std::fs::write(&path, b"untrusted").expect("fixture");
+    assert_eq!(
+        machine_bundle(&path, &rooted(&root)),
+        Err(POLICY_UNHONOURED)
+    );
+}
+
+#[test]
 fn a_machine_with_no_policy_exchanges_under_the_unmanaged_default() {
     let root = TempDir::new().expect("tempdir");
 

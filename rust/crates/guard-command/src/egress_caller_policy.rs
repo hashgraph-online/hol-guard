@@ -450,6 +450,45 @@ impl ManagedEgressPolicy {
     /// no exported trust roots — which must fail the evaluation closed rather
     /// than fall back to a direct connection or to default trust.
     pub fn resolve(policy: &ManagedNetworkPolicy) -> Result<Self, &'static str> {
+        Self::with_trust(policy, managed_trust(policy)?)
+    }
+
+    /// Resolve a machine policy with its verified administrator and platform
+    /// bundles. The caller authenticates both files before supplying bytes.
+    pub fn resolve_with_machine_roots(
+        policy: &ManagedNetworkPolicy,
+        platform: &[u8],
+        administrator: &[u8],
+    ) -> Result<Self, &'static str> {
+        const INVALID: &str = "managed_trust_roots_invalid";
+        if policy.ca_bundle_path.is_none() || policy.trust_roots_path.is_some() {
+            return Err(INVALID);
+        }
+        let mut roots = Vec::new();
+        let mut store = rustls::RootCertStore::empty();
+        for bundle in [platform, administrator] {
+            if bundle.len() > MAX_TRUST_BUNDLE_BYTES {
+                return Err(INVALID);
+            }
+            let before = roots.len();
+            for item in ureq::tls::parse_pem(bundle) {
+                let Ok(ureq::tls::PemItem::Certificate(cert)) = item else {
+                    return Err(INVALID);
+                };
+                if roots.len() >= MAX_TRUST_ROOTS || cert.der().len() > 16 * 1024 {
+                    return Err(INVALID);
+                }
+                store.add(cert.der().into()).map_err(|_| INVALID)?;
+                roots.push(cert);
+            }
+            if roots.len() == before {
+                return Err(INVALID);
+            }
+        }
+        Self::with_trust(policy, EgressTrust::Roots(Arc::new(roots)))
+    }
+
+    fn with_trust(policy: &ManagedNetworkPolicy, trust: EgressTrust) -> Result<Self, &'static str> {
         let proxies = proxy_map(policy)?;
         let mut credentials = BTreeMap::new();
         for proxy in proxies.values() {
@@ -464,7 +503,7 @@ impl ManagedEgressPolicy {
             allow_public_registries: policy.allow_public_registries,
             proxies,
             credentials,
-            trust: managed_trust(policy)?,
+            trust,
         })
     }
 
