@@ -26,6 +26,17 @@ pub(in crate::pretool) fn workspace_scratch_read(
     if home.starts_with(&root) {
         return false;
     }
+    // A session folder under a hidden home entry (`~/.codex/sessions`) is not
+    // a workspace. Scratch below it would skip the hidden-path screen that
+    // the same file keeps when it is named from the real workspace.
+    if root.strip_prefix(&home).is_ok_and(|below| {
+        below.components().any(|component| match component {
+            Component::Normal(name) => name.to_string_lossy().starts_with('.'),
+            _ => false,
+        })
+    }) {
+        return false;
+    }
     let Ok(relative) = canonical.strip_prefix(&root) else {
         return false;
     };
@@ -75,4 +86,45 @@ pub(in crate::pretool) fn private_temporary_scratch_read(
         }
     }
     matches!(hidden.as_slice(), [only] if SCRATCH_FOLDERS.contains(only))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::workspace_scratch_read;
+
+    #[test]
+    fn scratch_under_a_hidden_home_folder_keeps_review() {
+        let root = std::env::temp_dir().join(format!(
+            "guard-scratch-home-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let home = root.join("home");
+        let work = root.join("work");
+        let sessions = home.join(".codex/sessions");
+        std::fs::create_dir_all(sessions.join(".scratch")).unwrap();
+        std::fs::create_dir_all(work.join(".scratch")).unwrap();
+        std::fs::write(sessions.join(".scratch/report.txt"), "x").unwrap();
+        std::fs::write(work.join(".scratch/report.txt"), "x").unwrap();
+        let home = std::fs::canonicalize(&home).unwrap();
+        let sessions = std::fs::canonicalize(&sessions).unwrap();
+        let work = std::fs::canonicalize(&work).unwrap();
+        let hidden = std::fs::canonicalize(sessions.join(".scratch/report.txt")).unwrap();
+        let plain = std::fs::canonicalize(work.join(".scratch/report.txt")).unwrap();
+        let home_text = home.to_str().unwrap();
+        assert!(!workspace_scratch_read(
+            &hidden,
+            Some(home_text),
+            Some(sessions.to_str().unwrap()),
+        ));
+        assert!(workspace_scratch_read(
+            &plain,
+            Some(home_text),
+            Some(work.to_str().unwrap()),
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
