@@ -105,7 +105,8 @@ fn an_xargs_rename_names_the_spellings_that_run_without_review() {
         );
         assert!(!reason.contains("Splitting it"), "{command}: {reason}");
     }
-    assert!(super::xargs_edit_reason(true).contains("xargs -0 sed -i"));
+    assert!(super::xargs_edit_reason(true).contains("xargs -0 sed -i.bak"));
+    assert!(super::xargs_edit_reason(true).contains("where your agent supports"));
     assert!(!super::xargs_edit_reason(false).contains("sandbox"));
 }
 

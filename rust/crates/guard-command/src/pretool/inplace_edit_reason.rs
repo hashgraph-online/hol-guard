@@ -27,13 +27,16 @@ pub(super) fn inplace_edit_reason(model: &CanonicalCommandV1) -> Option<String> 
 /// `rg -l old src | xargs sed -i 's/old/new/g'` met the generic reason, which
 /// told the agent to split a command that has nothing to split, and in a
 /// replayed session the agent gave the rename up. The spellings Guard runs in
-/// its workspace sandbox are named instead, where that sandbox exists.
+/// its workspace sandbox are named instead, where that sandbox exists. The
+/// reason chain does not know the harness, and some harnesses cannot route a
+/// call into the sandbox, so the promise is qualified rather than made. The
+/// examples attach a backup suffix (`-i.bak`) so they also work with BSD sed.
 fn xargs_edit_reason(sandboxed: bool) -> String {
     let start = "HOL Guard requires review because `xargs` hands `sed -i` file names Guard cannot check before the edit runs.";
     let tool = "the change with your file edit tool (such as Edit, Write or apply_patch), which Guard checks file by file.";
     if sandboxed {
         format!(
-            "{start} List the files NUL-separated from a named folder, such as `rg -l --null OLD src | xargs -0 sed -i 's/OLD/NEW/g'`, or run `find src -type f -name '*.py' -exec sed -i 's/OLD/NEW/g' {{}} +`; both run in Guard's workspace sandbox without review. You can also make {tool}"
+            "{start} List the files NUL-separated from a named folder, such as `rg -l --null OLD src | xargs -0 sed -i.bak 's/OLD/NEW/g'`, or run `find src -type f -name '*.py' -exec sed -i.bak 's/OLD/NEW/g' {{}} +`; where your agent supports Guard's workspace sandbox, both run there without review. You can also make {tool}"
         )
     } else {
         format!("{start} Make {tool}")
