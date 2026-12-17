@@ -313,3 +313,14 @@ fn every_archive_format_pip_installs_is_archive_like() {
         assert!(archive_like(&format!("/files/{file}")), "{file}");
     }
 }
+
+#[test]
+fn a_review_reservation_holds_the_artifact_in_the_same_step() {
+    let packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
+    let artifact = npm("example-widget", "1.0.0");
+    let first = Integrity::of(b"first").sha512;
+    assert!(packages.reserve_review(&artifact, &first));
+    assert!(packages.reserve_review(&artifact, &first));
+    assert!(!packages.reserve_review(&artifact, &Integrity::of(b"second").sha512));
+    assert_eq!(packages.holds(), vec![(artifact, first)]);
+}
