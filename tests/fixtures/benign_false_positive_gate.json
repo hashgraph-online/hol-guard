@@ -16027,7 +16027,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "grep -rlZ 'ordinary-batch' src | xargs -0 sed -i 's/ordinary-batch/renamed-batch/g'"
+        "command": "grep -rlZ 'ordinary-batch' src | xargs -0 sed -i.bak 's/ordinary-batch/renamed-batch/g'"
       },
       "cwd": "org_app",
       "expect": "allow",
