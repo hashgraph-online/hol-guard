@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
+from typing import TypedDict
 from urllib.parse import SplitResult, unquote, urlsplit
 
 from .skill_frontmatter import parse_skill_metadata, skill_field_issue
@@ -114,6 +115,36 @@ def has_skill_manifest(skill: object) -> bool:
             return False
         seen_uris.add(resource_uri)
     return uri in seen_uris
+
+
+def agrees_with_catalog(replies: dict[int, dict[str, object]], requests: list[int], selection: int) -> bool:
+    """Compare already validated list and get results for the selected URI only."""
+    result = replies[selection]["result"]
+    assert isinstance(result, dict)
+    selected = result["skill"]
+    for request in requests:
+        page = replies[request]["result"]
+        assert isinstance(page, dict)
+        for entry in page["skills"]:
+            if entry["uri"] != selected["uri"]:
+                continue
+            if entry["frontmatter"] != selected["frontmatter"]:
+                return False
+            if entry["resources"] == "dynamic":
+                return True
+            return _manifest_files(entry["resources"]) == _manifest_files(selected["resources"])
+    # Direct lookups can address a skill omitted from the catalog.
+    return True
+
+
+class _ManifestFile(TypedDict):
+    uri: str
+    digest: str
+    size: int
+
+
+def _manifest_files(files: list[_ManifestFile]) -> dict[str, tuple[str, int]]:
+    return {item["uri"]: (item["digest"].lower(), item["size"]) for item in files}
 
 
 def is_mcp_skill_uri(value: object) -> bool:

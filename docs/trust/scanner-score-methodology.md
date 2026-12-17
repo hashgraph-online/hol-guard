@@ -17,6 +17,21 @@ current time before relying on the result. Local discovery can expire before sta
 
 Older reports may omit the index. Treat the support for each dimension as unknown in that case.
 
+## When a tool inventory is missing
+
+Run discovery again after the server finishes updating. A list change after the first page
+can mix two versions of the same catalog. Guard withholds the affected list and its comparison
+until a scan gets a consistent result. A missing comparison does not mean a tool was removed.
+
+Check the full set of pages from each server. Give each tool and prompt a unique name,
+each resource and skill a unique URI, and each argument within a prompt a unique name.
+Use JSON booleans for tool hints. Hints describe what the server claims and never authorize a call.
+
+For MCP 2026-07-28 lists,
+return `ttlMs` and `cacheScope` on every page. Use `0` for an immediately stale result
+and `private` for user-specific data. Keep the same scope across pages. Legacy
+2025-11-25 servers can omit both fields. The scanner never reuses these responses across users.
+
 ## Security score v4
 
 The scanner multiplies each dimension's score by its weight and rounds the total. `scoreDimensions` includes the inputs and their evidence labels.

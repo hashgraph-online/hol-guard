@@ -13,6 +13,20 @@ def _named_entry(value: object) -> bool:
     )
 
 
+def _resource_annotations(value: object) -> bool:
+    if not isinstance(value, dict):
+        return False
+    priority = value.get("priority", 0)
+    audience = value.get("audience", [])
+    return (
+        type(priority) in (int, float)
+        and 0 <= priority <= 1
+        and isinstance(audience, list)
+        and all(role in ("user", "assistant") for role in audience)
+        and isinstance(value.get("lastModified", ""), str)
+    )
+
+
 def valid_list_metadata(field: str, items: list[object]) -> bool:
     """Validate advertised prompt and resource metadata without reading their content."""
     for item in items:
@@ -23,7 +37,7 @@ def valid_list_metadata(field: str, items: list[object]) -> bool:
             size = item.get("size", 0)
             if not isinstance(uri, str) or not uri.strip() or not isinstance(item.get("mimeType", ""), str):
                 return False
-            if type(size) not in (int, float) or size < 0 or not isinstance(item.get("annotations", {}), dict):
+            if type(size) not in (int, float) or size < 0 or not _resource_annotations(item.get("annotations", {})):
                 return False
         else:
             arguments = item.get("arguments", [])
@@ -32,7 +46,44 @@ def valid_list_metadata(field: str, items: list[object]) -> bool:
                 for arg in arguments
             ):
                 return False
+            if len({arg["name"] for arg in arguments}) != len(arguments):
+                return False
     return True
+
+
+def valid_list_cache(result: dict[str, object]) -> bool:
+    ttl = result.get("ttlMs")
+    return (
+        isinstance(ttl, (int, float))
+        and not isinstance(ttl, bool)
+        and 0 <= ttl < 2**53
+        and result.get("cacheScope") in ("public", "private")
+    )
+
+
+def inconsistent_list(
+    field: str, pages: list[dict[str, object]], messages: list[dict[str, object]], first: int, *, modern: bool
+) -> bool:
+    """Check identities within one server. No private name, URI or cursor leaves this function."""
+    identity = "uri" if field in ("resources", "skills") else "name"
+    seen: set[str] = set()
+    for page in pages:
+        if modern and page.get("cacheScope") != pages[0].get("cacheScope"):
+            return True
+        items = page[field]
+        assert isinstance(items, list)
+        for item in items:
+            key = item[identity]
+            if key in seen:
+                return True
+            seen.add(key)
+    started = False
+    for message in messages:
+        if "method" not in message and type(message.get("id")) is int and message["id"] == first:
+            started = True
+        elif started and message.get("method") == f"notifications/{field}/list_changed":
+            return True
+    return False
 
 
 def _valid_server_capabilities(capabilities: object, *, modern: bool) -> bool:
