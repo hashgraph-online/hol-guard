@@ -214,3 +214,74 @@ fn a_push_to_a_bound_host_meets_the_held_effect_refusal() {
     assert_eq!((status, refusal.as_str()), (403, "broker_held_effect"));
     assert!(setup.seen.lock().unwrap().is_empty());
 }
+
+/// A session whose box holds `VALUE` itself, as a lease, with `OTHER`
+/// pinned as a read host.
+fn leased() -> Context {
+    let mut credentials = Credentials::default();
+    assert!(credentials.register_lease(VALUE.as_bytes()));
+    Context {
+        profile: Profile::Standard,
+        pins: guard_egress_broker::Pins::derive(&guard_egress_broker::pins::PinInputs {
+            catalog_hosts: vec![OTHER.to_owned()],
+            ..Default::default()
+        }),
+        credentials,
+        ..Context::default()
+    }
+}
+
+#[test]
+fn a_leased_value_cannot_reach_a_pinned_host_in_a_body() {
+    // GSB-T072: before, a pinned host got a blind tunnel and the body left.
+    let setup = setup();
+    let body = format!("{{\"note\":\"{VALUE}\"}}");
+    let head = format!(
+        "POST /v1/notes HTTP/1.1\r\nHost: {OTHER}\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let (status, refusal, _) = request(&setup, leased(), OTHER, &head);
+    assert_eq!((status, refusal.as_str()), (403, "broker_known_secret"));
+    assert!(!setup
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|h| h.contains("/v1/notes")));
+}
+
+#[test]
+fn a_box_with_a_lease_still_reads_a_pinned_host() {
+    let setup = setup();
+    let head = format!("GET /page HTTP/1.1\r\nHost: {OTHER}\r\n\r\n");
+    let (status, refusal, body) = request(&setup, leased(), OTHER, &head);
+    assert_eq!(
+        (status, refusal.as_str(), body.as_slice()),
+        (200, "", &b"ok"[..])
+    );
+}
+
+#[test]
+fn a_box_with_a_lease_still_posts_to_a_pinned_host_with_its_own_headers() {
+    // The screened route reads the request for the leased value and sends
+    // anything else on as the box wrote it, as the tunnel it replaced did.
+    let setup = setup();
+    let body = "{\"note\":\"ordinary\"}";
+    let head = format!(
+        "POST /v1/messages HTTP/1.1\r\nHost: {OTHER}\r\nCookie: session=synthetic-cookie\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let (status, refusal, answer) = request(&setup, leased(), OTHER, &head);
+    assert_eq!(
+        (status, refusal.as_str(), answer.as_slice()),
+        (200, "", &b"ok"[..])
+    );
+    let seen = setup.seen.lock().unwrap();
+    let sent = seen
+        .iter()
+        .find(|head| head.contains("/v1/messages"))
+        .expect("the post reached the host");
+    assert!(sent
+        .to_ascii_lowercase()
+        .contains("cookie: session=synthetic-cookie"));
+}

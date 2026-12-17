@@ -41,9 +41,28 @@ first. The chain carries across the move.
 hol-guard effects summary [--session ID] [--json]
 hol-guard effects verify [--json]
 hol-guard effects export
+hol-guard effects suggest [--json]
 ```
 
-`summary` counts each session's connections, refusals and held changes. `export` prints one JSON
+`suggest` proposes effect policy rules and host pins from what repeats in the log, and changes
+nothing; see [effect policy](effect-policy.md#suggestions).
+
+`summary` counts each session's connections, refusals and held changes. It also counts, for each
+session and each contained call, the paths the call changed, read from the undo journal: harness
+configuration and agent instruction files, Git metadata, and the rest of the workspace, each split
+into created and replaced or removed. The first calls are listed one by one under the session's
+totals, with a count of the calls left out. Paths kept before a run that the run has not yet narrowed
+to what it changed are counted as unsettled, not as changes, and so are the paths of a run whose
+settling walk could not read the whole workspace. A directory the run made rebuildable, by adding
+the build file that marks it, is still compared with what was kept. It prints no path; `hol-guard undo list`
+counts each session's calls and paths, and `hol-guard undo restore` puts them back. Each broker
+record names the digest of the journal session it serves, taken from the same trimmed session id
+as the file changes. When a resident restart gives one harness
+session more than one broker session, the changes stay with the earliest of them, so selecting
+either broker session, the journal digest or the harness session id never moves or repeats them. A
+session that changed files but made no connection is named by its journal digest, and `--session`
+takes that digest as well as a session id. Reading the summary never creates the journal or changes
+its permissions. `export` prints one JSON
 line per record for an organization's log sink, with sessions and named hosts reduced to digests.
 
 ## Gauntlet

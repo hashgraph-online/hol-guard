@@ -92,6 +92,10 @@ jobs:
           - prompt_text
           - contained_path
           - registry_response
+          - broker_http_head
+          - broker_git_transport
+          - broker_database_protocol
+          - broker_container_request
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
       - name: Install the nightly toolchain libFuzzer needs

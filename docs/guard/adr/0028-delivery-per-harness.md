@@ -72,11 +72,12 @@ under ADR 0023 until a workspace-write box ships.
 
    As built, the shim is the runtime itself, linked at `<guard home>/shell/<harness>/<bash|zsh>`,
    and knows it is a shim from that path alone. The host receipt is bound to the harness, the
-   canonical working directory and the exact call text, lives two minutes and is removed by the
-   first call that takes it. The hook does not pass a session id to the shell, so the receipt is not
-   yet scoped to the session as the contract requires: a second session of the same harness in the
-   same directory could take a receipt the first session's hook issued for the same text. The
-   session open check below closes this before any harness is listed. A receipt is published only
+   session, the canonical working directory and the exact call text, lives two minutes and is
+   removed by the first call that takes it. The hook names the session from its payload, and the
+   shim reads it from the variable the harness profile names for its shell
+   (`SHELL_SESSION_VARIABLE` in `harness_delivery`). A call with no session on either side gets no
+   receipt and runs in the box, so a harness whose profile names no variable never runs a shim call
+   on the host. A receipt is published only
    for a shell tool's call, by linking a fully written file into place, and an admission's receipt
    only after the store write that recorded it commits. The hook issues one only for a plain allow
    it answers itself, and only while the harness's shim folder exists. An approval, saved or
@@ -84,9 +85,10 @@ under ADR 0023 until a workspace-write box ships.
    admission, once per call id; a harness with no call id shared by both hook events records no
    admission, so no install enables a shim for it until it does (the approval invariant). A call
    with no receipt goes through the contained sink in the same process, so the sink's own authority
-   check runs before it. The sink runs the box self-check only when the call has egress, and a
-   failed check removes network access rather than failing the call; the self-check open check below
-   closes that gap before any harness is listed. Only `bash` is linked: the box runs a call as POSIX
+   check runs before it. The sink runs the box self-check only when the call has egress. For a
+   call the shim sent, a failed check refuses the call with a tool error, since the call stands in
+   for a host run; for any other route it removes network access, as before. A call with no egress
+   runs no self-check yet, which the self-check open check below still names. Only `bash` is linked: the box runs a call as POSIX
    shell text, the way Guard reads it, so a zsh call would run under a shell it was not written for.
    A passed-through rewrite must be the hook's exact quoting of this runtime's sink, run with no
    shell. Harness setup forms other than `-c` (a probe with positional arguments, a script file) are
@@ -144,9 +146,12 @@ Each is a local check against an installed harness, recorded in the harness prof
   saw.
 - OpenCode: whether `SHELL` alone selects the bash tool's shell. The hook rewrite does not need it.
 - Every shim harness, session: a host receipt names the session that issued it, and the shim checks
-  it, so another session of the same harness in the same directory cannot take it.
+  it, so another session of the same harness in the same directory cannot take it. Built; Claude
+  Code's shell carries `CLAUDE_CODE_SESSION_ID`, checked equal to the hook's `session_id` in a live
+  session. Oh My Pi and Grok still need their variable named.
 - Every shim harness, self-check: a call with no receipt fails closed with a tool error when the box
-  self-check fails, with or without egress, instead of running with network removed.
+  self-check fails, with or without egress, instead of running with network removed. Built for a
+  call with egress. Open for a call without egress, which runs no self-check today.
 - Gemini CLI: a `BeforeTool` hook install, and a one-call session showing the replaced
   `run_shell_command` input is what runs.
 - The harnesses listed as open in the table: shell selection and hook rewrite support.

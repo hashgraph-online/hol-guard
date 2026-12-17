@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { openEnabledNetworks } from "./network-settings-fixture";
 
 for (const count of [0, 1, 8, 100]) {
-  test(`Network Swarm inspects ${count} agents without sending or loading individual records`, async ({ page }) => {
+  test(`Cluster Swarm inspects ${count} agents without sending or loading individual records`, async ({ page }) => {
     await openEnabledNetworks(page);
     await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
       enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 2 }],
@@ -31,9 +31,9 @@ for (const count of [0, 1, 8, 100]) {
     page.on("request", req => {
       if (req.method() !== "GET" && /\/v1\/(swarm|agent-network)/.test(req.url())) writes.push(req.url());
     });
-    await page.getByText("Browse Networks", { exact: true }).click();
+    await page.getByText("Browse Clusters", { exact: true }).click();
     await page.getByRole("button", { name: "Team", exact: true }).click();
-    const swarm = page.getByRole("region", { name: "Network Swarm" });
+    const swarm = page.getByRole("region", { name: "Cluster Swarm" });
     const agent = swarm.getByLabel("Inspect agent");
     if (!count) {
       await expect(swarm.getByRole("status").filter({ hasText: "No agents paired or pending in Team." })).toBeVisible();
@@ -102,9 +102,9 @@ test("same names keep distinct sources", async ({ page }) => {
       provider, fingerprint_prefix: "key-" + i, state: "paired", capability_state: "verified",
     })),
   } }));
-  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
-  const swarm = page.getByRole("region", { name: "Network Swarm" });
+  const swarm = page.getByRole("region", { name: "Cluster Swarm" });
   const picker = swarm.getByLabel("Inspect agent");
   await expect(picker.locator("option")).toHaveText(["River · Muse", "River · Grok · record-1", "RIVER · Grok · record-2"]);
 });

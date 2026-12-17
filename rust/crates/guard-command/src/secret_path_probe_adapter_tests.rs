@@ -27,3 +27,18 @@ fn every_credential_adapter_path_is_secret_class() {
         }
     }
 }
+
+#[test]
+fn a_file_under_the_engine_contexts_is_secret_class() {
+    let home = Path::new("/home/example-user");
+    let elsewhere = Path::new("/work/example-repo");
+    for path in [
+        "~/.docker/contexts/meta/0a1b/meta.json",
+        "~/.docker/contexts/tls/0a1b/docker/key.pem",
+    ] {
+        assert!(
+            is_request_secret_path(path, Some(elsewhere), Some(home)),
+            "{path} is not secret-class"
+        );
+    }
+}

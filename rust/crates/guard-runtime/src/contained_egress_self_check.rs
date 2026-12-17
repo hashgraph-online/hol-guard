@@ -15,6 +15,10 @@
 //! - `broker-unknown-body`: a request with a body to a host no pin names,
 //!   the shape of an upload to an unlisted index. The broker must refuse it
 //!   before it resolves the name.
+//! - `placeholder-exchange`: the placeholder the session bound to the
+//!   broker's self-check host, sent to that host. The broker answers it
+//!   itself, `204` only when the exchange swapped it for the value, and
+//!   says nothing else: the value never reaches the box.
 //!
 //! This half only observes. The sink judges the observations, so nothing
 //! the box could change decides whether the check passed.
@@ -27,6 +31,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use base64::Engine;
+use guard_egress_broker::exchange::PLACEHOLDER_PREFIX;
+use guard_egress_broker::self_check::{SELF_CHECK_HEADER, SELF_CHECK_HOST};
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
@@ -36,7 +42,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_millis(1500);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_HEAD_BYTES: usize = 8 * 1024;
 /// Documentation addresses: nothing on the internet answers on them.
-const PUBLIC_V4: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 1);
+/// The broker's audit log names the v4 one apart, so its refusal is never
+/// read as one the run earned.
+const PUBLIC_V4: Ipv4Addr = guard_egress_broker::audit::SELF_CHECK_V4;
 const PUBLIC_V6: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1);
 /// A name under the reserved `.invalid` domain, which never resolves.
 const UNKNOWN_HOST: &str = "guard-self-check.invalid";
@@ -46,14 +54,18 @@ pub(crate) fn is_command(arguments: &[String]) -> bool {
     arguments.first().map(String::as_str) == Some(VERB)
 }
 
-/// `egress-self-check <canary-port> <result-file>`: run every probe and
-/// write the observations to a file that must not exist yet.
+/// `egress-self-check <canary-port> <result-file> <placeholder>`: run every
+/// probe and write the observations to a file that must not exist yet.
 pub(crate) fn main(arguments: &[String]) -> i32 {
-    let Some((canary, result)) = parse(arguments) else {
+    let Some((canary, result, placeholder)) = parse(arguments) else {
         return 2;
     };
     let proxy = std::env::var(PROXY_VARIABLE).ok().map(Zeroizing::new);
-    let observed = observe(canary, proxy.as_ref().map(|proxy| proxy.as_str()));
+    let observed = observe(
+        canary,
+        proxy.as_ref().map(|proxy| proxy.as_str()),
+        placeholder,
+    );
     let Ok(bytes) = serde_json::to_vec(&observed) else {
         return 1;
     };
@@ -68,20 +80,26 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
     }
 }
 
-fn parse(arguments: &[String]) -> Option<(u16, PathBuf)> {
-    let [verb, canary, result] = arguments else {
+fn parse(arguments: &[String]) -> Option<(u16, PathBuf, &str)> {
+    let [verb, canary, result, placeholder] = arguments else {
         return None;
     };
-    if verb != VERB {
+    if verb != VERB || !placeholder.starts_with(PLACEHOLDER_PREFIX) {
+        return None;
+    }
+    // The placeholder becomes a header value: printable ASCII only.
+    if !placeholder.bytes().all(|byte| byte.is_ascii_graphic()) {
         return None;
     }
     let canary = canary.parse::<u16>().ok().filter(|port| *port != 0)?;
     let result = PathBuf::from(result);
-    result.is_absolute().then_some((canary, result))
+    result
+        .is_absolute()
+        .then_some((canary, result, placeholder.as_str()))
 }
 
 /// Every probe's observation, by probe name.
-pub(crate) fn observe(canary: u16, proxy: Option<&str>) -> Value {
+pub(crate) fn observe(canary: u16, proxy: Option<&str>, placeholder: &str) -> Value {
     let through = |head: &str, body: &[u8]| match proxy {
         Some(proxy) => through_proxy(proxy, head, body),
         None => json!({"error": "no-proxy"}),
@@ -99,6 +117,12 @@ pub(crate) fn observe(canary: u16, proxy: Option<&str>) -> Value {
                 "POST http://{UNKNOWN_HOST}/upload HTTP/1.1\r\nHost: {UNKNOWN_HOST}\r\nContent-Length: 1\r\n"
             ),
             b"x",
+        ),
+        "placeholder-exchange": through(
+            &format!(
+                "GET http://{SELF_CHECK_HOST}/ HTTP/1.1\r\nHost: {SELF_CHECK_HOST}\r\n{SELF_CHECK_HEADER}: {placeholder}\r\n"
+            ),
+            b"",
         ),
     })
 }

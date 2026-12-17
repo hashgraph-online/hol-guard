@@ -31,6 +31,26 @@ use crate::managed_policy_floor::effective_managed_policy;
 use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
 use crate::supply_chain_eval_rounds::CallerEgress;
 
+#[cfg(any(target_os = "linux", test))]
+fn machine_bundle(path: &Path, managed: &ManagedPolicySource) -> Result<Vec<u8>, &'static str> {
+    use crate::managed_policy_file_trust::machine_controlled_file_is_trusted;
+    use std::io::Read;
+
+    const LIMIT: u64 = 1024 * 24 * 1024;
+    if !machine_controlled_file_is_trusted(path, managed.system) {
+        return Err(POLICY_UNHONOURED);
+    }
+    let file = std::fs::File::open(path).map_err(|_| POLICY_UNHONOURED)?;
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| POLICY_UNHONOURED)?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(POLICY_UNHONOURED);
+    }
+    Ok(bytes)
+}
+
 /// `private_spool_dir`'s prefix, so a directory left behind by a killed caller
 /// is recognisable as one.
 const SPOOL_PREFIX: &str = "hol-guard-egress-";
@@ -162,7 +182,33 @@ impl<'a> CallerEgressFulfilment<'a> {
     pub(crate) fn resolve_policy(
         managed: &ManagedPolicySource,
     ) -> Result<ManagedEgressPolicy, &'static str> {
+        #[cfg(target_os = "linux")]
+        {
+            Self::linux_policy(
+                managed,
+                Path::new("/etc/ssl/certs/ca-certificates.crt"),
+                machine_bundle,
+            )
+        }
+        #[cfg(not(target_os = "linux"))]
         ManagedEgressPolicy::resolve(&caller_network_policy(managed)?)
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    fn linux_policy(
+        managed: &ManagedPolicySource,
+        platform: &Path,
+        read_bundle: impl Fn(&Path, &ManagedPolicySource) -> Result<Vec<u8>, &'static str>,
+    ) -> Result<ManagedEgressPolicy, &'static str> {
+        let policy = caller_network_policy(managed)?;
+        if let Some(path) = &policy.ca_bundle_path {
+            return ManagedEgressPolicy::resolve_with_machine_roots(
+                &policy,
+                &read_bundle(platform, managed)?,
+                &read_bundle(path, managed)?,
+            );
+        }
+        ManagedEgressPolicy::resolve(&policy)
     }
 
     /// The refusal reason for a policy that did not resolve.

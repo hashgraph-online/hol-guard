@@ -2,10 +2,30 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from itertools import chain
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .models import PackageSummary, ScanResult
+from .plugin_release_evidence import public_http_host
+
+
+def _shareable_endpoint(label: str) -> bool:
+    kind, _, value = label.partition(":")
+    if kind.casefold() != "network_destinations" and "://" not in value:
+        return True
+    url = value if "://" in value else "https://" + value
+    if public_http_host(url) is None:
+        return False
+    parsed = urlsplit(url)
+    # Older snapshots used the standard MCP route as well as bare origins.
+    return parsed.path in {"", "/", "/mcp"} and not parsed.query and not parsed.fragment
+
+
+def without_private_endpoints(labels: Sequence[str]) -> tuple[str, ...]:
+    """Filter at publication time so local runtime comparisons still see the destination."""
+    return tuple(label for label in labels if _shareable_endpoint(label))
 
 
 def _relative(raw: str | None, root: Path) -> str | None:
@@ -31,7 +51,7 @@ def _package_wire(package: PackageSummary, root: Path) -> dict[str, object]:
         "version": package.version,
         "marketplace_entry_name": package.marketplace_entry_name,
         "components": package.components,
-        "declared_capabilities": package.declared_capabilities,
+        "declared_capabilities": without_private_endpoints(package.declared_capabilities),
         "dependencies": [{"ecosystem": item.ecosystem, "scopes": item.scopes} for item in package.dependencies],
         "dependencies_incomplete": package.dependencies_incomplete,
     }

@@ -63,6 +63,22 @@ pub const SHELL_SELECTION: [ShellSelection; 3] = [
     },
 ];
 
+/// The variable each harness sets in its shell's environment to the session
+/// id its hooks receive, so the shim takes only a host receipt its own
+/// session's hook issued. Claude Code was checked against a live session; a
+/// harness with no entry gets no host receipt, and every call it makes
+/// through the shim runs in the box.
+pub const SHELL_SESSION_VARIABLE: [(&str, &str); 1] = [("claude-code", "CLAUDE_CODE_SESSION_ID")];
+
+/// The variable naming the session in `harness`'s shell, if it sets one.
+#[must_use]
+pub fn shell_session_variable(harness: &str) -> Option<&'static str> {
+    SHELL_SESSION_VARIABLE
+        .iter()
+        .find(|(name, _)| *name == harness)
+        .map(|(_, variable)| *variable)
+}
+
 /// Harnesses whose open shim checks in ADR 0028 have passed. Install,
 /// repair and uninstall link the shim only for these; every other harness
 /// keeps its hook rewrite, and an install removes a shim left from before.
@@ -138,6 +154,11 @@ mod tests {
             );
         }
         assert_eq!(known_shell_selection("codex"), None);
+        assert_eq!(
+            shell_session_variable("claude-code"),
+            Some("CLAUDE_CODE_SESSION_ID")
+        );
+        assert_eq!(shell_session_variable("omp"), None);
         assert_eq!(shim_selection("codex"), None);
     }
 

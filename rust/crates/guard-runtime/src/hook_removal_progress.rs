@@ -8,6 +8,9 @@ use serde_json::{json, Map, Value};
 
 use super::{absolute, backup, invalid, plan, REINSTALL_COMMAND};
 
+#[path = "hook_removal_report_check.rs"]
+pub(crate) mod report_check;
+
 #[path = "hook_removal_progress_receipt.rs"]
 pub(crate) mod receipt;
 
@@ -46,6 +49,8 @@ pub(super) struct FinishWorkflow {
     guard_home: String,
     transport_error: Option<String>,
     advancement_error: Option<String>,
+    #[serde(default)]
+    verify_report: bool,
 }
 
 #[derive(Deserialize)]
@@ -86,6 +91,9 @@ pub(super) fn finish(work: &FinishWorkflow) -> Result<Value, String> {
     )?;
     if let Some(error) = &work.advancement_error {
         report["workflow_error"] = json!(error);
+    }
+    if work.verify_report {
+        return report_check::verified_reply(work, report);
     }
     Ok(report)
 }

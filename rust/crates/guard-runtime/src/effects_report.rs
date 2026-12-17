@@ -17,10 +17,19 @@ use guard_egress_broker::audit_log::MAX_AUDIT_BYTES;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::effects_changes;
+
 pub(crate) const SCHEMA: &str = "guard-effects-cli.v1";
 const EXPORT_SCHEMA: &str = "guard-effect-export.v1";
 /// Routes on which the broker reached a destination.
-const CROSSING_ROUTES: [&str; 5] = ["tunnel", "credential", "web-read", "registry", "outbox"];
+const CROSSING_ROUTES: [&str; 6] = [
+    "tunnel",
+    "credential",
+    "screened",
+    "web-read",
+    "registry",
+    "outbox",
+];
 
 fn records(home: &Path) -> Vec<Map<String, Value>> {
     audit_chain::records(home, MAX_AUDIT_BYTES)
@@ -36,12 +45,24 @@ fn number(record: &Map<String, Value>, name: &str) -> u64 {
 
 /// Each session's connections, counted: crossings by route, refusals and
 /// held effects by code, bytes each way, and the hosts reached. Opening
-/// records are not counted: each connection's closing record is.
+/// records are not counted: each connection's closing record is. Each
+/// session also carries what its contained calls changed on disk, counted by
+/// class from the undo journal.
+///
+/// A broker session names the journal session it served on its records. A
+/// rebuilt broker session serves the same journal session again, so the
+/// changes go to the earliest broker session of that journal alone, and
+/// every one of them names the journal. `only` selects a broker session by
+/// its id or every session of a journal by its digest, after the changes
+/// are placed, so a selection never moves them.
 pub(crate) fn summary(home: &Path, only: Option<&str>) -> Value {
     #[derive(Default)]
     struct Session {
         first_ms: u64,
         last_ms: u64,
+        journal: Option<String>,
+        /// Where the session's first record falls in the log.
+        order: usize,
         crossings: BTreeMap<String, u64>,
         refusals: BTreeMap<String, u64>,
         effects: BTreeMap<String, u64>,
@@ -50,15 +71,18 @@ pub(crate) fn summary(home: &Path, only: Option<&str>) -> Value {
         received: u64,
     }
     let mut sessions: BTreeMap<String, Session> = BTreeMap::new();
-    for record in records(home) {
+    for (order, record) in records(home).into_iter().enumerate() {
         if record.contains_key("phase") {
             continue;
         }
         let id = text(&record, "session").unwrap_or("").to_owned();
-        if only.is_some_and(|only| only != id) {
-            continue;
+        let session = sessions.entry(id).or_insert_with(|| Session {
+            order,
+            ..Session::default()
+        });
+        if let Some(journal) = text(&record, "journal") {
+            session.journal = Some(journal.to_owned());
         }
-        let session = sessions.entry(id).or_default();
         let at = number(&record, "at_ms");
         if session.first_ms == 0 {
             session.first_ms = at;
@@ -77,23 +101,66 @@ pub(crate) fn summary(home: &Path, only: Option<&str>) -> Value {
         session.sent += number(&record, "sent");
         session.received += number(&record, "received");
     }
-    let sessions: Vec<Value> = sessions
+    // The earliest broker session of each journal gets its changes.
+    let mut owners: BTreeMap<&str, (usize, &str)> = BTreeMap::new();
+    for (id, session) in &sessions {
+        if let Some(journal) = session.journal.as_deref() {
+            let owner = owners.entry(journal).or_insert((session.order, id));
+            if session.order < owner.0 {
+                *owner = (session.order, id);
+            }
+        }
+    }
+    let owners: BTreeMap<String, String> = owners
         .into_iter()
-        .map(|(id, session)| {
-            json!({
-                "session": id,
-                "first_ms": session.first_ms,
-                "last_ms": session.last_ms,
-                "crossings": session.crossings,
-                "refusals": session.refusals,
-                "effects": session.effects,
-                "hosts": session.hosts,
-                "sent": session.sent,
-                "received": session.received,
-            })
-        })
+        .map(|(journal, (_, id))| (journal.to_owned(), id.to_owned()))
         .collect();
-    json!({"schema": SCHEMA, "status": "ok", "sessions": sessions})
+    let mut changes = effects_changes::by_session(home);
+    // A journal is selected by its digest or by the harness session id it
+    // was made from.
+    let named = only.map(effects_changes::digest);
+    let selected = |id: &str, journal: Option<&str>| {
+        only.is_none_or(|only| {
+            only == id
+                || journal.is_some_and(|journal| journal == only)
+                || journal.is_some() && journal == named.as_deref()
+        })
+    };
+    let mut shown: Vec<Value> = Vec::new();
+    for (id, session) in sessions {
+        let journal = session.journal;
+        let journaled = journal
+            .as_ref()
+            .filter(|journal| owners.get(*journal) == Some(&id))
+            .and_then(|journal| changes.remove(journal));
+        if !selected(&id, journal.as_deref()) {
+            continue;
+        }
+        shown.push(json!({
+            "session": id,
+            "journal": journal,
+            "first_ms": session.first_ms,
+            "last_ms": session.last_ms,
+            "crossings": session.crossings,
+            "refusals": session.refusals,
+            "effects": session.effects,
+            "hosts": session.hosts,
+            "sent": session.sent,
+            "received": session.received,
+            "changes": journaled,
+        }));
+    }
+    // A journal session that made no connection is named only by its digest:
+    // the journal keeps no session id.
+    shown.extend(
+        changes
+            .into_iter()
+            .filter(|(journal, _)| selected("", Some(journal)))
+            .map(|(journal, journaled)| {
+                json!({"session": "", "journal": journal, "changes": journaled})
+            }),
+    );
+    json!({"schema": SCHEMA, "status": "ok", "sessions": shown})
 }
 
 /// The chain check, as a report; whether it held.

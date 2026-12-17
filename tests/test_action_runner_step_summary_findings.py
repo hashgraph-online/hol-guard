@@ -77,6 +77,23 @@ def test_scan_step_summary_includes_complete_finding_details(monkeypatch, tmp_pa
     assert "- Remediation: Apply the documented remediation and rerun the scanner." in summary
 
 
+def test_summary_links_to_public_rule_and_shows_one_example_across_repeated_findings():
+    finding = Finding(
+        rule_id="SKILL_OVERRIDE_TOOL",
+        severity=Severity.HIGH,
+        category="skill-security",
+        title="Review tool selection",
+        description="Skill replaces the user selection.",
+        file_path="SKILL.md",
+        line_number=8,
+    )
+    summary = "\n".join(action_runner._build_findings_summary_lines((finding, finding)))
+    assert summary.count("README.md#skill-instructions)") == 2
+    assert summary.count("Safe example: Ask before switching") == 1
+    assert "SKILL.md:8" in summary
+    assert "check the new scan on that commit" in summary
+
+
 def test_finding_summary_orders_severity_and_escapes_markdown() -> None:
     findings = (
         Finding(

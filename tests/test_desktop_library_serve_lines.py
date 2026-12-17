@@ -139,6 +139,58 @@ def test_a_deeply_nested_call_line_is_answered_as_invalid(tmp_path: Path) -> Non
     assert answer == {"error": {"type": "LibraryCallError", "message": "invalid_request", "kind": "library_call"}}
 
 
+def test_edge_facts_require_negotiation_and_are_scoped_to_the_call(monkeypatch, tmp_path: Path) -> None:
+    from unittest.mock import Mock
+
+    from codex_plugin_scanner.guard import library_calls
+    from codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence import (
+        submit_edge_receipt,
+        submit_post_tool_edge,
+    )
+
+    host = Mock()
+
+    def review(_store, _args):
+        submit_edge_receipt(host, {"decision_id": "pre"}, recorded=True)
+        submit_post_tool_edge(
+            host,
+            harness="codex",
+            payload={"tool": "read"},
+            receipt={"decision_id": "post"},
+            receipt_recorded=True,
+            activity_recorded=False,
+            discovery_recorded=True,
+        )
+        return {"continue": True}
+
+    monkeypatch.setitem(library_calls.REGISTRY, "hook.review", review)
+    legacy = _line(2).replace(b"test.call", b"hook.review").replace(b'"call"', b'"accept_hook_evidence":true,"call"')
+    modern = legacy.replace(b'"call"', b'"accept_edge_facts":true,"call"')
+    pre, post, answer = desktop_library_call.answer_line(tmp_path, modern).splitlines()
+    assert pre.startswith(b'{"hook_evidence":{"edge":{"kind":"pre",')
+    assert json.loads(pre)["hook_evidence"]["edge"]["receipt_recorded"] is True
+    assert json.loads(post)["hook_evidence"] == {
+        "edge": {
+            "kind": "post",
+            "has_receipt": False,
+            "receipt_recorded": True,
+            "has_activity": True,
+            "activity_recorded": False,
+        },
+        "fields": {
+            "harness": "codex",
+            "payload": {"tool": "read"},
+            "receipt": None,
+            "discovery_recorded": True,
+        },
+    }
+    effect, old_answer = desktop_library_call.answer_line(tmp_path, legacy).splitlines()
+    assert json.loads(effect)["hook_evidence"]["method"] == "submit_post_tool_edge_evidence"
+    assert post.split(b',"fields":', 1)[1] == effect.split(b',"fields":', 1)[1]
+    assert old_answer == answer
+    assert not host.mock_calls
+
+
 def test_evidence_is_framed_only_for_a_daemon_that_accepts_it(monkeypatch, tmp_path: Path) -> None:
     from types import SimpleNamespace
 

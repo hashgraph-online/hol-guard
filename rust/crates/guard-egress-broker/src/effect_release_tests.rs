@@ -310,3 +310,22 @@ fn a_header_the_connection_header_drops_is_not_bound() {
     assert_eq!(dropped, absent);
     assert_ne!(dropped, sent);
 }
+
+#[test]
+fn a_closed_review_gate_still_honors_a_saved_answer_and_records_nothing() {
+    let held = effect("cloud.delete.held");
+    let answered = Fixed {
+        answer: Some(Release::Always),
+        ..Fixed::default()
+    };
+    assert_eq!(
+        check_gated(Some(&answered), &held, || false),
+        Release::Always
+    );
+    let unanswered = Fixed::default();
+    assert_eq!(
+        check_gated(Some(&unanswered), &held, || false),
+        Release::Ask
+    );
+    assert!(unanswered.asked.lock().unwrap().is_empty());
+}
