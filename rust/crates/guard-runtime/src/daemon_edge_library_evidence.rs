@@ -67,7 +67,9 @@ impl Dispatch {
             // A settled edge must never displace pending evidence in the
             // bounded queue. Bound the input before decoding and the
             // normalized submission again before reserving queue bytes.
-            if CALL_PREFIX.len() + effect.len() + 2 <= MAX_CALL_BYTES {
+            // Raw ownership flags share the host frame allowance. Only the
+            // normalized bytes count against the original call limit.
+            if line.len() <= MAX_CALL_BYTES + 4096 {
                 if let Some(submission) = pending::submission(effect) {
                     self.queue_call(&submission);
                 }

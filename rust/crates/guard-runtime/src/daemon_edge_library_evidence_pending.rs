@@ -58,11 +58,13 @@ impl Edge {
                 if receipt.is_none() && payload.is_none() {
                     return None;
                 }
-                Some(json!({
-                    "method": "submit_post_tool_edge_evidence",
-                    "fields": { "harness": harness, "receipt": receipt, "payload": payload,
-                                "discovery_recorded": discovery_recorded }
-                }))
+                // Match the existing wire size at the queue byte limit.
+                let mut fields =
+                    json!({"harness": harness, "receipt": receipt, "payload": payload});
+                if discovery_recorded {
+                    fields["discovery_recorded"] = Value::Bool(true);
+                }
+                Some(json!({"method": "submit_post_tool_edge_evidence", "fields": fields}))
             }
         }
     }
@@ -121,6 +123,19 @@ mod tests {
                 assert_eq!(post["fields"]["discovery_recorded"], true);
             }
         }
+    }
+
+    #[test]
+    fn unrecorded_discovery_uses_the_original_submission_size() {
+        let post = pending(json!({"edge":"post", "harness":"codex", "receipt":null,
+            "receipt_recorded":true, "payload":{}, "activity_recorded":false,
+            "discovery_recorded":false}))
+        .unwrap();
+        assert_eq!(
+            post,
+            json!({"method":"submit_post_tool_edge_evidence",
+            "fields":{"harness":"codex","receipt":null,"payload":{}}})
+        );
     }
 
     #[test]
