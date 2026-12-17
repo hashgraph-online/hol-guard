@@ -103,10 +103,25 @@ fn refusal(status: u16, failure: &Failure) -> RouteAnswer {
 }
 
 fn connections(environment: &Environment) -> RouteAnswer {
+    connections_with(environment, &crate::browser_driver_running::processes())
+}
+
+/// The connections, with `restart` on a connected row whose AI tool, among `procs`, still runs
+/// the server it had before connect (BP-T023).
+pub(crate) fn connections_with(
+    environment: &Environment,
+    procs: &[crate::browser_driver_running::Proc],
+) -> RouteAnswer {
+    let stale = crate::browser_driver_running::stale(environment, procs);
+    let stale = &stale;
     let rows: Vec<Value> = DRIVERS
         .iter()
         .flat_map(|driver| {
             HARNESSES.iter().map(move |(harness, label)| {
+                let restart = stale
+                    .iter()
+                    .find(|row| row.driver == driver.id && row.harness == *harness)
+                    .map_or(Value::Null, |row| row.to_json());
                 match connect::plan(driver.id, harness, environment) {
                     Ok(plan) => json!({
                         "driver": driver.id,
@@ -115,6 +130,7 @@ fn connections(environment: &Environment) -> RouteAnswer {
                         "settings_path": plan.path.to_string_lossy(),
                         "action": plan.server.action,
                         "connected": plan.server.action == "already_connected",
+                        "restart": restart,
                     }),
                     Err(failure) => json!({
                         "driver": driver.id,
