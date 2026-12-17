@@ -21,11 +21,14 @@ pub(super) mod counted;
 mod home;
 #[path = "for_loop_unroll_seq.rs"]
 mod seq;
+#[path = "for_loop_unroll_words.rs"]
+mod words;
 
 use body::{
     body_items, rebinds, redirect_tail, references_are_quoted, references_stand_alone,
     unquote_whole_references,
 };
+use words::{parent_mark, safe_value, spaced_value};
 
 const MAX_WORDS: usize = 32;
 const MAX_WORD_BYTES: usize = 256;
@@ -386,32 +389,6 @@ pub(super) fn valid_identifier(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
-fn safe_value(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= MAX_WORD_BYTES
-        && value.chars().all(|c| {
-            c.is_ascii_alphanumeric()
-                || matches!(c, '_' | '.' | '/' | '@' | '%' | '+' | '=' | ':' | ',' | '-')
-        })
-}
-
-/// A quoted word whose text holds the field separators the quotes protect,
-/// such as `for spec in "1 first" "2 second"`.
-///
-/// The word is written back where the expansion stood, and the body keeps its
-/// own quotes around that place, so a quoted reference becomes the quoted word
-/// and stays the one field the loop passed it. Every field has to be a literal
-/// word of its own, so the text written out can hold no operator, expansion or
-/// pattern the loop never ran.
-fn spaced_value(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= MAX_WORD_BYTES
-        && value.contains([' ', '\t'])
-        && value
-            .split([' ', '\t'])
-            .all(|field| field.is_empty() || safe_value(field))
-}
-
 /// A quoted word that names a directory or file with square brackets in its
 /// name, such as `"[slug]"`, `"[...slug]"` or `"app/items/[id]/page.tsx"`.
 ///
@@ -586,6 +563,7 @@ fn header_words<'a>(text: &'a str, home: Option<&str>) -> Option<(Vec<String>, b
                 current.push_str(home?);
                 in_word = true;
             }
+            '~' if parent_mark(&current) => current.push('~'),
             // A whole unquoted word such as `{1..60}` is a sequence the shell
             // writes out as its numbers before the loop runs, and an unquoted
             // comma brace such as `src/{a,b}.ts` is the words it makes.

@@ -165,29 +165,22 @@ def test_edge_facts_require_negotiation_and_are_scoped_to_the_call(monkeypatch, 
 
     monkeypatch.setitem(library_calls.REGISTRY, "hook.review", review)
     legacy = _line(2).replace(b"test.call", b"hook.review").replace(b'"call"', b'"accept_hook_evidence":true,"call"')
-    modern = legacy.replace(b'"call"', b'"accept_edge_facts":true,"call"')
+    modern = legacy.replace(b'"call"', b'"accept_edge_facts":"fields-v1","call"')
     pre, post, answer = desktop_library_call.answer_line(tmp_path, modern).splitlines()
-    assert pre.startswith(b'{"hook_evidence":{"edge":{"kind":"pre",')
-    assert json.loads(pre)["hook_evidence"]["edge"]["receipt_recorded"] is True
-    assert json.loads(post)["hook_evidence"] == {
-        "edge": {
-            "kind": "post",
-            "has_receipt": False,
-            "receipt_recorded": True,
-            "has_activity": True,
-            "activity_recorded": False,
-        },
-        "fields": {
-            "harness": "codex",
-            "payload": {"tool": "read"},
-            "receipt": None,
-            "discovery_recorded": True,
-        },
-    }
-    effect, old_answer = desktop_library_call.answer_line(tmp_path, legacy).splitlines()
-    assert json.loads(effect)["hook_evidence"]["method"] == "submit_post_tool_edge_evidence"
-    assert post.split(b',"fields":', 1)[1] == effect.split(b',"fields":', 1)[1]
-    assert old_answer == answer
+    assert pre == (
+        b'{"hook_evidence":{"edge":"pre","fields":{"receipt_recorded":true,"activity_recorded":false,'
+        b'"activity":null,"receipt":{"decision_id":"pre"}}}}'
+    )
+    assert post == (
+        b'{"hook_evidence":{"edge":"post","fields":{"payload":{"tool":"read"},"receipt":null,'
+        b'"harness":"codex","discovery_recorded":true}}}'
+    )
+    previous = legacy.replace(b'"call"', b'"accept_edge_facts":true,"call"')
+    for request in (previous, legacy):
+        effect, old_answer = desktop_library_call.answer_line(tmp_path, request).splitlines()
+        assert json.loads(effect)["hook_evidence"]["method"] == "submit_post_tool_edge_evidence"
+        assert post.split(b',"fields":', 1)[1] == effect.split(b',"fields":', 1)[1]
+        assert old_answer == answer
     assert not host.mock_calls
 
 

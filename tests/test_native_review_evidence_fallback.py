@@ -66,7 +66,6 @@ def _pause(
     tmp_path: Path,
     native_result: Mapping[str, object],
     local_cli_rule: Mapping[str, object] | None = None,
-    local_cli_rule_blocked: bool | None = None,
     review_evidence: Mapping[str, object] | None = None,
     guard_home: Path | None = None,
     *,
@@ -81,11 +80,6 @@ def _pause(
         workspace=tmp_path,
         guard_home=tmp_path / "guard-home" if guard_home is None else guard_home,
         local_cli_rule=local_cli_rule,
-        local_cli_rule_blocked=(
-            local_cli_rule_blocked
-            if local_cli_rule_blocked is not None
-            else local_cli_rule is not None and local_cli_rule.get("blocked") is True
-        ),
         review_evidence=review_evidence,
         claim_saved_approval=claim_saved_approval,
     )
@@ -94,31 +88,12 @@ def _pause(
 _REVIEW = {"decision": "deny", "minimum_action": "review", "policy_action": "review"}
 
 
-def test_a_custom_block_settles_before_the_policy_binding_is_checked(tmp_path: Path) -> None:
+@pytest.mark.parametrize("decision", ("allow", "deny"))
+def test_pause_never_selects_a_custom_response_without_binding_evidence(tmp_path: Path, decision: str) -> None:
     from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
 
-    # The verdict claims extension policy and no evidence proves it; the block
-    # denies either way, so the binding is never read first.
-    custom = {"blocked": True, "harness_response": {"decision": "deny", "source": "custom"}}
+    custom = {"blocked": True, "harness_response": {"decision": decision, "source": "custom"}}
     response = _pause(review, tmp_path, {**_REVIEW, "command_extensions": {"uncertainty_count": 0}}, custom)
-
-    assert response == {"decision": "deny", "source": "custom"}
-
-
-def test_a_matching_custom_grant_settles_without_evidence(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
-
-    granted = {"decision": "allow"}
-
-    assert _pause(review, tmp_path, _REVIEW, local_cli_rule={"blocked": True, "harness_response": granted}) is granted
-
-
-def test_custom_rule_object_cannot_override_the_edge_block_stamp(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
-
-    custom = {"blocked": True, "harness_response": {"decision": "deny", "source": "custom"}}
-    response = _pause(review, tmp_path, _REVIEW, custom, local_cli_rule_blocked=False)
-
     assert response["reason_code"] == "native_review_policy_binding_invalid"
 
 

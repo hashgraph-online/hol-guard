@@ -207,13 +207,13 @@ mod tests {
             bytes: Arc::default(),
         };
         for line in [
-            r#"{"hook_evidence":{"edge":{"kind":"pre","has_receipt":true,"receipt_recorded":true,"has_activity":false,"activity_recorded":false},"fields":{}}}"#,
-            r#"{"hook_evidence":{"edge":{"kind":"post","has_receipt":false,"receipt_recorded":false,"has_activity":true,"activity_recorded":true},"fields":{}}}"#,
+            r#"{"hook_evidence":{"edge":"pre","fields":{"receipt_recorded":true,"activity_recorded":false,"activity":null,"receipt":{}}}}"#,
+            r#"{"hook_evidence":{"edge":"post","fields":{"payload":null,"receipt":null,"harness":"codex"}}}"#,
         ] {
             assert!(dispatch.take_frame(format!("{line}\n").as_bytes()));
             assert_eq!(dispatch.bytes.load(Ordering::SeqCst), 0);
         }
-        let pending = r#"{"hook_evidence":{"edge":{"kind":"pre","has_receipt":true,"receipt_recorded":false,"has_activity":false,"activity_recorded":true},"fields":{"receipt":{"decision_id":"pending"},"activity_recorded":true,"receipt_recorded":false}}}"#;
+        let pending = r#"{"hook_evidence":{"edge":"pre","fields":{"receipt_recorded":false,"activity_recorded":true,"activity":null,"receipt":{"decision_id":"pending"}}}}"#;
         assert!(dispatch.take_frame(format!("{pending}\n").as_bytes()));
         let call = calls.try_recv().unwrap();
         assert_eq!(dispatch.bytes.load(Ordering::SeqCst), call.len());
