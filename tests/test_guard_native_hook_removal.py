@@ -215,6 +215,33 @@ def test_no_launcher_progress_never_dispatches_or_claims_a_backup(tmp_path, monk
     assert report["backups"] == []
 
 
+@pytest.mark.parametrize("verified", [True, False])
+def test_launcher_downgrade_checks_the_standalone_reply_without_repeating_finish(tmp_path, monkeypatch, verified):
+    from codex_plugin_scanner.guard import hook_removal_sweep as sweep
+
+    calls = []
+    report = {"status": "removed"}
+
+    def answer(feature, command, request, **kwargs):
+        calls.append(request["op"])
+        if request["op"] == "finish-report":
+            assert "verify_report" not in request["finish_report"]
+            return report
+        assert feature == "native-hook-removal-report-check-v1"
+        assert request["report_check"]["report"] is report
+        return {"verified": verified}
+
+    monkeypatch.setattr(sweep, "runtime_offers", lambda name: name == "native-hook-removal-report-check-v1")
+    monkeypatch.setattr(sweep, "runtime_answer", answer)
+    context = _context(tmp_path)
+    if verified:
+        assert sweep.finish_removal_workflow(context, {}, transport_error=None, verify_report=True) is report
+    else:
+        with pytest.raises(sweep.SweepUnavailableError):
+            sweep.finish_removal_workflow(context, {}, transport_error=None, verify_report=True)
+    assert calls == ["finish-report", "check-report"]
+
+
 @pytest.fixture
 def progress_launcher():
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
@@ -263,7 +290,7 @@ def test_older_resident_keeps_progress_without_replaying_a_target(tmp_path, monk
                 return {**reply, "skip": []}
             if failure == "lost-plan":
                 return None
-        if feature == "native-hook-removal-workflow-v1":
+        if feature == "native-hook-removal-verified-finish-v1":
             key = "transport_error" if failure in {"lost-target", "malformed-report"} else "advancement_error"
             assert request["finish_report"][key]
             assert request["finish_report"]["verify_report"] is True
