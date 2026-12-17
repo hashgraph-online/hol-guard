@@ -11,6 +11,7 @@ test("work requests send only bounded terms through the approved context hook", 
   const envelope = { message_id: "work", network_id: "alpha", epoch: 3, recipient_key_id: "peer-a", ciphertext: "sealed", expires_at: "" };
   const actions: string[] = [];
   let stale = true;
+  let revision = digest;
   let expireDuringApproval = true;
   let full = false;
   let epoch = 1;
@@ -31,7 +32,7 @@ test("work requests send only bounded terms through the approved context hook", 
     }
     return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
       result: input.action === "list" ? { scopes: [{ scope_id: "scope", app: "dashboard", workspace: "Design project",
-        revoked: false, retained_contexts: 0, policy_revision: digest, sources: [] }] } : { binding, status: { message_id: envelope.message_id } } } });
+        revoked: false, retained_contexts: 0, policy_revision: revision, sources: [] }] } : { binding, status: { message_id: envelope.message_id } } } });
   });
   await page.route("**/v1/agent-network/encrypt", route => {
     const draft = route.request().postDataJSON().context_documents;
@@ -93,9 +94,39 @@ test("work requests send only bounded terms through the approved context hook", 
   await expect(page.getByText(/Cluster keys changed/)).toBeVisible();
   expect(actions).toEqual(["encrypt"]);
   stale = false;
+  // Keep the same folder and scope ID while changing the policy during encryption.
+  const project = page.getByRole("combobox", { name: "CIGAR project" });
+  await page.route("**/v1/agent-network/encrypt", async route => {
+    revision = "b".repeat(64);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(project).toHaveValue("");
+    await route.fallback();
+  }, { times: 1 });
+  await send.press("Enter");
+  await expect(page.getByText(/Project access changed/)).toBeVisible();
+  await expect(send).toBeDisabled();
+  await expect(page.getByLabel("Runtime limit (seconds)")).toHaveValue("25");
+  await project.selectOption("scope");
+  await expect(send).toBeEnabled();
+  expect(actions).toEqual(["encrypt", "encrypt"]);
+  actions.length = 0;
+  await page.route("**/v1/context-assistance/workspace-grant", async route => {
+    revision = "c".repeat(64);
+    actions.push("approve");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(project).toHaveValue("");
+    await route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
+      result: { binding, status: { message_id: envelope.message_id } } } });
+  }, { times: 1 });
+  await send.press("Enter");
+  await expect(page.getByText(/Access changed during approval/)).toBeVisible();
+  await expect(send).toBeDisabled();
+  expect(actions).toEqual(["encrypt", "approve"]);
+  await project.selectOption("scope");
+  actions.length = 0;
   await send.press("Enter");
   await expect(page.getByText(/expired during approval/)).toBeVisible();
-  expect(actions).toEqual(["encrypt", "encrypt", "approve"]);
+  expect(actions).toEqual(["encrypt", "approve"]);
   expireDuringApproval = false;
   await send.press("Enter");
   const retry = page.getByRole("button", { name: "Retry approval" });
@@ -106,7 +137,7 @@ test("work requests send only bounded terms through the approved context hook", 
   await expect(retry).toBeEnabled();
   await retry.press("Enter");
   await expect(page.getByText("Accepted by the relay")).toBeVisible();
-  expect(actions).toEqual(["encrypt", "encrypt", "approve", "encrypt", "approve", "approve", "submit"]);
+  expect(actions).toEqual(["encrypt", "approve", "encrypt", "approve", "approve", "submit"]);
 });
 
 for (const mode of ["plan", "run"]) test("peer work uses a local draft without replay after a lost " + mode + " response", async ({ page }) => {

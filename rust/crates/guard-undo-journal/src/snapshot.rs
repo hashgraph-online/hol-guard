@@ -185,7 +185,7 @@ impl Snapshot {
                     marks.insert(path.to_vec(), Mark::of(stat, kind));
                     Ok(kind == Kind::Dir)
                 };
-            let mut skip = |parent: &Path, name: &[u8]| {
+            let mut skip = |parent: &Path, name: &[u8], _: &[u8]| {
                 exclusions && Catalog::shipped().rebuildable(parent, at::name(name))
             };
             walk(&root, root_fd, &[], &mut visit, &mut skip, &mut excluded)?;
@@ -208,9 +208,14 @@ impl Snapshot {
     /// Compares the root with the snapshot and publishes the record of what
     /// the run changed. `None` when it changed nothing. Settling never holds:
     /// the run has already happened, so an entry this walk cannot judge is
-    /// kept. When settling fails, the full snapshot stays published.
+    /// kept. When settling fails, the full snapshot stays published. A walk
+    /// that could not read the whole root keeps the record provisional: what
+    /// it could not judge is still restorable, but not known to be changed.
     pub fn settle(mut self) -> Result<Option<String>> {
-        let now = self.current()?;
+        let (now, complete) = self.current();
+        if !complete {
+            self.writer.keep_provisional();
+        }
         let mut unchanged = HashSet::new();
         for (path, mark) in &self.marks {
             if now.get(path).is_some_and(|current| mark.unchanged(current)) {
@@ -270,11 +275,11 @@ impl Snapshot {
 
     /// The root as it is now: every kept entry, and the first level of each
     /// entry the run created. A new directory is not entered: restoring its
-    /// absence removes all of it.
-    fn current(&self) -> Result<HashMap<Vec<u8>, Mark>> {
+    /// absence removes all of it. Also whether the walk read the whole root.
+    fn current(&self) -> (HashMap<Vec<u8>, Mark>, bool) {
         let mut now = HashMap::new();
         let Ok(root_fd) = at::open_root(&self.root) else {
-            return Ok(now);
+            return (now, false);
         };
         let marks = &self.marks;
         let mut visit =
@@ -284,33 +289,42 @@ impl Snapshot {
             };
         // A walk that fails part way leaves the rest unjudged, which keeps it.
         let exclusions = self.exclusions;
-        let mut skip = |parent: &Path, name: &[u8]| {
-            exclusions && Catalog::shipped().rebuildable(parent, at::name(name))
+        // A directory the capture entered is entered again, even when a
+        // marker file the run added now makes it rebuildable, so what the
+        // run did inside it is still judged.
+        let mut skip = |parent: &Path, name: &[u8], path: &[u8]| {
+            exclusions
+                && !marks.get(path).is_some_and(|mark| mark.kind == Kind::Dir)
+                && Catalog::shipped().rebuildable(parent, at::name(name))
         };
-        let _ = walk(
+        let complete = walk(
             &self.root,
             root_fd,
             &[],
             &mut visit,
             &mut skip,
             &mut HashSet::new(),
-        );
-        Ok(now)
+        )
+        .is_ok();
+        (now, complete)
     }
 }
 
 type Visit<'v> = dyn FnMut(BorrowedFd<'_>, &[u8], &FileStat, Kind) -> Result<bool> + 'v;
+/// Whether to skip a directory, by its parent, its name and its path.
+type Skip<'s> = dyn FnMut(&Path, &[u8], &[u8]) -> bool + 's;
 
 /// Walks `dir` (the root, or the directory at `prefix` under it) depth
 /// first, in name order, never following a link and never entering a
-/// rebuildable directory (one `skip` names), whose path goes into
+/// rebuildable directory (one `skip` names by its parent, name and path),
+/// whose path goes into
 /// `excluded`. `visit` says whether to enter a directory.
 fn walk(
     root: &Path,
     dir: OwnedFd,
     prefix: &[u8],
     visit: &mut Visit<'_>,
-    skip: &mut dyn FnMut(&Path, &[u8]) -> bool,
+    skip: &mut Skip<'_>,
     excluded: &mut HashSet<Vec<u8>>,
 ) -> Result<()> {
     let parent_path = root.join(at::name(prefix));
@@ -326,7 +340,7 @@ fn walk(
             continue;
         };
         let kind = at::kind(&stat);
-        if kind == Kind::Dir && skip(&parent_path, &name) {
+        if kind == Kind::Dir && skip(&parent_path, &name, &path) {
             excluded.insert(path);
             continue;
         }

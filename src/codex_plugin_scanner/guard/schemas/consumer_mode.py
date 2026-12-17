@@ -60,7 +60,30 @@ def build_consumer_mode_contract(
 ) -> dict[str, object]:
     """Build the stable consumer-mode payload for a local artifact."""
 
-    scan_result = scan_plugin(target, options=options)
+    return _contract_for_scan(target, scan_plugin(target, options=options), intended_harness, options)
+
+
+def _display_paths(value: object, root: str, display: str) -> object:
+    if isinstance(value, str):
+        return value.replace(root, display)
+    if isinstance(value, (list, tuple)):
+        return [_display_paths(item, root, display) for item in value]
+    if isinstance(value, dict):
+        return {key: _display_paths(item, root, display) for key, item in value.items()}
+    return value
+
+
+def _contract_for_scan(
+    target: Path,
+    scan_result: ScanResult,
+    intended_harness: str | None,
+    options: ScanOptions | None,
+    *,
+    scanned_root: str | None = None,
+) -> dict[str, object]:
+    scan = _scan_args(scan_result, options)
+    if scanned_root:
+        scan = {key: _display_paths(value, scanned_root, str(target)) for key, value in scan.items()}
     try:
         answer = native_runner_authority(
             "consumer_mode_contract",
@@ -68,7 +91,7 @@ def build_consumer_mode_contract(
                 "target": str(target),
                 "target_name": target.name,
                 "intended_harness": intended_harness,
-                "scan": _scan_args(scan_result, options),
+                "scan": scan,
             },
         )
     except NativeRunnerAuthorityError as error:

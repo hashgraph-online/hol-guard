@@ -5,7 +5,7 @@ import { listContextWorkspaces, requestContextWorkspace, type ContextProof, type
 import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextProposal, type AgentNetworkContextProposal, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
-import { NetworkContextComposer } from "./network-context-composer";
+import { NetworkContextComposer, sameProject } from "./network-context-composer";
 import type { NetworkWorkPreview } from "./guard-api";
 
 function currentWork(proposal: AgentNetworkContextProposal, work?: NetworkWorkPreview): work is NetworkWorkPreview {
@@ -20,16 +20,11 @@ function currentWork(proposal: AgentNetworkContextProposal, work?: NetworkWorkPr
 }
 
 type Action = "admitted" | "rejected" | "reported";
-type Review = { packageId: string; digest: string; sender: string };
+type Review = { packageId: string; digest: string; sender: string; epoch?: number | null };
 
 function projectLabel(scope: ContextWorkspaceScope) {
   const app = scope.app === "dashboard" ? "Every app" : harnessDisplayName(scope.app);
   return scope.workspace + " · " + (app === "Unknown app" ? scope.app : app);
-}
-
-function sameProject(scope: ContextWorkspaceScope, prior?: ContextWorkspaceScope) {
-  return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app
-    && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
 }
 
 function matchesSource(review: Review, proposal?: AgentNetworkContextProposal) {
@@ -61,18 +56,20 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [projectStatus, setProjectStatus] = useState<"loading" | "ready" | "unavailable">("loading");
-  const [loadedPreview, setPreview] = useState<Review & { networkId: string; epoch?: number | null; documents: { id: string; text: string }[]; work?: NetworkWorkPreview; profile?: { name: string; profile_tag: string } | null } | null>(null);
-  const preview = loadedPreview?.work && (epoch == null || loadedPreview.epoch !== epoch) ? null : loadedPreview;
+  const [loadedPreview, setPreview] = useState<Review & { networkId: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview; profile?: { name: string; profile_tag: string } | null } | null>(null);
+  const preview = loadedPreview?.epoch !== epoch || (loadedPreview?.work && epoch == null) ? null : loadedPreview;
   useEffect(() => {
     if (loadedPreview && !preview) {
       setPreview(null);
-      setError("Cluster keys changed. Review the request again before adding it to Work.");
+      setError(loadedPreview.work ? "Cluster keys changed. Review the request again before adding it to Work."
+        : "Cluster keys changed. Preview the note again to check access.");
     }
   }, [loadedPreview, preview]);
   const previewRequest = useRef<AbortController | null>(null);
   const projectsRequest = useRef<AbortController | null>(null);
   const selectId = useId();
   const projectPicker = useRef<HTMLSelectElement>(null);
+  const reply = useRef<((target: AgentNetworkContextRecipient) => boolean) | null>(null);
   const restorePicker = useRef(false);
   const hasRecipients = recipients.length > 0;
   const scopes = workspaces.filter((scope) => scope.network_context_admission === true);
@@ -85,10 +82,10 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
 
   const confirmationCurrent = useCallback(() => {
     return isReviewable(confirmProposal) && !!confirmProject
-      && !!confirm && matchesSource(confirm, confirmProposal)
+      && !!confirm && confirm.epoch === epoch && matchesSource(confirm, confirmProposal)
       && (!confirmingWork || (!!confirmProposal && confirm?.packageId === preview?.packageId && currentWork(confirmProposal, preview?.work)))
       && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
-  }, [confirmProposal, confirmProject, confirmingWork, confirm, preview]);
+  }, [confirmProposal, confirmProject, confirmingWork, confirm, preview, epoch]);
 
   useEffect(() => () => previewRequest.current?.abort(), [networkId]);
 
@@ -109,7 +106,8 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       if (confirm && !confirmationCurrent()) {
         restorePicker.current = !confirmProject;
         setConfirm(null);
-        setError("This package or project changed. Review it again before admitting.");
+        setError(confirm.epoch !== epoch ? "Cluster keys changed. Review the package again before admitting."
+          : "This package or project changed. Review it again before admitting.");
       }
     }
     checkReview();
@@ -126,7 +124,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       if (timer !== null) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", checkReview);
     };
-  }, [preview, confirm, previewProposal, confirmProposal, confirmProject, confirmationCurrent]);
+  }, [preview, confirm, previewProposal, confirmProposal, confirmProject, confirmationCurrent, epoch]);
 
   const refreshProjects = useCallback(() => {
     projectsRequest.current?.abort();
@@ -242,7 +240,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
   if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
   if (projectStatus === "unavailable") projectHint = "Saved CIGAR projects are unavailable.";
   return <div className="mt-5 space-y-3">
-    <NetworkContextComposer epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
+    <NetworkContextComposer replyRef={reply} epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
       workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate} />
     {visible.length === 0 && <p className="text-sm text-slate-500">No context packages have arrived in this Cluster.</p>}
     {hasQuarantine && scopes.length > 0 && <div>
@@ -273,6 +271,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       const shown = preview?.networkId === networkId && preview.packageId === id && matchesSource(preview, proposal) && !expired
         && proposal.state === "quarantined";
       const isWork = proposal.package.disclosure_class === "work-request-v1";
+      const destinationDevice = shown && !isWork && recipients.find(r => r.key_id === sender);
       const work = isWork && shown && currentWork(proposal, preview.work) ? preview.work : null;
       let previewLabel = "Preview evidence";
       let admissionLabel = "Admit to CIGAR";
@@ -313,7 +312,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
           {digest && sender && <ActionButton disabled={busy !== null || !canAdmit || expired || (isWork && !work)}
             onClick={() => {
               if (!destination) return;
-              if (gate?.enabled) setConfirm({ packageId: id, project: destination, digest, sender });
+              if (gate?.enabled) setConfirm({ packageId: id, project: destination, digest, sender, epoch });
               else void admit(id, destination.scope_id, digest);
             }}>{admissionLabel}</ActionButton>}
           <ActionButton variant="quiet" disabled={busy !== null} onClick={() => void dismiss(id, digest, "reject")}>
@@ -332,6 +331,13 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
         {shown && !isWork && <div className="mt-3 rounded-lg bg-slate-50 p-3">
           <p className="mb-2 text-sm font-medium">Evidence provided by this agent</p>
           {preview.documents.map((document) => <pre key={document.id} className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm">{document.text}</pre>)}
+          {destinationDevice && !rekeyRequired && <div className="mt-3 space-y-1">
+            <ActionButton variant="quiet" disabled={busy !== null || confirm !== null} onClick={() => {
+              if (!isReviewable(proposal)) return setPreview(null);
+              setError(reply.current?.(destinationDevice) ? null : "Finish your current draft or delivery before replying.");
+            }}>Reply to this device</ActionButton>
+            <p className="text-sm text-slate-600">Start a blank note. Nothing is imported or sent.</p>
+          </div>}
         </div>}
       </div>;
     })}

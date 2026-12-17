@@ -47,7 +47,9 @@ pub(super) struct Keeper {
 
 impl Keeper {
     /// Opens the journal under `guard_home` for `session`, expiring old
-    /// records first. A journal short of disk space holds the call.
+    /// records first. A journal short of disk space holds the call. The
+    /// session is trimmed the way the egress session's is, so the file
+    /// changes and the connections of one run share a journal key.
     pub(super) fn open(guard_home: &Path, session: &str) -> Result<Keeper, Failure> {
         let journal = Journal::open(guard_home).map_err(|error| held(&error, NOT_RUN))?;
         prepare(&journal, Retention::default()).map_err(|error| held(&error, NOT_RUN))?;
@@ -55,7 +57,7 @@ impl Keeper {
         let pin = journal.pin().map_err(|error| held(&error, NOT_RUN))?;
         Ok(Keeper {
             journal,
-            session: session.to_owned(),
+            session: session.trim().to_owned(),
             group,
             restore_root: None,
             _pin: pin,

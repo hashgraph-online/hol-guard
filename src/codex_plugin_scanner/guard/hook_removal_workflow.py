@@ -21,6 +21,7 @@ from .hook_removal_sweep import (
     recover_removal_workflow,
     retained_backups,
     retire_removal_workflow,
+    supports_report_check,
 )
 from .native_failure import failure_from_answer
 from .native_harness_client import ask, describe
@@ -51,7 +52,7 @@ def run_native_workflow(
     skip: list[str] = []
     if not integrated:
         try:
-            if not _supports_native_targets():
+            if not _supports_native_targets() or not supports_report_check():
                 raise SweepUnavailableError("native hook removal target unavailable")
             initial, skip = next_removal_target(workflow, harness)
             if skip or initial.get("targets") != rows or initial.get("results") or initial.get("entries"):
@@ -123,21 +124,18 @@ def run_native_workflow(
     advancement_failed = not integrated and harness is None and error is not None
 
     def finish(transport_error: str | None) -> dict[str, object]:
-        if advancement_failed:
-            report = finish_removal_workflow(context, workflow, transport_error=None, advancement_error=error)
-        else:
+        if integrated:
             report = finish_removal_workflow(context, workflow, transport_error=transport_error)
+        else:
+            report = finish_removal_workflow(
+                context,
+                workflow,
+                transport_error=None if advancement_failed else transport_error,
+                advancement_error=error if advancement_failed else None,
+                verify_report=True,
+            )
         if transport_error is not None and report.get("status") != "partial":
             raise SweepUnavailableError("unconfirmed removal reported success")
-        if not integrated:
-            _check_report(
-                report,
-                plans,
-                _display_results(workflow.get("results")),
-                backup_entries(workflow.get("entries", [])),
-                context,
-                stamp,
-            )
         return _display_report(report)
 
     try:
@@ -187,41 +185,6 @@ def run_native_workflow(
         "backup_dir": str(context.guard_home / "backups" / f"hook-removal-{stamp}"),
         "backups": retained_backups(backup_entries(workflow.get("entries", []))),
     }
-
-
-def _check_report(
-    report: dict[str, object],
-    plans: list[HarnessPlan],
-    acknowledged: list[dict[str, object]],
-    entries: list[dict[str, str]],
-    context: HarnessContext,
-    stamp: str,
-) -> None:
-    """Bind a standalone finalizer reply to the transported target results."""
-    rows, copies = report.get("harnesses"), report.get("backups")
-    directory = str(context.guard_home / "backups" / f"hook-removal-{stamp}")
-    known = [{key: entry[key] for key in ("harness", "original_path", "backup_path")} for entry in entries]
-    if (
-        report.get("dry_run") is not False
-        or not isinstance(rows, list)
-        or rows[: len(acknowledged)] != acknowledged
-        or len(rows) != len(plans)
-        or any(
-            not isinstance(row, dict) or row.get("harness") != plan.harness
-            for row, plan in zip(rows, plans, strict=True)
-        )
-        or report.get("reinstall_command") != REINSTALL_COMMAND
-        or not isinstance(report.get("remaining"), list)
-        or any(
-            type(value) is not int or value < 0
-            for value in (report.get("removed_hook_count"), report.get("affected_harness_count"))
-        )
-        or not isinstance(copies, list)
-        or any(copy not in known for copy in copies)
-        or "backup_dir" not in report
-        or (report["backup_dir"] != directory and (copies or report["backup_dir"] is not None))
-    ):
-        raise SweepUnavailableError("native hook removal report malformed")
 
 
 def _display_report(report: dict[str, object]) -> dict[str, object]:

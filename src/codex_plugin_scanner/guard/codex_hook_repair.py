@@ -20,6 +20,7 @@ from .codex_hook_manifest import CODEX_AUTHORITY_REPAIR_ACTION, PreparedCodexHoo
 from .codex_hook_recovery import (
     _commit_verified_hook_repair_publication,
     assert_owned_hook_repair_publication,
+    decode_hook_authority_receipt,
     hook_publication_pending,
     load_hook_authority_receipt,
     prepare_hook_publication,
@@ -316,34 +317,45 @@ def publish_codex_hook_repair(authorization: CodexHookRepairAuthorization) -> Pe
     """Publish once under the approved owner; retain inverse until native proof."""
     authorization.compare_before()
     plan = authorization.plan
-    with hook_validation_deadline(authorization.deadline_monotonic):
-        receipt = load_hook_authority_receipt(
-            plan.guard_home, plan.config_path, require_manifest=(plan.manifest_change.after, "generation_changed")
-        )
-    authorization.compare_before()
-    publication_time = time.monotonic()
-    publication_record(
-        "repair_publish", plan.guard_home, grant_id=authorization.grant.grant_id, publication=publication_time
-    )
     with (
         inverse_recovery_budget(authorization.deadline_monotonic),
-        hook_validation_deadline(
-            authorization.deadline_monotonic,
-        ),
+        hook_validation_deadline(authorization.deadline_monotonic),
     ):
-        prepare_hook_publication(
+        publication_time = time.monotonic()
+        result = publication_record(
+            "repair_publish",
             plan.guard_home,
-            plan.config_path,
-            before_config=receipt.config_bytes,
-            after_config=receipt.config_bytes,
-            before_manifest=None,
-            after_manifest=receipt.manifest_bytes,
-            key_created=False,
-            before_receipt=receipt.receipt_bytes,
-            after_receipt=receipt.receipt_bytes,
-            repair_plan=plan.payload(),
-            repair_publication_monotonic=publication_time,
+            grant_id=authorization.grant.grant_id,
+            publication=publication_time,
+            prepare_inverse=True,
+            owner_operation_id=authorization.owner_operation_id,
+            owner_pid=authorization.owner_pid,
+            deadline=authorization.deadline_monotonic,
+            **plan._fields(),
         )
+        if result is None:
+            # Older residents return explicit null after consuming the claim. Never publish twice.
+            receipt = load_hook_authority_receipt(
+                plan.guard_home, plan.config_path, require_manifest=(plan.manifest_change.after, "generation_changed")
+            )
+            authorization.compare_before()
+            prepare_hook_publication(
+                plan.guard_home,
+                plan.config_path,
+                before_config=receipt.config_bytes,
+                after_config=receipt.config_bytes,
+                before_manifest=None,
+                after_manifest=receipt.manifest_bytes,
+                key_created=False,
+                before_receipt=receipt.receipt_bytes,
+                after_receipt=receipt.receipt_bytes,
+                repair_plan=plan.payload(),
+                repair_publication_monotonic=publication_time,
+            )
+        else:
+            receipt = decode_hook_authority_receipt(result)
+            if receipt.manifest_bytes != plan.manifest_change.after:
+                raise TransitionError("generation_changed")
     pending = PendingCodexHookRepair(
         authorization, receipt.config_bytes, receipt.manifest_bytes, receipt.receipt_bytes, publication_time
     )
