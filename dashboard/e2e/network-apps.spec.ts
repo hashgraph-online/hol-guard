@@ -216,6 +216,11 @@ test("healthy hooks in Watch mode are never shown as protected", async ({ page }
 
 test("desktop apps do not inherit terminal access or become managed sessions", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page);
+  const disclosures: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/v1/agent-network/context/") && request.method() !== "GET") disclosures.push(path);
+  });
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, enrollment_auth: "cloud_dpop_v1",
     networks: 1, local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true }],
@@ -229,11 +234,23 @@ test("desktop apps do not inherit terminal access or become managed sessions", a
     const desktop = page.getByRole("region", { name: "Desktop apps" });
     await expect(desktop.getByRole("listitem")).toHaveText(["Muse", "Grok Bot"]);
     await expect(desktop).toContainText("Guard can’t connect these desktop apps yet");
+    await expect(desktop.getByRole("button", { name: "View in Guard" })).toHaveCount(0);
+    await expect(desktop).toContainText("Choose a Cluster");
     await expect(desktop).not.toContainText(/unexpected-label|Protected|managed session/);
     await expect(page.getByLabel("Managed agent").locator("option")).toHaveCount(2);
     await expect(page.getByLabel("Managed agent")).not.toContainText(/Muse|Grok Bot/);
+    await page.getByRole("button", { name: "Labs", exact: true }).click();
+    await openTab("Agents");
+    await expect(desktop).toContainText("Nothing is sent to these apps");
+    await desktop.getByRole("button", { name: "View in Guard" }).press("Enter");
+    const context = page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" });
+    await expect(context).toBeFocused();
+    await expect(context).toHaveAttribute("aria-current", "page");
+    await expect(page).toHaveURL(/\/clusters\/alpha/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.goBack();
   }
+  expect(disclosures).toEqual([]);
   expect(calls).toEqual([]);
 });
 
