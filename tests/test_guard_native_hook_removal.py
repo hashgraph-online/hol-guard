@@ -4,8 +4,6 @@ import json
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from types import SimpleNamespace
-from typing import cast
 
 import pytest
 
@@ -13,12 +11,8 @@ from codex_plugin_scanner.guard import hook_removal_preflight
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_removal import remove_all_guard_hooks
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.hook_removal_native_support import _store
 from tests.test_guard_hook_removal import GUARD_COMMAND, USER_COMMAND, _claude_settings, _context
-
-
-def _store(source: str) -> GuardStore:
-    stub = cast(object, SimpleNamespace(guard_source=source))
-    return cast("GuardStore", stub)
 
 
 @pytest.fixture(autouse=True)
