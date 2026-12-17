@@ -56,7 +56,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
-  const pairing = useRef<"idle" | "sending" | "recheck">("idle");
+  const pairing = useRef<"idle" | "linking" | "sending" | "recheck">("idle");
   const needsPairCheck = () => pairing.current === "recheck";
   const [checking, setChecking] = useState(true);
   const [needsConsent, setNeedsConsent] = useState(false);
@@ -150,8 +150,9 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
   }, [refresh]);
 
   useEffect(() => {
-    if (saved) return;
     const invalidate = () => {
+      if (pairing.current !== "idle") pairing.current = "recheck";
+      if (saved) return;
       previewEpoch.current++;
       setQuote(undefined);
     };
@@ -200,7 +201,8 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
     pairing.current = "sending";
     const verified = await recoverNetworkIntent(receipt.intent_id, receipt.quote_id);
     if (version !== enrollmentVersion || needsPairCheck()) return;
-    if (verified.confirmed !== true || verified.cancelled || verified.runtime_id !== target.runtime_id || !target.uaid)
+    if (verified.confirmed !== true || verified.cancelled || verified.runtime_id !== target.runtime_id || !target.uaid ||
+      (verified.connected !== undefined && typeof verified.connected !== "boolean"))
       throw new NetworkSelectionChanged();
     if (!verified.connected) {
       const paired = await connectAgentNetworkEnrollment(receipt.intent_id, target.runtime_id, replacement);
@@ -219,7 +221,6 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
     if (submitting.current || needsConsent || loading) return;
     submitting.current = true;
     const version = ++enrollmentVersion;
-    const deferConnection = () => { pairing.current = "recheck"; };
     setBusy(true);
     setError("");
     try {
@@ -282,7 +283,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
         setSaved(receipt);
         setQuote(undefined);
         setOwned(undefined);
-        window.addEventListener("blur", deferConnection);
+        pairing.current = "linking";
         const result = await linkNetworkIdentity(receipt.intent_id, link);
         if (version !== enrollmentVersion) return;
         if (result.intent_id !== receipt.intent_id || result.registration !== "linked"
@@ -351,7 +352,6 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
         setError("Guard could not verify the link. Check its status before continuing.");
       } else failure(reason, !!(saved || quote) && !saved?.runtime_id);
     } finally {
-      window.removeEventListener("blur", deferConnection);
       const recheck = needsPairCheck();
       pairing.current = "idle";
       if (version === enrollmentVersion) {
