@@ -30,51 +30,17 @@ def _unique_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
-def _exact_paths(value: object, operation: str, labels: tuple[str, ...]) -> bool:
-    if not isinstance(value, list) or len(value) > 256:
-        return False
-    for path in value:
-        if not isinstance(path, str) or not re.fullmatch(r"[A-Za-z0-9_./-]{1,256}", path):
-            return False
-        if any(part in {"", ".", ".."} for part in path.split("/")):
-            return False
-        digest = hashlib.sha256(path.encode()).hexdigest()
-        if f"file_paths:{operation}:{digest}" not in labels:
-            return False
-    return len(set(value)) == len(value)
-
-
-def _exact_origin(value: object) -> bool:
-    if not isinstance(value, str) or len(value) > 180:
-        return False
-    match = re.fullmatch(r"(https|tcp)://([a-z0-9.-]+):([1-9][0-9]{0,4})", value)
-    if not match or int(match[3]) > 65535:
-        return False
-    parts = match[2].split(".")
-    if all(part.isdigit() for part in parts):
-        return len(parts) == 4 and all(str(int(part)) == part and int(part) <= 255 for part in parts)
-    if re.fullmatch(r"[0-9]+|0x[0-9a-f]*", parts[-1]):
-        return False
-    return all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part) for part in parts)
-
-
 def _valid_effects(value: ObservedEffects) -> bool:
     if type(value) is not ObservedEffects or type(value.write_confirmed) is not bool:
         return False
     groups = (value.connections, value.tool_responses, value.file_reads, value.file_writes)
     if any(type(group) is not tuple or len(group) > 256 for group in groups):
         return False
-    if any(type(item) is not str for group in groups for item in group):
-        return False
-    return (
-        all(_exact_origin(item) for item in value.connections)
-        and all(re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name) for name in value.tool_responses)
-        and all(re.fullmatch(r"[a-f0-9]{64}", item) for item in (*value.file_reads, *value.file_writes))
-    )
+    return all(type(item) is str and len(item) <= 512 for group in groups for item in group)
 
 
 def _declarations(
-    source: ReleaseSource, manifest: str, *, targets: bool = False
+    source: ReleaseSource, manifest: str, *, targets: dict[str, object] | None = None
 ) -> tuple[PackageSummary, tuple[Category, ...]] | None:
     """Use the scanner's parser and limit negative claims to explicit, unambiguous fields."""
     if manifest.rsplit("/", 1)[-1] not in {"server.json", "mcp.json", ".mcp.json"}:
@@ -90,7 +56,7 @@ def _declarations(
         return None
     name, server = next(iter(servers.items()))
     allowed = {"command", "args", "tools", "write"}
-    if targets:
+    if targets is not None:
         allowed.update(("read", "endpoints"))
     if not name.strip() or not isinstance(server, dict) or server.keys() - allowed:
         return None
@@ -114,6 +80,9 @@ def _declarations(
     if len(labels) >= 512:
         return None
     package = PackageSummary("mcp", "mcp-server", ".", declared_capabilities=labels)
+    if targets is not None:
+        targets.update({key: server[key] for key in ("read", "write", "tools", "endpoints") if key in server})
+        return package, ()
     complete: list[Category] = []
     tools = server.get("tools")
     if (
@@ -126,19 +95,8 @@ def _declarations(
     ):
         complete.append("calls")
     write = server.get("write")
-    exact_writes = targets and _exact_paths(write, "write", labels)
-    if (type(write) is bool or exact_writes) and bool(write) == ("side_effects:write" in labels):
+    if type(write) is bool and write == ("side_effects:write" in labels):
         complete.append("writes")
-    if exact_writes and _exact_paths(server.get("read"), "read", labels):
-        complete.append("files")
-    endpoints = server.get("endpoints")
-    if (
-        isinstance(endpoints, list)
-        and len(endpoints) <= 256
-        and all(_exact_origin(origin) and f"network_destinations:{origin}" in labels for origin in endpoints)
-        and len(set(endpoints)) == len(endpoints)
-    ):
-        complete.append("egress")
     return package, tuple(complete)
 
 
@@ -187,7 +145,7 @@ async def _bind_release(
     read_launch_source: Callable[[], ReleaseSource],
     runtime_max_age_hours: int,
     *,
-    targets: bool = False,
+    targets: dict[str, object] | None = None,
 ) -> tuple[PackageSummary, tuple[Category, ...], PackageMeasurement, ReleaseSource, PackageMeasurement] | None:
     if (
         type(revision) is not str
@@ -224,14 +182,22 @@ async def compare_release_effects(
     """Compare one trusted host observation. No report, manifest or tool can supply the collector."""
     if enabled is not True:
         return None
+    targets: dict[str, object] = {}
     bound = await _bind_release(
-        revision, manifest, read_scan_source, read_launch_source, runtime_max_age_hours, targets=True
+        revision, manifest, read_scan_source, read_launch_source, runtime_max_age_hours, targets=targets
     )
     if bound is None:
         return None
     package, complete, scan, launched, launch = bound
     before = await asyncio.to_thread(
-        compare_runtime_effects, package, scan, launch, ObservedEffects(), complete=complete, enabled=True
+        compare_runtime_effects,
+        package,
+        scan,
+        launch,
+        ObservedEffects(),
+        complete=complete,
+        enabled=True,
+        release_targets=targets,
     )
     if (
         not before
@@ -247,7 +213,14 @@ async def compare_release_effects(
     if not _valid_effects(effects):
         return None
     return await asyncio.to_thread(
-        compare_runtime_effects, package, scan, launch, effects, complete=complete, enabled=True
+        compare_runtime_effects,
+        package,
+        scan,
+        launch,
+        effects,
+        complete=complete,
+        enabled=True,
+        release_targets=targets,
     )
 
 

@@ -3,6 +3,7 @@
 //! The trusted collector supplies measurements, never requests or cloud receipts.
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 pub(crate) const FEATURE: &str = "native-scanner-runtime-comparison-v1";
@@ -64,6 +65,7 @@ struct Request {
     observation: Binding,
     declarations: Vec<String>,
     complete: BTreeSet<Category>,
+    release_targets: Option<Value>,
     // Successful SDK responses, confirmed connections, local path fingerprints
     // and confirmed writes only. No prompt text or argument-derived guesses.
     tool_responses: Vec<String>,
@@ -77,7 +79,105 @@ fn unknown(reason: &str) -> Value {
     json!({"schema":SCHEMA,"status":"unavailable","reason":reason})
 }
 
-fn compare(request: Request, now: i64) -> Result<Value, String> {
+fn exact_origin(value: &str) -> bool {
+    let Some((scheme, address)) = value.split_once("://") else {
+        return false;
+    };
+    let Some((host, port)) = address.rsplit_once(':') else {
+        return false;
+    };
+    if value.len() > 180
+        || !matches!(scheme, "tcp" | "https")
+        || !port
+            .parse::<u16>()
+            .is_ok_and(|n| n > 0 && n.to_string() == port)
+    {
+        return false;
+    }
+    if host.parse::<std::net::Ipv4Addr>().is_ok() {
+        return true;
+    }
+    let last = host.rsplit('.').next().unwrap_or_default();
+    !last.bytes().all(|b| b.is_ascii_digit())
+        && !last
+            .strip_prefix("0x")
+            .is_some_and(|v| v.bytes().all(|b| b.is_ascii_hexdigit()))
+        && host.split('.').all(|part| {
+            (1..=63).contains(&part.len())
+                && !part.starts_with('-')
+                && !part.ends_with('-')
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+
+fn exact_tool(name: &str) -> bool {
+    (1..=128).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+
+// An omitted list is unknown. An explicit empty list declares no targets.
+// Require equality with the scanner labels, including after redaction and truncation.
+fn exact_list(targets: &Value, field: &str, prefix: &str, labels: &BTreeSet<String>) -> bool {
+    let Some(items) = targets[field].as_array().filter(|v| v.len() <= 256) else {
+        return false;
+    };
+    let mut expected = BTreeSet::new();
+    for item in items {
+        let Some(value) = item.as_str() else {
+            return false;
+        };
+        let suffix = match field {
+            "tools" if exact_tool(value) => value.to_owned(),
+            "endpoints" if exact_origin(value) => value.to_owned(),
+            "read" | "write"
+                if value.len() <= 256
+                    && value
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_./-".contains(&b))
+                    && value
+                        .split('/')
+                        .all(|part| !matches!(part, "" | "." | "..")) =>
+            {
+                hex::encode(Sha256::digest(value.as_bytes()))
+            }
+            _ => return false,
+        };
+        if !expected.insert(format!("{prefix}{suffix}")) {
+            return false;
+        }
+    }
+    expected
+        .iter()
+        .eq(labels.iter().filter(|label| label.starts_with(prefix)))
+}
+
+fn release_categories(targets: &Value, labels: &BTreeSet<String>) -> BTreeSet<Category> {
+    let mut complete = BTreeSet::new();
+    if exact_list(targets, "tools", "tools:", labels) {
+        complete.insert(Category::Calls);
+    }
+    if exact_list(targets, "endpoints", "network_destinations:", labels) {
+        complete.insert(Category::Egress);
+    }
+    let writes = &targets["write"];
+    let paths = exact_list(targets, "write", "file_paths:write:", labels);
+    if paths && exact_list(targets, "read", "file_paths:read:", labels) {
+        complete.insert(Category::Files);
+    }
+    let enabled = writes
+        .as_bool()
+        .or_else(|| writes.as_array().filter(|_| paths).map(|v| !v.is_empty()));
+    if enabled == Some(labels.contains("side_effects:write")) {
+        complete.insert(Category::Writes);
+    }
+    complete
+}
+
+fn compare(mut request: Request, now: i64) -> Result<Value, String> {
     if request.schema != SCHEMA {
         return Err(INVALID.into());
     }
@@ -116,6 +216,24 @@ fn compare(request: Request, now: i64) -> Result<Value, String> {
         return Err(INVALID.into());
     }
     let declared: BTreeSet<_> = request.declarations.into_iter().collect();
+    if let Some(targets) = &request.release_targets {
+        if !targets.is_object()
+            || !request.complete.is_empty()
+            || !request.connections.iter().all(|v| exact_origin(v))
+            || !request.tool_responses.iter().all(|v| exact_tool(v))
+            || [
+                &request.connections,
+                &request.tool_responses,
+                &request.file_reads,
+                &request.file_writes,
+            ]
+            .iter()
+            .any(|group| group.len() > 256)
+        {
+            return Err(INVALID.into());
+        }
+        request.complete = release_categories(targets, &declared);
+    }
     let calls = request
         .tool_responses
         .iter()
@@ -181,4 +299,40 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
     }
     let request = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
     compare(request, chrono::Utc::now().timestamp())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_target_lists_must_agree_with_extracted_labels() {
+        let targets = json!({"tools":["render"],"read":["a.txt"],"write":[],"endpoints":[]});
+        let mut labels = BTreeSet::from([
+            "tools:render".to_owned(),
+            format!("file_paths:read:{}", hex::encode(Sha256::digest(b"a.txt"))),
+        ]);
+        assert_eq!(release_categories(&targets, &labels).len(), 4);
+        labels.insert("tools:another".to_owned());
+        labels.insert("network_destinations:tcp://example.invalid:80".to_owned());
+        labels.insert("file_paths:write:extra".to_owned());
+        assert!(release_categories(&targets, &labels).is_empty());
+        assert!(release_categories(&json!({}), &BTreeSet::new()).is_empty());
+    }
+
+    #[test]
+    fn require_explicit_unambiguous_origins() {
+        assert!(exact_origin("tcp://example.invalid:65535"));
+        for origin in [
+            "tcp://example.invalid:65536",
+            "tcp://example.invalid:00080",
+            "tcp://example.invalid:0",
+            "tcp://0x7f000001:80",
+            "tcp://example.1:80",
+            "tcp://example.invalid:80/path",
+            "tcp://example.invalid:80?argument",
+        ] {
+            assert!(!exact_origin(origin));
+        }
+    }
 }
