@@ -3326,6 +3326,20 @@ function NetworkInvitePanel({ networkId, name }) {
   const [error, setError] = reactExports.useState("");
   const joinRequest = readNetworkJoinRequest(request);
   const expired = useExpired(Date.parse(prepared?.invite.expires_at ?? ""));
+  let approveLabel = "Approve and create invite";
+  if (pending) approveLabel = "Preparing invite…";
+  else if (relayConfirmed) approveLabel = "Approve and send invite";
+  let inviteStatus = "";
+  if (prepared) {
+    const deadline = new Date(prepared.invite.expires_at).toLocaleString();
+    if (expired) {
+      inviteStatus = "This invite expired. Check membership before inviting the device again.";
+    } else if (prepared.inviteQueued) {
+      inviteStatus = "Encrypted invite queued. Ask the member to choose Check for invite before " + deadline + ".";
+    } else {
+      inviteStatus = "Send this invite privately to the member before " + deadline + ".";
+    }
+  }
   async function prepare() {
     if (!joinRequest || !verified || pending || error) return;
     setPending(true);
@@ -3346,7 +3360,7 @@ function NetworkInvitePanel({ networkId, name }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "mt-5 border-t border-brand-dark/15 pt-5", "aria-labelledby": "network-invite-title", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "network-invite-title", tabIndex: -1, className: labelClass, children: "Invite a member" }),
     prepared ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-2 text-sm text-slate-700", children: expired ? "This invite expired. Check membership before inviting the device again." : prepared.inviteQueued ? "Encrypted invite queued. Ask the member to choose Check for invite before " + new Date(prepared.invite.expires_at).toLocaleString() + "." : "Send this invite privately to the member before " + new Date(prepared.invite.expires_at).toLocaleString() + "." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-2 text-sm text-slate-700", children: inviteStatus }),
       !expired && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { open: !prepared.inviteQueued, className: "mt-3 text-sm", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium", children: "Share the invite manually" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-signed-invite", label: "Signed invite", value: JSON.stringify(prepared.invite) })
@@ -3410,7 +3424,7 @@ function NetworkInvitePanel({ networkId, name }) {
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkRelayConnect, {})
       ] }) : null,
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: pending || !!error || !joinRequest || !verified, onClick: () => void prepare(), children: pending ? "Preparing invite…" : relayConfirmed ? "Approve and send invite" : "Approve and create invite" }) })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: pending || !!error || !joinRequest || !verified, onClick: () => void prepare(), children: approveLabel }) })
     ] }),
     error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-brand-dark", role: "alert", children: error }) : null
   ] });

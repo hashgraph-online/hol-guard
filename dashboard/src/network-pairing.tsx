@@ -306,6 +306,21 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
   const [error, setError] = useState("");
   const joinRequest = readNetworkJoinRequest(request);
   const expired = useExpired(Date.parse(prepared?.invite.expires_at ?? ""));
+  let approveLabel = "Approve and create invite";
+  if (pending) approveLabel = "Preparing invite…";
+  else if (relayConfirmed) approveLabel = "Approve and send invite";
+
+  let inviteStatus = "";
+  if (prepared) {
+    const deadline = new Date(prepared.invite.expires_at).toLocaleString();
+    if (expired) {
+      inviteStatus = "This invite expired. Check membership before inviting the device again.";
+    } else if (prepared.inviteQueued) {
+      inviteStatus = "Encrypted invite queued. Ask the member to choose Check for invite before " + deadline + ".";
+    } else {
+      inviteStatus = "Send this invite privately to the member before " + deadline + ".";
+    }
+  }
 
   async function prepare() {
     if (!joinRequest || !verified || pending || error) return;
@@ -327,11 +342,7 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
       <h3 id="network-invite-title" tabIndex={-1} className={labelClass}>Invite a member</h3>
       {prepared ? (
         <>
-          <p role="status" className="mt-2 text-sm text-slate-700">{expired
-            ? "This invite expired. Check membership before inviting the device again."
-            : prepared.inviteQueued
-              ? "Encrypted invite queued. Ask the member to choose Check for invite before " + new Date(prepared.invite.expires_at).toLocaleString() + "."
-              : "Send this invite privately to the member before " + new Date(prepared.invite.expires_at).toLocaleString() + "."}</p>
+          <p role="status" className="mt-2 text-sm text-slate-700">{inviteStatus}</p>
           {!expired && <details open={!prepared.inviteQueued} className="mt-3 text-sm">
             <summary className="cursor-pointer font-medium">Share the invite manually</summary>
             <CopyValue id="network-signed-invite" label="Signed invite" value={JSON.stringify(prepared.invite)} />
@@ -374,7 +385,7 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
           ) : null}
           <div className="mt-3">
             <ActionButton variant="outline" disabled={pending || !!error || !joinRequest || !verified} onClick={() => void prepare()}>
-              {pending ? "Preparing invite…" : relayConfirmed ? "Approve and send invite" : "Approve and create invite"}
+              {approveLabel}
             </ActionButton>
           </div>
         </>
