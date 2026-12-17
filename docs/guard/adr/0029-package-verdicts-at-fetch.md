@@ -28,6 +28,14 @@ it last changed the lockfile.
   lockfile records. A response with a content coding is refused rather than hashed.
 - A registry the broker lends a credential for is not mediated yet. Its traffic keeps the
   credential route.
+- A package runner the hook route sees fetching its tool meets the same check. Where the broker is
+  in force for the harness and `package_verdicts` is on, `npx`, `bunx` and `bun x` naming a registry
+  package the workspace does not hold run in the workspace sandbox instead of keeping a package
+  review, so the download happens through the broker. This applies only when no inherited npm
+  setting can move the registry and the runner names a plain registry package, optionally with a
+  version: a path, URL, git source, alias or `--package` option keeps its review, and so does a
+  manager's `exec`, which never fetches. With the broker off for the harness, or `package_verdicts`
+  off, the runner keeps its review.
 
 ### What decides
 
@@ -107,3 +115,4 @@ unpinned package.
   that names both fills it.
 - Showing the publisher on the review card, which waits on that feed.
 - Mediating a registry that also takes a lent credential.
+- The `PATH` shim route still answers a runner from its own rules.

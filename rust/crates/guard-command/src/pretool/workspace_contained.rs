@@ -751,7 +751,10 @@ pub(super) fn convert(
     // `npx vite` with vite installed runs `node_modules/.bin/vite`. `npx` and
     // `bunx` arrive as commands rather than package actions, so a runner is
     // held to every package check below whichever way it arrived.
-    let runners = runner::installed_tools(shaped, &workspace);
+    // A runner fetching its tool goes to the broker only when no inherited
+    // npm setting can move the registry it reads.
+    let fetches = super::package_broker::judges_fetches() && context.npm_config_inert;
+    let runners = runner::installed_tools(shaped, &workspace, fetches);
     let package = package || runners.is_some();
     // A package-firewall permission records which manager ran. It is evidence
     // the command is a manager's, not that the work it does leaves the

@@ -1779,10 +1779,20 @@ pub fn launch() {
     if let Some(guard_home) = runtime_output::failure_guard_home(&arguments) {
         guard_command::browser_guard_origin::set_process_guard_home(guard_home);
     }
+    // A fetching package runner goes to the broker where its gate judges
+    // package downloads for the harness (GSB-T183).
+    guard_command::pretool::package_broker::register(broker_judges_packages);
     if let Err(code) = run() {
         runtime_output::report_launch_failure(&code);
         std::process::exit(2);
     }
+}
+
+/// Whether the egress broker is in force for `harness` under `guard_home`
+/// and checks package downloads at fetch time.
+fn broker_judges_packages(guard_home: &std::path::Path, harness: &str) -> bool {
+    guard_egress_broker::gate::read(guard_home)
+        .is_some_and(|gate| gate.package_verdicts && gate.for_harness(harness).is_some())
 }
 
 #[cfg(test)]
