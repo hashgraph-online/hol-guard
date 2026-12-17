@@ -309,7 +309,8 @@ pub(super) fn resolve(git: &dyn Git, request: &Request) -> Option<Upstream> {
 pub(super) fn record(git: &dyn Git, upstream: &Upstream) -> bool {
     let remote_key = format!("branch.{}.remote", upstream.branch);
     let merge_key = format!("branch.{}.merge", upstream.branch);
-    let (Some(before), Some(merges)) = (values(git, &remote_key), values(git, &merge_key)) else {
+    let (Some(before), Some(merges)) = (unshadowed(git, &remote_key), unshadowed(git, &merge_key))
+    else {
         return false;
     };
     if before.len() > 1 || merges.len() > 1 {
@@ -330,19 +331,35 @@ pub(super) fn record(git: &dyn Git, upstream: &Upstream) -> bool {
 
 /// The local values of `key`; `None` when git could not read them.
 pub(super) fn values(git: &dyn Git, key: &str) -> Option<Vec<String>> {
-    match git.run(&["config", "--local", "--get-all", key])? {
-        (0, text) => Some(text.lines().map(str::to_owned).collect()),
-        (1, _) => Some(Vec::new()),
-        _ => None,
-    }
+    read(git, &["config", "--local", "--null", "--get-all", key])
+}
+
+/// The local values of `key` when they are also the values git acts on,
+/// so a write to the repository's own file is the one git reads back;
+/// `None` when a worktree's file or an include shadows them, or when git
+/// could not read them.
+pub(super) fn unshadowed(git: &dyn Git, key: &str) -> Option<Vec<String>> {
+    let local = values(git, key)?;
+    (effective(git, key)? == local).then_some(local)
 }
 
 /// The values of `key` git itself acts on, from the repository's own file,
 /// a worktree's file and their includes; `None` when git could not read
 /// them. The host's git reads no system or global configuration.
 fn effective(git: &dyn Git, key: &str) -> Option<Vec<String>> {
-    match git.run(&["config", "--get-all", key])? {
-        (0, text) => Some(text.lines().map(str::to_owned).collect()),
+    read(git, &["config", "--null", "--get-all", key])
+}
+
+/// Each value of a `--null` read whole, carriage returns and line breaks
+/// included.
+fn read(git: &dyn Git, arguments: &[&str]) -> Option<Vec<String>> {
+    match git.run(arguments)? {
+        (0, text) => Some(
+            text.strip_suffix('\0')?
+                .split('\0')
+                .map(str::to_owned)
+                .collect(),
+        ),
         (1, _) => Some(Vec::new()),
         _ => None,
     }

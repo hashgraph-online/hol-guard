@@ -42,8 +42,9 @@ impl Git for FakeGit {
         let reply = match arguments {
             ["remote"] => (0, "origin\nteam/fork\nodd\nev\u{1b}[2Jil\n".to_owned()),
             ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"] => (0, String::new()),
-            ["config", "--local", "--get-all", key] | ["config", "--get-all", key] => {
-                let effective = arguments.len() == 3;
+            ["config", "--local", "--null", "--get-all", key]
+            | ["config", "--null", "--get-all", key] => {
+                let effective = arguments.len() == 4;
                 let found: Vec<&str> = config
                     .iter()
                     .chain(&self.config)
@@ -51,7 +52,7 @@ impl Git for FakeGit {
                     .filter(|(name, _)| name == key)
                     .map(|(_, value)| *value)
                     .collect();
-                let text: String = found.iter().map(|value| format!("{value}\n")).collect();
+                let text: String = found.iter().map(|value| format!("{value}\0")).collect();
                 (i32::from(found.is_empty()), text)
             }
             ["config", "--local", key, _] if self.failing == Some(*key) => (5, String::new()),
@@ -311,4 +312,19 @@ fn never_resolves_a_remote_name_with_a_control_character() {
         target: None,
     };
     assert_eq!(resolve(&FakeGit::default(), &request), None);
+}
+
+#[test]
+fn never_records_over_a_worktree_s_own_branch_settings() {
+    let wanted = upstream("topic", "origin", "refs/heads/topic");
+    let shadowed = FakeGit {
+        worktree: vec![
+            ("branch.topic.remote", "team/fork"),
+            ("branch.topic.merge", "refs/heads/main"),
+        ],
+        ..FakeGit::default()
+    };
+    assert!(!record(&shadowed, &wanted));
+    assert!(shadowed.written.borrow().is_empty());
+    assert!(record(&FakeGit::default(), &wanted));
 }

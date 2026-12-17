@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Mutex;
 
 use guard_contracts::EffectTier;
@@ -11,6 +11,9 @@ struct FakeGit {
     local: RefCell<Vec<(String, String)>>,
     writes: RefCell<Vec<Vec<String>>>,
     write_fails: bool,
+    /// After this many local reads, another git process sets the key.
+    drift: Option<(usize, &'static str, &'static str)>,
+    reads: Cell<usize>,
 }
 
 impl FakeGit {
@@ -24,6 +27,8 @@ impl FakeGit {
             ),
             writes: RefCell::default(),
             write_fails: false,
+            drift: None,
+            reads: Cell::new(0),
         }
     }
 }
@@ -34,13 +39,24 @@ impl Git for FakeGit {
             ["rev-parse", "--path-format=absolute", "--git-common-dir"] => {
                 Some((0, "/work/example/.git\n".to_owned()))
             }
-            ["config", "--local", "--get-all", key] => {
+            ["config", "--local", "--null", "--get-all", key]
+            | ["config", "--null", "--get-all", key] => {
+                if arguments[1] == "--local" {
+                    self.reads.set(self.reads.get() + 1);
+                    if let Some((after, name, value)) = self.drift {
+                        if self.reads.get() > after {
+                            let mut local = self.local.borrow_mut();
+                            local.retain(|(key, _)| key != name);
+                            local.push((name.to_owned(), value.to_owned()));
+                        }
+                    }
+                }
                 let values: Vec<String> = self
                     .local
                     .borrow()
                     .iter()
                     .filter(|(name, _)| name == key)
-                    .map(|(_, value)| format!("{value}\n"))
+                    .map(|(_, value)| format!("{value}\0"))
                     .collect();
                 Some(if values.is_empty() {
                     (1, String::new())
@@ -379,4 +395,53 @@ fn reads_git_refusing_its_configuration_lock() {
     let output = b"error: could not lock config file .git/config: Operation not permitted\n";
     assert!(refused(&[b"", output]));
     assert!(!refused(&[b"fatal: not a git repository\n"]));
+}
+
+#[test]
+fn a_value_ending_in_a_carriage_return_is_not_the_one_asked_for() {
+    let git = FakeGit::with(&[("core.hookspath", "tools/hooks\r")]);
+    let releaser = Answers::default();
+    let wanted = change("core.hookspath", "tools/hooks");
+    assert_eq!(
+        settle(&git, &releaser, "session-a", &wanted),
+        Outcome::Refused
+    );
+    assert!(git.writes.borrow().is_empty());
+}
+
+#[test]
+fn leaves_what_the_review_could_not_show_whole_to_git() {
+    let long = "x".repeat(600);
+    let credential = "https://user:pass@example.invalid/repo.git";
+    for (key, current, value) in [
+        ("core.hookspath", "", long.as_str()),
+        (
+            "remote.origin.url",
+            credential,
+            "https://example.invalid/repo.git",
+        ),
+    ] {
+        let local = [(key, current)];
+        let git = FakeGit::with(if current.is_empty() { &[] } else { &local });
+        let releaser = Answers::default();
+        assert_eq!(
+            settle(&git, &releaser, "session-a", &change(key, value)),
+            Outcome::Refused
+        );
+        assert!(releaser.asked.lock().unwrap().is_empty());
+        assert!(git.writes.borrow().is_empty());
+    }
+}
+
+#[test]
+fn keeps_a_value_another_git_wrote_after_the_review_read() {
+    let mut git = FakeGit::with(&[("core.hookspath", ".githooks")]);
+    git.drift = Some((1, "core.hookspath", "elsewhere"));
+    let releaser = Answers::answering(Release::Once);
+    let wanted = change("core.hookspath", "tools/hooks");
+    assert_eq!(
+        settle(&git, &releaser, "session-a", &wanted),
+        Outcome::Refused
+    );
+    assert!(git.writes.borrow().is_empty());
 }

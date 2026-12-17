@@ -32,7 +32,7 @@ use std::path::Path;
 
 use guard_contracts::{
     compute_effect_digest, compute_effect_key, EffectBindingV1, EffectClassId, EffectPreviewV1,
-    EffectReviewKindV1, EffectTier, Sha256Hex,
+    EffectReviewKindV1, EffectTier, Sha256Hex, MAX_PREVIEW_TEXT,
 };
 use guard_egress_broker::{EffectRelease, HeldEffect, Release};
 use sha2::{Digest, Sha256};
@@ -237,13 +237,9 @@ pub(super) fn settle(
     change: &Change,
 ) -> Outcome {
     let lines = change.lines();
-    let mut before = Vec::new();
-    for (key, _) in &lines {
-        match upstream::values(git, key) {
-            Some(values) if values.len() <= 1 => before.push((key.clone(), values)),
-            _ => return Outcome::Refused,
-        }
-    }
+    let Some(before) = baseline(git, &lines) else {
+        return Outcome::Refused;
+    };
     let unchanged = lines
         .iter()
         .zip(&before)
@@ -263,7 +259,10 @@ pub(super) fn settle(
     let Some(repository) = repository(git) else {
         return Outcome::Refused;
     };
-    let Some(binding) = binding(&repository, change, &before) else {
+    let (Some(binding), Some(preview)) = (
+        binding(&repository, change, &before),
+        preview(change, &before),
+    ) else {
         return Outcome::Refused;
     };
     let effect = HeldEffect {
@@ -271,10 +270,15 @@ pub(super) fn settle(
         kind: EffectReviewKindV1::Held,
         tier: EffectTier::HeldCrossing,
         binding,
-        preview: preview(change, &before),
+        preview,
     };
     let release = releaser.release(&effect);
     if release.releases() {
+        // The answer covers the diff from `before`: a value another git
+        // process wrote since is kept, and the run reports git's refusal.
+        if baseline(git, &lines).as_ref() != Some(&before) {
+            return Outcome::Refused;
+        }
         let applied = git.succeeds(&change.arguments());
         releaser.settled(&effect, applied);
         return if applied {
@@ -288,6 +292,21 @@ pub(super) fn settle(
         return Outcome::Held;
     }
     Outcome::Refused
+}
+
+/// Each key's current value, read whole: at most one, offered as it
+/// would be for a write, and the one git acts on. `None` otherwise, so a
+/// shadowed key or a credential in the value being replaced is git's to
+/// report.
+fn baseline(git: &dyn Git, lines: &[(String, String)]) -> Option<Vec<(String, Vec<String>)>> {
+    lines
+        .iter()
+        .map(|(key, _)| {
+            let values = upstream::unshadowed(git, key)?;
+            (values.len() <= 1 && values.iter().all(|value| offered_value(value)))
+                .then(|| (key.clone(), values))
+        })
+        .collect()
 }
 
 /// The repository's shared git directory, which names it in the binding.
@@ -334,8 +353,12 @@ fn digest(parts: &[&str]) -> Option<Sha256Hex> {
     Sha256Hex::try_from(hex).ok()
 }
 
-/// The change as a diff of its keys' lines in the repository's own file.
-pub(super) fn preview(change: &Change, before: &[(String, Vec<String>)]) -> EffectPreviewV1 {
+/// The change as a diff of its keys' lines in the repository's own file;
+/// `None` when a line would not fit the review whole.
+pub(super) fn preview(
+    change: &Change,
+    before: &[(String, Vec<String>)],
+) -> Option<EffectPreviewV1> {
     let mut items: Vec<String> = before
         .iter()
         .flat_map(|(key, values)| values.iter().map(move |value| format!("- {key} = {value}")))
@@ -350,7 +373,10 @@ pub(super) fn preview(change: &Change, before: &[(String, Vec<String>)]) -> Effe
         Change::Set { .. } => "set",
         Change::AddRemote { .. } => "remote add",
     };
-    EffectPreviewV1::bounded("repository configuration", operation, &items)
+    items
+        .iter()
+        .all(|item| item.len() <= MAX_PREVIEW_TEXT)
+        .then(|| EffectPreviewV1::bounded("repository configuration", operation, &items))
 }
 
 /// Settle the change `command` asked for on the host and say what
