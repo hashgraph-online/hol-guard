@@ -5,16 +5,15 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 from .approval_gate import ApprovalGateError, public_config
 
 _NATIVE_COMMAND = "hook-removal-presence"
 _NATIVE_PLAN_FEATURE = "native-hook-removal-presence-plan-v1"
-_NATIVE_PLAN_FILE_FEATURE = "native-hook-removal-presence-plan-file-v1"
+_NATIVE_SCOPE_FEATURE = "native-hook-removal-presence-scope-v1"
 _MAX_INLINE_PLAN_BYTES = 8 * 1024
-_MAX_PLAN_FILE_BYTES = 1024 * 1024
+_SCOPE_TIMEOUT_SECONDS = 65.0
 # Exit codes from the one-shot Rust prompt. Only an explicit zero confirms.
 _INTERACTIVE_REQUIRED = 3
 _DECLINED = 4
@@ -56,7 +55,7 @@ def require_typed_presence(
 
 
 def _native_presence(plan: dict[str, object]) -> int | None:
-    from .native_runtime import native_runtime_status
+    from .native_runtime import _run_native_process, native_runtime_status
 
     try:
         runtime = native_runtime_status()
@@ -73,30 +72,37 @@ def _native_presence(plan: dict[str, object]) -> int | None:
     ):
         return None
     executable = runtime.identity.path
-    encoded = json.dumps(plan, separators=(",", ":")).encode("ascii")
-    if len(encoded) > _MAX_PLAN_FILE_BYTES:
-        return None
+    encoded = json.dumps(plan, separators=(",", ":"))
     try:
-        sys.stdout.flush()
-        sys.stderr.flush()
         if len(encoded) <= _MAX_INLINE_PLAN_BYTES:
-            return _prompt(executable, "--plan", encoded.decode("ascii"))
-        if _NATIVE_PLAN_FILE_FEATURE not in runtime.capabilities.features:
+            return _prompt(executable, "--plan", encoded)
+        if not sys.stdin or not sys.stdin.isatty():
+            return _INTERACTIVE_REQUIRED
+        if _NATIVE_SCOPE_FEATURE not in runtime.capabilities.features:
             return None
-        with tempfile.TemporaryDirectory(prefix="hol-guard-removal-") as directory:
-            path = Path(directory).absolute() / "plan.json"
-            path.write_bytes(encoded)
-            return _prompt(executable, "--plan-file", str(path))
+        # The scan has its own 60-second timeout. Leave room to return its fallback roster.
+        scope = _run_native_process(
+            executable,
+            (_NATIVE_COMMAND, "--scope-stdin"),
+            input_text=encoded,
+            timeout_seconds=_SCOPE_TIMEOUT_SECONDS,
+            output_limit=_MAX_INLINE_PLAN_BYTES,
+        )
+        if scope is None:
+            return None
+        return _prompt(executable, scope)
     except (OSError, subprocess.SubprocessError):
         return _DECLINED
 
 
-def _prompt(executable: Path, flag: str, payload: str) -> int:
+def _prompt(executable: Path, *args: str) -> int:
     from .native_runtime import _isolated_environment
 
+    sys.stdout.flush()
+    sys.stderr.flush()
     # Keep all three terminal streams and the foreground process group.
     return subprocess.run(
-        [str(executable), _NATIVE_COMMAND, flag, payload],
+        [str(executable), _NATIVE_COMMAND, *args],
         cwd=executable.parent,
         env=_isolated_environment(),
         check=False,

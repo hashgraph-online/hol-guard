@@ -1,7 +1,6 @@
 //! One-shot terminal confirmation for the CLI's no-gate hook removal path.
 
 use std::io::{self, BufRead, IsTerminal, Read, Write};
-use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -11,9 +10,9 @@ use crate::hook_removal_sweep::PlanRequest;
 pub(crate) const COMMAND: &str = "hook-removal-presence";
 pub(crate) const FEATURE: &str = "native-hook-removal-presence-v1";
 pub(crate) const PLAN_FEATURE: &str = "native-hook-removal-presence-plan-v1";
-pub(crate) const PLAN_FILE_FEATURE: &str = "native-hook-removal-presence-plan-file-v1";
+pub(crate) const SCOPE_FEATURE: &str = "native-hook-removal-presence-scope-v1";
 const MAX_INLINE_PLAN_BYTES: usize = 8 * 1024;
-const MAX_PLAN_FILE_BYTES: usize = 1024 * 1024;
+const MAX_SCOPE_REQUEST_BYTES: usize = 1024 * 1024;
 const PLAN_TIMEOUT: Duration = Duration::from_secs(60);
 
 const CONFIRMATION_PHRASE: &str = "remove guard hooks";
@@ -49,23 +48,18 @@ pub(crate) fn run_planned(payload: &str) -> i32 {
     confirm_plan(payload.as_bytes())
 }
 
-pub(crate) fn run_plan_file(path: &str) -> i32 {
-    if !io::stdin().is_terminal() {
-        return INTERACTIVE_REQUIRED;
-    }
-    let Some(payload) = read_plan_file(Path::new(path)) else {
-        return DECLINED;
-    };
-    confirm_plan(&payload)
-}
-
-fn read_plan_file(path: &Path) -> Option<Vec<u8>> {
-    let (_, file) = crate::codex_hook_file_identity_op::open_regular(path)?;
+pub(crate) fn read_scope(reader: impl Read) -> Result<String, &'static str> {
     let mut payload = Vec::new();
-    file.take((MAX_PLAN_FILE_BYTES + 1) as u64)
+    reader
+        .take((MAX_SCOPE_REQUEST_BYTES + 1) as u64)
         .read_to_end(&mut payload)
-        .ok()?;
-    (payload.len() <= MAX_PLAN_FILE_BYTES).then_some(payload)
+        .map_err(|_| "hook_removal_presence_scope_unreadable")?;
+    if payload.len() > MAX_SCOPE_REQUEST_BYTES {
+        return Err("hook_removal_presence_scope_too_large");
+    }
+    let plan =
+        serde_json::from_slice(&payload).map_err(|_| "hook_removal_presence_scope_invalid")?;
+    Ok(planned_affected(plan))
 }
 
 fn confirm_plan(payload: &[u8]) -> i32 {
@@ -173,9 +167,8 @@ mod tests {
     }
 
     #[test]
-    fn plan_file_can_carry_a_request_larger_than_the_inline_limit() {
+    fn scope_can_read_a_request_larger_than_the_inline_limit() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("plan.json");
         let mut request = serde_json::json!({
             "home": directory.path(),
             "workspace": null,
@@ -185,15 +178,17 @@ mod tests {
         .to_string()
         .into_bytes();
         request.resize(MAX_INLINE_PLAN_BYTES + 1, b' ');
-        fs::write(&path, &request).unwrap();
-        let payload = read_plan_file(&path).unwrap();
-        let plan = serde_json::from_slice(&payload).unwrap();
-        assert_eq!(planned_affected(plan), "codex");
+        assert_eq!(read_scope(request.as_slice()), Ok("codex".to_owned()));
 
-        request.resize(MAX_PLAN_FILE_BYTES + 1, b' ');
-        fs::write(&path, &request).unwrap();
-        assert!(read_plan_file(&path).is_none());
-        assert!(read_plan_file(directory.path()).is_none());
+        request.resize(MAX_SCOPE_REQUEST_BYTES + 1, b' ');
+        assert_eq!(
+            read_scope(request.as_slice()),
+            Err("hook_removal_presence_scope_too_large")
+        );
+        assert_eq!(
+            read_scope(&b"{}"[..]),
+            Err("hook_removal_presence_scope_invalid")
+        );
     }
 
     #[test]

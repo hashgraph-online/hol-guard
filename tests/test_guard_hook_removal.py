@@ -209,7 +209,7 @@ def test_remove_all_without_a_native_plan_edits_nothing(tmp_path: Path, monkeypa
     assert {item["adapter_uninstall"] for item in harnesses} == {"skipped"}
 
 
-@pytest.mark.parametrize("use_plan_file", [False, True])
+@pytest.mark.parametrize("oversized", [False, True])
 @pytest.mark.parametrize(
     ("returncode", "expected"),
     [
@@ -222,14 +222,13 @@ def test_remove_all_without_a_native_plan_edits_nothing(tmp_path: Path, monkeypa
     ],
 )
 def test_native_presence_uses_the_bundled_launcher_and_inherits_the_terminal(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, expected: str | None, use_plan_file: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, expected: str | None, oversized: bool
 ) -> None:
     executable = tmp_path / "hol-guard-runtime"
     plan: dict[str, object] = {"home": str(tmp_path), "workspace": None, "harnesses": ["codex"], "active": []}
-    features = ["native-hook-removal-presence-plan-v1", "native-hook-removal-presence-plan-file-v1"]
-    if use_plan_file:
+    features = ["native-hook-removal-presence-plan-v1", "native-hook-removal-presence-scope-v1"]
+    if oversized:
         plan["workspace"] = str(tmp_path / ("é" * 1500))
-    plan_files: list[Path] = []
     runtime = SimpleNamespace(
         available=True,
         compatible=True,
@@ -239,13 +238,22 @@ def test_native_presence_uses_the_bundled_launcher_and_inherits_the_terminal(
     )
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: runtime)
 
+    def read_scope(path: Path, args: tuple[str, ...], **kwargs: object) -> str:
+        assert oversized
+        assert path == executable and args == ("hook-removal-presence", "--scope-stdin")
+        payload = kwargs["input_text"]
+        assert isinstance(payload, str) and json.loads(payload) == plan
+        assert kwargs["timeout_seconds"] == 65
+        return "codex"
+
+    if oversized:
+        monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr(native_runtime, "_run_native_process", read_scope)
+
     def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
         assert argv[:2] == [str(executable), "hook-removal-presence"]
-        if use_plan_file:
-            assert argv[2] == "--plan-file"
-            path = Path(argv[3])
-            plan_files.append(path)
-            assert path.is_absolute() and json.loads(path.read_bytes()) == plan
+        if oversized:
+            assert argv[2:] == ["codex"]
         else:
             assert argv[2] == "--plan" and json.loads(argv[3]) == plan
         assert kwargs.keys() == {"cwd", "env", "check"}
@@ -265,7 +273,6 @@ def test_native_presence_uses_the_bundled_launcher_and_inherits_the_terminal(
         with pytest.raises(ApprovalGateError) as failure:
             require_typed_presence(plan=plan)
         assert failure.value.code == expected
-    assert all(not path.parent.exists() for path in plan_files)
 
 
 @pytest.mark.parametrize(
