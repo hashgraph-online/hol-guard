@@ -78,7 +78,6 @@ def test_remove_all_sweeps_unrecorded_hooks_with_backup(
     assert report["removed_hook_count"] == (2 if reply_available else None)
     if not reply_available:
         assert report["outcome_unconfirmed"] is True
-        assert report["backup_dir"] is None
         assert report["remaining"] is None
     assert report["reinstall_command"] == "hol-guard install --all"
     assert GUARD_COMMAND not in settings.read_text()
@@ -86,6 +85,7 @@ def test_remove_all_sweeps_unrecorded_hooks_with_backup(
     backups = report["backups"]
     assert isinstance(backups, list) and len(backups) == 1
     assert Path(str(backups[0]["backup_path"])).read_bytes() == original
+    assert report["backup_dir"] == str(Path(str(backups[0]["backup_path"])).parent)
 
     again = remove_all_guard_hooks(context=context, store=store)
     assert again["status"] == "nothing_to_remove"

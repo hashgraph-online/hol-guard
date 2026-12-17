@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import suppress
+from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -98,11 +99,32 @@ def _recover_unconfirmed(
     return {
         **report,
         "outcome_unconfirmed": True,
-        "backup_dir": None,
+        "backup_dir": _receipt_backup_dir(report),
         "removed_hook_count": None,
         "affected_harness_count": None,
         "remaining": None,
     }
+
+
+def _receipt_backup_dir(report: dict[str, object]) -> str | None:
+    directory = report.get("backup_dir")
+    backups = report.get("backups")
+    if not isinstance(directory, str) or not directory.strip() or not isinstance(backups, list):
+        return None
+    root = Path(directory)
+    if not root.is_absolute():
+        return None
+    # Rust recovery only reports regular files for acknowledged receipts.
+    # Its directory field alone is a planned location, not proof of a copy.
+    for item in backups:
+        if isinstance(item, dict):
+            copy = item.get("backup_path")
+            if not isinstance(copy, str) or not copy.strip():
+                continue
+            candidate = Path(copy)
+            if candidate.parent == root and candidate.name not in {"", ".", ".."}:
+                return directory
+    return None
 
 
 def _controller_report(answer: dict[str, object]) -> dict[str, object]:

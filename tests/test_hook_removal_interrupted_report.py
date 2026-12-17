@@ -12,7 +12,7 @@ from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.store import GuardStore
 
 
-@pytest.mark.parametrize("outcome", ["refused", "recovered", "lost"])
+@pytest.mark.parametrize("outcome", ["refused", "recovered", "unverified_dir", "mismatched_copy", "lost"])
 def test_lost_controller_reply_reads_receipts_without_replaying_removal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
@@ -20,6 +20,7 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
     store = cast("GuardStore", SimpleNamespace(guard_source="default"))
     plans = [hook_removal.HarnessPlan(harness, hook_count=1) for harness in ("claude-code", "codex")]
     observed: list[str] = []
+    directory = tmp_path / "receipt-backups"
 
     def run(request: str, *, target_count: int, on_dispatch: Callable[[], None]) -> dict[str, object]:
         assert '"op": "run-workflow"' in request
@@ -33,9 +34,20 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
     def recover(controller: dict[str, object]) -> dict[str, object]:
         assert "transport" not in controller
         observed.append("recover")
-        if outcome != "recovered":
+        if outcome == "lost":
             raise TimeoutError("receipt recovery reply lost")
-        return {"report": {"status": "partial", "harnesses": [{"harness": "claude-code", "adapter_uninstall": "ok"}]}}
+        copy = {
+            "recovered": directory / "copy",
+            "mismatched_copy": tmp_path / "other" / "copy",
+        }.get(outcome)
+        return {
+            "report": {
+                "status": "partial",
+                "harnesses": [{"harness": "claude-code", "adapter_uninstall": "ok"}],
+                "backup_dir": str(directory),
+                "backups": [{"backup_path": str(copy)}] if copy is not None else [],
+            }
+        }
 
     monkeypatch.setattr(hook_removal_workflow, "supports_removal_controller", lambda: True)
     monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_a: {})
@@ -61,9 +73,10 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
         return
 
     assert report["outcome_unconfirmed"] is True
-    for field in ("backup_dir", "remaining", "removed_hook_count", "affected_harness_count"):
+    assert report["backup_dir"] == (str(directory) if outcome == "recovered" else None)
+    for field in ("remaining", "removed_hook_count", "affected_harness_count"):
         assert report[field] is None
-    if outcome == "recovered":
+    if outcome != "lost":
         assert report["harnesses"] == [{"harness": "claude-code", "adapter_uninstall": "ok"}]
     else:
         assert [row["harness"] for row in report["harnesses"]] == ["claude-code", "codex"]
