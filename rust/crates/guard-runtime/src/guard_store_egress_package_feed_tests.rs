@@ -46,6 +46,7 @@ fn bundle() -> Value {
         "packages": [
             entry("npm", "example-evil-widget", "1.0.0", "block", "known"),
             entry("npm", "example-ordinary", "2.0.0", "warn", "none"),
+            entry("pypi", "Example_Evil_Lib", "1.0.0", "block", "known"),
         ],
         "policyHash": "policy-hash-synthetic",
         "policyRules": [],
@@ -75,6 +76,14 @@ fn the_feed_refuses_what_the_bundle_blocks_and_nothing_else() {
     // An emergency deny covers every version, under the index's own name.
     assert!(feed.refuses(&artifact(Ecosystem::PyPi, "example-bad-wheel", "0.1.0")));
     assert!(!feed.refuses(&artifact(Ecosystem::Npm, "example-bad-wheel", "0.1.0")));
+}
+
+#[test]
+fn a_pypi_block_matches_the_version_the_broker_normalizes() {
+    let feed = from_bundle(&bundle()).expect("a readable bundle is a feed");
+    // `example_evil_lib-1.0.0-py3-none-any.whl` reaches the broker as `1`.
+    assert!(feed.refuses(&artifact(Ecosystem::PyPi, "example-evil-lib", "1")));
+    assert!(!feed.refuses(&artifact(Ecosystem::PyPi, "example-evil-lib", "1.0.1")));
 }
 
 #[test]

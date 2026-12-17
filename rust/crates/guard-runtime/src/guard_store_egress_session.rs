@@ -297,6 +297,11 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
             .push(format!("https://{}/", code_host::API_HOST));
     }
     let reserved = reserved_ports(guard_home);
+    // The package pins and the advisory feed read the workspace and the
+    // store, so they are built with the hub unlocked too.
+    let packages = gate.package_verdicts.then(|| {
+        crate::guard_store_egress_package_feed::packages(guard_home, Path::new(workspace))
+    });
     let mut slot = cell.lock().map_err(|_| UNAVAILABLE)?;
     let hub = slot.as_mut().ok_or(UNAVAILABLE)?;
     let now = Instant::now();
@@ -343,9 +348,7 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
                 crate::guard_store_effect_ops::StoreRelease::new(guard_home)
                     .with_unattended(gate.unattended),
             ) as Arc<dyn guard_egress_broker::EffectRelease>),
-            packages: gate.package_verdicts.then(|| {
-                crate::guard_store_egress_package_feed::packages(guard_home, Path::new(workspace))
-            }),
+            packages,
             effect_policy: effect_policy.clone(),
         };
         let mut session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;

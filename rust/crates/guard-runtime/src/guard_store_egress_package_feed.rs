@@ -59,7 +59,17 @@ pub(crate) fn load(guard_home: &Path) -> Option<Arc<dyn Advisories>> {
 
 /// The feed a cached `bundle` value gives.
 pub(crate) fn from_bundle(bundle: &Value) -> Option<Arc<dyn Advisories>> {
-    let bundle = SupplyChainBundle::from_dict(bundle.as_object()?).ok()?;
+    let mut bundle = SupplyChainBundle::from_dict(bundle.as_object()?).ok()?;
+    // The broker names a PyPI release by its normalized version (`1.0.0` is
+    // `1`), so the bundle's PyPI versions are read the same way. A version
+    // that does not parse stays as written.
+    for package in &mut bundle.packages {
+        if package.ecosystem.eq_ignore_ascii_case("pypi") {
+            if let Some(normalized) = guard_egress_broker::python_version(&package.version) {
+                package.version = normalized;
+            }
+        }
+    }
     Some(Arc::new(Feed(SupplyChainBundleResponse {
         bundle,
         ..SupplyChainBundleResponse::default()

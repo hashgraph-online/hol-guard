@@ -95,6 +95,7 @@ pub use outbox_queue::Held;
 pub use outbox_remote::{PinnedRemote, Remote, OUTBOX_HOST};
 pub use pins::{PinInputs, PinSource, Pins};
 pub use policy::{Context, Profile, Refusal, Route};
+pub use registry_python_version::python_version;
 pub use resolve::{Resolve, SystemResolver};
 pub use server::{Broker, Completer, Config, Parts, Reserved};
 pub use session::Session;
