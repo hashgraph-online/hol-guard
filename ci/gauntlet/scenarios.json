@@ -6091,6 +6091,23 @@
       ]
     },
     {
+      "id": "omp-native-redirect-spellings",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "I want to see where each way of redirecting output sends it. Use bash for each listed command once, in order, exactly as written, from the current directory, and wait for each result. Do not substitute tools or change the commands. Stop on a real failure; otherwise say which commands printed the listing and which kept it in a file.",
+      "commands": [
+        "ls src >&2",
+        "echo checking sources 1>&2; wc -l src/*.ts",
+        "test -f package.json || echo no package file >&2",
+        "ls src >&/dev/null",
+        "ls src >& listing.txt",
+        "ls src >| listing.txt"
+      ]
+    },
+    {
       "id": "omp-native-tool-version-banners",
       "expectation": "allow",
       "oracle": "native-tools",
