@@ -114,6 +114,8 @@ def _task_timestamp(value: object) -> bool:
 
 
 def _duration(value: object) -> bool:
+    if isinstance(value, _RoundedFraction):
+        return value.exact >= 0 and value.exact == value.exact.to_integral_value()
     return (type(value) is int or (type(value) is float and value.is_integer())) and value >= 0
 
 
