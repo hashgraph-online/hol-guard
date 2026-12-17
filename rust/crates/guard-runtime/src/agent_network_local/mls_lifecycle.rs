@@ -1,9 +1,9 @@
 use super::core::{gate, invite_key_pair, load, save};
 use super::delivery::{bounded_ascii, envelope_signing_bytes};
 use super::*;
-use crate::agent_network_mls::{
-    join_group_from_serialized, private_commit_epoch, LocalMlsGroup, LocalMlsMember,
-};
+#[cfg(test)]
+use crate::agent_network_mls::join_group_from_serialized;
+use crate::agent_network_mls::{private_commit_epoch, LocalMlsGroup, LocalMlsMember};
 use base64::Engine;
 
 const MEMBERSHIP_UPDATE_LIMIT: usize = 32;
@@ -317,8 +317,15 @@ pub(crate) fn join_material(
     let member =
         LocalMlsMember::from_encrypted_snapshot(state.device_key_id.as_bytes(), &member_snapshot)
             .map_err(|_| (409, json!({"error":"network_mls_identity_invalid"})))?;
-    let group = join_group_from_serialized(member, welcome, network_id.as_bytes(), tree)
+    let group = member
+        .accept_invitation(welcome, network_id.as_bytes(), tree)
         .map_err(|_| (403, json!({"error":"network_mls_welcome_invalid"})))?;
+    let remaining = Zeroizing::new(
+        member
+            .encrypted_snapshot()
+            .map_err(|_| (500, json!({"error":"network_mls_snapshot_failed"})))?,
+    );
+    state.mls_member_snapshot = Some(encode(&remaining));
     let snapshot = group
         .snapshot()
         .map_err(|_| (500, json!({"error":"network_mls_snapshot_failed"})))?;

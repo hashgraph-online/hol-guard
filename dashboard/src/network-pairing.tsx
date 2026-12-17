@@ -9,6 +9,7 @@ import {
   applyAgentNetworkMembershipUpdate,
   connectAgentNetworkRelay,
   createAgentNetworkJoinRequest,
+  GuardRequestResolutionError,
   joinAgentNetwork,
   listAgentNetworkMembershipUpdates,
   prepareAgentNetworkInvite,
@@ -205,9 +206,15 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
       const reply = await joinAgentNetwork(invite, invite.owner_fingerprint_sha256);
       if (reply.state !== "joined" || reply.network_id !== invite.network_id) throw new Error("Unexpected Cluster");
       onJoined(reply.network_id);
-    } catch {
+    } catch (reason) {
       setConfirmed(false);
-      onUnconfirmed();
+      if (reason instanceof GuardRequestResolutionError && reason.status === 403 &&
+          reason.payload?.error === "network_mls_welcome_invalid") {
+        setRequest(null);
+        setHasInvite(false);
+        setInviteText("");
+        setError("This invite didn’t work on this device. Each request works once. Create a new request and ask the owner to check the member list before inviting you again.");
+      } else onUnconfirmed();
     } finally {
       setPending(null);
     }
