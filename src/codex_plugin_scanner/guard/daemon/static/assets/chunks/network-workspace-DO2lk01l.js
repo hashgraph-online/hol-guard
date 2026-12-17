@@ -533,6 +533,9 @@ function checkEarlierEnrollment(legacy_runtime_id) {
 function connectAgentNetworkEnrollment(intent_id, runtime_id, agent_ref) {
   return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
 }
+function sameProject(scope, prior) {
+  return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
+}
 function matchesNetwork(binding, networkId) {
   const value = binding;
   return value?.network_id === networkId && typeof value.recipient_key_id === "string" && !!value.recipient_key_id && typeof value.effect_digest === "string" && /^[a-f0-9]{64}$/.test(value.effect_digest);
@@ -585,7 +588,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       setLoadingNames(false);
     }
   }
-  const [scopeId, setScope] = reactExports.useState("");
+  const [project, setProject] = reactExports.useState();
   const [text, setText] = reactExports.useState("");
   const [work, setWork] = reactExports.useState(null);
   const [envelope, setEnvelope] = reactExports.useState(null);
@@ -618,7 +621,17 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     setConfirm(false);
     setError("Recipient changed. Choose who should receive your draft again.");
   }, [recipient, chosen, binding, busy]);
-  const workspace = workspaces.find((scope) => scope.scope_id === scopeId);
+  const workspace = workspaces.find((scope) => sameProject(scope, project));
+  const currentProject = reactExports.useRef(workspace);
+  reactExports.useLayoutEffect(() => {
+    currentProject.current = workspace;
+    if (!project || workspace) return;
+    setProject(void 0);
+    if (binding) return;
+    resetSend();
+    setConfirm(false);
+    setError("Project access changed. Choose a project again to review your draft.");
+  }, [project, workspace, binding]);
   const size = encoder.encode(text).length;
   const fits = size <= noteByteLimit && noteFitsRelay(text, sender);
   const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
@@ -672,7 +685,8 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     }
   }
   async function send(proof) {
-    if (!canPrepare || !chosen) return;
+    if (!canPrepare || !chosen || !workspace) return;
+    const stillReviewed = () => composer.current && sameProject(workspace, currentProject.current) && currentRecipient.current?.uaid === chosen.uaid && currentRecipient.current.key_id === recipientKeyId;
     setCanceled(false);
     setBusy(true);
     setError(null);
@@ -689,12 +703,12 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1e3).toISOString(),
           text
         };
-        if (!composer.current) return;
+        if (!stillReviewed()) return;
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, sender, ...content }).catch((error2) => {
           if (sender) throw new DraftError("Guard couldn’t prepare this message. Check your work name, project and Cluster keys. Refresh names if your profile changed.");
           throw error2;
         });
-        if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid || currentRecipient.current.key_id !== recipientKeyId) {
+        if (!stillReviewed()) {
           onOutboxChange?.();
           return;
         }
@@ -715,7 +729,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       }
       const approved = await ask("workspace-grant", {
         action: "approve_network_context_send",
-        scope_id: scopeId,
+        scope_id: workspace.scope_id,
         recipient_uaid: chosen.uaid,
         envelope: packet
       }, proof).catch((failure) => {
@@ -724,8 +738,9 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
       });
-      if (!composer.current) {
+      if (!stillReviewed()) {
         onOutboxChange?.();
+        if (composer.current) setError("Access changed during approval. Check pending sends before retrying.");
         return;
       }
       const status = approved.status;
@@ -862,8 +877,11 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           "select",
           {
             id: `${id}-project`,
-            value: scopeId,
-            onChange: (event) => setScope(event.target.value),
+            value: workspace?.scope_id ?? "",
+            onChange: (event) => {
+              setProject(workspaces.find((scope) => scope.scope_id === event.target.value));
+              setError(null);
+            },
             className: "min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm",
             children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a project" }),
@@ -1035,9 +1053,6 @@ function currentWork(proposal, work) {
 function projectLabel(scope) {
   const app = scope.app === "dashboard" ? "Every app" : harnessDisplayName(scope.app);
   return scope.workspace + " · " + (app === "Unknown app" ? scope.app : app);
-}
-function sameProject(scope, prior) {
-  return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
 }
 function matchesSource(review, proposal) {
   const source = proposal?.verified_source;
