@@ -8,10 +8,10 @@ test("Swarm opens the scoped picker and a change of focus invalidates the select
     expect(route.request().postDataJSON()).toEqual({ list_owned: true, offset: 0 });
     return route.fulfill({ json: { agents: reads++ ? [] : [{ name: "Research", uaid }], more: false } });
   });
-  await page.goto("/networks/alpha?guardDaemon=http://127.0.0.1:4175");
+  await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
   await page.getByRole("button", { name: "Add an agent" }).click();
   await expect(page.getByRole("heading", { name: "Register an agent with Broker" })).toBeFocused();
-  await expect(page.getByLabel("Network for registration")).toBeDisabled();
+  await expect(page.getByLabel("Cluster for registration")).toBeDisabled();
   await page.getByLabel(/Link an existing agent/).check();
   await page.getByRole("combobox", { name: "Registered agent" }).selectOption({ label: "Research" });
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
@@ -86,7 +86,7 @@ for (const lost of [false, true]) test(`an owned identity recovers after ${lost 
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Register an agent with Broker" });
   await expect(panel.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
-  await expect(panel.getByLabel("Network for registration")).toHaveValue("alpha");
+  await expect(panel.getByLabel("Cluster for registration")).toHaveValue("alpha");
   await panel.getByLabel(/Link an existing agent/).check();
   await panel.getByRole("combobox", { name: "Registered agent" }).selectOption({ label: "Research" });
   await expect(panel.getByLabel("Agent name")).toHaveValue("Research");

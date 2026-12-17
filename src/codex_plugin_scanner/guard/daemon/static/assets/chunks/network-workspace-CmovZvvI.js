@@ -1,7 +1,7 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-k9XAxsxn.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-COkswn56.js","assets/chunks/composer-DyBvVt-l.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-CFAvUuDB.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-COkswn56.js","assets/chunks/composer-DyBvVt-l.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, B as Badge, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, p as fetchWithGuardAuth, S as SettingsSaveProofModal, q as prepareAgentNetworkContext, s as ask, t as submitAgentNetworkHookEffect, v as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, w as fetchSettings, x as harnessDisplayName, y as previewAgentNetworkContext, z as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, C as createAgentNetworkJoinRequest, D as joinAgentNetwork, E as prepareAgentNetworkInvite, F as refreshAgentNetworkKeys, G as listAgentNetworkMembershipUpdates, I as applyAgentNetworkMembershipUpdate, J as connectAgentNetworkRelay, a as HiMiniCommandLine, K as fetchAgentNetworkStatus, L as fetchAgentNetworkContextProposals, M as fetchAgentNetworkAgents, N as fetchAgentNetworkAudit, O as fetchAgentNetworkRecovery, P as NetworkUnavailable, W as WorkspacePageHeader, Q as HiMiniBeaker, R as SectionLabel, U as acknowledgeAgentNetworkRecovery, V as createAgentNetwork, X as registerAgentNetworkAgent, Y as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { Q as QRCode } from "./index-CvgQ7WCf.js";
-import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-C9-MNuhe.js";
+import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-BqJca-Pd.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-COkswn56.js";
 function NetworkStart({ navigate }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "grid items-center gap-4 py-3 sm:py-8 lg:grid-cols-2 lg:gap-8 lg:py-16", "aria-labelledby": "network-start", children: [
@@ -39,17 +39,29 @@ function NetworkStart({ navigate }) {
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "flex items-center gap-1.5 text-sm font-semibold text-brand-dark", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniLockClosed, { "aria-hidden": "true" }),
-        " This device · Networks alpha"
+        " This device · Clusters alpha"
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { id: "network-start", className: "mt-3 max-w-[17ch] text-balance text-3xl font-semibold tracking-tight text-brand-dark sm:text-4xl xl:text-5xl", children: "Who do you want to work with?" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 max-w-md text-base leading-relaxed text-slate-700", children: "Start a private space for your agents and teammates, or join one with an invite. You choose what to share." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 flex flex-wrap items-center gap-2", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { className: "bg-blue-700! hover:bg-blue-800!", onClick: () => navigate("/networks/new"), children: "Create a Network" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => navigate("/networks/join"), children: "Join a Network" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { className: "bg-blue-700! hover:bg-blue-800!", onClick: () => navigate("/clusters/new"), children: "Create a Cluster" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => navigate("/clusters/join"), children: "Join a Cluster" })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 max-w-md text-sm leading-6 text-slate-600", children: "Messages are encrypted end to end. The relay can see delivery details, but can’t read your messages." })
     ] })
   ] });
+}
+function sectionCopy(tab, inNetwork) {
+  if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
+  if (tab === "agents") return ["Members and trust", "Verify fingerprints and capabilities before an agent can share context."];
+  if (tab === "context") return ["Quarantined context proposals", "Review packages from verified Cluster members before keeping them in CIGAR."];
+  if (tab === "work") {
+    let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
+    if (inNetwork) detail = "Requests admitted from this Cluster. Each run needs local approval.";
+    return ["Bounded delegation", detail];
+  }
+  if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
+  return ["Local audit", "Receipts contain decisions and digests without conversation content."];
 }
 function ambiguousLabels(labels2) {
   const key = (label2) => label2.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
@@ -144,7 +156,7 @@ function NetworkAgentRecord({ agent, change }) {
     ] })
   ] });
 }
-const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-k9XAxsxn.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
+const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-CFAvUuDB.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
 const controls = {
   awaiting_approval: ["cancel"],
   approved: ["cancel"],
@@ -195,7 +207,7 @@ function NetworkWorkRow({ work, busy, onAction, onReview, now = Date.now(), posi
       work.origin && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-1 break-all text-sm text-slate-600", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Request details" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-          "Network ",
+          "Cluster ",
           work.origin.network_id,
           " · Epoch ",
           work.origin.epoch
@@ -375,7 +387,7 @@ async function sha256(bytes) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 async function workDocument(draft, epoch, network, recipient) {
-  if (!validWork(draft, epoch)) throw new Error("Check the pack, budget and Network keys.");
+  if (!validWork(draft, epoch)) throw new Error("Check the pack, budget and Cluster keys.");
   const packageId = crypto.randomUUID().replaceAll("-", "");
   const expiresAt = new Date(Date.now() + draft.minutes * 6e4).toISOString();
   const identity = JSON.stringify(["guard-work-cancel/v1", network, epoch, recipient, packageId]);
@@ -470,7 +482,7 @@ class NetworkAuthorizationUnavailable extends Error {
 }
 class NetworkAlphaAccessRequired extends Error {
   constructor() {
-    super("This device needs current Networks alpha access. Ask your alpha administrator to renew access for this build, then try again.");
+    super("This device needs current Clusters alpha access. Ask your alpha administrator to renew access for this build, then try again.");
   }
 }
 class NetworkSelectionChanged extends Error {
@@ -617,7 +629,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     setEnvelope(null);
     setExpiresAt("");
     setConfirm(false);
-    setError("Network keys changed. Your draft is saved here. Review it again before sending.");
+    setError("Cluster keys changed. Your draft is saved here. Review it again before sending.");
   }, [epoch, binding, busy, envelope]);
   function finish(approved) {
     setFinished((previous) => /* @__PURE__ */ new Set([...previous, approved.effect_digest]));
@@ -656,7 +668,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     if (failure instanceof DraftError || failure instanceof AgentNetworkContextApprovalStaleError) {
       setError(failure.message);
     } else {
-      setError(approved ? "Guard couldn’t confirm the send. Resuming delivery checks the relay and retries the same message if needed." : "Guard couldn’t prepare this message. Check your project and Network keys before trying again.");
+      setError(approved ? "Guard couldn’t confirm the send. Resuming delivery checks the relay and retries the same message if needed." : "Guard couldn’t prepare this message. Check your project and Cluster keys before trying again.");
     }
   }
   async function send(proof) {
@@ -679,7 +691,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         };
         if (!composer.current) return;
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, sender, ...content }).catch((error2) => {
-          if (sender) throw new DraftError("Guard couldn’t prepare this message. Check your work name, project and Network keys. Refresh names if your profile changed.");
+          if (sender) throw new DraftError("Guard couldn’t prepare this message. Check your work name, project and Cluster keys. Refresh names if your profile changed.");
           throw error2;
         });
         if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid || currentRecipient.current.key_id !== recipientKeyId) {
@@ -688,7 +700,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         }
         packet = draft.envelope;
         if (currentEpoch.current !== epoch || epoch != null && packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
-          throw new DraftError("Network keys changed. Refresh the Network before sending.");
+          throw new DraftError("Cluster keys changed. Refresh the Cluster before sending.");
         }
         const relayExpiry = typeof packet.expires_at === "string" ? packet.expires_at : "";
         if (work && !(Date.parse(relayExpiry) > Date.now() && Date.parse(relayExpiry) <= Date.parse(content.expiresAt))) {
@@ -808,7 +820,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   else if (work) heading = "Request work";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: composer, className: "mt-5 space-y-3 rounded-xl border border-slate-200 p-4", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { ref: title, tabIndex: -1, className: "font-medium text-brand-dark", children: heading }),
-    incomplete && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Guard couldn’t match some pending sends to this Network. Refresh to check again." }),
+    incomplete && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Guard couldn’t match some pending sends to this Cluster. Refresh to check again." }),
     !binding && recoverable.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Pending context sends", className: "space-y-2", children: recoverable.map((send2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all", children: send2.recipient_uaid }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "info", children: send2.state === "accepted" ? deliveryLabels.accepted : "Awaiting relay confirmation" }),
@@ -898,7 +910,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all font-medium", children: chosen.uaid }),
           ". "
         ] }) : "Guard sends to the selected recipient. ",
-        "Other members have the group keys and could read a copy. For privacy, use a Network with just the two of you."
+        "Other members have the group keys and could read a copy. For privacy, use a Cluster with just the two of you."
       ] }),
       (epoch != null || work) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2", children: [
         "Send",
@@ -975,7 +987,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       !unavailable && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: expiresAt })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
-      !binding && rekeyRequired && !envelope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Network keys before preparing another send." }),
+      !binding && rekeyRequired && !envelope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Cluster keys before preparing another send." }),
       !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy || loadingNames || !canPrepare, onClick: () => {
         if (gate?.enabled) setConfirm(true);
         else void send();
@@ -1047,7 +1059,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
   reactExports.useEffect(() => {
     if (loadedPreview && !preview) {
       setPreview(null);
-      setError("Network keys changed. Review the request again before adding it to Work.");
+      setError("Cluster keys changed. Review the request again before adding it to Work.");
     }
   }, [loadedPreview, preview]);
   const previewRequest = reactExports.useRef(null);
@@ -1167,7 +1179,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       onUpdate(packageId, action === "reject" ? "rejected" : "reported", digest);
       setPreview(null);
     } catch {
-      setError("Guard could not save the review. Refresh the Network and try again.");
+      setError("Guard could not save the review. Refresh the Cluster and try again.");
     } finally {
       setBusy(null);
     }
@@ -1184,11 +1196,11 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       if (!controller.signal.aborted && result.package_id === packageId) {
         const proposal = visible.find((item) => item.package.package_id === packageId);
         if (!result.ciphertext_digest || result.ciphertext_digest !== proposal?.verified_source?.ciphertext_digest) {
-          setError("This package changed. Refresh the Network and review it again.");
+          setError("This package changed. Refresh the Cluster and review it again.");
           return;
         }
         if (proposal?.package.disclosure_class === "work-request-v1" && !currentWork(proposal, result.work)) {
-          setError("This work request changed or expired. Refresh the Network to check it again.");
+          setError("This work request changed or expired. Refresh the Cluster to check it again.");
           return;
         }
         setPreview({
@@ -1210,7 +1222,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
   }
   let projectHint = "Open a saved CIGAR project to admit a package.";
   if (workspaces.some((scope) => scope.network_context_workspace_id)) {
-    projectHint = "Update CIGAR and reopen the project to admit Network evidence.";
+    projectHint = "Update CIGAR and reopen the project to admit Cluster evidence.";
   }
   if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
   if (projectStatus === "unavailable") projectHint = "Saved CIGAR projects are unavailable.";
@@ -1228,7 +1240,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
         gate
       }
     ),
-    visible.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "No context packages have arrived in this Network." }),
+    visible.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "No context packages have arrived in this Cluster." }),
     hasQuarantine && scopes.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("label", { htmlFor: selectId, className: "block text-sm font-medium text-brand-dark", children: "CIGAR project" }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -1366,7 +1378,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
         mode: "verify-save",
         gate,
         title: "Confirm context admission",
-        detail: confirmProject && confirm ? `Import evidence from ${confirm.sender} into ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Network and the package is current.` : "Review the destination project before admitting evidence.",
+        detail: confirmProject && confirm ? `Import evidence from ${confirm.sender} into ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and the package is current.` : "Review the destination project before admitting evidence.",
         confirmLabel: confirmingWork ? "Add to Work for review" : "Admit to CIGAR",
         pending: busy !== null || projectStatus !== "ready",
         error,
@@ -1389,7 +1401,7 @@ function localName(harness, label2) {
   if (harness === "grok") return "Grok CLI";
   return label2;
 }
-function DesktopAppHints({ apps }) {
+function DesktopAppHints({ apps, onReview }) {
   if (!Array.isArray(apps)) return null;
   const names = [];
   if (apps.includes("muse")) names.push("Muse");
@@ -1398,7 +1410,11 @@ function DesktopAppHints({ apps }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Desktop apps", className: "mb-4 space-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "font-semibold text-brand-dark", children: "Desktop apps found on this Mac" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "flex flex-wrap gap-2", children: names.map((name) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "rounded-lg bg-slate-100 px-2 py-1 font-medium", children: name }, name)) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard can’t connect these desktop apps yet. Setting up a terminal tool won’t share messages or files with them." })
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard can’t connect these desktop apps yet. Terminal tools have separate permissions." }),
+    onReview ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Review incoming notes in this Cluster. Nothing is sent to these apps. If you share a note yourself, the app provider may read it." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", type: "button", onClick: onReview, children: "View in Guard" })
+    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a Cluster and open Context to review incoming notes in Guard." })
   ] });
 }
 function NetworkAppChecks({ apps, onCheck, sessions }) {
@@ -1616,7 +1632,7 @@ function useRegistrationName() {
       if (current !== generation.current) return;
       const profiles = result.profiles.filter((p) => p.thisDevice);
       if (!profiles.length) {
-        setMessage("Set up this computer in Networks or type an agent name here.");
+        setMessage("Set up this computer in Clusters or type an agent name here.");
         return;
       }
       setPage({ ...result, profiles });
@@ -1644,7 +1660,7 @@ function useRegistrationName() {
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: () => setName(manual), children: "Use another name" })
     ] }),
     consent && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Allow Networks in Guard Cloud to use your work name, or type a name below." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Allow Clusters in Guard Cloud to use your work name, or type a name below." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => {
         if (away.current || document.hidden || !document.hasFocus()) {
           setConsent(false);
@@ -1765,10 +1781,7 @@ function saveConfirmation(confirmation) {
 let enrollmentVersion = 0;
 function NetworkEnrollmentPanel({ status, ...props }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Guard to register agents with Guard Cloud." });
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(DesktopAppHints, { apps: status.desktop_apps }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, networks: status.local_networks ?? [] }, props.scope)
-  ] });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, networks: status.local_networks ?? [] }, props.scope);
 }
 function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
   const id = reactExports.useId();
@@ -1833,7 +1846,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
   function failure(reason, uncertain = false) {
     if (reason instanceof NetworkConsentRequired) {
       setNeedsConsent(true);
-      setError("Choose Networks when you connect Guard Cloud. You’ll confirm any fee separately.");
+      setError("Choose Clusters when you connect Guard Cloud. You’ll confirm any fee separately.");
     } else if (reason instanceof NetworkAlphaAccessRequired) {
       setError(reason.message);
     } else if (reason instanceof NetworkSelectionChanged) {
@@ -1876,7 +1889,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
         }
         if (!verified.confirmed && verified.runtime_id === null && (verified.expired || verified.cancelled)) {
           if (loadConfirmation()?.intent_id !== previous.intent_id || !saveConfirmation()) throw new NetworkSelectionChanged();
-          setError(previous.quote_id === null ? "The link preview ended. Review the existing identity again to check ownership for free." : verified.cancelled ? "The selected run or Network is unavailable. Choose another before requesting a quote." : "That quote expired before Guard confirmed it. Request a fresh quote.");
+          setError(previous.quote_id === null ? "The link preview ended. Review the existing identity again to check ownership for free." : verified.cancelled ? "The selected run or Cluster is unavailable. Choose another before requesting a quote." : "That quote expired before Guard confirmed it. Request a fresh quote.");
         } else {
           const receipt = verified.runtime_id ? { ...previous, runtime_id: verified.runtime_id } : previous;
           setRuntime((current2) => current2?.runtime_id === receipt.runtime_id ? current2 : void 0);
@@ -2150,14 +2163,14 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
           },
           children: [
             sessions && !saved && !locked && !connected && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-              agents.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a session you started in Swarm. You’ll review the agent and Network before registering." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+              agents.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a session you started in Swarm. You’ll review the agent and Cluster before registering." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
                   "No local agent is ready to link. ",
                   local?.guidance
                 ] }),
                 openSwarm && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: openSwarm, children: "Open Swarm" })
               ] }),
-              !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Network to continue." }),
+              !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Cluster to continue." }),
               agents.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || loading || !!quote || needsConsent, className: "grid min-w-0 gap-3 sm:grid-cols-2", children: [
                 agent && !agents.some((a) => a.ref === agent) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "That run is no longer available. Choose another managed agent." }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
@@ -2168,9 +2181,9 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
                   ] })
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
-                  "Network for registration",
+                  "Cluster for registration",
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { disabled: !!scope, className: field, value: destination ? network : "", onChange: (e) => setNetwork(e.target.value), children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a Network" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a Cluster" }),
                     networks.map((n) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: n.network_id, children: networkLabel(n) }, n.network_id))
                   ] })
                 ] }),
@@ -2247,7 +2260,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
             ] }),
             runtime?.registration === "pending" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: runtime.awaiting_credits ? "Add credits to your Broker account. Registration will resume when the balance covers the quote." : "Registration is pending." }),
             (registered || connected) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: connected ? "Agent connected. It can use the relay when it joins a Network." : "Agent registered. Connect it to Guard to use the relay." }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: connected ? "Agent connected. It can use the relay when it joins a Cluster." : "Agent registered. Connect it to Guard to use the relay." }),
               runtime?.uaid && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all select-all font-mono", children: runtime.uaid })
             ] }),
             replacement !== void 0 && agents.length > 0 && !connected && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
@@ -2476,13 +2489,13 @@ function ProfileDevices({ scope, profile, refresh }) {
   const request = data && "requestId" in data ? data : void 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 basis-full space-y-3", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { tabIndex: -1, ref: title, className: "font-semibold", children: thisDevice ? "Linked devices" : "Approve on another device" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Linked devices can manage this profile. Network access and messages stay separate." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Linked devices can manage this profile. Cluster access and messages stay separate." }),
     busy && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking devices…" }),
     error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t confirm access. Return to profiles and check the current devices before trying again." }),
     request && Date.parse(request.expiresAt) <= now && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Code expired. Check your profile before requesting another code." }),
     request && Date.parse(request.expiresAt) > now && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-xl bg-slate-50 p-4", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        "On your linked computer, open Networks → Set up or manage profiles. Choose Devices beside ",
+        "On your linked computer, open Clusters → Set up or manage profiles. Choose Devices beside ",
         /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: profile.name }),
         ". Allow only if all three groups match."
       ] }),
@@ -2536,7 +2549,7 @@ function ProfileDevices({ scope, profile, refresh }) {
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: device.current ? "This computer" : "Other computer" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono", children: code(device.id) }),
         !device.current && (confirmed === device.id ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: warning, children: "Unlink the other computer from this profile? Its existing Network access will remain active." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: warning, children: "Unlink the other computer from this profile? Its existing Cluster access will remain active." }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             ActionButton,
             {
@@ -2689,7 +2702,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
       }
       if (input.action === "setup") {
         const connected = result.profiles[0].name === input.name ? "Device connected." : "Already connected. We kept your existing work name. Choose Rename to change it.";
-        setNotice(onInviteSetup ? connected : connected + " Choose a Network to join or create your own.");
+        setNotice(onInviteSetup ? connected : connected + " Choose a Cluster to join or create your own.");
       }
       if (input.action === "create") {
         returnFocus.current = null;
@@ -2726,7 +2739,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniComputerDesktop, { "aria-hidden": "true", className: "size-6" }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1 basis-48", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "font-semibold", children: "This device" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-600", children: inviteExpired ? "Your private profile is separate from the expired invite." : onInviteSetup ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request." : "Your agent apps can stay closed while you set up this device and join a Network. An agent needs an active session and your permission to reply." })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-600", children: inviteExpired ? "Your private profile is separate from the expired invite." : onInviteSetup ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request." : "Your agent apps can stay closed while you set up this device and join a Cluster. An agent needs an active session and your permission to reply." })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", "aria-expanded": open, onClick: () => {
         if (open) return close();
@@ -3014,7 +3027,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
     setError("");
     try {
       const reply = await joinAgentNetwork(invite, invite.owner_fingerprint_sha256);
-      if (reply.state !== "joined" || reply.network_id !== invite.network_id) throw new Error("Unexpected Network");
+      if (reply.state !== "joined" || reply.network_id !== invite.network_id) throw new Error("Unexpected Cluster");
       onJoined(reply.network_id);
     } catch {
       setConfirmed(false);
@@ -3063,7 +3076,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
       invite && profiles && !pending && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: profiles.cloudProfile, inviteExpired: expired, onInviteSetup }) }),
       invite && !expired ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-3 rounded-lg bg-surface-2 p-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: labelClass, children: [
-          "Unverified Network · ",
+          "Unverified Cluster · ",
           /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: invite.display_name })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-700", children: [
@@ -3087,7 +3100,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
         ] })
       ] }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: !invite || !confirmed || expired || busy, onClick: () => void join(), children: pending === "join" ? "Verifying invite…" : "Join verified Network" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: !invite || !confirmed || expired || busy, onClick: () => void join(), children: pending === "join" ? "Verifying invite…" : "Join verified Cluster" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
           setRequest(null);
           setHasInvite(false);
@@ -3132,7 +3145,7 @@ function NetworkInvitePanel({ networkId, name }) {
       !expired && /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-signed-invite", label: "Signed invite", value: JSON.stringify(prepared.invite) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-slate-700", children: "Compare every group with the member over a trusted call." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "block text-sm", children: prepared.invite.owner_fingerprint_sha256.match(/.{4}/g)?.join(" ") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-brand-dark/80", children: "If the Network already has members, send them this membership update so they can continue receiving messages." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-brand-dark/80", children: "If the Cluster already has members, send them this membership update so they can continue receiving messages." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-membership-update", label: "Membership update", value: JSON.stringify(prepared.membershipUpdate) }),
       !prepared.relayQueued ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-brand-dark", role: "status", children: "The relay queue is full. Share this membership update with existing members." }) : null,
       prepared.relayEnabled ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-brand-dark", role: "status", children: "Future membership updates will be sent to this member through the relay." }) : null,
@@ -3197,7 +3210,7 @@ function NetworkMembershipUpdatePanel({ networkId, onApplied }) {
     try {
       const value = JSON.parse(text);
       if (!value || value.network_id !== networkId || typeof value.commit !== "string" || typeof value.mls_commit_signature !== "string") {
-        setResult("Paste a complete membership update for this Network.");
+        setResult("Paste a complete membership update for this Cluster.");
         return;
       }
       const { network_id, commit, mls_commit_signature } = value;
@@ -3206,7 +3219,7 @@ function NetworkMembershipUpdatePanel({ networkId, onApplied }) {
       setResult("Membership updated.");
       onApplied?.();
     } catch {
-      setResult("Guard could not apply this update. Ask the owner for the next update for this Network.");
+      setResult("Guard could not apply this update. Ask the owner for the next update for this Cluster.");
     } finally {
       setPending(false);
     }
@@ -3264,8 +3277,8 @@ function NetworkMembershipUpdateHistory({ networkId, rekeyEpoch, rekeyRequired, 
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     typeof rekeyEpoch === "number" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex flex-wrap items-center gap-3", children: [
-      rekeyRequired && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-700", children: "Refresh the Network keys to keep sending context." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: rekeyPending, onClick: () => void rekey(rekeyEpoch), children: rekeyPending ? "Refreshing keys…" : "Refresh Network keys" })
+      rekeyRequired && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-700", children: "Refresh the Cluster keys to keep sending context." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: rekeyPending, onClick: () => void rekey(rekeyEpoch), children: rekeyPending ? "Refreshing keys…" : "Refresh Cluster keys" })
     ] }),
     rekeyMessage && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-slate-700", role: "status", children: rekeyMessage }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4 text-sm text-brand-dark", onToggle: (event) => {
@@ -3436,7 +3449,7 @@ function NetworkSwarm({ networkName, agents, loading, unavailable }) {
     ] }),
     list ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "block font-semibold text-sm text-brand-dark", children: [
-        "Search this Network",
+        "Search this Cluster",
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
           {
@@ -3456,7 +3469,7 @@ function NetworkSwarm({ networkName, agents, loading, unavailable }) {
         members.length,
         " shown"
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "max-h-96 divide-y divide-slate-200 overflow-auto", "aria-label": "Network agents", children: results.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-all", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "max-h-96 divide-y divide-slate-200 overflow-auto", "aria-label": "Cluster agents", children: results.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-all", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "button",
         {
           type: "button",
@@ -3497,18 +3510,6 @@ function focusNetworkName(node) {
 function focusSetupError(node) {
   if (node && document.activeElement === document.body) node.focus();
 }
-function sectionCopy(tab, inNetwork) {
-  if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
-  if (tab === "agents") return ["Members and trust", "Verify fingerprints and capabilities before an agent can share context."];
-  if (tab === "context") return ["Quarantined context proposals", "Review packages from verified Network members before keeping them in CIGAR."];
-  if (tab === "work") {
-    let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
-    if (inNetwork) detail = "Requests admitted from this Network. Each run needs local approval.";
-    return ["Bounded delegation", detail];
-  }
-  if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
-  return ["Local audit", "Receipts contain decisions and digests without conversation content."];
-}
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
@@ -3522,6 +3523,12 @@ const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", finger
 function NetworkWorkspace(props) {
   const enrollmentScope = useEnrollmentScope(props.cloudProfile, props.cloudWorkspace);
   const currentScope = reactExports.useRef(enrollmentScope);
+  const contextTab = reactExports.useRef(null);
+  function openContext() {
+    setSection({ route, tab: "context" });
+    refreshNetworkStatus();
+    contextTab.current?.focus();
+  }
   reactExports.useLayoutEffect(() => {
     currentScope.current = enrollmentScope;
   }, [enrollmentScope]);
@@ -3540,11 +3547,11 @@ function NetworkWorkspace(props) {
   const [pairing, setPairing] = reactExports.useState(false);
   const [agentForm, setAgentForm] = reactExports.useState(emptyAgentForm);
   const [section, setSection] = reactExports.useState();
-  const route = props.route ?? "/networks";
+  const route = props.route ?? "/clusters";
   const uncertain = reactExports.useSyncExternalStore(subscribeSetup, () => unconfirmedSetup.has(route), () => false);
   let routeNetworkId = null;
-  if (route.startsWith("/networks/")) {
-    const encodedId = route.slice("/networks/".length);
+  if (route.startsWith("/clusters/")) {
+    const encodedId = route.slice("/clusters/".length);
     if (!["new", "join"].includes(encodedId)) {
       try {
         routeNetworkId = decodeURIComponent(encodedId);
@@ -3557,7 +3564,12 @@ function NetworkWorkspace(props) {
   const networkLabel = networkLabels(localNetworks);
   const savedNetwork = !status?.enabled || status.recovery_required ? void 0 : localNetworks.find((network) => network.network_id === routeNetworkId);
   const selectedNetwork = statusUnavailable ? void 0 : savedNetwork;
-  const defaultTab = routeNetworkId ? "swarm" : props.enrollmentAgent && route === "/networks" ? "agents" : "activity";
+  function tabRef(value) {
+    if (value === "context") return contextTab;
+    if (value === "swarm" && selectedNetwork) return focusNetworkName;
+    return void 0;
+  }
+  const defaultTab = routeNetworkId ? "swarm" : props.enrollmentAgent && route === "/clusters" ? "agents" : "activity";
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
   const sendEpoch = selectedNetwork?.mls_epoch;
@@ -3583,12 +3595,12 @@ function NetworkWorkspace(props) {
   }, []);
   const refreshSaved = reactExports.useCallback((uncertainRoute) => {
     refreshNetworkStatus();
-    if (uncertainRoute === "/networks/new") setName("");
+    if (uncertainRoute === "/clusters/new") setName("");
     if (uncertainRoute === route) {
       setMessage(null);
       return;
     }
-    setMessage(!uncertainRoute ? "Network saved. You can open it from All Networks." : "Guard couldn’t confirm the last request. Check your saved Networks before trying again.");
+    setMessage(!uncertainRoute ? "Cluster saved. You can open it from All Clusters." : "Guard couldn’t confirm the last request. Check your saved Clusters before trying again.");
   }, [refreshNetworkStatus, route, props.enabled, props.alphaEligible]);
   const workspace = reactExports.useCallback((node) => {
     if (node) notifyNetworkSaved = refreshSaved;
@@ -3599,10 +3611,10 @@ function NetworkWorkspace(props) {
       notifyNetworkSaved?.();
       return;
     }
-    props.onNavigate(`/networks/${encodeURIComponent(networkId)}`);
+    props.onNavigate(`/clusters/${encodeURIComponent(networkId)}`);
   }
   function checkUnconfirmedSetup() {
-    if (route === "/networks/new") setName("");
+    if (route === "/clusters/new") setName("");
     unconfirmedSetup.add(route);
     setupListeners.forEach((listener) => listener());
     notifyNetworkSaved?.(route);
@@ -3612,7 +3624,7 @@ function NetworkWorkspace(props) {
       setupListeners.forEach((listener) => listener());
       setMessage(null);
     }
-    props.onNavigate("/networks");
+    props.onNavigate("/clusters");
   }
   async function createNetwork() {
     if (creating || !name.trim() || !status?.enabled || statusUnavailable || status.recovery_required) return;
@@ -3716,7 +3728,7 @@ function NetworkWorkspace(props) {
     const request = ++collectionRequests.current.audit;
     void fetchAgentNetworkAudit().then((response) => {
       if (request === collectionRequests.current.audit) setAudit(response.items);
-    }).catch(() => setMessage("Guard could not read local Network audit."));
+    }).catch(() => setMessage("Guard could not read local Cluster audit."));
   }, [activeTab, props.alphaEligible, props.enabled]);
   reactExports.useEffect(() => {
     if (!props.alphaEligible || !props.enabled || activeTab !== "audit") return;
@@ -3725,7 +3737,7 @@ function NetworkWorkspace(props) {
     void fetchAgentNetworkRecovery().then((value) => {
       if (request === collectionRequests.current.recovery) setRecovery(value);
     }).catch(() => {
-      if (request === collectionRequests.current.recovery) setMessage("Guard could not read Network recovery state.");
+      if (request === collectionRequests.current.recovery) setMessage("Guard could not read Cluster recovery state.");
     });
     return () => {
       collectionRequests.current.recovery++;
@@ -3772,30 +3784,30 @@ function NetworkWorkspace(props) {
     ["policies", "Policies"],
     ["audit", "Audit"]
   ];
-  const creatingNetwork = route === "/networks/new";
-  const setup = creatingNetwork || route === "/networks/join";
-  const setupTitle = creatingNetwork ? "Create a Network" : "Join a Network";
-  const firstUse = route === "/networks" && activeTab === "activity" && status?.enabled && !statusUnavailable && !status.recovery_required && status.networks === 0 && !localNetworks.length;
+  const creatingNetwork = route === "/clusters/new";
+  const setup = creatingNetwork || route === "/clusters/join";
+  const setupTitle = creatingNetwork ? "Create a Cluster" : "Join a Cluster";
+  const firstUse = route === "/clusters" && activeTab === "activity" && status?.enabled && !statusUnavailable && !status.recovery_required && status.networks === 0 && !localNetworks.length;
   const showCreation = creatingNetwork && !uncertain && status?.enabled && !statusUnavailable && !status.recovery_required;
   const membership = /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: setup ? "mx-auto max-w-2xl" : "rounded-2xl border border-brand-dark/10 bg-surface-1 p-6 sm:p-8", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start justify-between gap-4", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-        setup ? /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl sm:text-3xl font-semibold tracking-tight text-brand-dark", children: setupTitle }) : /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "break-all text-xl font-semibold text-brand-dark", children: selectedNetwork ? networkLabel(selectedNetwork) : "Your Networks" }),
-        route === "/networks" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", children: "Create a private space or connect to one you’ve been invited to." }) : null
+        setup ? /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl sm:text-3xl font-semibold tracking-tight text-brand-dark", children: setupTitle }) : /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "break-all text-xl font-semibold text-brand-dark", children: selectedNetwork ? networkLabel(selectedNetwork) : "Your Clusters" }),
+        route === "/clusters" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", children: "Create a private space or connect to one you’ve been invited to." }) : null
       ] }),
-      (routeNetworkId || setup && !showCreation) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: openAllNetworks, children: "All Networks" }),
-      status?.enabled && !statusUnavailable && !status.recovery_required && route === "/networks" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => props.onNavigate("/networks/join"), children: "Join a Network" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => props.onNavigate("/networks/new"), children: "Create a Network" })
+      (routeNetworkId || setup && !showCreation) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: openAllNetworks, children: "All Clusters" }),
+      status?.enabled && !statusUnavailable && !status.recovery_required && route === "/clusters" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => props.onNavigate("/clusters/join"), children: "Join a Cluster" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => props.onNavigate("/clusters/new"), children: "Create a Cluster" })
       ] })
     ] }),
     setup && !status && !statusUnavailable && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking local access…" }),
     setup && uncertain && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", tabIndex: -1, ref: focusSetupError, className: "mt-4 text-brand-dark", children: [
       "Guard couldn’t confirm the ",
-      creatingNetwork ? "new Network" : "join",
-      ". Open All Networks to check what was saved on this device before trying again."
+      creatingNetwork ? "new Cluster" : "join",
+      ". Open All Clusters to check what was saved on this device before trying again."
     ] }),
-    !uncertain && route === "/networks/join" && status?.enabled && !status.recovery_required && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+    !uncertain && route === "/clusters/join" && status?.enabled && !status.recovery_required && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
       NetworkJoinPanel,
       {
         onJoined: (id) => currentScope.current === enrollmentScope ? openNetwork(id) : refreshNetworkStatus(),
@@ -3804,7 +3816,7 @@ function NetworkWorkspace(props) {
       },
       enrollmentScope
     ) }),
-    route === "/networks" && !statusUnavailable && !status?.recovery_required && localNetworks.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Local Networks", className: "mt-5 divide-y divide-brand-dark/15 border-y border-brand-dark/15", children: localNetworks.map((network) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center justify-between gap-x-4 py-3", children: [
+    route === "/clusters" && !statusUnavailable && !status?.recovery_required && localNetworks.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Local Clusters", className: "mt-5 divide-y divide-brand-dark/15 border-y border-brand-dark/15", children: localNetworks.map((network) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center justify-between gap-x-4 py-3", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", "aria-label": networkLabel(network), onClick: () => openNetwork(network.network_id), children: network.display_name }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block break-all px-3 text-xs text-slate-600", children: network.network_id })
@@ -3840,7 +3852,7 @@ function NetworkWorkspace(props) {
       ] })
     ] }) : null,
     selectedNetwork && !selectedNetwork.can_invite ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      selectedNetwork.mls_epoch_update_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-slate-700", role: "status", children: "Ask the Network owner to refresh its keys before you send more context." }),
+      selectedNetwork.mls_epoch_update_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-slate-700", role: "status", children: "Ask the Cluster owner to refresh its keys before you send more context." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         NetworkMembershipUpdatePanel,
         {
@@ -3854,7 +3866,7 @@ function NetworkWorkspace(props) {
       event.preventDefault();
       void createNetwork();
     }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { className: "block text-sm font-semibold text-brand-dark", htmlFor: "network-name", children: "Network name" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { className: "block text-sm font-semibold text-brand-dark", htmlFor: "network-name", children: "Cluster name" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "input",
         {
@@ -3873,20 +3885,20 @@ function NetworkWorkspace(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2 sm:mt-4 flex flex-wrap gap-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: creating, onClick: () => {
           setName("");
-          props.onNavigate("/networks");
+          props.onNavigate("/clusters");
         }, children: "Cancel" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { className: "bg-blue-700! hover:bg-blue-800!", type: "submit", disabled: creating || !name.trim(), children: creating ? "Creating Network…" : "Create Network" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { className: "bg-blue-700! hover:bg-blue-800!", type: "submit", disabled: creating || !name.trim(), children: creating ? "Creating Cluster…" : "Create Cluster" })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "network-start-hint", className: "mt-4 text-base leading-relaxed text-slate-700", children: "Only this device will be connected. You can invite someone or add an agent later." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 flex flex-wrap items-center gap-1 border-t border-slate-200 pt-3 text-sm text-slate-700", children: [
         "Have an invite?",
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: creating, onClick: () => props.onNavigate("/networks/join"), children: "Join a Network" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: creating, onClick: () => props.onNavigate("/clusters/join"), children: "Join a Cluster" })
       ] })
     ] }) : null,
     message ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-brand-dark", role: "status", children: message }) : null,
-    status?.recovery_required && !statusUnavailable && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Recover the local keys before opening a Network." }),
+    status?.recovery_required && !statusUnavailable && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Recover the local keys before opening a Cluster." }),
     statusUnavailable ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex flex-wrap items-center gap-2 text-sm text-brand-dark", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard could not refresh local Networks." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard could not refresh local Clusters." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: refreshNetworkStatus, children: "Retry" })
     ] }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkDiagnostics, { status, unavailable: statusUnavailable, scoped: !!routeNetworkId, network: selectedNetwork })
@@ -3901,8 +3913,8 @@ function NetworkWorkspace(props) {
     ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
       WorkspacePageHeader,
       {
-        title: selectedNetwork ? networkLabel(selectedNetwork) : routeNetworkId ? "Network workspace" : "Networks",
-        description: routeNetworkId ? `Network ${routeNetworkId} · local membership record` : "Manage your private spaces and the agents that use them.",
+        title: selectedNetwork ? networkLabel(selectedNetwork) : routeNetworkId ? "Cluster workspace" : "Clusters",
+        description: routeNetworkId ? `Cluster ${routeNetworkId} · local membership record` : "Manage your private spaces and the agents that use them.",
         actions: /* @__PURE__ */ jsxRuntimeExports.jsxs(Badge, { tone: "warning", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniBeaker, { "aria-hidden": "true" }),
           "Alpha"
@@ -3910,16 +3922,13 @@ function NetworkWorkspace(props) {
       }
     ),
     !routeNetworkId && profiles,
-    /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { className: "flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200", "aria-label": "Network sections", children: tabs.map(([value, label2]) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+    /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { className: "flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200", "aria-label": "Cluster sections", children: tabs.map(([value, label2]) => /* @__PURE__ */ jsxRuntimeExports.jsx(
       "button",
       {
         type: "button",
-        ref: value === "swarm" && selectedNetwork ? focusNetworkName : void 0,
+        ref: tabRef(value),
         "aria-label": value === "swarm" && selectedNetwork ? `Swarm · ${networkLabel(selectedNetwork)}` : void 0,
-        onClick: () => {
-          setSection({ route, tab: value });
-          if (value === "context") refreshNetworkStatus();
-        },
+        onClick: value === "context" ? openContext : () => setSection({ route, tab: value }),
         className: `min-h-11 grow ${routeNetworkId ? "basis-[23%]" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? "border-brand-blue text-blue-700" : "border-transparent text-slate-600"}`,
         "aria-current": activeTab === value ? "page" : void 0,
         children: label2
@@ -3928,10 +3937,10 @@ function NetworkWorkspace(props) {
     )) }),
     showMembershipFirst && membership,
     savedNetwork && activeTab === "agents" && profiles,
-    routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: status ? "This Network is no longer on this device." : "Checking membership…" }),
-    activeTab === "swarm" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-4", "aria-label": "Network Swarm", children: [
+    routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: status ? "This Cluster is no longer on this device." : "Checking membership…" }),
+    activeTab === "swarm" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-4", "aria-label": "Cluster Swarm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-xl font-semibold text-brand-dark", children: "Network agents" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-xl font-semibold text-brand-dark", children: "Cluster agents" }),
         status?.enrollment_auth === "cloud_dpop_v1" && !status.recovery_required && !statusUnavailable && !selectedNetwork.mls_epoch_update_required && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", onClick: () => {
           setSection({ route, tab: "agents" });
           requestAnimationFrame(() => document.querySelector("[data-enrollment-title]")?.focus());
@@ -3961,17 +3970,20 @@ function NetworkWorkspace(props) {
       activeTab === "context" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { epoch: sendEpoch, rekeyRequired: selectedNetwork.mls_epoch_update_required, proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, `${enrollmentScope}:${selectedNetwork.network_id}`),
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { networkId: routeNetworkId, onNavigate: props.onNavigate, active: activeTab === "work" && (!routeNetworkId || !!selectedNetwork) }, routeNetworkId ?? "")
     ] }),
-    activeTab === "agents" && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-      NetworkEnrollmentPanel,
-      {
-        initialAgent: props.enrollmentAgent,
-        scope: routeNetworkId ?? void 0,
-        status,
-        checks: props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp },
-        openSwarm: () => props.onNavigate("/swarm")
-      },
-      enrollmentScope
-    ) }) : null,
+    activeTab === "agents" && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { hidden: statusUnavailable, inert: statusUnavailable, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(DesktopAppHints, { apps: status.desktop_apps, onReview: selectedNetwork ? openContext : void 0 }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        NetworkEnrollmentPanel,
+        {
+          initialAgent: props.enrollmentAgent,
+          scope: routeNetworkId ?? void 0,
+          status,
+          checks: props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp },
+          openSwarm: () => props.onNavigate("/swarm")
+        },
+        enrollmentScope
+      )
+    ] }) : null,
     activeTab === "agents" && rosterState === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard could not read the live agent roster." }),
     activeTab === "agents" && (!routeNetworkId || selectedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", "aria-live": "polite", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-dashed border-slate-300 p-4", children: [
@@ -3984,7 +3996,7 @@ function NetworkWorkspace(props) {
         ] }),
         registering ? /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: pairing, className: "mt-4 grid min-w-0 gap-3 sm:grid-cols-2", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid gap-2 text-sm sm:col-span-2", children: [
-            "Destination Network",
+            "Destination Cluster",
             /* @__PURE__ */ jsxRuntimeExports.jsxs(
               "select",
               {
@@ -3993,7 +4005,7 @@ function NetworkWorkspace(props) {
                 value: registrationNetwork?.network_id ?? "",
                 onChange: (event) => setDestination(event.target.value),
                 children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a Network" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a Cluster" }),
                   localNetworks.map((network) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: network.network_id, children: [
                     network.display_name,
                     " · ",
@@ -4012,7 +4024,7 @@ function NetworkWorkspace(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "sm:col-span-2 flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: !canRegister || Object.values(agentForm).some((value) => !value.trim()), onClick: pairAgent, children: pairing ? "Registering…" : "Register securely" }) })
         ] }) : null
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4 space-y-3", children: rosterState === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Loading registered runtimes…" }) : rosterState !== "ready" ? null : roster.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: routeNetworkId ? "No registered agents in this Network." : "No runtimes are registered on this device." }) : roster.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4 space-y-3", children: rosterState === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Loading registered runtimes…" }) : rosterState !== "ready" ? null : roster.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: routeNetworkId ? "No registered agents in this Cluster." : "No runtimes are registered on this device." }) : roster.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsx(
         NetworkAgentRecord,
         {
           agent,
@@ -4022,7 +4034,7 @@ function NetworkWorkspace(props) {
       )) })
     ] }) : null,
     activeTab === "audit" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", "aria-live": "polite", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "space-y-3", children: audit.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "No local Network audit events yet." }) : audit.map((event) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-200 p-4", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "space-y-3", children: audit.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "No local Cluster audit events yet." }) : audit.map((event) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-200 p-4", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-medium text-brand-dark", children: [
           event.action,
           " · ",
@@ -4036,7 +4048,7 @@ function NetworkWorkspace(props) {
         ] })
       ] }, event.event_id)) }),
       recovery?.required ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-amber-900", children: "Local Network recovery is required." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-amber-900", children: "Local Cluster recovery is required." }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-amber-800", children: "Verify the encrypted state before resuming member activity." }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void acknowledgeAgentNetworkRecovery().then((value) => {
           collectionRequests.current.recovery++;

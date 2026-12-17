@@ -50,7 +50,11 @@ pub(crate) fn tls(
 ) -> Event {
     let deny = |refusal| audit::refusal_event(&session.id, refusal, Some(destination));
     let (
-        Route::WebRead | Route::Credential(_) | Route::Outbox | Route::Registry(_),
+        Route::WebRead
+        | Route::Credential(_)
+        | Route::Screened(_)
+        | Route::Outbox
+        | Route::Registry(_),
         Host::Name(name),
     ) = (route, &destination.host)
     else {
@@ -116,7 +120,7 @@ pub(crate) fn tls(
         Route::Credential(_) if registry_artifact => {
             crate::registry_fetch::fetch(&mut box_tls, &request)
         }
-        Route::Credential(_) => lend::forward(&mut box_tls, &request, &body),
+        Route::Credential(_) | Route::Screened(_) => lend::forward(&mut box_tls, &request, &body),
         Route::Outbox => crate::outbox_serve::local(&mut box_tls, &request, &body),
         Route::Registry(_) => crate::registry_fetch::fetch(&mut box_tls, &request),
         _ => web_read(&mut box_tls, &request),
@@ -244,7 +248,7 @@ pub(crate) fn plain(
         Route::Deny(refusal) => deny(&mut stream, 403, refusal),
         // A mediated registry is read only over TLS, where the broker can
         // check what it hands on.
-        Route::Credential(_) | Route::Outbox | Route::Registry(_) => {
+        Route::Credential(_) | Route::Screened(_) | Route::Outbox | Route::Registry(_) => {
             deny(&mut stream, 502, Refusal::Upstream)
         }
         Route::WebRead => {

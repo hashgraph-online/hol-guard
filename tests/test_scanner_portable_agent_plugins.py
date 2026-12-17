@@ -448,6 +448,55 @@ def test_portable_skill_local_references_keep_repository_relative_paths(tmp_path
     ] == ["partial"]
 
 
+def test_portable_diagnostic_locations_drop_private_selectors(tmp_path, monkeypatch):
+    _write_plugin(tmp_path / "nested")
+    diagnostics = [
+        {"level": "error", "code": "mcp_url_invalid", "path": "mcp.json#/mcpServers/private-name"},
+        {"level": "error", "code": "skill_name_invalid", "path": "skills/private-name/SKILL.md"},
+    ]
+    monkeypatch.setattr(plugin_kit, "kit_request", lambda _: {"passed": False, "diagnostics": diagnostics})
+    result = scan_plugin(tmp_path, OPTIONS)
+    locations = {item.rule_id: item.file_path for item in result.findings if item.source == "agent-plugins-conformance"}
+    assert locations == {
+        "AGENT_PLUGINS_MCP_URL_INVALID": "nested/mcp.json",
+        "AGENT_PLUGINS_SKILL_NAME_INVALID": "nested/skills",
+    }
+    assert "private-name" not in repr(result.findings)
+
+
+@pytest.mark.parametrize(
+    ("passed", "extra"),
+    [
+        (True, [None]),
+        (True, [{"code": "invalid code", "level": "warning"}]),
+        (True, [{"code": "mcp_url_invalid", "level": "error"}]),
+        (True, [{"code": "mcp_url_invalid", "level": "unknown"}]),
+        (False, []),
+    ],
+)
+def test_inconsistent_portable_report_is_partial_and_keeps_valid_diagnostics(tmp_path, monkeypatch, passed, extra):
+    _write_plugin(tmp_path)
+    warning = {"level": "warning", "code": "version_not_semver", "path": "plugin.json"}
+    report = {"passed": passed, "diagnostics": [warning, *extra]}
+    monkeypatch.setattr(plugin_kit, "kit_request", lambda _: report)
+    result = scan_plugin(tmp_path, OPTIONS)
+    integration = next(item for item in result.integrations if item.name.startswith("agent-plugins-conformance:"))
+    assert integration.status == "partial" and "conformant" not in integration.metadata
+    check = next(c for group in result.categories for c in group.checks if c.name == "Agent Plugins 1.0 conformance")
+    assert not check.completed and not check.passed
+    assert check.findings[0].rule_id == "AGENT_PLUGINS_VERSION_NOT_SEMVER"
+
+
+@pytest.mark.parametrize("errors", [0, False, 1, None])
+def test_portable_summary_requires_matching_integer_counts(tmp_path, monkeypatch, errors):
+    _write_plugin(tmp_path)
+    report = {"passed": True, "diagnostics": [], "summary": {"errors": errors, "warnings": 0}}
+    monkeypatch.setattr(plugin_kit, "kit_request", lambda _: report)
+    result = scan_plugin(tmp_path, OPTIONS)
+    integration = next(item for item in result.integrations if item.name.startswith("agent-plugins-conformance:"))
+    assert integration.status == ("completed" if type(errors) is int and errors == 0 else "partial")
+
+
 def test_wrong_plugin_spec_has_a_redacted_conformance_finding(tmp_path, monkeypatch):
     _write_plugin(tmp_path / "nested", **{"$schema": SCHEMA.replace("1.0.0", "2.0.0")})
     monkeypatch.setattr(

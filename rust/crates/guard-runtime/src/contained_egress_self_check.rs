@@ -36,7 +36,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_millis(1500);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_HEAD_BYTES: usize = 8 * 1024;
 /// Documentation addresses: nothing on the internet answers on them.
-const PUBLIC_V4: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 1);
+/// The broker's audit log names the v4 one apart, so its refusal is never
+/// read as one the run earned.
+const PUBLIC_V4: Ipv4Addr = guard_egress_broker::audit::SELF_CHECK_V4;
 const PUBLIC_V6: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1);
 /// A name under the reserved `.invalid` domain, which never resolves.
 const UNKNOWN_HOST: &str = "guard-self-check.invalid";

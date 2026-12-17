@@ -26,7 +26,7 @@ function accessSummary(review: Review) {
   if (review.propose) notes = "It can read approved notes and suggest new ones for review.";
   else if (review.read) notes = "It can read approved notes only.";
   return notes + (review.saved?.network_context_admission || review.saved?.network_context_workspace_id
-    ? " Results may include reviewed Network context." : "");
+    ? " Results may include reviewed Cluster context." : "");
 }
 
 function sameFiles(paths: string[], reviewed: string[]) {
@@ -128,7 +128,7 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
         if (!scope) {
           const grant = await grantContextWorkspace(workspace, files, credentials, controller.signal, app,
             sharingAllowed ? { read, propose } : undefined);
-          // Only the list response includes the Network permissions needed for the next pairing.
+          // Only the list response includes the Cluster permissions needed for the next pairing.
           scope = appScope(await listContextWorkspaces(controller.signal), workspace, app);
           if (!scope || scope.scope_id !== grant.scope_id || scope.policy_revision !== grant.policy_revision) throw accessChanged();
           onGranted?.(scope);

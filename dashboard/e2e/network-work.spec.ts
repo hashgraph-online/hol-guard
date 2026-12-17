@@ -52,10 +52,10 @@ test("work requests send only bounded terms through the approved context hook", 
     actions.push("submit");
     return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { message_id: envelope.message_id, state: "accepted" } } });
   });
-  await page.getByText("Browse Networks", { exact: true }).click();
-  await page.getByRole("list", { name: "Local Networks" }).getByRole("button", { name: "Design" }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  await page.getByRole("list", { name: "Local Clusters" }).getByRole("button", { name: "Design" }).click();
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" }).click();
+  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" }).click();
   await page.getByRole("combobox", { name: "Recipient" }).selectOption("peer-a");
   await page.getByRole("combobox", { name: "CIGAR project" }).selectOption("scope");
   const refresh = async (next: number) => {
@@ -90,7 +90,7 @@ test("work requests send only bounded terms through the approved context hook", 
   await expect(send).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await send.press("Enter");
-  await expect(page.getByText(/Network keys changed/)).toBeVisible();
+  await expect(page.getByText(/Cluster keys changed/)).toBeVisible();
   expect(actions).toEqual(["encrypt"]);
   stale = false;
   await send.press("Enter");

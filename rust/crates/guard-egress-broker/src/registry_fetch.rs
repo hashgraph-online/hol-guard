@@ -152,6 +152,49 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
     match packages.decide(name, &artifact, &integrity, OffsetDateTime::now_utc()) {
         Decision::Pass => hand_on(box_tls, &read.raw, through),
         Decision::Held(reason) => {
+            // A saved answer for these exact bytes releases them; otherwise
+            // the person gets a review that names the package (GSB-T182).
+            let now = OffsetDateTime::now_utc().unix_timestamp();
+            let age = packages
+                .published(&artifact)
+                .and_then(|published| u64::try_from(now.checked_sub(published)?).ok());
+            let served = crate::package_effect::Served {
+                registry: name,
+                artifact: &artifact,
+                integrity: &integrity.sha512,
+                target: &head.target,
+                body: &read.body,
+            };
+            // A session policy that denies the class is never released by a
+            // saved answer.
+            // A rule scoped to one artifact names the binding's target.
+            let target = crate::package_effect::target_digest(name, &artifact, &integrity.sha512);
+            let denied = target.is_none()
+                || session.context.effect_policy.tier(
+                    guard_contracts::EffectRegistry::built_in(),
+                    crate::package_effect::CLASS,
+                    guard_contracts::EffectTier::HeldCrossing,
+                    target.as_ref().map(|target| target.as_str()),
+                ) == guard_contracts::EffectTier::Denied;
+            let effect = (!denied)
+                .then(|| crate::package_effect::held(&session.id, &served, reason, age))
+                .flatten();
+            let releaser = session.context.release.as_deref();
+            if let Some(effect) = effect.as_ref() {
+                // Saved answers apply whatever the hold list says; only a new
+                // review needs room in it.
+                let may_ask = || packages.reserve_review(&artifact, &integrity.sha512);
+                if crate::effect_release::check_gated(releaser, effect, may_ask).releases() {
+                    let event = hand_on(box_tls, &read.raw, through);
+                    if let Some(releaser) = releaser {
+                        releaser.settled(effect, event.received > 0);
+                    }
+                    return Event {
+                        effect: Some(crate::package_effect::CLASS),
+                        ..event
+                    };
+                }
+            }
             packages.hold(&Hold {
                 artifact,
                 integrity: integrity.sha512,

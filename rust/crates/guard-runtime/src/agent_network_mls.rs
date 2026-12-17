@@ -1,9 +1,9 @@
-//! Alpha-only MLS group state for Agent Networks.
+//! Alpha-only MLS group state for Agent Clusters.
 //!
 //! The broker receives only the serialized MLS wire messages returned by this
 //! module. Credentials, signature keys, ratchet trees, and group secrets stay
 //! in the local Guard process. The feature is deliberately opt-in because the
-//! stable runtime must not advertise or execute Agent Networks.
+//! stable runtime must not advertise or execute Agent Clusters.
 
 use openmls::extensions::RatchetTreeExtension;
 use openmls::key_packages::KeyPackageIn;
@@ -330,7 +330,7 @@ impl LocalMlsGroup {
     }
 
     /// The snapshot contains key material. Store it only in the encrypted
-    /// local Network state and commit it atomically with membership changes.
+    /// local Cluster state and commit it atomically with membership changes.
     pub fn snapshot(&self) -> Result<Zeroizing<Vec<u8>>, String> {
         let snapshot = MlsGroupSnapshot {
             group_id: self.group.group_id().as_slice().to_vec(),
