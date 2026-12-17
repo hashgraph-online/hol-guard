@@ -242,6 +242,7 @@ mod github_workflow_lineage_tests;
 pub mod github_workflow_operations;
 pub mod harness_attribution;
 mod harness_config_names;
+pub use harness_config_names::steers_harness;
 pub mod harness_identity;
 mod home_path_text;
 #[cfg(test)]

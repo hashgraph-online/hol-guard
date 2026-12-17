@@ -57,7 +57,7 @@ fn an_empty_log_says_so() {
     assert_eq!(execute(&options, &mut out), 0);
     assert_eq!(
         String::from_utf8(out).unwrap(),
-        "No sandboxed session has reached outside the sandbox.\n"
+        "No sandboxed session has reached outside the sandbox or changed a file.\n"
     );
     let options = parse(&args(&[
         "verify",

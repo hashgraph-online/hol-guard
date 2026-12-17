@@ -39,6 +39,11 @@ pub struct Event {
     /// carries no phase.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phase: Option<&'static str>,
+    /// The undo-journal session the broker session serves: the journal's
+    /// own digest, never the harness session id. The effect summary joins a
+    /// call's connections with the files it changed through it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
 }
 
 impl Event {
@@ -193,6 +198,7 @@ pub fn event(
         upstream_port: None,
         effect: None,
         phase: None,
+        journal: None,
     }
 }
 
