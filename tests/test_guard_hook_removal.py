@@ -359,7 +359,7 @@ def test_cli_hooks_remove_preserves_user_hooks_after_confirmation(
     home, guard_home, settings = _write_settings(tmp_path)
     scan = Mock(wraps=hook_removal._plan_hook_removal)
     monkeypatch.setattr(hook_removal, "_plan_hook_removal", scan)
-    monkeypatch.setattr(hook_removal_presence, "_native_presence", lambda _affected, _plan: native_outcome)
+    monkeypatch.setattr(hook_removal_presence, "_native_presence", lambda _plan: native_outcome)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
     if native_outcome is None:
         original = settings.read_bytes()
