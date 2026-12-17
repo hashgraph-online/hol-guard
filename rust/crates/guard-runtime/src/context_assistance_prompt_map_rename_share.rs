@@ -4,32 +4,50 @@
 //! list holds left every later file out: the note then told the agent those
 //! files "also need the rename" without their lines, and it opened each one.
 //! Each file now gets an even share first, and lines a file does not need go
-//! to the files before it in order.
+//! to the files before it in order. Only line numbers are kept until a
+//! line is offered, so a file naming the old name on thousands of lines
+//! does not hold thousands of written lines.
 
-/// Offers each file's lines to `fits` for `entries`, up to that file's share
-/// of `limit`. Returns whether every line was offered and fitted, and how
-/// many files had a line fit.
-pub(super) fn shared(
-    lines: Vec<Vec<String>>,
+/// Offers each file's lines, written by `show` from its line numbers, to
+/// `fits` for `entries`, up to that file's share of `limit`. Lines are
+/// offered a round at a time, one per file, so one file's long lines cannot
+/// use up the note's length before a later file lists any; a line that does
+/// not fit is passed over without using the file's share. The list keeps
+/// file order. Returns whether every line fitted, and how many files had a
+/// line fit.
+pub(super) fn shared<F: Copy>(
+    lines: Vec<(F, Vec<usize>)>,
     limit: usize,
+    show: impl Fn(F, usize) -> String,
     entries: &mut Vec<String>,
     fits: &mut impl FnMut(String, &mut Vec<String>, usize) -> bool,
 ) -> (bool, usize) {
-    let wanted: Vec<usize> = lines.iter().map(Vec::len).collect();
-    let mut whole = true;
-    let mut listed = 0;
-    for (file, share) in lines.into_iter().zip(shares(&wanted, limit)) {
-        whole &= share == file.len();
-        let mut shown = false;
-        for entry in file.into_iter().take(share) {
-            let count = entries.len();
-            let fit = fits(entry, entries, count);
-            whole &= fit;
-            shown |= fit;
+    let wanted: Vec<usize> = lines.iter().map(|(_, numbers)| numbers.len()).collect();
+    let given = shares(&wanted, limit);
+    let mut whole = given == wanted;
+    let mut chosen: Vec<Vec<String>> = vec![Vec::new(); lines.len()];
+    let mut shown = vec![0; lines.len()];
+    let mut next = vec![0; lines.len()];
+    let mut taken = entries.len();
+    let mut offered = true;
+    while offered {
+        offered = false;
+        for (index, (file, numbers)) in lines.iter().enumerate() {
+            while shown[index] < given[index] && next[index] < numbers.len() {
+                let number = numbers[next[index]];
+                next[index] += 1;
+                offered = true;
+                if fits(show(*file, number), &mut chosen[index], taken) {
+                    shown[index] += 1;
+                    taken += 1;
+                    break;
+                }
+                whole = false;
+            }
         }
-        listed += usize::from(shown);
     }
-    (whole, listed)
+    entries.extend(chosen.into_iter().flatten());
+    (whole, shown.iter().filter(|count| **count > 0).count())
 }
 
 /// How many of its `wanted` lines each file may list within `limit`: the

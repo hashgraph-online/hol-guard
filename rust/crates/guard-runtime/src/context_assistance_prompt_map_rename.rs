@@ -244,8 +244,7 @@ fn every_line(
         if !found.lines.is_empty() {
             holders.push(file);
         }
-        let lines = found.lines.into_iter();
-        pending.push(lines.map(|number| line_entry(file, number)).collect());
+        pending.push((file, found.lines));
         others.extend(
             found
                 .longer
@@ -264,8 +263,13 @@ fn every_line(
             }
         }
     }
-    // Files with a line in the list; one read whose lines missed the limit is left out.
-    let (mut whole, mut listed) = share::shared(pending, MAX_RENAME_LINES, &mut entries, &mut fits);
+    let (mut whole, mut listed) = share::shared(
+        pending,
+        MAX_RENAME_LINES,
+        line_entry,
+        &mut entries,
+        &mut fits,
+    );
     // A kept-out file's lines go by number alone, never with their text.
     let read = holders.len();
     for file in kept {
