@@ -260,6 +260,25 @@ Each message names the Guard home it checked, and its `hol-guard daemon` command
 Playwright MCP can also be connected without a link from **Connect a driver** under **Browser
 sessions** in the Browser area. Other drivers need the link from this command.
 
+After you confirm, the connect page lists what Guard changed under **What Guard changed**: the settings
+file and the entry, the copy of the earlier file, and the driver version Guard recorded.
+
+If the AI tool was not restarted after connect, it still runs the server it had before. Guard finds
+it, keeps asking about its browser calls, and says "Restart <tool> to finish connecting" in the Browser
+area and in the text the agent gets back.
+
+### Check a connection
+
+```bash
+hol-guard browser doctor
+```
+
+For each AI tool with a browser driver entry, the command checks that the entry starts the driver,
+pins an exact version, runs with `--isolated`, that Guard's hooks are installed in the tool, that the
+tool was restarted after connect, and that Guard's approval center is running. Each failed check
+prints the fix under it, and the command exits 1. `--harness claude-code|codex|cursor` checks one AI
+tool, and `--json` prints the checks as JSON. The command only reads.
+
 The entry Guard adds runs with `--isolated`: the agent gets its own browser with an empty, temporary
 profile and does not see your signed-in Chrome tabs, cookies or saved logins. Guard does not change a
 browser entry that is already in the settings file, and it reports such an entry as already

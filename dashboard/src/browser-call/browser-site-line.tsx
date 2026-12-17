@@ -137,20 +137,26 @@ export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) 
   const looksLike = site.looks_like ?? null;
   const showFlags =
     looksLike !== null || plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
+  let siteContent;
+  if (label !== null) {
+    siteContent = (
+      <>
+        <SiteName label={label} domain={site.registrable_domain ?? null} />
+        {site.address && site.origin !== null && <PageAddress address={site.address} origin={site.origin} />}
+      </>
+    );
+  } else if (site.address_class) {
+    siteContent = (
+      <span className="font-semibold text-brand-dark" data-browser-address-class={site.address_class}>
+        {browserAddressClassLabel(site.address_class)}
+      </span>
+    );
+  } else {
+    siteContent = <span className="text-brand-dark/80">Guard could not tell which site</span>;
+  }
   return (
     <CardRow icon={HiMiniGlobeAlt} label="Site">
-      {label !== null ? (
-        <>
-          <SiteName label={label} domain={site.registrable_domain ?? null} />
-          {site.address && site.origin !== null && <PageAddress address={site.address} origin={site.origin} />}
-        </>
-      ) : site.address_class ? (
-        <span className="font-semibold text-brand-dark" data-browser-address-class={site.address_class}>
-          {browserAddressClassLabel(site.address_class)}
-        </span>
-      ) : (
-        <span className="text-brand-dark/80">Guard could not tell which site</span>
-      )}
+      {siteContent}
       {showFlags && (
         <span className="mt-1.5 flex flex-wrap gap-1.5">
           {looksLike !== null && (
