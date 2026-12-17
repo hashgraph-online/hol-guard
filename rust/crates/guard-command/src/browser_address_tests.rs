@@ -117,3 +117,16 @@ fn the_card_address_adds_the_path_and_drops_direction_controls() {
         None
     );
 }
+
+#[test]
+fn view_source_classifies_the_normalized_inner_address() {
+    assert_eq!(
+        address_class("VIEW-SOURCE:  view-source: file:///demo/preview.html"),
+        Some(BrowserAddressClassV1::LocalFile),
+    );
+    assert_eq!(address_class("view-source: about:blank"), None);
+    assert_eq!(
+        address_class("view-source: view-source: https://example.test/docs"),
+        None,
+    );
+}

@@ -83,12 +83,19 @@ fn scheme(url: &str) -> Option<String> {
 /// The class of `url`, or `None` for an ordinary web address. `view-source:` takes the class of
 /// the address it shows.
 pub(crate) fn address_class(url: &str) -> Option<BrowserAddressClassV1> {
-    let url = browser_read(url);
-    let scheme = scheme(&url)?;
-    let rest = &url[scheme.len() + 1..];
+    let normalized = browser_read(url);
+    let mut url = normalized.as_str();
+    // Keep the same leading-space handling at each wrapper while borrowing
+    // the remaining address instead of building another normalized string.
+    while let Some((prefix, inner)) = url.split_once(':') {
+        if !prefix.eq_ignore_ascii_case("view-source") {
+            break;
+        }
+        url = inner.trim_start_matches(|character: char| character <= ' ');
+    }
+    let scheme = scheme(url)?;
     match scheme.as_str() {
         "http" | "https" | "ws" | "wss" => None,
-        "view-source" => address_class(rest),
         "file" => Some(BrowserAddressClassV1::LocalFile),
         "data" | "blob" => Some(BrowserAddressClassV1::InlineData),
         "javascript" | "vbscript" => Some(BrowserAddressClassV1::Script),
