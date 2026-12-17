@@ -12,7 +12,7 @@ test("local Swarm and a Cluster use the same agent picker without registering", 
   expect(calls).toEqual([]);
 });
 
-test("the shared local task composer returns to the same Cluster without buying", async ({ page }) => {
+for (const identified of [true, false]) test(`the local task composer respects the launch identity (identified=${identified})`, async ({ page }) => {
   const { calls } = await openNetwork(page);
   const agent = makeAgent({ agent_ref: selection.agent_ref });
   let started = false;
@@ -23,7 +23,7 @@ test("the shared local task composer returns to the same Cluster without buying"
   } }));
   await page.route("**/v1/swarm/launch", route => {
     started = true;
-    return route.fulfill({ json: { agent } });
+    return route.fulfill({ json: { agent: identified ? agent : makeAgent({ id: "starting" }) } });
   });
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
   await page.getByRole("button", { name: "Add an agent" }).click();
@@ -36,39 +36,75 @@ test("the shared local task composer returns to the same Cluster without buying"
   await dialog.getByLabel("Project directory").fill("/Projects/guard-dashboard");
   await dialog.getByRole("textbox", { name: "Goal", exact: true }).fill("Review the dashboard");
   await dialog.getByRole("button", { name: "Start agent", exact: true }).click();
-  await expect(page.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
+  await expect(page.getByLabel("Managed agent")).toHaveValue(identified ? selection.agent_ref : "");
+  if (!identified) {
+    await expect(page.getByText(/The task started but isn’t ready/)).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByLabel("Managed agent")).toHaveValue("");
+    await expect(page.getByRole("button", { name: "Get registration quote" })).toBeDisabled();
+  }
   await expect(page.getByLabel("Cluster for registration")).toBeDisabled();
   expect(calls).toEqual([]);
 });
 
-test("an owner can reach private invite instructions from the roster", async ({ page }) => {
+for (const denied of [false, true]) test(`an owner can share steps from the roster (clipboard denied=${denied})`, async ({ page }) => {
   const { calls } = await openNetwork(page);
+  await page.addInitScript(blocked => Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: async (text: string) => {
+      if (blocked) throw new DOMException("Denied", "NotAllowedError");
+      document.body.dataset.copied = text;
+    } },
+  }), denied);
   await page.setViewportSize({ width: 320, height: 680 });
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
-  await page.getByRole("button", { name: "Invite a member", exact: true }).click();
+  await page.getByRole("button", { name: "Review a request" }).click();
   await expect(page.getByRole("heading", { name: "Invite a member" })).toBeFocused();
-  await page.getByText("Show join instructions text").click();
-  await expect(page.getByLabel("Join instructions", { exact: true })).toHaveValue(/Create join request/);
+  await expect(page.locator("body")).not.toHaveAttribute("data-copied");
+  await page.getByRole("button", { name: "Invite a member · Copy steps", exact: true }).click();
+  const steps = await page.locator("#network-invite-steps").inputValue();
+  expect(steps.split("\n").filter(line => line.includes("://"))).toEqual(["hol-guard-desktop://networks/join"]);
+  expect(steps).toContain("Browse Clusters → Join a Cluster → Create join request");
+  expect(steps).not.toMatch(/Labs|alpha|uaid|key_package/i);
+  if (denied) await expect(page.getByLabel("Steps to share")).toHaveValue(steps);
+  else await expect(page.locator("body")).toHaveAttribute("data-copied", steps);
+  await page.getByRole("button", { name: "Review a request" }).click();
+  await expect(page.getByRole("heading", { name: "Invite a member" })).toBeFocused();
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1,
+    local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: false }],
+  } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("button", { name: /Invite a member/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Approve and create invite" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add an agent" })).toBeVisible();
   expect(calls).toEqual([]);
 });
 
-test("Swarm opens the scoped picker and a change of focus invalidates the selection", async ({ page }) => {
+for (const empty of [false, true]) test(`Swarm opens the scoped picker and focus invalidates the selection (empty=${empty})`, async ({ page }) => {
   const { calls } = await openNetwork(page, "manual");
   let reads = 0;
   await page.route("**/broker/register", route => {
     expect(route.request().postDataJSON()).toEqual({ list_owned: true, offset: 0 });
-    return route.fulfill({ json: { agents: reads++ ? [] : [{ name: "Research", uaid }], more: false } });
+    const refreshed = reads++ > 0;
+    const agents = refreshed && empty ? [] : [{ name: refreshed ? "Another agent" : "Research", uaid }];
+    return route.fulfill({ json: { agents, more: false } });
   });
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
   await page.getByRole("button", { name: "Add an agent" }).click();
   await expect(page.getByRole("heading", { name: "Add an agent to a Cluster" })).toBeFocused();
   await expect(page.getByLabel("Cluster for registration")).toBeDisabled();
   await page.getByLabel(/Link an existing agent/).check();
-  await page.getByRole("combobox", { name: "Registered agent" }).selectOption({ label: "Research" });
+  const picker = page.getByRole("combobox", { name: "Registered agent" });
+  await expect(picker).toHaveValue(uaid);
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await expect(page.getByLabel("Agent name", { exact: true })).toHaveCount(0);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByText(/No registered agents found/)).toBeVisible();
+  if (empty) await expect(page.getByText(/No registered agents found/)).toBeVisible();
+  else {
+    await expect(picker.locator("option")).toHaveText(["Choose from your account", "Another agent"]);
+    await expect(picker).toHaveValue("");
+  }
+  await expect(page.getByLabel("Agent name", { exact: true })).toHaveCount(0);
   expect(calls).toEqual([]);
 });
 
@@ -103,7 +139,8 @@ test("free lookup can retry, page and distinguish names without buying", async (
   expect(calls).toEqual([]);
 });
 
-for (const lost of [false, true]) test(`an owned identity recovers after ${lost ? "a lost reply" : "reload"} without a purchase or stored UAID`, async ({ page }) => {
+for (const outcome of ["success", "blur", "lost", "changed", "wrong runtime", "invalid status", "uncertain"]) test(`link and connect an owned identity without a purchase (${outcome})`, async ({ page }) => {
+  const lost = outcome === "lost";
   await page.setViewportSize({ width: 375, height: 800 });
   const { calls, openTab } = await openNetwork(page, "manual");
   const link = { display_name: "Research", declared_provider: "other", link_existing_uaid: uaid };
@@ -125,6 +162,7 @@ for (const lost of [false, true]) test(`an owned identity recovers after ${lost 
       intent_id, display_name: link.display_name, declared_provider: "other", quote_id: null, accepted_fee_credits: 0,
     });
     if (lost) return route.abort();
+    if (outcome === "blur") await page.evaluate(() => window.dispatchEvent(new Event("blur")));
     return route.fulfill({ json: { intent_id, runtime_id: runtimeId, uaid, registration: "linked" } });
   });
   await page.route("**/broker/intent", route => {
@@ -132,20 +170,53 @@ for (const lost of [false, true]) test(`an owned identity recovers after ${lost 
     if (body.check_link) checks++;
     expect(body).toEqual({ intent_id, quote_id: null, ...(body.check_link ? { check_link: true } : {}) });
     if (!linked) return route.fulfill({ json: { runtime_id: null, confirmed: true, expired: false } });
-    return route.fulfill({ json: { runtime_id: runtimeId, confirmed: true, expired: !lost } });
+    const runtime_id = outcome === "changed" ? "42987862-f629-46d6-8242-66e7d74a8584" : runtimeId;
+    const connected = outcome === "invalid status" ? "false" : false;
+    return route.fulfill({ json: { runtime_id, confirmed: true, expired: !lost, connected } });
+  });
+  let pairAttempts = 0;
+  if (outcome === "wrong runtime") await page.route("**/broker/pair", route => route.fulfill({ json: {
+    state: "paired", relay_uaid: uaid, runtime_id: "42987862-f629-46d6-8242-66e7d74a8584",
+  } }));
+  if (outcome === "uncertain") await page.route("**/broker/pair", async route => {
+    pairAttempts++;
+    await page.route("**/broker/intent", intent => intent.fulfill({ json: {
+      runtime_id: runtimeId, confirmed: true, expired: false, connected: true,
+    } }));
+    return route.abort();
   });
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await expect(panel.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
   await expect(panel.getByLabel("Cluster for registration")).toHaveValue("alpha");
   await panel.getByLabel(/Link an existing agent/).check();
-  await panel.getByRole("combobox", { name: "Registered agent" }).selectOption({ label: "Research" });
+  await expect(panel.getByRole("combobox", { name: "Registered agent" })).toHaveValue(uaid);
   await expect(panel.getByLabel("Agent name")).toHaveValue("Research");
   await panel.getByRole("button", { name: "Review existing identity" }).click();
   await expect(panel.getByText(/verify ownership/)).toBeVisible();
-  await panel.getByRole("button", { name: "Link agent for free" }).click();
+  await expect(panel.getByText(/No credits will be spent/)).toBeVisible();
+  expect(calls).toEqual([]);
+  await panel.getByRole("button", { name: "Link and connect for free" }).click();
+  if (outcome === "success") {
+    await expect(panel.getByText(/Agent connected/)).toBeVisible();
+    expect(calls).toEqual([{ action: "pair", body: { intent_id, runtime_id: runtimeId } }]);
+    expect(await page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBeNull();
+    return;
+  }
+  if (["changed", "wrong runtime", "invalid status", "uncertain"].includes(outcome)) {
+    await expect(panel.getByRole("alert")).toContainText(outcome === "uncertain" ? "Connection unconfirmed" : "could not verify");
+    await expect(panel.getByText(/Agent connected/)).toHaveCount(0);
+    if (outcome === "uncertain") {
+      await panel.getByRole("button", { name: "Check saved registration" }).click();
+      await expect(panel.getByText(/Agent connected/)).toBeVisible();
+      expect(pairAttempts).toBe(1);
+    }
+    expect(calls).toEqual([]);
+    return;
+  }
   if (lost) await expect(panel.getByRole("alert")).toBeVisible();
-  else await expect(panel.getByRole("button", { name: "Connect agent" })).toBeVisible();
+  else await expect(panel.getByRole("button", { name: "Connect agent", exact: true })).toBeVisible();
+  expect(calls).toEqual([]);
   expect(await page.evaluate(key => sessionStorage.getItem(key), storageKey)).not.toContain(uaid);
   await page.reload();
   await openTab("Agents");

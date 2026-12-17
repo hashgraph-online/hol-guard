@@ -130,3 +130,22 @@ fn the_strict_profile_adds_the_preset_and_standard_does_not() {
     assert_eq!(web_read_tier(&standard), EffectTier::RoutineCrossing);
     assert_eq!(web_read_tier(&strict), EffectTier::Denied);
 }
+
+#[test]
+fn a_stored_rule_releases_no_held_class_on_an_unattended_host() {
+    let home = tempfile::tempdir().unwrap();
+    let stored = EffectPolicies::new(vec![policy("mcp.tool.held", EffectPolicyOutcome::Silent)]);
+    write(home.path(), &stored).unwrap();
+    let tier = |unattended| {
+        load_on(home.path(), crate::Profile::Standard, unattended)
+            .unwrap()
+            .tier(
+                EffectRegistry::built_in(),
+                "mcp.tool.held",
+                EffectTier::HeldCrossing,
+                None,
+            )
+    };
+    assert_eq!(tier(false), EffectTier::RoutineCrossing);
+    assert_eq!(tier(true), EffectTier::HeldCrossing);
+}

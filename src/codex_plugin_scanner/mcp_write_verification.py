@@ -14,7 +14,13 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
-    from mcp import ClientSession
+    from typing import Protocol
+
+    from mcp.types import CallToolResult
+
+    class WriteSession(Protocol):
+        async def call_tool(self, name: str, arguments: dict[str, object], /) -> CallToolResult: ...
+
 
 WriteOutcome = Literal["verified", "false-success", "tool-error", "unavailable", "observed-no-op", "unexpected-write"]
 _FILE = "probe.txt"
@@ -62,7 +68,7 @@ def _unexpected_change(directory: int, before: os.stat_result, dry_run: bool) ->
 
 
 async def verify_disposable_write(
-    open_local_session: Callable[[Path], AbstractAsyncContextManager[ClientSession]],
+    open_local_session: Callable[[Path], AbstractAsyncContextManager[WriteSession]],
     *,
     allow_disposable_write: bool = False,
     dry_run: bool = False,

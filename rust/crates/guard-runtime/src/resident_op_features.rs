@@ -32,6 +32,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::resident_hook_edge_envelope::FEATURE,
     crate::resident_hook_edge_envelope::SOURCE_ROUTE_FEATURE,
     crate::hook_worker_route::FEATURE,
+    crate::hook_protection_admission_op::FEATURE,
     crate::hook_policy_fence_window_op::POST_TOOL_REVIEW_REFRESH_FEATURE,
     crate::hook_direct_counters::VIA_DAEMON_FEATURE,
     #[cfg(any(unix, windows))]
@@ -374,6 +375,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-hook-removal-sweep-v1",
     crate::hook_removal_presence::FEATURE,
     crate::hook_removal_presence::PLAN_FEATURE,
+    crate::hook_removal_presence::SCOPE_FEATURE,
     crate::hook_payload_facts_op::CLI_ADMISSION_FEATURE,
     crate::hook_payload_facts_op::CLI_ENVIRONMENT_FEATURE,
     crate::hook_cli_input::FEATURE,
