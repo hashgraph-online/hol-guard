@@ -85,10 +85,12 @@ under ADR 0023 until a workspace-write box ships.
    admission, once per call id; a harness with no call id shared by both hook events records no
    admission, so no install enables a shim for it until it does (the approval invariant). A call
    with no receipt goes through the contained sink in the same process, so the sink's own authority
-   check runs before it. The sink runs the box self-check only when the call has egress. For a
-   call the shim sent, a failed check refuses the call with a tool error, since the call stands in
-   for a host run; for any other route it removes network access, as before. A call with no egress
-   runs no self-check yet, which the self-check open check below still names. Only `bash` is linked: the box runs a call as POSIX
+   check runs before it. The sink runs the box self-check before a session's first call with
+   egress, and before a shim call's first call without egress too. A shim call with no egress runs
+   the check offline: only the direct-address, direct-IPv6 and host-loopback probes, recorded apart
+   from the brokered check so an offline pass never stands for it. For a call the shim sent, a
+   failed check refuses the call with a tool error, since the call stands in for a host run; for any
+   other route it removes network access, as before. Only `bash` is linked: the box runs a call as POSIX
    shell text, the way Guard reads it, so a zsh call would run under a shell it was not written for.
    A passed-through rewrite must be the hook's exact quoting of this runtime's sink, run with no
    shell. Harness setup forms other than `-c` (a probe with positional arguments, a script file) are
@@ -150,8 +152,8 @@ Each is a local check against an installed harness, recorded in the harness prof
   Code's shell carries `CLAUDE_CODE_SESSION_ID`, checked equal to the hook's `session_id` in a live
   session. Oh My Pi and Grok still need their variable named.
 - Every shim harness, self-check: a call with no receipt fails closed with a tool error when the box
-  self-check fails, with or without egress, instead of running with network removed. Built for a
-  call with egress. Open for a call without egress, which runs no self-check today.
+  self-check fails, with or without egress, instead of running with network removed. Built: a call
+  without egress runs the offline check.
 - Gemini CLI: a `BeforeTool` hook install, and a one-call session showing the replaced
   `run_shell_command` input is what runs.
 - The harnesses listed as open in the table: shell selection and hook rewrite support.
