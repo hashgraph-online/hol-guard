@@ -130,7 +130,8 @@ test("free lookup can retry, page and distinguish names without buying", async (
   expect(calls).toEqual([]);
 });
 
-for (const lost of [false, true]) test(`an owned identity recovers after ${lost ? "a lost reply" : "reload"} without a purchase or stored UAID`, async ({ page }) => {
+for (const outcome of ["success", "blur", "lost", "changed", "wrong runtime", "uncertain"]) test(`link and connect an owned identity without a purchase (${outcome})`, async ({ page }) => {
+  const lost = outcome === "lost";
   await page.setViewportSize({ width: 375, height: 800 });
   const { calls, openTab } = await openNetwork(page, "manual");
   const link = { display_name: "Research", declared_provider: "other", link_existing_uaid: uaid };
@@ -152,6 +153,7 @@ for (const lost of [false, true]) test(`an owned identity recovers after ${lost 
       intent_id, display_name: link.display_name, declared_provider: "other", quote_id: null, accepted_fee_credits: 0,
     });
     if (lost) return route.abort();
+    if (outcome === "blur") await page.evaluate(() => window.dispatchEvent(new Event("blur")));
     return route.fulfill({ json: { intent_id, runtime_id: runtimeId, uaid, registration: "linked" } });
   });
   await page.route("**/broker/intent", route => {
@@ -159,7 +161,19 @@ for (const lost of [false, true]) test(`an owned identity recovers after ${lost 
     if (body.check_link) checks++;
     expect(body).toEqual({ intent_id, quote_id: null, ...(body.check_link ? { check_link: true } : {}) });
     if (!linked) return route.fulfill({ json: { runtime_id: null, confirmed: true, expired: false } });
-    return route.fulfill({ json: { runtime_id: runtimeId, confirmed: true, expired: !lost } });
+    const runtime_id = outcome === "changed" ? "42987862-f629-46d6-8242-66e7d74a8584" : runtimeId;
+    return route.fulfill({ json: { runtime_id, confirmed: true, expired: !lost } });
+  });
+  let pairAttempts = 0;
+  if (outcome === "wrong runtime") await page.route("**/broker/pair", route => route.fulfill({ json: {
+    state: "paired", relay_uaid: uaid, runtime_id: "42987862-f629-46d6-8242-66e7d74a8584",
+  } }));
+  if (outcome === "uncertain") await page.route("**/broker/pair", async route => {
+    pairAttempts++;
+    await page.route("**/broker/intent", intent => intent.fulfill({ json: {
+      runtime_id: runtimeId, confirmed: true, expired: false, connected: true,
+    } }));
+    return route.abort();
   });
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
@@ -170,9 +184,29 @@ for (const lost of [false, true]) test(`an owned identity recovers after ${lost 
   await expect(panel.getByLabel("Agent name")).toHaveValue("Research");
   await panel.getByRole("button", { name: "Review existing identity" }).click();
   await expect(panel.getByText(/verify ownership/)).toBeVisible();
-  await panel.getByRole("button", { name: "Link agent for free" }).click();
+  await expect(panel.getByText(/No credits will be spent/)).toBeVisible();
+  expect(calls).toEqual([]);
+  await panel.getByRole("button", { name: "Link and connect for free" }).click();
+  if (outcome === "success") {
+    await expect(panel.getByText(/Agent connected/)).toBeVisible();
+    expect(calls).toEqual([{ action: "pair", body: { intent_id, runtime_id: runtimeId } }]);
+    expect(await page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBeNull();
+    return;
+  }
+  if (outcome === "changed" || outcome === "wrong runtime" || outcome === "uncertain") {
+    await expect(panel.getByRole("alert")).toContainText(outcome === "uncertain" ? "Connection unconfirmed" : "could not verify");
+    await expect(panel.getByText(/Agent connected/)).toHaveCount(0);
+    if (outcome === "uncertain") {
+      await panel.getByRole("button", { name: "Check saved registration" }).click();
+      await expect(panel.getByText(/Agent connected/)).toBeVisible();
+      expect(pairAttempts).toBe(1);
+    }
+    expect(calls).toEqual([]);
+    return;
+  }
   if (lost) await expect(panel.getByRole("alert")).toBeVisible();
-  else await expect(panel.getByRole("button", { name: "Connect agent" })).toBeVisible();
+  else await expect(panel.getByRole("button", { name: "Connect agent", exact: true })).toBeVisible();
+  expect(calls).toEqual([]);
   expect(await page.evaluate(key => sessionStorage.getItem(key), storageKey)).not.toContain(uaid);
   await page.reload();
   await openTab("Agents");

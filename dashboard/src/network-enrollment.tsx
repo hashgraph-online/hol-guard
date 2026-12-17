@@ -195,10 +195,31 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
     else if (!list.sessions.length) setError(list.guidance + " Refresh agents when a session is running to connect without paying again.");
     else setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
   }
+  async function connect(version: number, receipt: SavedConfirmation, target: AgentNetworkEnrollment) {
+    if (needsPairCheck()) return;
+    pairing.current = "sending";
+    const verified = await recoverNetworkIntent(receipt.intent_id, receipt.quote_id);
+    if (version !== enrollmentVersion || needsPairCheck()) return;
+    if (verified.confirmed !== true || verified.cancelled || verified.runtime_id !== target.runtime_id || !target.uaid)
+      throw new NetworkSelectionChanged();
+    if (!verified.connected) {
+      const paired = await connectAgentNetworkEnrollment(receipt.intent_id, target.runtime_id, replacement);
+      if (version !== enrollmentVersion || needsPairCheck()) return;
+      if (paired.state !== "paired" || paired.runtime_id !== target.runtime_id || paired.relay_uaid !== target.uaid)
+        throw new NetworkSelectionChanged();
+      if (paired.journal_pending) { reload(); return; }
+    }
+    if (!remember()) setError("Connected. Guard could not remove the receipt from this tab.");
+    setRuntime(undefined);
+    setSaved(undefined);
+    setReplacement(undefined);
+    setConnected(true);
+  }
   async function submit() {
     if (submitting.current || needsConsent || loading) return;
     submitting.current = true;
     const version = ++enrollmentVersion;
+    const deferConnection = () => { pairing.current = "recheck"; };
     setBusy(true);
     setError("");
     try {
@@ -207,21 +228,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
           if (!agents.length) await findReplacement(version);
           return;
         }
-        pairing.current = "sending";
-        const verified = await recoverNetworkIntent(saved.intent_id, saved.quote_id);
-        if (version !== enrollmentVersion || needsPairCheck()) return;
-        if (!verified.confirmed || verified.runtime_id !== runtime.runtime_id) throw new NetworkSelectionChanged();
-        if (!verified.connected) {
-          const paired = await connectAgentNetworkEnrollment(saved.intent_id, runtime.runtime_id, replacement);
-          if (version !== enrollmentVersion || needsPairCheck()) return;
-          if (!runtime.uaid || paired.relay_uaid !== runtime.uaid) throw new NetworkSelectionChanged();
-          if (paired.journal_pending) { reload(); return; }
-        }
-        if (!remember()) setError("Connected. Guard could not remove the receipt from this tab.");
-        setRuntime(undefined);
-        setSaved(undefined);
-        setReplacement(undefined);
-        setConnected(true);
+        await connect(version, saved, runtime);
         return;
       }
       if (!saved && !quote) {
@@ -275,14 +282,16 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
         setSaved(receipt);
         setQuote(undefined);
         setOwned(undefined);
+        window.addEventListener("blur", deferConnection);
         const result = await linkNetworkIdentity(receipt.intent_id, link);
         if (version !== enrollmentVersion) return;
         if (result.intent_id !== receipt.intent_id || result.registration !== "linked"
           || result.uaid !== link.link_existing_uaid || !runtimeIdPattern.test(result.runtime_id)) throw new NetworkSelectionChanged();
         const linked = { ...receipt, runtime_id: result.runtime_id };
-        if (!remember(linked)) setError("Linked. Keep this tab open to finish connecting.");
+        const target: AgentNetworkEnrollment = { ...result, registration: "registered", awaiting_credits: false };
         setSaved(linked);
-        setRuntime({ ...result, registration: "registered", awaiting_credits: false });
+        setRuntime(target);
+        if (remember(linked)) await connect(version, linked, target);
         return;
       }
       let known = receipt.runtime_id ?? latest?.runtime_id;
@@ -324,7 +333,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
         reload();
         return;
       }
-      if (reason instanceof NetworkRunEnded && runtime?.registration === "registered") {
+      if (reason instanceof NetworkRunEnded && pairing.current === "sending") {
         await findReplacement(version);
         return;
       }
@@ -335,10 +344,14 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
         // Keep a rejected draft visible, but hide unverified receipts.
         setLocked(reason instanceof NetworkSelectionChanged || !!saved || !!quote);
       }
-      if (quote?.quote_id === null && !locked && !accessChanged) {
+      if (pairing.current === "sending" && quote?.quote_id === null && !accessChanged) {
+        setError("Connection unconfirmed. Check the saved registration before trying again.");
+        setRuntime(undefined);
+      } else if (quote?.quote_id === null && !locked && !accessChanged) {
         setError("Guard could not verify the link. Check its status before continuing.");
       } else failure(reason, !!(saved || quote) && !saved?.runtime_id);
     } finally {
+      window.removeEventListener("blur", deferConnection);
       const recheck = needsPairCheck();
       pairing.current = "idle";
       if (version === enrollmentVersion) {
@@ -357,7 +370,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
     if (saved?.runtime_id) return "Check registration";
     if (saved?.quote_id === null) return "Check link status";
     if (saved) return "Retry saved registration";
-    if (link) return quote ? "Link agent for free" : "Review existing identity";
+    if (link) return quote ? "Link and connect for free" : "Review existing identity";
     if (fee != null) return `Register for ${fee} ${fee === 1 ? "credit" : "credits"}`;
     return "Get registration quote";
   }
@@ -425,6 +438,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
           <p>{fee} {fee === 1 ? "credit" : "credits"} · {link ? "Preview" : "Quote"} expires <time dateTime={quote.expires_at}>{new Date(quote.expires_at).toLocaleString()}</time></p>
           <p>{link ? "Broker will verify ownership of the selected agent and receive" : "Broker will publish"} “{name.trim()}” with provider “{selected.provider}”. Task text, local paths and run history stay on this device.</p>
           {choice && <details><summary>Registration details</summary>{choice.uaid}</details>}
+          {link && <p>Guard will connect this session to the relay using your existing identity. No credits will be spent.</p>}
           <p>Joining {networkLabel(destination)} requires a separate confirmation. The agent’s provider may see messages you send to that agent.</p>
         </div>}
       </>}
