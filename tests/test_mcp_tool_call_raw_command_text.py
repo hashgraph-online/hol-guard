@@ -98,13 +98,17 @@ class TestBlockToolCallStoresRawCommandText:
             now=now,
             signals=(),
             risk_categories=("writes_files", "network"),
+            arguments={"command": "echo private-request-marker"},
         )
         rows = store.list_receipts(limit=1)
+        assert rows[0]["raw_command_text"] == "echo private-request-marker"
         for level in ("full", "partial", "none"):
             (payload,) = cloud_sync_receipt_payloads(
                 rows, device_id="fixture", device_name="fixture", redaction_level=level, now=now
             )
             assert payload["policyDecision"] == "block"
+            assert "raw_command_text" not in payload
+            assert "private-request-marker" not in str(payload)
             if level != "none":
                 assert "runtimeAction" not in payload
                 continue

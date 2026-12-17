@@ -207,7 +207,7 @@ impl Completer {
         };
         let mut event = audit::event(&session.id, &Route::Outbox, None, 0, 0);
         event.effect = Some(class.id());
-        self.shared.audit.record(&event);
+        self.shared.audit.record(&session.stamped(event));
         Some(crate::outbox::Replayed {
             status: stored.status,
             sent,
@@ -337,11 +337,11 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     // a `CONNECT` authority, a plain request's target or any header.
     if session.context.credentials.known().found_in_head(&head) {
         let _ = respond(&mut stream, 403, Refusal::KnownSecret);
-        shared.audit.record(&audit::refusal_event(
+        shared.audit.record(&session.stamped(audit::refusal_event(
             &session.id,
             Refusal::KnownSecret,
             None,
-        ));
+        )));
         return;
     }
     let outcome = if head.method == "CONNECT" {
@@ -352,7 +352,7 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     } else {
         terminate::plain(stream, shared, &session, &head, rest)
     };
-    shared.audit.record(&outcome);
+    shared.audit.record(&session.stamped(outcome));
 }
 
 /// Answer `503` and close: the broker, the unidentified pool or the
@@ -416,18 +416,16 @@ fn connect(
             let _ = respond(&mut stream, 403, refusal);
             audit::event(&session.id, &route, Some(&destination), 0, 0)
         }
+        Route::SelfCheck => {
+            let _ = respond(&mut stream, 403, Refusal::UnknownHost);
+            audit::refusal_event(&session.id, Refusal::UnknownHost, Some(&destination))
+        }
         Route::Tunnel(_) => {
             let upstream = match open_upstream(shared, session, &destination, &route) {
                 Ok(upstream) => upstream,
                 Err(refusal) => {
                     let _ = respond(&mut stream, 502, refusal);
-                    return audit::event(
-                        &session.id,
-                        &Route::Deny(refusal),
-                        Some(&destination),
-                        0,
-                        0,
-                    );
+                    return audit::refusal_event(&session.id, refusal, Some(&destination));
                 }
             };
             if stream

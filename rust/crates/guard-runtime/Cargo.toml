@@ -118,6 +118,7 @@ fuzzing = []
 agent_network_mls = ["dep:openmls", "dep:openmls_basic_credential", "dep:openmls_rust_crypto", "dep:openmls_traits", "guard-context-assistance/agent_network_context"]
 
 [dev-dependencies]
+rcgen = { version = "=0.13.2", default-features = false, features = ["crypto", "ring"] }
 guard-provider-integrations = { path = "../guard-provider-integrations", features = ["testkit"] }
 guard-yanez-pulse = { path = "../guard-yanez-pulse", features = ["testkit"] }
 tempfile = "3.10"

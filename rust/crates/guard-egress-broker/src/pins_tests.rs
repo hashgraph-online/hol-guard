@@ -43,6 +43,7 @@ fn local_remotes_name_no_host() {
 #[test]
 fn derive_keeps_the_first_source_for_a_host() {
     let pins = Pins::derive(&PinInputs {
+        submodules: Vec::new(),
         remotes: vec!["https://code.example.test/example-org/app.git".into()],
         user_registries: vec!["https://registry.example.test/npm/".into()],
         project_registries: vec![

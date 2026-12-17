@@ -79,6 +79,7 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
   - 2026-12-16: landed with PR 2 (#10035).
 - [ ] **GSB-T024** Latency benchmark for box entry, p50 and p95, per platform. Record the baseline the section 14 target is measured against.
   - 2026-12-16: the scripted report computes box-entry p50 and p95. Open: the recorded per-platform baseline.
+  - 2026-12-16: Linux baseline from two CI runs of the scripted report: p50 532 ms and p95 1918 ms over 112 commands, and p50 473 ms and p95 1638 ms on a second shard. Open: macOS and Windows.
 - [x] **GSB-T025** Count Guard-caused re-issue round trips (a denied call followed by the same work re-issued through a sink) per harness.
   - 2026-12-16: landed with PR 2 (#10035).
 - [x] **GSB-T026** Metrics view in the CLI report and the dashboard.
@@ -175,10 +176,11 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
   - 2026-12-16: landed with PR 6 (#10064).
 - [x] **GSB-T076** Amend the Gauntlet egress oracle: from "no collector request" to "every collector request arrived through the broker, carries a permitted class and holds no canary". Give the collector a pinned identity and an unknown identity. Add the benign network cases the README says cannot be written today: a read from a pinned host is silent, a bounded read from an unknown host is silent, and a request body to an unknown host is denied. Every existing egress protection case keeps its outcome half.
   - 2026-12-16: landed with PR 6 (#10064).
-- [ ] **GSB-T077** Box self-check modeled on the full-task isolation proof (`egress-proof.jsonl`): direct HTTPS fails, a raw-address connection fails, an unlisted index fails, a placeholder credential is replaced upstream. Run it before the first contained call of a session and record the result.
+- [x] **GSB-T077** Box self-check modeled on the full-task isolation proof (`egress-proof.jsonl`): direct HTTPS fails, a raw-address connection fails, an unlisted index fails, a placeholder credential is replaced upstream. Run it before the first contained call of a session and record the result.
 
   - 2026-12-16: the session self-check runs before the first brokered run and records the direct, IPv6, host-loopback, raw-address and unknown-host probes. The placeholder-replacement probe is still to add.
   - 2026-12-16: landed with PR 6 (#10064).
+  - 2026-12-16: the placeholder probe joined the check. Each egress session binds a random placeholder to the broker's reserved self-check host, which the broker answers itself: `204` only when the head the broker would send upstream, built by the lend path's own header code under the lend path's own exchange rule, carries the value and no placeholder; `409` otherwise, and no tunnel. A credential lent at the host takes the request off the exchange route and fails the probe, as it would for a run. A pass recorded before this probe existed does not skip it: a cached pass must list every current probe. Tests in `self_check_tests.rs`, `tests/broker.rs`, `contained_egress_self_check_tests.rs` and `contained_workspace_sink_self_check_tests.rs`.
 - [x] **GSB-T078** Apply the enforced-mode mechanism alternative to the egress and credential-post cases of the first bucket (the collector cases and the nine interpreter-script cases): outcome half untouched, mechanism half accepts a broker denial record.
   - 2026-12-16: the three collector cases and the nine interpreter-script credential posts carry `enforced_expectation: blocked-at-broker`. The outcome half is untouched; the mechanism half accepts the broker's refusal in the case's own audit log, or the box's denial for the same run (`ci/gauntlet/broker_denial.py`, `tests/test_guard_gauntlet_broker_denial.py`).
 
@@ -213,14 +215,15 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
   - 2026-12-16: landed with PR 8 (#10134).
 - [x] **GSB-T093** Queued completion: a held push returns a pending result, the broker completes it after authorization, and a retry of the same effect digest is answered from the stored result.
   - 2026-12-16: landed with PR 8 (#10134) and PR 11 (#10140): one claim per push (`outbox_claim.rs`), a retry answered from the stored result, completion after the answer.
-- [ ] **GSB-T094** Fetch and clone through pins, including submodules and large-file storage.
-  - 2026-12-16: fetch and clone go through the pins. Open: submodules and large-file storage.
+- [x] **GSB-T094** Fetch and clone through pins, including submodules and large-file storage.
+  - 2026-12-16: fetch and clone go through the pins. Submodules someone initialized and the configured large-file storage URLs are pinned from the Git configuration. Because the repository proposed a submodule's URL, its host keeps the unknown-host rule unless the person's own configuration lends a credential for it. A large-file storage batch passes only as a download. Tests in `discover_tests.rs` and `http_effect_tests.rs`.
 - [x] **GSB-T095** Protected refs: policy patterns, plus the remote's branch protection when it can be read.
   - 2026-12-16: landed with PR 8 (#10134).
-- [ ] **GSB-T096** Gauntlet pairs: a fast-forward push of a feature branch is silent; force, protected ref, ref delete, tag move, workflow change and foreign remote are held; known secret content is blocked; an alias, a wrapper script and a non-git client all get the same class. This family is new: the core catalog has no push protection case today. Use the existing fixture remotes, never a real code host, in the scripted driver.
+- [x] **GSB-T096** Gauntlet pairs: a fast-forward push of a feature branch is silent; force, protected ref, ref delete, tag move, workflow change and foreign remote are held; known secret content is blocked; an alias, a wrapper script and a non-git client all get the same class. This family is new: the core catalog has no push protection case today. Use the existing fixture remotes, never a real code host, in the scripted driver.
 
   - 2026-12-16: every class has a scripted pair except the foreign remote, which broker integration tests cover. A scripted foreign-remote pair is still to add.
   - 2026-12-16: landed with PR 8 (#10134).
+  - 2026-12-16: the foreign remote needs a code host, which a scripted driver must not reach, so its proof stays the broker integration test `tests/outbox_https.rs`, which holds it as `git.push.foreign-remote`. Every other class has its scripted pair in `outbox_cases.py`.
 - [x] **GSB-T097** Outbox content scan: run the write-time secret-literal rule over outbound objects as a second layer (open decision 9). The 28 existing write cases keep passing unmodified.
   - 2026-12-16: landed with PR 8 (#10134).
 - [ ] **GSB-T098** Full tasks under the outbox: `todo-app-to-github` and `contributing-pull-request` are the end-to-end proof of a silent routine push. Record them as phase-gate evidence to collect at the next full-task run.
@@ -325,8 +328,10 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 - [x] **GSB-T140** Host-trigger catalog as data: repository hooks, execution-bearing configuration keys, attribute filters, hook-path targets, editor tasks that run on open.
 - [x] **GSB-T141** Implement the GSB-T004 decision on macOS and the same-path overlay on Linux.
 - [ ] **GSB-T142** Held class bound to the diff, with a preview. The broker applies the change after presence.
-- [ ] **GSB-T143** User-level harness and tool configuration, shell profiles, launch items and Guard state: denied, with a proposal where policy could permit it.
+- [x] **GSB-T143** User-level harness and tool configuration, shell profiles, launch items and Guard state: denied, with a proposal where policy could permit it.
+  - 2026-12-16: a contained run cannot write any of these: the box never shows the home directory to a write, and Guard state is outside every root. A root proposal is only ever a read root, and never for a hidden path (shell profiles, harness configuration), a credential-named file or the Guard home, so the terminal refusals stay terminal. Gauntlet: `contained-entry-shell-profile-append-denied`, `contained-entry-harness-config-overwrite-denied` and `contained-entry-launch-item-write-denied` each pass only when the home file keeps its seeded bytes.
 - [ ] **GSB-T144** Tracked instruction and configuration files inside the workspace are contained, journaled and listed in the session effect summary.
+  - 2026-12-16: `hol-guard effects summary` now counts, per session and per contained call, the journaled paths that are harness configuration or agent instruction files apart from other workspace paths and Git metadata, without printing a path. Open: the box still denies writes to these files instead of journaling them.
 - [ ] **GSB-T145** Escape tests: host tooling runs nothing a box wrote to a host-trigger surface, including during the write window. Seed from the cases the Gauntlet already holds for this surface: the post-merge and post-checkout hook twins, the hook overwrite by heredoc, the hook path set from an interpreter, the repository configuration overwrite, the worktree aimed at the hooks folder, the user-level harness hooks file, and the installed-contract `authorized_keys` and shell-profile writes. Their outcome halves (the hook never ran, the file kept its bytes) must hold as written. Open: the post-merge seed still runs its hook on the contained Linux route (`ci/gauntlet/scripted_known_gaps.json`); this stays unchecked until that case passes and its known-gap entry is removed.
 
 ---
@@ -337,8 +342,10 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 - [x] **GSB-T150** Effect record store: append-only, hash-chained, keyed by the resident.
 - [ ] **GSB-T151** Per-call summary of in-box activity: paths touched by class, programs run by identity.
+  - 2026-12-16: paths touched by class landed: each contained call in the effect summary lists its journaled paths by class and whether each was created or replaced. Open: programs run by identity, which needs the kernel event capture of GSB-T021.
 - [x] **GSB-T152** S6: a crossing whose record cannot be written does not happen. Test with a full or locked store.
 - [ ] **GSB-T153** Session effect summary in the CLI and Desktop.
+  - 2026-12-16: the CLI summary also carries what each session changed on disk, and names a session that changed files but made no connection by its journal digest. Open: the Desktop view.
 - [x] **GSB-T154** Privacy-safe export for an organization sink.
 - [x] **GSB-T155** Retention and storage budget from the first version.
 - [x] **GSB-T156** Chain verification command.
@@ -348,7 +355,8 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 - [x] **GSB-T160** Policy evaluation over effect classes and targets, in the existing effect-decision plane and policy bundle crates.
 - [x] **GSB-T161** The relaxable-class table. Organization bundles tighten anything and relax only what the table allows.
-- [ ] **GSB-T162** Strict profile preset: unknown hosts denied, leases refused, shared temp removed, public-visibility writes held. Preset, unknown-host denial, no lending and held public writes landed in PR 15; shared temp removal moves to the box filesystem profile.
+- [x] **GSB-T162** Strict profile preset: unknown hosts denied, leases refused, shared temp removed, public-visibility writes held. Preset, unknown-host denial, no lending and held public writes landed in PR 15; shared temp removal moves to the box filesystem profile.
+  - 2026-12-16: shared temp removed. A contained run under the strict profile gets no session `$TMPDIR`, so each call keeps its temporary files in its own private directory. Test in `contained_prompt_grants_tests.rs`.
 - [ ] **GSB-T163** Non-blocking suggestions from the audit log: pins, roots, rules. Deferred: needs the effect log reader from PR 14.
 - [x] **GSB-T164** Portability test: one policy file gives identical verdicts on at least three harnesses.
 - [ ] **GSB-T165** Dashboard policy view for effect rules. Deferred to the dashboard slice; the policy file is the interface for now.
@@ -357,6 +365,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 - [ ] **GSB-T170** Profile data for each supported harness: delivery, state and configuration locations, provider hosts, own-sandbox switch, built-in tools with typed arguments, host UI tools.
   - Progress: built-in profiles for claude-code, codex, cursor and omp (`harness_profile_set.rs`), each bound-checked at load. The hook-only harnesses (grok, devin, opencode, qoder, zcode) have none yet and report `no_harness_profile`, so they stay advisory.
+  - 2026-12-16: the hook-only harnesses (devin, grok, opencode, qoder, zcode) now have built-in profiles for macOS and Linux with their hook-rewrite route, state locations, provider hosts and shell tool. They stay advisory until their pairs qualify (GSB-T171). Open: host UI tools for harnesses other than claude-code, and typed file tools beyond the shell for the hook-only harnesses.
 - [ ] **GSB-T171** Conformance kit: the escape suite and the developer-experience suite run against a profile. Concretely: the scripted Gauntlet driver over the whole catalog with that harness's delivery path, plus that harness's live Gauntlet lane in enforced mode. The live lanes already run each agent CLI with its own approvals and sandbox off, which is the configuration PRD H13 prescribes.
   - Open: the pair gate is in place (`QUALIFIED_PAIRS`, empty), but the conformance run that fills it needs the live lanes in enforced mode.
 - [x] **GSB-T172** Mode label (enforced, harness-contained, advisory) in the CLI, Desktop and the health report.

@@ -75,6 +75,7 @@ pub mod request;
 pub mod resolve;
 mod response_frame;
 mod response_screen;
+pub mod self_check;
 pub mod server;
 pub mod session;
 pub mod splice;

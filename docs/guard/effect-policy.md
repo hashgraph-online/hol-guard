@@ -84,6 +84,11 @@ outcome its class gives it, even when that remote is served publicly. The strict
 it reaches a code host or registry only as an anonymous read. The preset only tightens, so a stored
 rule cannot undo it.
 
+A box under the strict profile also gets no shared temporary directory. Outside strict, the contained
+calls of one session share one `$TMPDIR`, so a file one call leaves there is still there for the
+next. Under strict, each call keeps its temporary files in its own private directory, which goes away
+with the call.
+
 ## Gauntlet
 
 `ci/gauntlet/effect_policy_cases.py` stores a policy in the fixture Guard home before the broker
@@ -94,7 +99,5 @@ read still comes back through the broker's bounded web read.
 
 ## Not yet covered
 
-- Removing the shared temporary directory under the strict profile belongs to the box's filesystem
-  profile, not the broker.
 - Suggesting pins, roots and rules from the effect log needs the log's reader to ship first.
 - The dashboard has no view of effect rules yet; the file is the only place to read and write them.

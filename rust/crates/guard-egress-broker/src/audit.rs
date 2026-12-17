@@ -39,6 +39,11 @@ pub struct Event {
     /// carries no phase.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phase: Option<&'static str>,
+    /// The undo-journal session the broker session serves: the journal's
+    /// own digest, never the harness session id. The effect summary joins a
+    /// call's connections with the files it changed through it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
 }
 
 impl Event {
@@ -129,6 +134,7 @@ pub fn route_name(route: &Route) -> &'static str {
         Route::WebRead => "web-read",
         Route::Outbox => "outbox",
         Route::Registry(_) => "registry",
+        Route::SelfCheck => "self-check",
         Route::Deny(_) => "deny",
     }
 }
@@ -139,7 +145,7 @@ pub fn route_source(route: &Route) -> Option<PinSource> {
         | Route::Credential(source)
         | Route::Screened(source)
         | Route::Registry(source) => Some(*source),
-        Route::WebRead | Route::Outbox | Route::Deny(_) => None,
+        Route::WebRead | Route::Outbox | Route::SelfCheck | Route::Deny(_) => None,
     }
 }
 
@@ -186,13 +192,17 @@ pub fn event(
             _ => None,
         },
         source,
-        host: audit_host(destination, source.is_some() || *route == Route::Outbox),
+        host: audit_host(
+            destination,
+            source.is_some() || matches!(route, Route::Outbox | Route::SelfCheck),
+        ),
         port: destination.map_or(0, |destination| destination.port),
         sent,
         received,
         upstream_port: None,
         effect: None,
         phase: None,
+        journal: None,
     }
 }
 

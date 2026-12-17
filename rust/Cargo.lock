@@ -1366,6 +1366,8 @@ dependencies = [
  "unicode-normalization",
  "ureq",
  "url",
+ "webpki-root-certs",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -1930,6 +1932,7 @@ dependencies = [
  "pbkdf2",
  "pep440_rs",
  "percent-encoding",
+ "rcgen",
  "regex",
  "ring",
  "roxmltree 0.21.1",
@@ -4513,6 +4516,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23f0c9c52aa7cd7d77769a4cfe2a9adb1b331f489a41d912ce14513d5ab995c6"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "webpki-root-certs"
+version = "1.0.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "58ec80e73fd8baf57bf0d9615554c75348bda990d6d5bbeab964dd068319fecb"
+dependencies = [
+ "rustls-pki-types",
 ]
 
 [[package]]

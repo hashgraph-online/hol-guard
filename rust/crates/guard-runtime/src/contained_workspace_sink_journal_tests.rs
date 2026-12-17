@@ -286,3 +286,20 @@ fn a_sync_record_keeps_only_the_paths_the_sync_wrote() {
         .collect();
     assert_eq!(paths, vec![b"written.txt".to_vec()]);
 }
+
+#[test]
+fn a_padded_session_shares_the_journal_key_of_its_egress_session() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    fs::write(workspace.path().join("lib.txt"), b"kept").unwrap();
+    let keeper = Keeper::open(home.path(), "  session-p\t").unwrap();
+    let snapshot = keeper.snapshot(workspace.path()).unwrap();
+    fs::remove_file(workspace.path().join("lib.txt")).unwrap();
+    Keeper::settle(snapshot).unwrap();
+
+    let journal = Journal::open(home.path()).unwrap();
+    let session = crate::effects_changes::digest(" session-p ");
+    assert_eq!(session, Journal::session_digest("session-p"));
+    restore(&journal, &Selection::Session(session), Budget::default()).unwrap();
+    assert_eq!(fs::read(workspace.path().join("lib.txt")).unwrap(), b"kept");
+}
