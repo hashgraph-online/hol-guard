@@ -55,7 +55,17 @@ fn xargs_inplace_edit(model: &CanonicalCommandV1) -> bool {
     if modelled || !model.segments.is_empty() {
         return modelled;
     }
-    let stages = crate::data_flow::split_top_level_pipes(&model.normalized_text);
+    // Agents often check the rename in the same call (`... | xargs sed -i
+    // ... && rg -n old`), so each command of the list is read on its own.
+    crate::data_flow::split_top_level_commands(&model.normalized_text)
+        .iter()
+        .any(|command| pipeline_ends_in_xargs_edit(command))
+}
+
+/// Whether `command`, one command of a list, is a pipeline whose last stage
+/// is `xargs` running an in-place `sed`.
+fn pipeline_ends_in_xargs_edit(command: &str) -> bool {
+    let stages = crate::data_flow::split_top_level_pipes(command);
     let [_, .., last] = stages.as_slice() else {
         return false;
     };

@@ -103,6 +103,7 @@ pub fn selects(selector: &str, class: &str) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EffectPolicySet {
     rules: Vec<Rule>,
+    unattended: bool,
 }
 
 impl EffectPolicySet {
@@ -147,7 +148,21 @@ impl EffectPolicySet {
                 });
             }
         }
-        Ok(Self { rules })
+        Ok(Self {
+            rules,
+            unattended: false,
+        })
+    }
+
+    /// The same rules on a host where no person answers reviews (GSB-T125).
+    /// There a held class is released only by a mission grant issued ahead
+    /// of time or by a signed organization rule, and no rule compiled here
+    /// is signed, so none of them relaxes a class whose default is held.
+    /// Rules that tighten, and rules that relax a class that already
+    /// passes, apply as before.
+    pub fn unattended(mut self) -> Self {
+        self.unattended = true;
+        self
     }
 
     /// Whether no rule applies anywhere.
@@ -175,7 +190,7 @@ impl EffectPolicySet {
         for rule in self.rules.iter().filter(|rule| rule.matches(class, target)) {
             if rule.outcome >= default {
                 tightest = tightest.max(Some(rule.outcome));
-            } else if relaxable {
+            } else if relaxable && !(self.unattended && default >= EffectPolicyOutcome::Held) {
                 loosest = Some(loosest.map_or(rule.outcome, |l| l.min(rule.outcome)));
             }
         }

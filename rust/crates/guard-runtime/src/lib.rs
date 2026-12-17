@@ -1003,6 +1003,8 @@ mod shell_receipt;
 #[cfg(unix)]
 mod shell_shim;
 #[cfg(unix)]
+mod shell_shim_grok;
+#[cfg(unix)]
 mod shell_shim_links;
 mod swarm_op;
 mod sync_state_ledger;

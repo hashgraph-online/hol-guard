@@ -27,8 +27,10 @@ fn the_shim_is_known_by_its_installed_path_only() {
 
 #[test]
 fn only_a_single_dash_c_call_is_a_call() {
-    let cases: [(&[&str], Invocation<'_>); 9] = [
+    let cases: [(&[&str], Invocation<'_>); 11] = [
         (&["-c", "ls"], Invocation::Call("ls")),
+        (&["-lc", "ls"], Invocation::Call("ls")),
+        (&["-lx", "ls"], Invocation::Other),
         (&["-l", "-c", "ls"], Invocation::Call("ls")),
         (&["--login", "-i", "-c", "ls"], Invocation::Call("ls")),
         (&["-c", "ls", "name", "argument"], Invocation::Other),
