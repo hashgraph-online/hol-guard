@@ -1789,16 +1789,13 @@ pub fn launch() {
 }
 
 /// Whether the egress broker is in force for `harness` under `guard_home`
-/// and checks every package download at fetch time. A broker lending
-/// registry credentials streams those registries' tarballs back without a
-/// verdict, so a runner keeps its review there.
+/// and checks every package download at fetch time. A host the broker
+/// lends any credential for is forwarded without a package verdict, and a
+/// registry can share its host with a git remote or an API, so a runner
+/// keeps its review whenever the broker lends credentials at all.
 fn broker_judges_packages(guard_home: &std::path::Path, harness: &str) -> bool {
     guard_egress_broker::gate::read(guard_home).is_some_and(|gate| {
-        gate.package_verdicts
-            && gate.for_harness(harness).is_some()
-            && !gate
-                .credentials
-                .contains(&guard_contracts::CredentialFamilyV1::PackageRegistry)
+        gate.package_verdicts && gate.for_harness(harness).is_some() && gate.credentials.is_empty()
     })
 }
 

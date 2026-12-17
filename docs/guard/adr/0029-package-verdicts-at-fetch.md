@@ -35,8 +35,8 @@ it last changed the lockfile.
   setting can move the registry and the runner names a plain registry package, optionally with a
   version: a path, URL, git source, alias or `--package` option keeps its review, and so does a
   manager's `exec`, which never fetches. With the broker off for the harness, `package_verdicts`
-  off, or registry credentials lent (the credential route streams a private registry's tarball
-  back without a verdict), the runner keeps its review.
+  off, or any credential lent (a host the broker lends for is forwarded without a verdict, and a
+  registry can share its host with a git remote), the runner keeps its review.
 
 ### What decides
 
