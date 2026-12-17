@@ -15,9 +15,10 @@
 //!   `FETCH_HEAD`, `v1.2~1`), with any `~` / `^` steps: a ref name has no
 //!   component that starts with `.`, so `git rev-parse .env` stays opaque.
 //!   A quoted `'REV^{commit}'` or `'REV^{}'` peels the same revision.
-//! - `git log -1` with `--format` or `--pretty` set to `%h` or `%H`. The
-//!   inner command is judged on its own first, and that refuses a
-//!   configuration that adds text, such as `log.showSignature`.
+//! - `git log` or `git rev-list` that lists hashes and stops at one, with
+//!   `-1` or a `head -1` after it (see [`listing`]). The inner command is
+//!   judged on its own first, and that refuses a configuration that adds
+//!   text, such as `log.showSignature`.
 //! - `git merge-base A B`, which prints the one best common ancestor.
 //!
 //! A lookup can print nothing (a path with no history, an unknown branch),
@@ -36,7 +37,7 @@ use crate::shell_structure::ShellCommandSubstitution;
 /// Stand-in for the commit hash a lookup prints.
 pub(super) const COMMIT_VALUE: &str = "0123456789abcdef0123456789abcdef01234567";
 
-const MAX_BODY_CHARS: usize = 160;
+const MAX_BODY_CHARS: usize = 200;
 
 /// The stand-in for `body` when it is a Git lookup that prints only a hash.
 pub(super) fn stand_in(body: &str) -> Option<&'static str> {
@@ -51,12 +52,14 @@ pub(super) fn stand_in(body: &str) -> Option<&'static str> {
             .then_some(COMMIT_VALUE);
         }
     }
+    if listing::commit_listing(body) == Some(listing::CommitListing::One) {
+        return Some(COMMIT_VALUE);
+    }
     if !body.chars().all(body_character) {
         return None;
     }
     let printed = match words.as_slice() {
         ["git", "rev-parse", arguments @ ..] => rev_parse(arguments),
-        ["git", "log", arguments @ ..] => log(arguments),
         ["git", "merge-base", first, second] => revision(first) && revision(second),
         _ => false,
     };
@@ -273,43 +276,6 @@ fn rev_parse(arguments: &[&str]) -> bool {
     }
 }
 
-/// `-1` and one hash format, revisions, and paths after `--`.
-fn log(arguments: &[&str]) -> bool {
-    let (mut count, mut format, mut paths) = (false, false, false);
-    for argument in arguments {
-        if paths {
-            if argument.starts_with('-') {
-                return false;
-            }
-            continue;
-        }
-        match *argument {
-            "--" => paths = true,
-            "-1" | "-n1" | "--max-count=1" if !count => count = true,
-            "--first-parent" | "--no-merges" => {}
-            option if hash_format(option) && !format => format = true,
-            abbrev if abbrev.strip_prefix("--abbrev=").is_some_and(digits) => {}
-            operand if revision(operand) => {}
-            _ => return false,
-        }
-    }
-    count && format
-}
-
-fn hash_format(option: &str) -> bool {
-    let Some(value) = option
-        .strip_prefix("--format=")
-        .or_else(|| option.strip_prefix("--pretty="))
-    else {
-        return false;
-    };
-    let value = value
-        .strip_prefix("format:")
-        .or_else(|| value.strip_prefix("tformat:"))
-        .unwrap_or(value);
-    matches!(value, "%h" | "%H")
-}
-
 /// A revision spelled with ref characters: no option, no absolute path, no
 /// range.
 fn revision(word: &str) -> bool {
@@ -384,6 +350,9 @@ fn inside_double_quotes(prefix: &[char]) -> bool {
     }
     double
 }
+
+#[path = "chain_literals_git_listing.rs"]
+pub(super) mod listing;
 
 #[cfg(test)]
 #[path = "chain_literals_git_value_tests.rs"]

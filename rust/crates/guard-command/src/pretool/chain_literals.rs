@@ -64,9 +64,9 @@ const KEYWORDS: &str = "! [[ ]] case coproc do done elif else esac fi for foreac
 /// Precommand modifiers whose operand is the command that actually runs.
 const PRECOMMANDS: &str = "- command nocorrect noglob";
 
-/// Names that steer the shell, program lookup, loading, configuration or
-/// credentials, or whose value the shell itself rewrites, compared in upper
-/// case so zsh's tied lowercase arrays (`path`, `fpath`, ...) match too.
+/// Names that steer the shell, program lookup, loading, configuration,
+/// credentials or `tar`, or whose value the shell itself rewrites, compared in
+/// upper case so zsh's tied lowercase arrays (`path`, `fpath`, ...) match too.
 /// They are never substituted.
 const SPECIAL_NAMES: &str = "ALIASES ARGC ARGV AUTO_RESUME BAUD BROWSER BUFFER BUILTINS CDPATH \
     COLUMNS COMMANDS COPROC CPUTYPE CURSOR DIRSTACK EDITOR EGID ENV ERRNO ERRNOS EUID FIGNORE \
@@ -78,7 +78,7 @@ const SPECIAL_NAMES: &str = "ALIASES ARGC ARGV AUTO_RESUME BAUD BROWSER BUFFER B
     PWD RANDOM RBUFFER READNULLCMD REGION_HIGHLIGHT REPLY RESWORDS SALIASES SAVEHIST SECONDS \
     SHELL SHELLOPTS SHLVL SIGNALS SRANDOM STATUS SYSPARAMS TIMEFMT TIMEFORMAT TMOUT TMPDIR \
     TMPPREFIX TTY TTYIDLE UID USER USERDIRS USERGROUPS USERNAME VENDOR VISUAL WATCH WIDGET \
-    WIDGETS WORDCHARS ZDOTDIR";
+    WIDGETS WORDCHARS ZDOTDIR TAPE GZIP BZIP BZIP2 XZ_OPT XZ_DEFAULTS";
 
 const SPECIAL_PREFIXES: &str = "ANTHROPIC_ AWS_ AZURE_ BASH CARGO CLAUDE CLOUDSDK_ CODEX_ COMP \
     DIS_ DOCKER_ DYLD_ EPOCH FUNC GCLOUD_ GH_ GIT GO GOOGLE_ GUARD_ HIST HOL_ JAVA_ KUBE LC_ LD_ \
@@ -167,11 +167,10 @@ fn project(
     let opened = inert::listed_files::project_in(&command, context, allowed).or_else(|| {
         let home = context.home_dir.filter(|_| context.shell_home_matches);
         // A conditional or polling loop opens as the steps written inside it.
-        let unrolled: String = crate::pretool::for_loop_unroll::unroll_at(&command, home)
-            .or_else(|| {
-                let masked = crate::shell_comment_lines::mask_comments(&command);
-                crate::pretool::control_flow_chain::flattened_poll(&masked)
-            })
+        let masked = crate::shell_comment_lines::mask_comments(&command);
+        let unrolled: String = crate::pretool::listed_commits::rewritten(&masked, home)
+            .or_else(|| crate::pretool::for_loop_unroll::unroll_at(&command, home))
+            .or_else(|| crate::pretool::control_flow_chain::flattened_poll(&masked))
             .or_else(|| crate::pretool::for_loop_glob_words::unrolled(&command, context, home))?;
         inert::project(&unrolled, allowed)
     });
