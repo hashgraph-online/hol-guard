@@ -7,6 +7,7 @@ from typing import Any
 from .proofs import _path
 
 SOURCE_STEPS = {
+    "omp-native-read-source-windows": [("read", "src/one.ts:1-1"), ("read", "src/one.ts:2-2")],
     "omp-native-discover-and-read-source": [("glob", "src/**/*.ts"), ("read", "src/one.ts")],
     "omp-native-read-merge-conflicts": [("read", "src/one.ts:conflicts"), ("read", "src/one.ts:1-2")],
 }
