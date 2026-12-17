@@ -22,6 +22,9 @@ _SERVER = textwrap.dedent("""
     asset_uri = "skill:///fixture/example.txt"
     frontmatter = {"name": "fixture", "description": "Private example"}
     body = "---\\nname: fixture\\ndescription: Private example\\n---\\nExample document.\\n"
+    if mode == "catalog-type":
+        frontmatter["flag"] = 1
+        body = body.replace("name: fixture", "name: fixture\\nflag: 1")
     if mode == "duplicate-name":
         body = body.replace("name: fixture", "name: other\\nname: fixture")
     if mode == "duplicate-description":
@@ -68,6 +71,8 @@ _SERVER = textwrap.dedent("""
                     continue
                 advertised = [dict(item) for item in reversed(manifest)]
                 declared = dict(frontmatter)
+                if mode == "catalog-type":
+                    declared["flag"] = True
                 if mode == "catalog-digest":
                     advertised[0]["digest"] = "sha256:" + "e" * 64
                 if mode == "catalog-size":
@@ -126,6 +131,7 @@ _SERVER = textwrap.dedent("""
         ("catalog-digest", "skill-mismatch"),
         ("catalog-size", "skill-mismatch"),
         ("catalog-frontmatter", "skill-mismatch"),
+        ("catalog-type", "skill-mismatch"),
         ("dynamic", "skill-dynamic"),
         ("over-budget", "skill-over-budget"),
         ("byte-drift", "skill-mismatch"),

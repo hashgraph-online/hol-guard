@@ -128,7 +128,7 @@ def agrees_with_catalog(replies: dict[int, dict[str, object]], requests: list[in
         for entry in page["skills"]:
             if entry["uri"] != selected["uri"]:
                 continue
-            if entry["frontmatter"] != selected["frontmatter"]:
+            if not _same_metadata(entry["frontmatter"], selected["frontmatter"]):
                 return False
             if entry["resources"] == "dynamic":
                 return True

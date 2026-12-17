@@ -278,6 +278,7 @@ def test_tool_list_schema_shapes(protocol, fields, modern_pass, legacy_pass):
         ("complete", 2),
         ("duplicate-name", 2),
         ("changed-list", 2),
+        ("early-change", 2),
         ("bad-hint", 2),
         ("bad-description", 2),
         ("invalid-schema", 2),
@@ -328,6 +329,8 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
                     "outputSchema": {"type": output_type},
                 }]
                 tool = result["tools"][0]
+                if page == 1 and mode == "early-change":
+                    print(json.dumps({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}), flush=True)
                 if page == 2:
                     if mode == "changed-list":
                         print(json.dumps({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}), flush=True)
@@ -365,7 +368,7 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
 
     discovery = next(case for case in cases if case.name == "stdio discovery:sample")
     assert discovery.passed is (mode in ("complete", "1024", "valid-reference"))
-    if mode in {"duplicate-name", "changed-list"}:
+    if mode in {"duplicate-name", "changed-list", "early-change"}:
         assert "tools/list" in discovery.message
         assert "fixture-reader" not in discovery.message
     if mode.startswith("bad-"):

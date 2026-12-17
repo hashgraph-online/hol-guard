@@ -326,6 +326,7 @@ class _McpDiscoveryPages:
         self.next_id = len(self.requests) + 2
         self.sent_ids = {1}
         self.early_replies: set[int] = set()
+        self.list_start = 0
         self.unstable: set[str] = set()
         self.legacy_ping_ids: set[int | str] = set()
         self.skill_uri = skill_uri
@@ -434,6 +435,7 @@ class _McpDiscoveryPages:
         elif not _valid_legacy_mcp_initialization(handshake):
             return b"", True
         if len(self.sent_ids) == 1:
+            self.list_start = len(messages)
             if self.protocol == MCP_PROTOCOL_VERSIONS[1]:
                 outgoing.append(_mcp_frame({"jsonrpc": "2.0", "method": "notifications/initialized"}))
             elif _advertises_skills(handshake):
@@ -487,14 +489,12 @@ class _McpDiscoveryPages:
         for field, chain in self.requests.items():
             if any(request_id in self.early_replies for request_id in chain):
                 continue
-            results = [_complete_list_result(replies.get(request_id, {}), field, self.protocol) for request_id in chain]
+            results = [_complete_list_result(replies.get(i, {}), field, self.protocol) for i in chain]
             if all(
                 result is not None and (result.get("nextCursor") is not None) == (index < len(chain) - 1)
                 for index, result in enumerate(results)
             ):
                 pages = [result for result in results if result is not None]
-                if inconsistent_list(field, pages, messages, chain[0], modern=modern):
-                    self.unstable.add(field)
-                else:
-                    completed.add(field)
+                changed = inconsistent_list(field, pages, messages[self.list_start :], modern=modern)
+                (self.unstable if changed else completed).add(field)
         return completed

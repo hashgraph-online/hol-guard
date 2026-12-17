@@ -19,7 +19,7 @@ Older reports may omit the index. Treat the support for each dimension as unknow
 
 ## When a tool inventory is missing
 
-Run discovery again after the server finishes updating. A list change after the first page
+Run discovery again after the server finishes updating. A list change during discovery, even before the first reply,
 can mix two versions of the same catalog. Guard withholds the affected list and its comparison
 until a scan gets a consistent result. A missing comparison does not mean a tool was removed.
 

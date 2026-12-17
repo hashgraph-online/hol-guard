@@ -62,7 +62,7 @@ def valid_list_cache(result: dict[str, object]) -> bool:
 
 
 def inconsistent_list(
-    field: str, pages: list[dict[str, object]], messages: list[dict[str, object]], first: int, *, modern: bool
+    field: str, pages: list[dict[str, object]], messages: list[dict[str, object]], *, modern: bool
 ) -> bool:
     """Check identities within one server. No private name, URI or cursor leaves this function."""
     identity = "uri" if field in ("resources", "skills") else "name"
@@ -77,13 +77,7 @@ def inconsistent_list(
             if key in seen:
                 return True
             seen.add(key)
-    started = False
-    for message in messages:
-        if "method" not in message and type(message.get("id")) is int and message["id"] == first:
-            started = True
-        elif started and message.get("method") == f"notifications/{field}/list_changed":
-            return True
-    return False
+    return any(message.get("method") == f"notifications/{field}/list_changed" for message in messages)
 
 
 def _valid_server_capabilities(capabilities: object, *, modern: bool) -> bool:

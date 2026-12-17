@@ -40,7 +40,7 @@ The scanner reads the files again on every run.
 
 If the selected URI appears in the catalog, the scanner compares its frontmatter
 and any fixed file manifest against the direct lookup. Order can change. A change
-in file size, digest or declared tools prevents a verified pin and cache snapshot.
+in file size, digest, declared tools or metadata types prevents a verified pin and cache snapshot.
 Check all catalog pages after a release and retry once the files and metadata agree.
 
 If a file response omits or misstates `ttlMs` or `cacheScope`, the cache check fails
