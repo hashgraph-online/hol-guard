@@ -74,9 +74,10 @@ export function RemovalResult({ report }: { report: GuardHookRemovalReport }) {
       {outcome}
       <AffectedList items={report.harnesses} label={report.outcome_unconfirmed ? "Apps in the removal plan" : "Apps changed"} />
       <p className="text-xs text-slate-500">{remainingHooksMessage(report)}</p>
-      {report.backup_dir ? (
+      {report.backup_dir || (report.outcome_unconfirmed && report.possible_backup_dir) ? (
         <p className="break-all text-xs text-slate-500">
-          {report.outcome_unconfirmed ? "Backup copies may exist in:" : "Backups:"} {report.backup_dir}
+          {report.outcome_unconfirmed ? "Backup copies may exist in:" : "Backups:"}{" "}
+          {report.backup_dir || report.possible_backup_dir}
         </p>
       ) : null}
       <p className="text-xs text-slate-500">

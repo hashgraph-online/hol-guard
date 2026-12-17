@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -74,7 +75,7 @@ def _run_controller(
                 detail="native hook removal controller refused the request before launch",
                 reason="native_hook_removal_not_dispatched",
             )
-        return _recover_unconfirmed(controller, plans)
+        return _recover_unconfirmed(controller, plans, stamp=workflow["stamp"])
     completed = answer.get("completed_workflow")
     if isinstance(completed, dict):
         with suppress(OSError, RuntimeError, ValueError):
@@ -85,6 +86,8 @@ def _run_controller(
 def _recover_unconfirmed(
     controller: dict[str, object],
     plans: list[HarnessPlan],
+    *,
+    stamp: object,
 ) -> dict[str, object]:
     # The controller may have committed changes. Never send the write again.
     report = unavailable_report(
@@ -96,10 +99,22 @@ def _recover_unconfirmed(
             report = recovered
     except (OSError, RuntimeError, ValueError):
         pass
+    confirmed_dir = _receipt_backup_dir(report)
+    guard_home = controller.get("guard_home")
+    possible_dir = None
+    if (
+        confirmed_dir is None
+        and isinstance(guard_home, str)
+        and Path(guard_home).is_absolute()
+        and isinstance(stamp, str)
+        and re.fullmatch(r"[0-9]{5,8}T[0-9]{6}Z", stamp)
+    ):
+        possible_dir = str(Path(guard_home) / "backups" / f"hook-removal-{stamp}")
     return {
         **report,
         "outcome_unconfirmed": True,
-        "backup_dir": _receipt_backup_dir(report),
+        "backup_dir": confirmed_dir,
+        "possible_backup_dir": possible_dir,
         "removed_hook_count": None,
         "affected_harness_count": None,
         "remaining": None,

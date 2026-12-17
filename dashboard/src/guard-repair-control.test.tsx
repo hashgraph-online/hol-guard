@@ -141,13 +141,15 @@ const uncertain = normalizeHookRemovalReport({
   ...removal,
   status: "partial",
   outcome_unconfirmed: true,
-  backup_dir: "/tmp/inert-removal-backups",
+  backup_dir: null,
+  possible_backup_dir: "/tmp/inert-removal-backups",
   post_state: undefined,
 });
 const uncertainMarkup = renderToStaticMarkup(<RemovalResult report={uncertain} />);
 assert.match(uncertainMarkup, /could not confirm which hooks were removed/);
 assert.match(uncertainMarkup, /Apps in the removal plan/);
 assert.match(uncertainMarkup, /Backup copies may exist in:/);
+assert.match(uncertainMarkup, /inert-removal-backups/);
 assert.doesNotMatch(uncertainMarkup, /Apps changed|Backups:|try again/);
 const confirmedMarkup = renderToStaticMarkup(<RemovalResult report={removal} />);
 assert.match(confirmedMarkup, /Apps changed/);

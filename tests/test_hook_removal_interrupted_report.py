@@ -68,12 +68,16 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
     if outcome == "refused":
         assert report["reason"] == "native_hook_removal_not_dispatched"
         assert "outcome_unconfirmed" not in report
+        assert "possible_backup_dir" not in report
         assert "untrusted native detail" not in repr(report)
         assert observed == ["run"]
         return
 
     assert report["outcome_unconfirmed"] is True
     assert report["backup_dir"] == (str(directory) if outcome == "recovered" else None)
+    assert report["possible_backup_dir"] == (
+        None if outcome == "recovered" else str(tmp_path / "backups" / "hook-removal-20261217T000000Z")
+    )
     for field in ("remaining", "removed_hook_count", "affected_harness_count"):
         assert report[field] is None
     if outcome != "lost":
