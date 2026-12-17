@@ -51,7 +51,12 @@ def prepare_removal(
         }
 
 
-def unavailable_report(plans: list[hook_removal.HarnessPlan]) -> dict[str, object]:
+def unavailable_report(
+    plans: list[hook_removal.HarnessPlan],
+    *,
+    detail: str = "native hook removal plan unavailable",
+    unconfirmed_backup_dir: str | None = None,
+) -> dict[str, object]:
     return {
         "dry_run": False,
         "reinstall_command": hook_removal.REINSTALL_COMMAND,
@@ -60,13 +65,14 @@ def unavailable_report(plans: list[hook_removal.HarnessPlan]) -> dict[str, objec
             {
                 "harness": plan.harness,
                 "reasons": list(plan.reasons),
-                "adapter_uninstall": "skipped",
-                "backup_error": "native hook removal plan unavailable",
+                "adapter_uninstall": "error" if unconfirmed_backup_dir is not None else "skipped",
+                "backup_error": detail,
             }
             for plan in plans
         ],
         "removed_hook_count": 0,
-        "backup_dir": None,
+        "backup_dir": unconfirmed_backup_dir,
+        **({"outcome_unconfirmed": True} if unconfirmed_backup_dir is not None else {}),
         "backups": [],
         "remaining": [{"harness": plan.harness, "path": "", "hook_count": plan.hook_count} for plan in plans],
         "affected_harness_count": 0,

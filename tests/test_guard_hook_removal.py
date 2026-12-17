@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import subprocess
-from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -13,7 +12,6 @@ from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard import (
     hook_removal,
     hook_removal_presence,
-    hook_removal_sweep,
     native_runtime,
 )
 from codex_plugin_scanner.guard.approval_gate import ApprovalGateError
@@ -47,9 +45,9 @@ def _context(tmp_path: Path) -> HarnessContext:
     return HarnessContext(home_dir=home, workspace_dir=None, guard_home=tmp_path / "guard-home")
 
 
-@pytest.mark.parametrize("report_available", [True, False])
+@pytest.mark.parametrize("reply_available", [True, False])
 def test_remove_all_sweeps_unrecorded_hooks_with_backup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, report_available: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reply_available: bool
 ) -> None:
     context = _context(tmp_path)
     claude = context.home_dir / ".claude"
@@ -63,30 +61,21 @@ def test_remove_all_sweeps_unrecorded_hooks_with_backup(
     assert planned["status"] == "planned"
     assert settings.read_bytes() == original
 
-    if not report_available:
-        native_answer = hook_removal_sweep.runtime_answer
+    if not reply_available:
+        from codex_plugin_scanner.guard import hook_removal_workflow
 
-        def without_report(
-            feature: str,
-            command: str,
-            request: Mapping[str, object],
-            *,
-            output_limit: int,
-            timeout_seconds: float | None = None,
-            deadline: float | None = None,
-        ) -> dict[str, object] | None:
-            if request["op"] in ("report", "finish-report"):
-                return None
-            return native_answer(
-                feature, command, request, output_limit=output_limit, timeout_seconds=timeout_seconds, deadline=deadline
-            )
+        run_controller = hook_removal_workflow.run_removal_controller
 
-        monkeypatch.setattr(hook_removal_sweep, "runtime_answer", without_report)
+        def lose_reply(request: str, *, target_count: int) -> dict[str, object]:
+            run_controller(request, target_count=target_count)
+            raise TimeoutError("native removal reply lost")
+
+        monkeypatch.setattr(hook_removal_workflow, "run_removal_controller", lose_reply)
 
     report = remove_all_guard_hooks(context=context, store=store)
-    assert report["status"] == ("removed" if report_available else "partial")
-    assert report["removed_hook_count"] == (2 if report_available else 0)
-    if not report_available:
+    assert report["status"] == ("removed" if reply_available else "partial")
+    assert report["removed_hook_count"] == (2 if reply_available else 0)
+    if not reply_available:
         assert report["remaining"] == [{"harness": "claude-code", "path": "", "hook_count": 2}]
     assert report["reinstall_command"] == "hol-guard install --all"
     assert GUARD_COMMAND not in settings.read_text()
@@ -126,7 +115,10 @@ def test_remove_all_reports_hooks_behind_a_symlinked_config(tmp_path: Path) -> N
     assert GUARD_COMMAND in target.read_text()
 
 
-def test_missing_native_removal_authority_never_mutates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("controller_mode", ["missing", "oversized", "malformed"])
+def test_missing_native_removal_authority_never_mutates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, controller_mode: str
+) -> None:
     from codex_plugin_scanner.guard import hook_removal_preflight, hook_removal_workflow
 
     context = _context(tmp_path)
@@ -139,12 +131,16 @@ def test_missing_native_removal_authority_never_mutates(tmp_path: Path, monkeypa
     revision = store.managed_install_revision()
     plans = [hook_removal.HarnessPlan("claude-code", reasons=["managed_install"], hook_count=2)]
     monkeypatch.setattr(hook_removal_preflight, "prepare_removal", lambda *_a, **_k: (plans, None))
-    monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: False)
-    supports_targets = Mock(return_value=False)
-    monkeypatch.setattr(hook_removal, "_supports_native_targets", supports_targets)
-    monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: pytest.fail("unexpected write"))
+    monkeypatch.setattr(hook_removal_workflow, "supports_removal_controller", lambda: controller_mode != "missing")
+    facts = {"test": "x" * (1024 * 1024)} if controller_mode == "oversized" else {"test": object()}
+    monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_a: facts)
+    monkeypatch.setattr(
+        hook_removal_workflow, "run_removal_controller", lambda *_a, **_k: pytest.fail("unexpected write")
+    )
+    monkeypatch.setattr(
+        hook_removal_workflow, "recover_removal_controller", lambda *_a: pytest.fail("unexpected recovery")
+    )
     report = remove_all_guard_hooks(context=context, store=store)
-    supports_targets.assert_called_once_with()
     assert report["status"] == "partial"
     assert report["backups"] == []
     assert report["removed_hook_count"] == 0
@@ -381,25 +377,3 @@ def test_cli_hooks_remove_preserves_user_hooks_after_confirmation(
     scan.assert_not_called()
     assert GUARD_COMMAND not in settings.read_text(encoding="utf-8")
     assert USER_COMMAND in settings.read_text(encoding="utf-8")
-
-
-def test_unavailable_finalizer_reports_only_copies_still_on_disk(tmp_path: Path) -> None:
-    backup_dir = tmp_path / "backups"
-    backup_dir.mkdir()
-    kept = backup_dir / "codex-1-config.toml"
-    kept.write_text("x")
-    entries = [
-        {"harness": "codex", "original_path": str(tmp_path / "config.toml"), "backup_path": str(kept), "sha256": "a"},
-        {
-            "harness": "claude-code",
-            "original_path": str(tmp_path / "settings.json"),
-            "backup_path": str(backup_dir / "claude-code-2-settings.json"),
-            "sha256": "b",
-        },
-    ]
-
-    files = hook_removal_sweep.retained_backups(entries)
-    assert [item["backup_path"] for item in files] == [str(kept)]
-    assert "sha256" not in files[0]
-    kept.unlink()
-    assert hook_removal_sweep.retained_backups(entries) == []

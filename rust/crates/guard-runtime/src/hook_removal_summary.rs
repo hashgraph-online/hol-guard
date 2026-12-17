@@ -15,6 +15,8 @@ pub(super) struct Report {
     removed_hook_count: usize,
     backup_dir: Option<String>,
     reinstall_command: Option<String>,
+    #[serde(default)]
+    outcome_unconfirmed: bool,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +48,16 @@ pub(super) fn answer(request: &Request) -> Result<Value, String> {
         (true, _) if count == 0 => "No Guard hooks found. Nothing would be removed.".to_owned(),
         (true, _) => format!("Dry run. Guard hooks would be removed from {count} app(s): {names}."),
         (false, "nothing_to_remove") => "No Guard hooks found. Nothing to remove.".to_owned(),
+        (false, "partial") if report.outcome_unconfirmed => {
+            let mut lines = vec![format!(
+                "Guard could not confirm hook removal for: {names}."
+            )];
+            if let Some(dir) = report.backup_dir.as_deref().filter(|s| !s.is_empty()) {
+                lines.push(format!("Backup copies may exist in: {dir}"));
+            }
+            lines.push("See `--json` for details.".to_owned());
+            lines.join("\n")
+        }
         (false, "removed" | "partial") => {
             let affected = report.affected_harness_count.unwrap_or(count);
             let mut lines = vec![
@@ -98,5 +110,19 @@ mod tests {
         wire["op"] = json!("sweep-file");
         wire["path"] = json!("/unused");
         assert!(run_command(wire.to_string().as_bytes()).is_err());
+    }
+
+    #[test]
+    fn unconfirmed_output_suggests_backup_location_without_claiming_success() {
+        let wire = json!({"schema":SCHEMA,"op":"render-summary","summary":{
+            "status":"partial","dry_run":false,"harnesses":[{"harness":"codex"}],
+            "removed_hook_count":0,"backup_dir":"copies","outcome_unconfirmed":true
+        }});
+        let bytes = run_command(wire.to_string().as_bytes()).unwrap();
+        let reply: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            reply["summary"],
+            "Guard could not confirm hook removal for: codex.\nBackup copies may exist in: copies\nSee `--json` for details."
+        );
     }
 }
