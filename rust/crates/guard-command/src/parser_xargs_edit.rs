@@ -8,8 +8,8 @@
 //! sandbox.
 //!
 //! This shape is parsed instead of refused only when the names come straight
-//! from a rooted listing search of the same pipeline (`rg -l PATTERN ROOT`,
-//! `grep -rl PATTERN ROOT`), every `xargs` option
+//! from a rooted listing search of the same pipeline (`rg -l --null PATTERN
+//! ROOT`, `grep -rlZ PATTERN ROOT`) read with `xargs -0`, every `xargs` option
 //! changes how the names are batched or split, and the program it runs is
 //! `sed` given options and literal scripts and nothing else: the files come
 //! from the input alone, exactly as `find` hands `{}` to its `sed`. Workspace
@@ -74,41 +74,71 @@ pub(crate) fn xargs_sed_edit<'a>(
 }
 
 /// Whether `previous` is a rooted listing search feeding the `xargs` at
-/// `pipeline_index` directly, so every name the edit receives carries one
-/// of its roots as a prefix.
+/// `pipeline_index` directly, and both sides separate names with NUL, so
+/// every name the edit receives is one operand carrying a root as prefix.
+///
+/// Without NUL on both sides `xargs` splits names at blanks and quotes, and
+/// a listed file named `src/a -e 'e touch x'` would hand `sed` a script no
+/// screen ever read.
 pub(crate) fn fed_by_listing(
     previous: &CommandSegmentV1,
     pipeline_index: usize,
     execution_context: &str,
+    xargs_arguments: &[String],
 ) -> bool {
     previous.pipeline_index + 1 == pipeline_index
         && previous.execution_context == execution_context
         && crate::read_only_fanout::listing::producer(previous)
+        && listing_shape(previous).is_some_and(|shape| shape.null_separated)
+        && reads_null_separated(xargs_arguments)
 }
 
-/// The roots and the first name glob of the listing search feeding the
-/// `xargs sed` at `index`, as the paths the edit can reach, or `None` when
-/// that segment is not such an edit.
+fn listing_shape(
+    segment: &CommandSegmentV1,
+) -> Option<crate::read_only_fanout::listing::ListingShape<'_>> {
+    let tool = executable_basename(segment.executable.as_deref()?);
+    crate::read_only_fanout::listing::shape(tool, &segment.arguments)
+}
+
+/// Whether the `xargs` options written before its `sed` include `-0`.
+fn reads_null_separated(arguments: &[String]) -> bool {
+    let Some(child) = xargs_sed_edit(Some("xargs"), arguments) else {
+        return false;
+    };
+    arguments[..arguments.len() - child.len()]
+        .iter()
+        .any(|word| matches!(word.as_str(), "-0" | "--null"))
+}
+
+/// Every path the `xargs sed` at `index` can reach: each root of the
+/// listing search feeding it joined with each name filter, or the root
+/// alone when no filter bounds it (none written, or one that only excludes),
+/// or `None` when that segment is not such an edit.
 pub(crate) fn edit_targets(segments: &[CommandSegmentV1], index: usize) -> Option<Vec<String>> {
     let segment = segments.get(index)?;
     xargs_sed_edit(segment.executable.as_deref(), &segment.arguments)?;
     let previous = segments.get(index.checked_sub(1)?)?;
-    if !fed_by_listing(previous, segment.pipeline_index, &segment.execution_context) {
+    if !fed_by_listing(
+        previous,
+        segment.pipeline_index,
+        &segment.execution_context,
+        &segment.arguments,
+    ) {
         return None;
     }
-    let tool = executable_basename(previous.executable.as_deref()?);
-    let shape = crate::read_only_fanout::listing::shape(tool, &previous.arguments)?;
-    let name = shape.patterns.first().copied();
-    Some(
-        shape
-            .roots
-            .iter()
-            .map(|root| match name {
-                Some(name) => format!("{}/{name}", root.trim_end_matches('/')),
-                None => (*root).to_owned(),
-            })
-            .collect(),
-    )
+    let shape = listing_shape(previous)?;
+    let unbounded =
+        shape.patterns.is_empty() || shape.patterns.iter().any(|glob| glob.starts_with('!'));
+    let mut targets = Vec::new();
+    for root in &shape.roots {
+        if unbounded {
+            targets.push((*root).to_owned());
+            continue;
+        }
+        let root = root.trim_end_matches('/');
+        targets.extend(shape.patterns.iter().map(|glob| format!("{root}/{glob}")));
+    }
+    Some(targets)
 }
 
 #[cfg(test)]

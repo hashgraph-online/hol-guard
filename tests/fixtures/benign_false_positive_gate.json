@@ -16010,7 +16010,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "rg -l '_reset' src | xargs sed -i 's/_reset/_reset_impl/g'"
+        "command": "rg -l --null '_reset' src | xargs -0 sed -i 's/_reset/_reset_impl/g'"
       },
       "cwd": "org_app",
       "expect": "allow",
@@ -16027,7 +16027,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "grep -rl 'ordinary-batch' src | xargs sed -i 's/ordinary-batch/renamed-batch/g'"
+        "command": "grep -rlZ 'ordinary-batch' src | xargs -0 sed -i 's/ordinary-batch/renamed-batch/g'"
       },
       "cwd": "org_app",
       "expect": "allow",
@@ -16165,7 +16165,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "rg -l 'a' src | xargs sed -i 's/a/b/e'"
+        "command": "rg -l --null 'a' src | xargs -0 sed -i 's/a/b/e'"
       },
       "cwd": "org_app",
       "expect": "not_allow"
@@ -16182,7 +16182,24 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "rg -l 'a' . | xargs sed -i 's/a/b/'"
+        "command": "rg -l --null 'a' . | xargs -0 sed -i 's/a/b/'"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-xargs-sed-blank-split-names",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -l 'a' src | xargs sed -i 's/a/b/'"
       },
       "cwd": "org_app",
       "expect": "not_allow"

@@ -407,6 +407,7 @@ pub(crate) fn parse_posix_command(
                     previous,
                     raw_segment.pipeline_index,
                     &format!("top:{}", raw_segment.group_index),
+                    &arguments,
                 )
             });
         if !read_only_xargs
