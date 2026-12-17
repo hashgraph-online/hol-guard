@@ -27,6 +27,8 @@ pub(crate) mod fd;
 mod group;
 #[path = "read_only_fanout_listing.rs"]
 pub(crate) mod listing;
+#[path = "read_only_fanout_names.rs"]
+mod names;
 #[path = "read_only_fanout_process.rs"]
 pub(crate) mod process;
 #[path = "read_only_fanout_window.rs"]
@@ -108,9 +110,28 @@ pub(crate) fn child_reads_contents(child: &[String]) -> bool {
 }
 
 fn child_listed(child: &[String]) -> bool {
-    child.first().is_some_and(|name| {
-        !name.contains(['/', '\\']) && CHILDREN.contains(&executable_basename(name))
-    })
+    prints_line_range(child)
+        || child.first().is_some_and(|name| {
+            !name.contains(['/', '\\']) && CHILDREN.contains(&executable_basename(name))
+        })
+}
+
+/// `sed -n 1,20p`, the one `sed` worth proving: any other script can write a
+/// file or, in GNU `sed`, run a command.
+fn prints_line_range(child: &[String]) -> bool {
+    let [name, quiet, script] = child else {
+        return false;
+    };
+    let line = |value: &str| {
+        (1..=6).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    name == "sed"
+        && quiet == "-n"
+        && script.strip_suffix('p').is_some_and(|range| {
+            range.split_once(',').map_or(line(range), |(first, last)| {
+                line(first) && (line(last) || last == "$")
+            })
+        })
 }
 
 /// Whether the child stays bounded when xargs runs it with no file operand,
@@ -381,9 +402,14 @@ fn xargs_options(arguments: &[String]) -> Option<Xargs<'_>> {
     })
 }
 
-/// `xargs [-0] [-r] [-n N] [-P N] CHILD ARGS` with a child from the read-only list.
+/// `xargs [-0] [-r] [-n N] [-P N] CHILD ARGS` with a child from the read-only
+/// list. Without `-0` a file named `a -i` reaches the child as two words, and
+/// `sed -i` writes, so `sed` is read only over NUL-separated names.
 pub(crate) fn xargs(arguments: &[String]) -> Option<Xargs<'_>> {
-    xargs_options(arguments).filter(|xargs| child_listed(xargs.child))
+    xargs_options(arguments).filter(|xargs| {
+        child_listed(xargs.child)
+            && (xargs.null_separated || xargs.child.first().is_some_and(|name| name != "sed"))
+    })
 }
 
 /// `xargs [-r] [-n N] [-P N] git ARGS`: a plain `git` child that receives the
