@@ -371,6 +371,12 @@ fn record_batch(
     {
         store.save(DETAIL_BACKFILL_MARKER, &updated, &stamp)?;
         state.marker = Some(updated);
+    } else if index == 0 {
+        // Persist the starting boundary before the forward cursor advances.
+        // The planned page end is unsafe until its historical rows succeed.
+        if let Some(start) = &plan.history_start {
+            store.save(DETAIL_BACKFILL_MARKER, start, &stamp)?;
+        }
     }
     if let Some(latest) = tally.latest_rowid {
         store.save(
