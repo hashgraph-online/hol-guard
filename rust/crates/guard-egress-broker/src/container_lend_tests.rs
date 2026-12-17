@@ -1,5 +1,5 @@
 use super::*;
-use crate::container_owner::{inspect, labelled, owns_all, parse_answer};
+use crate::container_owner::{inspect, labelled, owns_all, owns_all_as, parse_answer};
 use crate::container_policy::SESSION_LABEL;
 use crate::request::parse_head;
 
@@ -194,7 +194,7 @@ fn a_held_create_takes_back_the_volumes_it_made() {
     let (engine, served, _dir) = fake_engine(vec![
         b"HTTP/1.0 404 Not Found\r\n\r\n{}",
         b"HTTP/1.0 404 Not Found\r\n\r\n{}",
-        b"HTTP/1.0 201 Created\r\n\r\n{\"Labels\":{\"org.hol.guard.session\":\"s-1\"}}",
+        b"HTTP/1.0 201 Created\r\n\r\n{\"Labels\":{\"org.hol.guard.session\":\"s-1\",\"org.hol.guard.request\":\"r-1\"}}",
         // Another session made the second name after the lookup.
         b"HTTP/1.0 201 Created\r\n\r\n{\"Labels\":{\"org.hol.guard.session\":\"other\"}}",
         b"HTTP/1.0 204 No Content\r\n\r\n",
@@ -203,10 +203,32 @@ fn a_held_create_takes_back_the_volumes_it_made() {
         (Kind::Volume, "first".to_owned()),
         (Kind::Volume, "second".to_owned()),
     ];
-    assert!(!owns_all(&engine, &owned, "s-1", true));
+    assert!(!owns_all_as(&engine, &owned, "s-1", true, "r-1"));
     let seen = served.join().expect("engine thread");
     assert_eq!(seen.len(), 5);
+    assert!(seen[2].contains(r#""org.hol.guard.request":"r-1""#));
     assert!(seen[4].starts_with("DELETE /volumes/first HTTP/1.0"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_held_create_leaves_a_volume_another_request_made() {
+    let (engine, served, _dir) = fake_engine(vec![
+        b"HTTP/1.0 404 Not Found\r\n\r\n{}",
+        b"HTTP/1.0 404 Not Found\r\n\r\n{}",
+        // Another request of the session made and filled the first name
+        // after the lookup; the engine answers with that volume.
+        b"HTTP/1.0 201 Created\r\n\r\n{\"Labels\":{\"org.hol.guard.session\":\"s-1\",\"org.hol.guard.request\":\"r-0\"}}",
+        b"HTTP/1.0 201 Created\r\n\r\n{\"Labels\":{\"org.hol.guard.session\":\"other\"}}",
+    ]);
+    let owned = vec![
+        (Kind::Volume, "first".to_owned()),
+        (Kind::Volume, "second".to_owned()),
+    ];
+    assert!(!owns_all_as(&engine, &owned, "s-1", true, "r-1"));
+    let seen = served.join().expect("engine thread");
+    assert_eq!(seen.len(), 4);
+    assert!(seen.iter().all(|request| !request.starts_with("DELETE")));
 }
 
 #[cfg(unix)]

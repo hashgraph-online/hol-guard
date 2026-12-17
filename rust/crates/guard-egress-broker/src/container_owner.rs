@@ -13,6 +13,12 @@ use crate::container_policy::{Kind, SESSION_LABEL};
 /// Largest answer the broker reads from the engine for its own checks.
 const MAX_CHECK: u64 = 1024 * 1024;
 
+/// The label naming the request that made a volume. The engine answers a
+/// create for a name it already holds with the volume it has, so only a
+/// volume carrying this request's own value was made by it, and only such a
+/// volume is taken back when the request is held.
+pub(crate) const REQUEST_LABEL: &str = "org.hol.guard.request";
+
 /// How long the broker waits on the engine for one of its own checks, and
 /// for all the checks one request needs.
 const CHECK_DEADLINE: Duration = Duration::from_secs(10);
@@ -36,12 +42,29 @@ enum Look {
 /// is set, a named volume the engine does not hold yet is made with the
 /// session's label, but only after every object that exists has passed, so
 /// a request held for another's object leaves nothing behind. When one of
-/// those creates fails, the volumes this call made are removed again.
+/// those creates fails, the volumes this call made are removed again; one
+/// another request made in the meantime is left alone.
 pub(crate) fn owns_all(
     engine: &Engine,
     owned: &[(Kind, String)],
     session: &str,
     create: bool,
+) -> bool {
+    let mut raw = [0u8; 16];
+    if create && getrandom::fill(&mut raw).is_err() {
+        return false;
+    }
+    let request: String = raw.iter().map(|byte| format!("{byte:02x}")).collect();
+    owns_all_as(engine, owned, session, create, &request)
+}
+
+/// [`owns_all`] for the request named `request`.
+pub(crate) fn owns_all_as(
+    engine: &Engine,
+    owned: &[(Kind, String)],
+    session: &str,
+    create: bool,
+    request: &str,
 ) -> bool {
     let mut distinct: Vec<(Kind, &str)> = Vec::new();
     for (kind, id) in owned {
@@ -68,7 +91,12 @@ pub(crate) fn owns_all(
     }
     let mut made = Vec::new();
     for name in missing {
-        if Instant::now() >= until || create_volume(engine, name, session).is_none() {
+        let made_here = if Instant::now() < until {
+            create_volume(engine, name, session, request)
+        } else {
+            None
+        };
+        let Some(made_here) = made_here else {
             // The request is held, so the volumes it made are taken back. A
             // plain removal: the engine refuses one a container already
             // mounts, which only another of the session's requests could.
@@ -76,8 +104,10 @@ pub(crate) fn owns_all(
                 let _ = ask(engine, "DELETE", &format!("/volumes/{name}"), b"");
             }
             return false;
+        };
+        if made_here {
+            made.push(name);
         }
-        made.push(name);
     }
     true
 }
@@ -173,15 +203,27 @@ pub(crate) fn labelled(kind: Kind, value: &Value, session: &str) -> bool {
         == Some(session)
 }
 
-/// Create the named volume with the session's label. The engine answers a
-/// create for a name it already holds with that volume, which may be
-/// another session's, so its answer must show this session's label too.
-pub(crate) fn create_volume(engine: &Engine, name: &str, session: &str) -> Option<Value> {
-    let body = serde_json::json!({"Name": name, "Labels": {SESSION_LABEL: session}}).to_string();
+/// Create the named volume with the session's and the request's labels,
+/// and say whether this request made it. The engine answers a create for a
+/// name it already holds with that volume, which may be another session's,
+/// so its answer must show this session's label too.
+pub(crate) fn create_volume(
+    engine: &Engine,
+    name: &str,
+    session: &str,
+    request: &str,
+) -> Option<bool> {
+    let labels = serde_json::json!({SESSION_LABEL: session, REQUEST_LABEL: request});
+    let body = serde_json::json!({"Name": name, "Labels": labels}).to_string();
     match ask(engine, "POST", "/volumes/create", body.as_bytes())? {
         (201 | 200, answer) => {
             let value = serde_json::from_slice::<Value>(&answer).ok()?;
-            labelled(Kind::Volume, &value, session).then_some(value)
+            let made_here = value
+                .get("Labels")
+                .and_then(|labels| labels.get(REQUEST_LABEL))
+                .and_then(Value::as_str)
+                == Some(request);
+            labelled(Kind::Volume, &value, session).then_some(made_here)
         }
         _ => None,
     }
