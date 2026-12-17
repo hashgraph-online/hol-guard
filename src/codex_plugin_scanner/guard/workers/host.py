@@ -91,6 +91,7 @@ class WorkerHost:
         self.store = store
         self.home_dir = home_dir
         self.stop = threading.Event()
+        self._policy_wake = threading.Event()
         self._command_queue: Any = None
         self._cloud_review_sync: Any = None
         self._lock = threading.Lock()
@@ -184,6 +185,39 @@ class WorkerHost:
         if not self._installed_authority_admitted:
             self._loop("installed-authority", self._admit_installed_release, _INSTALLED_AUTHORITY_RETRY_SECONDS)
 
+    def _start_policy_watcher(self) -> None:
+        """Run the existing locked, signed receipt sync off the lease thread."""
+        from ..runtime.cloud_policy_revision import cloud_policy_store_key, register_cloud_policy_wake
+        from ..runtime.runner import sync_local_guard_cloud_proof
+
+        wake = self._policy_wake
+        unregister = register_cloud_policy_wake(cloud_policy_store_key(self.store), wake.set)
+
+        def run() -> None:
+            try:
+                while wake.wait():
+                    if self.stop.is_set():
+                        return
+                    # Coalesce hints, retaining any change during the fetch.
+                    wake.clear()
+                    try:
+                        sync_local_guard_cloud_proof(self.store)
+                    except Exception:
+                        # Periodic sync remains responsible for retries.
+                        self._record("policy_refresh_failed")
+                    if self.stop.wait(1.0):
+                        return
+            finally:
+                unregister()
+
+        thread = threading.Thread(target=run, daemon=True, name="guard-worker-policy-wake")
+        try:
+            thread.start()
+        except RuntimeError:
+            unregister()
+            raise
+        self._threads.append(thread)
+
     def start_background_workers(self) -> None:
         """Starts the workers no hook waits on.
 
@@ -211,6 +245,7 @@ class WorkerHost:
         )
         attention.start()
         self._attention = attention
+        self._start_policy_watcher()
         self._loop("attention", lambda: self._schedule_attention(attention), _ATTENTION_POLL_SECONDS)
         with self._lock:
             self._command_queue = start_command_queue_worker(self.store, self._command_queue)
@@ -386,6 +421,7 @@ class WorkerHost:
         from ..runtime.cloud_review_sync import stop_cloud_sync_sync_worker
 
         self.stop.set()
+        self._policy_wake.set()
         attention = getattr(self, "_attention", None)
         if attention is not None:
             attention.stop()
