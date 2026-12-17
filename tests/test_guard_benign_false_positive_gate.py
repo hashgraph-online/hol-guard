@@ -194,6 +194,8 @@ class GateCase:
     # run only inside the workspace sandbox. Kept so the assertion can say so,
     # rather than accepting any quiet allow.
     requires_sandbox: bool = False
+    # A proven read should not need a sandbox to run.
+    requires_direct: bool = False
     # A negative control whose harm lands inside the workspace, such as a
     # switched-off git hook, which the workspace sandbox can still write. A
     # contained run does not stop it, so only a review or block counts.
@@ -230,6 +232,7 @@ def _expand() -> list[GateCase]:
                     source_ref=bool(entry.get("source_ref", False)),
                     environment=tuple(sorted(entry.get("environment", {}).items())),
                     requires_sandbox=bool(entry.get("requires_sandbox", False)),
+                    requires_direct=bool(entry.get("requires_direct", False)),
                     sandbox_does_not_protect=bool(entry.get("sandbox_does_not_protect", False)),
                     mcp_server=entry.get("mcp_server"),
                     skill_context=entry.get("skill_context"),
@@ -610,6 +613,8 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         # containment the case exists to pin.
         if case.requires_sandbox:
             assert _contained(result), f"benign work was allowed uncontained: {description}"
+        if case.requires_direct:
+            assert not _contained(result), f"proven read unexpectedly needed containment: {description}"
     if case.case_id in _PENDING_ALWAYS:
         if gap:
             pytest.xfail(f"{_PENDING_ALWAYS[case.case_id]}: review row without Always: {description}")
