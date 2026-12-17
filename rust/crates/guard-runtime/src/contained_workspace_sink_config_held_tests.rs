@@ -444,4 +444,19 @@ fn keeps_a_value_another_git_wrote_after_the_review_read() {
         Outcome::Refused
     );
     assert!(git.writes.borrow().is_empty());
+    assert_eq!(*releaser.settled.lock().unwrap(), vec![false]);
+}
+
+#[test]
+fn never_offers_text_the_review_card_would_draw_otherwise() {
+    for hidden in ['\u{202e}', '\u{2066}', '\u{200b}', '\u{feff}', '\u{00ad}'] {
+        for command in [
+            format!("git config core.pager less{hidden}-R"),
+            format!("git config core.pager{hidden} less"),
+            format!("git remote add origin{hidden} https://example.invalid/r.git"),
+            format!("git remote add origin https://example.invalid/r{hidden}.git"),
+        ] {
+            assert_eq!(request(&command), None, "{command:?}");
+        }
+    }
 }

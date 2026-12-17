@@ -201,7 +201,23 @@ fn normalized(key: &str) -> Option<String> {
 
 fn offered_key(key: &str) -> bool {
     let lower = key.to_ascii_lowercase();
-    !CREDENTIAL_WORDS.iter().any(|word| lower.contains(word))
+    !CREDENTIAL_WORDS.iter().any(|word| lower.contains(word)) && !key.chars().any(hidden)
+}
+
+/// A character the review card would draw as nothing, or that reorders
+/// the text around it, so the preview could differ from what git writes.
+fn hidden(character: char) -> bool {
+    character.is_control()
+        || matches!(
+            character,
+            '\u{061c}'
+                | '\u{00ad}'
+                | '\u{180e}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{feff}'
+        )
 }
 
 fn offered_value(value: &str) -> bool {
@@ -213,7 +229,7 @@ fn offered_value(value: &str) -> bool {
     });
     value.len() <= MAX_VALUE
         && !value.starts_with('-')
-        && !value.chars().any(char::is_control)
+        && !value.chars().any(hidden)
         && !user_information
 }
 
@@ -277,6 +293,7 @@ pub(super) fn settle(
         // The answer covers the diff from `before`: a value another git
         // process wrote since is kept, and the run reports git's refusal.
         if baseline(git, &lines).as_ref() != Some(&before) {
+            releaser.settled(&effect, false);
             return Outcome::Refused;
         }
         let applied = git.succeeds(&change.arguments());
