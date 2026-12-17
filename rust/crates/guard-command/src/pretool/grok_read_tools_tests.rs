@@ -391,8 +391,7 @@ fn grok_searches_and_lists_its_memory_notes_but_not_the_rest_of_its_home() {
         // A hidden note folder can clear the names-only listing screen
         // through the structured read proof, which reports a file-read reason.
         assert!(
-            allowed(&decision, DIRECTORY_READ)
-                || allowed(&decision, "native_exact_safe_file_read"),
+            allowed(&decision, DIRECTORY_READ) || allowed(&decision, "native_exact_safe_file_read"),
             "{decision:?}"
         );
     }
