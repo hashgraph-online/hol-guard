@@ -15,7 +15,7 @@ use super::{harness_label, Environment};
 use crate::mcp_relay_browser_managed::{
     endpoint_arg, managed_from, started_driver, turned_off, BROWSER_RELAY_ENV,
 };
-use crate::policy_enforcement::browser_launch::{relayed_launch, Relayed};
+use crate::policy_enforcement::{relayed_launch, Relayed};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Protection {

@@ -351,8 +351,8 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
                     cwd,
                     home_dir,
                 )
+                && browser::lift_unless_stale(&mut result, home_dir)
             {
-                browser::lift(&mut result);
                 operator_allowed_mcp_tool = true;
                 if facts.publisher.is_none()
                     && snapshot.effective_policy.unknown_publisher_action == "review"
@@ -478,7 +478,9 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
 #[path = "policy_enforcement_browser.rs"]
 mod browser;
 #[path = "policy_enforcement_browser_launch.rs"]
-pub(crate) mod browser_launch;
+mod browser_launch;
+pub(crate) use browser_launch::every_entry as every_server_entry;
+pub(crate) use browser_launch::{relayed_launch, Relayed};
 #[path = "policy_enforcement_omp_eval.rs"]
 mod eval_output;
 #[path = "policy_enforcement_post.rs"]

@@ -30190,6 +30190,20 @@
       "expect": "not_allow"
     },
     {
+      "id": "pending-shell-review-repeated",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git config --file pending-marker.txt --add example.run ok"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
       "id": "neg-git-config-file",
       "fix_area": "negative",
       "harnesses": [

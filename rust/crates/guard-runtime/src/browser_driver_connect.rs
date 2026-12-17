@@ -33,9 +33,10 @@ mod write;
 #[path = "browser_driver_launch.rs"]
 mod launch;
 
+pub(crate) use self::launch::exact_version;
 use self::launch::Started;
 pub(crate) use self::protocol::chrome_installed;
-pub(crate) use self::write::Failure;
+pub(crate) use self::write::{backups_dir, Failure};
 
 /// One driver Guard can connect.
 #[derive(Debug, PartialEq, Eq)]
@@ -180,6 +181,20 @@ pub(crate) struct Plan {
 impl Plan {
     pub(crate) fn before_sha256(&self) -> Option<String> {
         self.before.as_deref().map(sha256_hex)
+    }
+
+    /// The exact version an active entry starts, when one does.
+    pub(crate) fn pinned_launch(&self) -> Option<&str> {
+        self.started
+            .iter()
+            .rev()
+            .find_map(|entry| entry.version_of(self.driver))
+    }
+
+    /// Whether an active entry runs the driver and every one that does passes
+    /// the driver's profile options, such as `--isolated`.
+    pub(crate) fn isolated_launch(&self) -> bool {
+        !self.started.is_empty() && self.started.iter().all(|entry| entry.passes_options)
     }
 
     /// Whether confirming this plan writes anything.
@@ -468,6 +483,13 @@ pub(crate) fn connect(
     answer["connected"] = json!(true);
     answer["written"] = json!(plan.writes());
     answer["driver_recorded"] = json!(recorded);
+    let recorded_now = recorded && (plan.writes() || records_only);
+    answer["wrote"] = crate::browser_driver_connect_receipt::receipt(
+        &plan,
+        guard_home,
+        plan.writes(),
+        recorded_now,
+    );
     Ok(answer)
 }
 
