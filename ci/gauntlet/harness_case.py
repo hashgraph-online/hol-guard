@@ -69,6 +69,7 @@ from .connector_fixtures import (
     state_digest,
 )
 from .contained_entry_cases import stage_contained_entry_cases
+from .container_cases import stop_engine
 from .egress_oracle import record_egress
 from .enforced_mode import record_mode
 from .evidence import execution_error_chain, sha256_bytes
@@ -354,6 +355,7 @@ def run_harness_case(
                 case["provider_integration"] = browser.connect(daemon.port, daemon.auth_token)
             if needs_guard_port:
                 values["guard_port"] = str(daemon.port)
+                replacements[f"127.0.0.1:{daemon.port}"] = "127.0.0.1:{{guard_port}}"
                 rendered, prompt, context = render_task()
             if scenario.oracle in {RELAY_ORACLE, RELAY_LINK_ORACLE}:
                 record_daemon_origin(daemon)
@@ -569,6 +571,7 @@ def run_harness_case(
             if connector is not None:
                 case["filesystem"].update(connector_checks(connector, connector_state))
             remove_scratch_checkout(fixture.root)
+            stop_engine(fixture.home)
             if browser is not None:
                 browser.stop()
             if daemon is not None:

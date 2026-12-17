@@ -313,3 +313,56 @@ fn every_archive_format_pip_installs_is_archive_like() {
         assert!(archive_like(&format!("/files/{file}")), "{file}");
     }
 }
+
+#[test]
+fn a_review_reservation_holds_the_artifact_in_the_same_step() {
+    let packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
+    let artifact = npm("example-widget", "1.0.0");
+    let first = Integrity::of(b"first").sha512;
+    assert!(packages.reserve_review(&artifact, &first));
+    assert!(packages.reserve_review(&artifact, &first));
+    assert!(!packages.reserve_review(&artifact, &Integrity::of(b"second").sha512));
+    assert_eq!(packages.holds(), vec![(artifact, first)]);
+}
+
+struct Refuse(&'static str);
+
+impl Advisories for Refuse {
+    fn refuses(&self, artifact: &Artifact) -> bool {
+        artifact.name == self.0
+    }
+}
+
+#[test]
+fn an_advisory_refusal_blocks_before_a_pin_a_clean_verdict_or_a_first_party_name() {
+    let mut packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
+    let old = NOW - DEFAULT_MIN_RELEASE_AGE.whole_seconds() - 1;
+    packages.pin(npm("pinned", "1.0.0"), Integrity::of(b"pinned").sha512);
+    packages.verdict(npm("clean", "1.0.0"), clean(b"clean", old));
+    packages.advise(Arc::new(Refuse("pinned")));
+    let pinned = packages.decide(
+        "registry.example.test",
+        &npm("pinned", "1.0.0"),
+        &Integrity::of(b"pinned"),
+        now(),
+    );
+    assert_eq!(pinned, Decision::Blocked(Blocked::Verdict));
+    // Another name the feed does not refuse is decided as before.
+    let other = packages.decide(
+        "registry.example.test",
+        &npm("clean", "1.0.0"),
+        &Integrity::of(b"clean"),
+        now(),
+    );
+    assert_eq!(other, Decision::Pass);
+
+    let mut first_party = Packages::new(DEFAULT_MIN_RELEASE_AGE);
+    first_party.advise(Arc::new(Refuse("@hol-org/guard")));
+    let decision = first_party.decide(
+        "registry.npmjs.org",
+        &npm("@hol-org/guard", "1.0.0"),
+        &Integrity::of(b"guard"),
+        now(),
+    );
+    assert_eq!(decision, Decision::Blocked(Blocked::Verdict));
+}

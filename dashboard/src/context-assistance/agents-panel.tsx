@@ -21,12 +21,16 @@ type Choice = { workspace?: string; app?: string; read: boolean; propose: boolea
 type Review = { session: ContextAgentSession; app: string; workspace: string; saved?: ContextWorkspaceScope;
   files: string[]; read: boolean; propose: boolean };
 
+function fileCount(files: string[]) {
+  return files.length === 1 ? "1 project file" : `${files.length || "No"} project files`;
+}
+
 function accessSummary(review: Review) {
   let notes = "Shared notes are off.";
   if (review.propose) notes = "It can read approved notes and suggest new ones for review.";
   else if (review.read) notes = "It can read approved notes only.";
   return notes + (review.saved?.network_context_admission || review.saved?.network_context_workspace_id
-    ? " Results may include reviewed Network context." : "");
+    ? " Results may include reviewed Cluster context." : "");
 }
 
 function sameFiles(paths: string[], reviewed: string[]) {
@@ -128,7 +132,7 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
         if (!scope) {
           const grant = await grantContextWorkspace(workspace, files, credentials, controller.signal, app,
             sharingAllowed ? { read, propose } : undefined);
-          // Only the list response includes the Network permissions needed for the next pairing.
+          // Only the list response includes the Cluster permissions needed for the next pairing.
           scope = appScope(await listContextWorkspaces(controller.signal), workspace, app);
           if (!scope || scope.scope_id !== grant.scope_id || scope.policy_revision !== grant.policy_revision) throw accessChanged();
           onGranted?.(scope);
@@ -152,10 +156,18 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
   return <section aria-label="Connect another app" className="space-y-4">
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
       <div><h3 className={versionHeading}>Connect another app</h3>
-        <p className={versionLead}>Apps with automatic prompt context can already use CIGAR. To connect through Guard’s tool server (MCP), match the code here with the one in your app. Guard can’t identify the app from the connection. Only connect if you requested it and the codes match.</p></div>
+        <p className={versionLead}>Guard can’t identify an app by its connection. Connect only if you requested access and the code matches the one in your app.</p></div>
       {allowed ? <button className={versionQuiet} type="button" disabled={busy} onClick={() => { setError(null); void refresh(); }}><HiMiniArrowPath aria-hidden="true" className="size-4" />Check for apps</button> : null}
     </div>
     {!allowed ? <p className={empty}>Turn on CIGAR and let it read project files to connect other apps.</p> : <>
+      <details className="text-sm text-brand-dark">
+        <summary className="cursor-pointer py-3 font-semibold">How to get a connection code</summary>
+        <ol className="list-decimal space-y-2 pl-5">
+          <li>In the app’s MCP settings, add a local server (stdio). Set the command to <code className="select-all break-words">hol-guard</code> and the arguments to <code className="select-all break-words">mcp serve --stdio</code>. If there’s only one field, enter <code className="select-all break-words">hol-guard mcp serve --stdio</code>.</li>
+          <li>Ask the app to call <code>get_context_status</code>. Keep that session open and choose <strong>Check for apps</strong> here.</li>
+          <li>Match the code, then review the project and files. A terminal connection doesn’t connect a separate desktop app.</li>
+        </ol>
+      </details>
       {error || statusError ? <p role="alert" className="cigar-note">{error ?? statusError}</p> : null}
       {sessions.length === 0 ? <p className={empty}>No app is asking to connect right now.</p> : <ul className="space-y-3">{sessions.map((session) => {
         const current = choice(session);
@@ -178,6 +190,12 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
                 <SelectMenu labelledBy={`${idBase}-${session.session_id}-project`} className="mt-1.5 w-full" disabled={busy || dirty} placeholder="Choose a project"
                   value={current.workspace ?? ""} options={projectOptions} onChange={(workspace) => choose(session, { workspace })} /></div>
             </div>}
+            {review && (review.files.length ? <details className="text-sm text-brand-dark">
+              <summary className="cursor-pointer py-3 font-semibold">{fileCount(review.files)}</summary>
+              <ul className="max-h-44 space-y-1 overflow-y-auto rounded-xl bg-surface-1 p-3" aria-label="Files for this connection">
+                {review.files.map(path => <li key={path}><bdi className="whitespace-pre-wrap break-all font-mono">{path}</bdi></li>)}
+              </ul>
+            </details> : <p className="text-sm text-brand-dark">No project files</p>)}
             {review?.saved && <p role="status" className="break-words rounded-xl bg-surface-1 px-3 py-3 text-sm text-brand-dark">
               Saved access for {harnessDisplayName(review.app)} in {review.workspace}. {accessSummary(review)}
             </p>}
@@ -197,7 +215,7 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
       })}</ul>}
     </>}
     <SettingsSaveProofModal open={confirm !== null} mode="verify-save" gate={gate} title="Connect this app"
-      detail={confirm ? `${harnessDisplayName(confirm.app)} (code ${confirm.session.session_id}) can ask CIGAR for context from ${confirm.workspace} for the next few minutes. ${accessSummary(confirm)} This does not approve any command.` : ""}
+      detail={confirm ? `${harnessDisplayName(confirm.app)} (code ${confirm.session.session_id}) can ask CIGAR for context from ${confirm.workspace} for the next few minutes. ${fileCount(confirm.files)}. ${accessSummary(confirm)} This does not approve any command.` : ""}
       confirmLabel="Connect" pending={busy} error={error} onCancel={() => { if (!busy) setConfirm(null); }}
       onConfirm={(credentials) => { if (confirm) void perform(confirm.session, confirm, credentials); }} />
   </section>;

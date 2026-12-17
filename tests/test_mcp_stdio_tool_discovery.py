@@ -121,6 +121,21 @@ def test_missing_schema_analyzer_withholds_discovery(tmp_path, monkeypatch, fail
     assert "private-marker" not in repr((cases, trace))
 
 
+@pytest.mark.parametrize(("exit_code", "timeout"), [(1, False), (-9, False), (0, True)])
+def test_complete_replies_cannot_override_process_failure(tmp_path, monkeypatch, exit_code, timeout):
+    stdout = '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}}}}\n'
+    stdout += '{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}'
+    process = ScannerProcessResult(exit_code, stdout, "", timed_out=timeout)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process", lambda *a, **k: process
+    )
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+    discovery = next(case for case in cases if case.name.startswith("stdio discovery"))
+    assert not discovery.passed and discovery.classification == "runtime"
+    assert trace is not None and not trace.discovery_complete
+    assert not trace.capabilities and trace.tool_inventory_sha256 is None
+
+
 def test_stdio_receipt_counts_captured_bytes_before_diagnostic_escaping(tmp_path, monkeypatch):
     stdout = b'{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}}}}\n'
     stdout += b'{"jsonrpc":"2.0","id":2,"result":{"tools":[],"extra":"\xc3\xa9"}}'
@@ -249,7 +264,7 @@ def test_tool_list_schema_shapes(protocol, fields, modern_pass, legacy_pass):
     tool = {key: value for key, value in tool.items() if value is not None}
     result = {"tools": [tool]}
     if protocol == "2026-07-28":
-        result["resultType"] = "complete"
+        result.update(resultType="complete", ttlMs=0, cacheScope="private")
     expected = modern_pass if protocol == "2026-07-28" else legacy_pass
 
     assert (_complete_list_result({"result": result}, "tools", protocol) is not None) is expected
@@ -261,6 +276,11 @@ def test_tool_list_schema_shapes(protocol, fields, modern_pass, legacy_pass):
     ("mode", "expected_pages"),
     [
         ("complete", 2),
+        ("duplicate-name", 2),
+        ("changed-list", 2),
+        ("early-change", 2),
+        ("bad-hint", 2),
+        ("bad-description", 2),
         ("invalid-schema", 2),
         ("bad-required", 2),
         ("bad-output", 2),
@@ -287,7 +307,7 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
             if method == "notifications/initialized":
                 continue
             response = {"jsonrpc": "2.0", "id": request["id"]}
-            result = {"resultType": "complete"} if protocol == "2026-07-28" else {}
+            result = {"resultType": "complete", "ttlMs": 0, "cacheScope": "private"} if protocol == "2026-07-28" else {}
             if method == "server/discover":
                 if protocol != "2026-07-28":
                     response["error"] = {"code": -32601, "message": "Method unavailable"}
@@ -303,13 +323,21 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
                 schema_type = "array" if mode == "invalid-schema" and page == 2 else "object"
                 output_type = "array" if protocol == "2026-07-28" else "object"
                 result["tools"] = [{
-                    "name": "fixture-reader",
+                    "name": "fixture-reader" if mode == "duplicate-name" else f"fixture-reader-{page}",
                     "annotations": {"readOnlyHint": page == 1, "destructiveHint": page != 1},
                     "inputSchema": {"type": schema_type},
                     "outputSchema": {"type": output_type},
                 }]
                 tool = result["tools"][0]
+                if page == 1 and mode == "early-change":
+                    print(json.dumps({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}), flush=True)
                 if page == 2:
+                    if mode == "changed-list":
+                        print(json.dumps({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}), flush=True)
+                    if mode == "bad-hint":
+                        tool["annotations"]["readOnlyHint"] = "false"
+                    if mode == "bad-description":
+                        tool["description"] = ["private-fixture-description"]
                     if mode == "bad-required":
                         tool["inputSchema"]["required"] = ["key", "key"]
                     elif mode == "bad-output":
@@ -340,6 +368,9 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
 
     discovery = next(case for case in cases if case.name == "stdio discovery:sample")
     assert discovery.passed is (mode in ("complete", "1024", "valid-reference"))
+    if mode in {"duplicate-name", "changed-list", "early-change"}:
+        assert "tools/list" in discovery.message
+        assert "fixture-reader" not in discovery.message
     if mode.startswith("bad-"):
         assert "tool schema" in discovery.message
         assert "additional pages" not in discovery.message

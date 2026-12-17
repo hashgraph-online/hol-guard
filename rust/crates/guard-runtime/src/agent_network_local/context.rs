@@ -217,7 +217,7 @@ pub(super) fn proposal_metadata(proposal: &ContextProposal) -> Value {
 }
 
 /// Stage one authenticated peer proposal and its MLS receive state together.
-/// The local caller has already passed the Network gate. The result is a
+/// The local caller has already passed the Cluster gate. The result is a
 /// quarantine receipt and can never admit CIGAR evidence or execute work.
 #[cfg(feature = "agent_network_mls")]
 pub(super) fn quarantine_context(home: &Path, body: &Value) -> (u16, Value) {

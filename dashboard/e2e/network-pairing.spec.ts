@@ -13,15 +13,15 @@ test("local request export, bounded reply, expiration and discard never join imp
   await save.click();
   await expect(networks.first()).toBeAttached();
   await page.getByTestId("mobile-more-navigation").click();
-  await page.locator('[data-navigation-item="networks"][data-navigation-variant="drawer"]').press("Enter");
+  await page.locator('[data-navigation-item="clusters"][data-navigation-variant="drawer"]').press("Enter");
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: { enabled: true, networks: 0 } }));
   await page.route("**/v1/agent-network/key-package", route => route.fulfill({ json: { key_package: "fixture_package" } }));
   const writes: string[] = [];
   page.on("request", request => {
     if (request.url().endsWith("/agent-network/join")) writes.push(request.url());
   });
-  await page.getByText("Browse Networks", { exact: true }).click();
-  await page.getByRole("button", { name: "Join a Network", exact: true }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  await page.getByRole("button", { name: "Join a Cluster", exact: true }).click();
   await page.getByRole("button", { name: "Create join request" }).click();
   await expect(page.getByText("Waiting for the owner")).toBeVisible();
   const download = page.waitForEvent("download");
@@ -39,7 +39,7 @@ test("local request export, bounded reply, expiration and discard never join imp
   }));
   await input.setInputFiles(invite);
   const confirm = page.getByLabel("The full owner fingerprint matches.");
-  const join = page.getByRole("button", { name: "Join verified Network" });
+  const join = page.getByRole("button", { name: "Join verified Cluster" });
   await expect(join).toBeDisabled();
   await confirm.check();
   await expect(join).toBeEnabled();
@@ -59,8 +59,8 @@ test("local request export, bounded reply, expiration and discard never join imp
 
 test("discarding an invite ignores a file read that finishes after reopening", async ({ page }) => {
   await openEnabledNetworks(page);
-  await page.getByText("Browse Networks", { exact: true }).click();
-  await page.getByRole("button", { name: "Join a Network", exact: true }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  await page.getByRole("button", { name: "Join a Cluster", exact: true }).click();
   const open = page.getByRole("button", { name: "I already have an invite" });
   await open.click();
   await page.evaluate(() => {
@@ -83,7 +83,7 @@ test("discarding an invite ignores a file read that finishes after reopening", a
   await expect(input).toHaveValue("replacement");
 });
 
-for (const action of ["join", "creation", "creation after returning", "creation on overview", "join outside Networks", "creation while disabled"]) test(`a lost ${action} reply leads to saved Networks without resubmitting`, async ({ page }) => {
+for (const action of ["join", "creation", "creation after returning", "creation on overview", "join outside Clusters", "creation while disabled"]) test(`a lost ${action} reply leads to saved Clusters without resubmitting`, async ({ page }) => {
   const joining = action.startsWith("join");
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
@@ -98,9 +98,9 @@ for (const action of ["join", "creation", "creation after returning", "creation 
     writes++;
     return route.abort();
   });
-  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await button(joining ? "Join a Network" : "Create a Network").click();
+  await button(joining ? "Join a Cluster" : "Create a Cluster").click();
   if (joining) {
     await button("I already have an invite").click();
     await page.locator('input[type="file"]').setInputFiles(file(JSON.stringify({
@@ -109,15 +109,15 @@ for (const action of ["join", "creation", "creation after returning", "creation 
       signature: "test", mls_welcome: "test", mls_ratchet_tree: "tree", mls_material_signature: "test",
     })));
     await page.getByLabel("The full owner fingerprint matches.").check();
-  } else await page.getByLabel("Network name", { exact: true }).fill("Saved team");
-  const submit = button(joining ? "Join verified Network" : "Create Network");
+  } else await page.getByLabel("Cluster name", { exact: true }).fill("Saved team");
+  const submit = button(joining ? "Join verified Cluster" : "Create Cluster");
   const pending = page.waitForRequest(endpoint);
   await submit.press("Enter");
   await pending;
   if (action === "creation after returning") {
     await page.goBack();
-    await button("Create a Network").click();
-    await expect(page.getByLabel("Network name", { exact: true })).toBeVisible();
+    await button("Create a Cluster").click();
+    await expect(page.getByLabel("Cluster name", { exact: true })).toBeVisible();
   }
   if (action === "creation while disabled") {
     await page.route("**/v1/agent-network/status", route => route.fulfill({ json: { enabled: false } }), { times: 1 });
@@ -127,29 +127,29 @@ for (const action of ["join", "creation", "creation after returning", "creation 
     release();
     await failed;
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  } else if (action === "creation on overview" || action === "join outside Networks") {
+  } else if (action === "creation on overview" || action === "join outside Clusters") {
     await page.goBack();
-    await expect(button("Create a Network")).toBeVisible();
+    await expect(button("Create a Cluster")).toBeVisible();
     if (joining) {
       await page.goBack();
-      await expect(button("Create a Network")).toHaveCount(0);
+      await expect(button("Create a Cluster")).toHaveCount(0);
     }
     const failed = page.waitForEvent("requestfailed", request => request.url().endsWith(endpoint.slice(2)));
     release();
     await failed;
     if (joining) await page.goForward();
     else await expect(button("Saved team")).toBeVisible();
-    await button(joining ? "Join a Network" : "Create a Network").click();
+    await button(joining ? "Join a Cluster" : "Create a Cluster").click();
   } else release();
-  await expect(page.getByText(/Open All Networks to check/)).toBeVisible();
+  await expect(page.getByText(/Open All Clusters to check/)).toBeVisible();
   await expect(submit).toHaveCount(0);
-  await expect(page.getByText(/Network saved|Untrusted name/)).toHaveCount(0);
-  await button("All Networks").press("Enter");
+  await expect(page.getByText(/Cluster saved|Untrusted name/)).toHaveCount(0);
+  await button("All Clusters").press("Enter");
   await expect(button("Saved team")).toBeVisible();
   expect(writes).toBe(1);
   if (!joining) {
-    await button("Create a Network").click();
-    await expect(page.getByLabel("Network name", { exact: true })).toHaveValue("");
+    await button("Create a Cluster").click();
+    await expect(page.getByLabel("Cluster name", { exact: true })).toHaveValue("");
   }
 });
 
@@ -164,7 +164,7 @@ test("an uncertain approval cannot be repeated after losing the response", async
     expect(route.request().postDataJSON()).toEqual({ network_id: "team", key_package: "fixture_package" });
     return route.abort();
   });
-  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
   const input = page.locator('input[type="file"]');
   await input.setInputFiles(file("fixture_package"));
@@ -191,7 +191,7 @@ test("a prepared reply survives a failed refresh without exporting membership up
     invite, network_id: "team", welcome: "hello", ratchet_tree: "tree", mls_material_signature: "material",
     commit: "existing-only", mls_commit_signature: "update",
   } }));
-  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
   await page.getByText("Paste text instead").click();
   await page.getByRole("textbox", { name: "Member’s join request" }).fill("fixture_package");
@@ -200,7 +200,7 @@ test("a prepared reply survives a failed refresh without exporting membership up
   await expect(save).toBeVisible();
   await page.route("**/v1/agent-network/status", route => route.abort(), { times: 1 });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByText("Guard could not refresh local Networks.")).toBeVisible();
+  await expect(page.getByText("Guard could not refresh local Clusters.")).toBeVisible();
   await expect(save).toHaveCount(0);
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   const download = page.waitForEvent("download");

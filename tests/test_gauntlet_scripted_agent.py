@@ -337,6 +337,26 @@ def test_a_pinned_gap_fails_a_second_interruption() -> None:
     assert gate_failures(stopped_run, gaps) == []
 
 
+def test_a_prose_pin_excuses_only_the_codes_its_gap_also_names() -> None:
+    contained = {"kind": "rendered", "fields": ["notice"], "reason_code": "native_workspace_containment_required"}
+    cases = [
+        {
+            "id": "boxed",
+            "outcome": "false-negative",
+            "reason": "no denial record",
+            "interruptions": {"events": [contained]},
+        }
+    ]
+    bare = {"boxed": {"reason": "synthetic", "only_when": "no denial record"}}
+    assert gate_failures(cases, bare) == ["boxed: false-negative: no denial record"]
+    named = {"boxed": {**bare["boxed"], "also_codes": ["native_workspace_containment_required"]}}
+    assert gate_failures(cases, named) == []
+    other = [
+        {**cases[0], "interruptions": {"events": [contained, {**contained, "reason_code": "native_review_required"}]}}
+    ]
+    assert gate_failures(other, named) == ["boxed: false-negative: no denial record"]
+
+
 def test_a_pinned_gap_fails_an_allow_case_whose_command_exited_nonzero() -> None:
     pinned = "ordinary work was interrupted: synthetic (native_policy_warning)"
     gaps = {"capture": {"reason": "synthetic", "only_when": pinned}}

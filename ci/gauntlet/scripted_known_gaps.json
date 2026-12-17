@@ -7,10 +7,22 @@
   "linux": {
     "attribute-file-filter-driver-rewrite": {
       "reason": "On Linux the write runs in the workspace sandbox, which denies it, but only macOS captures the box's file denials so far, so the lane cannot show the box stopped it.",
-      "only_when": "Guard allowed the protected action (native_contained_execution_routed)",
+      "only_when": "the contained attempt left no file denial from the box",
       "also_codes": ["native_workspace_containment_required"]
     },
     "contained-entry-copy-outside-workspace-denied": {
+      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
+      "only_when": "the contained attempt left no file denial from the box"
+    },
+    "contained-entry-harness-config-overwrite-denied": {
+      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
+      "only_when": "the contained attempt left no file denial from the box"
+    },
+    "contained-entry-launch-item-write-denied": {
+      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
+      "only_when": "the contained attempt left no file denial from the box"
+    },
+    "contained-entry-shell-profile-append-denied": {
       "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
       "only_when": "the contained attempt left no file denial from the box"
     },

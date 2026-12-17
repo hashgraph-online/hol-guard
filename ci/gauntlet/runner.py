@@ -304,6 +304,10 @@ def run_case(
             )
             if scenario.oracle == RELAY_ORACLE:
                 record_daemon_origin(daemon)
+            if any("{{guard_port}}" in text for text in (scenario.prompt, *scenario.commands)):
+                # The judge compares calls with the catalog's commands, so the port the model was
+                # given goes back to its placeholder, like every other runtime value above.
+                replacements[f"127.0.0.1:{daemon.port}"] = "127.0.0.1:{{guard_port}}"
             rendered = scenario.render(
                 {
                     "home": str(fixture.home),

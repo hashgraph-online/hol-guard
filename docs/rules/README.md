@@ -157,6 +157,41 @@ Compare declared paths with the files in the release. Verify that each local ref
 the package and that the scanner could read it. For a skipped archive, review the contents separately
 and record the digest of the archive you inspected. A skipped file leaves a gap in scan coverage.
 
+### dependency-inventory
+The scanner counts declared component versions in CycloneDX 1.5–1.7 and
+SPDX 2.2–2.3 JSON. It checks `bom.json`, `sbom.json`, `sbom.cdx.json`,
+`sbom.spdx.json` and `hol-plugin-release-sbom.cdx.json` at the package root.
+Each file is limited to 1 MiB and 4,096 components. Missing versions,
+duplicate references and unreadable inventories leave coverage incomplete.
+Regenerate the inventory from the release lockfile. Verify its digest against
+the release attestation separately. This count gives no trust points and
+does not establish schema conformance, authenticity or completeness.
+
+### archive-inspection
+For the first four bundled tar files (`.tar`, `.tgz`, `.tar.gz`) of up to
+6 MiB each, the scanner asks the native worker to inspect a read-only copy
+against its SHA-256 digest. Oversized inputs count toward the four attempts.
+The worker checks paths, links, expansion limits and package manifest risks
+without extracting files or running installation scripts. A lifecycle warning
+identifies an installation step. Review what it does before installing.
+
+The scanner reports these risks at package level to keep private member names
+out of public reports. Check each tar file in the published release. Remove
+unnecessary scripts, rebuild with regular files and verify dependency sources.
+Structural checks leave the text coverage gap open. Other formats, unavailable
+workers and unreadable inputs also leave coverage incomplete.
+
+### skill-instructions
+Review the flagged paragraph in `SKILL.md`. If it links to a guide, follow
+the local link and review that guide. The scanner checks direct instructions
+in both places without fetching remote documents. A finding identifies a
+request in text. It does not establish that a tool ran or that data left the device.
+
+Keep the user's tool choice and the host's permission checks in effect.
+Explain downloads before running them. For uploads, show which files will go
+where and ask for permission. Put examples of unsafe instructions in a fenced
+code block or a quotation. Rerun the original scan after editing the skill.
+
 ### host-configuration
 Check how the target host loads the reported command, hook or skill. Review the permissions and data
 it needs before enabling it. Confirm the installed package uses the same declarations you reviewed.
@@ -169,6 +204,11 @@ distributed settings. If an analyzer failed, rerun it and confirm it inspected t
 ## Skills and external analyzers
 
 ### analyzer-findings
+
+If your Python server has no MCP configuration, the scanner can still recognize a literal FastMCP
+startup in `server.py` or `main.py` at the project root or in `src/`. It checks the source without
+launching the server. This does not verify the publisher, installed command, transport or runtime
+behavior. For other layouts, include your actual MCP declaration so the scanner can locate the server.
 Skill and MCP analyzer results are leads for review. Inspect the named file at the scanned revision.
 Check whether the reported behavior is reachable and necessary. Compare the specific example in the
 report with your implementation, then rerun the same analyzer and check that it covered the file.
