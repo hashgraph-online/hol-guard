@@ -172,6 +172,31 @@ def test_challenge_metadata_binds_the_full_configured_resource_without_logging_q
     assert "workspace" not in json.dumps(evidence)
 
 
+@pytest.mark.parametrize("prefix", ['Bearer realm="sample"', 'Bearer scope="duplicate"', 'Basic realm="sample"'])
+def test_repeated_authenticate_fields_keep_challenge_boundaries(monkeypatch, prefix):
+    endpoint = ENDPOINT + "?workspace=sample"
+    _, evidence, requests = probe(
+        monkeypatch,
+        {
+            "/metadata": metadata_response(protected_resource(resource=endpoint)),
+            AS_PATH: metadata_response(authorization_server()),
+        },
+        endpoint=endpoint,
+        headers=(
+            ("WWW-Authenticate", prefix),
+            ("Vary", "Origin"),
+            ("www-authenticate", 'resource_metadata="https://example.com/metadata", scope="read"'),
+        ),
+    )
+    if prefix.startswith("Basic"):
+        assert evidence["metadataStatus"] == "not-probed" and not requests
+    elif "duplicate" in prefix:
+        assert evidence["metadataStatus"] == "invalid" and not requests
+    else:
+        assert evidence["metadataStatus"] == "verified" and evidence["challengeScopeCount"] == 1
+        assert requests[0] == "https://example.com/metadata"
+
+
 def test_configured_query_is_not_copied_to_inferred_metadata_request(monkeypatch):
     cases, evidence, requests = probe(monkeypatch, {}, endpoint=ENDPOINT + "?workspace=sample")
 

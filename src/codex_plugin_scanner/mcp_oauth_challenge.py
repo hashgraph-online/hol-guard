@@ -54,10 +54,11 @@ def bearer_parameters(headers: tuple[tuple[str, str], ...]) -> tuple[str | None,
     selected: dict[str, str] = {}
     challenge = 0
     selected_challenge = None
+    # Repeated field lines continue the same comma-separated challenge list.
+    bearer = False
     for name, value in headers:
         if name.lower() != "www-authenticate":
             continue
-        bearer = False
         for field in _fields(value):
             if not field:
                 continue
