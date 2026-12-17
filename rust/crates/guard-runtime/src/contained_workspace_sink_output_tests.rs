@@ -146,9 +146,29 @@ fn a_running_stream_shows_only_its_settled_lines() {
 #[test]
 fn a_running_stream_holds_back_what_a_value_could_still_cover() {
     // Lines within the longest value's reach of the end wait for more.
+    // Each byte of the value can become three bytes of display text.
     let raw = b"early\nlate\n";
-    assert_eq!(settled(raw, b"", 5), Some(b"early\n".to_vec()));
-    assert_eq!(settled(raw, b"", raw.len()), None);
+    assert_eq!(settled(raw, b"", 1), Some(b"early\n".to_vec()));
+    assert_eq!(settled(raw, b"", 2), None);
+}
+
+#[test]
+fn a_value_with_mixed_line_endings_is_never_shown_in_part() {
+    let value = "mx-01\nmx-02\nmx-03";
+    let payload = serde_json::json!({
+        "environment": [{"name": "MIXED_LEASE", "value": value, "delivery": "lease"}]
+    });
+    secrets::Secrets::from_reply(&payload).apply(&mut std::collections::BTreeMap::new());
+    // The run writes the value with one CRLF and one LF: no registered raw
+    // form matches, only the display form does.
+    let longest = value.len() + 2;
+    let mut raw = b"mx-01\r\nmx-02\nmx-03".to_vec();
+    raw.extend_from_slice(&b"x".repeat(8));
+    assert_eq!(settled(&raw, b"", longest), None);
+    raw.extend_from_slice(&b"\ny".repeat(longest * 3));
+    let shown = String::from_utf8(settled(&raw, b"", longest).unwrap()).unwrap();
+    assert!(!shown.contains("mx-01"), "{shown}");
+    assert!(shown.starts_with(secrets::REDACTED), "{shown}");
 }
 
 #[test]
@@ -158,17 +178,31 @@ fn a_running_stream_stops_at_the_output_limit() {
     assert_eq!(shown.len(), OUTPUT_LIMIT);
 }
 
-#[test]
-fn the_replay_writes_only_what_the_stream_has_not() {
-    let shaping = Shaping::default();
+fn replayed(written: &[u8], shown: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let streamed = Streamed {
-        shown: b"one\n".to_vec(),
+        shown: shown.to_vec(),
         length: 0,
     };
-    assert!(shaping.enter(false, false));
-    let checked = shaping.replay_out(stream(b"one\ntwo\n"), &streamed);
+    let sunk = std::cell::RefCell::new(Vec::new());
+    let checked = Shaping::default().replay(stream(written), false, &streamed, |bytes| {
+        sunk.borrow_mut().extend_from_slice(bytes);
+    });
+    (checked, sunk.into_inner())
+}
+
+#[test]
+fn the_replay_writes_only_what_the_stream_has_not() {
+    let (checked, sunk) = replayed(b"one\ntwo\n", b"one\n");
     assert_eq!(checked, b"one\ntwo\n");
-    shaping.leave();
+    assert_eq!(sunk, b"two\n");
+}
+
+#[test]
+fn a_rewritten_stream_is_replayed_whole() {
+    // A run that seeks back over what was streamed shows its final text.
+    let (checked, sunk) = replayed(b"two\n", b"one\n");
+    assert_eq!(checked, b"two\n");
+    assert_eq!(sunk, b"two\n");
 }
 
 #[test]

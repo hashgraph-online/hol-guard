@@ -120,10 +120,10 @@ impl Shaping {
         if !held {
             let (raw, truncated) = read(file, OUTPUT_LIMIT);
             let text = shown(&raw, truncated);
-            let already = &streamed.shown;
+            // A run that rewrote what was streamed gets its final text whole.
             sink(
-                text.strip_prefix(already.as_slice())
-                    .unwrap_or_else(|| &text[already.len().min(text.len())..]),
+                text.strip_prefix(streamed.shown.as_slice())
+                    .unwrap_or(&text),
             );
             return raw;
         }
@@ -268,15 +268,19 @@ fn read_now(file: &File) -> Vec<u8> {
 
 /// The display text of `raw`, a running stream, past `shown` and up to its
 /// last settled line, or `None` with nothing new. The stream is redacted
-/// from its start each time, and the part shown stops short of its end by
-/// `longest`, the longest leased value in any registered form: a value that
-/// starts before the cut is then wholly in `raw` and replaced whole, so a
-/// value the run is still writing is never shown in part.
+/// from its start each time, raw and as display text, and the part shown
+/// stops short of the display text's end by what `longest`, the longest
+/// leased value in any registered form, can grow to as display text. A value
+/// that starts before the cut is then wholly in `raw` and replaced whole in
+/// whichever form it matches, so a value the run is still writing is never
+/// shown in part, even one whose line endings match no registered raw form.
 fn settled(raw: &[u8], shown_so_far: &[u8], longest: usize) -> Option<Vec<u8>> {
-    let cut = raw.len().saturating_sub(longest).min(OUTPUT_LIMIT);
-    let (prefix, _) = secrets::redacted_prefix(raw, cut);
+    let (prefix, _) = secrets::redacted_prefix(raw, OUTPUT_LIMIT);
     let text = shown(&prefix, false);
-    let end = text
+    let keep = text
+        .len()
+        .saturating_sub(longest.saturating_mul(DISPLAY_GROWTH));
+    let end = text[..keep]
         .iter()
         .rposition(|byte| *byte == b'\n')
         .map_or(0, |index| index + 1);
@@ -284,6 +288,39 @@ fn settled(raw: &[u8], shown_so_far: &[u8], longest: usize) -> Option<Vec<u8>> {
         .strip_prefix(shown_so_far)?
         .get(..end.checked_sub(shown_so_far.len())?)?;
     (!new.is_empty()).then(|| new.to_vec())
+}
+
+/// The most display text one raw byte becomes: a replacement character.
+const DISPLAY_GROWTH: usize = 3;
+
+/// How often a running stream is checked for new settled lines.
+#[cfg(unix)]
+const FOLLOW_EVERY: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Run `run`, writing the settled output it leaves in `stdout` and `stderr`
+/// as it goes, and what was written of each.
+#[cfg(unix)]
+pub(super) fn streaming<T>(
+    output: &Shaping,
+    stdout: &File,
+    stderr: &File,
+    run: impl FnOnce() -> T,
+) -> (T, (Streamed, Streamed)) {
+    use std::sync::mpsc::{channel, RecvTimeoutError};
+    std::thread::scope(|scope| {
+        let (stop, stopped) = channel::<()>();
+        let follower = scope.spawn(move || {
+            let mut streamed = (Streamed::default(), Streamed::default());
+            while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(FOLLOW_EVERY) {
+                output.follow(stdout, false, &mut streamed.0);
+                output.follow(stderr, true, &mut streamed.1);
+            }
+            streamed
+        });
+        let ran = run();
+        drop(stop);
+        (ran, follower.join().unwrap_or_default())
+    })
 }
 
 fn shown(raw: &[u8], truncated: bool) -> Vec<u8> {
