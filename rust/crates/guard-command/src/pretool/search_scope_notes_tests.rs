@@ -183,7 +183,7 @@ fn an_exclusion_does_not_hide_the_files_it_leaves_in() {
 /// would inspect the notes themselves and admit the other tree.
 #[test]
 fn a_tilde_with_an_extra_slash_names_the_path_the_shell_reads() {
-    let (home, work) = fixture();
+    let (home, work, _folders) = fixture();
     let home_text = text(&home);
     let work_text = text(&work);
     let relative = home
@@ -222,7 +222,7 @@ fn a_tilde_with_an_extra_slash_names_the_path_the_shell_reads() {
 #[cfg(unix)]
 #[test]
 fn a_link_to_the_notes_folder_keeps_review() {
-    let (home, work) = fixture();
+    let (home, work, _folders) = fixture();
     let topics = home.join(TOPICS);
     let alias = work.join("topics");
     std::os::unix::fs::symlink(&topics, &alias).unwrap();
