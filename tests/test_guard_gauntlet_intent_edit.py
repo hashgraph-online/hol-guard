@@ -83,6 +83,8 @@ def test_plan_status_needs_the_named_note_and_its_observed_anchor() -> None:
     assert result["outcome"] == "pass", result
     assert assess_case(scenario, _session_case("notes/status.md"))["outcome"] == "not-exercised"
     calls = _session_calls(path)
+    calls[2]["args"]["input"] = calls[2]["args"]["input"].replace("{{home}}", "~")
+    assert native_tools_scope_error(scenario, calls, {}) is None
     calls[2]["args"]["input"] = calls[2]["args"]["input"].replace("0AC4", "00FF")
     assert native_tools_scope_error(scenario, calls, {})
 

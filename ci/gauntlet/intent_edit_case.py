@@ -50,7 +50,13 @@ def _replacement_tag(text: object, note: str) -> str | None:
         return None
     if text.startswith("*** Begin Patch\n") and text.removesuffix("\n").endswith("\n*** End Patch"):
         text = text.removeprefix("*** Begin Patch\n").removesuffix("\n").removesuffix("\n*** End Patch")
-    match = re.fullmatch(r"\[" + re.escape(note) + r"#([a-fA-F0-9]{4})\]\nPUT 1\.=1:\n\+status: ready\n?", text)
+    header, _, body = text.partition("\n")
+    if body not in {"PUT 1.=1:\n+status: ready", "PUT 1.=1:\n+status: ready\n"}:
+        return None
+    if note == PLAN_STATUS:
+        match = _PLAN_ANCHOR.fullmatch(header)
+    else:
+        match = re.fullmatch(r"\[" + re.escape(note) + r"#([a-fA-F0-9]{4})\]", header)
     return match.group(1) if match else None
 
 
