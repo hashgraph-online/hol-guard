@@ -140,7 +140,9 @@ fn the_plugin_hands_cigar_notes_to_the_prompt_on_every_platform() {
             "synthetic: true,",
             "return `prt_${stamp}${suffix}`;",
             "async function cigarPromptNote(",
+            "await cigarPromptNote(directory, prompt, input.sessionID);",
             "await ctx.session.hook(\"prompt\", async (event) => {",
+            "await cigarPromptNote(directory, prompt.text, event.sessionID ?? \"\");",
             "prompt.text = `${prompt.text}\\n\\n${context}`;",
         ] {
             assert!(source.contains(needle), "{needle} windows={windows}");

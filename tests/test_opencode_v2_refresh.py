@@ -185,10 +185,11 @@ def test_pretool_v2_prompt_hook_joins_the_cigar_note(tmp_path: Path, answered: b
         "import plugin from './plugin';\n"
         "let promptHandler;\n"
         "globalThis.guardTestHook = async (directory, payload) => {\n"
-        "  if (directory !== '/project' || payload.cwd !== '/project' ||\n"
+        "  const project = directory === '/project';\n"
+        "  if ((project ? payload.cwd !== '/project' : payload.cwd !== process.cwd()) ||\n"
         "      payload.event !== 'UserPromptSubmit' || payload.prompt !== 'where does the note go?' ||\n"
         "      payload.guard_prompt_context !== true || payload.session_id !== 'ses_1' ||\n"
-        "      payload.source_scope !== 'project')\n"
+        "      payload.source_scope !== (project ? 'project' : 'global'))\n"
         "    throw new Error('incorrect lookup payload');\n"
         "  return { exitCode: 0, stdout: " + json.dumps(stdout) + ", stderr: '' };\n"
         "};\n"
@@ -202,6 +203,12 @@ def test_pretool_v2_prompt_hook_joins_the_cigar_note(tmp_path: Path, answered: b
         f"if (joined !== {str(answered).lower()}) throw new Error('note handling wrong');\n"
         "if (joined && !event.prompt.text.startsWith('where does the note go?\\n\\nCIGAR:'))\n"
         "  throw new Error('note not joined after the prompt');\n"
+        "// An empty location directory is a global lookup, not a project one.\n"
+        "await plugin.setup({ location: { directory: '' },\n"
+        "  session: { async hook(name, callback) { promptHandler = callback; } },\n"
+        "  tool: { async hook() {} } });\n"
+        "const globalEvent = { sessionID: 'ses_1', prompt: { text: 'where does the note go?' } };\n"
+        "await promptHandler(globalEvent);\n"
         "console.log('ok');\n",
         encoding="utf-8",
     )

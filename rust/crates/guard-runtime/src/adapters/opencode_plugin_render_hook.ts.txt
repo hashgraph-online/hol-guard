@@ -272,7 +272,7 @@ export const HolGuardPretoolPlugin = async ({
       if (!prompt) {
         return;
       }
-      const context = await cigarPromptNote(directory || process.cwd(), prompt, input.sessionID);
+      const context = await cigarPromptNote(directory, prompt, input.sessionID);
       if (context === null) {
         return;
       }
@@ -384,7 +384,7 @@ export default {
         if (!prompt || typeof prompt.text !== "string" || !prompt.text.trim()) {
           return;
         }
-        const context = await cigarPromptNote(directory || process.cwd(), prompt.text, event.sessionID ?? "");
+        const context = await cigarPromptNote(directory, prompt.text, event.sessionID ?? "");
         if (context === null) {
           return;
         }
