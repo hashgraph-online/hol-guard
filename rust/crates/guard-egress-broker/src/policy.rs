@@ -127,6 +127,9 @@ pub enum Route {
     /// terminates TLS, admits only downloads, and hands on an artifact only
     /// once its verdict lets it pass (GSB-T180).
     Registry(PinSource),
+    /// The box self-check's own host: the broker answers a plain-HTTP
+    /// request to it, and refuses a tunnel (GSB-T077).
+    SelfCheck,
     Deny(Refusal),
 }
 
@@ -183,6 +186,9 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
     }
     if matches!(destination.host, Host::Address(_)) {
         return Route::Deny(Refusal::RawAddress);
+    }
+    if destination.host == crate::self_check::host() {
+        return Route::SelfCheck;
     }
     if destination.host == Host::Name(crate::outbox_remote::OUTBOX_HOST.to_owned()) {
         return match (&context.outbox, destination.port) {

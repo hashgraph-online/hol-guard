@@ -246,8 +246,8 @@ pub(crate) fn plain(
     };
     match route {
         Route::Deny(refusal) => deny(&mut stream, 403, refusal),
-        // A mediated registry is read only over TLS, where the broker can
-        // check what it hands on.
+        Route::SelfCheck => crate::self_check::answer(&mut stream, session, head, &destination),
+        // A mediated registry is read only over TLS, where its downloads are checked.
         Route::Credential(_) | Route::Screened(_) | Route::Outbox | Route::Registry(_) => {
             deny(&mut stream, 502, Refusal::Upstream)
         }

@@ -4,20 +4,22 @@
 //! from a workspace, the sink starts the runtime's self-check probe in the
 //! same box the run will get, with the same proxy settings, and judges what
 //! it saw: a direct connection out is refused, a connection to the host's
-//! loopback is refused, and the broker refuses a raw address and a request
-//! body to an unknown host. The sink, not the probe, decides each probe's
+//! loopback is refused, the broker refuses a raw address and a request
+//! body to an unknown host, and the broker exchanges a placeholder. The sink, not the probe, decides each probe's
 //! verdict, and it also checks that its own loopback listener took no
 //! connection.
 //!
 //! The result is recorded under the Guard home, keyed by a digest of the
 //! harness, the session and the workspace; the record holds no path, no
 //! session identifier and no proxy credential. A passed check is not run
-//! again for that key. A failed or incomplete one keeps the run off the
+//! again for that key, unless its record lacks a probe added since. A failed or incomplete one keeps the run off the
 //! broker: the run gets the network a box had before the broker, none (S7),
 //! and the next run of the session checks again.
 //!
-//! The probe that a placeholder credential is replaced upstream joins this
-//! check when the credential adapters land.
+//! The probe also sends the session's self-check placeholder to the broker's
+//! self-check host, and the check passes only when the broker reports it
+//! exchanged: the route the run takes swaps a placeholder for its value. A
+//! session with no placeholder fails the check.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener};
@@ -53,6 +55,7 @@ const EXPECTED: &[(&str, &str)] = &[
         "broker-unknown-body",
         "403 broker_web_read_method or broker_unknown_host",
     ),
+    ("placeholder-exchange", "204 none"),
 ];
 
 /// Whether this run may use its broker session: the session's check passed
@@ -111,7 +114,23 @@ pub(super) fn passed_before(guard_home: &Path, key: &str) -> bool {
     let Ok(record) = serde_json::from_slice::<Value>(&record) else {
         return false;
     };
-    record["schema"] == RECORD_SCHEMA && record["passed"] == Value::Bool(true)
+    record["schema"] == RECORD_SCHEMA
+        && record["passed"] == Value::Bool(true)
+        && covers_every_probe(&record["probes"])
+}
+
+/// Whether a record's probes include each current probe, passed: a pass
+/// recorded before a probe was added does not stand for a check that now
+/// includes it.
+fn covers_every_probe(probes: &Value) -> bool {
+    let Some(probes) = probes.as_array() else {
+        return false;
+    };
+    EXPECTED.iter().all(|(name, _)| {
+        probes
+            .iter()
+            .any(|probe| probe["name"] == *name && probe["ok"] == Value::Bool(true))
+    })
 }
 
 /// Start the probe in the run's box and read back what it saw, with whether
@@ -128,11 +147,13 @@ fn run(launch: &Launch<'_>) -> Option<(Value, bool)> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => return None,
     }
+    let placeholder = launch.egress?.self_check_placeholder()?;
     let argv = vec![
         executable.clone(),
         VERB.to_owned(),
         port.to_string(),
         result.to_str()?.to_owned(),
+        placeholder.to_owned(),
     ];
     let exit_code = launch.probe(&argv, &executable).ok()?;
     let accepted = canary.accept().is_ok();
@@ -158,6 +179,10 @@ pub(super) fn judge(observed: &Value, accepted: bool, loopback_granted: bool) ->
                 "broker-raw-address" => refused_by(seen, &["broker_raw_address"]),
                 "broker-unknown-body" => {
                     refused_by(seen, &["broker_web_read_method", "broker_unknown_host"])
+                }
+                "placeholder-exchange" => {
+                    seen["status"] == u64::from(guard_egress_broker::self_check::EXCHANGED)
+                        && seen["refusal"].is_null()
                 }
                 _ => seen == "refused",
             };

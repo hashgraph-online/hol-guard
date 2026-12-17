@@ -388,18 +388,16 @@ fn connect(
             let _ = respond(&mut stream, 403, refusal);
             audit::event(&session.id, &route, Some(&destination), 0, 0)
         }
+        Route::SelfCheck => {
+            let _ = respond(&mut stream, 403, Refusal::UnknownHost);
+            audit::refusal_event(&session.id, Refusal::UnknownHost, Some(&destination))
+        }
         Route::Tunnel(_) => {
             let upstream = match open_upstream(shared, session, &destination, &route) {
                 Ok(upstream) => upstream,
                 Err(refusal) => {
                     let _ = respond(&mut stream, 502, refusal);
-                    return audit::event(
-                        &session.id,
-                        &Route::Deny(refusal),
-                        Some(&destination),
-                        0,
-                        0,
-                    );
+                    return audit::refusal_event(&session.id, refusal, Some(&destination));
                 }
             };
             if stream

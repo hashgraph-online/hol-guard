@@ -134,6 +134,7 @@ pub fn route_name(route: &Route) -> &'static str {
         Route::WebRead => "web-read",
         Route::Outbox => "outbox",
         Route::Registry(_) => "registry",
+        Route::SelfCheck => "self-check",
         Route::Deny(_) => "deny",
     }
 }
@@ -144,7 +145,7 @@ pub fn route_source(route: &Route) -> Option<PinSource> {
         | Route::Credential(source)
         | Route::Screened(source)
         | Route::Registry(source) => Some(*source),
-        Route::WebRead | Route::Outbox | Route::Deny(_) => None,
+        Route::WebRead | Route::Outbox | Route::SelfCheck | Route::Deny(_) => None,
     }
 }
 
@@ -191,7 +192,10 @@ pub fn event(
             _ => None,
         },
         source,
-        host: audit_host(destination, source.is_some() || *route == Route::Outbox),
+        host: audit_host(
+            destination,
+            source.is_some() || matches!(route, Route::Outbox | Route::SelfCheck),
+        ),
         port: destination.map_or(0, |destination| destination.port),
         sent,
         received,
