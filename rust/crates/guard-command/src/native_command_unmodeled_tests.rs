@@ -751,10 +751,9 @@ fn awk_ending_at_a_separator_with_a_redirect_does_not_swallow_the_next_command()
         "doctl registry repository list-manifests r | awk '{print}' ;< \"in put\" node evil.js",
     ] {
         let (action, reason) = decision(&controls, command);
-        if command.contains(";<") {
-            // Once the pipeline ends at `;`, the input redirect belongs to
-            // the command after it, which is then judged on its own and
-            // reviewed.
+        if command.contains(";<") || command.contains(";>") {
+            // Once the pipeline ends at `;`, the redirect belongs to the
+            // command after it, which is then judged on its own and reviewed.
             assert_ne!(action, "allow", "{command}");
             assert!(
                 reason == FAILED || reason == "native_command_review_required",
