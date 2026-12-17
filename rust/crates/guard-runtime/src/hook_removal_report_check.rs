@@ -15,6 +15,20 @@ pub(crate) struct Check {
     advancement_error: Option<String>,
 }
 
+pub(crate) const VERIFIED_FINISH_FEATURE: &str = "native-hook-removal-verified-finish-v1";
+
+pub(super) fn verified_reply(work: &super::FinishWorkflow, report: Value) -> Result<Value, String> {
+    let check = Check {
+        workflow: work.workflow.clone(),
+        guard_home: work.guard_home.clone(),
+        report,
+        transport_error: work.transport_error.clone(),
+        advancement_error: work.advancement_error.clone(),
+    };
+    check.verify()?;
+    Ok(json!({"verified_report": check.report}))
+}
+
 impl Check {
     pub(crate) fn verify(&self) -> Result<Value, String> {
         let mut progress = self.workflow.clone();
@@ -28,7 +42,11 @@ impl Check {
             if self.transport_error.is_some() && self.advancement_error.is_some() {
                 return Err(invalid());
             }
-            progress.record_pending(self.transport_error.as_deref(), true);
+            if self.advancement_error.is_some() {
+                progress.record_pending(None, false);
+            } else {
+                progress.record_pending(self.transport_error.as_deref(), true);
+            }
         }
         let affected = progress
             .results
