@@ -103,3 +103,22 @@ fn a_file_cut_by_the_line_limit_counts_as_left_out() {
     );
     assert!(!text.contains("tests/test_core.py:2:"), "{text}");
 }
+
+/// A rename title counts its rows before the note is rendered. A quoted row's
+/// newline once counted against the prose limit, so a title that just fit
+/// could say "in 2 of the 3" over one row. Once a title fits, every quoted row
+/// it counted is shown.
+#[test]
+fn a_title_that_fits_shows_every_quoted_row_it_counted() {
+    let header = HEADER.len() + 1 + SHOWN_NOTE.len();
+    let prose = MAX_MAP_CHARS - header;
+    // The first block's prose fills the limit up to the last byte the second
+    // block's title and first newline need.
+    let title = "Lines naming `x` in 2 of the 3 project files holding it:".to_string();
+    let filler = "f".repeat(prose - (2 + "Filler:".len() + 1) - (2 + title.len() + 1));
+    let first = ("Filler:".to_string(), vec![Entry::plain(filler)]);
+    let rows = quoted(vec!["a.py:1:x".into(), "b.py:1:x".into()]);
+    let done = render(&[first, (title, rows)]).expect("rendered");
+    assert!(done.text.contains("a.py:1:x"), "{}", done.text);
+    assert!(done.text.contains("b.py:1:x"), "{}", done.text);
+}
