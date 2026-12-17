@@ -1,7 +1,27 @@
 """Protocol-specific capability validation for MCP stdio discovery."""
 
+import re
+from datetime import datetime
+from decimal import Decimal
+
 MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
 _DISCOVERY_FIELDS = ("tools", "resources", "prompts")
+
+
+class _RoundedFraction(float):
+    """Preserve a JSON fraction that would otherwise look like a whole number."""
+
+    def __new__(cls, exact: Decimal) -> "_RoundedFraction":
+        return super().__new__(cls, float(exact))
+
+    def __init__(self, exact: Decimal) -> None:
+        self.exact: Decimal = exact
+
+
+def _number(value: object) -> int | float | Decimal | None:
+    if isinstance(value, _RoundedFraction):
+        return value.exact
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def _named_entry(value: object) -> bool:
@@ -16,10 +36,10 @@ def _named_entry(value: object) -> bool:
 def _resource_annotations(value: object) -> bool:
     if not isinstance(value, dict):
         return False
-    priority = value.get("priority", 0)
+    priority = _number(value.get("priority", 0))
     audience = value.get("audience", [])
     return (
-        type(priority) in (int, float)
+        priority is not None
         and 0 <= priority <= 1
         and isinstance(audience, list)
         and all(role in ("user", "assistant") for role in audience)
@@ -34,10 +54,10 @@ def valid_list_metadata(field: str, items: list[object]) -> bool:
             return False
         if field == "resources":
             uri = item.get("uri")
-            size = item.get("size", 0)
+            size = _number(item.get("size", 0))
             if not isinstance(uri, str) or not uri.strip() or not isinstance(item.get("mimeType", ""), str):
                 return False
-            if type(size) not in (int, float) or size < 0 or not _resource_annotations(item.get("annotations", {})):
+            if size is None or size < 0 or not _resource_annotations(item.get("annotations", {})):
                 return False
         else:
             arguments = item.get("arguments", [])
@@ -52,20 +72,15 @@ def valid_list_metadata(field: str, items: list[object]) -> bool:
 
 
 def valid_list_cache(result: dict[str, object]) -> bool:
-    ttl = result.get("ttlMs")
-    return (
-        isinstance(ttl, (int, float))
-        and not isinstance(ttl, bool)
-        and 0 <= ttl < 2**53
-        and result.get("cacheScope") in ("public", "private")
-    )
+    ttl = _number(result.get("ttlMs"))
+    return ttl is not None and 0 <= ttl < 2**53 and result.get("cacheScope") in ("public", "private")
 
 
 def inconsistent_list(
     field: str, pages: list[dict[str, object]], messages: list[dict[str, object]], *, modern: bool
 ) -> bool:
     """Check identities within one server. No private name, URI or cursor leaves this function."""
-    identity = "uri" if field in ("resources", "skills") else "name"
+    identity = {"resources": "uri", "skills": "uri", "tasks": "taskId"}.get(field, "name")
     seen: set[str] = set()
     for page in pages:
         if modern and page.get("cacheScope") != pages[0].get("cacheScope"):
@@ -78,6 +93,47 @@ def inconsistent_list(
                 return True
             seen.add(key)
     return any(message.get("method") == f"notifications/{field}/list_changed" for message in messages)
+
+
+def advertises_task_listing(handshake: dict[str, object] | None) -> bool:
+    capabilities = handshake.get("capabilities") if handshake else None
+    tasks = capabilities.get("tasks") if isinstance(capabilities, dict) else None
+    return isinstance(tasks, dict) and isinstance(tasks.get("list"), dict)
+
+
+def _task_timestamp(value: object) -> bool:
+    # fromisoformat normalizes invalid offset minutes and accepts offset seconds.
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[^T]+T[0-9:.,]+(?:Z|[+-](?:[01][0-9]|2[0-3])(?::?[0-5][0-9])?)", value
+    ):
+        return False
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).tzinfo is not None
+    except ValueError:
+        return False
+
+
+def _duration(value: object) -> bool:
+    return (type(value) is int or (type(value) is float and value.is_integer())) and value >= 0
+
+
+def valid_task(value: object) -> bool:
+    """Check task metadata in memory. Never request a task result."""
+    if not isinstance(value, dict):
+        return False
+    task_id = value.get("taskId")
+    ttl = value.get("ttl")
+    interval = value.get("pollInterval", 0)
+    return (
+        isinstance(task_id, str)
+        and bool(task_id.strip())
+        and value.get("status") in ("working", "input_required", "completed", "failed", "cancelled")
+        and isinstance(value.get("statusMessage", ""), str)
+        and all(_task_timestamp(value.get(key)) for key in ("createdAt", "lastUpdatedAt"))
+        and "ttl" in value
+        and (ttl is None or _duration(ttl))
+        and _duration(interval)
+    )
 
 
 def _valid_server_capabilities(capabilities: object, *, modern: bool) -> bool:
