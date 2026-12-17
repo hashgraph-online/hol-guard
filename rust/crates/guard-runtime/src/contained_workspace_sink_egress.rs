@@ -247,6 +247,7 @@ impl Egress {
             .apply(private_tmp, Path::new(&authority), environment)?;
         // Last, so no workspace variable replaces anything set above.
         self.secrets.apply(environment);
+        self.cloud.clear(environment);
         Ok(())
     }
 

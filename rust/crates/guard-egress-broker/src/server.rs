@@ -290,11 +290,27 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
         busy(&mut stream, shared, "");
         return;
     };
-    let read = read_head(&mut Deadline::new(
-        &stream,
-        shared.config.head_deadline,
-        shared.config.idle,
-    ));
+    // One admission deadline from the moment the slot is held: waiting for
+    // the first byte spends it, and the sign-in or head that follows has
+    // only what is left.
+    let admitted = std::time::Instant::now() + shared.config.head_deadline;
+    let left = || admitted.saturating_duration_since(std::time::Instant::now());
+    // The first byte must come within the idle limit as well as the
+    // admission deadline, as it must for any other read.
+    match crate::database_lend::opens(&stream, left().min(shared.config.idle)) {
+        Some(true) => {
+            let outcome = crate::database_lend::serve(stream, shared, unidentified, left());
+            shared.audit.record(&outcome);
+            return;
+        }
+        Some(false) => {}
+        None => {
+            let _ = respond(&mut stream, 400, Refusal::BadRequest);
+            anonymous(Refusal::BadRequest);
+            return;
+        }
+    }
+    let read = read_head(&mut Deadline::new(&stream, left(), shared.config.idle));
     drop(unidentified);
     if stream.set_read_timeout(idle).is_err() {
         anonymous(Refusal::Busy);
@@ -330,6 +346,9 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     }
     let outcome = if head.method == "CONNECT" {
         connect(stream, shared, &session, &head, rest)
+    } else if head.target.starts_with('/') {
+        // Origin form: the box's container client, sent here as its engine.
+        crate::container_lend::serve(stream, shared, &session, &head, rest)
     } else {
         terminate::plain(stream, shared, &session, &head, rest)
     };
@@ -345,6 +364,15 @@ fn busy(stream: &mut TcpStream, shared: &Shared, session: &str) {
     shared
         .audit
         .record(&audit::refusal_event(session, Refusal::Busy, None));
+}
+
+/// The session whose token a database client presented as its password.
+pub(crate) fn session_by_token(shared: &Shared, token: &[u8]) -> Option<Arc<Session>> {
+    if token.len() != 64 {
+        return None;
+    }
+    let key = crate::session::token_key(token);
+    shared.sessions.read().ok()?.get(&key).cloned()
 }
 
 fn identify(shared: &Shared, head: &Head) -> Option<Arc<Session>> {

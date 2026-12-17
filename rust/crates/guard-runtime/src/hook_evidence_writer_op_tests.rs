@@ -17,6 +17,7 @@ use crate::guard_store_cmd_vectors_tests::{build_database, dump, temp_home};
 mod contained;
 #[path = "hook_evidence_writer_op_tests_edge.rs"]
 mod edge;
+pub(crate) use edge::valid_receipt;
 
 const VECTORS: &str = include_str!("../testdata/guard_store/command_activity_vectors.json");
 

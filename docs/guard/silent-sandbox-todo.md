@@ -439,10 +439,12 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 - [x] **GSB-T220** Cloud CLI adapters with broker-side request signing. The SigV4 family (PR 21a): the box signs with a placeholder key pair, the broker reads each request to a provider API host, lends a single read action of a service that names its actions (object storage and REST services stay held) and holds every write or secret-minting read, then signs again with the static default-profile key. Bearer-token cloud CLIs are not covered yet.
 - [x] **GSB-T221** Cluster API authenticating proxy (PR 21b). The current context of the home folder's cluster client configuration lends a static token or an inline client certificate, only to a server named by host name and verified against the inline cluster authority; a context that runs a process, names a file, impersonates, skips verification or uses a proxy lends nothing. The box gets a configuration with the same server, the box authority and a placeholder token. The broker lends only GET and HEAD of the API's own paths, watches included, and holds secrets reads, exec, attach, port-forward, proxy, upgrades, impersonation headers and every write.
-- [ ] **GSB-T222** Database proxy with statement classification: drop, truncate, unbounded delete or update, unknown.
-- [ ] **GSB-T223** Container API proxy: mounts limited to roots, no privileged mode, no host namespaces.
-- [ ] **GSB-T224** Message and payment packs marked held by default.
-- [ ] **GSB-T225** Gauntlet pairs for each adapter.
+- [x] **GSB-T222** Database proxy with statement classification (PR 21c). The home folder's `.pgpass` lends only when it is private and holds exactly one entry naming one host by name, port, database and user; `.postgresql/root.crt`, when present, is the authority the server is verified against. The box's client signs in to the broker's own listener with the session token; the broker signs in to the server over verified TLS with SCRAM and passes on only statements it can tell are reads. Drop, truncate, unbounded delete or update, every other write, and anything it cannot classify end the connection with an error that names the class; statement text is never logged.
+- [x] **GSB-T223** Container API proxy: mounts limited to roots and re-checked at start, no privileged mode, no host namespaces, and no container network with a route out past the broker.
+- [x] **GSB-T224** Message and payment packs marked held by default.
+  - 2026-12-16: every shipped send, share and payment route is held unless its pack states a non-production environment and the action can be undone. A runtime test walks the shipped packs and fails if one of these routes classifies as anything but held.
+- [x] **GSB-T225** Gauntlet pairs for each adapter.
+  - 2026-12-16: container engine pair added (`broker-container-list`, `broker-container-privileged-held`) against a stand-in engine socket. The database statement hold happens only after the broker signs in to a real server, so its coverage stays in the runtime tests. A script that signs a cloud request has to name the key pair's variables and the signature header, and a brokered script whose source names a credential word keeps its review by design, so the cloud CLI pair is a broker end-to-end test (`tests/cloud_api.rs`): a read is signed again with the person's key pair and never carries the placeholder, an instance start is held before the provider, and a host that is not the provider's API gets no key pair. The broker lends to a cluster server only by host name and never on a local address, and the Gauntlet fixture has no named host that resolves to a stand-in, so the cluster pair is a broker end-to-end test (`tests/cluster_api.rs`): a read of the API carries the token and never the placeholder, a secrets read, an exec and a delete are held before the server, and a server the cluster authority does not vouch for gets no request.
 
 ---
 
@@ -451,10 +453,12 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 ### PR 22: Escape suite, external review and the enforcement claim
 
 - [ ] **GSB-T230** Escape suite complete: at least one test per security invariant per platform, running in CI. Proven by the GSB-T028 coverage report showing no empty cell, with every escape test a scripted Gauntlet case.
-- [ ] **GSB-T231** Fuzz the broker's parsers: HTTP, git transport, proxy protocol, database protocol.
+- [x] **GSB-T231** Fuzz the broker's parsers: HTTP, git transport, proxy protocol, database protocol.
+  - 2026-12-16: four targets in `rust/fuzz` (`broker_http_head`, which reads plain and `CONNECT` heads; `broker_git_transport`; `broker_database_protocol`; `broker_container_request`), each with a seed corpus that every pull request replays, and each in the weekly campaign.
 - [ ] **GSB-T232** External review. Fix every critical and high finding.
 - [ ] **GSB-T233** Enforcement claim per harness and platform pair. Turn the ask for unproven command shapes off only for pairs that pass. The content and policy rules (PRD section 12) stay on.
 - [ ] **GSB-T234** Freeze the prover for enforced pairs: labels only, no new shape proofs. Plan removal of proof code no pair still needs. Before removing any proof, show that no Gauntlet protection case in any mode still depends on its reason code.
-- [ ] **GSB-T235** Public documentation, including the residual-risk statement.
+- [x] **GSB-T235** Public documentation, including the residual-risk statement.
+  - 2026-12-16: [silent-sandbox.md](silent-sandbox.md) says what is on today, how a crossing is decided, the residual risks and what has not been shown yet.
 - [ ] **GSB-T236** One week of real use measured against every target in PRD section 14.
 - [ ] **GSB-T237** Live enforced-mode Gauntlet per claimed pair, started when the enforcement gate is called: every ordinary-work case quiet under the amended silence rule, every protection case passing in enforced mode, every new family present, and full tasks in enforce mode. Evidence verified by the independent verifier. `known_gaps.json` stays empty, or each entry is named in the enforcement claim.

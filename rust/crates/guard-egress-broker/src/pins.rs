@@ -40,6 +40,12 @@ pub enum PinSource {
     /// The cluster API server the person's own cluster client configuration
     /// names (GSB-T221), on that server's port alone.
     ClusterConfiguration,
+    /// The database the person's own password file names (GSB-T222). The
+    /// broker dials it itself; a box never reaches it directly.
+    DatabaseConfiguration,
+    /// The person's own container engine socket (GSB-T223). The broker
+    /// reaches it itself; a box never reaches it directly.
+    ContainerEngine,
     /// A host the gate binds a workspace secret to (GSB-T192).
     SecretDestination,
 }
