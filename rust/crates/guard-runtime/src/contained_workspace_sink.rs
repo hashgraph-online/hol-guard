@@ -482,7 +482,7 @@ fn run_workspace_contained(
         egress: egress.as_ref(),
         run_id: authority.run_id.as_deref(),
         journal: &journal,
-        upstream_refused: std::cell::Cell::new(false),
+        upstream_refused: std::cell::Cell::new(None),
     };
     self_check::gate(&mut launch, authority.arguments, session, &root)?;
     if let Some(prefix) = &plan.prefix {
@@ -499,8 +499,8 @@ fn run_workspace_contained(
         }
     }
     let exit_code = launch.contained(&plan.argv)?;
-    if launch.upstream_refused.get() {
-        upstream::record_refused(command, workspace, &private.path, &signals.output);
+    if let Some(held) = launch.upstream_refused.get() {
+        upstream::record_refused(command, workspace, &private.path, &signals.output, held);
     }
     if entry && exit_code != 0 {
         roots::propose(authority.arguments, authorized, command, &granted_roots);

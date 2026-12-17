@@ -218,7 +218,8 @@ pub(super) enum Notes<'a> {
 /// What a workspace run's output showed.
 pub(super) enum Seen {
     LoopbackDenied,
-    UpstreamRefused,
+    /// Git could not record an upstream; the denial note it would get.
+    UpstreamRefused(Option<&'static str>),
 }
 
 /// Run `backend` (the `sandbox-exec` argv) in its own session under the
@@ -276,19 +277,19 @@ pub(super) fn run_backend(
     }
     let outputs = [stdout_text.as_slice(), stderr_text.as_slice()];
     let note = match notes {
-        // The sink records the upstream itself and says so.
-        Notes::Workspace(seen) if super::upstream::refused(&outputs) => {
-            seen(Seen::UpstreamRefused);
-            None
-        }
-        _ if code == 0 => None,
         Notes::Workspace(seen) => {
-            let note = denial_note(&outputs);
+            let note = (code != 0).then(|| denial_note(&outputs)).flatten();
             if note.is_some() && loopback_denied(&outputs) {
                 seen(Seen::LoopbackDenied);
             }
+            // The sink prints the held note only if it records no upstream.
+            if super::upstream::refused(&outputs) {
+                seen(Seen::UpstreamRefused(note));
+                return Ok(code);
+            }
             note
         }
+        _ if code == 0 => None,
         Notes::ReadOnly(note) => super::readonly::names_denied_write(&outputs).then_some(note),
         Notes::Silent => None,
     };

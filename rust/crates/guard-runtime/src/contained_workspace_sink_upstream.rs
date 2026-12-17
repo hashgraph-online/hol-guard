@@ -10,9 +10,12 @@
 //! After a run whose output carries git's own "unable to write upstream
 //! branch configuration", the sink reads the command Guard reviewed (never
 //! the run's output) for the upstream it asked for, and records it on the
-//! host only when the branch exists, the remote is one already configured,
-//! and a tracked start point is a remote-tracking branch of that remote.
-//! Anything else is left as git reported it. No other key is written.
+//! host only when the command is that one git call and nothing else, the
+//! branch exists, the remote is one already configured with git's default
+//! fetch mapping, and a tracked start point is a plain remote-tracking
+//! branch of that remote. A push records only an explicit refspec, to a
+//! remote with no push mapping of its own. Anything else is left as git
+//! reported it, with Guard's usual note. No other key is written.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -51,20 +54,20 @@ pub(super) enum Local {
 pub(super) enum Request {
     /// Track `start`, a `<remote>/<branch>` remote-tracking branch.
     Track { local: Local, start: String },
-    /// `push -u <remote> [<source>[:<target>]]`.
+    /// `push -u <remote> <source>[:<target>]`.
     Push {
         remote: String,
-        source: Option<String>,
+        source: String,
         target: Option<String>,
     },
 }
 
-/// The upstreams `command` asks for, read from its top-level `git`
-/// segments. A command that changes directory asks for none, since its
-/// git calls may not run in the workspace.
-pub(super) fn requests(command: &str) -> Vec<Request> {
+/// The upstream `command` asks for, when it is one plain `git` call. A
+/// compound command asks for none: which of its calls ran, and on which
+/// branch, is not known from its text.
+pub(super) fn request(command: &str) -> Option<Request> {
     if command.trim().is_empty() {
-        return Vec::new();
+        return None;
     }
     let model = parse_shell_command(
         command,
@@ -75,24 +78,19 @@ pub(super) fn requests(command: &str) -> Vec<Request> {
         "contained_upstream",
         false,
     );
-    if model.confidence == "uncertain" {
-        return Vec::new();
+    let [segment] = model.segments.as_slice() else {
+        return None;
+    };
+    let program = segment.executable.as_deref().unwrap_or_default();
+    let plain = model.confidence == "exact"
+        && model.embedded_commands.is_empty()
+        && segment.environment_names.is_empty()
+        && segment.wrapper_chain.is_empty()
+        && segment.execution_context.starts_with("top:");
+    if !plain || program.rsplit('/').next() != Some("git") {
+        return None;
     }
-    let mut found = Vec::new();
-    for segment in &model.segments {
-        let program = segment.executable.as_deref().unwrap_or_default();
-        let name = program.rsplit('/').next().unwrap_or_default();
-        if matches!(name, "cd" | "pushd" | "popd") {
-            return Vec::new();
-        }
-        let plain = segment.environment_names.is_empty()
-            && segment.wrapper_chain.is_empty()
-            && segment.execution_context.starts_with("top:");
-        if name == "git" && plain {
-            found.extend(git_request(&segment.arguments));
-        }
-    }
-    found
+    git_request(&segment.arguments)
 }
 
 fn git_request(arguments: &[String]) -> Option<Request> {
@@ -187,12 +185,9 @@ fn push_request(arguments: &[String]) -> Option<Request> {
     if !upstream {
         return None;
     }
+    // Without a refspec the target comes from push.default and push
+    // mappings; only an explicit refspec says where the branch went.
     match operands.as_slice() {
-        [remote] => Some(Request::Push {
-            remote: (*remote).to_owned(),
-            source: None,
-            target: None,
-        }),
         [remote, refspec] => {
             let refspec = refspec.strip_prefix('+').unwrap_or(refspec);
             let (source, target) = match refspec.split_once(':') {
@@ -204,7 +199,7 @@ fn push_request(arguments: &[String]) -> Option<Request> {
             }
             Some(Request::Push {
                 remote: (*remote).to_owned(),
-                source: Some(source.to_owned()),
+                source: source.to_owned(),
                 target,
             })
         }
@@ -245,6 +240,8 @@ pub(super) fn resolve(git: &dyn Git, request: &Request) -> Option<Upstream> {
             let tracking = format!("refs/remotes/{start}");
             if !valid_ref(git, &tracking)
                 || !git.succeeds(&["show-ref", "--verify", "--quiet", &tracking])
+                || git.succeeds(&["symbolic-ref", "--quiet", &tracking])
+                || !default_fetch(git, remote)
             {
                 return None;
             }
@@ -259,12 +256,13 @@ pub(super) fn resolve(git: &dyn Git, request: &Request) -> Option<Upstream> {
             source,
             target,
         } => {
-            if !remotes.contains(&remote.as_str()) {
+            let push_key = format!("remote.{remote}.push");
+            if !remotes.contains(&remote.as_str()) || !values(git, &push_key)?.is_empty() {
                 return None;
             }
-            let local = match source.as_deref() {
-                None | Some("HEAD") => Local::Current,
-                Some(source) => Local::Named(head_name(source)?.to_owned()),
+            let local = match source.as_str() {
+                "HEAD" => Local::Current,
+                source => Local::Named(head_name(source)?.to_owned()),
             };
             let target = match (target.as_deref(), &local) {
                 (Some(target), _) => head_name(target)?.to_owned(),
@@ -293,12 +291,45 @@ pub(super) fn resolve(git: &dyn Git, request: &Request) -> Option<Upstream> {
     })
 }
 
-/// Record `upstream`'s two keys in the repository's own configuration.
+/// Record `upstream`'s two keys in the repository's own configuration:
+/// both or, restoring the first, neither. A key that already holds more
+/// than one value is left alone.
 pub(super) fn record(git: &dyn Git, upstream: &Upstream) -> bool {
     let remote_key = format!("branch.{}.remote", upstream.branch);
     let merge_key = format!("branch.{}.merge", upstream.branch);
-    git.succeeds(&["config", "--local", &remote_key, &upstream.remote])
-        && git.succeeds(&["config", "--local", &merge_key, &upstream.merge])
+    let (Some(before), Some(merges)) = (values(git, &remote_key), values(git, &merge_key)) else {
+        return false;
+    };
+    if before.len() > 1 || merges.len() > 1 {
+        return false;
+    }
+    if !git.succeeds(&["config", "--local", &remote_key, &upstream.remote]) {
+        return false;
+    }
+    if git.succeeds(&["config", "--local", &merge_key, &upstream.merge]) {
+        return true;
+    }
+    match before.first() {
+        Some(value) => git.succeeds(&["config", "--local", &remote_key, value]),
+        None => git.succeeds(&["config", "--local", "--unset", &remote_key]),
+    };
+    false
+}
+
+/// The local values of `key`; `None` when git could not read them.
+fn values(git: &dyn Git, key: &str) -> Option<Vec<String>> {
+    match git.run(&["config", "--local", "--get-all", key])? {
+        (0, text) => Some(text.lines().map(str::to_owned).collect()),
+        (1, _) => Some(Vec::new()),
+        _ => None,
+    }
+}
+
+/// Whether `remote` fetches with git's default mapping, the only one under
+/// which `<remote>/<branch>` tracks the remote's `<branch>`.
+fn default_fetch(git: &dyn Git, remote: &str) -> bool {
+    values(git, &format!("remote.{remote}.fetch"))
+        == Some(vec![format!("+refs/heads/*:refs/remotes/{remote}/*")])
 }
 
 fn head_name(name: &str) -> Option<&str> {
@@ -351,32 +382,28 @@ impl Git for HostGit<'_> {
     }
 }
 
-/// Record on the host each upstream `command` asked for, and say so.
+/// Record on the host the upstream `command` asked for and say so, or
+/// print the denial note the run held back.
 pub(super) fn record_refused(
     command: &str,
     workspace: &Path,
     scratch: &Path,
     output: &super::output::Shaping,
+    held: Option<&str>,
 ) {
-    let requests = requests(command);
-    if requests.is_empty() {
-        return;
-    }
-    let Some(git) = super::runner::trusted_git(workspace) else {
-        return;
-    };
-    let git = HostGit {
-        git,
-        workspace,
-        scratch,
-    };
-    for request in &requests {
-        let Some(upstream) = resolve(&git, request) else {
-            continue;
+    let recorded = request(command).and_then(|request| {
+        let git = HostGit {
+            git: super::runner::trusted_git(workspace)?,
+            workspace,
+            scratch,
         };
-        if record(&git, &upstream) {
-            output.err(note(&upstream).as_bytes());
-        }
+        let upstream = resolve(&git, &request)?;
+        record(&git, &upstream).then_some(upstream)
+    });
+    match (recorded, held) {
+        (Some(upstream), _) => output.err(note(&upstream).as_bytes()),
+        (None, Some(held)) => output.err(format!("\n[HOL Guard] {held}\n").as_bytes()),
+        (None, None) => {}
     }
 }
 

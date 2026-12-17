@@ -51,15 +51,16 @@ pub(super) struct Launch<'a> {
     pub(super) run_id: Option<&'a str>,
     /// Keeps each change the run makes in the workspace before it lands.
     pub(super) journal: &'a super::journal::Keeper,
-    /// Set when git in the box could not record an upstream (GSB-T142).
-    pub(super) upstream_refused: std::cell::Cell<bool>,
+    /// Set when git in the box could not record an upstream (GSB-T142),
+    /// with the denial note held back until the host tries to record it.
+    pub(super) upstream_refused: std::cell::Cell<Option<Option<&'static str>>>,
 }
 
 impl Launch<'_> {
     fn heard(&self, seen: process::Seen) {
         match seen {
             process::Seen::LoopbackDenied => self.loopback.keep(),
-            process::Seen::UpstreamRefused => self.upstream_refused.set(true),
+            process::Seen::UpstreamRefused(note) => self.upstream_refused.set(Some(note)),
         }
     }
 

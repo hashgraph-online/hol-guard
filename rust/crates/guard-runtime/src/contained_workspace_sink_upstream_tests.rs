@@ -2,12 +2,17 @@ use std::cell::RefCell;
 
 use super::*;
 
-/// A repository with remotes `origin` and `team/fork`, local branches
-/// `main`, `topic` and `feature/x`, and remote-tracking branches
-/// `origin/topic` and `team/fork/feature/x`. `HEAD` is on `main`.
+/// A repository with remotes `origin` and `team/fork`, which fetch with
+/// git's default mapping, and `odd`, which maps its `review` branch to
+/// `odd/topic` and has a push mapping. Local branches are `main`, `topic`
+/// and `feature/x`; `origin/HEAD` points at `origin/topic`. `HEAD` is on
+/// `main`. `config` holds any further local values, and a write to
+/// `failing` fails.
 #[derive(Default)]
 struct FakeGit {
     written: RefCell<Vec<String>>,
+    config: Vec<(&'static str, &'static str)>,
+    failing: Option<&'static str>,
 }
 
 impl Git for FakeGit {
@@ -18,9 +23,35 @@ impl Git for FakeGit {
             "refs/heads/feature/x",
             "refs/remotes/origin/topic",
             "refs/remotes/team/fork/feature/x",
+            "refs/remotes/odd/topic",
+            "refs/remotes/origin/HEAD",
+        ];
+        let config = [
+            ("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"),
+            (
+                "remote.team/fork.fetch",
+                "+refs/heads/*:refs/remotes/team/fork/*",
+            ),
+            (
+                "remote.odd.fetch",
+                "+refs/heads/review:refs/remotes/odd/topic",
+            ),
+            ("remote.odd.push", "refs/heads/main:refs/heads/review"),
         ];
         let reply = match arguments {
-            ["remote"] => (0, "origin\nteam/fork\n".to_owned()),
+            ["remote"] => (0, "origin\nteam/fork\nodd\n".to_owned()),
+            ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"] => (0, String::new()),
+            ["config", "--local", "--get-all", key] => {
+                let found: Vec<&str> = config
+                    .iter()
+                    .chain(&self.config)
+                    .filter(|(name, _)| name == key)
+                    .map(|(_, value)| *value)
+                    .collect();
+                let text: String = found.iter().map(|value| format!("{value}\n")).collect();
+                (i32::from(found.is_empty()), text)
+            }
+            ["config", "--local", key, _] if self.failing == Some(*key) => (5, String::new()),
             ["symbolic-ref", "--quiet", "--short", "HEAD"] => (0, "main\n".to_owned()),
             ["check-ref-format", name] => (i32::from(name.ends_with(".lock")), String::new()),
             ["show-ref", "--verify", "--quiet", name] => {
@@ -46,7 +77,7 @@ fn upstream(branch: &str, remote: &str, merge: &str) -> Upstream {
 
 fn resolved(command: &str) -> Vec<Upstream> {
     let git = FakeGit::default();
-    requests(command)
+    request(command)
         .iter()
         .filter_map(|request| resolve(&git, request))
         .collect()
@@ -82,7 +113,7 @@ fn reads_each_upstream_form_git_could_not_record() {
         vec![upstream("feature/x", "team/fork", "refs/heads/feature/x")]
     );
     assert_eq!(
-        resolved("git add -A && git push -u origin HEAD:refs/heads/review"),
+        resolved("git push -u origin HEAD:refs/heads/review"),
         vec![upstream("main", "origin", "refs/heads/review")]
     );
     assert_eq!(
@@ -114,6 +145,15 @@ fn leaves_every_other_shape_alone() {
         "git remote add origin https://example.invalid/repo.git",
         "git push -u --mirror origin",
         "git push -u origin :topic",
+        // A compound command: a later call may not run, or may move HEAD.
+        "git branch -u origin/topic && git branch -u origin/topic topic",
+        "git branch -u origin/topic; git checkout topic",
+        "git add -A && git push -u origin HEAD:refs/heads/review",
+        // A symbolic or remapped tracking ref, or a target git chooses.
+        "git checkout -b topic --track origin/HEAD",
+        "git branch -u odd/topic topic",
+        "git push -u origin",
+        "git push -u odd main",
         // A name git would refuse.
         "git push -u origin main:refs/heads/x.lock",
     ] {
@@ -133,6 +173,47 @@ fn records_only_the_two_upstream_keys() {
         vec![
             "branch.topic.remote=origin".to_owned(),
             "branch.topic.merge=refs/heads/topic".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn records_both_keys_or_neither() {
+    let wanted = upstream("topic", "origin", "refs/heads/topic");
+    let multiple = FakeGit {
+        config: vec![
+            ("branch.topic.merge", "refs/heads/a"),
+            ("branch.topic.merge", "refs/heads/b"),
+        ],
+        ..FakeGit::default()
+    };
+    assert!(!record(&multiple, &wanted));
+    assert!(multiple.written.into_inner().is_empty());
+
+    let restored = FakeGit {
+        config: vec![("branch.topic.remote", "team/fork")],
+        failing: Some("branch.topic.merge"),
+        ..FakeGit::default()
+    };
+    assert!(!record(&restored, &wanted));
+    assert_eq!(
+        restored.written.into_inner(),
+        vec![
+            "branch.topic.remote=origin".to_owned(),
+            "branch.topic.remote=team/fork".to_owned(),
+        ]
+    );
+
+    let unset = FakeGit {
+        failing: Some("branch.topic.merge"),
+        ..FakeGit::default()
+    };
+    assert!(!record(&unset, &wanted));
+    assert_eq!(
+        unset.written.into_inner(),
+        vec![
+            "branch.topic.remote=origin".to_owned(),
+            "--unset=branch.topic.remote".to_owned(),
         ]
     );
 }
@@ -180,9 +261,9 @@ fn records_the_upstream_with_the_host_git() {
         workspace: &work,
         scratch: scratch.path(),
     };
-    let found: Vec<Upstream> = requests("git checkout -b topic --track origin/topic")
+    let found: Vec<Upstream> = request("git checkout -b topic --track origin/topic")
         .iter()
-        .chain(&requests("git branch -u origin/missing"))
+        .chain(&request("git branch -u origin/missing"))
         .filter_map(|request| resolve(&git, request))
         .collect();
     assert_eq!(found, vec![upstream("topic", "origin", "refs/heads/topic")]);
