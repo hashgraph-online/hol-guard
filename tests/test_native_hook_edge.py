@@ -217,6 +217,10 @@ def test_edge_decoder_binds_custom_rule_classification(blocked: bool) -> None:
     edge = _edge_result()
     edge["local_cli_rule"] = {"blocked": blocked, "harness_response": {"policy_action": "block"}}
     edge["local_cli_rule_blocked"] = blocked
+    if blocked:
+        edge["harness_response"] = {"policy_action": "allow"}
+        assert _decode_edge(edge) is None
+        edge["harness_response"] = {"policy_action": "block"}
     assert _decode_edge(edge) == edge
     edge["local_cli_rule_blocked"] = not blocked
     assert _decode_edge(edge) is None

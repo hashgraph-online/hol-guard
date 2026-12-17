@@ -201,7 +201,10 @@ def _decode_edge(payload: object) -> dict[str, Any] | None:
     if rule is None:
         if blocked_stamp is not None:
             return None
-    elif blocked_stamp != rule["blocked"]:
+    elif blocked_stamp != rule["blocked"] or (
+        blocked_stamp is True
+        and (event_name != "PreToolUse" or payload["harness_response"] != rule["harness_response"])
+    ):
         return None
     evidence = payload.get("review_evidence")
     if evidence is not None and (not isinstance(evidence, dict) or review_evidence_parts(evidence) is None):

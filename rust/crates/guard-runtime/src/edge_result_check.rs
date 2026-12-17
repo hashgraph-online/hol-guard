@@ -125,6 +125,11 @@ fn checked(edge: &GuardHookEdgeResultV2) -> Option<bool> {
             && (!edge.recording_only_response
                 || recording_only_response("PreToolUse", true, result))
             && edge.local_cli_rule_blocked == edge.local_cli_rule.as_ref().map(|rule| rule.blocked)
+            && edge.local_cli_rule.as_ref().is_none_or(|rule| {
+                !rule.blocked
+                    || (event == "PreToolUse"
+                        && edge.harness_response.as_ref() == Some(&rule.harness_response))
+            })
             && receipt_agrees(edge, kind, result, &receipt),
     )
 }
