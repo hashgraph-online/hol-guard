@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from "react";
-import { CopyValue, TransferInput } from "./network-transfer";
+import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
 import { NetworkProfiles } from "./network-profiles";
 import type { GuardCloudUserProfile } from "./guard-types";
 
@@ -242,6 +242,21 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
   );
 }
 
+const joinInstructions = "I’d like you to join my Cluster in HOL Guard. Open Clusters → Browse Clusters → Join a Cluster → Create join request. Send me the request privately, then open my reply on the same device.";
+
+export function InviteShortcut() {
+  const { copy, status, manual } = useCopyValue(joinInstructions,
+    "Steps copied. Send them privately. No access granted.", "Copy the steps below and send them privately.");
+  return <div className="min-w-0 text-sm">
+    <ActionButton variant="outline" onClick={copy}>Invite a member · Copy steps</ActionButton>
+    <ActionButton variant="quiet" onClick={() =>
+      document.getElementById("network-invite-title")?.focus()}>Review a request</ActionButton>
+    <p role="status">{status}</p>
+    {manual && <textarea aria-label="Steps to share" className="w-full rounded-lg border p-2"
+      rows={4} readOnly value={joinInstructions} onFocus={event => event.currentTarget.select()} />}
+  </div>;
+}
+
 export function NetworkInvitePanel({ networkId, name }: { networkId: string; name: string }) {
   const [request, setRequest] = useState("");
   const [relayConfirmed, setRelayConfirmed] = useState(false);
@@ -288,8 +303,7 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
       ) : (
         <>
           <p className="mt-3 text-sm text-slate-700">Send these steps privately. They don’t grant access.</p>
-          <CopyValue id="network-invite-steps" label="Join instructions"
-            value="I’d like you to join my Cluster in HOL Guard. Open Clusters → Join a Cluster → Create join request. Send me the request privately, then open my reply on the same device." />
+          <CopyValue id="network-invite-steps" label="Join instructions" value={joinInstructions} />
           <p className="my-2 text-sm text-slate-700">Only accept a request from someone you’ve verified. Approval adds their device to <bdi className="break-all">{name}</bdi> immediately, even if they never receive the invite. They can read new messages once connected.</p>
           <TransferInput id="network-peer-request" label="Member’s join request" limit={maxJoinRequestLength}
             value={request} disabled={pending || !!error} onChange={text => {
