@@ -1,6 +1,7 @@
 //! One-shot terminal confirmation for the CLI's no-gate hook removal path.
 
-use std::io::{self, BufRead, IsTerminal, Write};
+use std::io::{self, BufRead, IsTerminal, Read, Write};
+use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -10,7 +11,9 @@ use crate::hook_removal_sweep::PlanRequest;
 pub(crate) const COMMAND: &str = "hook-removal-presence";
 pub(crate) const FEATURE: &str = "native-hook-removal-presence-v1";
 pub(crate) const PLAN_FEATURE: &str = "native-hook-removal-presence-plan-v1";
-const MAX_PLAN_BYTES: usize = 8 * 1024;
+pub(crate) const PLAN_FILE_FEATURE: &str = "native-hook-removal-presence-plan-file-v1";
+const MAX_INLINE_PLAN_BYTES: usize = 8 * 1024;
+const MAX_PLAN_FILE_BYTES: usize = 1024 * 1024;
 const PLAN_TIMEOUT: Duration = Duration::from_secs(60);
 
 const CONFIRMATION_PHRASE: &str = "remove guard hooks";
@@ -40,10 +43,33 @@ pub(crate) fn run_planned(payload: &str) -> i32 {
     if !io::stdin().is_terminal() {
         return INTERACTIVE_REQUIRED;
     }
-    if payload.len() > MAX_PLAN_BYTES {
+    if payload.len() > MAX_INLINE_PLAN_BYTES {
         return DECLINED;
     }
-    let Ok(plan) = serde_json::from_str::<PlanRequest>(payload) else {
+    confirm_plan(payload.as_bytes())
+}
+
+pub(crate) fn run_plan_file(path: &str) -> i32 {
+    if !io::stdin().is_terminal() {
+        return INTERACTIVE_REQUIRED;
+    }
+    let Some(payload) = read_plan_file(Path::new(path)) else {
+        return DECLINED;
+    };
+    confirm_plan(&payload)
+}
+
+fn read_plan_file(path: &Path) -> Option<Vec<u8>> {
+    let (_, file) = crate::codex_hook_file_identity_op::open_regular(path)?;
+    let mut payload = Vec::new();
+    file.take((MAX_PLAN_FILE_BYTES + 1) as u64)
+        .read_to_end(&mut payload)
+        .ok()?;
+    (payload.len() <= MAX_PLAN_FILE_BYTES).then_some(payload)
+}
+
+fn confirm_plan(payload: &[u8]) -> i32 {
+    let Ok(plan) = serde_json::from_slice::<PlanRequest>(payload) else {
         return DECLINED;
     };
     run(&planned_affected(plan))
@@ -144,6 +170,30 @@ mod tests {
             .unwrap();
             assert_eq!(planned_affected(plan), label);
         }
+    }
+
+    #[test]
+    fn plan_file_can_carry_a_request_larger_than_the_inline_limit() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("plan.json");
+        let mut request = serde_json::json!({
+            "home": directory.path(),
+            "workspace": null,
+            "harnesses": ["codex"],
+            "active": ["codex"],
+        })
+        .to_string()
+        .into_bytes();
+        request.resize(MAX_INLINE_PLAN_BYTES + 1, b' ');
+        fs::write(&path, &request).unwrap();
+        let payload = read_plan_file(&path).unwrap();
+        let plan = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(planned_affected(plan), "codex");
+
+        request.resize(MAX_PLAN_FILE_BYTES + 1, b' ');
+        fs::write(&path, &request).unwrap();
+        assert!(read_plan_file(&path).is_none());
+        assert!(read_plan_file(directory.path()).is_none());
     }
 
     #[test]
