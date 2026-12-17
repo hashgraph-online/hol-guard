@@ -42,7 +42,9 @@ same view from `GET /v1/effects/policy`. Each rule lists the classes its selecto
 target digests it names, never the digests. A rule with no target list applies to every target; a
 rule with an empty list applies to none and is shown as such. Each class shows its tier's default,
 whether a rule may relax it, and the outcome an effect with no named target gets under the stored
-rules alone and with the strict profile's preset added. A file that does not load is shown with its
+rules alone and with the strict profile's preset added. Those outcomes assume an attended host: a
+rule for named targets can still change the outcome for those targets, and an unattended broker
+ignores a rule that relaxes a class held by default. A file that does not load is shown with its
 error code and no outcomes, because no new broker session opens until it is fixed or removed. The view changes nothing;
 the file stays the only way to change a rule.
 

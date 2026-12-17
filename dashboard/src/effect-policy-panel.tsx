@@ -78,6 +78,10 @@ export function EffectPolicyPanel(props: { load?: typeof fetchEffectPolicy; init
       {view != null && view.state !== "invalid" && view.classes.length > 0 ? (
         <details className="text-sm text-brand-dark/85">
           <summary className="cursor-pointer font-medium text-brand-dark">Every class, with and without the strict preset</summary>
+          <p className="mt-2 max-w-prose">
+            Outcomes are for an effect with no named target while someone can answer. A rule for named targets can still
+            change those targets, and an unattended host ignores a rule that relaxes a class held by default.
+          </p>
           <div className="mt-2 overflow-x-auto">
             <table className="min-w-full text-left text-xs">
               <thead>
