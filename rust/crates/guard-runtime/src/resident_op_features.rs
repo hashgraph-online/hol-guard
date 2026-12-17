@@ -374,6 +374,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-hook-removal-sweep-v1",
     crate::hook_removal_presence::FEATURE,
     crate::hook_removal_presence::PLAN_FEATURE,
+    crate::hook_removal_presence::SCOPE_FEATURE,
     crate::hook_payload_facts_op::CLI_ADMISSION_FEATURE,
     crate::hook_payload_facts_op::CLI_ENVIRONMENT_FEATURE,
     crate::hook_cli_input::FEATURE,

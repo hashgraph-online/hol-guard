@@ -70,6 +70,10 @@ the file stays the only way to change a rule.
   class relaxes: a push takes the strictest class of everything it carries, so relaxing one push
   class would let a mixed push skip the review its other refs or content need. An exact selector that tries to relax any other class makes the whole file fail
   to load; a prefix selector simply does not relax the classes it cannot.
+- On a host whose broker gate sets `"unattended": true`, no rule in this file relaxes a class whose
+  default is held. Nobody there sees the concrete effect, so only a mission grant issued ahead of
+  time, a saved Always allow, or a signed organization rule (not yet available) releases one.
+  Tightening rules, and rules over classes that already pass, apply as usual.
 - A denied tier is never relaxed, and an HTTP crossing nobody pinned is never left held: a held
   outcome there becomes a refusal, because there is nobody to lend the request to. A push is
   different: the outbox holds an attended push to a remote nobody pinned as

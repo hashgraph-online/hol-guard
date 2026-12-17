@@ -12,7 +12,7 @@ import { NetworkWorkPanel } from "./network-work-panel";
 import { NetworkContextPanel } from "./network-context-panel";
 import { DesktopAppHints, type LocalApps } from "./network-app-checks";
 import { NetworkEnrollmentPanel } from "./network-enrollment";
-import { NetworkInvitePanel, NetworkJoinPanel, NetworkMembershipUpdateHistory, NetworkMembershipUpdatePanel } from "./network-pairing";
+import { InviteShortcut, NetworkInvitePanel, NetworkJoinPanel, NetworkMembershipUpdateHistory, NetworkMembershipUpdatePanel } from "./network-pairing";
 import { WorkspacePageHeader } from "./workspace-page-header";
 import { keyStatus, NetworkDiagnostics } from "./network-diagnostics";
 import { NetworkSwarm } from "./network-swarm";
@@ -452,7 +452,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
             setSection({ route, tab: 'agents' });
             requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-enrollment-title]")?.focus());
           }}>Add an agent</ActionButton>}
-          {selectedNetwork.can_invite && <ActionButton variant="outline" onClick={() => document.getElementById("network-invite-title")?.focus()}>Invite a member</ActionButton>}
+          {selectedNetwork.can_invite && <InviteShortcut key={selectedNetwork.network_id} />}
           <Badge tone="info">{selectedNetwork.can_invite ? "Owner" : "Member"}</Badge>
         </div>
         <p className="text-sm text-slate-600">
