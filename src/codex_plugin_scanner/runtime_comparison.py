@@ -15,7 +15,7 @@ from .models import PackageSummary
 from .release_measurement import PackageMeasurement as PackageMeasurement
 
 if TYPE_CHECKING:
-    from mcp import ClientSession
+    from .mcp_write_verification import WriteSession
 
 _SCHEMA = "guard.scanner-runtime-comparison.v1"
 Category = Literal["calls", "egress", "files", "writes"]
@@ -106,7 +106,7 @@ def compare_runtime_effects(
 
 
 async def compare_disposable_write(
-    open_local_session: Callable[[Path], AbstractAsyncContextManager[ClientSession]],
+    open_local_session: Callable[[Path], AbstractAsyncContextManager[WriteSession]],
     package: PackageSummary,
     scan: PackageMeasurement,
     *,
