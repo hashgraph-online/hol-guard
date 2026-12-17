@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 use super::{retire_resident, Resident, MAX_QUEUED_BYTES};
 
+#[path = "daemon_edge_library_evidence_pending.rs"]
+mod pending;
 #[path = "daemon_edge_library_evidence_writer.rs"]
 mod writer;
 
@@ -101,7 +103,9 @@ fn dispatch_call(
     call: Vec<u8>,
     timeout: Duration,
 ) {
-    let mut current = call;
+    let Some(mut current) = pending::submission(call) else {
+        return;
+    };
     let mut outcome = writer.submit(&current);
     if let writer::Outcome::Split([receipt, activity]) = outcome {
         match writer.submit(&receipt) {
