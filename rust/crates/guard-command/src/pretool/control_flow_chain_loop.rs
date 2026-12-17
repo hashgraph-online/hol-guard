@@ -51,7 +51,12 @@ fn plain_assignments(before: &str, construct: &str) -> String {
     for (name, value) in bound {
         // The body can assign the name again. Writing the earlier literal
         // into that use would judge a path the shell does not open.
-        if iterator == Some(name.as_str()) || body_sets(construct, &name) {
+        // `$P` as the program is not a folder. Writing `/bin/rm` there turns
+        // an unbound command into a review of `rm`.
+        if iterator == Some(name.as_str())
+            || body_sets(construct, &name)
+            || used_as_command(construct, &name)
+        {
             continue;
         }
         text = replace_name(&text, &name, &value);
@@ -130,6 +135,70 @@ fn word_has(text: &str, form: &str) -> bool {
         rest = &rest[index + 1..];
     }
     false
+}
+
+/// Whether `$name` or `${name}` is the program of a command, not a path.
+fn used_as_command(construct: &str, name: &str) -> bool {
+    let chars: Vec<char> = construct.chars().collect();
+    let name: Vec<char> = name.chars().collect();
+    let mut index = 0;
+    let mut single = false;
+    let mut double = false;
+    while index < chars.len() {
+        let character = chars[index];
+        if !single && character == '\\' {
+            index += 2;
+            continue;
+        }
+        if character == '\'' && !double {
+            single = !single;
+            index += 1;
+            continue;
+        }
+        if character == '"' && !single {
+            double = !double;
+            index += 1;
+            continue;
+        }
+        let braced = chars.get(index) == Some(&'$') && chars.get(index + 1) == Some(&'{');
+        let start = index + 1 + usize::from(braced);
+        let matches_name =
+            !single && chars.get(index) == Some(&'$') && chars[start..].starts_with(&name);
+        let end = start + name.len();
+        let continues = !braced
+            && chars
+                .get(end)
+                .is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_');
+        let closed = !braced || chars.get(end) == Some(&'}');
+        if matches_name && closed && !continues {
+            let after = end + usize::from(braced);
+            let path = chars.get(after) == Some(&'/');
+            if !path && command_position(&chars, index) {
+                return true;
+            }
+            index = after;
+            continue;
+        }
+        index += 1;
+    }
+    false
+}
+
+fn command_position(chars: &[char], at: usize) -> bool {
+    let mut index = at;
+    while index > 0 && chars[index - 1].is_whitespace() {
+        index -= 1;
+    }
+    if index == 0 {
+        return true;
+    }
+    let previous = chars[index - 1];
+    if matches!(previous, ';' | '|' | '&' | '\n' | '(' | ')') {
+        return true;
+    }
+    index >= 2
+        && chars[index - 2..index] == ['d', 'o']
+        && (index == 2 || !chars[index - 3].is_ascii_alphanumeric())
 }
 
 /// The name in `for NAME in ...`, which the shell binds from the list.
