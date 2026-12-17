@@ -6,7 +6,8 @@
 //! any of it on, names it by ecosystem, name and version, hashes it, and
 //! decides:
 //!
-//! - A bad verdict for that name and version is blocked, whatever pins it.
+//! - A bad verdict for that name and version is blocked, whatever pins it,
+//!   and so is a name and version a supply-chain advisory feed refuses.
 //! - A lockfile entry that pins the same name, version and integrity is
 //!   silent. A pin whose integrity differs from the bytes served is blocked:
 //!   the registry served something other than what the project locked.
@@ -22,7 +23,8 @@
 //! way, and refreshed by the resident between sessions.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Mutex;
+use std::fmt;
+use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -310,12 +312,21 @@ pub struct Hold {
     pub reason: HoldReason,
 }
 
+/// A source of refusals by name and version, such as Guard's signed
+/// supply-chain feed. It can only refuse: no answer passes a fetch, so a
+/// feed that is missing, stale or wrong never lets more through.
+pub trait Advisories: Send + Sync {
+    /// Whether this name and version is refused.
+    fn refuses(&self, artifact: &Artifact) -> bool;
+}
+
 /// A session's package knowledge: its lockfile pins, the verdict cache, the
-/// minimum release age, and the holds it has recorded.
+/// advisory feed, the minimum release age, and the holds it has recorded.
 #[derive(Debug, Default)]
 pub struct Packages {
     pins: BTreeMap<Artifact, BTreeSet<String>>,
     verdicts: BTreeMap<Artifact, Verdict>,
+    advisories: Feed,
     min_age: Duration,
     /// One hold per artifact, with the integrity first served for it.
     holds: Mutex<BTreeMap<Artifact, String>>,
@@ -338,6 +349,11 @@ impl Packages {
         self.verdicts.insert(artifact, verdict);
     }
 
+    /// The advisory feed this session consults before anything can pass.
+    pub fn advise(&mut self, advisories: Arc<dyn Advisories>) {
+        self.advisories = Feed(Some(advisories));
+    }
+
     pub fn pinned(&self) -> usize {
         self.pins.len()
     }
@@ -352,7 +368,7 @@ impl Packages {
         now: OffsetDateTime,
     ) -> Decision {
         let verdict = self.verdicts.get(artifact);
-        if matches!(verdict, Some(Verdict::Bad { .. })) {
+        if matches!(verdict, Some(Verdict::Bad { .. })) || self.advisories.refuses(artifact) {
             return Decision::Blocked(Blocked::Verdict);
         }
         if let Some(pins) = self.pins.get(artifact) {
@@ -442,6 +458,25 @@ impl Packages {
                     .collect()
             })
             .unwrap_or_default()
+    }
+}
+
+#[derive(Default)]
+struct Feed(Option<Arc<dyn Advisories>>);
+
+impl Feed {
+    fn refuses(&self, artifact: &Artifact) -> bool {
+        self.0.as_ref().is_some_and(|feed| feed.refuses(artifact))
+    }
+}
+
+impl fmt::Debug for Feed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "Feed(on)"
+        } else {
+            "Feed(off)"
+        })
     }
 }
 

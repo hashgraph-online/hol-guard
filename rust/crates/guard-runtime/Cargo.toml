@@ -122,6 +122,7 @@ rcgen = { version = "=0.13.2", default-features = false, features = ["crypto", "
 guard-provider-integrations = { path = "../guard-provider-integrations", features = ["testkit"] }
 guard-yanez-pulse = { path = "../guard-yanez-pulse", features = ["testkit"] }
 tempfile = "3.10"
+time.workspace = true
 
 [lints]
 workspace = true
