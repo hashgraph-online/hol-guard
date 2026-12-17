@@ -61,6 +61,7 @@ fn names_git_and_ls_print_reach_a_reader_without_a_review() {
             "git ls-files src | xargs grep -n export",
             "git ls-files -z src | xargs -0 rg -n export",
             "git ls-files -z src | xargs -0 sed -n 1,5p",
+            "git ls-files -z 'src/batch-*.ts' | xargs -0 sed -n 1,3p",
             "git ls-files | xargs wc -l | tail -1",
             "git ls-files '*.ts' | xargs wc -l | sort -rn | head -5",
             "git ls-files | grep '\\.ts$' | xargs wc -l",
