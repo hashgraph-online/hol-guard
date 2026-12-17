@@ -242,7 +242,12 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
   );
 }
 
-const joinInstructions = "I’d like you to join my Cluster in HOL Guard. Open Clusters → Browse Clusters → Join a Cluster → Create join request. Send me the request privately, then open my reply on the same device.";
+export const clusterJoinLink = "hol-guard-desktop://networks/join";
+const joinInstructions = `Join my Cluster in HOL Guard. Open this link and choose Create join request:
+${clusterJoinLink}
+
+If the link doesn’t open, go to Clusters → Browse Clusters → Join a Cluster → Create join request.
+Send me the request privately, then open my reply on the same device.`;
 
 export function InviteShortcut() {
   const { copy, status, manual } = useCopyValue(joinInstructions,
@@ -253,7 +258,7 @@ export function InviteShortcut() {
       document.getElementById("network-invite-title")?.focus()}>Review a request</ActionButton>
     <p role="status">{status}</p>
     {manual && <textarea aria-label="Steps to share" className="w-full rounded-lg border p-2"
-      rows={4} readOnly value={joinInstructions} onFocus={event => event.currentTarget.select()} />}
+      rows={8} readOnly value={joinInstructions} onFocus={event => event.currentTarget.select()} />}
   </div>;
 }
 
