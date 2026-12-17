@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from "react";
-import { CopyValue, TransferInput } from "./network-transfer";
+import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
 import { NetworkProfiles } from "./network-profiles";
 import type { GuardCloudUserProfile } from "./guard-types";
 
@@ -242,26 +242,18 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
   );
 }
 
-const joinInstructions = "I’d like you to join my Cluster in HOL Guard. Open Clusters → Join a Cluster → Create join request. Send me the request privately, then open my reply on the same device.";
+const joinInstructions = "I’d like you to join my Cluster in HOL Guard. Open Clusters → Browse Clusters → Join a Cluster → Create join request. Send me the request privately, then open my reply on the same device.";
 
 export function InviteShortcut() {
-  const [copied, setCopied] = useState<boolean | null>(null);
-  async function invite() {
-    try {
-      await navigator.clipboard.writeText(joinInstructions);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  }
+  const { copy, status, manual } = useCopyValue(joinInstructions,
+    "Steps copied. Send them privately. No access granted.", "Copy the steps below and send them privately.");
   return <div className="min-w-0 text-sm">
-    <ActionButton variant="outline" onClick={invite}>Invite a member · Copy steps</ActionButton>
-    <p role="status">{copied === true ? "Steps copied. Send them privately. No access granted."
-      : copied === false ? "Copy the steps below and send them privately." : ""}</p>
-    {copied === false && <textarea aria-label="Steps to share" className="w-full rounded-lg border p-2"
+    <ActionButton variant="outline" onClick={copy}>Invite a member · Copy steps</ActionButton>
+    <ActionButton variant="quiet" onClick={() =>
+      document.getElementById("network-invite-title")?.focus()}>Review a request</ActionButton>
+    <p role="status">{status}</p>
+    {manual && <textarea aria-label="Steps to share" className="w-full rounded-lg border p-2"
       rows={4} readOnly value={joinInstructions} onFocus={event => event.currentTarget.select()} />}
-    {copied !== null && <ActionButton variant="quiet" onClick={() =>
-      document.getElementById("network-invite-title")?.focus()}>Review a request</ActionButton>}
   </div>;
 }
 

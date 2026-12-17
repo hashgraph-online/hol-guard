@@ -60,8 +60,21 @@ export function TransferInput({ id, label, limit, value, disabled, onChange }: {
   </fieldset>;
 }
 
+export function useCopyValue(value: string, success: string, fallback: string) {
+  const [result, setResult] = useState({ status: "", manual: false });
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setResult({ status: success, manual: false });
+    } catch {
+      setResult({ status: fallback, manual: true });
+    }
+  }
+  return { copy, ...result };
+}
+
 export function CopyValue({ id, label, value }: { id: string; label: string; value: string }) {
-  const [status, setStatus] = useState("");
+  const { copy, status } = useCopyValue(value, "Copied.", "Open the text below to copy it manually.");
   function save() {
     const anchor = document.createElement("a");
     anchor.href = URL.createObjectURL(new Blob([value], { type: "text/plain" }));
@@ -73,14 +86,7 @@ export function CopyValue({ id, label, value }: { id: string; label: string; val
   return <div className="mt-3 text-sm text-brand-dark">
     <p className="mb-2 text-slate-700">Keep this private. Delete saved copies after sharing.</p>
     <div className="flex flex-wrap items-center gap-2">
-      <ActionButton variant="outline" onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(value);
-          setStatus("Copied.");
-        } catch {
-          setStatus("Open the text below to copy it manually.");
-        }
-      }}>Copy {label.toLowerCase()}</ActionButton>
+      <ActionButton variant="outline" onClick={copy}>Copy {label.toLowerCase()}</ActionButton>
       <ActionButton variant="quiet" onClick={save}>Save {label.toLowerCase()}</ActionButton>
       <span role="status">{status}</span>
     </div>

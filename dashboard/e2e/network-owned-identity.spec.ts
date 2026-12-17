@@ -57,9 +57,12 @@ for (const denied of [false, true]) test(`an owner can share steps from the rost
   }), denied);
   await page.setViewportSize({ width: 320, height: 680 });
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  await page.getByRole("button", { name: "Review a request" }).click();
+  await expect(page.getByRole("heading", { name: "Invite a member" })).toBeFocused();
+  await expect(page.locator("body")).not.toHaveAttribute("data-copied");
   await page.getByRole("button", { name: "Invite a member · Copy steps", exact: true }).click();
   const steps = await page.locator("#network-invite-steps").inputValue();
-  expect(steps).toContain("Create join request");
+  expect(steps).toContain("Browse Clusters → Join a Cluster → Create join request");
   expect(steps).not.toMatch(/Labs|alpha|uaid|key_package/i);
   if (denied) await expect(page.getByLabel("Steps to share")).toHaveValue(steps);
   else await expect(page.locator("body")).toHaveAttribute("data-copied", steps);
