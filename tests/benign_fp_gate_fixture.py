@@ -42,6 +42,7 @@ import os
 import secrets
 import shutil
 import socket
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -132,6 +133,8 @@ class BenignFixture:
     def cleanup(self) -> None:
         """Remove the directories this fixture created outside its own root."""
         shutil.rmtree(self.private_tmp, ignore_errors=True)
+        if sys.platform == "darwin":
+            shutil.rmtree(self.worktree.parent, ignore_errors=True)
         shutil.rmtree(self.postgres_run, ignore_errors=True)
         shutil.rmtree(self.contained_requests, ignore_errors=True)
         shutil.rmtree(self.tmp_worktree.parent, ignore_errors=True)
@@ -294,10 +297,15 @@ def _root_link_spelling(path: Path) -> Path:
 def build_fixture(root: Path) -> BenignFixture:
     root = root.resolve()
     home = root / "home"
-    parent = root / "projects" / "parent-repo"
+    # The macOS tool home requires trusted ancestors. Keep the worktrees
+    # in their original temporary scope for sibling and linked Git proofs.
+    projects = root / "projects"
+    if sys.platform == "darwin":
+        projects = Path(tempfile.mkdtemp(prefix="gate-projects-", dir=_system_tmp())).resolve()
+    parent = projects / "parent-repo"
     nested = parent / "tools" / "nested-repo"
-    worktree = root / "projects" / "parent-repo-feature"
-    gitlink_repo = root / "projects" / "gitlink-repo"
+    worktree = projects / "parent-repo-feature"
+    gitlink_repo = projects / "gitlink-repo"
     guard_home = root / "guard-home"
     for directory in (home, guard_home):
         directory.mkdir(parents=True)
@@ -449,7 +457,7 @@ def build_fixture(root: Path) -> BenignFixture:
     # whenever an ancestor is a link. Kept beside the real tree so the case does
     # not depend on how the host spells its own temp directory.
     linked_projects = root / "linked-projects"
-    linked_projects.symlink_to(root / "projects")
+    linked_projects.symlink_to(projects)
     linked_worktree = linked_projects / "parent-repo-feature"
 
     # Untracked child repository nested inside the parent working tree.

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 from pathlib import Path
 
 # Toolchains under the real home are linked into the private one rather than
@@ -53,7 +54,12 @@ def isolate_user_home() -> Path:
     checkout = str(Path(__file__).resolve().parents[1])
     name = "home-" + hashlib.sha256(checkout.encode()).hexdigest()[:12]
     base_override = os.environ.get("HOL_GUARD_TEST_HOME_BASE")
-    home_base = Path(base_override) if base_override else real_home / ".cache" / "hol-guard-tests"
+    # On macOS hidden ancestors change Git directory proofs, and Library
+    # changes which simulated tool launchers the sandbox can trust.
+    default_base = real_home / ".cache" / "hol-guard-tests"
+    if sys.platform == "darwin":
+        default_base = real_home / "guard-gate-tests"
+    home_base = Path(base_override) if base_override else default_base
     if not home_base.is_absolute():
         raise ValueError("HOL_GUARD_TEST_HOME_BASE must be an absolute test-only directory")
     private_home = home_base / name

@@ -404,7 +404,8 @@ def host_tool_path(home: Path, search_path: str) -> str:
         (bun, ("bun",)),
         (node, ("node", "npm", "npx", "yarn", "pnpm")),
         (sqlite, ("sqlite3",)),
-        (cargo, ("uv", "fd")),
+        # A host rustup proxy sits outside the simulated home on macOS.
+        (cargo, ("uv", "fd", "cargo") if sys.platform == "darwin" else ("uv", "fd")),
         # Composer and Bundler install themselves wherever the host's PHP or
         # Ruby setup put them, often a directory the sandbox executes nothing
         # from. The stand-ins sit in version-manager installs, which the sandbox
