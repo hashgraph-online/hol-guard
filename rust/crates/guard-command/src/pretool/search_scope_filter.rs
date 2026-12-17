@@ -54,7 +54,7 @@ pub(super) enum Override {
     Undecided,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(super) struct SearchFilter {
     include: Vec<String>,
     exclude: Vec<String>,

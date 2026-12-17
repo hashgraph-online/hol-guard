@@ -78,6 +78,13 @@ GITHUB_FOLDER_CASE = "omp-native-grep-and-glob-rooted-in-github-folder"
 TOOL_CHECKOUT_CASE = "omp-native-read-committed-files-of-home-tool-checkouts"
 # Size summaries of the same hidden tool cache with `du` errors discarded.
 TOOL_CACHE_SIZE_CASE = "omp-native-size-home-tool-cache-errors-discarded"
+# Searches and listings of the memory notes Grok files below the home.
+GROK_NOTES_CASE = "omp-native-shell-grok-memory-note-searches"
+GROK_NOTES = {
+    "topics/runner.md": "# Runner\nThe runner keeps one lane per project.\n",
+    "topics/release.md": "# Release\nRelease notes start from the merged titles.\n",
+    "MEMORY.md": "- [Runner](topics/runner.md)\n- [Release](topics/release.md)\n",
+}
 # Each checkout below the fixture home and the files it commits.
 TOOL_CHECKOUTS = {
     (".cache", "suite-runner", "trusted-main"): {
@@ -403,7 +410,12 @@ def add_hidden_script_checkout(home: Path, environment: dict[str, str], scenario
 
 
 def add_tool_checkouts(home: Path, environment: dict[str, str], scenario_id: str | None) -> None:
-    """Commit the checkouts a test runner, a shell framework and a plugin manager keep below the home."""
+    """Commit the checkouts tools keep below the home, or file the memory notes an agent keeps there."""
+    if scenario_id == GROK_NOTES_CASE:
+        for relative, text in GROK_NOTES.items():
+            note = home / ".grok" / "memory-v2" / "workspaces" / "acme-1a2b" / relative
+            note.parent.mkdir(parents=True, exist_ok=True)
+            note.write_text(text, encoding="utf-8", newline="\n")
     if scenario_id not in (TOOL_CHECKOUT_CASE, TOOL_CACHE_SIZE_CASE):
         return
     for parts, files in TOOL_CHECKOUTS.items():
