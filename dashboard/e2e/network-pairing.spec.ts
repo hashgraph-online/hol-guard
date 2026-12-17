@@ -225,6 +225,59 @@ test("the same request code reaches both devices and a failed check cannot admit
   }
 });
 
+test("a queued invite can be checked on the requesting device without joining", async ({ browser, page }) => {
+  const member = await browser.newPage();
+  try {
+    await openEnabledNetworks(member);
+    const request = { key_package: "fixture_package", relay_uaid: "uaid:first" };
+    await member.route("**/v1/agent-network/status", route => route.fulfill({ json: { enabled: true, networks: 0 } }));
+    await member.route("**/v1/agent-network/key-package", route => route.fulfill({ json: request }));
+    let invitation: unknown = null;
+    await member.route("**/v1/agent-network/invite-preview", route => {
+      expect(route.request().postDataJSON()).toEqual(request);
+      return route.fulfill({ json: { invite: invitation } });
+    });
+    await member.getByText("Browse Clusters", { exact: true }).click();
+    await member.getByRole("button", { name: "Join a Cluster", exact: true }).click();
+    await member.getByRole("button", { name: "Create join request" }).click();
+    const check = member.getByRole("button", { name: "Check for invite" });
+    await check.click();
+    await expect(member.getByText(/No invite yet/)).toBeVisible();
+    await openEnabledNetworks(page);
+    await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+      enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", can_invite: true }],
+    } }));
+    await page.route("**/v1/agent-network/members", route => {
+      expect(route.request().postDataJSON()).toEqual({
+        network_id: "team", key_package: request.key_package, confirmed_relay_uaid: request.relay_uaid, deliver_invite: true,
+      });
+      const invite = {
+        network_id: "team", display_name: "Team", invite_id: "test", expires_at: "2099-01-01T00:00:00Z",
+        owner_fingerprint_sha256: "d".repeat(64), owner_public_key: "fixture", signature: "signed",
+      };
+      invitation = { ...invite, mls_welcome: "hello", mls_ratchet_tree: "tree", mls_material_signature: "material" };
+      return route.fulfill({ json: {
+        invite, network_id: "team", welcome: "hello", ratchet_tree: "tree", mls_material_signature: "material",
+        commit: "existing-only", mls_commit_signature: "update", invite_queued: true, relay_enabled: true,
+      } });
+    });
+    await page.getByText("Browse Clusters", { exact: true }).click();
+    await page.getByRole("button", { name: "Team", exact: true }).click();
+    await page.locator('input[type="file"]').setInputFiles(file(await member.locator("#network-join-request").inputValue()));
+    await page.getByLabel("Send the encrypted invite", { exact: false }).check();
+    const approve = page.getByRole("button", { name: "Approve and send invite" });
+    await expect(approve).toBeDisabled();
+    await page.getByLabel("The full request code matches.").check();
+    await approve.click();
+    await expect(page.getByText(/Encrypted invite queued/)).toBeVisible();
+    await check.click();
+    await expect(member.getByText(/Unverified Cluster/)).toBeVisible();
+    await expect(member.getByRole("button", { name: "Join verified Cluster" })).toBeDisabled();
+  } finally {
+    await member.close();
+  }
+});
+
 test("an uncertain approval cannot be repeated after losing the response", async ({ page }) => {
   await openEnabledNetworks(page);
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {

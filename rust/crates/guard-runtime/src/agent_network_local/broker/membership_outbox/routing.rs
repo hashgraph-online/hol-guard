@@ -143,6 +143,9 @@ fn reconcile_deliveries(
             entries.push(entry);
             continue;
         }
+        if entry.envelope.epoch == 0 && !not_expired(&entry.envelope.expires_at) {
+            continue;
+        }
         if !recipients.iter().any(|recipient| {
             recipient.recipient_key_id == entry.envelope.recipient_key_id
                 && recipient.recipient_uaid == entry.recipient_uaid
@@ -187,7 +190,8 @@ pub(super) fn pending_removal(
     outbox: &[PendingMembership],
     signer: &Ed25519KeyPair,
 ) -> bool {
-    signed_membership(network, entry, signer)
+    entry.envelope.epoch != 0
+        && signed_membership(network, entry, signer)
         && outbox.iter().any(|last| {
             last.runtime_id == entry.runtime_id
                 && last.recipient_uaid == entry.recipient_uaid
@@ -217,7 +221,7 @@ pub(in crate::agent_network_local) fn queue_configured_membership(
     state.membership_outbox.retain(|entry| {
         entry.envelope.network_id != network_id
             || group.contains_peer(entry.envelope.recipient_key_id.as_bytes())
-            || signed_membership(network, entry, signer)
+            || (entry.envelope.epoch != 0 && signed_membership(network, entry, signer))
     });
     let Some(mut routing) = network.membership_routing.clone() else {
         return Ok(false);
@@ -260,6 +264,7 @@ pub(in crate::agent_network_local) fn queue_configured_membership(
         return Ok(false);
     }
     let commit = RetainedCommit {
+        invite_deadline: None,
         network_id,
         epoch: group.current_epoch(),
         ciphertext,

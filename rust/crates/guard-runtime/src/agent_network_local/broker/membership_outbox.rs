@@ -39,6 +39,7 @@ impl MembershipRouting {
 }
 
 struct RetainedCommit<'a> {
+    invite_deadline: Option<&'a str>,
     network_id: &'a str,
     epoch: u64,
     ciphertext: &'a str,
@@ -93,7 +94,9 @@ fn refresh_envelope(
     envelope: &mut AgentNetworkCiphertextEnvelopeV1,
     signer: &Ed25519KeyPair,
 ) -> Result<(), (u16, Value)> {
-    crate::agent_network_local::delivery::stamp_envelope(envelope, None)?;
+    // Epoch zero carries the initial Welcome. Its deadline cannot be renewed.
+    let deadline = (envelope.epoch == 0).then(|| envelope.expires_at.clone());
+    crate::agent_network_local::delivery::stamp_envelope(envelope, deadline.as_deref())?;
     envelope.signature = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .encode(signer.sign(&envelope_signing_bytes(envelope)).as_ref());
     envelope
@@ -101,6 +104,7 @@ fn refresh_envelope(
         .map_err(|_| failure(400, "network_membership_envelope_invalid"))
 }
 
+pub(in crate::agent_network_local) mod direct_invite;
 pub(super) mod routing;
 pub(in crate::agent_network_local) use routing::{
     attach_invited_peer, queue_configured_membership, valid_recipient_uaid,
@@ -173,6 +177,7 @@ fn queue(home: &Path, body: &Value) -> Reply {
         recipient_uaid: uaid,
     };
     let commit = RetainedCommit {
+        invite_deadline: None,
         network_id: &network_id,
         epoch,
         ciphertext: &commit,
@@ -211,7 +216,7 @@ fn append_delivery(
         aad_sha256: String::new(),
         idempotency_key: String::new(),
         created_at: String::new(),
-        expires_at: String::new(),
+        expires_at: commit.invite_deadline.unwrap_or_default().to_owned(),
         signature: String::new(),
     };
     refresh_envelope(&mut envelope, commit.signer)?;
@@ -292,6 +297,11 @@ pub(super) fn prepare_attempt(
     // Check before authorization so a final notice expiring during signature
     // verification cannot cross into the renewal path.
     let expired = !not_expired(&envelope.expires_at);
+    if expired && envelope.epoch == 0 {
+        state.membership_outbox.remove(index);
+        save(home, &state).map_err(|code| failure(500, code))?;
+        return Ok(None);
+    }
     let signer = match owner_for_peer(
         &state,
         &envelope.network_id,

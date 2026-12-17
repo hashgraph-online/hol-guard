@@ -2610,6 +2610,7 @@ export type AgentNetworkMembershipUpdate = {
 };
 
 export type AgentNetworkPreparedInvite = {
+  inviteQueued?: boolean;
   invite: AgentNetworkJoinInvite;
   membershipUpdate: AgentNetworkMembershipUpdate;
   relayEnabled: boolean;
@@ -2645,6 +2646,7 @@ export async function prepareAgentNetworkInvite(
     ratchet_tree: string;
     mls_material_signature: string;
     relay_enabled?: boolean;
+    invite_queued?: boolean;
     relay_queued?: boolean;
   }>("/v1/agent-network/members", {
     method: "POST",
@@ -2653,10 +2655,12 @@ export async function prepareAgentNetworkInvite(
       network_id: networkId,
       key_package: keyPackage,
       confirmed_relay_uaid: confirmedRelayUaid,
+      deliver_invite: confirmedRelayUaid ? true : undefined,
     }),
   });
   return {
     relayEnabled: response.relay_enabled === true,
+    inviteQueued: response.invite_queued === true,
     relayQueued: response.relay_queued !== false,
     invite: {
       ...response.invite,

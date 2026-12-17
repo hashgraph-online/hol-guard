@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
 import { NetworkProfiles } from "./network-profiles";
 import { sha256 } from "./network-digest";
-import { joinAgentNetwork, NetworkInviteRejected } from "./network-enrollment-api";
+import { joinAgentNetwork, maxInviteLength, NetworkInviteRejected, previewClusterInvite, readInvite } from "./network-enrollment-api";
 import type { GuardCloudUserProfile } from "./guard-types";
 
 import { ActionButton } from "./approval-center-primitives";
@@ -13,7 +13,6 @@ import {
   listAgentNetworkMembershipUpdates,
   prepareAgentNetworkInvite,
   refreshAgentNetworkKeys,
-  type AgentNetworkJoinInvite,
   type AgentNetworkJoinRequest,
   type AgentNetworkMembershipUpdate,
   type AgentNetworkPreparedInvite,
@@ -21,19 +20,6 @@ import {
 
 const fieldClass = "mt-2 w-full rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-sm text-brand-dark";
 const labelClass = "block text-sm font-semibold text-brand-dark";
-const inviteFields = {
-  network_id: 128,
-  display_name: 120,
-  invite_id: 128,
-  expires_at: 64,
-  owner_public_key: 64,
-  owner_fingerprint_sha256: 64,
-  signature: 128,
-  mls_welcome: 128 * 1024,
-  mls_ratchet_tree: 128 * 1024,
-  mls_material_signature: 128,
-} satisfies Record<keyof AgentNetworkJoinInvite, number>;
-const maxInviteLength = 260 * 1024;
 const maxKeyPackageLength = 32 * 1024;
 const maxJoinRequestLength = maxKeyPackageLength + 640;
 
@@ -131,25 +117,6 @@ function NetworkRelayConnect({ onConnected }: { onConnected?: (address: string) 
   );
 }
 
-function readInvite(input: string): AgentNetworkJoinInvite | null {
-  if (input.length > maxInviteLength) return null;
-  try {
-    const value: unknown = JSON.parse(input);
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-    const fields = value as Record<string, unknown>;
-    if (Object.keys(fields).length !== Object.keys(inviteFields).length) return null;
-    for (const [key, limit] of Object.entries(inviteFields)) {
-      const field = fields[key];
-      if (typeof field !== "string" || field.length === 0 || field.length > limit) return null;
-    }
-    const invite = value as AgentNetworkJoinInvite;
-    if (!/^[a-f0-9]{64}$/.test(invite.owner_fingerprint_sha256)) return null;
-    return invite;
-  } catch {
-    return null;
-  }
-}
-
 function useExpired(deadline: number) {
   const [, tick] = useState(0);
   const expired = !Number.isFinite(deadline) || deadline <= Date.now();
@@ -170,7 +137,9 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
   const [connectedAddress, setConnectedAddress] = useState<string>();
   const [inviteText, setInviteText] = useState("");
   const [confirmed, setConfirmed] = useState(false);
-  const [pending, setPending] = useState<"request" | "join" | null>(null);
+  const [pending, setPending] = useState<"request" | "check" | "join" | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const [received, setReceived] = useState(false);
   const [profilePending, setProfilePending] = useState(false);
   const onInviteSetup = useCallback((saving: boolean) => {
     setProfilePending(saving);
@@ -183,6 +152,29 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
   const expired = useExpired(expiresAt);
   const [hasInvite, setHasInvite] = useState(false);
   const relayAddress = connectedAddress ?? request?.relay_uaid;
+
+  async function checkInvite() {
+    if (!request || !relayAddress || busy || inviteText) return;
+    setPending("check");
+    setConfirmed(false);
+    setWaiting(false);
+    setError("");
+    try {
+      const result = await previewClusterInvite(request.key_package, relayAddress);
+      if (!result.invite) {
+        setWaiting(true);
+        return;
+      }
+      const text = JSON.stringify(result.invite);
+      if (!readInvite(text)) throw new Error("Invalid invitation");
+      setReceived(true);
+      setInviteText(text);
+    } catch {
+      setError("Couldn’t check for an invite. Try again or ask the owner to share it privately.");
+    } finally {
+      setPending(null);
+    }
+  }
 
   async function requestInvite() {
     setPending("request");
@@ -206,6 +198,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
     } catch (reason) {
       setConfirmed(false);
       if (reason instanceof NetworkInviteRejected) {
+        setReceived(false);
         setRequest(null);
         setHasInvite(false);
         setInviteText("");
@@ -218,7 +211,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
 
   return (
     <div className="mt-6 space-y-5">
-      {!hasInvite && <section aria-labelledby="network-request-title">
+      {!hasInvite && !received && <section aria-labelledby="network-request-title">
         <h3 id="network-request-title" className={labelClass}>{request ? "Waiting for the owner" : "Ask the owner for an invite for this device"}</h3>
         <p className="my-2 text-sm text-slate-700">Send your request privately to the owner. Open their reply here, on this device.</p>
         {request
@@ -228,7 +221,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
             {pending === "request" ? "Creating request…" : "Create join request"}
           </ActionButton>}
         {request && !invite && <RequestCheck request={{ key_package: request.key_package, relay_uaid: relayAddress }} />}
-        <NetworkRelayConnect onConnected={setConnectedAddress} />
+        {!busy && !invite && !relayAddress && <NetworkRelayConnect onConnected={setConnectedAddress} />}
         {request && relayAddress ? (
           <details className="mt-4 text-sm text-brand-dark">
             <summary className="cursor-pointer font-medium">Share a manual join request</summary>
@@ -239,9 +232,16 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
         {!request && <ActionButton variant="quiet" disabled={!!pending} onClick={() => setHasInvite(true)}>I already have an invite</ActionButton>}
       </section>}
       {(request || hasInvite) && <section className="border-t border-brand-dark/15 pt-5" aria-label="Check the owner’s invite">
-        <TransferInput id="network-invite" label="Invite from the owner" limit={maxInviteLength}
+        {request && relayAddress && !inviteText && <div className="mb-4">
+          <ActionButton variant="outline" disabled={busy} onClick={() => void checkInvite()}>
+            {pending === "check" ? "Checking…" : "Check for invite"}
+          </ActionButton>
+          {waiting && <p role="status" className="mt-2 text-sm">No invite yet. Check again after the owner approves your request.</p>}
+        </div>}
+        {received ? <p role="status" className={labelClass}>Invite received. Verify the owner before joining.</p>
+          : pending !== "check" && <TransferInput id="network-invite" label="Invite from the owner" limit={maxInviteLength}
           value={inviteText} disabled={busy}
-          onChange={text => { setInviteText(text); setConfirmed(false); setError(""); }} />
+          onChange={text => { setInviteText(text); setConfirmed(false); setWaiting(false); setError(""); }} />}
         {inviteText && !invite ? <p className="mt-2 text-sm text-brand-dark/80" role="status">Paste the complete invite from the owner.</p> : null}
         {invite && expired ? <p className="mt-2 text-sm text-brand-dark/80" role="status">This invite has expired. Ask the owner for a fresh one.</p> : null}
         {invite && profiles && !pending && <div className="mt-4">
@@ -268,6 +268,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
           </ActionButton>
           <ActionButton variant="quiet" disabled={busy} onClick={() => {
             setRequest(null); setHasInvite(false); setConfirmed(false); setInviteText(""); setError("");
+            setReceived(false); setWaiting(false);
           }}>Stop and discard</ActionButton>
         </div>
       </section>}
@@ -328,8 +329,13 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
         <>
           <p role="status" className="mt-2 text-sm text-slate-700">{expired
             ? "This invite expired. Check membership before inviting the device again."
-            : "Send this invite privately to the member before " + new Date(prepared.invite.expires_at).toLocaleString() + "."}</p>
-          {!expired && <CopyValue id="network-signed-invite" label="Signed invite" value={JSON.stringify(prepared.invite)} />}
+            : prepared.inviteQueued
+              ? "Encrypted invite queued. Ask the member to choose Check for invite before " + new Date(prepared.invite.expires_at).toLocaleString() + "."
+              : "Send this invite privately to the member before " + new Date(prepared.invite.expires_at).toLocaleString() + "."}</p>
+          {!expired && <details open={!prepared.inviteQueued} className="mt-3 text-sm">
+            <summary className="cursor-pointer font-medium">Share the invite manually</summary>
+            <CopyValue id="network-signed-invite" label="Signed invite" value={JSON.stringify(prepared.invite)} />
+          </details>}
           <p className="mt-4 text-sm text-slate-700">Compare every group with the member over a trusted call.</p>
           <code className="block text-sm">{prepared.invite.owner_fingerprint_sha256.match(/.{4}/g)?.join(" ")}</code>
           <p className="mt-4 text-sm text-brand-dark/80">If the Cluster already has members, send them this membership update so they can continue receiving messages.</p>
@@ -361,14 +367,14 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
               <label className="mt-3 flex items-start gap-2 text-sm text-brand-dark">
                 <input type="checkbox" className="mt-1" checked={relayConfirmed} disabled={pending || !!error}
                   onChange={(event) => { setRelayConfirmed(event.target.checked); }} />
-                Send future membership updates automatically to the address included in this code.
+                Send the encrypted invite and future membership updates to this device.
               </label>
               <NetworkRelayConnect />
             </div>
           ) : null}
           <div className="mt-3">
             <ActionButton variant="outline" disabled={pending || !!error || !joinRequest || !verified} onClick={() => void prepare()}>
-              {pending ? "Preparing invite…" : "Approve and create invite"}
+              {pending ? "Preparing invite…" : relayConfirmed ? "Approve and send invite" : "Approve and create invite"}
             </ActionButton>
           </div>
         </>
