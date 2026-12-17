@@ -43104,6 +43104,42 @@
       "expect": "allow"
     },
     {
+      "id": "git-commit-output-lines",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && git commit -m update -m 'one; two' 2>&1 | tail -4"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-commit-output-local-signer",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c gpg.format=openpgp -c gpg.program=./signer commit -S -m update 2>&1 | tail -4"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-git-inline-message-file",
       "fix_area": "negative",
       "harnesses": [
