@@ -130,16 +130,19 @@ def _probe_authorization_server_metadata(
         return cases, details
     auth_addresses = addresses
     for path in _well_known_paths(authorization_server, authorization_server=True):
-        if time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             break
         candidate = _same_origin_url(authorization_server, path)
         try:
             response = probe(
                 candidate,
                 auth_addresses,
-                timeout_seconds=max(deadline - time.monotonic(), 0.001),
+                timeout_seconds=remaining,
                 max_body_bytes=MCP_REMOTE_METADATA_MAX_BODY_BYTES,
             )
+        except TimeoutError:
+            break
         except Exception:
             continue
         if response.status == 429:
@@ -149,6 +152,8 @@ def _probe_authorization_server_metadata(
                     "authorization server metadata", "Authorization server rate limited discovery", rate_limit
                 )
             ], {**details, "status": "rate-limited", "rateLimit": rate_limit}
+        if time.monotonic() >= deadline:
+            break
         if response.status != 200:
             continue
         document = _metadata_document(response)
@@ -305,22 +310,29 @@ def probe_remote_authorization_metadata(
         )
     invalid_document = False
     for candidate in candidates:
-        if time.monotonic() >= deadline:
-            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return _resource_timeout()
         try:
             response = probe(
                 candidate,
                 addresses,
-                timeout_seconds=max(deadline - time.monotonic(), 0.001),
+                timeout_seconds=remaining,
                 max_body_bytes=MCP_REMOTE_METADATA_MAX_BODY_BYTES,
             )
+        except TimeoutError:
+            return _resource_timeout()
         except Exception:
+            if time.monotonic() >= deadline:
+                return _resource_timeout()
             continue
         if response.status == 429:
             rate_limit = rate_limit_details(response)
             return [
                 rate_limited_case("remote auth metadata", "Protected resource rate limited discovery", rate_limit)
             ], {"metadataStatus": "rate-limited", "rateLimit": rate_limit}
+        if time.monotonic() >= deadline:
+            return _resource_timeout()
         if response.status != 200:
             continue
         document = _metadata_document(response)
@@ -440,3 +452,9 @@ def probe_remote_authorization_metadata(
             "unverified-authorization-metadata",
         )
     ], {"metadataStatus": "missing"}
+
+
+def _resource_timeout() -> tuple[list[VerificationCase], dict[str, object]]:
+    return [
+        VerificationCase("mcp", "remote auth metadata", False, "Protected resource metadata timed out", "transport")
+    ], {"metadataStatus": "timeout"}

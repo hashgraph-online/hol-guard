@@ -32,6 +32,19 @@ return `ttlMs` and `cacheScope` on every page. Use `0` for an immediately stale 
 and `private` for user-specific data. Keep the same scope across pages. Legacy
 2025-11-25 servers can omit both fields. The scanner never reuses these responses across users.
 
+### Task discovery and runtime credit
+
+The scanner uses the version negotiated by the existing stdio probe. It never
+downgrades a connection to look for tasks. With MCP 2026-07-28, the tasks
+extension is a declaration. Even if a server also sends a `tasks.list`
+capability, Guard sends no task requests and awards no points for the declaration.
+
+With MCP 2025-11-25, a server advertising `tasks.list` commits to returning
+valid metadata on every page. A partial list or a repeated task ID prevents
+that scan from earning runtime credit. Check page cursors, timestamps and
+durations before rescanning. Guard discards task IDs, status messages and
+cursors. It never requests task results or changes task state.
+
 ## Security score v4
 
 The scanner multiplies each dimension's score by its weight and rounds the total. `scoreDimensions` includes the inputs and their evidence labels.

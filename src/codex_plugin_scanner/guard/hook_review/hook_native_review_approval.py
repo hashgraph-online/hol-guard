@@ -89,7 +89,6 @@ def pause_native_pre_tool_for_approval(
     claimed_saved_allow_hash: str | None = None,
     claimed_approval_request_id: str | None = None,
     local_cli_rule: Mapping[str, object] | None = None,
-    local_cli_rule_blocked: bool = False,
     review_evidence: Mapping[str, object] | None = None,
     exact_command_block: object = None,
 ) -> dict[str, object]:
@@ -105,13 +104,9 @@ def pause_native_pre_tool_for_approval(
             store, harness=harness, payload=payload, response=response, pause_action=pause_action, relay_launch=launch
         )
 
-    # Custom-extension and saved exact-action blocks win over any allow or pending once approval.
     custom_value = None if local_cli_rule is None else local_cli_rule.get("harness_response")
     custom = custom_value if isinstance(custom_value, dict) else None
-    if local_cli_rule_blocked:
-        return custom or _policy_binding_failed(harness, guard_home)
-    # A custom block denies whatever the policy binding holds, so it settles
-    # before the binding is checked. The edge answered the receipt's policy
+    # Rust already settled custom blocks. A grant still needs the policy
     # binding, the retry binding and the exact-action token in the same round
     # trip; the saved-decision lookup and the queued request bind that one
     # token. Missing evidence fails closed.
