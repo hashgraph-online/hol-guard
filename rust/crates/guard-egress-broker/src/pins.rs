@@ -18,6 +18,11 @@ use crate::host::Host;
 #[serde(rename_all = "kebab-case")]
 pub enum PinSource {
     RepositoryRemote,
+    /// The URL of a submodule someone initialized in the repository.
+    /// `git submodule init` copies it from `.gitmodules`, a file the
+    /// repository carries, so the host is read under the git rule on 443
+    /// alone: nothing is lent to it and a push to it is held.
+    RepositorySubmodule,
     /// A registry the user's own package-manager configuration names.
     UserRegistry,
     /// A registry a file in the workspace names. A repository can carry
@@ -35,6 +40,12 @@ pub enum PinSource {
     /// The cluster API server the person's own cluster client configuration
     /// names (GSB-T221), on that server's port alone.
     ClusterConfiguration,
+    /// The database the person's own password file names (GSB-T222). The
+    /// broker dials it itself; a box never reaches it directly.
+    DatabaseConfiguration,
+    /// The person's own container engine socket (GSB-T223). The broker
+    /// reaches it itself; a box never reaches it directly.
+    ContainerEngine,
     /// A host the gate binds a workspace secret to (GSB-T192).
     SecretDestination,
 }
@@ -62,6 +73,8 @@ pub const MAX_PINS: usize = 256;
 #[derive(Clone, Debug, Default)]
 pub struct PinInputs {
     pub remotes: Vec<String>,
+    /// URLs of the submodules someone initialized.
+    pub submodules: Vec<String>,
     pub user_registries: Vec<String>,
     pub project_registries: Vec<String>,
     pub provider_hosts: Vec<String>,
@@ -93,6 +106,13 @@ impl Pins {
         for name in &inputs.catalog_hosts {
             if let Some(host) = Host::parse(name) {
                 pins.add(host, PinSource::ReadCatalog);
+            }
+        }
+        // After every source the person chose, so a host they named keeps
+        // its own source.
+        for submodule in &inputs.submodules {
+            if let Some(host) = remote_host(submodule) {
+                pins.add(host, PinSource::RepositorySubmodule);
             }
         }
         // Last, so a host any other source names keeps that source.

@@ -67,7 +67,7 @@ export class NetworkConsentRequired extends Error {}
 export class NetworkAuthorizationUnavailable extends Error {}
 export class NetworkAlphaAccessRequired extends Error {
   constructor() {
-    super("This device needs current Networks alpha access. Ask your alpha administrator to renew access for this build, then try again.");
+    super("This device needs current Clusters alpha access. Ask your alpha administrator to renew access for this build, then try again.");
   }
 }
 export class NetworkSelectionChanged extends Error {}

@@ -90,12 +90,12 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     // A repository remote with nothing lent is read here too, under the git
     // rule, so a push to it meets the outbox or the held-effect refusal.
     let lent = credentials.lent(&destination.host);
-    // A host the gate binds a workspace secret to, with nothing lent: the
-    // request goes on as the box sent it, with each placeholder exchanged.
-    // A push is still a push: the binding never lets one past the outbox or
-    // the held-effect refusal a remote with nothing bound would meet.
+    // A host the gate binds a workspace secret to, with nothing lent: the request
+    // goes on as the box sent it, each placeholder exchanged. A push is still a
+    // push: the binding never lets one past the outbox or the held-effect refusal.
     let exchanges = &session.context.exchanges;
-    let exchanged = lent.is_none() && exchanges.binds(&destination.host);
+    let exchange = exchanges.route(lent.is_some(), &destination.host);
+    let exchanged = exchange.is_some();
     let early = match lent {
         Some(lent) => family_use(lent, &head.method, &head.target),
         None => match git_use(&head.method, &head.target) {
@@ -144,7 +144,8 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     let read = ["GET", "HEAD"]
         .iter()
         .any(|method| head.method.eq_ignore_ascii_case(method));
-    if announced && read && early.is_some() {
+    let screened = matches!(request.route, Route::Screened(_));
+    if announced && read && early.is_some() && !screened {
         return deny(box_tls, 403, Refusal::WebReadBody);
     }
     if announced && expects_continue(head) && continue_box(box_tls).is_err() {
@@ -158,6 +159,9 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         Ok(false) => {}
         Ok(true) => return deny(box_tls, 403, Refusal::KnownSecret),
         Err(refusal) => return deny(box_tls, 403, refusal),
+    }
+    if screened {
+        return crate::lend_screened::send(box_tls, request, &body);
     }
     // The API family decides on the whole request; its client credential
     // headers never leave, lent or not, so the box's placeholder never does.
@@ -248,7 +252,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
                         || api
                         || lent.is_none_or(|lent| placeholder(lent.family())))),
             identity: learning.is_some() || exchanged,
-            exchange: exchanged.then_some((exchanges, &destination.host)),
+            exchange,
             signing: cloud.is_some(),
             added: signed
                 .as_ref()

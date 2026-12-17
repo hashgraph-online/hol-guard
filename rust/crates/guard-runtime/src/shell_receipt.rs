@@ -5,8 +5,9 @@
 //! on the host only when it can take the matching receipt; every other call
 //! goes to the box. A receipt is:
 //!
-//! - bound by digest to the harness, the directory the call runs in and the
-//!   call's text, so it opens nothing else;
+//! - bound by digest to the harness, the session that issued it, the
+//!   directory the call runs in and the call's text, so it opens nothing
+//!   else, not even the same call in another session of the same harness;
 //! - used once: the shim takes it by removing it, and only one remover wins;
 //! - short-lived: it is refused once it is older than [`LIFETIME_SECONDS`].
 //!
@@ -28,14 +29,20 @@ const DOMAIN: &str = "guard-shell-receipt.v1";
 const MAX_RECEIPT_BYTES: u64 = 32;
 const MAX_PRUNED_ENTRIES: usize = 256;
 
-/// The digest a receipt for `text` run by `harness` in `cwd` is stored under.
-/// `cwd` is resolved first, so two spellings of one directory share a key.
-pub(crate) fn key(harness: &str, cwd: &Path, text: &str) -> Option<String> {
+/// The digest a receipt for `text` run by `harness` in `session` and `cwd`
+/// is stored under. `cwd` is resolved first, so two spellings of one
+/// directory share a key. A call with no session has no key, so it gets no
+/// receipt and runs in the box.
+pub(crate) fn key(harness: &str, session: &str, cwd: &Path, text: &str) -> Option<String> {
+    if session.is_empty() || session.contains('\0') {
+        return None;
+    }
     let cwd = std::fs::canonicalize(cwd).ok()?;
     let mut hasher = Sha256::new();
     for part in [
         DOMAIN.as_bytes(),
         harness.as_bytes(),
+        session.as_bytes(),
         cwd.to_str()?.as_bytes(),
     ] {
         hasher.update(part);
@@ -45,19 +52,20 @@ pub(crate) fn key(harness: &str, cwd: &Path, text: &str) -> Option<String> {
     Some(hex::encode(hasher.finalize()))
 }
 
-/// Leave a receipt for one host run of `text` by `harness` in `cwd`, issued
-/// at `now` (seconds since the epoch). `None` when it could not be written
-/// safely, in which case the shim sends the call to the box.
+/// Leave a receipt for one host run of `text` by `harness` in `session` and
+/// `cwd`, issued at `now` (seconds since the epoch). `None` when it could not
+/// be written safely, in which case the shim sends the call to the box.
 pub(crate) fn issue(
     guard_home: &Path,
     harness: &str,
+    session: &str,
     cwd: &Path,
     text: &str,
     now: u64,
 ) -> Option<()> {
     let directory = private_directory(guard_home)?;
     prune(&directory, now);
-    let name = key(harness, cwd, text)?;
+    let name = key(harness, session, cwd, text)?;
     let path = directory.join(&name);
     // The receipt is written under a staging name and then linked into
     // place, so a concurrent prune or take never sees it half written.
@@ -74,10 +82,11 @@ pub(crate) fn issue(
     written.ok()
 }
 
-/// A shell call the hook let run on the host: its text and the directory it
-/// runs in.
+/// A shell call the hook let run on the host: its text, the session that
+/// issued it and the directory it runs in.
 pub(crate) struct AllowedCall {
     text: String,
+    session: String,
     cwd: String,
 }
 
@@ -112,6 +121,7 @@ pub(crate) fn approved_call(
             .get("command")?
             .as_str()?
             .to_owned(),
+        session: payload.get("session_id")?.as_str()?.to_owned(),
         cwd: payload.get("cwd")?.as_str()?.to_owned(),
     })
 }
@@ -133,7 +143,14 @@ pub(crate) fn issue_for_shim(
     if !named || !shim.is_dir() {
         return None;
     }
-    issue(guard_home, harness, Path::new(&call.cwd), &call.text, now)
+    issue(
+        guard_home,
+        harness,
+        &call.session,
+        Path::new(&call.cwd),
+        &call.text,
+        now,
+    )
 }
 
 thread_local! {
@@ -173,14 +190,21 @@ pub(crate) fn settle(committed: bool) {
     }
 }
 
-/// Take the receipt for `text` run by `harness` in `cwd`, if a live one
-/// exists: `true` only when this caller removed a receipt Guard's user owns
-/// that was issued no more than [`LIFETIME_SECONDS`] before `now`.
-pub(crate) fn take(guard_home: &Path, harness: &str, cwd: &Path, text: &str, now: u64) -> bool {
+/// Take the receipt for `text` run by `harness` in `session` and `cwd`, if a
+/// live one exists: `true` only when this caller removed a receipt Guard's
+/// user owns that was issued no more than [`LIFETIME_SECONDS`] before `now`.
+pub(crate) fn take(
+    guard_home: &Path,
+    harness: &str,
+    session: &str,
+    cwd: &Path,
+    text: &str,
+    now: u64,
+) -> bool {
     let Some(directory) = existing_directory(guard_home) else {
         return false;
     };
-    let Some(name) = key(harness, cwd, text) else {
+    let Some(name) = key(harness, session, cwd, text) else {
         return false;
     };
     let path = directory.join(name);

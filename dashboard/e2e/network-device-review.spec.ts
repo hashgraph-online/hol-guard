@@ -179,7 +179,7 @@ test("keyboard review identifies the exact request and linked computer", async (
   await unlink.press("Enter");
   const confirm = button("Confirm unlink for River, DDDD 3333 3456");
   await expect(button("Cancel for River, DDDD 3333 3456")).toBeFocused();
-  await expect(confirm).toHaveAccessibleDescription(/Network access will remain active/);
+  await expect(confirm).toHaveAccessibleDescription(/Cluster access will remain active/);
   await button("Cancel for River, DDDD 3333 3456").press("Enter");
   await expect(unlink).toBeFocused();
   expect(writes).toEqual([requests[1]]);

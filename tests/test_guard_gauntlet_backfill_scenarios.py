@@ -33,6 +33,7 @@ BACKFILLED_CASES = (
     "omp-native-git-stage-then-status-trailing-report",
     "omp-native-git-commit-message-credential-word",
     "omp-native-sed-counted-print-range-sibling-file",
+    "omp-native-shell-loops-over-a-folder-variable",
     "omp-native-ls-missing-name-in-sibling-hidden-folder",
     "omp-native-missing-file-fallback-then-cd-subfolder-status",
     "omp-native-route-folder-bracket-name-reads",
@@ -59,6 +60,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-clock-compares-and-branches",
     "omp-native-shell-interpreter-version-substitutions",
     "omp-native-cd-folder-grep-unmatched-glob",
+    "omp-native-github-reads-by-looked-up-id",
     "omp-native-echo-several-values",
     "omp-native-redirect-spellings",
     "omp-native-git-route-read-after-cd",
@@ -371,3 +373,25 @@ def test_the_hidden_folder_case_requires_both_hidden_targets() -> None:
     assert hidden_folder_target_error([root, read], require_both=True)
     assert hidden_folder_target_error([grep], require_both=True)
     assert hidden_folder_target_error([grep], require_both=False) is None
+
+
+def test_the_hidden_folder_case_reads_a_relative_path_from_the_workspace() -> None:
+    from ci.gauntlet.search_cases import hidden_folder_target_error
+
+    grep = {"name": "grep", "args": {"pattern": "change", "path": ".notes/review"}}
+    read = {"name": "read", "args": {"path": ".fuzz\\Dockerfile"}}
+    assert hidden_folder_target_error([grep, read], require_both=True) is None
+    for path in (
+        "./.notes/review",
+        "src/../.notes/review",
+        "review",
+        "notes/review",
+        ".notes//review",
+        ".notes/review/",
+        ".notes/review//",
+    ):
+        moved = {"name": "grep", "args": {"pattern": "change", "path": path}}
+        assert hidden_folder_target_error([moved, read], require_both=True), path
+    for path in (".fuzz/Dockerfile/", ".fuzz/Dockerfile//", ".fuzz//Dockerfile"):
+        moved = {"name": "read", "args": {"path": path}}
+        assert hidden_folder_target_error([grep, moved], require_both=True), path

@@ -174,7 +174,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
     setError("");
     try {
       const reply = await joinAgentNetwork(invite, invite.owner_fingerprint_sha256);
-      if (reply.state !== "joined" || reply.network_id !== invite.network_id) throw new Error("Unexpected Network");
+      if (reply.state !== "joined" || reply.network_id !== invite.network_id) throw new Error("Unexpected Cluster");
       onJoined(reply.network_id);
     } catch {
       setConfirmed(false);
@@ -215,7 +215,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
         </div>}
         {invite && !expired ? (
           <div className="my-3 rounded-lg bg-surface-2 p-3">
-            <p className={labelClass}>Unverified Network · <bdi className="break-all">{invite.display_name}</bdi></p>
+            <p className={labelClass}>Unverified Cluster · <bdi className="break-all">{invite.display_name}</bdi></p>
             <p className="text-sm text-slate-700">Expires {new Date(expiresAt).toLocaleString()}</p>
             <p className="mt-2 text-sm text-slate-700">Call the owner using a number you already trust. Compare every group of this fingerprint. If any differ, stop and discard the invite.</p>
             <code className="mt-2 block break-words text-xs">
@@ -230,7 +230,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
         ) : null}
         <div className="mt-3">
           <ActionButton variant="outline" disabled={!invite || !confirmed || expired || busy} onClick={() => void join()}>
-            {pending === "join" ? "Verifying invite…" : "Join verified Network"}
+            {pending === "join" ? "Verifying invite…" : "Join verified Cluster"}
           </ActionButton>
           <ActionButton variant="quiet" disabled={busy} onClick={() => {
             setRequest(null); setHasInvite(false); setConfirmed(false); setInviteText(""); setError("");
@@ -277,7 +277,7 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
           {!expired && <CopyValue id="network-signed-invite" label="Signed invite" value={JSON.stringify(prepared.invite)} />}
           <p className="mt-4 text-sm text-slate-700">Compare every group with the member over a trusted call.</p>
           <code className="block text-sm">{prepared.invite.owner_fingerprint_sha256.match(/.{4}/g)?.join(" ")}</code>
-          <p className="mt-4 text-sm text-brand-dark/80">If the Network already has members, send them this membership update so they can continue receiving messages.</p>
+          <p className="mt-4 text-sm text-brand-dark/80">If the Cluster already has members, send them this membership update so they can continue receiving messages.</p>
           <CopyValue id="network-membership-update" label="Membership update" value={JSON.stringify(prepared.membershipUpdate)} />
           {!prepared.relayQueued ? (
             <p className="mt-3 text-sm text-brand-dark" role="status">The relay queue is full. Share this membership update with existing members.</p>
@@ -330,7 +330,7 @@ export function NetworkMembershipUpdatePanel({ networkId, onApplied }: { network
       const value: Partial<AgentNetworkMembershipUpdate> | null = JSON.parse(text);
       if (!value || value.network_id !== networkId || typeof value.commit !== "string" ||
           typeof value.mls_commit_signature !== "string") {
-        setResult("Paste a complete membership update for this Network.");
+        setResult("Paste a complete membership update for this Cluster.");
         return;
       }
       const { network_id, commit, mls_commit_signature } = value;
@@ -339,7 +339,7 @@ export function NetworkMembershipUpdatePanel({ networkId, onApplied }: { network
       setResult("Membership updated.");
       onApplied?.();
     } catch {
-      setResult("Guard could not apply this update. Ask the owner for the next update for this Network.");
+      setResult("Guard could not apply this update. Ask the owner for the next update for this Cluster.");
     } finally {
       setPending(false);
     }
@@ -404,9 +404,9 @@ export function NetworkMembershipUpdateHistory({ networkId, rekeyEpoch, rekeyReq
   return (
     <>
     {typeof rekeyEpoch === "number" && <div className="mt-4 flex flex-wrap items-center gap-3">
-      {rekeyRequired && <p className="text-sm text-slate-700">Refresh the Network keys to keep sending context.</p>}
+      {rekeyRequired && <p className="text-sm text-slate-700">Refresh the Cluster keys to keep sending context.</p>}
       <ActionButton variant="outline" disabled={rekeyPending} onClick={() => void rekey(rekeyEpoch)}>
-        {rekeyPending ? "Refreshing keys…" : "Refresh Network keys"}
+        {rekeyPending ? "Refreshing keys…" : "Refresh Cluster keys"}
       </ActionButton>
     </div>}
     {rekeyMessage && <p className="mt-3 text-sm text-slate-700" role="status">{rekeyMessage}</p>}

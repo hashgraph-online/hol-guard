@@ -149,20 +149,6 @@ class StoreReceiptsRuntimeMixin:
             )
         )
 
-    def list_receipts_for_command_detail_backfill(
-        self,
-        *,
-        limit: int = 2000,
-        days: int = 7,
-        before_rowid: int | None = None,
-    ) -> list[dict[str, object]]:
-        return list(
-            self._native_store_call(
-                "list_receipts_for_command_detail_backfill",
-                {"limit": limit, "days": days, "before_rowid": before_rowid, "now": _now_iso()},
-            )
-        )
-
     def latest_receipt_rowid(self, *, harness: str | None = None) -> int | None:
         value = self._native_store_call("latest_receipt_rowid", {"harness": harness})
         return value if isinstance(value, int) else None

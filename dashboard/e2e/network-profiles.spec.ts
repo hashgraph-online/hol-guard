@@ -99,7 +99,7 @@ for (const change of ["renamed", "unlinked", "replaced", "unavailable", "workspa
     await openTab("Agents");
     const panel = page.getByRole("region", { name: "Register an agent with Broker" });
     await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
-    await panel.getByLabel("Network for registration").selectOption(selection.network_id);
+    await panel.getByLabel("Cluster for registration").selectOption(selection.network_id);
     await panel.getByRole("button", { name: "Use my work name" }).click();
     await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("River");
     await panel.getByRole("button", { name: "Get registration quote" }).click();
@@ -131,7 +131,7 @@ test("work names stay private until a matching registration preview is confirmed
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Register an agent with Broker" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption(selection.network_id);
+  await panel.getByLabel("Cluster for registration").selectOption(selection.network_id);
   const name = panel.getByLabel("Agent name", { exact: true });
   const choose = panel.getByRole("button", { name: "Use my work name" });
   await choose.click();
@@ -223,9 +223,9 @@ for (const change of [false, true]) test(`a private invite survives first sign-i
     return route.fulfill({ json: { state: "joined", network_id: "team" } });
   });
   await page.reload();
-  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await button("Join a Network").press("Enter");
+  await button("Join a Cluster").press("Enter");
   await button("I already have an invite").press("Enter");
   await page.getByText("Paste text instead").click();
   const invite = {
@@ -283,13 +283,13 @@ for (const change of [false, true]) test(`a private invite survives first sign-i
   await expect(page.getByRole("region", { name: "Device profiles" }).getByText("River", { exact: true })).toBeVisible();
   await expect(input).toHaveValue(JSON.stringify(invite));
   await expect(check).not.toBeChecked();
-  await expect(button("Join verified Network")).toBeDisabled();
+  await expect(button("Join verified Cluster")).toBeDisabled();
   expect(joins).toEqual([]);
   const list = { action: "list", profile_version: 1 };
   expect(actions).toEqual([list, list, { action: "setup", profile_version: 1, scope, name: "River" }]);
   expect(await page.evaluate(() => JSON.stringify([location.href, history.state, localStorage, sessionStorage]))).not.toContain("private-welcome");
   await check.press("Space");
-  await button("Join verified Network").press("Enter");
+  await button("Join verified Cluster").press("Enter");
   await expect.poll(() => joins).toEqual([{ ...invite, confirmed_owner_fingerprint_sha256: invite.owner_fingerprint_sha256 }]);
   await expect(button("Swarm · Team")).toBeFocused();
   expect(calls).toEqual([]);
@@ -387,7 +387,7 @@ test("switching workspace clears private and public drafts under the same accoun
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Register an agent with Broker" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption(selection.network_id);
+  await panel.getByLabel("Cluster for registration").selectOption(selection.network_id);
   const alias = panel.getByLabel("Agent name", { exact: true });
   await alias.fill("Private design");
   await page.getByRole("button", { name: "Set up or manage profiles" }).click();

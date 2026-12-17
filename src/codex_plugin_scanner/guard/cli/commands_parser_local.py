@@ -428,6 +428,8 @@ def _configure_guard_local_parsers(
     scan_parser = guard_subparsers.add_parser("scan", help="Run a consumer-mode scan for a local artifact")
     scan_parser.add_argument("target", nargs="?", default=".")
     scan_parser.add_argument("--consumer-mode", action="store_true")
+    scan_parser.add_argument("--source-revision", help="Verify this full Git commit ID against the scan target")
+    scan_parser.add_argument("--commit-object", help="Raw Git commit body for --source-revision, outside the target")
     scan_parser.add_argument("--json", action="store_true")
     scan_parser.add_argument("--deep", action="store_true", help="Run first-class local Cisco scanner evidence.")
     _add_guard_common_args(scan_parser)

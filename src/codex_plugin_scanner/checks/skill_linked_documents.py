@@ -5,7 +5,7 @@ from pathlib import Path, PureWindowsPath
 
 from ..models import Finding, Severity
 from ..path_support import read_text_file_within_root
-from .skill_disclosure import check_chat_disclosure
+from .skill_disclosure import review_skill_prose
 from .skill_file_references import linked_skill_documents
 
 
@@ -49,7 +49,8 @@ def linked_disclosures(skill: Path, content: str, location: str) -> tuple[list[F
         except (OSError, RuntimeError, UnicodeError):
             complete = False
             continue
-        disclosure, reviewed = check_chat_disclosure(text)
+        disclosure, directives, reviewed = review_skill_prose(text, location, line)
+        findings.extend(directives)
         complete = complete and reviewed
         if disclosure:
             findings.append(

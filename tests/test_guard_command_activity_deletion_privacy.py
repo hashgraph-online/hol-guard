@@ -35,6 +35,7 @@ from codex_plugin_scanner.guard.store_command_activity_privacy import (
     COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION,
 )
 from tests.guard_command_activity_api_support import seed
+from tests.support.native_cloud_read_shims import list_events_after
 
 _COMMAND_TABLES = (
     "command_activity",
@@ -305,7 +306,7 @@ def test_clear_is_atomic_and_preserves_unrelated_state(tmp_path: Path) -> None:
         key: 0 for key in cast(dict[str, int], before["counts"])
     }
     assert _maintenance_state(store) == (None, None, None, None, None, 0, 0, 0, 0, 0)
-    assert store.list_events_after(0) == [
+    assert list_events_after(store, 0) == [
         {
             "event_id": 1,
             "event_name": "unrelated.event",

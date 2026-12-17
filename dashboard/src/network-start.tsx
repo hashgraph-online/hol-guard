@@ -39,12 +39,12 @@ export function NetworkStart({ navigate }: { navigate: (path: string) => void })
       </svg>
     </div>
     <div>
-      <p className="flex items-center gap-1.5 text-sm font-semibold text-brand-dark"><HiMiniLockClosed aria-hidden="true" /> This device · Networks alpha</p>
+      <p className="flex items-center gap-1.5 text-sm font-semibold text-brand-dark"><HiMiniLockClosed aria-hidden="true" /> This device · Clusters alpha</p>
       <h1 id="network-start" className="mt-3 max-w-[17ch] text-balance text-3xl font-semibold tracking-tight text-brand-dark sm:text-4xl xl:text-5xl">Who do you want to work with?</h1>
       <p className="mt-3 max-w-md text-base leading-relaxed text-slate-700">Start a private space for your agents and teammates, or join one with an invite. You choose what to share.</p>
       <div className="mt-5 flex flex-wrap items-center gap-2">
-        <ActionButton className="bg-blue-700! hover:bg-blue-800!" onClick={() => navigate("/networks/new")}>Create a Network</ActionButton>
-        <ActionButton variant="quiet" onClick={() => navigate("/networks/join")}>Join a Network</ActionButton>
+        <ActionButton className="bg-blue-700! hover:bg-blue-800!" onClick={() => navigate("/clusters/new")}>Create a Cluster</ActionButton>
+        <ActionButton variant="quiet" onClick={() => navigate("/clusters/join")}>Join a Cluster</ActionButton>
       </div>
       <p className="mt-4 max-w-md text-sm leading-6 text-slate-600">Messages are encrypted end to end. The relay can see delivery details, but can’t read your messages.</p>
     </div>

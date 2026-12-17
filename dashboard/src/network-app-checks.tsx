@@ -17,7 +17,10 @@ function localName(harness: string, label: string) {
 
 export type AppChecks = { apps?: LocalApps; onCheck: (harness: string) => void };
 
-export function DesktopAppHints({ apps }: { apps: AgentNetworkLocalStatus["desktop_apps"] }) {
+export function DesktopAppHints({ apps, onReview }: {
+  apps: AgentNetworkLocalStatus["desktop_apps"];
+  onReview?: () => void;
+}) {
   if (!Array.isArray(apps)) return null;
   const names: string[] = [];
   if (apps.includes("muse")) names.push("Muse");
@@ -28,7 +31,11 @@ export function DesktopAppHints({ apps }: { apps: AgentNetworkLocalStatus["deskt
     <ul className="flex flex-wrap gap-2">
       {names.map(name => <li key={name} className="rounded-lg bg-slate-100 px-2 py-1 font-medium">{name}</li>)}
     </ul>
-    <p>Guard can’t connect these desktop apps yet. Setting up a terminal tool won’t share messages or files with them.</p>
+    <p>Guard can’t connect these desktop apps yet. Terminal tools have separate permissions.</p>
+    {onReview ? <>
+      <p>Review incoming notes in this Cluster. Nothing is sent to these apps. If you share a note yourself, the app provider may read it.</p>
+      <ActionButton variant="quiet" type="button" onClick={onReview}>View in Guard</ActionButton>
+    </> : <p>Choose a Cluster and open Context to review incoming notes in Guard.</p>}
   </section>;
 }
 

@@ -230,6 +230,21 @@ def _run_guard_scan_command(
     input_text: str | None = None,
     output_stream: TextIO | None = None,
 ) -> int:
+    revision = getattr(args, "source_revision", None)
+    commit = getattr(args, "commit_object", None)
+    if revision is not None or commit is not None:
+        from ..schemas.release_scan import scan_release
+
+        if not revision or not commit or getattr(args, "deep", False):
+            print("Use --source-revision and --commit-object together without --deep.", file=sys.stderr)
+            return 2
+        try:
+            payload = scan_release(Path(args.target), revision, Path(commit), args.cisco_mode)
+        except (OSError, RuntimeError, ValueError):
+            print("Cannot verify this source. Check the commit, clean text files and native runtime.", file=sys.stderr)
+            return 2
+        _emit("scan", payload, args.json or args.consumer_mode)
+        return 0
     if getattr(args, "deep", False):
         scan_type = str(args.target)
         if scan_type not in {"skills", "mcp"}:

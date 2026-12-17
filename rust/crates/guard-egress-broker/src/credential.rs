@@ -81,6 +81,22 @@ impl Lent {
         )
     }
 
+    /// A password the broker signs in with itself, never sent in a header:
+    /// spaces are kept, as a passphrase holds them. Refused when empty or
+    /// holding a control byte.
+    pub fn password(family: CredentialFamilyV1, secret: String) -> Option<Self> {
+        let secret = Zeroizing::new(secret);
+        (!secret.is_empty() && !secret.bytes().any(|b| b.is_ascii_control())).then(|| Lent {
+            family,
+            username: Zeroizing::new(String::new()),
+            secret,
+            bearer: false,
+            prefix: None,
+            repositories: BTreeSet::new(),
+            session_token: None,
+        })
+    }
+
     /// A cloud key pair the broker signs requests with, and the session
     /// token of a temporary pair. Refused when a part is empty or holds a
     /// space or control byte.
@@ -222,8 +238,15 @@ pub struct Credentials {
     cloud: Option<Arc<Lent>>,
     /// The cluster API server, lent to on its own host and port only.
     cluster: Option<Arc<crate::cluster_lend::Cluster>>,
+    /// The database the broker signs in to for the box (GSB-T222).
+    database: Option<Arc<crate::database_lend::Database>>,
+    /// The container engine the broker screens requests to (GSB-T223).
+    container: Option<Arc<crate::container_lend::Engine>>,
     known: Arc<KnownSecrets>,
     scope: Arc<Mutex<Scope>>,
+    /// The box holds at least one workspace secret as its real value
+    /// (GSB-T072), so no connection from it may leave unread.
+    leased: bool,
 }
 
 impl std::fmt::Debug for Credentials {
@@ -249,8 +272,11 @@ impl Credentials {
             lent,
             cloud: None,
             cluster: None,
+            database: None,
+            container: None,
             known: Arc::new(known),
             scope: Arc::default(),
+            leased: false,
         }
     }
 
@@ -292,6 +318,35 @@ impl Credentials {
             self.cluster = Some(Arc::new(cluster));
         }
         self
+    }
+
+    /// Sign in to `database` for the box. Its password is lent only when
+    /// the filter can find it.
+    pub fn with_database(mut self, database: crate::database_lend::Database) -> Self {
+        let Some(known) = Arc::get_mut(&mut self.known) else {
+            return self;
+        };
+        if known.register(database.lent().key_pair().1.as_bytes()) {
+            self.database = Some(Arc::new(database));
+        }
+        self
+    }
+
+    /// Screen the box's container requests to `engine`. It holds no secret,
+    /// so nothing is registered with the filter.
+    pub fn with_container(mut self, engine: crate::container_lend::Engine) -> Self {
+        self.container = Some(Arc::new(engine));
+        self
+    }
+
+    /// The container engine lent, when there is one.
+    pub fn container(&self) -> Option<&crate::container_lend::Engine> {
+        self.container.as_deref()
+    }
+
+    /// The database lent to, when there is one.
+    pub fn database(&self) -> Option<&crate::database_lend::Database> {
+        self.database.as_deref()
     }
 
     /// The cluster API server lent to, when there is one.
@@ -360,6 +415,20 @@ impl Credentials {
     pub fn register_known(&mut self, value: &[u8]) -> bool {
         Arc::get_mut(&mut self.known).is_some_and(|known| known.register(value))
     }
+
+    /// Register a value the box gets as itself, not as a placeholder. Every
+    /// pinned host is then read on 443 and refused on any other port, so the
+    /// filter sees each request that could carry the value (GSB-T072).
+    pub fn register_lease(&mut self, value: &[u8]) -> bool {
+        let registered = self.register_known(value);
+        self.leased |= registered;
+        registered
+    }
+
+    /// Whether the box holds a leased secret value.
+    pub fn holds_lease(&self) -> bool {
+        self.leased
+    }
 }
 
 /// What a request to a credential host is, by the family's rule.
@@ -413,7 +482,9 @@ pub fn family_use(lent: &Lent, method: &str, target: &str) -> Option<Use> {
         CredentialFamilyV1::GitHttps => Some(git_use(method, target)),
         CredentialFamilyV1::CodeHostApi
         | CredentialFamilyV1::CloudCli
-        | CredentialFamilyV1::ClusterApi => None,
+        | CredentialFamilyV1::ClusterApi
+        | CredentialFamilyV1::RemoteDatabase
+        | CredentialFamilyV1::ContainerEngine => None,
         CredentialFamilyV1::PackageRegistry => Some(crate::registry_lend::registry_use(
             method,
             target,
