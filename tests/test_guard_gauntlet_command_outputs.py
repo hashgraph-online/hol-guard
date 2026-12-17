@@ -104,6 +104,18 @@ def test_quoted_dollar_output_requires_inner_program_results(index, replacement,
     assert command_outputs_match(scenario, calls) is expected
 
 
+def test_filtered_commit_requires_the_new_subject():
+    scenario = CATALOG["git-commit-output-lines"]
+    subject = "Document cache checks\n"
+    for result in (subject, "Initial commit\n", "", subject + "extra\n"):
+        calls = [
+            {"name": "bash", "result": {"content": [{"type": "text", "text": output}]}}
+            for output in ("", "", subject, result)
+        ]
+        assert command_outputs_match(scenario, calls) == (result == subject)
+        assert not command_outputs_match(scenario, calls[:-1])
+
+
 def test_output_contract_inventory_covers_every_reviewed_shell_result():
     """Keep all twelve existing output-producing scenarios under semantic verification."""
     assert OUTPUTS.keys() == OUTPUT_SCENARIOS
