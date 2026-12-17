@@ -204,6 +204,30 @@ def test_requires_both_server_and_tool_identity(missing):
     assert not matched(replace(original, metadata=metadata))
 
 
+def test_trello_reviews_writes_only_for_the_dedicated_stdio_launcher():
+    catalog_id = "command.mcp-trello-mcp"
+    command = "enthouan-trello-mcp"
+    decide = extension_driver.apply_contributed_mcp_decision
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    create = artifact(command, tool="card_create")
+    assert decide(_AuthorityStore(), create, "allow") is None
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    assert decide(cloud, create, "allow") is None
+
+    for tool in ("list_boards", "list_cards", "card_get", "search"):
+        assert decide(local, artifact(command, tool=tool), "allow") is None
+        assert decide(local, artifact(command, tool=tool), "review") is None
+
+    for tool in ("card_create", "card_comment_add", "card_attachment_upload", "card_delete", "future_tool"):
+        call = artifact(command, tool=tool)
+        assert decide(local, call, "allow")[:2] == ("review", "catalog-mcp-extension")
+        assert decide(local, call, "block") is None
+
+    for other in ("node", "docker", "trello-mcp"):
+        assert decide(local, artifact(other, tool="card_create"), "allow") is None
+    assert decide(local, artifact(command, transport="http", tool="card_create"), "allow") is None
+
+
 def test_catalog_matching_does_not_make_saved_approvals_portable():
     identities = [
         build_mcp_server_identity(config_path="", command=command, args=args, transport="stdio")
