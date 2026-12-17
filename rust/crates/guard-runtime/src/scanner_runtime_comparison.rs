@@ -60,7 +60,9 @@ enum Category {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Request {
     schema: String,
-    enabled: bool,
+    // Accept the legacy v1 field without letting it suppress evidence checks.
+    #[serde(default, rename = "enabled")]
+    _legacy_enabled: bool,
     scan: Binding,
     observation: Binding,
     declarations: Vec<String>,
@@ -180,9 +182,6 @@ fn release_categories(targets: &Value, labels: &BTreeSet<String>) -> BTreeSet<Ca
 fn compare(mut request: Request, now: i64) -> Result<Value, String> {
     if request.schema != SCHEMA {
         return Err(INVALID.into());
-    }
-    if !request.enabled {
-        return Ok(unknown("disabled"));
     }
     let scan = &request.scan;
     let observation = &request.observation;
@@ -319,6 +318,20 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comparison_checks_identity_without_a_rollout_switch() {
+        let binding = json!({"capturedAt":10,"expiresAt":20});
+        let mut input = json!({
+            "schema":SCHEMA, "scan":binding, "observation":binding,
+            "declarations":[], "complete":[], "toolResponses":[], "connections":[],
+            "fileReads":[], "fileWrites":[], "writeConfirmed":false
+        });
+        let evaluate = |value| compare(serde_json::from_value(value).unwrap(), 15).unwrap();
+        assert_eq!(evaluate(input.clone()), unknown("missingIdentity"));
+        input["enabled"] = json!(false);
+        assert_eq!(evaluate(input), unknown("missingIdentity"));
+    }
 
     #[test]
     fn release_target_lists_must_agree_with_extracted_labels() {

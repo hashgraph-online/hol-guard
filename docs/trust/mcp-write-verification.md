@@ -75,7 +75,7 @@ other calls as safe based on the tool name, annotations or this result.
 
 ### Check a pinned Git release
 
-Use this opt-in check when a trusted test host can read the exact source at
+Use this check when a trusted test host can read the exact source at
 scan time and again at launch. Pin the full commit ID independently of both
 reads. Each reader returns a `ReleaseSource` with the raw UTF-8 Git commit
 body and an immutable tuple of `(relative_path, text)` pairs for the entire
@@ -92,7 +92,6 @@ outcome, comparison = await compare_release_write(
     read_scan_source=read_reviewed_source,
     read_launch_source=read_isolated_source,
     open_isolated_session=open_fixture,
-    enabled=True,
     allow_disposable_write=True,
 )
 ```
@@ -167,7 +166,7 @@ failed teardown yield no verified write. A container shares its host kernel.
 Keep untrusted submissions off shared hosts and production workers.
 
 For a trusted host integration, pass
-`partial(isolated_write_session, image=image_id, enabled=True)` from
+`partial(isolated_write_session, image=image_id)` from
 `scripts.scanner_disposable` as the session factory in the example above.
 Dry runs are unsupported by this factory. To run the container tests, set
 `GUARD_TEST_DISPOSABLE_IMAGE` to the same pinned ID and run
@@ -202,7 +201,6 @@ comparison = await compare_release_effects(
     read_scan_source=read_scan_snapshot,
     read_launch_source=read_launch_snapshot,
     observe=collect_in_sandbox,
-    enabled=True,
 )
 ```
 
@@ -246,7 +244,6 @@ outcome, comparison = await compare_disposable_write(
     launched_revision=launch_revision,
     launched_bytes=launch_bytes,
     complete=("calls", "writes"),
-    enabled=True,
     allow_disposable_write=True,
 )
 ```
@@ -262,7 +259,7 @@ Check the write outcome first. A server can acknowledge a declared tool call
 and still lose the write. When readback confirms a write that the package
 explicitly disclaims, the report shows `calls: matched`, `writes: undeclared`
 and one `review` result. Untested effects stay `unobserved`. A missing or stale
-binding returns `unavailable`. A disabled comparison or unavailable native
+binding returns `unavailable`. An unavailable native
 runtime returns no comparison. The write probe has its own permission switch.
 
 The local result contains no paths, arguments, destinations or score. It

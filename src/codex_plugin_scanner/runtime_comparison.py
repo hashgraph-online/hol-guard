@@ -71,7 +71,6 @@ def compare_runtime_effects(
     effects: ObservedEffects,
     *,
     complete: tuple[Category, ...] = (),
-    enabled: bool = False,
     release_targets: dict[str, object] | None = None,
 ) -> dict[str, object] | None:
     """Compare one action locally. Only mark exhaustively parsed exact declarations complete.
@@ -79,13 +78,12 @@ def compare_runtime_effects(
     A trusted host must supply the package summary for the measured scan and the bytes
     it actually launched. This API provides no attestation or permission to execute.
     """
-    if enabled is not True:
-        return None
     answer = runtime_answer(
         "native-scanner-runtime-comparison-v1",
         "scanner-runtime-comparison",
         {
             "schema": _SCHEMA,
+            # Older native v1 readers require this constant on the wire.
             "enabled": True,
             "scan": scan.binding(),
             "observation": observation.binding(),
@@ -114,17 +112,16 @@ async def compare_disposable_write(
     launched_bytes: bytes,
     complete: tuple[Category, ...] = (),
     allow_disposable_write: bool = False,
-    enabled: bool = False,
     dry_run: bool = False,
 ) -> tuple[WriteOutcome, dict[str, object] | None]:
     """Check a trusted local fixture. Neither its temporary path nor its reply leaves the probe."""
-    if enabled is not True:
+    if allow_disposable_write is not True or type(dry_run) is not bool:
         return "unavailable", None
     started = int(time.time())
     observation = PackageMeasurement(launched_revision, launched_bytes, started, started + 86400)
     # Reject stale or unrelated inputs before opening a session. Recheck after
     # shutdown too, since the scan can expire during the probe.
-    before = compare_runtime_effects(package, scan, observation, ObservedEffects(), complete=complete, enabled=True)
+    before = compare_runtime_effects(package, scan, observation, ObservedEffects(), complete=complete)
     if before is None or before["status"] == "unavailable":
         return "unavailable", before
     if before["status"] != "unknown" or before["effects"] != {
@@ -148,5 +145,4 @@ async def compare_disposable_write(
         observation,
         effects,
         complete=complete,
-        enabled=True,
     )

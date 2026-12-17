@@ -62,8 +62,8 @@ def test_guard_scan_reports_only_independently_bound_source(tmp_path, capsys, al
     assert not capsys.readouterr().out
 
 
-@pytest.mark.parametrize("enabled,allowed", [(False, True), (True, False), (1, True), (True, 1)])
-def test_requires_both_switches_before_reading_sources(enabled, allowed):
+@pytest.mark.parametrize("allowed", [False, 1, None])
+def test_requires_write_consent_before_reading_sources(allowed):
     assert asyncio.run(
         binding.compare_release_write(
             revision="a" * 40,
@@ -71,7 +71,6 @@ def test_requires_both_switches_before_reading_sources(enabled, allowed):
             read_scan_source=_forbidden,
             read_launch_source=_forbidden,
             open_isolated_session=_forbidden,
-            enabled=enabled,
             allow_disposable_write=allowed,
         )
     ) == ("unavailable", None)
@@ -86,7 +85,6 @@ def test_invalid_runtime_window_stops_before_source_access(hours):
             read_scan_source=_forbidden,
             read_launch_source=_forbidden,
             open_isolated_session=_forbidden,
-            enabled=True,
             allow_disposable_write=True,
             runtime_max_age_hours=hours,
         )
@@ -102,7 +100,6 @@ def test_saturated_declarations_stop_before_launch(tmp_path):
             read_scan_source=lambda: source,
             read_launch_source=_forbidden,
             open_isolated_session=_forbidden,
-            enabled=True,
             allow_disposable_write=True,
         )
     ) == ("unavailable", None)
@@ -171,7 +168,6 @@ def test_changed_launcher_cannot_start_a_session(tmp_path):
             read_scan_source=lambda: source,
             read_launch_source=lambda: replace(source, files=files),
             open_isolated_session=_forbidden,
-            enabled=True,
             allow_disposable_write=True,
         )
     ) == ("unavailable", None)
@@ -247,7 +243,6 @@ def test_measured_mixed_release_with_disposable_stdio_write(tmp_path, claims, ex
             open_isolated_session=connect,
             record_observation=receipts.append,
             runtime_max_age_hours=2 if expected == "matched" else 24,
-            enabled=True,
             allow_disposable_write=True,
         )
     )
