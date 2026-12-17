@@ -150,6 +150,13 @@ impl Broker {
         session
     }
 
+    /// Record the undo-journal session `session` serves ([`audit::journal_link`]).
+    pub fn link_journal(&self, session: &Session, journal: &str) {
+        self.shared
+            .audit
+            .record(&audit::journal_link(&session.id, journal));
+    }
+
     /// Forget a session. Connections it already opened run to their end.
     pub fn close(&self, session: &Session) {
         if let Ok(mut sessions) = self.shared.sessions.write() {

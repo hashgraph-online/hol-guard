@@ -159,6 +159,7 @@ impl Journal {
                 origin,
                 group: None,
                 metadata: false,
+                provisional: false,
                 entries: Vec::new(),
             },
             next_blob: 0,
@@ -361,7 +362,10 @@ impl CallWriter {
     /// it kept stays restorable even when the run's process dies. The writer
     /// stays open: [`CallWriter::commit`] then replaces the record.
     pub fn publish(&mut self) -> Result<()> {
-        self.write_record(&self.staging.join(RECORD))?;
+        self.record.provisional = true;
+        let written = self.write_record(&self.staging.join(RECORD));
+        self.record.provisional = false;
+        written?;
         fs::rename(&self.staging, &self.done).map_err(unavailable("cannot write a call record"))?;
         self.published = true;
         self.blobs = self.done.join(BLOBS);

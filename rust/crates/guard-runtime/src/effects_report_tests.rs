@@ -96,6 +96,7 @@ fn an_empty_home_verifies_with_nothing_to_check() {
     assert_eq!(report["records"], 0);
 }
 
+#[cfg(unix)]
 fn journal_change(home: &Path, session: &str) {
     use guard_undo_journal::capture::{keep_named, Depth, Named};
     use guard_undo_journal::record::Origin;
@@ -113,6 +114,7 @@ fn journal_change(home: &Path, session: &str) {
     writer.commit().unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn the_summary_carries_what_each_session_changed_on_disk() {
     let home = tempfile::tempdir().unwrap();
@@ -124,7 +126,10 @@ fn the_summary_carries_what_each_session_changed_on_disk() {
     let sessions = report["sessions"].as_array().unwrap();
     assert_eq!(sessions.len(), 2);
     assert_eq!(sessions[0]["session"], "s1");
-    assert_eq!(sessions[0]["changes"]["paths"]["harness_configuration"], 1);
+    assert_eq!(
+        sessions[0]["changes"]["paths"]["harness_configuration"]["created"],
+        1
+    );
     assert_eq!(sessions[1]["session"], "");
     assert!(sessions[1]["journal"].is_string());
 
@@ -133,4 +138,36 @@ fn the_summary_carries_what_each_session_changed_on_disk() {
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0]["session"], "offline");
     assert_eq!(sessions[0]["changes"]["created"], 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_broker_session_joins_the_journal_session_it_links_and_a_shown_digest_selects() {
+    use guard_egress_broker::audit::journal_link;
+    let home = tempfile::tempdir().unwrap();
+    let journal = effects_changes::digest("harness-1");
+    log(
+        home.path(),
+        &[journal_link("b1", &journal), pinned("b1", 5)],
+    );
+    journal_change(home.path(), "harness-1");
+    journal_change(home.path(), "offline");
+
+    let report = summary(home.path(), None);
+    let sessions = report["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 2);
+    assert_eq!(sessions[0]["session"], "b1");
+    assert_eq!(sessions[0]["changes"]["calls"], 1);
+    assert_eq!(sessions[0]["crossings"]["tunnel"], 1);
+
+    let shown = sessions[1]["journal"].as_str().unwrap().to_owned();
+    let only = summary(home.path(), Some(&shown));
+    let sessions = only["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0]["journal"], shown);
+    assert_eq!(sessions[0]["changes"]["calls"], 1);
+
+    let linked = summary(home.path(), Some("b1"));
+    assert_eq!(linked["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(linked["sessions"][0]["changes"]["calls"], 1);
 }

@@ -36,12 +36,37 @@ fn initialized_submodules_and_large_file_storage_urls_are_fetch_urls() {
     assert_eq!(
         remote_urls(text),
         vec![
-            "https://modules.example.test/team/kit.git",
-            "https://objects.example.test/team/app.git/info/lfs",
             "https://code.example.test/team/app",
             "https://media.example.test/team/app",
+            "https://modules.example.test/team/kit.git",
+            "https://objects.example.test/team/app.git/info/lfs",
         ]
     );
+}
+
+#[test]
+fn a_tab_may_separate_a_section_from_its_subsection() {
+    let text = "[submodule\t\"kit\"]\n\turl = https://modules.example.test/team/kit.git\n";
+    assert_eq!(
+        remote_urls(text),
+        vec!["https://modules.example.test/team/kit.git"]
+    );
+}
+
+#[test]
+fn many_submodules_cannot_push_the_remotes_past_the_cap() {
+    let workspace = tempfile::tempdir().unwrap();
+    let mut text = String::new();
+    for index in 0..MAX_ENTRIES {
+        text.push_str(&format!(
+            "[submodule \"m{index}\"]\n\turl = https://modules.example.test/m{index}\n"
+        ));
+    }
+    text.push_str("[remote \"origin\"]\n\turl = https://code.example.test/team/app\n");
+    write(&workspace.path().join(".git/config"), &text);
+    let found = remotes(workspace.path());
+    assert_eq!(found.len(), MAX_ENTRIES);
+    assert_eq!(found[0], "https://code.example.test/team/app");
 }
 
 #[test]

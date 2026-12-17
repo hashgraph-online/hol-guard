@@ -93,12 +93,17 @@ pub fn pin_inputs(
 
 /// The remote URLs of the workspace's repository.
 pub fn remotes(workspace: &Path) -> Vec<String> {
-    let mut found = Vec::new();
+    // Remote URLs come first, so a long list of submodules cannot push the
+    // repository's own remotes past the cap.
+    let (mut found, mut others) = (Vec::new(), Vec::new());
     for config in git_configs(workspace) {
         if let Some(text) = read_capped(&config) {
-            found.extend(remote_urls(&text));
+            let (remote, other) = ranked_urls(&text);
+            found.extend(remote);
+            others.extend(other);
         }
     }
+    found.append(&mut others);
     found.truncate(MAX_ENTRIES);
     found
 }
@@ -144,27 +149,39 @@ const FETCH_KEYS: &[(&str, &[&str])] = &[
     ("lfs", &["url"]),
 ];
 
-/// The URLs the `FETCH_KEYS` sections of one Git configuration name.
+/// The URLs the `FETCH_KEYS` sections of one Git configuration name, the
+/// `[remote]` sections' first.
 pub fn remote_urls(text: &str) -> Vec<String> {
-    let mut keys: &[&str] = &[];
-    let mut found = Vec::new();
+    let (remote, other) = ranked_urls(text);
+    [remote, other].concat()
+}
+
+/// The `[remote]` sections' URLs, then the submodule and LFS URLs.
+fn ranked_urls(text: &str) -> (Vec<String>, Vec<String>) {
+    let (mut section, mut keys): (&str, &[&str]) = ("", &[]);
+    let (mut remote, mut other) = (Vec::new(), Vec::new());
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with('[') {
-            keys = section_keys(line);
+            (section, keys) = section_keys(line);
             continue;
         }
         if let Some((name, value)) = line.split_once('=') {
             let name = name.trim();
             if keys.iter().any(|key| name.eq_ignore_ascii_case(key)) {
-                found.push(unquote(value.trim()).to_owned());
+                let list = if section == "remote" {
+                    &mut remote
+                } else {
+                    &mut other
+                };
+                list.push(unquote(value.trim()).to_owned());
             }
         }
     }
-    found
+    (remote, other)
 }
 
-fn section_keys(header: &str) -> &'static [&'static str] {
+fn section_keys(header: &str) -> (&'static str, &'static [&'static str]) {
     let section = header.trim_start_matches('[').trim_start();
     FETCH_KEYS
         .iter()
@@ -172,9 +189,9 @@ fn section_keys(header: &str) -> &'static [&'static str] {
             section
                 .get(..word.len())
                 .is_some_and(|head| head.eq_ignore_ascii_case(word))
-                && section[word.len()..].starts_with([' ', '"', '.', ']'])
+                && section[word.len()..].starts_with([' ', '\t', '"', '.', ']'])
         })
-        .map_or(&[], |(_, keys)| keys)
+        .map_or(("", &[]), |(word, keys)| (word, keys))
 }
 
 /// Registry URLs the project's own files name: `.npmrc`, `.yarnrc.yml`,

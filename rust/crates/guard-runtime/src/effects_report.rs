@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use guard_egress_broker::audit::{JOURNAL_PREFIX, JOURNAL_ROUTE};
 use guard_egress_broker::audit_chain;
 use guard_egress_broker::audit_log::MAX_AUDIT_BYTES;
 use serde_json::{json, Map, Value};
@@ -54,7 +55,19 @@ pub(crate) fn summary(home: &Path, only: Option<&str>) -> Value {
         received: u64,
     }
     let mut sessions: BTreeMap<String, Session> = BTreeMap::new();
+    // The broker names its session with an id of its own; a link record says
+    // which journal session it served (`audit::JOURNAL_ROUTE`).
+    let mut links: BTreeMap<String, String> = BTreeMap::new();
     for record in records(home) {
+        if text(&record, "route") == Some(JOURNAL_ROUTE) {
+            if let (Some(id), Some(journal)) = (
+                text(&record, "session"),
+                text(&record, "host").and_then(|host| host.strip_prefix(JOURNAL_PREFIX)),
+            ) {
+                links.insert(id.to_owned(), journal.to_owned());
+            }
+            continue;
+        }
         if record.contains_key("phase") {
             continue;
         }
@@ -81,18 +94,26 @@ pub(crate) fn summary(home: &Path, only: Option<&str>) -> Value {
         session.sent += number(&record, "sent");
         session.received += number(&record, "received");
     }
+    let journal_of = |id: &str| {
+        links
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| effects_changes::digest(id))
+    };
     let mut changes = effects_changes::by_session(home);
     if let Some(only) = only {
-        let wanted = effects_changes::digest(only);
-        changes.retain(|journal, _| *journal == wanted);
-        if !changes.is_empty() {
+        // A session is selected by its id, or by the journal digest the
+        // summary shows for a session that made no connection.
+        let named = journal_of(only);
+        changes.retain(|journal, _| *journal == named || journal == only);
+        if changes.contains_key(&named) {
             sessions.entry(only.to_owned()).or_default();
         }
     }
     let mut sessions: Vec<Value> = sessions
         .into_iter()
         .map(|(id, session)| {
-            let journaled = changes.remove(&effects_changes::digest(&id));
+            let journaled = changes.remove(&journal_of(&id));
             json!({
                 "session": id,
                 "first_ms": session.first_ms,

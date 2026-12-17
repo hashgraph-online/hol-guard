@@ -348,6 +348,10 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
         };
         let session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
         let session = hub.broker.open(session);
+        // Lets the effect summary join this session with its journal's.
+        #[cfg(unix)]
+        hub.broker
+            .link_journal(&session, &crate::effects_changes::digest(session_id));
         hub.sessions.insert(
             key,
             Entry {

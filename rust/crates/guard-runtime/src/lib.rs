@@ -558,6 +558,10 @@ mod edge_review_evidence;
 mod edge_session_cascade;
 mod edge_structured;
 mod effect_review_notice;
+#[cfg(unix)]
+mod effects_changes;
+#[cfg(not(unix))]
+#[path = "effects_changes_none.rs"]
 mod effects_changes;
 mod effects_cli;
 mod effects_report;

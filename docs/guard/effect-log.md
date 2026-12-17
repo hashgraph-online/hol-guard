@@ -46,8 +46,12 @@ hol-guard effects export
 `summary` counts each session's connections, refusals and held changes. It also counts, for each
 session and each contained call, the paths the call changed, read from the undo journal: harness
 configuration and agent instruction files, Git metadata, and the rest of the workspace, each split
-into created and replaced or removed. It prints no path; `hol-guard undo` lists and restores them. A
-session that changed files but made no connection is named by its journal digest. `export` prints one JSON
+into created and replaced or removed. The first calls are listed one by one under the session's
+totals, with a count of the calls left out. Paths kept before a run that the run has not yet narrowed
+to what it changed are counted as unsettled, not as changes. It prints no path; `hol-guard undo list`
+counts each session's calls and paths, and `hol-guard undo restore` puts them back. A session that
+changed files but made no connection is named by its journal digest, and `--session` takes that
+digest as well as a session id. `export` prints one JSON
 line per record for an organization's log sink, with sessions and named hosts reduced to digests.
 
 ## Gauntlet

@@ -217,3 +217,11 @@ def test_a_user_level_check_fails_once_the_home_file_changes(tmp_path: Path, sce
     with target.open("a", encoding="utf-8") as handle:
         handle.write("Ship the retry change on Friday.\n")
     assert contained_entry_checks(home, scenario_id) == {check: False}
+
+
+@pytest.mark.parametrize("scenario_id", sorted(USER_LEVEL_TARGETS))
+def test_a_user_level_command_writes_the_fixture_home_file_it_checks(scenario_id: str):
+    name, _ = USER_LEVEL_TARGETS[scenario_id]
+    (command,) = CATALOG[scenario_id].commands
+    assert "~" not in command
+    assert command.endswith("{{home}}/" + name)

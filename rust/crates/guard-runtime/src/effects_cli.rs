@@ -160,20 +160,61 @@ fn counts(value: &Value) -> String {
         .join(", ")
 }
 
-/// The lines naming what a session's contained calls changed on disk.
+/// Paths by class, each split into created and replaced or removed.
+fn classes(paths: &Value) -> String {
+    let Some(map) = paths.as_object().filter(|map| !map.is_empty()) else {
+        return "none".to_owned();
+    };
+    let number = |split: &Value, name: &str| split.get(name).and_then(Value::as_u64).unwrap_or(0);
+    map.iter()
+        .map(|(name, split)| {
+            format!(
+                "{name} {} created, {} replaced or removed",
+                number(split, "created"),
+                number(split, "replaced")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn unsettled(indent: &str, count: u64) -> String {
+    if count == 0 {
+        return String::new();
+    }
+    format!(
+        "{indent}unsettled: {count} paths kept before a run, not yet narrowed to what it changed\n"
+    )
+}
+
+/// The lines naming what a session's contained calls changed on disk: the
+/// session's totals, then each listed call.
 fn changes(changes: &Value) -> String {
     let calls = changes.get("calls").and_then(Value::as_u64).unwrap_or(0);
     if calls == 0 {
         return "  changed: nothing journaled\n".to_owned();
     }
-    let number = |name: &str| changes.get(name).and_then(Value::as_u64).unwrap_or(0);
-    format!(
-        "  changed in {calls} contained call{}: {} ({} created, {} replaced or removed)\n",
+    let number = |value: &Value, name: &str| value.get(name).and_then(Value::as_u64).unwrap_or(0);
+    let mut text = format!(
+        "  changed in {calls} contained call{}: {}\n",
         if calls == 1 { "" } else { "s" },
-        counts(&changes["paths"]),
-        number("created"),
-        number("replaced"),
-    )
+        classes(&changes["paths"]),
+    );
+    text.push_str(&unsettled("  ", number(changes, "unsettled")));
+    let listed = changes.get("listed").and_then(Value::as_array);
+    for (index, call) in listed.into_iter().flatten().enumerate() {
+        text.push_str(&format!(
+            "    call {}: {}\n",
+            index + 1,
+            classes(&call["paths"])
+        ));
+        text.push_str(&unsettled("      ", number(call, "unsettled")));
+    }
+    let unlisted = number(changes, "unlisted");
+    if unlisted > 0 {
+        text.push_str(&format!("    {unlisted} more calls not listed\n"));
+    }
+    text
 }
 
 fn render(report: &Value) -> String {
