@@ -1,48 +1,44 @@
-//! Inspect only the bounded ownership header on the answer reader. The
-//! variable-size fields stay opaque until the ordered writer drains them.
+//! Infer outstanding work from the compact field stream. The host writes
+//! nullable activity before receipt, so an object starts pending work and
+//! only a literal null needs to be skipped. Never walk a payload here.
 
-use serde::Deserialize;
+const PRE: &[u8] = br#"{"method":"submit_hook_edge_evidence""#;
+const POST: &[u8] = br#"{"method":"submit_post_tool_edge_evidence""#;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Edge {
-    Pre,
-    Post,
+fn flag(bytes: &[u8]) -> Option<(bool, &[u8])> {
+    if let Some(rest) = bytes.strip_prefix(b"true,") {
+        Some((true, rest))
+    } else {
+        Some((false, bytes.strip_prefix(b"false,")?))
+    }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Ownership {
-    kind: Edge,
-    has_receipt: bool,
-    receipt_recorded: bool,
-    has_activity: bool,
-    activity_recorded: bool,
+// A recorded pre-tool receipt still links a pending activity. The post-tool
+// wire representation already omits recorded parts and carries no such link.
+fn pending(activity: &[u8], receipt_recorded: bool, activity_recorded: bool) -> bool {
+    if activity.starts_with(b"{") {
+        return !activity_recorded;
+    }
+    !receipt_recorded && activity.starts_with(br#"null,"receipt":{"#)
 }
 
-// Return a replacement method prefix and the unchanged field bytes. This
-// keeps queue accounting identical to the earlier method-based protocol.
+// Keep field bytes unchanged for the native writer and library recovery.
+// Only the method prefix counts towards queue capacity alongside the fields.
 pub(super) fn submission(body: &[u8]) -> Option<(&[u8], &[u8])> {
     let Some(raw) = body.strip_prefix(br#"{"edge":"#) else {
+        // Earlier library hosts send complete method submissions.
         return Some((b"", body));
     };
-    let header = &raw[..raw.len().min(160)];
-    let end = header.iter().position(|byte| *byte == b'}')? + 1;
-    let owner: Ownership = serde_json::from_slice(&header[..end]).ok()?;
-    if (!owner.has_receipt || owner.receipt_recorded)
-        && (!owner.has_activity || owner.activity_recorded)
-    {
-        return None;
+    if let Some(fields) = raw.strip_prefix(br#""pre""#) {
+        let flags = fields.strip_prefix(br#","fields":{"receipt_recorded":"#)?;
+        let (receipt_recorded, rest) = flag(flags)?;
+        let (activity_recorded, rest) = flag(rest.strip_prefix(br#""activity_recorded":"#)?)?;
+        let activity = rest.strip_prefix(br#""activity":"#)?;
+        return pending(activity, receipt_recorded, activity_recorded).then_some((PRE, fields));
     }
-    let fields = &raw[end..];
-    if !fields.starts_with(br#","fields":{"#) {
-        return None;
-    }
-    let method: &[u8] = match owner.kind {
-        Edge::Pre => br#"{"method":"submit_hook_edge_evidence""#,
-        Edge::Post => br#"{"method":"submit_post_tool_edge_evidence""#,
-    };
-    Some((method, fields))
+    let fields = raw.strip_prefix(br#""post""#)?;
+    let payload = fields.strip_prefix(br#","fields":{"payload":"#)?;
+    pending(payload, false, false).then_some((POST, fields))
 }
 
 #[cfg(test)]
@@ -50,38 +46,56 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ownership_filters_settled_edges_without_parsing_the_payload() {
-        for (kind, method) in [
-            ("pre", "submit_hook_edge_evidence"),
-            ("post", "submit_post_tool_edge_evidence"),
-        ] {
-            for receipt in [false, true] {
-                for activity in [false, true] {
-                    let frame = format!(
-                        r#"{{"edge":{{"kind":"{kind}","has_receipt":true,"receipt_recorded":{receipt},"has_activity":true,"activity_recorded":{activity}}},"fields":{{"payload":"opaque"}}}}"#
-                    );
-                    let result = submission(frame.as_bytes());
-                    if receipt && activity {
-                        assert!(result.is_none());
-                        continue;
+    fn pre_tool_links_and_receipt_only_frames_use_the_actual_fields() {
+        for recorded in [true, false] {
+            for activity_recorded in [true, false] {
+                for receipt in ["null", "{}"] {
+                    for activity in ["null", "{}"] {
+                        if activity_recorded && activity != "null" {
+                            continue; // The host omits recorded activity.
+                        }
+                        let fields = format!(
+                            r#","fields":{{"receipt_recorded":{recorded},"activity_recorded":{activity_recorded},"activity":{activity},"receipt":{receipt}}}}}"#
+                        );
+                        let frame = format!(r#"{{"edge":"pre"{fields}"#);
+                        let expected = activity != "null" || (!recorded && receipt != "null");
+                        assert_eq!(
+                            submission(frame.as_bytes()),
+                            expected.then_some((PRE, fields.as_bytes()))
+                        );
                     }
-                    let (prefix, fields) = result.unwrap();
-                    assert_eq!(fields, br#","fields":{"payload":"opaque"}}"#);
-                    assert_eq!(
-                        [prefix, fields].concat(),
-                        format!(r#"{{"method":"{method}","fields":{{"payload":"opaque"}}}}"#)
-                            .as_bytes()
-                    );
                 }
             }
         }
     }
 
     #[test]
-    fn incomplete_ownership_cannot_authorize_delivery() {
-        assert!(
-            submission(br#"{"edge":{"kind":"post","has_receipt":true},"fields":{}}"#).is_none()
-        );
-        assert!(submission(br#"{"edge":{"kind":"pre","has_receipt":true,"receipt_recorded":"false","has_activity":false,"activity_recorded":false},"fields":{}}"#).is_none());
+    fn post_tool_discovery_and_payload_bytes_pass_through_unchanged() {
+        for (payload, receipt) in [
+            ("{}", "null"),
+            ("null", "{}"),
+            ("{}", "{}"),
+            ("null", "null"),
+        ] {
+            let fields = format!(
+                r#","fields":{{"payload":{payload},"receipt":{receipt},"harness":"codex","discovery_recorded":true}}}}"#
+            );
+            let frame = format!(r#"{{"edge":"post"{fields}"#);
+            let expected = payload != "null" || receipt != "null";
+            assert_eq!(
+                submission(frame.as_bytes()),
+                expected.then_some((POST, fields.as_bytes()))
+            );
+        }
+    }
+
+    #[test]
+    fn ownership_is_bounded_and_rejects_unknown_headers() {
+        let frame = br#"{"edge":"post","fields":{"payload":{"opaque":"#;
+        assert_eq!(submission(frame).unwrap().0, POST);
+        assert!(submission(br#"{"edge":"pre","fields":{"receipt_recorded":"false"}}"#).is_none());
+        assert!(submission(br#"{"edge":"unknown","fields":{}}"#).is_none());
+        let method = br#"{"method":"submit_post_tool_activity","fields":{}}"#;
+        assert_eq!(submission(method), Some((&b""[..], &method[..])));
     }
 }

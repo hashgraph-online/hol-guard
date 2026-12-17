@@ -41,22 +41,25 @@ const REVIEW_ACTIONS: [&str; 2] = ["review", "require-reapproval"];
 /// the routed allow when the sink takes the call.
 pub(super) fn attach(envelope: &GuardHookEnvelopeV2, edge: &mut GuardHookEdgeResultV2) {
     let route = edge.containment_route.as_deref().unwrap_or("none");
-    if let Some(answer) = cursor_probe(
-        envelope,
-        &edge.harness,
-        &edge.event_name,
-        route,
-        &edge.result,
-        &mut edge.harness_response,
-    ) {
-        edge.containment_rewrite = Some(answer.to_owned());
-        prove_routed_shape(envelope, edge);
-        return;
-    }
     let custom_block = edge
         .local_cli_rule
         .as_ref()
         .is_some_and(|rule| rule.blocked);
+    // The checked block is already final. A probe must never replace it.
+    if !custom_block {
+        if let Some(answer) = cursor_probe(
+            envelope,
+            &edge.harness,
+            &edge.event_name,
+            route,
+            &edge.result,
+            &mut edge.harness_response,
+        ) {
+            edge.containment_rewrite = Some(answer.to_owned());
+            prove_routed_shape(envelope, edge);
+            return;
+        }
+    }
     edge.containment_rewrite = rewrite(
         envelope,
         &edge.harness,

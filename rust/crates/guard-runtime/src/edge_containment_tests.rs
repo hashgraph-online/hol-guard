@@ -336,6 +336,35 @@ fn sandboxed_build() -> Value {
 }
 
 #[test]
+fn cursor_probe_keeps_a_final_custom_block() {
+    let directory = tempfile::tempdir().unwrap();
+    let resolved = directory.path().canonicalize().unwrap();
+    let request = cursor_probe_envelope(resolved.to_str().unwrap(), true);
+    let seed = crate::edge::tests::envelope(
+        "PreToolUse",
+        json!({
+            "hook_event_name": "PreToolUse", "tool_input": {"command": "pwd"}
+        }),
+    );
+    let mut edge: guard_contracts::GuardHookEdgeResultV2 =
+        serde_json::from_slice(&crate::edge::tests::evaluate_isolated(seed).unwrap()).unwrap();
+    edge.harness = "cursor".to_owned();
+    edge.result = sandboxed_build();
+    edge.containment_route = Some("sink".to_owned());
+    let block = json!({"policy_action": "block"});
+    edge.local_cli_rule = Some(guard_contracts::GuardHookLocalCliRuleV1 {
+        blocked: true,
+        harness_response: block.clone(),
+    });
+    edge.local_cli_rule_blocked = Some(true);
+    edge.harness_response = Some(block.clone());
+
+    super::attach(&request, &mut edge);
+    assert_eq!(edge.containment_rewrite.as_deref(), Some(KEPT));
+    assert_eq!(edge.harness_response, Some(block));
+}
+
+#[test]
 fn a_sink_routed_cursor_probe_comes_back_as_the_sink_command() {
     let directory = tempfile::tempdir().expect("workspace");
     let resolved = std::fs::canonicalize(directory.path()).expect("resolved workspace");

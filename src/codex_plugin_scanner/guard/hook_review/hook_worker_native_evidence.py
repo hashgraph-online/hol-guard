@@ -49,19 +49,15 @@ def _handoff(
     activity: dict[str, object] | None,
     activity_recorded: bool = False,
 ) -> None:
-    # A pre-tool receipt links the activity even when already recorded.
+    # fields-v1 puts flags first, then nullable activity and its receipt.
+    # A recorded receipt still links an outstanding activity.
     fields = {
-        "receipt": receipt,
         "receipt_recorded": receipt_recorded,
-        "activity": activity,
         "activity_recorded": activity_recorded,
+        "activity": None if activity_recorded else activity,
+        "receipt": receipt,
     }
-    if frame_edge_facts(
-        "pre",
-        {**fields, "activity": None if activity_recorded else activity},
-        receipt_recorded=receipt_recorded,
-        activity_recorded=activity_recorded,
-    ):
+    if frame_edge_facts("pre", fields):
         return
     submit = getattr(host.activity_writer, "submit_hook_edge_evidence", None)
     if callable(submit) and (
@@ -86,18 +82,13 @@ def submit_post_tool_edge(
     discovery_recorded: bool = False,
 ) -> None:
     fields: dict[str, object] = {
-        "harness": harness,
         "payload": None if activity_recorded else payload,
         "receipt": None if receipt_recorded else receipt,
+        "harness": harness,
     }
     if discovery_recorded:
         fields["discovery_recorded"] = True
-    if frame_edge_facts(
-        "post",
-        fields,
-        receipt_recorded=receipt_recorded,
-        activity_recorded=activity_recorded,
-    ):
+    if frame_edge_facts("post", fields):
         return
     submit = getattr(host.activity_writer, "submit_post_tool_edge_evidence", None)
     if not callable(submit):

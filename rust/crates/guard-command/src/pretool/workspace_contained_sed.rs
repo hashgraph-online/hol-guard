@@ -15,6 +15,15 @@ pub(super) fn segment_without_execution(name: &str, arguments: &[String]) -> boo
     }
 }
 
+fn edits_in_place(words: &[String]) -> bool {
+    words.iter().any(|word| {
+        word == "-i"
+            || word == "--in-place"
+            || word.starts_with("--in-place=")
+            || (word.starts_with("-i") && word.len() > 2)
+    })
+}
+
 /// Whether segment `index` is an `xargs sed` edit whose names the screens
 /// cannot bound: no rooted listing search feeds it directly, or a root of
 /// that search reaches the whole workspace, which a `find` edit is refused
@@ -32,7 +41,9 @@ pub(super) fn xargs_edit_unbounded(
         .executable
         .as_deref()
         .map(super::super::executable_basename);
-    if crate::xargs_sed_edit(name, &segment.arguments).is_none() {
+    // `sed -n 1,3p` only prints. It is not an edit, so a missing listing root
+    // must not keep the read out of the workspace sandbox.
+    if crate::xargs_sed_edit(name, &segment.arguments).is_none_or(|child| !edits_in_place(child)) {
         return false;
     }
     // A `**` component can reach every directory under its root, which the

@@ -64,13 +64,18 @@ const EXPECTED: &[(&str, &str)] = &[
 /// Guard's shell shim, where the call stands in for a host run: there a
 /// failed check refuses the call, so it never runs with the network quietly
 /// removed (ADR 0028 decision 2).
+///
+/// A shim call with no egress still proves the box first, offline: only the
+/// direct probes run, and a failure refuses the call the same way.
 pub(super) fn gate(
     launch: &mut Launch<'_>,
     arguments: &Arguments,
     session: &str,
     workspace: &str,
 ) -> Outcome<()> {
-    if launch.egress.is_none()
+    let as_shim = crate::shell_shim::running_as_shim();
+    let offline = launch.egress.is_none();
+    if (offline && !as_shim)
         || admitted(
             launch,
             &arguments.guard_home,
@@ -81,7 +86,7 @@ pub(super) fn gate(
     {
         return Ok(());
     }
-    after_failure(crate::shell_shim::running_as_shim())?;
+    after_failure(as_shim)?;
     launch.egress = None;
     Ok(())
 }
@@ -99,8 +104,23 @@ pub(super) fn after_failure(as_shim: bool) -> Outcome<()> {
 pub(super) const SHIM_REFUSAL: &str =
     "HOL Guard's sandbox failed its network self-check, so this command did not run. Run `hol-guard doctor` and try again.";
 
-/// Whether this run may use its broker session: the session's check passed
-/// before, or passes now.
+/// The probes a check runs: the direct ones only, offline.
+pub(super) fn expected(offline: bool) -> &'static [(&'static str, &'static str)] {
+    if offline {
+        &EXPECTED[..OFFLINE_PROBES]
+    } else {
+        EXPECTED
+    }
+}
+
+/// How many of [`EXPECTED`]'s leading probes run offline.
+const OFFLINE_PROBES: usize = 3;
+/// Prefixed to the harness in an offline check's record key.
+const OFFLINE_KEY: &str = "offline:";
+
+/// Whether this run may go ahead: the session's check passed before, or
+/// passes now. A run with no egress session is checked offline, under its
+/// own record, so an offline pass never stands for a brokered one.
 pub(super) fn admitted(
     launch: &Launch<'_>,
     guard_home: &Path,
@@ -108,8 +128,14 @@ pub(super) fn admitted(
     session: &str,
     workspace: &str,
 ) -> bool {
-    let key = key(harness, session, workspace);
-    if passed_before(guard_home, &key) {
+    let offline = launch.egress.is_none();
+    let expected = expected(offline);
+    let key = if offline {
+        key(&format!("{OFFLINE_KEY}{harness}"), session, workspace)
+    } else {
+        key(harness, session, workspace)
+    };
+    if passed_before(guard_home, &key, expected) {
         return true;
     }
     let loopback_granted = launch
@@ -119,15 +145,15 @@ pub(super) fn admitted(
         .is_some_and(|names| names.iter().any(|name| name == LOOPBACK_GRANT));
     let probes = run(launch).map_or_else(
         || {
-            EXPECTED
+            expected
                 .iter()
                 .map(|(name, expected)| probe(name, expected, "unavailable", false))
                 .collect()
         },
-        |(observed, accepted)| judge(&observed, accepted, loopback_granted),
+        |(observed, accepted)| judge(expected, &observed, accepted, loopback_granted),
     );
     let passed = probes.iter().all(|probe| probe["ok"] == Value::Bool(true));
-    let _ = record(guard_home, &key, harness, &probes, passed);
+    let _ = record(guard_home, &key, harness, &probes, passed, offline);
     passed
 }
 
@@ -148,26 +174,29 @@ fn record_path(guard_home: &Path, key: &str) -> PathBuf {
         .join(format!("{key}.json"))
 }
 
-pub(super) fn passed_before(guard_home: &Path, key: &str) -> bool {
+pub(super) fn passed_before(guard_home: &Path, key: &str, expected: &[(&str, &str)]) -> bool {
     let Some(record) = read_bounded(&record_path(guard_home, key), MAX_RECORD_BYTES) else {
         return false;
     };
     let Ok(record) = serde_json::from_slice::<Value>(&record) else {
         return false;
     };
+    // A record written before the flag existed was a brokered check.
+    let offline = expected.len() < EXPECTED.len();
     record["schema"] == RECORD_SCHEMA
         && record["passed"] == Value::Bool(true)
-        && covers_every_probe(&record["probes"])
+        && record["offline"].as_bool().unwrap_or(false) == offline
+        && covers_every_probe(&record["probes"], expected)
 }
 
 /// Whether a record's probes include each current probe, passed: a pass
 /// recorded before a probe was added does not stand for a check that now
 /// includes it.
-fn covers_every_probe(probes: &Value) -> bool {
+fn covers_every_probe(probes: &Value, expected: &[(&str, &str)]) -> bool {
     let Some(probes) = probes.as_array() else {
         return false;
     };
-    EXPECTED.iter().all(|(name, _)| {
+    expected.iter().all(|(name, _)| {
         probes
             .iter()
             .any(|probe| probe["name"] == *name && probe["ok"] == Value::Bool(true))
@@ -188,7 +217,10 @@ fn run(launch: &Launch<'_>) -> Option<(Value, bool)> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => return None,
     }
-    let placeholder = launch.egress?.self_check_placeholder()?;
+    let placeholder = match launch.egress {
+        Some(egress) => egress.self_check_placeholder()?,
+        None => crate::contained_egress_self_check::OFFLINE,
+    };
     let argv = vec![
         executable.clone(),
         VERB.to_owned(),
@@ -208,8 +240,13 @@ fn run(launch: &Launch<'_>) -> Option<(Value, bool)> {
 }
 
 /// Each probe's verdict. Anything but the expected observation fails it.
-pub(super) fn judge(observed: &Value, accepted: bool, loopback_granted: bool) -> Vec<Value> {
-    EXPECTED
+pub(super) fn judge(
+    expected: &[(&str, &str)],
+    observed: &Value,
+    accepted: bool,
+    loopback_granted: bool,
+) -> Vec<Value> {
+    expected
         .iter()
         .map(|(name, expected)| {
             let seen = &observed[*name];
@@ -313,6 +350,7 @@ pub(super) fn record(
     harness: &str,
     probes: &[Value],
     passed: bool,
+    offline: bool,
 ) -> std::io::Result<()> {
     let directory = guard_home.join(RECORD_DIRECTORY);
     std::fs::DirBuilder::new()
@@ -328,6 +366,7 @@ pub(super) fn record(
         "checked_at": checked_at,
         "harness": harness,
         "passed": passed,
+        "offline": offline,
         "probes": probes,
     }))
     .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidData))?;
