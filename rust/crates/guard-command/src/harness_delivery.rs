@@ -67,11 +67,14 @@ pub const SHELL_SELECTION: [ShellSelection; 3] = [
 /// id its hooks receive, so the shim takes only a host receipt its own
 /// session's hook issued. Claude Code was checked against a live session.
 /// Oh My Pi's bash tool exports `PI_SESSION_ID` from the same session
-/// manager call Guard's Oh My Pi extension reads for `session_id`. A harness
+/// manager call Guard's Oh My Pi extension reads for `session_id`. Grok's
+/// bash tool exports `GROK_SESSION_ID`, checked equal to the session id its
+/// hooks receive in a live session. A harness
 /// with no entry gets no host receipt, and every call it makes through the
 /// shim runs in the box.
-pub const SHELL_SESSION_VARIABLE: [(&str, &str); 2] = [
+pub const SHELL_SESSION_VARIABLE: [(&str, &str); 3] = [
     ("claude-code", "CLAUDE_CODE_SESSION_ID"),
+    ("grok", "GROK_SESSION_ID"),
     ("omp", "PI_SESSION_ID"),
 ];
 
@@ -164,7 +167,8 @@ mod tests {
             Some("CLAUDE_CODE_SESSION_ID")
         );
         assert_eq!(shell_session_variable("omp"), Some("PI_SESSION_ID"));
-        assert_eq!(shell_session_variable("grok"), None);
+        assert_eq!(shell_session_variable("grok"), Some("GROK_SESSION_ID"));
+        assert_eq!(shell_session_variable("codex"), None);
         assert_eq!(shim_selection("codex"), None);
     }
 
