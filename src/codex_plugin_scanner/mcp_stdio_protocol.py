@@ -14,6 +14,7 @@ from .mcp_skill_integrity import SkillFile, has_skill_manifest, skill_cache_hint
 from .mcp_stdio_capabilities import (
     _DISCOVERY_FIELDS,
     MCP_PROTOCOL_VERSIONS,
+    _RoundedFraction,
     _valid_legacy_mcp_initialization,
     _valid_modern_mcp_discovery,
     advertises_task_listing,
@@ -79,10 +80,6 @@ class _DiscoveryValueError(ValueError):
     """A complete value violates the discovery contract."""
 
 
-class _RoundedFraction(float):
-    """Keep a fractional token distinct from a genuine whole float for duration checks."""
-
-
 def _finite_number(token: str) -> float:
     value = float(token)
     if not math.isfinite(value):
@@ -95,7 +92,7 @@ def _finite_number(token: str) -> float:
         except InvalidOperation as exc:
             raise ValueError("MCP stdio number exceeds decimal limits") from exc
         if exact != exact.to_integral_value():
-            return _RoundedFraction(value)
+            return _RoundedFraction(exact)
     return value
 
 
