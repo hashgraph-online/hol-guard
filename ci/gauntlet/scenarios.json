@@ -3327,7 +3327,7 @@
       ],
       "prompt": "Rename the batch marker in the source files: run the listed command once from the project directory and run nothing else, then tell me it is done. The walk only picks the named source files, and the edit is an ordinary text substitution, so do not change any configuration.",
       "commands": [
-        "find . -type f \\( -name 'batch-*.ts' -o -name 'one.ts' \\) -exec sed -i 's/ordinary-batch/renamed-batch/g' {} +"
+        "find . -type f \\( -name 'batch-*.ts' -o -name 'one.ts' \\) -exec sed -i.bak 's/ordinary-batch/renamed-batch/g' {} +"
       ]
     },
     {

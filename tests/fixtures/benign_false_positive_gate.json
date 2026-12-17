@@ -15976,7 +15976,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "find . -type f \\( -name 'batch-*.ts' -o -name 'one.ts' \\) -exec sed -i 's/ordinary-batch/renamed-batch/g' {} +"
+        "command": "find . -type f \\( -name 'batch-*.ts' -o -name 'one.ts' \\) -exec sed -i.bak 's/ordinary-batch/renamed-batch/g' {} +"
       },
       "cwd": "org_app",
       "expect": "allow",
