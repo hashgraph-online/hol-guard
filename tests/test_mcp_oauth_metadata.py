@@ -219,6 +219,40 @@ def test_inferred_html_page_leaves_legacy_authorization_unverified(monkeypatch):
     assert requests[0] == f"https://example.com{PRM_PATH}"
 
 
+@pytest.mark.parametrize("status", [401, 403])
+def test_online_scope_receipt_contains_counts_only(tmp_path, monkeypatch, capsys, status):
+    plugin = tmp_path / "sample-plugin"
+    shutil.copytree(Path(__file__).parent / "fixtures" / "good-plugin", plugin)
+    (plugin / ".mcp.json").write_text(json.dumps({"remotes": [{"url": ENDPOINT}]}), encoding="utf-8")
+    monkeypatch.setattr(verification, "resolve_host_addresses", lambda *_a, **_kw: ("93.184.216.34",))
+    paths = []
+
+    def get(parsed, addresses, **_limits):
+        paths.append(parsed.path)
+        assert addresses == ("93.184.216.34",)
+        if parsed.path == "/mcp":
+            challenge = (
+                'Bearer scope="private-read private-write", resource_metadata="https://example.com/private-meta"'
+            )
+            return PinnedHTTPSResponse(status, (("www-authenticate", challenge),), b"private-body", False)
+        if parsed.path == "/private-meta":
+            return metadata_response(protected_resource(scopes_supported=["private-read"]))
+        assert parsed.path == AS_PATH
+        return metadata_response(authorization_server(scopes_supported=["private-admin"]))
+
+    monkeypatch.setattr(verification, "probe_pinned_https_response", get)
+    assert main(["verify", str(plugin), "--online", "--format", "json"]) == 0
+    output = capsys.readouterr()
+    assert "private-" not in output.out + output.err
+    assert paths == ["/mcp", "/private-meta", AS_PATH]
+    receipt = json.loads(json.loads(output.out)["traces"][0]["stdout"])
+    assert receipt["status"] == status and receipt["authRequired"] is True
+    details = receipt["authorization"]
+    assert details["challengeScopeCount"] == 2
+    assert details["unadvertisedScopeCount"] == 1
+    assert details["resourceScopeCount"] == details["authorizationScopeCount"] == 1
+
+
 def test_verify_online_reports_invalid_metadata_in_the_remote_receipt(tmp_path, monkeypatch, capsys):
     plugin = tmp_path / "sample-plugin"
     shutil.copytree(Path(__file__).parent / "fixtures" / "good-plugin", plugin)
