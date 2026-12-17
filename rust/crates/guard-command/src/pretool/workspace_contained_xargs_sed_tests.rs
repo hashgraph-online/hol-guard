@@ -42,6 +42,8 @@ fn an_xargs_edit_the_screens_cannot_bound_keeps_its_review() {
         "grep -rlZ x ./ | xargs -0 sed -i 's/a/b/'",
         "grep -rlZ --include='*.rs' --include='*' x . | xargs -0 sed -i 's/a/b/'",
         "rg -l --null --glob '!*.md' x . | xargs -0 sed -i 's/a/b/'",
+        "rg -l --null --glob '**/*' x . | xargs -0 sed -i.bak 's/a/b/'",
+        "rg -l --null --glob 'src/**' x . | xargs -0 sed -i 's/a/b/'",
         // Names split at blanks and quotes could hand sed a listed file's
         // name as another option or script.
         "rg -l '_reset' tests | xargs sed -i 's/_reset/_reset_impl/g'",

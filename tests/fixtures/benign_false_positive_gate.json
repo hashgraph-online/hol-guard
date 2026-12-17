@@ -16168,7 +16168,8 @@
         "command": "rg -l --null 'a' src | xargs -0 sed -i 's/a/b/e'"
       },
       "cwd": "org_app",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-xargs-sed-whole-workspace",
@@ -16185,7 +16186,8 @@
         "command": "rg -l --null 'a' . | xargs -0 sed -i 's/a/b/'"
       },
       "cwd": "org_app",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-xargs-sed-blank-split-names",
@@ -16202,7 +16204,8 @@
         "command": "rg -l 'a' src | xargs sed -i 's/a/b/'"
       },
       "cwd": "org_app",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-xargs-sed-unrooted-names",
@@ -16219,7 +16222,8 @@
         "command": "cat names.txt | xargs sed -i 's/a/b/'"
       },
       "cwd": "org_app",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-find-exec-sed-whole-workspace",

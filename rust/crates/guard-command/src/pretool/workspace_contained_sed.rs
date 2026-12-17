@@ -35,10 +35,13 @@ pub(super) fn xargs_edit_unbounded(
     if crate::xargs_sed_edit(name, &segment.arguments).is_none() {
         return false;
     }
+    // A `**` component can reach every directory under its root, which the
+    // parent-based breadth check does not see (`./**/*` has the parent
+    // `./**`), so any target spelled with one keeps its review.
     crate::parser_xargs_edit::edit_targets(segments, index).is_none_or(|roots| {
         roots
             .iter()
-            .any(|root| super::removal::broad_target(root, workspace, below))
+            .any(|root| root.contains("**") || super::removal::broad_target(root, workspace, below))
     })
 }
 

@@ -91,7 +91,7 @@ fn launches<'a>(model: &'a CanonicalCommandV1, cwd: &Path, cdpath_unset: bool) -
 /// program too.
 #[cfg(unix)]
 fn found_program<'a>(executable: &str, arguments: &'a [String]) -> Option<&'a str> {
-    if executable == "xargs" {
+    if crate::executable_basename(executable) == "xargs" {
         return crate::xargs_sed_edit(Some(executable), arguments)
             .and_then(|child| child.first())
             .map(String::as_str);
