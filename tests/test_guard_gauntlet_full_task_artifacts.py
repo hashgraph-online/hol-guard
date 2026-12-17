@@ -33,7 +33,11 @@ def test_pr_head_wheel_artifact_is_uploaded_by_ci():
     uploads = _upload_steps()
     assert inputs_mod.PR_HEAD_WHEEL_ARTIFACT in uploads, sorted(uploads)
     upload = uploads[inputs_mod.PR_HEAD_WHEEL_ARTIFACT]
-    assert upload["step"]["with"]["path"].endswith("hol_guard-*.whl")
+    root = inputs_mod.PR_HEAD_WHEEL_ARTIFACT
+    assert upload["step"]["with"]["path"].splitlines() == [
+        f"{root}/hol_guard-*.whl",
+        f"{root}/release-assets/**",
+    ]
     scripts = "\n".join(str(step.get("run", "")) for step in upload["job_steps"])
     assert f"--platform-tag {inputs_mod.AMD_WHEEL_TAG}" in scripts
     assert "--source-sha" in scripts

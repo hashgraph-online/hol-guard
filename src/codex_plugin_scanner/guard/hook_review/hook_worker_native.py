@@ -362,58 +362,36 @@ class HookWorkerNativeMixin:
                     )
                 return response, True
 
+            # Rust settles custom blocks before approval, exact-command lookup and containment.
+            if edge.get("local_cli_rule_blocked") is True:
+                # The decoder binds this stamp to the Rust rule. Older residents
+                # could decorate only the outer response with a staged note.
+                rule = cast("Mapping[str, dict[str, object]]", edge["local_cli_rule"])
+                block = _attach_transition_observation(dict(rule["harness_response"]), edge)
+                return finish(block, activity_recorded=recorded)
             if edge.get("recording_only_response") is True:
                 return finish(_edge_harness_response(edge), activity_recorded=recorded)
-            # The resident stamped its route on the edge answer, and the decoder
-            # refuses an unstamped one; Python never picks a route.
-            containment = edge.get("containment_route", "none")
             if edge.get("requires_approval") is True:
-                if edge.get("local_cli_rule_blocked") is True:
-                    # Rust settled the custom block and rendered its response
-                    # on the edge. Do not reselect that verdict in Python.
-                    response = _edge_harness_response(edge)
-                else:
-                    response = pause_native_pre_tool_for_approval(
-                        self.store,
-                        harness=native_harness,
-                        payload=payload,
-                        native_result=native_result,
-                        native_receipt=accepted_receipt,
-                        workspace=workspace,
-                        guard_home=guard_home,
-                        home_dir=home_dir,
-                        deadline=deadline,
-                        claim_saved_approval=claim_saved_approval,
-                        claimed_saved_allow_hash=claimed_saved_allow_hash,
-                        claimed_approval_request_id=claimed_approval_request_id,
-                        local_cli_rule=cast("Mapping[str, object] | None", edge.get("local_cli_rule")),
-                        local_cli_rule_blocked=False,
-                        exact_command_block=edge.get("exact_command_block"),
-                        review_evidence=cast("Mapping[str, object] | None", edge.get("review_evidence")),
-                    )
-                    if delivery is not None:
-                        delivery.reviewed_harness = native_harness
-                # A paused review is still the edge's decision: the harness gets its receipt stamp.
-                response = _attach_transition_observation(dict(response), edge)
-                return finish(response, activity_recorded=recorded and edge.get("local_cli_rule_blocked") is True)
-            # The edge settled the custom extension rules; a block it found
-            # answers an allowed call (in Watch, as a recorded continue).
-            custom_block = edge.get("local_cli_rule")
-            if edge.get("local_cli_rule_blocked") is True:
-                if not isinstance(custom_block, dict):
-                    submit_receipt()
-                    return _containment_outage(
-                        self,
-                        payload,
-                        native_harness,
-                        NativeHookDecisionError("native_hook_edge_invalid_response"),
-                        guard_home,
-                        deadline,
-                    )
-                block = _attach_transition_observation(
-                    dict(cast("Mapping[str, object]", custom_block["harness_response"])), edge
+                response = pause_native_pre_tool_for_approval(
+                    self.store,
+                    harness=native_harness,
+                    payload=payload,
+                    native_result=native_result,
+                    native_receipt=accepted_receipt,
+                    workspace=workspace,
+                    guard_home=guard_home,
+                    home_dir=home_dir,
+                    deadline=deadline,
+                    claim_saved_approval=claim_saved_approval,
+                    claimed_saved_allow_hash=claimed_saved_allow_hash,
+                    claimed_approval_request_id=claimed_approval_request_id,
+                    local_cli_rule=cast("Mapping[str, object] | None", edge.get("local_cli_rule")),
+                    exact_command_block=edge.get("exact_command_block"),
+                    review_evidence=cast("Mapping[str, object] | None", edge.get("review_evidence")),
                 )
-                return finish(block, activity_recorded=recorded)
+                if delivery is not None:
+                    delivery.reviewed_harness = native_harness
+                return finish(_attach_transition_observation(dict(response), edge))
             # A saved or Guard Cloud block on this exact command outranks the
             # edge's allow; Watch records the call and lets it run.
             if not recording_only:
@@ -456,6 +434,7 @@ class HookWorkerNativeMixin:
             # The edge rewrites a sink route in a workspace itself and says so;
             # the Rust edge proves the routed allow's shape, while Python only
             # transports it. Without a workspace there is no snapshot to write, so the receipt stands.
+            containment = edge.get("containment_route", "none")
             rewrite = edge.get("containment_rewrite") if containment == "sink" else None
             if containment == "sink" and workspace is not None and rewrite not in _EDGE_CONTAINMENT_REWRITES:
                 error = NativeHookDecisionError(_EDGE_REWRITE_UNAVAILABLE)

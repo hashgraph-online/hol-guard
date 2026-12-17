@@ -47,3 +47,13 @@ fn a_copilot_post_tool_shell_reply_hands_the_note_over_but_a_pre_tool_one_waits(
     assert!(daemon_may_deny_exact_command(&envelope, &edge));
     assert!(may_deliver_handoff(&envelope, &edge));
 }
+
+#[test]
+fn watch_preserves_the_staged_note_on_a_custom_block() {
+    let (mut envelope, mut edge) = pre_tool("pwd");
+    envelope.recording_only = true;
+    edge.harness = "grok".to_owned();
+    assert!(may_deliver_handoff(&envelope, &edge));
+    edge.local_cli_rule_blocked = Some(true);
+    assert!(!may_deliver_handoff(&envelope, &edge));
+}

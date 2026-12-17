@@ -268,7 +268,7 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
 
   return (
     <section className="mt-5 border-t border-brand-dark/15 pt-5" aria-labelledby="network-invite-title">
-      <h3 id="network-invite-title" className={labelClass}>Invite a member</h3>
+      <h3 id="network-invite-title" tabIndex={-1} className={labelClass}>Invite a member</h3>
       {prepared ? (
         <>
           <p role="status" className="mt-2 text-sm text-slate-700">{expired
@@ -287,6 +287,9 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
         </>
       ) : (
         <>
+          <p className="mt-3 text-sm text-slate-700">Send these steps privately. They don’t grant access.</p>
+          <CopyValue id="network-invite-steps" label="Join instructions"
+            value="I’d like you to join my Cluster in HOL Guard. Open Clusters → Join a Cluster → Create join request. Send me the request privately, then open my reply on the same device." />
           <p className="my-2 text-sm text-slate-700">Only accept a request from someone you’ve verified. Approval adds their device to <bdi className="break-all">{name}</bdi> immediately, even if they never receive the invite. They can read new messages once connected.</p>
           <TransferInput id="network-peer-request" label="Member’s join request" limit={maxJoinRequestLength}
             value={request} disabled={pending || !!error} onChange={text => {

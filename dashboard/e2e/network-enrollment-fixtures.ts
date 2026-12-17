@@ -102,7 +102,7 @@ export async function openNetwork(page: Page, mode: EnrollmentMode = "recover", 
 
 export async function enrollFixture(page: Page, mode: EnrollmentMode = "recover") {
   const { calls, openTab, releaseFirst } = await openNetwork(page, mode);
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   const readSaved = () => page.evaluate((key) => {
     const saved = sessionStorage.getItem(key);
     return saved === null ? null : JSON.parse(saved);

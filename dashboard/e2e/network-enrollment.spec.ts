@@ -11,7 +11,7 @@ test("a default on another device never substitutes a different public work name
     ],
   } }));
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
   await panel.getByLabel("Cluster for registration").selectOption(selection.network_id);
   const name = panel.getByLabel("Agent name", { exact: true });
@@ -115,7 +115,7 @@ test("Swarm offers enrollment only for managed runs and keeps the selection on d
 test("missing or expired alpha access preserves the draft without another sign-in or purchase", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page);
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
   await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name").fill("Research");
@@ -152,7 +152,7 @@ test("one Cloud consent request preserves the selection and never submits a purc
     status: 401, json: { error: "network_consent_required" },
   }), { times: 1 });
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   const agent = panel.getByLabel("Managed agent");
   await agent.selectOption(selection.agent_ref);
   await panel.getByLabel("Cluster for registration").selectOption("alpha");
@@ -207,7 +207,7 @@ test("declined consent keeps the selection private and never repeats sign-in or 
     } } });
   });
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
   await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name").fill("Research");
@@ -241,7 +241,7 @@ test("previous API-key references stay local and oversized quotes cannot be acce
     expires_at: new Date(Date.now() + 60000).toISOString(),
   } }));
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByText("Earlier registration saved on this device").click();
   await expect(panel.getByText("Registration ID " + runtimeId)).toBeVisible();
   await expect(panel).not.toContainText("Private old name");
@@ -274,7 +274,7 @@ test("paid registration requires a recoverable confirmation", async ({ page }) =
 test("a preview returned after leaving the tab cannot authorize a purchase", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page);
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
   await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByRole("textbox", { name: "Agent name" }).fill(confirmation.display_name);
