@@ -34,7 +34,7 @@ test("similar work profiles stay distinct without publishing their identifiers",
 test("leaving during a work name lookup keeps the typed draft and ignores late results", async ({ page }) => {
   const { openTab, calls } = await openNetwork(page);
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   const name = panel.getByLabel("Agent name", { exact: true });
   await name.fill("Draft");
   await page.route("**/broker/pair", async route => {
@@ -59,7 +59,7 @@ for (const away of [true, false]) test(`work names resume after consent only in 
     return route.fulfill({ json: { account, scope, profiles: [profile] } });
   });
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel("Agent name", { exact: true }).fill("Draft");
   await panel.getByRole("button", { name: "Use my work name" }).click();
   await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("");
@@ -97,7 +97,7 @@ for (const change of ["renamed", "unlinked", "replaced", "unavailable", "workspa
       expires_at: new Date(Date.now() + 60000).toISOString(), registration_fee_credits: 7,
     } }));
     await openTab("Agents");
-    const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+    const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
     await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
     await panel.getByLabel("Cluster for registration").selectOption(selection.network_id);
     await panel.getByRole("button", { name: "Use my work name" }).click();
@@ -129,7 +129,7 @@ test("work names stay private until a matching registration preview is confirmed
       registration_fee_credits: 7 } });
   });
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
   await panel.getByLabel("Cluster for registration").selectOption(selection.network_id);
   const name = panel.getByLabel("Agent name", { exact: true });
@@ -385,7 +385,7 @@ test("switching workspace clears private and public drafts under the same accoun
   await refresh();
   await page.route("**/broker/pair", route => route.fulfill({ json: { account, scope, profiles: [] } }));
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
   await panel.getByLabel("Cluster for registration").selectOption(selection.network_id);
   const alias = panel.getByLabel("Agent name", { exact: true });

@@ -7144,7 +7144,7 @@ def test_guard_hook_emits_copilot_native_allow_response_for_uppercase_dev_null_r
     assert output["reason_code"] != "native_command_extension_evaluation_failed"
 
 
-def test_guard_hook_copilot_reviews_noclobber_dev_null_redirection(
+def test_guard_hook_copilot_allows_noclobber_dev_null_redirection(
     tmp_path,
     capsys,
     monkeypatch,
@@ -7175,9 +7175,9 @@ def test_guard_hook_copilot_reviews_noclobber_dev_null_redirection(
     output = json.loads(capsys.readouterr().out)
 
     assert rc == 0
-    # A literal `/dev/null` redirect no longer fails native evaluation, so this
-    # read-only pipeline takes the floor of `ls` and `head`.
-    _assert_copilot_holds_for_review(output)
+    # `2>|/dev/null` discards the error stream exactly as `2>/dev/null` does, so
+    # this read-only pipeline takes the floor of `ls` and `head`.
+    _assert_copilot_allows(output)
 
 
 def test_guard_hook_copilot_reviews_benign_node_transform_script(

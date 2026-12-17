@@ -32,14 +32,15 @@ UNOWNED_STALE_SECONDS = 6 * 60 * 60
 def claim_fixture_root(prefix: str, parent: str | None = None) -> Path:
     """A new fixture root under ``parent``, after reaping abandoned ones."""
     if parent is None:
-        # The sandbox checks every ancestor of a user's PATH tools. Even
-        # a private directory under world-writable /tmp fails that check.
-        base = Path(__file__).resolve().parents[1]
-        for name, forbidden in (("build", 0o022), ("gate-fixtures", 0o077)):
-            base /= name
-            base.mkdir(mode=0o700, exist_ok=True)
-            info = base.lstat()
-            if base.is_symlink() or info.st_uid != os.getuid() or info.st_mode & forbidden:
+        # PATH tools need trusted ancestors, and the simulated home must not
+        # inherit the checkout's Git root or its workspace permissions.
+        home = Path.home()
+        base = home / "guard-gate-fixtures"
+        for directory, forbidden in ((home, 0o022), (base, 0o077)):
+            if directory == base:
+                base.mkdir(mode=0o700, exist_ok=True)
+            info = directory.lstat()
+            if directory.is_symlink() or info.st_uid != os.getuid() or info.st_mode & forbidden:
                 raise PermissionError("Gate fixtures need a private directory")
         parent = str(base)
     reap_abandoned_roots(prefix, parent)

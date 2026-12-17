@@ -102,7 +102,7 @@ def answer_line(guard_home: Path, request: bytes) -> bytes:
     elif envelope.get("accept_hook_evidence") is True and call in _EVIDENCE_CALLS:
         from ..resident_evidence_dispatch import HOOK_EVIDENCE_EFFECTS
 
-        token = HOOK_EVIDENCE_EFFECTS.set((effects, envelope.get("accept_edge_facts") is True))
+        token = HOOK_EVIDENCE_EFFECTS.set((effects, envelope.get("accept_edge_facts") == "fields-v1"))
         try:
             result = run(guard_home, request)
         finally:

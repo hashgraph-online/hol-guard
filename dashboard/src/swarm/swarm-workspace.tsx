@@ -4,6 +4,7 @@ import type { GuardApprovalRequest } from "../guard-types";
 import { browserSessionStorage, loadWorkspaceModule } from "../lazy-workspace";
 import { filterAgents, isLive, projectsFor, UNKNOWN_PROJECT } from "./model";
 import { useSwarm } from "./use-swarm";
+import { enrollmentRef } from "./api";
 import "./swarm.css";
 
 const load = <T,>(id: string, loader: () => Promise<T>) => loadWorkspaceModule(loader, { moduleId: id, storage: browserSessionStorage() });
@@ -12,6 +13,15 @@ const AgentComposer = lazy(() => load("swarm-composer", () => import("./composer
 const AgentInspector = lazy(() => load("swarm-inspector", () => import("./inspector")).then((module) => ({ default: module.AgentInspector })));
 
 type Props = { onEnroll?: (ref: string) => void; onNavigate: (path: string) => void; reviews?: GuardApprovalRequest[] | null; onOpenRequest: (id: string) => void };
+
+export function LocalTask({ onNavigate, close, started }: {
+  onNavigate: (path: string) => void; close: () => void; started: (ref?: string) => void;
+}) {
+  const { snapshot, stale, error } = useSwarm();
+  if (!snapshot) return <p role="status">{error ?? "Checking local apps…"} <button type="button" onClick={close}>Cancel</button></p>;
+  return <AgentComposer snapshot={snapshot} stale={stale} initialProject="" onNavigate={onNavigate}
+    onClose={close} onLaunched={agent => started(enrollmentRef(agent))} />;
+}
 
 export function SwarmWorkspace({ onEnroll, onNavigate, reviews = null, onOpenRequest }: Props) {
   const { snapshot, loading, error, stale, context, refresh, acceptAgent } = useSwarm();
@@ -57,13 +67,17 @@ export function SwarmWorkspace({ onEnroll, onNavigate, reviews = null, onOpenReq
   }
   let emptyAction = <button type="button" className="swarm-button" onClick={refresh}>Reconnect</button>;
   if (snapshot && agents.length) emptyAction = <button type="button" className="swarm-button" onClick={() => { setSearch(""); setProject(null); setAttention(false); }}>Clear filters</button>;
-  else if (snapshot) emptyAction = <button type="button" className="swarm-button swarm-button--primary" disabled={stale} onClick={() => setComposing(true)}><HiMiniPlus />Start your first agent</button>;
+  else if (snapshot) emptyAction = <button type="button" className="swarm-button swarm-button--primary" disabled={stale} onClick={() => setComposing(true)}><HiMiniPlus />{onEnroll ? "Start your first local task" : "Start your first agent"}</button>;
   let stage = <div className="swarm-empty"><div className="swarm-empty-icon"><HiMiniCommandLine aria-hidden="true" /></div><span className="swarm-eyebrow">ROOM FOR YOUR NEXT IDEA</span><h2>{emptyHeading}</h2><p>{emptyCopy}</p>{emptyAction}</div>;
   if (loading && !snapshot) stage = <div className="swarm-empty" role="status"><div className="swarm-empty-icon"><HiMiniArrowPath aria-hidden="true" /></div><h2>Finding your agents</h2><p>Checking recognized CLIs on this computer…</p></div>;
   else if (visible.length) stage = <AgentMap agents={visible} selected={selected} onSelect={setSelected} context={context} mode={mode} />;
   return <div className="swarm-workspace">
     <header className="swarm-header"><div><div className="swarm-eyebrow"><span className="swarm-mark" aria-hidden="true"><i /><i /><i /></span>LOCAL AGENT WORKSPACE</div><h1>Swarm<span className="swarm-heading-dot">.</span></h1><p>One place to follow the work. Every agent, every project.</p></div>
-      <div className="swarm-header-actions"><span className={`swarm-connection ${stale ? "is-stale" : ""}`}><i aria-hidden="true" />{connection}</span><button type="button" className="swarm-button swarm-button--primary" disabled={!snapshot || stale} onClick={() => setComposing(true)}><HiMiniPlus aria-hidden="true" />New agent</button></div>
+      <div className="swarm-header-actions"><span className={`swarm-connection ${stale ? "is-stale" : ""}`}><i aria-hidden="true" />{connection}</span>
+        {onEnroll && <button type="button" className="swarm-button" disabled={!snapshot || stale} onClick={() => setComposing(true)}>Start a local task</button>}
+        <button type="button" className="swarm-button swarm-button--primary" disabled={!onEnroll && (!snapshot || stale)}
+          onClick={() => onEnroll ? onEnroll("") : setComposing(true)}><HiMiniPlus aria-hidden="true" />{onEnroll ? "Add an agent" : "New agent"}</button>
+      </div>
     </header>
     <div className="swarm-overview"><div className="swarm-stat"><HiMiniCommandLine aria-hidden="true" /><strong>{snapshot ? active : "—"}</strong><span>Active agents</span></div>
       <button type="button" className={`swarm-stat ${attention ? "is-selected" : ""}`} aria-pressed={attention} onClick={() => setAttention(!attention)}><span className="swarm-attention-symbol" aria-hidden="true">!</span><strong>{snapshot ? needsAttention : "—"}</strong><span>Need attention</span></button>
