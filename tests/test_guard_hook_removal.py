@@ -209,7 +209,7 @@ def test_remove_all_without_a_native_plan_edits_nothing(tmp_path: Path, monkeypa
     assert {item["adapter_uninstall"] for item in harnesses} == {"skipped"}
 
 
-@pytest.mark.parametrize("planned", [False, True])
+@pytest.mark.parametrize("oversized", [False, True])
 @pytest.mark.parametrize(
     ("returncode", "expected"),
     [
@@ -222,13 +222,13 @@ def test_remove_all_without_a_native_plan_edits_nothing(tmp_path: Path, monkeypa
     ],
 )
 def test_native_presence_uses_the_bundled_launcher_and_inherits_the_terminal(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, expected: str | None, planned: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, expected: str | None, oversized: bool
 ) -> None:
     executable = tmp_path / "hol-guard-runtime"
     plan: dict[str, object] = {"home": str(tmp_path), "workspace": None, "harnesses": ["codex"], "active": []}
-    features = ["native-hook-removal-presence-v1"]
-    if planned:
-        features.append("native-hook-removal-presence-plan-v1")
+    features = ["native-hook-removal-presence-plan-v1", "native-hook-removal-presence-scope-v1"]
+    if oversized:
+        plan["workspace"] = str(tmp_path / ("é" * 1500))
     runtime = SimpleNamespace(
         available=True,
         compatible=True,
@@ -238,12 +238,24 @@ def test_native_presence_uses_the_bundled_launcher_and_inherits_the_terminal(
     )
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: runtime)
 
+    def read_scope(path: Path, args: tuple[str, ...], **kwargs: object) -> str:
+        assert oversized
+        assert path == executable and args == ("hook-removal-presence", "--scope-stdin")
+        payload = kwargs["input_text"]
+        assert isinstance(payload, str) and json.loads(payload) == plan
+        assert kwargs["timeout_seconds"] == 65
+        return "codex"
+
+    if oversized:
+        monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr(native_runtime, "_run_native_process", read_scope)
+
     def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
         assert argv[:2] == [str(executable), "hook-removal-presence"]
-        if planned:
-            assert argv[2] == "--plan" and json.loads(argv[3]) == plan
-        else:
+        if oversized:
             assert argv[2:] == ["codex"]
+        else:
+            assert argv[2] == "--plan" and json.loads(argv[3]) == plan
         assert kwargs.keys() == {"cwd", "env", "check"}
         assert kwargs["cwd"] == executable.parent
         return subprocess.CompletedProcess(argv, returncode)
@@ -251,20 +263,15 @@ def test_native_presence_uses_the_bundled_launcher_and_inherits_the_terminal(
     def unexpected_input(_prompt: str) -> str:
         pytest.fail("the parent tried to read after selecting the native prompt")
 
-    def affected() -> str:
-        if planned:
-            pytest.fail("the parent scanned before the native prompt")
-        return "codex"
-
     monkeypatch.setattr(
         hook_removal_presence, "subprocess", SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError)
     )
     monkeypatch.setattr("builtins.input", unexpected_input)
     if expected is None:
-        require_typed_presence(affected=affected, plan=plan)
+        require_typed_presence(plan=plan)
     else:
         with pytest.raises(ApprovalGateError) as failure:
-            require_typed_presence(affected=affected, plan=plan)
+            require_typed_presence(plan=plan)
         assert failure.value.code == expected
 
 
@@ -276,7 +283,7 @@ def test_native_presence_uses_the_bundled_launcher_and_inherits_the_terminal(
         ("manifest", None),
         ("identity", None),
         ("capabilities", None),
-        ("capabilities", SimpleNamespace(features=())),
+        ("capabilities", SimpleNamespace(features=("native-hook-removal-presence-v1",))),
     ],
 )
 def test_unqualified_runtime_cannot_confirm_in_python(
@@ -287,7 +294,7 @@ def test_unqualified_runtime_cannot_confirm_in_python(
         compatible=True,
         manifest=object(),
         identity=SimpleNamespace(path=tmp_path / "hol-guard-runtime"),
-        capabilities=SimpleNamespace(features=("native-hook-removal-presence-v1",)),
+        capabilities=SimpleNamespace(features=("native-hook-removal-presence-plan-v1",)),
     )
     setattr(runtime, field, value)
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: runtime)
@@ -304,7 +311,7 @@ def test_unqualified_runtime_cannot_confirm_in_python(
     monkeypatch.setattr("builtins.input", unexpected_child)
 
     with pytest.raises(ApprovalGateError) as failure:
-        require_typed_presence(affected="codex")
+        require_typed_presence(plan={"home": str(tmp_path), "workspace": None, "harnesses": ["codex"], "active": []})
     assert failure.value.code == "approval_gate_confirmation_declined"
 
 
@@ -359,7 +366,7 @@ def test_cli_hooks_remove_preserves_user_hooks_after_confirmation(
     home, guard_home, settings = _write_settings(tmp_path)
     scan = Mock(wraps=hook_removal._plan_hook_removal)
     monkeypatch.setattr(hook_removal, "_plan_hook_removal", scan)
-    monkeypatch.setattr(hook_removal_presence, "_native_presence", lambda _affected, _plan: native_outcome)
+    monkeypatch.setattr(hook_removal_presence, "_native_presence", lambda _plan: native_outcome)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
     if native_outcome is None:
         original = settings.read_bytes()

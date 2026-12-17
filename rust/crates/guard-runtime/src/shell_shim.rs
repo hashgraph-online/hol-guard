@@ -22,6 +22,9 @@
 //!   goes to that sink directly, never through a shell, so the shim and the
 //!   rewrite never box a call twice. Only the exact text the hook writes
 //!   qualifies; anything else is an ordinary call and goes to the box.
+//! - Grok passes its command on descriptor 5 rather than in the arguments;
+//!   [`crate::shell_shim_grok`] reads it there, and the call is judged the
+//!   same way.
 //! - Any other invocation (an interactive shell, a script file) has no call
 //!   to judge and runs nowhere.
 //!
@@ -97,7 +100,7 @@ pub(crate) fn invocation(arguments: &[OsString]) -> Invocation<'_> {
     loop {
         match words.next() {
             Some(Some("-l" | "--login" | "-i")) => {}
-            Some(Some("-c")) => break,
+            Some(Some("-c" | "-lc" | "-ic" | "-lic" | "-ilc")) => break,
             _ => return Invocation::Other,
         }
     }
@@ -139,10 +142,52 @@ pub(crate) fn running_as_shim() -> bool {
 }
 
 fn run(layout: &Layout, arguments: &[OsString]) -> i32 {
-    let Invocation::Call(text) = invocation(arguments) else {
+    let Some(call) = call(
+        layout,
+        arguments,
+        crate::shell_shim_grok::command_from_descriptor,
+    ) else {
         eprintln!("{REFUSED_TEXT}");
         return REFUSED;
     };
+    run_call(layout, &call)
+}
+
+/// A call the shim can judge: the text Guard's hook saw, and the arguments
+/// that run it on the host, if it may run there.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ShimCall {
+    pub(crate) text: String,
+    pub(crate) host_arguments: Option<Vec<OsString>>,
+}
+
+/// The call `arguments` carry. A Grok call's text is read with `descriptor`.
+pub(crate) fn call(
+    layout: &Layout,
+    arguments: &[OsString],
+    descriptor: impl FnOnce() -> Option<String>,
+) -> Option<ShimCall> {
+    use crate::shell_shim_grok as grok;
+    if let Invocation::Call(text) = invocation(arguments) {
+        return Some(ShimCall {
+            text: text.to_owned(),
+            host_arguments: Some(arguments.to_vec()),
+        });
+    }
+    if layout.harness != grok::HARNESS {
+        return None;
+    }
+    let wrapper = grok::wrapper(arguments)?;
+    let text = descriptor()?;
+    let host_arguments = grok::host_arguments(wrapper, &text);
+    Some(ShimCall {
+        text,
+        host_arguments,
+    })
+}
+
+fn run_call(layout: &Layout, call: &ShimCall) -> i32 {
+    let text = call.text.as_str();
     let Ok(cwd) = std::env::current_dir() else {
         eprintln!("{UNAVAILABLE_TEXT}");
         return REFUSED;
@@ -157,20 +202,22 @@ fn run(layout: &Layout, arguments: &[OsString]) -> i32 {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
     let session = session(&layout.harness);
-    if crate::shell_receipt::take(
-        &layout.guard_home,
-        &layout.harness,
-        &session,
-        &cwd,
-        text,
-        now,
-    ) {
-        let error = std::process::Command::new(layout.shell)
-            .arg0(Path::new(layout.shell).file_name().unwrap_or_default())
-            .args(arguments)
-            .exec();
-        eprintln!("HOL Guard could not start the shell: {}", error.kind());
-        return REFUSED;
+    if let Some(host_arguments) = &call.host_arguments {
+        if crate::shell_receipt::take(
+            &layout.guard_home,
+            &layout.harness,
+            &session,
+            &cwd,
+            text,
+            now,
+        ) {
+            let error = std::process::Command::new(layout.shell)
+                .arg0(Path::new(layout.shell).file_name().unwrap_or_default())
+                .args(host_arguments)
+                .exec();
+            eprintln!("HOL Guard could not start the shell: {}", error.kind());
+            return REFUSED;
+        }
     }
     let Some(sink) = sink_arguments(layout, &session, &cwd, text, &std::env::temp_dir()) else {
         eprintln!("{UNAVAILABLE_TEXT}");

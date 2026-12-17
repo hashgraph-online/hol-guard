@@ -13,8 +13,8 @@ use std::io::Write;
 use serde_json::{json, Map, Value};
 
 use crate::{
-    browser_connect_cli, browser_explain_command, browser_relay_cli, browser_report_prompt_command,
-    browser_state_cli, browser_why_command,
+    browser_connect_cli, browser_doctor, browser_explain_command, browser_relay_cli,
+    browser_report_prompt_command, browser_state_cli, browser_why_command,
 };
 
 #[path = "browser_cli_args.rs"]
@@ -110,6 +110,15 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
         };
         return browser_connect_cli::run(home, &request, command.json, out, err);
     }
+    if let Action::Doctor { harness } = &command.action {
+        return doctor(
+            command.guard_home.as_deref(),
+            harness.as_deref(),
+            command.json,
+            out,
+            err,
+        );
+    }
     let result = match &command.action {
         Action::Explain {
             driver,
@@ -120,7 +129,7 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
             report_prompt(command.guard_home.as_deref(), request_id)
         }
         Action::Why { request_id } => why(command.guard_home.as_deref(), request_id),
-        Action::Connect { .. } => return 2,
+        Action::Connect { .. } | Action::Doctor { .. } => return 2,
     };
     match result {
         Ok(answer) if command.json => {
@@ -131,13 +140,60 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
             let text = match command.action {
                 Action::Explain { .. } => render::explained(&answer),
                 Action::Why { .. } => render::why(&answer),
-                Action::ReportPrompt { .. } | Action::Connect { .. } => render::report(&answer),
+                Action::ReportPrompt { .. } | Action::Connect { .. } | Action::Doctor { .. } => {
+                    render::report(&answer)
+                }
             };
             let _ = out.write_all(text.as_bytes());
             0
         }
         Err(refusal) => fail(&refusal, command.json, out, err),
     }
+}
+
+/// `doctor`: the checks for each connected driver; 1 when any failed.
+fn doctor(
+    guard_home: Option<&str>,
+    harness: Option<&str>,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    if let Some(harness) = harness {
+        if !crate::browser_driver_connect::HARNESSES
+            .iter()
+            .any(|(slug, _)| *slug == harness)
+        {
+            let refusal = failure("harness_unknown", "Name claude-code, codex or cursor.");
+            return fail(&refusal, json, out, err);
+        }
+    }
+    let Some(environment) = crate::browser_driver_connect::Environment::current() else {
+        let refusal = failure("home_unavailable", "The home folder could not be found.");
+        return fail(&refusal, json, out, err);
+    };
+    let procs = crate::browser_driver_running::processes();
+    let approval_center = guard_home.is_some_and(|home| {
+        crate::daemon_policy_authority::approval_center_daemon_url(std::path::Path::new(home))
+            .is_some()
+    });
+    let probe = browser_doctor::Probe {
+        environment: &environment,
+        procs: &procs,
+        approval_center,
+    };
+    let sections = browser_doctor::diagnose(&probe, harness);
+    let healthy = browser_doctor::healthy(&sections);
+    if json {
+        let rows: Vec<Value> = sections
+            .iter()
+            .map(browser_doctor::Section::to_json)
+            .collect();
+        let _ = writeln!(out, "{}", json!({"ok": healthy, "sections": rows}));
+    } else {
+        let _ = out.write_all(browser_doctor::render(&sections).as_bytes());
+    }
+    i32::from(!healthy)
 }
 
 fn fail(refusal: &Failure, json: bool, out: &mut dyn Write, err: &mut dyn Write) -> i32 {

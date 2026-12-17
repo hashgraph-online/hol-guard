@@ -504,6 +504,15 @@ fn walk_scope_inner(
                     || target.as_deref().is_some_and(|target| {
                         target.is_file() && sensitive_scope_file(target, home)
                     })
+                    // A directory the glob names is searched through that
+                    // name. A link with the matching name can point at a
+                    // folder whose own name would not be opened, so the
+                    // proof cannot skip it.
+                    || (target.as_deref().is_some_and(|target| target.is_dir())
+                        && matches!(
+                            filter.override_for(name, &relative, true),
+                            Override::Searched
+                        ))
                 {
                     return Err(ScopeUnproven);
                 }

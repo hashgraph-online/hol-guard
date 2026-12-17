@@ -22,8 +22,6 @@ mod health;
 
 #[cfg(any(unix, windows))]
 const POLL: Duration = Duration::from_millis(250);
-#[cfg(any(unix, windows))]
-const IDLE: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_millis(5);
 const BUSY: &str = "direct_hook_evidence_consumer_busy";
 const STALE: &str = "direct_hook_evidence_consumer_stale";
@@ -324,7 +322,7 @@ pub(crate) fn start_native_consumer(
                 wait = if consumer.tick(&worker_store) {
                     POLL
                 } else {
-                    (wait * 2).min(IDLE)
+                    (wait * 2).min(super::MAX_IDLE_POLL)
                 };
                 thread::park_timeout(wait);
             }

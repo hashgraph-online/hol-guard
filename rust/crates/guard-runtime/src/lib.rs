@@ -120,14 +120,17 @@ mod browser_connect_cli;
 mod browser_connect_guidance;
 mod browser_connect_link;
 mod browser_debug_ports;
+mod browser_doctor;
 mod browser_driver_builder_command;
 mod browser_driver_connect;
+mod browser_driver_connect_receipt;
 mod browser_driver_connect_routes;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
 mod browser_driver_other_reason;
 mod browser_driver_pin;
 mod browser_driver_record;
+mod browser_driver_running;
 mod browser_driver_update;
 mod browser_drivers_route;
 mod browser_explain_command;
@@ -1003,6 +1006,8 @@ mod shell_receipt;
 #[cfg(unix)]
 mod shell_shim;
 #[cfg(unix)]
+mod shell_shim_grok;
+#[cfg(unix)]
 mod shell_shim_links;
 mod swarm_op;
 mod sync_state_ledger;
@@ -1061,6 +1066,7 @@ mod hook_policy_admission_op;
 mod hook_policy_config;
 mod hook_policy_fence_window_op;
 mod hook_process_spawn;
+mod hook_protection_admission_op;
 mod hook_render_op;
 mod hook_render_posture;
 mod hook_review_binding_op;

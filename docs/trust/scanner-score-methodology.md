@@ -45,6 +45,18 @@ that scan from earning runtime credit. Check page cursors, timestamps and
 durations before rescanning. Guard discards task IDs, status messages and
 cursors. It never requests task results or changes task state.
 
+During legacy stdio discovery, a server can cancel its own pending ping
+before the scanner sends a reply. This does not cancel a scanner request
+with the same ID. Cancelled pings use no reply budget and earn no credit.
+If the first process times out, exits with an error or receives a fatal
+signal, the scanner records the failure and skips the legacy retry.
+
+When comparing tool schemas, the scanner preserves numeric limits that
+would otherwise round to the same value. For example, changing a minimum
+from `0.5` to `0.50000000000000001` changes the tool inventory digest.
+Adding a trailing zero to the latter leaves the digest unchanged. Compare
+releases scanned with the same scanner version and complete coverage.
+
 ## Security score v4
 
 The scanner multiplies each dimension's score by its weight and rounds the total. `scoreDimensions` includes the inputs and their evidence labels.

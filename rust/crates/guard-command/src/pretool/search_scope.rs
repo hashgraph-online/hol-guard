@@ -37,7 +37,7 @@ pub(super) use absent::absent_search_root;
 mod grep_include;
 pub(super) use grep_include::{
     grep_include_scope_proven, grep_include_walk_proven, grep_skill_tree_proven, note_tree_proven,
-    rg_note_tree_proven, rg_unverified_root_proven,
+    path_glob_grep_proven, rg_note_tree_proven, rg_unverified_root_proven,
 };
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -247,6 +247,30 @@ pub(super) fn omp_glob_scope_proven(
     cwd: Option<&str>,
     gitignore: bool,
 ) -> bool {
+    omp_glob_scope(target, home_dir, cwd, gitignore, true)
+}
+
+/// Whether a walk below `target` follows a link out of it.
+///
+/// A grep whose glob never opens a sensitive file still has to refuse a link
+/// that leaves the folder. Outside the session folder the names listing also
+/// refuses any sensitive name, which is the right answer for a tool that
+/// prints every name and the wrong one for a search that does not open them.
+pub(super) fn omp_glob_links_proven(
+    target: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
+    omp_glob_scope(target, home_dir, cwd, false, false)
+}
+
+fn omp_glob_scope(
+    target: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+    gitignore: bool,
+    clean_names_outside_workspace: bool,
+) -> bool {
     let Some(root) = listing_root(target, home_dir, cwd) else {
         return false;
     };
@@ -279,7 +303,8 @@ pub(super) fn omp_glob_scope_proven(
                 .is_some_and(|checkout| checkout.starts_with(&cwd))
     });
     if !in_workspace {
-        return unfiltered_walk_proven(&root, home_dir) && names_walk(Ignores::None, &|_, _| false);
+        return (!clean_names_outside_workspace || unfiltered_walk_proven(&root, home_dir))
+            && names_walk(Ignores::None, &|_, _| false);
     }
     // A linked worktree often borrows its gitignored dependencies through a
     // link into the main checkout. Without ignore rules the host may list

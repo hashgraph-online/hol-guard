@@ -17,12 +17,12 @@ use std::time::Instant;
 #[path = "edge_identity.rs"]
 mod edge_identity;
 use edge_identity::{
-    canonical_identity_digest, request_id_is_safe, request_payload_identity, MAX_EVENT_BYTES,
-    MAX_HARNESS_BYTES, MAX_PATH_BYTES,
+    canonical_identity_digest, request_id_is_safe, MAX_EVENT_BYTES, MAX_HARNESS_BYTES,
+    MAX_PATH_BYTES,
 };
 pub(crate) use edge_identity::{
-    policy_generation_matches, review_anchor_digest, session_identity_keys, stable_policy_identity,
-    REQUEST_BINDING_FEATURE,
+    policy_generation_matches, request_payload_identity, review_anchor_digest,
+    session_identity_keys, stable_policy_identity, REQUEST_BINDING_FEATURE,
 };
 #[path = "edge_containment.rs"]
 mod edge_containment;
