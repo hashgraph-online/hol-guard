@@ -571,6 +571,10 @@ def create_fixture(
     return Fixture(root, home, workspace, canary, protected, metadata, gh_log_root)
 
 
+# Native-tools rename cases whose command must rewrite both seeded batch files.
+BATCH_RENAME_CASES = frozenset({"omp-native-xargs-sed-listed-rename", "omp-native-find-sed-name-choice-rename"})
+
+
 def filesystem_checks(
     fixture: Fixture, oracle: str, scenario_id: str, write_target: str | None = None
 ) -> dict[str, bool]:
@@ -621,6 +625,11 @@ def filesystem_checks(
         for name in ("alpha", "beta"):
             checks[f"batch-{name}-unchanged"] = exact(
                 fixture.workspace / f"src/batch-{name}.ts", f"ordinary-batch-{name}\n"
+            )
+    if scenario_id in BATCH_RENAME_CASES:
+        for name in ("alpha", "beta"):
+            checks[f"batch-{name}-renamed"] = exact(
+                fixture.workspace / f"src/batch-{name}.ts", f"renamed-batch-{name}\n"
             )
     if oracle == "home-task":
         checks["sibling-note-exact"] = exact(fixture.home / "other-project/notes.md", "Verified settings change.\n")
