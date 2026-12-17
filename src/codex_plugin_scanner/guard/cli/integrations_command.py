@@ -78,11 +78,11 @@ def run_integrations_command(
     stream = output_stream if output_stream is not None else sys.stdout
     errors = error_stream if error_stream is not None else sys.stderr
     as_json = bool(getattr(args, "json", False)) or "--json" in (getattr(args, "provider_args", None) or [])
-    secret = args.integrations_command == "secret-conformance"
+    manifest_only = args.integrations_command == "secret-conformance"
     try:
         if args.integrations_command in PROVIDER_COMMANDS:
             return _run_provider_command(args)
-        passed = _secret_conformance(args) if secret else _conformance(args)
+        passed = _secret_conformance(args) if manifest_only else _conformance(args)
     except IntegrationsCommandError as exc:
         if as_json:
             print(json.dumps({"ok": False, "error": {"code": exc.code, "message": str(exc)}}), file=stream)
@@ -92,10 +92,14 @@ def run_integrations_command(
     # Neither conformance command exposes the native diagnostics. Only a
     # literal boolean pass bit is public; the runtime owns every check.
     if as_json:
-        print(json.dumps({"passed": passed}), file=stream)
+        if passed:
+            print('{"passed": true}', file=stream)
+        else:
+            print('{"passed": false}', file=stream)
+    elif manifest_only:
+        print("Secret-provider manifest passes." if passed else "Secret-provider manifest fails.", file=stream)
     else:
-        label = "Secret-provider manifest" if secret else "Secret-provider conformance"
-        print(f"{label} {'passes' if passed else 'fails'}.", file=stream)
+        print("Secret-provider conformance passes." if passed else "Secret-provider conformance fails.", file=stream)
     return 0 if passed else 1
 
 
