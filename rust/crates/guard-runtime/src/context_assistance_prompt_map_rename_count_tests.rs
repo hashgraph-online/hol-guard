@@ -63,3 +63,43 @@ fn a_partial_rename_list_counts_the_files_left_out() {
         "{text}"
     );
 }
+
+/// A file read whose lines all miss the list's limit is counted among the
+/// files left out, not among the files listed.
+#[test]
+fn a_file_cut_by_the_line_limit_counts_as_left_out() {
+    let big = "def _old_name():\n    return 1\n".to_owned() + &"_old_name()\n".repeat(60);
+    let list = files(&[
+        ("src/core.py", big.as_str()),
+        (
+            "tests/test_core.py",
+            "def test_old():\n    assert _old_name() == 1\n",
+        ),
+    ]);
+    let terms = [("oldname".to_owned(), true)];
+    let asked = Asked {
+        everywhere: true,
+        spellings: vec!["_old_name".to_owned()],
+        exact: vec![("_old_name".to_owned(), 3)],
+        ..Asked::default()
+    };
+    let walk = Walk {
+        checked: 200,
+        holding: vec![3],
+        words: vec![3],
+        spelled: vec![3],
+        complete: true,
+        ..Walk::default()
+    };
+    let text = map(&list, &sought(&walk, &terms, &[]), &asked, later())
+        .unwrap()
+        .text;
+    assert!(
+        text.contains(
+            "Lines naming `_old_name` in 1 of the 3 project files holding it; \
+             the other 2 also need the rename:"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("tests/test_core.py:2:"), "{text}");
+}
