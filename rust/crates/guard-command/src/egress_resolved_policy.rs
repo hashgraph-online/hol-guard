@@ -21,6 +21,30 @@ pub struct ManagedEgressPolicy {
     trust: EgressTrust,
 }
 
+// The PEM decoder tolerates nested starts and unrelated text. A machine
+// bundle must contain complete certificate blocks and optional comments.
+fn certificate_blocks(bundle: &[u8]) -> Option<usize> {
+    let mut open = false;
+    let mut count = 0;
+    for line in bundle.split(|byte| *byte == b'\n').map(<[u8]>::trim_ascii) {
+        match line {
+            b"-----BEGIN CERTIFICATE-----" if !open => open = true,
+            b"-----END CERTIFICATE-----" if open => {
+                open = false;
+                count += 1;
+            }
+            b"" => {}
+            _ if !open && line.starts_with(b"#") => {}
+            _ if open
+                && line
+                    .iter()
+                    .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(b)) => {}
+            _ => return None,
+        }
+    }
+    (!open && count > 0).then_some(count)
+}
+
 impl ManagedEgressPolicy {
     /// `Err(code)` is a policy that cannot be honoured — a mode/URL mismatch,
     /// an unusable proxy, a malformed credential record or a managed CA with
@@ -47,6 +71,7 @@ impl ManagedEgressPolicy {
             if bundle.len() > MAX_TRUST_BUNDLE_BYTES {
                 return Err(INVALID);
             }
+            let blocks = certificate_blocks(bundle).ok_or(INVALID)?;
             let before = roots.len();
             for item in ureq::tls::parse_pem(bundle) {
                 let Ok(ureq::tls::PemItem::Certificate(cert)) = item else {
@@ -58,8 +83,18 @@ impl ManagedEgressPolicy {
                 store.add(cert.der().into()).map_err(|_| INVALID)?;
                 roots.push(cert);
             }
-            if roots.len() == before {
+            if roots.len() - before != blocks {
                 return Err(INVALID);
+            }
+        }
+        // Specific replaces ureq's default trust set. Add the corresponding
+        // public DER only when it preserves the complete WebPKI anchor,
+        // including any name constraints imposed outside the certificate.
+        for cert in webpki_root_certs::TLS_SERVER_ROOT_CERTS {
+            let mut public = rustls::RootCertStore::empty();
+            public.add(cert.clone()).map_err(|_| INVALID)?;
+            if webpki_roots::TLS_SERVER_ROOTS.contains(&public.roots[0]) {
+                roots.push(ureq::tls::Certificate::from_der(cert.as_ref()));
             }
         }
         Self::with_trust(policy, EgressTrust::Roots(Arc::new(roots)))

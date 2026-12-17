@@ -42,6 +42,8 @@ ring.workspace = true
 rsa.workspace = true
 base64ct.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-root-certs = "=1.0.10"
+webpki-roots = "=1.0.10"
 ureq = { version = "=3.3.0", default-features = false, features = ["rustls"] }
 url = "=2.5.9"
 unicode-normalization = "0.1.25"

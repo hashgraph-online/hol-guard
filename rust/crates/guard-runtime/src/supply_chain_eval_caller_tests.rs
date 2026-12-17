@@ -102,7 +102,7 @@ fn linux_policy_reads_both_bundles_from_the_configured_paths() {
     let EgressTrust::Roots(roots) = resolved.trust() else {
         panic!("expected managed roots");
     };
-    assert_eq!(roots.len(), 2);
+    assert!(roots.len() > 2);
     assert_eq!(roots[0].der(), system.as_slice());
     assert_eq!(roots[1].der(), managed.as_slice());
 }
@@ -112,6 +112,15 @@ fn machine_bundle_rejects_a_user_controlled_file() {
     let root = TempDir::new().expect("temporary directory");
     let path = root.path().join("ca.pem");
     std::fs::write(&path, b"untrusted").expect("fixture");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o660)).expect("group writable");
+        assert_ne!(
+            fs::metadata(&path).expect("fixture").permissions().mode() & 0o020,
+            0
+        );
+    }
     assert_eq!(
         machine_bundle(&path, &rooted(&root)),
         Err(POLICY_UNHONOURED)

@@ -38,10 +38,28 @@ fn machine_roots_require_both_valid_bundles_and_preserve_platform_roots() {
     let EgressTrust::Roots(roots) = resolved.trust() else {
         panic!("expected machine roots");
     };
-    assert_eq!(roots.len(), 2);
+    let bundled = webpki_root_certs::TLS_SERVER_ROOT_CERTS;
+    let mut public = rustls::RootCertStore::empty();
+    for cert in bundled {
+        public.add(cert.clone()).expect("public certificate");
+        let anchor = public.roots.last().expect("parsed anchor");
+        assert_eq!(
+            roots[2..].iter().any(|root| root.der() == cert.as_ref()),
+            webpki_roots::TLS_SERVER_ROOTS.contains(anchor)
+        );
+    }
+    assert!(roots.iter().any(|cert| cert.der() == bundled[0].as_ref()));
+    let combined = format!("{system}{extra}");
+    assert!(resolve(combined.as_bytes(), extra.as_bytes()).is_ok());
     assert_eq!(roots[0].der(), platform.cert.der().as_ref());
     assert_eq!(roots[1].der(), private.cert.der().as_ref());
-    for invalid in [b"".as_slice(), b"garbage", pem(b"invalid").as_bytes()] {
+    let nested = format!("-----BEGIN CERTIFICATE-----\n{system}");
+    for invalid in [
+        b"".as_slice(),
+        b"garbage",
+        pem(b"invalid").as_bytes(),
+        nested.as_bytes(),
+    ] {
         assert!(resolve(system.as_bytes(), invalid).is_err());
         assert!(resolve(invalid, extra.as_bytes()).is_err());
     }
