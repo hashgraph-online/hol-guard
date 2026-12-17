@@ -28,9 +28,9 @@ export async function managedAgents(signal?: AbortSignal) {
   }));
   const tools = snapshot.adapters.filter(a => a.installed && a.launch_supported).map(a => a.label);
   const guidance = tools.length
-    ? "Start a session in Swarm with " + new Intl.ListFormat("en", { type: "disjunction" }).format(tools) + "."
+    ? "Start a local task with " + new Intl.ListFormat("en", { type: "disjunction" }).format(tools) + "."
     : "Swarm couldn’t find an app it can start. Check available tools in Swarm or link an app later.";
-  return { sessions, guidance };
+  return { sessions, guidance, canStart: tools.length > 0 };
 }
 
 export function useAgentPicker(active: boolean, refresh: number, setName: (value: string) => void,

@@ -12,7 +12,7 @@ for (const save of [true, false]) test(`device ${save ? "setup" : "draft"} befor
   } });
   await page.route("**/v1/swarm", empty);
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await expect(panel.getByRole("button", { name: "Open Swarm" })).toBeVisible();
   await expect(panel.getByLabel("Managed agent")).toHaveCount(0);
   await expect(panel.getByText(/No local agent is ready to link/i)).toBeVisible();
@@ -66,12 +66,12 @@ test("session guidance only suggests tools Swarm can start here", async ({ page 
     discovery: { state: "ready", limited: false, detail: "" },
   } }));
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await expect(panel).toContainText("Swarm couldn’t find an app it can start");
   await expect(panel).not.toContainText("start a session");
   adapters[1].installed = true;
   await panel.getByRole("button", { name: "Refresh agents" }).click();
-  await expect(panel).toContainText("Start a session in Swarm with Codex");
+  await expect(panel).toContainText("Start a local task with Codex");
   await expect(panel).not.toContainText("Grok CLI");
   expect(calls).toEqual([]);
 });
@@ -79,7 +79,7 @@ test("session guidance only suggests tools Swarm can start here", async ({ page 
 test("returning to Guard drops a stopped session without losing the registration draft", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page);
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   const picker = panel.getByLabel("Managed agent");
   await expect(picker).toBeVisible();
   await panel.getByLabel("Agent name", { exact: true }).fill("River");
@@ -127,7 +127,7 @@ test("similar local names keep distinct session choices", async ({ page }) => {
 test("same-name sessions show the selected local tool before any purchase", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page, "manual", "claude-code");
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   const picker = panel.getByLabel("Managed agent");
   await expect(picker.locator("option")).toHaveText(["Choose an agent", "Local · Codex", "Local · Claude Code"]);
   await expect(picker).toHaveValue("");
@@ -148,7 +148,7 @@ test("session lookup failure clears stale runs and retries without a registratio
   await page.reload();
   await openTab("Agents");
   const checks = page.getByRole("region", { name: "Local app checks" });
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await expect(panel.getByLabel("Managed agent")).toBeVisible();
   await page.route("**/v1/swarm", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await panel.getByRole("button", { name: "Refresh agents" }).click();

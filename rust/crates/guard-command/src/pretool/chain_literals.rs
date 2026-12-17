@@ -167,11 +167,10 @@ fn project(
     let opened = inert::project(&command, allowed).or_else(|| {
         let home = context.home_dir.filter(|_| context.shell_home_matches);
         // A conditional or polling loop opens as the steps written inside it.
-        let unrolled: String = crate::pretool::for_loop_unroll::unroll_at(&command, home)
-            .or_else(|| {
-                let masked = crate::shell_comment_lines::mask_comments(&command);
-                crate::pretool::control_flow_chain::flattened_poll(&masked)
-            })
+        let masked = crate::shell_comment_lines::mask_comments(&command);
+        let unrolled: String = crate::pretool::listed_commits::rewritten(&masked, home)
+            .or_else(|| crate::pretool::for_loop_unroll::unroll_at(&command, home))
+            .or_else(|| crate::pretool::control_flow_chain::flattened_poll(&masked))
             .or_else(|| crate::pretool::for_loop_glob_words::unrolled(&command, context, home))?;
         inert::project(&unrolled, allowed)
     });
