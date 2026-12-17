@@ -710,6 +710,7 @@ mod guard_store_egress_container;
 mod guard_store_egress_credentials;
 mod guard_store_egress_database;
 mod guard_store_egress_outbox;
+mod guard_store_egress_package_feed;
 mod guard_store_egress_packs;
 mod guard_store_egress_registry;
 mod guard_store_egress_secrets;
