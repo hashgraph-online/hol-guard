@@ -165,6 +165,47 @@ fn an_exclusion_does_not_hide_the_files_it_leaves_in() {
     assert_ne!(shell(&command, &home, &work), "allow");
 }
 
+/// `~//<absolute notes path>` is not that notes folder. Bash reads
+/// `$HOME/<absolute without its first slash>`. Joining the absolute remainder
+/// would inspect the notes themselves and admit the other tree.
+#[test]
+fn a_tilde_with_an_extra_slash_names_the_path_the_shell_reads() {
+    let (home, work) = fixture();
+    let home_text = text(&home);
+    let work_text = text(&work);
+    let relative = home
+        .join(TOPICS)
+        .strip_prefix(&home)
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let spelled = format!("~/{relative}");
+    assert!(super::note_tree_proven(
+        &spelled,
+        None,
+        Some(&home_text),
+        Some(&work_text),
+    ));
+    let topics = text(&home.join(TOPICS));
+    let doubled = format!("~/{topics}");
+    assert!(!super::note_tree_proven(
+        &doubled,
+        None,
+        Some(&home_text),
+        Some(&work_text),
+    ));
+    let mut context = crate::pretool::PathContext {
+        home_dir: Some(&home_text),
+        cwd: Some(&work_text),
+        shell_home_matches: true,
+        ..crate::pretool::PathContext::default()
+    };
+    assert!(super::rg_note_tree_proven(&spelled, &[], context));
+    assert!(!super::rg_note_tree_proven(&doubled, &[], context));
+    context.shell_home_matches = false;
+    assert!(!super::rg_note_tree_proven(&spelled, &[], context));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_link_to_the_notes_folder_keeps_review() {

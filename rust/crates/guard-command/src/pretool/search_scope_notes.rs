@@ -35,7 +35,10 @@ pub(in crate::pretool) fn note_tree_proven(
     }
     let typed = match (target.strip_prefix("~/"), typed.is_absolute(), cwd) {
         (Some(below), _, _) => match home_dir {
-            Some(home) => Path::new(home).join(below),
+            // Bash keeps every slash after `~/`, so `~//notes` is `$HOME/notes`.
+            // An absolute remainder would replace `home` in `Path::join` and
+            // the proof would inspect a different directory than the shell reads.
+            Some(home) => Path::new(home).join(below.trim_start_matches('/')),
             None => return false,
         },
         (None, true, _) => typed.to_path_buf(),
