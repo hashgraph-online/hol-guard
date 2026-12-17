@@ -91,7 +91,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     if (value === "swarm" && selectedNetwork) return focusNetworkName;
     return undefined;
   }
-  const defaultTab = routeNetworkId ? 'swarm' : props.enrollmentAgent && route === '/clusters' ? 'agents' : 'activity';
+  const defaultTab = routeNetworkId ? 'swarm' : props.enrollmentAgent !== undefined && route === '/clusters' ? 'agents' : 'activity';
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
   const sendEpoch = selectedNetwork?.mls_epoch;
@@ -452,6 +452,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
             setSection({ route, tab: 'agents' });
             requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-enrollment-title]")?.focus());
           }}>Add an agent</ActionButton>}
+          {selectedNetwork.can_invite && <ActionButton variant="outline" onClick={() => document.getElementById("network-invite-title")?.focus()}>Invite a member</ActionButton>}
           <Badge tone="info">{selectedNetwork.can_invite ? "Owner" : "Member"}</Badge>
         </div>
         <p className="text-sm text-slate-600">
@@ -475,7 +476,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       ? <div hidden={statusUnavailable} inert={statusUnavailable}>
           <DesktopAppHints apps={status.desktop_apps} onReview={selectedNetwork ? openContext : undefined} />
           <NetworkEnrollmentPanel key={enrollmentScope} initialAgent={props.enrollmentAgent} scope={routeNetworkId ?? undefined} status={status}
-            checks={props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp }} openSwarm={() => props.onNavigate("/swarm")} />
+            checks={props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp }} onNavigate={props.onNavigate} />
         </div> : null}
     {activeTab === 'agents' && rosterState === 'failed' && <p role="status">Guard could not read the live agent roster.</p>}
     {activeTab === 'agents' && (!routeNetworkId || selectedNetwork) ? <section className="rounded-2xl border border-brand-dark/10 bg-white p-6" aria-live="polite"><div className="rounded-xl border border-dashed border-slate-300 p-4"><div className="flex items-center justify-between gap-3"><div><p className="font-medium text-brand-dark">Advanced · Pair by public key</p><p className="mt-1 text-xs text-slate-500">Use this for an external agent with its own keys. This only adds a local identity record. Keep private keys with the agent.</p></div><ActionButton variant="quiet" disabled={pairing} onClick={() => setRegistering((value) => !value)}>{registering ? 'Close' : 'Pair manually'}</ActionButton></div>{registering ? <fieldset disabled={pairing} className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">

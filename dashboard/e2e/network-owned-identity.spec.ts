@@ -1,5 +1,56 @@
 import { expect, test } from "@playwright/test";
+import { makeAgent } from "./swarm-fixture";
 import { openNetwork, intent_id, selection, runtimeId, uaid, storageKey } from "./network-enrollment-fixtures";
+
+test("local Swarm and a Cluster use the same agent picker without registering", async ({ page }) => {
+  const { calls } = await openNetwork(page);
+  await page.goto("/swarm?guardDaemon=http://127.0.0.1:4175");
+  await page.getByRole("button", { name: "Add an agent" }).click();
+  await expect(page.getByRole("heading", { name: "Add an agent to a Cluster" })).toBeFocused();
+  await expect(page.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
+  await expect(page.getByLabel("Cluster for registration")).toHaveValue("alpha");
+  expect(calls).toEqual([]);
+});
+
+test("the shared local task composer returns to the same Cluster without buying", async ({ page }) => {
+  const { calls } = await openNetwork(page);
+  const agent = makeAgent({ agent_ref: selection.agent_ref });
+  let started = false;
+  await page.route("**/v1/swarm", route => route.fulfill({ json: {
+    schema: "guard-swarm-snapshot.v1", epoch: "one", observed_at_ms: 1,
+    adapters: [{ id: "codex", label: "Codex", installed: true, launch_supported: true, detail: "" }],
+    discovery: { state: "ready", limited: false, detail: "" }, agents: started ? [agent] : [],
+  } }));
+  await page.route("**/v1/swarm/launch", route => {
+    started = true;
+    return route.fulfill({ json: { agent } });
+  });
+  await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  await page.getByRole("button", { name: "Add an agent" }).click();
+  const start = page.getByRole("button", { name: "Start a local task" });
+  await start.click();
+  const dialog = page.getByRole("dialog", { name: "Start a new agent" });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(started).toBe(false);
+  await start.click();
+  await dialog.getByLabel("Project directory").fill("/Projects/guard-dashboard");
+  await dialog.getByRole("textbox", { name: "Goal", exact: true }).fill("Review the dashboard");
+  await dialog.getByRole("button", { name: "Start agent", exact: true }).click();
+  await expect(page.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
+  await expect(page.getByLabel("Cluster for registration")).toBeDisabled();
+  expect(calls).toEqual([]);
+});
+
+test("an owner can reach private invite instructions from the roster", async ({ page }) => {
+  const { calls } = await openNetwork(page);
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  await page.getByRole("button", { name: "Invite a member", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Invite a member" })).toBeFocused();
+  await page.getByText("Show join instructions text").click();
+  await expect(page.getByLabel("Join instructions", { exact: true })).toHaveValue(/Create join request/);
+  expect(calls).toEqual([]);
+});
 
 test("Swarm opens the scoped picker and a change of focus invalidates the selection", async ({ page }) => {
   const { calls } = await openNetwork(page, "manual");
@@ -10,7 +61,7 @@ test("Swarm opens the scoped picker and a change of focus invalidates the select
   });
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
   await page.getByRole("button", { name: "Add an agent" }).click();
-  await expect(page.getByRole("heading", { name: "Register an agent with Broker" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Add an agent to a Cluster" })).toBeFocused();
   await expect(page.getByLabel("Cluster for registration")).toBeDisabled();
   await page.getByLabel(/Link an existing agent/).check();
   await page.getByRole("combobox", { name: "Registered agent" }).selectOption({ label: "Research" });
@@ -34,7 +85,7 @@ test("free lookup can retry, page and distinguish names without buying", async (
       { name: "Cafe\u0301  LAB", uaid: "uaid:two:12345678" }, { name: null, uaid }], more: false } });
   });
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel(/Link an existing agent/).check();
   await expect(panel.getByRole("alert")).toContainText("Nothing was linked");
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
@@ -84,7 +135,7 @@ for (const lost of [false, true]) test(`an owned identity recovers after ${lost 
     return route.fulfill({ json: { runtime_id: runtimeId, confirmed: true, expired: !lost } });
   });
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await expect(panel.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
   await expect(panel.getByLabel("Cluster for registration")).toHaveValue("alpha");
   await panel.getByLabel(/Link an existing agent/).check();
