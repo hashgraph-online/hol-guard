@@ -13529,10 +13529,10 @@ const STATES = ["not_connected", "connected", "key_invalid", "disabled"];
 const EFFECTS = ["observe", "tighten", "enforce"];
 const PROVIDER_ID$1 = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
-function isRecord$j(value) {
+function isRecord$k(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function strings(value) {
+function strings$1(value) {
   if (!Array.isArray(value)) throw new Error("Invalid provider list field");
   return value.map((item) => {
     if (typeof item !== "string") throw new Error("Invalid provider list item");
@@ -13562,7 +13562,7 @@ function isReasonCode(value) {
   return REASON_CODE.test(value);
 }
 function normalizeProviderSummary(value) {
-  if (!isRecord$j(value)) throw new Error("Invalid provider summary");
+  if (!isRecord$k(value)) throw new Error("Invalid provider summary");
   const id2 = text$6(value.id);
   if (!isProviderId(id2)) throw new Error("Invalid provider id");
   const state = text$6(value.state);
@@ -13578,15 +13578,15 @@ function normalizeProviderSummary(value) {
     verified: value.verified,
     fixture: value.fixture === true,
     state,
-    capabilities: strings(value.capabilities)
+    capabilities: strings$1(value.capabilities)
   };
 }
 function normalizeProviderList(value) {
-  if (!isRecord$j(value) || !Array.isArray(value.providers)) throw new Error("Invalid provider list");
+  if (!isRecord$k(value) || !Array.isArray(value.providers)) throw new Error("Invalid provider list");
   return value.providers.map(normalizeProviderSummary);
 }
 function normalizeSetting(value) {
-  if (!isRecord$j(value)) throw new Error("Invalid provider setting");
+  if (!isRecord$k(value)) throw new Error("Invalid provider setting");
   const effect = text$6(value.effect);
   if (!EFFECTS.includes(effect)) throw new Error("Invalid provider effect");
   if (typeof value.require_fresh_check !== "boolean") throw new Error("Invalid fresh-check setting");
@@ -13596,8 +13596,8 @@ function count$6(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 function normalizeProviderNoise(value) {
-  const noise = isRecord$j(value) ? value : {};
-  const codes = isRecord$j(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
+  const noise = isRecord$k(value) ? value : {};
+  const codes = isRecord$k(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
   return {
     windowDays: count$6(noise.window_days) || 7,
     reviews: count$6(noise.reviews),
@@ -13608,20 +13608,20 @@ function normalizeProviderNoise(value) {
   };
 }
 function normalizeProviderDetail(value) {
-  if (!isRecord$j(value)) throw new Error("Invalid provider detail");
+  if (!isRecord$k(value)) throw new Error("Invalid provider detail");
   if (!Array.isArray(value.settings)) throw new Error("Invalid provider settings");
   const verifiedAt = value.last_verified_at_ms;
   return {
     summary: normalizeProviderSummary(value.summary),
     publisherName: text$6(value.publisher_name),
     publisherUrl: safeHttpsUrl(optionalText$1(value.publisher_url)),
-    surfaces: strings(value.surfaces),
-    hosts: strings(value.hosts),
+    surfaces: strings$1(value.surfaces),
+    hosts: strings$1(value.hosts),
     privacyUrl: text$6(value.privacy_url),
     termsUrl: text$6(value.terms_url),
     obtainUrl: safeHttpsUrl(optionalText$1(value.obtain_url)),
-    shares: strings(value.shares),
-    enabledOptInFacts: strings(value.enabled_opt_in_facts),
+    shares: strings$1(value.shares),
+    enabledOptInFacts: strings$1(value.enabled_opt_in_facts),
     settings: value.settings.map(normalizeSetting),
     lastVerifiedAtMs: typeof verifiedAt === "number" && Number.isFinite(verifiedAt) ? verifiedAt : null,
     noise: normalizeProviderNoise(value.noise),
@@ -13631,7 +13631,7 @@ function normalizeProviderDetail(value) {
 function quietedReasons(settings) {
   const codes = /* @__PURE__ */ new Set();
   for (const setting of settings) {
-    const listed = isRecord$j(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
+    const listed = isRecord$k(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
     for (const code of listed) {
       if (typeof code === "string" && isReasonCode(code)) codes.add(code);
     }
@@ -13641,7 +13641,7 @@ function quietedReasons(settings) {
 async function readProviderJson(response) {
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    const code = isRecord$j(payload) && typeof payload.error === "string" ? payload.error : "provider_request_failed";
+    const code = isRecord$k(payload) && typeof payload.error === "string" ? payload.error : "provider_request_failed";
     throw new ProviderIntegrationApiError(code, response.status);
   }
   return payload;
@@ -13655,7 +13655,7 @@ async function fetchProviderDetail(providerId) {
   return normalizeProviderDetail(await readProviderJson(response));
 }
 function normalizeConnectPreview(value) {
-  if (!isRecord$j(value)) throw new Error("Invalid connect preview");
+  if (!isRecord$k(value)) throw new Error("Invalid connect preview");
   const challenge = text$6(value.challenge);
   const expiresAtMs = value.expires_at_ms;
   if (!challenge || typeof expiresAtMs !== "number" || !Number.isFinite(expiresAtMs)) {
@@ -13663,9 +13663,9 @@ function normalizeConnectPreview(value) {
   }
   return {
     providerId: text$6(value.provider_id),
-    shares: strings(value.shares),
-    optInFacts: strings(value.opt_in_facts),
-    hosts: strings(value.hosts),
+    shares: strings$1(value.shares),
+    optInFacts: strings$1(value.opt_in_facts),
+    hosts: strings$1(value.hosts),
     challenge,
     expiresAtMs
   };
@@ -13696,17 +13696,17 @@ async function quietProviderReason(providerId, reasonCode) {
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
   const base = `/v1/integrations/providers/${providerId}/quiet`;
   const preview = await readProviderJson(await postJson(`${base}/preview`, { reason_code: reasonCode }));
-  const challenge = isRecord$j(preview) ? text$6(preview.challenge) : "";
+  const challenge = isRecord$k(preview) ? text$6(preview.challenge) : "";
   if (!challenge) throw new ProviderIntegrationApiError("provider_request_failed", 502);
   const payload = await readProviderJson(await postJson(base, { reason_code: reasonCode, proof: challenge }));
-  return isRecord$j(payload) && payload.quieted === true;
+  return isRecord$k(payload) && payload.quieted === true;
 }
 async function undoProviderQuiet(providerId, reasonCode) {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
   const response = await postJson(`/v1/integrations/providers/${providerId}/quiet/undo`, { reason_code: reasonCode });
   const payload = await readProviderJson(response);
-  return isRecord$j(payload) && payload.undone === true;
+  return isRecord$k(payload) && payload.undone === true;
 }
 const PROVIDER_ID = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const MAX_REASON_LABELS = 3;
@@ -13731,7 +13731,7 @@ const CAPABILITY_TEXT = {
   "browser.download-reputation": "Download reputation",
   "browser.site-policy": "Site policy"
 };
-function isRecord$i(value) {
+function isRecord$j(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function plainText(value) {
@@ -13741,7 +13741,7 @@ function plainText(value) {
   return text2;
 }
 function parseRow(value) {
-  if (!isRecord$i(value)) return null;
+  if (!isRecord$j(value)) return null;
   const id2 = value.provider_id;
   const name = plainText(value.provider_name);
   const capability = value.capability;
@@ -13771,7 +13771,7 @@ function parseQuietOffers(value) {
   if (!Array.isArray(value)) return [];
   const offers = [];
   for (const item of value) {
-    if (!isRecord$i(item)) continue;
+    if (!isRecord$j(item)) continue;
     const code = item.reason_code;
     const label = plainText(item.reason_label);
     if (typeof code !== "string" || !isReasonCode(code) || label === null) continue;
@@ -15068,7 +15068,7 @@ const WIDE_SUFFIX = " and its subdomains";
 const NO_COOKIE_SITE = "None named, so it may cover every site";
 const UNREAD_COOKIE_SITE = "Guard could not read which sites, so treat it as every site";
 const UNUSUAL_COOKIE_NAME = "a cookie with an unusual name";
-function isRecord$h(value) {
+function isRecord$i(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function list(value) {
@@ -15119,13 +15119,13 @@ function pageHost(origin) {
 }
 function cookieInput(input, harness, mcpServer) {
   const inner = driverArguments(input, harness, mcpServer) ?? input;
-  return typeof inner.method === "string" && isRecord$h(inner.params) ? inner.params : inner;
+  return typeof inner.method === "string" && isRecord$i(inner.params) ? inner.params : inner;
 }
 function cookieFacts(verb, record2, origin, unread = false, harness = null, mcpServer = null) {
   if (!COOKIE_VERBS.has(verb)) return [];
   if (unread || record2 === null) return [{ label: "Cookie site", value: UNREAD_COOKIE_SITE, key: "browser_cookie_sites" }];
   const input = cookieInput(record2, harness, mcpServer);
-  const entries = [input, ...list(input.cookies).filter(isRecord$h)];
+  const entries = [input, ...list(input.cookies).filter(isRecord$i)];
   const names = [];
   const sites = [];
   for (const entry of entries) {
@@ -15358,7 +15358,7 @@ const INSTRUCTION_KEYS = ["action", "task", "prompt", "instruction", "query"];
 const INSTRUCTION_CHARS = 240;
 const CODE_KEYS = ["function", "script", "expression", "code", "text"];
 const BASIS = "Read from Guard's browser driver profile for this tool.";
-function isRecord$g(value) {
+function isRecord$h(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function stringOrNull(value) {
@@ -15368,13 +15368,13 @@ function lengthOrNull(value) {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 }
 function parseBrowserCard(value) {
-  if (!isRecord$g(value) || typeof value.headline !== "string" || value.headline.trim().length === 0) return null;
+  if (!isRecord$h(value) || typeof value.headline !== "string" || value.headline.trim().length === 0) return null;
   const verb = value.verb;
   if (typeof verb !== "string" || !(verb in VERBS)) return null;
   const profile = value.profile_line;
   if (typeof profile !== "string" || !(profile in PROFILES)) return null;
-  const site = isRecord$g(value.site) ? value.site : {};
-  const detail = isRecord$g(value.detail) ? value.detail : {};
+  const site = isRecord$h(value.site) ? value.site : {};
+  const detail = isRecord$h(value.detail) ? value.detail : {};
   const inputKind = detail.input_kind;
   const chips = Array.isArray(value.risk_chips) ? value.risk_chips.filter((chip) => typeof chip === "string" && Object.hasOwn(SURFACES, chip)) : [];
   return {
@@ -17598,14 +17598,14 @@ function plainEnglishDescription(receipt) {
   const title2 = resolveActionTitle(receipt);
   const subtitle = resolveActionSubtitle(receipt);
   if (approvalLeftActionStopped(receipt)) {
-    const outcome = `You approved it once, but a one-time approval could not let ${app} run it, so it stayed stopped.`;
-    return subtitle ? `${app} tried to ${infinitiveVerb(type)} ${title2}. ${formatSubtitle(subtitle)}${outcome}` : `${app} tried to ${infinitiveVerb(type)} ${title2}. ${outcome}`;
+    const outcome2 = `You approved it once, but a one-time approval could not let ${app} run it, so it stayed stopped.`;
+    return subtitle ? `${app} tried to ${infinitiveVerb(type)} ${title2}. ${formatSubtitle(subtitle)}${outcome2}` : `${app} tried to ${infinitiveVerb(type)} ${title2}. ${outcome2}`;
   }
   const action = guardActionPresentation(receipt.policy_decision);
   if (action.disposition === "allowed") {
-    const outcome = action.action === "warn" ? "allowed it with a warning" : "allowed it";
+    const outcome2 = action.action === "warn" ? "allowed it with a warning" : "allowed it";
     if (receipt.user_override !== null) {
-      return subtitle ? `${app} ${pastTenseVerb(type)} ${title2}. ${formatSubtitle(subtitle)} You reviewed and ${outcome}.` : `${app} ${pastTenseVerb(type)} ${title2}. You reviewed and ${outcome}.`;
+      return subtitle ? `${app} ${pastTenseVerb(type)} ${title2}. ${formatSubtitle(subtitle)} You reviewed and ${outcome2}.` : `${app} ${pastTenseVerb(type)} ${title2}. You reviewed and ${outcome2}.`;
     }
     const automaticOutcome = action.action === "warn" ? "Guard allowed it automatically with a warning." : "Guard allowed it automatically.";
     return subtitle ? `${app} ${pastTenseVerb(type)} ${title2}. ${formatSubtitle(subtitle)} ${automaticOutcome}` : `${app} ${pastTenseVerb(type)} ${title2}. ${automaticOutcome}`;
@@ -18624,11 +18624,11 @@ function computePeriodComparison(receipts, days, now2) {
 function nonNegativeNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
-function isRecord$f(value) {
+function isRecord$g(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function normalizeOperatorHealth(raw) {
-  if (!isRecord$f(raw)) {
+  if (!isRecord$g(raw)) {
     return void 0;
   }
   const state = raw["state"];
@@ -18738,7 +18738,7 @@ const PROTECTION_CHECK_IDS = [
 ];
 const CORE_CHECK_IDS = PROTECTION_CHECK_IDS.filter((checkId) => checkId !== "decision_stream");
 const STABLE_ID$1 = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
-function isRecord$e(value) {
+function isRecord$f(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function copyForState(state) {
@@ -18771,7 +18771,7 @@ function deriveState(checks) {
   return byId.get("decision_stream")?.status === "pass" ? "protected" : "partial";
 }
 function normalizeCheck(value) {
-  if (!isRecord$e(value)) return null;
+  if (!isRecord$f(value)) return null;
   const checkId = value.check_id;
   const status = value.status;
   const reasonCode = value.reason_code;
@@ -18862,7 +18862,7 @@ function useProtectionPresentationState(health) {
   });
 }
 function normalizeApp(value) {
-  if (!isRecord$e(value)) return null;
+  if (!isRecord$f(value)) return null;
   const harness = value.harness;
   if (typeof harness !== "string" || harness.length > 64 || !STABLE_ID$1.test(harness)) return null;
   const checks = normalizeChecks(value.checks);
@@ -18870,7 +18870,7 @@ function normalizeApp(value) {
   return { harness, ...healthFromChecks(checks) };
 }
 function normalizeProtectionHealth(value) {
-  if (!isRecord$e(value) || value.schema_version !== "guard.protection-health.v1") {
+  if (!isRecord$f(value) || value.schema_version !== "guard.protection-health.v1") {
     return unavailableProtectionHealth();
   }
   const checks = normalizeChecks(value.checks);
@@ -18968,12 +18968,12 @@ function remainingProtectionRepairMessage(health, displayName) {
     message: `${remaining} Open the repair details below for the exact check.`
   };
 }
-function isRecord$d(value) {
+function isRecord$e(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 const REASON_CODE_ID = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 function checkReasonMapValue(value) {
-  if (!isRecord$d(value)) return {};
+  if (!isRecord$e(value)) return {};
   const reasons2 = {};
   for (const [checkId, reason] of Object.entries(value)) {
     if (!REASON_CODE_ID.test(checkId) || checkId.length > 96) continue;
@@ -18982,7 +18982,7 @@ function checkReasonMapValue(value) {
   }
   return reasons2;
 }
-function isRecord$c(value) {
+function isRecord$d(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function stringValue$2(value) {
@@ -19009,7 +19009,7 @@ function normalizeSupplyChainRepairResult(result) {
   const failures = [];
   if (Array.isArray(result.failed_steps)) {
     for (const candidate of result.failed_steps) {
-      if (!isRecord$c(candidate)) continue;
+      if (!isRecord$d(candidate)) continue;
       const parsed = failedStep(candidate);
       if (parsed !== null) failures.push(parsed);
     }
@@ -19017,7 +19017,7 @@ function normalizeSupplyChainRepairResult(result) {
   const remaining = [];
   if (Array.isArray(result.remaining_steps)) {
     for (const candidate of result.remaining_steps) {
-      if (!isRecord$c(candidate)) continue;
+      if (!isRecord$d(candidate)) continue;
       const parsed = remainingStep(candidate);
       if (parsed !== null) remaining.push(parsed);
     }
@@ -19186,7 +19186,7 @@ const MAX_SEGMENT_INDEX = 255;
 const CATALOG_ID$1 = /^command\.[A-Za-z0-9._-]{1,248}$/;
 const DIGEST$4 = /^[0-9a-f]{64}$/;
 const EXECUTABLE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
-function isRecord$b(value) {
+function isRecord$c(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function boundedText$1(value, limit) {
@@ -19198,7 +19198,7 @@ function catalogId$1(value) {
   return typeof value === "string" && CATALOG_ID$1.test(value) ? value : null;
 }
 function normalizeExtension(raw) {
-  if (!isRecord$b(raw)) return null;
+  if (!isRecord$c(raw)) return null;
   const extensionId = catalogId$1(raw.extension_id);
   const name = boundedText$1(raw.name, 120);
   if (extensionId === null || name === null) return null;
@@ -19209,7 +19209,7 @@ function normalizeExtension(raw) {
 const MAX_RULE_TEXT = 240;
 const MAX_SAFER_ALTERNATIVES = 2;
 function normalizeRule(raw) {
-  if (!isRecord$b(raw)) return null;
+  if (!isRecord$c(raw)) return null;
   const ruleId = catalogId$1(raw.rule_id);
   const title2 = raw.title === null || raw.title === void 0 ? null : boundedText$1(raw.title, 120);
   const severity = boundedText$1(raw.severity, 32);
@@ -19229,7 +19229,7 @@ function normalizeRule(raw) {
   return rule2;
 }
 function normalizePermission$1(raw) {
-  if (!isRecord$b(raw)) return null;
+  if (!isRecord$c(raw)) return null;
   const permissionId = catalogId$1(raw.permission_id);
   const label = boundedText$1(raw.label, 120);
   if (permissionId === null || label === null || typeof raw.configurable !== "boolean") return null;
@@ -19242,7 +19242,7 @@ function normalizeList(raw, normalize) {
   return items.slice(0, MAX_PER_SEGMENT);
 }
 function normalizeSegment(raw) {
-  if (!isRecord$b(raw)) return null;
+  if (!isRecord$c(raw)) return null;
   const { index } = raw;
   if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index > MAX_SEGMENT_INDEX) return null;
   const executable = raw.executable === null || raw.executable === void 0 ? null : typeof raw.executable === "string" && EXECUTABLE.test(raw.executable) ? raw.executable : void 0;
@@ -19254,7 +19254,7 @@ function normalizeSegment(raw) {
   return { index, executable, extensions, rules, permissions };
 }
 function normalizeApprovalExtensionCoverage(raw) {
-  if (!isRecord$b(raw) || raw.schema !== APPROVAL_EXTENSION_COVERAGE_SCHEMA) return null;
+  if (!isRecord$c(raw) || raw.schema !== APPROVAL_EXTENSION_COVERAGE_SCHEMA) return null;
   if (typeof raw.catalog_digest !== "string" || !DIGEST$4.test(raw.catalog_digest)) return null;
   if (typeof raw.compound !== "boolean" || !Array.isArray(raw.segments)) return null;
   if (raw.segments.length === 0) return null;
@@ -19305,7 +19305,7 @@ const MAX_PERMISSIONS$1 = 3;
 const CATALOG_ID = /^command\.[A-Za-z0-9._-]{1,248}$/;
 const DIGEST$3 = /^[0-9a-f]{64}$/;
 const CAUTION_REASONS = /* @__PURE__ */ new Set(["critical", "remote_execution", "destructive", "sensitive"]);
-function isRecord$a(value) {
+function isRecord$b(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function boundedText(value, limit) {
@@ -19317,7 +19317,7 @@ function catalogId(value) {
   return typeof value === "string" && CATALOG_ID.test(value) ? value : null;
 }
 function normalizePermission(raw) {
-  if (!isRecord$a(raw)) return null;
+  if (!isRecord$b(raw)) return null;
   const permissionId = catalogId(raw.permission_id);
   const extensionId = catalogId(raw.extension_id);
   const label = boundedText(raw.label, 120);
@@ -19344,7 +19344,7 @@ function normalizePermission(raw) {
   };
 }
 function normalizeApprovalExtensionRecommendation(raw) {
-  if (!isRecord$a(raw) || raw.schema !== RECOMMENDATION_SCHEMA) return null;
+  if (!isRecord$b(raw) || raw.schema !== RECOMMENDATION_SCHEMA) return null;
   if (raw.status !== "available" && raw.status !== "authority_unavailable") return null;
   if (!Array.isArray(raw.permissions) || raw.permissions.length === 0 || raw.permissions.length > MAX_PERMISSIONS$1) {
     return null;
@@ -19411,7 +19411,7 @@ function approvalExtensionRecommendationCopy(recommendation) {
   };
 }
 const RUNTIME_UPGRADE_ADVICE_SCHEMA = "guard.runtime-upgrade-advice.v1";
-function isRecord$9(value) {
+function isRecord$a(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function text$5(value) {
@@ -19420,7 +19420,7 @@ function text$5(value) {
 const MANAGERS = ["nvm", "homebrew", "other"];
 const NODE_DOWNLOAD_URL = "https://nodejs.org/en/download";
 function normalizeRuntimeUpgradeAdvice(raw) {
-  if (!isRecord$9(raw) || raw.schema !== RUNTIME_UPGRADE_ADVICE_SCHEMA || raw.family !== "node") return null;
+  if (!isRecord$a(raw) || raw.schema !== RUNTIME_UPGRADE_ADVICE_SCHEMA || raw.family !== "node") return null;
   const currentVersion = text$5(raw.current_version);
   const currentPath = text$5(raw.current_path);
   const advisoryId = text$5(raw.advisory_id);
@@ -20376,7 +20376,7 @@ async function sendWithPulseApproval(send, input, init, timing) {
     return response;
   }
   timing?.onPending?.();
-  const outcome = await waitForPulseApproval(
+  const outcome2 = await waitForPulseApproval(
     send,
     {
       requestId,
@@ -20386,9 +20386,9 @@ async function sendWithPulseApproval(send, input, init, timing) {
     init?.signal,
     timing
   );
-  if (outcome !== "approved") {
-    const [code, message] = OUTCOME_ERRORS[outcome];
-    return failure$1(code, message, outcome === "error" ? 503 : 403);
+  if (outcome2 !== "approved") {
+    const [code, message] = OUTCOME_ERRORS[outcome2];
+    return failure$1(code, message, outcome2 === "error" ? 503 : 403);
   }
   const { approval_gate_pulse: _defer, approval_password: _password, approval_totp_code: _code, ...rest } = body;
   timing?.onApproved?.();
@@ -20419,7 +20419,7 @@ function nextPulseToasts(current, detail) {
 function dropFinishedPulseToast(current, requestId) {
   return current.filter((entry) => entry.requestId !== requestId || entry.status === "pending");
 }
-function isRecord$8(value) {
+function isRecord$9(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function readString$1(value) {
@@ -20430,26 +20430,26 @@ function readString$1(value) {
   return trimmed.length > 0 ? trimmed : null;
 }
 function isSupplyChainAuditIncomplete(detail) {
-  if (!isRecord$8(detail)) {
+  if (!isRecord$9(detail)) {
     return false;
   }
   return readString$1(detail.audit_status) === "incomplete";
 }
 function resolveSupplyChainAuditFailure(detail) {
-  if (!isRecord$8(detail) || !isSupplyChainAuditIncomplete(detail)) {
+  if (!isRecord$9(detail) || !isSupplyChainAuditIncomplete(detail)) {
     return null;
   }
-  const outcome = readString$1(detail.audit_outcome);
+  const outcome2 = readString$1(detail.audit_outcome);
   const message = readString$1(detail.message);
-  const supplyChain = isRecord$8(detail.supply_chain) ? detail.supply_chain : null;
+  const supplyChain = isRecord$9(detail.supply_chain) ? detail.supply_chain : null;
   const supplyStatus = readString$1(supplyChain?.status);
-  if (outcome === "sync_required" || supplyStatus === "sync_required") {
+  if (outcome2 === "sync_required" || supplyStatus === "sync_required") {
     return message ?? "Guard supply-chain intel is not synced on this device. Run Sync, then audit again.";
   }
-  if (outcome === "inventory_empty") {
+  if (outcome2 === "inventory_empty") {
     return message ?? "Guard found project files but could not index any packages for audit.";
   }
-  if (outcome === "no_project_files") {
+  if (outcome2 === "no_project_files") {
     return message ?? "No supported manifests or lockfiles were found in the audit workspace.";
   }
   if (message !== null) {
@@ -20525,7 +20525,7 @@ function fetchLocalProtectionJson(input, init, timeoutMs, message) {
 async function requestErrorMessage(response, fallback) {
   try {
     const payload = await response.clone().json();
-    if (!isRecord$7(payload)) {
+    if (!isRecord$8(payload)) {
       return fallback;
     }
     const message = payload["message"];
@@ -20711,7 +20711,7 @@ async function probeGuardDaemonHealth(origin) {
     if (!response.ok) {
       return false;
     }
-    if (!isRecord$7(payload)) {
+    if (!isRecord$8(payload)) {
       return false;
     }
     return payload.ok === true && payload.compatibility_version === 2;
@@ -20820,7 +20820,7 @@ function constantTimeHexEqual(left, right) {
   return difference === 0;
 }
 function parseReconnectAuthorization(payload) {
-  if (!isRecord$7(payload)) {
+  if (!isRecord$8(payload)) {
     return null;
   }
   if (payload["protocol_version"] !== GUARD_DAEMON_RECONNECT_PROTOCOL_VERSION || payload["surface"] !== "dashboard" || !isHexDigest(payload["reconnect_id"]) || !isHexDigest(payload["verifier"]) || !isHexDigest(payload["installation_id"]) || !isHexDigest(payload["guard_home_id"]) || typeof payload["issued_at_ms"] !== "number" || typeof payload["expires_at_ms"] !== "number" || payload["expires_at_ms"] <= payload["issued_at_ms"]) {
@@ -20842,7 +20842,7 @@ function parseReconnectAuthorization(payload) {
   };
 }
 function parseReconnectChallenge(payload, authorization, candidateOrigin, clientNonce) {
-  if (!isRecord$7(payload)) {
+  if (!isRecord$8(payload)) {
     return null;
   }
   const stringFields = ["state_id"];
@@ -20978,7 +20978,7 @@ async function authenticateGuardDaemonCandidate(origin, authorization) {
       guardDaemonReconnectDiagnostic = "dashboard_reconnect_client_proof_rejected";
       return false;
     }
-    if (!isRecord$7(verificationPayload) || verificationPayload["verified"] !== true) {
+    if (!isRecord$8(verificationPayload) || verificationPayload["verified"] !== true) {
       guardDaemonReconnectDiagnostic = "dashboard_reconnect_client_proof_rejected";
       return false;
     }
@@ -21165,7 +21165,7 @@ async function isBusyRefusal(response) {
   }
   try {
     const payload = await response.clone().json();
-    return isRecord$7(payload) && payload["error"] === "native_route_policy_unavailable" && payload["reason_code"] === void 0;
+    return isRecord$8(payload) && payload["error"] === "native_route_policy_unavailable" && payload["reason_code"] === void 0;
   } catch {
     return false;
   }
@@ -21322,7 +21322,7 @@ function guardAuthHeadersForToken(guardToken) {
   return guardToken ? { "X-Guard-Dashboard-Session": guardToken } : {};
 }
 function parseDashboardSessionToken(payload) {
-  if (!isRecord$7(payload)) {
+  if (!isRecord$8(payload)) {
     return null;
   }
   const dashboardSessionToken = payload["dashboard_session_token"];
@@ -21375,7 +21375,7 @@ function guardAwareHref(href) {
   }
   return `${url.pathname}${url.search}${url.hash}`;
 }
-function isRecord$7(value) {
+function isRecord$8(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function isGuardActionType(value) {
@@ -21397,7 +21397,7 @@ function isNonEmptyString(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 function isGuardHarnessActionErrorPayload(value) {
-  return isRecord$7(value) && isNonEmptyString(value["error"]);
+  return isRecord$8(value) && isNonEmptyString(value["error"]);
 }
 function isApprovalPageStatus(value) {
   return value === "pending" || value === "resolved" || value === "all";
@@ -21411,7 +21411,7 @@ function matchingAliasedField(raw, snakeKey, camelKey) {
   return { matches: true, value: hasSnake ? raw[snakeKey] : raw[camelKey] };
 }
 function parseActionEnvelope(raw) {
-  if (!isRecord$7(raw)) {
+  if (!isRecord$8(raw)) {
     return null;
   }
   const allowedActionFields = /* @__PURE__ */ new Set([
@@ -21471,7 +21471,7 @@ function parseActionEnvelope(raw) {
   if (!isStringArray(targetPaths) || !isStringArray(networkHosts) || packageTargets !== void 0 && !isStringArray(packageTargets)) {
     return null;
   }
-  if (!isRecord$7(rawPayloadRedacted)) {
+  if (!isRecord$8(rawPayloadRedacted)) {
     return null;
   }
   const nativeOrigin = parseNativeDecisionSelector(raw["native_origin_receipt"], harness, eventName);
@@ -21523,14 +21523,14 @@ function isRiskSignalV2Array(value) {
     return false;
   }
   return value.every((item) => {
-    if (!isRecord$7(item)) {
+    if (!isRecord$8(item)) {
       return false;
     }
     return isNonEmptyString(item["signal_id"]) && isRiskSignalV2Category(item["category"]) && isRiskSignalV2Severity(item["severity"]) && isDecisionV2Confidence(item["confidence"]) && isNonEmptyString(item["detector"]) && isNonEmptyString(item["title"]) && isNonEmptyString(item["plain_reason"]) && isStringOrNull(item["technical_detail"]) && isStringOrNull(item["evidence_ref"]) && isRiskSignalV2RedactionLevel(item["redaction_level"]) && isStringOrNull(item["false_positive_hint"]) && isStringOrNull(item["advisory_id"]);
   });
 }
 function parseDecisionV2(raw) {
-  if (!isRecord$7(raw)) {
+  if (!isRecord$8(raw)) {
     return null;
   }
   const allowedActionFields = /* @__PURE__ */ new Set(["guard_action", "action"]);
@@ -21566,7 +21566,7 @@ function parseDecisionV2(raw) {
   };
 }
 function parseLegacyPackageActionMetadata(raw) {
-  if (!isRecord$7(raw) || raw["schema_version"] !== void 0 || !("policy_action" in raw) || typeof raw["package_manager"] !== "string" || !isStringArray(raw["package_targets"]) || typeof raw["redacted_command"] !== "string") {
+  if (!isRecord$8(raw) || raw["schema_version"] !== void 0 || !("policy_action" in raw) || typeof raw["package_manager"] !== "string" || !isStringArray(raw["package_targets"]) || typeof raw["redacted_command"] !== "string") {
     return { recognized: false, action: null };
   }
   if (Object.keys(raw).some((key) => isActionBearingKey(key) && key !== "policy_action")) {
@@ -21640,9 +21640,9 @@ function normalizeApprovalRequest(item) {
   const scopeContractVersion = parseOptionalString(item.scope_contract_version);
   const scopeContractDigest = parseOptionalString(item.scope_contract_digest);
   const hasCompleteScopeContract = scopeContractVersion !== null && scopeContractDigest !== null;
-  const rawAllowedByAction = isRecord$7(item.allowed_scopes_by_action) ? item.allowed_scopes_by_action : {};
-  const rawRecommendedByAction = isRecord$7(item.recommended_scope_by_action) ? item.recommended_scope_by_action : {};
-  const rawTaskEligibility = isRecord$7(item.task_capability_eligibility) ? item.task_capability_eligibility : null;
+  const rawAllowedByAction = isRecord$8(item.allowed_scopes_by_action) ? item.allowed_scopes_by_action : {};
+  const rawRecommendedByAction = isRecord$8(item.recommended_scope_by_action) ? item.recommended_scope_by_action : {};
+  const rawTaskEligibility = isRecord$8(item.task_capability_eligibility) ? item.task_capability_eligibility : null;
   const taskReasonCodes = parseStringList(rawTaskEligibility?.reason_codes);
   const taskCapabilityEligibility = typeof rawTaskEligibility?.eligible === "boolean" && taskReasonCodes !== null ? {
     eligible: rawTaskEligibility.eligible,
@@ -21683,7 +21683,7 @@ function normalizeApprovalRequests(items) {
   return items.map(normalizeApprovalRequest);
 }
 function normalizeOptionalApprovalRequest(item) {
-  return isRecord$7(item) ? normalizeApprovalRequest(item) : null;
+  return isRecord$8(item) ? normalizeApprovalRequest(item) : null;
 }
 function normalizeApprovalPage(payload, statusFallback = "pending") {
   recordBusinessQueueReadResult(payload);
@@ -21696,7 +21696,7 @@ function normalizeApprovalPage(payload, statusFallback = "pending") {
   };
 }
 function normalizeQueueSummary(raw, pendingCount) {
-  if (!isRecord$7(raw)) {
+  if (!isRecord$8(raw)) {
     return {
       active_request_id: null,
       next_request_id: null,
@@ -21722,7 +21722,7 @@ function normalizeProcessPathStatus(value) {
   return "missing";
 }
 function normalizePackageManagerProtection(raw) {
-  if (!isRecord$7(raw)) {
+  if (!isRecord$8(raw)) {
     return void 0;
   }
   const pathStatus = raw["path_status"] === "in_path" ? "in_path" : raw["path_status"] === "restart_required" ? "restart_required" : "missing_from_path";
@@ -21747,7 +21747,7 @@ function normalizePackageManagerProtection(raw) {
   };
 }
 function normalizeSupplyChainSnapshot(raw) {
-  if (!isRecord$7(raw)) {
+  if (!isRecord$8(raw)) {
     return void 0;
   }
   const packageManagerProtection = normalizePackageManagerProtection(raw["package_manager_protection"]);
@@ -21759,7 +21759,7 @@ function normalizeSupplyChainSnapshot(raw) {
   };
 }
 function normalizeManagedInstall(raw) {
-  if (!isRecord$7(raw)) {
+  if (!isRecord$8(raw)) {
     return void 0;
   }
   const harness = raw["harness"];
@@ -21768,7 +21768,7 @@ function normalizeManagedInstall(raw) {
   }
   const active = raw["active"] === true;
   const workspace = isStringOrNull(raw["workspace"]) ? raw["workspace"] : null;
-  const manifest = isRecord$7(raw["manifest"]) ? raw["manifest"] : {};
+  const manifest = isRecord$8(raw["manifest"]) ? raw["manifest"] : {};
   const updatedAt = typeof raw["updated_at"] === "string" ? raw["updated_at"] : "";
   return {
     harness,
@@ -21792,11 +21792,11 @@ function normalizeManagedInstalls(raw) {
   return result;
 }
 function normalizeCloudCommandCapability(raw) {
-  if (!isRecord$7(raw)) {
+  if (!isRecord$8(raw)) {
     return void 0;
   }
   const pending = Array.isArray(raw["pending_commands"]) ? raw["pending_commands"].flatMap((item) => {
-    if (!isRecord$7(item)) return [];
+    if (!isRecord$8(item)) return [];
     const id2 = item["id"];
     const operation = item["operation"];
     const issuer = item["issuer"];
@@ -21847,7 +21847,7 @@ function normalizeRuntimeSnapshot(snapshot) {
   };
 }
 function normalizeRuntimeState(raw) {
-  if (!isRecord$7(raw)) {
+  if (!isRecord$8(raw)) {
     return null;
   }
   const sessionId = raw["session_id"];
@@ -21896,7 +21896,7 @@ function isMatchingRuntimeUrl(value, daemonHost, daemonPort) {
   }
 }
 function normalizeQueueCopy(raw) {
-  if (!isRecord$7(raw)) {
+  if (!isRecord$8(raw)) {
     return null;
   }
   const title2 = raw["title"];
@@ -21910,7 +21910,7 @@ function isCodexResumeStatus(value) {
   return typeof value === "string" && CODEX_RESUME_STATUSES.some((s) => s === value);
 }
 function normalizeCodexResume(raw) {
-  if (!isRecord$7(raw)) {
+  if (!isRecord$8(raw)) {
     return null;
   }
   const status = raw["status"];
@@ -22580,7 +22580,7 @@ async function fetchReceipts() {
   return normalizeReceipts(payload.items);
 }
 function normalizeReceiptAnalyticsBucket(raw) {
-  if (!isRecord$7(raw)) return null;
+  if (!isRecord$8(raw)) return null;
   const dateKey = raw["date_key"];
   const label = raw["label"];
   if (typeof dateKey !== "string" || typeof label !== "string") return null;
@@ -22593,13 +22593,13 @@ function normalizeReceiptAnalyticsBucket(raw) {
   };
 }
 function normalizeReceiptAnalytics(raw) {
-  if (!isRecord$7(raw)) return null;
+  if (!isRecord$8(raw)) return null;
   const dailyRaw = raw["daily_activity"];
   const trendRaw = raw["trend_buckets"];
   const harnessRaw = raw["by_harness"];
   const artifactRaw = raw["top_artifacts"];
   const daily_activity = Array.isArray(dailyRaw) ? dailyRaw.map((entry) => {
-    if (!isRecord$7(entry) || typeof entry["date_key"] !== "string") return null;
+    if (!isRecord$8(entry) || typeof entry["date_key"] !== "string") return null;
     return {
       date_key: entry["date_key"],
       total: isNonNegativeNumber(entry["total"]) ? entry["total"] : 0
@@ -22607,7 +22607,7 @@ function normalizeReceiptAnalytics(raw) {
   }).filter((entry) => entry !== null) : [];
   const trend_buckets = Array.isArray(trendRaw) ? trendRaw.map(normalizeReceiptAnalyticsBucket).filter((entry) => entry !== null) : [];
   const by_harness = Array.isArray(harnessRaw) ? harnessRaw.map((entry) => {
-    if (!isRecord$7(entry) || typeof entry["harness"] !== "string") return null;
+    if (!isRecord$8(entry) || typeof entry["harness"] !== "string") return null;
     return {
       harness: entry["harness"],
       total: isNonNegativeNumber(entry["total"]) ? entry["total"] : 0,
@@ -22616,7 +22616,7 @@ function normalizeReceiptAnalytics(raw) {
     };
   }).filter((entry) => entry !== null) : [];
   const top_artifacts = Array.isArray(artifactRaw) ? artifactRaw.map((entry) => {
-    if (!isRecord$7(entry) || typeof entry["name"] !== "string") return null;
+    if (!isRecord$8(entry) || typeof entry["name"] !== "string") return null;
     return {
       name: entry["name"],
       total: isNonNegativeNumber(entry["total"]) ? entry["total"] : 0,
@@ -22740,7 +22740,7 @@ async function publishInsightsShare(input) {
   throw new Error("Invalid insights share response");
 }
 function normalizeGuardCloudConnectStatus(value) {
-  if (!isRecord$7(value)) {
+  if (!isRecord$8(value)) {
     return { connect_required: false, connect_flow: null };
   }
   return {
@@ -23068,7 +23068,7 @@ async function resolveRequestWithQueueResult(input) {
     let payload2 = null;
     try {
       const candidate = await response.clone().json();
-      payload2 = isRecord$7(candidate) ? candidate : null;
+      payload2 = isRecord$8(candidate) ? candidate : null;
     } catch {
       payload2 = null;
     }
@@ -23179,9 +23179,9 @@ async function repairProtectionCheck(checkId) {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new GuardProtectionRepairError(response.status, isRecord$7(payload) ? payload : null);
+    throw new GuardProtectionRepairError(response.status, isRecord$8(payload) ? payload : null);
   }
-  if (!isRecord$7(payload) || payload.repaired !== true || payload.repair_scope !== "local_integrity" || !Array.isArray(payload.check_ids)) {
+  if (!isRecord$8(payload) || payload.repaired !== true || payload.repair_scope !== "local_integrity" || !Array.isArray(payload.check_ids)) {
     throw new Error("Guard returned an invalid protection repair result.");
   }
   return {
@@ -23192,7 +23192,7 @@ async function repairProtectionCheck(checkId) {
   };
 }
 function normalizeGuardUpdateVersionCheck(raw) {
-  const value = isRecord$7(raw) ? raw : {};
+  const value = isRecord$8(raw) ? raw : {};
   return {
     source: stringValue$1(value.source) ?? "pypi",
     status: stringValue$1(value.status) ?? "unavailable",
@@ -23202,7 +23202,7 @@ function normalizeGuardUpdateVersionCheck(raw) {
   };
 }
 function normalizeGuardUpdateStatus(raw, fallbackReleaseChannel = null) {
-  const value = isRecord$7(raw) ? raw : {};
+  const value = isRecord$8(raw) ? raw : {};
   const versionCheck = normalizeGuardUpdateVersionCheck(value.version_check);
   const currentVersion = stringValue$1(value.current_version) ?? versionCheck.current_version ?? "unknown";
   const latestVersion = stringValue$1(value.latest_version) ?? versionCheck.latest_version;
@@ -23244,7 +23244,7 @@ async function fetchGuardUpdateStatus() {
     });
   }
   const payload = await readJson$1("/v1/update/status", { cache: "no-store" });
-  const declaredChannel = isRecord$7(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : null;
+  const declaredChannel = isRecord$8(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : null;
   const status = normalizeGuardUpdateStatus(payload, readRememberedGuardUpdateChannel());
   if (declaredChannel) {
     rememberGuardUpdateChannel(declaredChannel);
@@ -23333,7 +23333,7 @@ async function setGuardUpdateMode(mode, proof) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const value = isRecord$7(payload) ? payload : {};
+    const value = isRecord$8(payload) ? payload : {};
     throw new Error(stringValue$1(value.message) ?? `Update preference failed with ${response.status}`);
   }
   return fetchGuardUpdateStatus();
@@ -23352,10 +23352,10 @@ async function setGuardUpdateChannel(channel, proof) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const value = isRecord$7(payload) ? payload : {};
+    const value = isRecord$8(payload) ? payload : {};
     throw new Error(stringValue$1(value.message) ?? `Update channel failed with ${response.status}`);
   }
-  const declaredChannel = isRecord$7(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : channel;
+  const declaredChannel = isRecord$8(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : channel;
   rememberGuardUpdateChannel(declaredChannel);
   return normalizeGuardUpdateStatus(payload, declaredChannel);
 }
@@ -23415,7 +23415,7 @@ function numberValue(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 function normalizePackageFirewallEntitlement(value) {
-  const record2 = isRecord$7(value) ? value : {};
+  const record2 = isRecord$8(value) ? value : {};
   return {
     allowed: booleanValue$1(record2.allowed),
     reason: stringValue$1(record2.reason) ?? "unknown",
@@ -23425,7 +23425,7 @@ function normalizePackageFirewallEntitlement(value) {
   };
 }
 function normalizePackageFirewallReceipt(value) {
-  if (!isRecord$7(value)) {
+  if (!isRecord$8(value)) {
     return null;
   }
   const id2 = stringValue$1(value.id);
@@ -23438,7 +23438,7 @@ function normalizePackageFirewallReceipt(value) {
   return { id: id2, operation, status, timestamp: timestamp2 };
 }
 function normalizePackageFirewallActions(value) {
-  if (!isRecord$7(value)) {
+  if (!isRecord$8(value)) {
     return {};
   }
   const allowedStates = /* @__PURE__ */ new Set([
@@ -23455,7 +23455,7 @@ function normalizePackageFirewallActions(value) {
   return Object.fromEntries(entries);
 }
 function normalizePackageFirewallCliFallback(value) {
-  if (!isRecord$7(value)) {
+  if (!isRecord$8(value)) {
     return null;
   }
   const fallback = {};
@@ -23478,7 +23478,7 @@ function normalizePackageFirewallCliFallback(value) {
   return Object.keys(fallback).length > 0 ? fallback : null;
 }
 function normalizePackageFirewallConnectFlow(value) {
-  if (!isRecord$7(value)) {
+  if (!isRecord$8(value)) {
     return null;
   }
   const state = value.state;
@@ -23535,7 +23535,7 @@ function readLastInterceptProofAtByManager(status) {
     readPackageShimField(status, "last_test_at", "lastTestAt")
   ];
   for (const source of sources) {
-    if (!isRecord$7(source)) {
+    if (!isRecord$8(source)) {
       continue;
     }
     for (const [manager, timestamp2] of Object.entries(source)) {
@@ -23583,9 +23583,9 @@ function normalizePackageShimEntry(manager, detail, pathStatus, coverage) {
   };
 }
 function normalizePackageShimEntries(value, supportedManagers, pathStatus) {
-  const status = isRecord$7(value) ? value : {};
+  const status = isRecord$8(value) ? value : {};
   const managerDetailsValue = readPackageShimField(status, "manager_details", "managerDetails");
-  const detailRows = Array.isArray(managerDetailsValue) ? managerDetailsValue.filter(isRecord$7) : [];
+  const detailRows = Array.isArray(managerDetailsValue) ? managerDetailsValue.filter(isRecord$8) : [];
   const detailByManager = /* @__PURE__ */ new Map();
   for (const detail of detailRows) {
     const manager = stringValue$1(detail.manager);
@@ -23602,7 +23602,7 @@ function normalizePackageShimEntries(value, supportedManagers, pathStatus) {
   const bypassesValue = readPackageShimField(status, "bypasses", "bypasses");
   if (Array.isArray(bypassesValue)) {
     for (const entry of bypassesValue) {
-      if (!isRecord$7(entry)) {
+      if (!isRecord$8(entry)) {
         continue;
       }
       const manager = stringValue$1(entry.manager);
@@ -23645,9 +23645,9 @@ function actionResultSummary(operation, detail) {
   return `${operation} completed.`;
 }
 function normalizePackageFirewallStatus(value) {
-  const record2 = isRecord$7(value) ? value : {};
+  const record2 = isRecord$8(value) ? value : {};
   const supportedManagers = normalizeStringArray(record2.supported_managers);
-  const shimStatus = isRecord$7(record2.package_shims) ? record2.package_shims : {};
+  const shimStatus = isRecord$8(record2.package_shims) ? record2.package_shims : {};
   const installedManagers = readPackageShimStringArray(shimStatus, "installed_managers", "installedManagers");
   const activeManagers = readPackageShimStringArray(shimStatus, "active_managers", "activeManagers");
   const missingManagers = readPackageShimStringArray(shimStatus, "missing_managers", "missingManagers");
@@ -23699,8 +23699,8 @@ function normalizePackageFirewallStatus(value) {
   };
 }
 function normalizePackageFirewallAction(value) {
-  const record2 = isRecord$7(value) ? value : {};
-  const result = isRecord$7(record2.result) ? record2.result : {};
+  const record2 = isRecord$8(value) ? value : {};
+  const result = isRecord$8(record2.result) ? record2.result : {};
   const operation = stringValue$1(record2.operation) ?? "unknown";
   return {
     entitlement: normalizePackageFirewallEntitlement(record2.entitlement),
@@ -23783,7 +23783,7 @@ async function activatePackageFirewallRuntime() {
   if (response.ok) {
     return;
   }
-  if (isRecord$7(payloadBody) && typeof payloadBody.message === "string" && payloadBody.message.trim()) {
+  if (isRecord$8(payloadBody) && typeof payloadBody.message === "string" && payloadBody.message.trim()) {
     throw new Error(payloadBody.message);
   }
   throw new Error("Unable to activate package protection.");
@@ -23928,7 +23928,7 @@ async function repairSupplyChainProtection(credentials) {
       isGuardHarnessActionErrorPayload(payloadBody) ? payloadBody : null
     );
   }
-  if (!isRecord$7(payloadBody) || !isRecord$7(payloadBody.result)) {
+  if (!isRecord$8(payloadBody) || !isRecord$8(payloadBody.result)) {
     throw new Error("Guard returned an invalid supply-chain repair result.");
   }
   const result = payloadBody.result;
@@ -23948,7 +23948,7 @@ function normalizeMcpPolicyStatus(value) {
   return "pending";
 }
 function normalizeMcpPolicyApplyResult(value) {
-  const record2 = isRecord$7(value) ? value : {};
+  const record2 = isRecord$8(value) ? value : {};
   const inserted = record2["inserted"];
   const replaced = record2["replaced"];
   return {
@@ -23960,7 +23960,7 @@ function asStringList(value) {
   return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 }
 function normalizeMcpPolicyWritePlan(value) {
-  const record2 = isRecord$7(value) ? value : {};
+  const record2 = isRecord$8(value) ? value : {};
   return {
     additions: asStringList(record2["additions"]),
     replacements: asStringList(record2["replacements"]),
@@ -23968,7 +23968,7 @@ function normalizeMcpPolicyWritePlan(value) {
   };
 }
 function normalizeMcpPolicySemanticDiff(value) {
-  const record2 = isRecord$7(value) ? value : {};
+  const record2 = isRecord$8(value) ? value : {};
   const additionCount = record2["additionCount"];
   const replacementCount = record2["replacementCount"];
   const removalCount = record2["removalCount"];
@@ -23979,7 +23979,7 @@ function normalizeMcpPolicySemanticDiff(value) {
   };
 }
 function normalizeMcpPolicyRequest(raw) {
-  const record2 = isRecord$7(raw) ? raw : {};
+  const record2 = isRecord$8(raw) ? raw : {};
   const expectedPolicyGeneration = record2["expectedPolicyGeneration"];
   return {
     requestId: typeof record2["requestId"] === "string" ? record2["requestId"] : "",
@@ -24035,7 +24035,7 @@ async function resolveMcpPolicyRequest(input) {
       isGuardHarnessActionErrorPayload(payloadBody) ? payloadBody : null
     );
   }
-  const record2 = isRecord$7(payloadBody) ? payloadBody : {};
+  const record2 = isRecord$8(payloadBody) ? payloadBody : {};
   return {
     resolved: record2["resolved"] === true,
     requestId: typeof record2["requestId"] === "string" ? record2["requestId"] : "",
@@ -24062,7 +24062,7 @@ async function beginApprovalGatePulseEnrollment(payload) {
     let code = null;
     try {
       const refused = await response.clone().json();
-      code = isRecord$7(refused) ? refused["error"] : null;
+      code = isRecord$8(refused) ? refused["error"] : null;
     } catch {
       code = null;
     }
@@ -24364,11 +24364,11 @@ class CloudRequestTimeoutError extends Error {
     this.name = "CloudRequestTimeoutError";
   }
 }
-function isRecord$6(value) {
+function isRecord$7(value) {
   return typeof value === "object" && value !== null;
 }
 function connectFlowFromPayload(value) {
-  if (!isRecord$6(value)) return null;
+  if (!isRecord$7(value)) return null;
   const connectUrl = typeof value.connect_url === "string" ? safeCloudConnectUrl(value.connect_url) : null;
   if (!connectUrl) return null;
   return {
@@ -24384,7 +24384,7 @@ function connectFlowFromPayload(value) {
   };
 }
 function parseGuardCloudConnectHttp(status, payload) {
-  const record2 = isRecord$6(payload) ? payload : {};
+  const record2 = isRecord$7(payload) ? payload : {};
   const dashboardUrl = typeof record2.dashboard_url === "string" ? safeCloudConnectUrl(record2.dashboard_url) : null;
   if (status === 409 && record2.error === "guard_cloud_connect_not_required") {
     return {
@@ -24422,7 +24422,7 @@ async function readCloudConnect(method, signal, enrollment = false) {
     payload = null;
   }
   const status = parseGuardCloudConnectHttp(response.status, payload);
-  if (enrollment && (!status.connect_required || !isRecord$6(payload) || !isRecord$6(payload.connect_flow) || payload.connect_flow.purpose !== "network_enrollment")) {
+  if (enrollment && (!status.connect_required || !isRecord$7(payload) || !isRecord$7(payload.connect_flow) || payload.connect_flow.purpose !== "network_enrollment")) {
     throw new Error("Guard could not verify the Clusters sign-in. Try again.");
   }
   return status;
@@ -29634,7 +29634,7 @@ function HomeInsightsMetrics({ analytics }) {
   const items = buildInsightMetrics(analytics, "compact");
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-2 gap-px border-t border-slate-100 bg-slate-100 sm:grid-cols-4", children: items.map((item, index) => renderInsightMetric(item, index, true)) });
 }
-function isRecord$5(value) {
+function isRecord$6(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function readString(value) {
@@ -29672,13 +29672,13 @@ function parseAuditActionResult(result) {
       tone: "warning"
     };
   }
-  const evaluation = isRecord$5(result.evaluation) ? result.evaluation : null;
+  const evaluation = isRecord$6(result.evaluation) ? result.evaluation : null;
   const decision = readString(evaluation?.decision) ?? readString(result.decision) ?? "monitor";
   const manifestPaths = readStringArray(result.manifest_paths);
   const lockfilePaths = readStringArray(result.lockfile_paths);
-  const inventory = isRecord$5(result.inventory) ? result.inventory : null;
+  const inventory = isRecord$6(result.inventory) ? result.inventory : null;
   const packageCount = typeof inventory?.packages === "number" ? inventory.packages : null;
-  const lockfileWarnings = Array.isArray(result.lockfile_warnings) ? result.lockfile_warnings.filter(isRecord$5) : [];
+  const lockfileWarnings = Array.isArray(result.lockfile_warnings) ? result.lockfile_warnings.filter(isRecord$6) : [];
   const lines = [];
   if (manifestPaths.length > 0) {
     lines.push(`Manifests scanned: ${manifestPaths.join(", ")}.`);
@@ -29732,7 +29732,7 @@ function parseTestActionResult(result) {
   const interceptProved = result.intercept_proved === true;
   const testedManagers = readStringArray(result.tested_managers);
   const pathRepairRequired = readStringArray(result.path_repair_required);
-  const managerResults = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$5) : [];
+  const managerResults = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$6) : [];
   const lines = [];
   for (const entry of managerResults) {
     const manager = readString(entry.manager) ?? "manager";
@@ -29766,18 +29766,18 @@ function parseTestActionResult(result) {
   };
 }
 function parsePackageFirewallActionResult(op, body) {
-  if (!isRecord$5(body)) {
+  if (!isRecord$6(body)) {
     return null;
   }
   let result;
-  if (isRecord$5(body.result)) {
+  if (isRecord$6(body.result)) {
     result = body.result;
-  } else if (isRecord$5(body.result_detail)) {
+  } else if (isRecord$6(body.result_detail)) {
     result = body.result_detail;
   } else {
     result = body;
   }
-  if (!isRecord$5(result)) {
+  if (!isRecord$6(result)) {
     return null;
   }
   if (op === "audit") {
@@ -29786,7 +29786,7 @@ function parsePackageFirewallActionResult(op, body) {
   if (op === "repair") {
     const pathRepairRequired = readStringArray(result.path_repair_required);
     if (pathRepairRequired.length > 0) {
-      const profile = isRecord$5(result.profile) ? result.profile : null;
+      const profile = isRecord$6(result.profile) ? result.profile : null;
       const manualPathRequired = profile?.manual_path_required === true;
       return {
         emptyState: false,
@@ -29808,13 +29808,13 @@ function parsePackageFirewallActionResult(op, body) {
   return null;
 }
 function readActionResultRecord(body) {
-  if (!isRecord$5(body)) {
+  if (!isRecord$6(body)) {
     return null;
   }
-  if (isRecord$5(body.result_detail)) {
+  if (isRecord$6(body.result_detail)) {
     return body.result_detail;
   }
-  if (isRecord$5(body.result)) {
+  if (isRecord$6(body.result)) {
     return body.result;
   }
   return body;
@@ -29843,7 +29843,7 @@ function parseInterceptProofSnapshot(body) {
   if (result === null) {
     return null;
   }
-  const managerResultsRaw = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$5) : [];
+  const managerResultsRaw = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$6) : [];
   const testedManagers = readStringArray(result.tested_managers);
   const pathRepairRequired = readStringArray(result.path_repair_required);
   const interceptProved = result.intercept_proved === true;
@@ -29852,7 +29852,7 @@ function parseInterceptProofSnapshot(body) {
   if (!hasProofContext && result.intercept_proved === void 0) {
     return null;
   }
-  const receipt = isRecord$5(body) && isRecord$5(body.receipt) ? body.receipt : null;
+  const receipt = isRecord$6(body) && isRecord$6(body.receipt) ? body.receipt : null;
   const receiptId = receipt !== null ? readString(receipt.id) : null;
   const timestamp2 = receipt !== null ? readString(receipt.timestamp) : null;
   const summary = interceptProved ? "Intercept test proved Guard blocked the package manager call." : "Intercept test finished without full proof. Review manager details below.";
@@ -32893,9 +32893,9 @@ const REUSE_STATUSES$1 = ["accepted", "rejected", "not-applicable"];
 const DIMENSIONS = ["harness", "extension", "rule"];
 const STABLE_ID = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-function completeCommandFeedback(current, activityId, outcome) {
+function completeCommandFeedback(current, activityId, outcome2) {
   if (current.kind !== "saving" || current.activity_id !== activityId) return current;
-  return { ...outcome, activity_id: activityId };
+  return { ...outcome2, activity_id: activityId };
 }
 const DEFAULT_COMMAND_ACTIVITY_FILTERS = {
   limit: 50,
@@ -35557,16 +35557,16 @@ async function blockRequestsOnce(groups, lookup, resolve) {
   }
   return { blocked, failed: failures.size, reasons: reasons2, failedIds: [...failures.keys()] };
 }
-function bulkBlockSummary(outcome) {
-  const unit = outcome.blocked === 1 ? "request" : "requests";
-  return `${outcome.blocked} ${unit} blocked.`;
+function bulkBlockSummary(outcome2) {
+  const unit = outcome2.blocked === 1 ? "request" : "requests";
+  return `${outcome2.blocked} ${unit} blocked.`;
 }
-function bulkBlockFailureMessage(outcome) {
-  const reason = outcome.reasons.length > 0 ? ` ${outcome.reasons.join(" ")}` : "";
-  if (outcome.blocked === 0) {
+function bulkBlockFailureMessage(outcome2) {
+  const reason = outcome2.reasons.length > 0 ? ` ${outcome2.reasons.join(" ")}` : "";
+  if (outcome2.blocked === 0) {
     return `Guard could not block the selected requests. Open them to block them one at a time.${reason}`;
   }
-  return `${outcome.blocked} blocked, ${outcome.failed} failed. Open the failed requests to block them one at a time.${reason}`;
+  return `${outcome2.blocked} blocked, ${outcome2.failed} failed. Open the failed requests to block them one at a time.${reason}`;
 }
 function shouldShowBulkGatePrompt(input) {
   return input.hasBulkHandler && !input.gateReady && input.eligibleActionCount >= 2;
@@ -39434,10 +39434,10 @@ function useExtensionAuthorityWatch(input) {
     if (checking) return;
     setChecking(true);
     setCheckResult(null);
-    void refresh().then((outcome) => {
+    void refresh().then((outcome2) => {
       if (!mounted.current) return;
       setChecking(false);
-      setCheckResult(outcome === "available" ? null : outcome);
+      setCheckResult(outcome2 === "available" ? null : outcome2);
     });
   }, [checking, refresh]);
   return { effective, approvalGate: liveGate ?? input.approvalGate, loadFailed, checking, checkResult, noOption, checkAgain };
@@ -39922,7 +39922,7 @@ function ApprovalExtensionRecommendationCard(props) {
             reason: "approved in review; extension setting allowed",
             persistExactAction
           });
-          const outcome = await approveWithExtensionAllow(
+          const outcome2 = await approveWithExtensionAllow(
             {
               ...defaultExtensionAllowDeps,
               resolve: async (proof) => {
@@ -39936,10 +39936,10 @@ function ApprovalExtensionRecommendationCard(props) {
             credentials
           );
           setConfirmOpen(false);
-          if (outcome.status === "approved") {
+          if (outcome2.status === "approved") {
             onApproved(copy.successMessage);
           } else {
-            setSavedMessage(outcome.message);
+            setSavedMessage(outcome2.message);
           }
         } catch (caught) {
           setError(extensionAllowFailureMessage(caught));
@@ -42434,7 +42434,7 @@ function discoveryFailureMessage(error, fallback) {
 }
 const CLI_ID_PATTERN = /^local-cli\.[a-z0-9]+(?:-[a-z0-9]+){0,8}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
-function isRecord$4(value) {
+function isRecord$5(value) {
   return typeof value === "object" && value !== null;
 }
 function requiredString(value, field) {
@@ -42509,7 +42509,7 @@ function discoveryPollDelay(poll) {
 }
 async function waitForDiscoveryJob(cliId, initialJob, signal, readJson2) {
   const normalize = (body) => {
-    if (!isRecord$4(body) || typeof body.job_id !== "string" || !/^[a-f0-9]{32}$/.test(body.job_id) || body.cli_id !== cliId || !["running", "cancelling", "complete", "cancelled", "failed"].includes(String(body.state))) {
+    if (!isRecord$5(body) || typeof body.job_id !== "string" || !/^[a-f0-9]{32}$/.test(body.job_id) || body.cli_id !== cliId || !["running", "cancelling", "complete", "cancelled", "failed"].includes(String(body.state))) {
       throw new DiscoveryFailure("discovery_progress_invalid", "Guard could not read this discovery's progress. Reload this page, then try again.");
     }
     return body;
@@ -42670,7 +42670,7 @@ function normalizeCapabilityFields(value) {
   return result;
 }
 function normalizeMcpClassification(value) {
-  if (!isRecord$4(value) || value.schema_version !== "guard.mcp-classification.v1" || value.advisory_only !== true || !["reviewed-mapping", "limited"].includes(String(value.confidence))) return void 0;
+  if (!isRecord$5(value) || value.schema_version !== "guard.mcp-classification.v1" || value.advisory_only !== true || !["reviewed-mapping", "limited"].includes(String(value.confidence))) return void 0;
   const labels = [value.effect, value.data, value.destination, value.reversibility];
   if (!labels.every((label) => typeof label === "string" && /^[a-z-]{1,40}$/.test(label))) return void 0;
   const codes = (list2) => Array.isArray(list2) && list2.length <= 16 && list2.every((code) => typeof code === "string" && /^[a-z0-9:-]{1,80}$/.test(code));
@@ -42686,7 +42686,7 @@ function normalizeMcpClassification(value) {
   };
 }
 function normalizeLocalCliItem(value) {
-  if (!isRecord$4(value)) throw new Error("Invalid local CLI item");
+  if (!isRecord$5(value)) throw new Error("Invalid local CLI item");
   const cliId = requiredString(value.cli_id, "id");
   if (!isLocalCliId(cliId)) throw new Error("Invalid local CLI id");
   const identityHash = requiredString(value.identity_hash, "identity");
@@ -42729,7 +42729,7 @@ function normalizeLocalCliItem(value) {
   };
 }
 function normalizeMcpCatalog(value) {
-  if (!isRecord$4(value) || typeof value.complete !== "boolean" || typeof value.stale !== "boolean") return null;
+  if (!isRecord$5(value) || typeof value.complete !== "boolean" || typeof value.stale !== "boolean") return null;
   const count2 = (candidate) => typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate >= 0 && candidate <= 1e4;
   if (!count2(value.pages) || !count2(value.listed_count) || !count2(value.known_count)) return null;
   if (value.listed_count > value.known_count) return null;
@@ -42739,7 +42739,7 @@ function normalizeMcpCatalog(value) {
   if (value.complete && reason !== null) return null;
   const changes = normalizeMcpCatalogChanges(value.changes);
   const skills = value.skills_catalog;
-  const skillsCatalog = isRecord$4(skills) && typeof skills.declared === "boolean" && typeof skills.complete === "boolean" && typeof skills.stale === "boolean" && count2(skills.known_count) && skills.known_count <= 1e3 && skills.activation_supported === false ? {
+  const skillsCatalog = isRecord$5(skills) && typeof skills.declared === "boolean" && typeof skills.complete === "boolean" && typeof skills.stale === "boolean" && count2(skills.known_count) && skills.known_count <= 1e3 && skills.activation_supported === false ? {
     declared: skills.declared,
     complete: skills.complete,
     stale: skills.stale,
@@ -42764,7 +42764,7 @@ function normalizeMcpCatalog(value) {
   };
 }
 function normalizeProviderCatalog(value) {
-  if (!isRecord$4(value) || value.provider !== "composio" || value.coverage !== "discovery-subset" || value.account_binding !== "unverified" || typeof value.known_count !== "number" || !Number.isSafeInteger(value.known_count) || value.known_count < 1 || value.known_count > 1e4 || typeof value.full_schema_count !== "number" || !Number.isSafeInteger(value.full_schema_count) || value.full_schema_count < 0 || value.full_schema_count > value.known_count || typeof value.updated_at !== "string" || !Number.isFinite(Date.parse(value.updated_at))) return void 0;
+  if (!isRecord$5(value) || value.provider !== "composio" || value.coverage !== "discovery-subset" || value.account_binding !== "unverified" || typeof value.known_count !== "number" || !Number.isSafeInteger(value.known_count) || value.known_count < 1 || value.known_count > 1e4 || typeof value.full_schema_count !== "number" || !Number.isSafeInteger(value.full_schema_count) || value.full_schema_count < 0 || value.full_schema_count > value.known_count || typeof value.updated_at !== "string" || !Number.isFinite(Date.parse(value.updated_at))) return void 0;
   return {
     provider: "composio",
     known_count: value.known_count,
@@ -42775,7 +42775,7 @@ function normalizeProviderCatalog(value) {
   };
 }
 function normalizeMcpCatalogChanges(value) {
-  if (!isRecord$4(value)) return void 0;
+  if (!isRecord$5(value)) return void 0;
   const result = { added: [], changed: [], removed: [], stale: [] };
   for (const key of ["added", "changed", "removed", "stale"]) {
     const names = value[key];
@@ -42787,7 +42787,7 @@ function normalizeMcpCatalogChanges(value) {
   return result;
 }
 function normalizeContinuity(value) {
-  if (!isRecord$4(value)) return null;
+  if (!isRecord$5(value)) return null;
   const status = value.status;
   if (status !== "applied" && status !== "pending_observation" && status !== "changed_identity" && status !== "locally_overridden" && status !== "removed" && status !== "stale") return null;
   return {
@@ -42824,7 +42824,7 @@ function optionalSourceLabel(value) {
   return value.trim().slice(0, 120) || null;
 }
 function normalizeLocalCliCommand(value) {
-  if (!isRecord$4(value)) throw new Error("Invalid local CLI command");
+  if (!isRecord$5(value)) throw new Error("Invalid local CLI command");
   const state = value.state;
   if (state !== "inherit" && state !== "allow" && state !== "review" && state !== "block") {
     throw new Error("Invalid local CLI command state");
@@ -42845,8 +42845,8 @@ function normalizeLocalCliCommand(value) {
   };
 }
 function normalizeLocalCliList(value) {
-  if (!isRecord$4(value)) throw new Error("Invalid local CLI list");
-  const cloud = isRecord$4(value.cloud) ? value.cloud : {};
+  if (!isRecord$5(value)) throw new Error("Invalid local CLI list");
+  const cloud = isRecord$5(value.cloud) ? value.cloud : {};
   const items = Array.isArray(value.items) ? value.items.flatMap((entry) => {
     try {
       return [normalizeLocalCliItem(entry)];
@@ -42866,9 +42866,9 @@ function normalizeLocalCliList(value) {
   const discoveryIssue = value.discovery_issue;
   const hostInventory = normalizeCodexHostInventory(value.host_inventory);
   let nativePublication;
-  if (isRecord$4(publication) && publication.revision === revision2 && (publication.state === "pending" || publication.state === "failed" || publication.state === "unavailable")) {
+  if (isRecord$5(publication) && publication.revision === revision2 && (publication.state === "pending" || publication.state === "failed" || publication.state === "unavailable")) {
     nativePublication = { state: publication.state, revision: revision2 };
-  } else if (isRecord$4(publication) && publication.state === "acknowledged" && publication.revision === revision2 && typeof publication.generation === "number" && Number.isSafeInteger(publication.generation) && publication.generation > 0 && typeof publication.policy_digest === "string" && /^[a-f0-9]{64}$/.test(publication.policy_digest)) {
+  } else if (isRecord$5(publication) && publication.state === "acknowledged" && publication.revision === revision2 && typeof publication.generation === "number" && Number.isSafeInteger(publication.generation) && publication.generation > 0 && typeof publication.policy_digest === "string" && /^[a-f0-9]{64}$/.test(publication.policy_digest)) {
     nativePublication = { state: "acknowledged", revision: revision2, generation: publication.generation };
   }
   return {
@@ -43069,7 +43069,7 @@ function suggestionMatchesQuery(item, needle) {
 async function readJson(response) {
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    const record2 = isRecord$4(payload) ? payload : {};
+    const record2 = isRecord$5(payload) ? payload : {};
     const code = typeof record2.error === "string" ? record2.error : "local_cli_request_failed";
     const message = typeof record2.message === "string" && record2.message.trim() ? record2.message : response.status === 401 ? "Guard could not confirm this dashboard session. Reload this page, then try again." : "Guard could not update this custom extension.";
     throw new LocalCliApiError(code, message);
@@ -43088,7 +43088,7 @@ async function previewLocalCliMutation(payload) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   }));
-  if (!isRecord$4(body)) throw new Error("Invalid local CLI preview");
+  if (!isRecord$5(body)) throw new Error("Invalid local CLI preview");
   return { summary: requiredString(body.summary, "summary") };
 }
 async function recognizeLocalCli(command, options) {
@@ -43101,7 +43101,7 @@ async function recognizeLocalCli(command, options) {
       ...options?.refresh ? { refresh: true } : {}
     })
   }));
-  if (!isRecord$4(body)) throw new Error("Invalid local CLI recognition");
+  if (!isRecord$5(body)) throw new Error("Invalid local CLI recognition");
   const item = normalizeLocalCliItem(body.item);
   return {
     item,
@@ -43183,9 +43183,9 @@ async function fetchMcpProviderActions(cliId, options) {
       ...options.catalogToken ? { catalog_token: options.catalogToken } : {}
     })
   }));
-  if (!isRecord$4(body) || body.cli_id !== cliId || body.coverage !== "discovery-subset" || !Array.isArray(body.actions) || body.actions.length > 50 || typeof body.catalog_token !== "string" || !SHA256_PATTERN.test(body.catalog_token)) throw new Error("Invalid provider action inventory");
+  if (!isRecord$5(body) || body.cli_id !== cliId || body.coverage !== "discovery-subset" || !Array.isArray(body.actions) || body.actions.length > 50 || typeof body.catalog_token !== "string" || !SHA256_PATTERN.test(body.catalog_token)) throw new Error("Invalid provider action inventory");
   const actions = body.actions.map((entry) => {
-    if (!isRecord$4(entry) || typeof entry.tool_slug !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.tool_slug) || typeof entry.toolkit !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.toolkit) || typeof entry.description !== "string" || entry.description.length > 2e3 || typeof entry.full_schema !== "boolean" || !["review", "block"].includes(String(entry.permission_state)) || entry.allow_supported !== false || entry.account_binding !== "unverified" || typeof entry.revision !== "number" || !Number.isSafeInteger(entry.revision) || entry.revision < 1 || typeof entry.updated_at !== "string" || !Number.isFinite(Date.parse(entry.updated_at))) {
+    if (!isRecord$5(entry) || typeof entry.tool_slug !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.tool_slug) || typeof entry.toolkit !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.toolkit) || typeof entry.description !== "string" || entry.description.length > 2e3 || typeof entry.full_schema !== "boolean" || !["review", "block"].includes(String(entry.permission_state)) || entry.allow_supported !== false || entry.account_binding !== "unverified" || typeof entry.revision !== "number" || !Number.isSafeInteger(entry.revision) || entry.revision < 1 || typeof entry.updated_at !== "string" || !Number.isFinite(Date.parse(entry.updated_at))) {
       throw new Error("Invalid provider action evidence");
     }
     return {
@@ -45631,14 +45631,14 @@ const ANSWER_ERRORS = {
   effect_review_not_pending: "This review was already answered or is no longer waiting. Refresh to see the current list.",
   effect_request_invalid: "Guard could not read this answer. Refresh and try again."
 };
-function isRecord$3(value) {
+function isRecord$4(value) {
   return value != null && typeof value === "object" && !Array.isArray(value);
 }
 function isChoice(value) {
   return typeof value === "string" && CHOICES.includes(value);
 }
 function readEffectReview(value) {
-  if (!isRecord$3(value) || !isRecord$3(value.preview)) return null;
+  if (!isRecord$4(value) || !isRecord$4(value.preview)) return null;
   const { preview } = value;
   const items = preview.items;
   const choices = value.choices;
@@ -45664,13 +45664,13 @@ async function fetchEffectReviews() {
   const response = await fetchGuardApi("/v1/effects/reviews");
   if (response.status === 404) return [];
   const payload = await response.json().catch(() => null);
-  if (!response.ok || !isRecord$3(payload) || !Array.isArray(payload.reviews)) {
+  if (!response.ok || !isRecord$4(payload) || !Array.isArray(payload.reviews)) {
     throw new Error("Effect reviews could not be loaded. Refresh to try again.");
   }
   return payload.reviews.map(readEffectReview).filter((review) => review != null);
 }
 function failure(response, payload, fallback = "Guard could not save this answer. Nothing was released.") {
-  const code = isRecord$3(payload) && typeof payload.error === "string" && Object.hasOwn(ANSWER_ERRORS, payload.error) ? payload.error : "effect_answer_failed";
+  const code = isRecord$4(payload) && typeof payload.error === "string" && Object.hasOwn(ANSWER_ERRORS, payload.error) ? payload.error : "effect_answer_failed";
   return new GuardHarnessActionError(response.status, { error: code, message: ANSWER_ERRORS[code] ?? fallback });
 }
 function needsFreshCode(error) {
@@ -45684,8 +45684,8 @@ async function openEffectChallenge(input) {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw failure(response, payload);
-  const challenge = isRecord$3(payload) ? payload.challenge : null;
-  if (!isRecord$3(challenge) || typeof challenge.requestId !== "string" || challenge.requestId !== input.reviewId || typeof challenge.schema !== "string" || typeof challenge.purpose !== "string" || typeof challenge.subject !== "string" || typeof challenge.nonce !== "string" || typeof challenge.expiresAt !== "number") {
+  const challenge = isRecord$4(payload) ? payload.challenge : null;
+  if (!isRecord$4(challenge) || typeof challenge.requestId !== "string" || challenge.requestId !== input.reviewId || typeof challenge.schema !== "string" || typeof challenge.purpose !== "string" || typeof challenge.subject !== "string" || typeof challenge.nonce !== "string" || typeof challenge.expiresAt !== "number") {
     throw new Error("Guard did not issue a confirmation for this answer. Refresh and try again.");
   }
   return {
@@ -45711,14 +45711,14 @@ async function answerEffectReview(input) {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw failure(response, payload);
-  const review = isRecord$3(payload) ? readEffectReview(payload.review) : null;
-  if (!isRecord$3(payload) || payload.answered !== true || review == null || review.reviewId !== input.reviewId || typeof payload.released !== "boolean") {
+  const review = isRecord$4(payload) ? readEffectReview(payload.review) : null;
+  if (!isRecord$4(payload) || payload.answered !== true || review == null || review.reviewId !== input.reviewId || typeof payload.released !== "boolean") {
     throw new Error("Guard did not confirm this answer. Refresh before trying again.");
   }
   return { released: payload.released, review };
 }
 function readEffectDecision(value) {
-  if (!isRecord$3(value) || typeof value.decisionId !== "string" || !isChoice(value.choice) || typeof value.effectClass !== "string" || typeof value.effectKey !== "string" || value.effectDigest != null && typeof value.effectDigest !== "string" || typeof value.createdAt !== "string") {
+  if (!isRecord$4(value) || typeof value.decisionId !== "string" || !isChoice(value.choice) || typeof value.effectClass !== "string" || typeof value.effectKey !== "string" || value.effectDigest != null && typeof value.effectDigest !== "string" || typeof value.createdAt !== "string") {
     return null;
   }
   return {
@@ -45734,7 +45734,7 @@ async function fetchEffectDecisions() {
   const response = await fetchGuardApi("/v1/effects/decisions");
   if (response.status === 404) return [];
   const payload = await response.json().catch(() => null);
-  if (!response.ok || !isRecord$3(payload) || !Array.isArray(payload.decisions)) {
+  if (!response.ok || !isRecord$4(payload) || !Array.isArray(payload.decisions)) {
     throw new Error("Saved effect answers could not be loaded. Try again.");
   }
   return payload.decisions.map(readEffectDecision).filter((decision) => decision != null);
@@ -45751,7 +45751,7 @@ async function removeEffectDecision(input) {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw failure(response, payload, "Guard could not remove this answer. It still applies.");
-  if (!isRecord$3(payload) || typeof payload.removed !== "boolean") {
+  if (!isRecord$4(payload) || typeof payload.removed !== "boolean") {
     throw new Error("Guard did not confirm the removal. Refresh before trying again.");
   }
   return payload.removed;
@@ -46058,14 +46058,14 @@ function EffectReviewsPanel(props) {
     decisions
   ] });
 }
-function isRecord$2(value) {
+function isRecord$3(value) {
   return value != null && typeof value === "object" && !Array.isArray(value);
 }
 function count(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 function counts(value) {
-  if (!isRecord$2(value)) return {};
+  if (!isRecord$3(value)) return {};
   const out = {};
   for (const [name, item] of Object.entries(value)) out[name] = count(item);
   return out;
@@ -46078,11 +46078,11 @@ function seconds(value) {
   return at == null ? null : at * 1e3;
 }
 function readChanges(value) {
-  if (!isRecord$2(value)) return null;
+  if (!isRecord$3(value)) return null;
   const paths = {};
-  if (isRecord$2(value.paths)) {
+  if (isRecord$3(value.paths)) {
     for (const [name, split2] of Object.entries(value.paths)) {
-      if (isRecord$2(split2)) paths[name] = { created: count(split2.created), replaced: count(split2.replaced) };
+      if (isRecord$3(split2)) paths[name] = { created: count(split2.created), replaced: count(split2.replaced) };
     }
   }
   return {
@@ -46095,7 +46095,7 @@ function readChanges(value) {
   };
 }
 function readEffectSession(value) {
-  if (!isRecord$2(value) || typeof value.session !== "string") return null;
+  if (!isRecord$3(value) || typeof value.session !== "string") return null;
   return {
     session: value.session,
     journal: typeof value.journal === "string" ? value.journal : null,
@@ -46117,7 +46117,7 @@ async function fetchEffectSessions() {
   const response = await fetchGuardApi("/v1/effects/sessions");
   if (response.status === 404) return [];
   const payload = await response.json().catch(() => null);
-  if (!response.ok || !isRecord$2(payload) || !Array.isArray(payload.sessions)) {
+  if (!response.ok || !isRecord$3(payload) || !Array.isArray(payload.sessions)) {
     throw new Error("Session effects could not be loaded. Try again.");
   }
   return payload.sessions.map(readEffectSession).filter((item) => item != null);
@@ -46248,6 +46248,153 @@ function EffectSessionsPanel(props) {
       " ",
       /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-xs", children: "hol-guard effects summary" }),
       " to see every session."
+    ] }) : null
+  ] });
+}
+const OUTCOMES = ["silent", "notify", "held", "denied"];
+function isRecord$2(value) {
+  return value != null && typeof value === "object" && !Array.isArray(value);
+}
+function outcome(value) {
+  return typeof value === "string" && OUTCOMES.includes(value) ? value : null;
+}
+function strings(value) {
+  return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+}
+function readRule(value) {
+  if (!isRecord$2(value) || typeof value.id !== "string") return null;
+  const ruled = outcome(value.outcome);
+  if (ruled == null) return null;
+  const targets = typeof value.targets === "number" && Number.isSafeInteger(value.targets) && value.targets >= 0 ? value.targets : null;
+  return { id: value.id, classes: strings(value.classes), selects: strings(value.selects), targets, outcome: ruled };
+}
+function readDocument(value) {
+  if (!isRecord$2(value) || typeof value.id !== "string") return null;
+  const rules = Array.isArray(value.rules) ? value.rules.map(readRule) : [];
+  return {
+    id: value.id,
+    source: typeof value.source === "string" ? value.source : "",
+    rules: rules.filter((rule2) => rule2 != null)
+  };
+}
+function readClass(value) {
+  if (!isRecord$2(value) || typeof value.class !== "string") return null;
+  const fallback = outcome(value.default);
+  if (fallback == null) return null;
+  return {
+    id: value.class,
+    summary: typeof value.summary === "string" ? value.summary : "",
+    default: fallback,
+    relaxable: value.relaxable === true,
+    outcome: outcome(value.outcome),
+    strict: outcome(value.strict)
+  };
+}
+function readEffectPolicy(value) {
+  if (!isRecord$2(value)) return null;
+  const state = value.state === "loaded" || value.state === "invalid" ? value.state : "none";
+  const policies = Array.isArray(value.policies) ? value.policies.map(readDocument) : [];
+  const classes = Array.isArray(value.classes) ? value.classes.map(readClass) : [];
+  return {
+    state,
+    error: typeof value.error === "string" ? value.error : null,
+    policies: policies.filter((item) => item != null),
+    classes: classes.filter((item) => item != null)
+  };
+}
+async function fetchEffectPolicy() {
+  const response = await fetchGuardApi("/v1/effects/policy");
+  const payload = await response.json().catch(() => null);
+  const view = response.ok ? readEffectPolicy(payload) : null;
+  if (view == null) throw new Error("The effect policy could not be loaded. Try again.");
+  return view;
+}
+const SAID = {
+  silent: "pass silently",
+  notify: "pass and show a notice",
+  held: "wait for you",
+  denied: "are refused"
+};
+function ruleSentence(rule2) {
+  const scope = rule2.targets == null ? "for any target" : rule2.targets === 0 ? "for no target, so the rule never applies" : `for ${rule2.targets} named target${rule2.targets === 1 ? "" : "s"}`;
+  const same = rule2.selects.length === rule2.classes.length && rule2.selects.every((item, index) => item === rule2.classes[index]);
+  const picked = same ? "" : rule2.selects.length === 0 ? " (selects no class)" : ` (selects ${rule2.selects.join(", ")})`;
+  return `${rule2.classes.join(", ")}${picked}: ${SAID[rule2.outcome]}, ${scope}.`;
+}
+function EffectPolicyPanel(props) {
+  const [view, setView] = reactExports.useState(props.initial ?? null);
+  const [error, setError] = reactExports.useState(null);
+  const [generation, setGeneration] = reactExports.useState(0);
+  const load = props.load ?? fetchEffectPolicy;
+  reactExports.useEffect(() => {
+    let alive = true;
+    load().then((next) => {
+      if (!alive) return;
+      setView(next);
+      setError(null);
+    }, (failure2) => {
+      if (alive) setError(failure2 instanceof Error ? failure2.message : "The effect policy could not be loaded.");
+    });
+    return () => {
+      alive = false;
+    };
+  }, [load, generation]);
+  if (error == null && (view == null || view.state === "none")) return null;
+  const changed2 = view?.classes.filter((item) => item.outcome != null && item.outcome !== item.default) ?? [];
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-policy-title", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-policy-title", className: "text-lg font-semibold text-brand-dark", children: "Your effect rules" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "max-w-prose text-sm leading-6 text-brand-dark/75", children: [
+      "Rules from ",
+      /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-xs", children: "effect-policies-v1.json" }),
+      " in the Guard home. Edit that file to change them; ",
+      /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-xs", children: "hol-guard effects policy" }),
+      " prints the same view."
+    ] }),
+    error ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alert", className: "flex flex-wrap items-center gap-3 text-sm text-brand-dark", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: error }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setGeneration((value) => value + 1), children: "Try again" })
+    ] }) : null,
+    view?.state === "invalid" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", className: "max-w-prose text-sm leading-6 text-brand-dark", children: [
+      "The policy file does not load (",
+      view.error ?? "unknown error",
+      "). No new sandbox network session can open until you fix or remove it."
+    ] }) : null,
+    view?.policies.map((policy) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-1 rounded-lg border border-slate-200 p-3 text-sm", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-semibold text-brand-dark", children: [
+        policy.id,
+        " ",
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-normal text-brand-dark/70", children: [
+          "(",
+          policy.source,
+          ")"
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-1", children: policy.rules.map((rule2) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "text-brand-dark/85", children: ruleSentence(rule2) }, rule2.id)) })
+    ] }, policy.id)),
+    changed2.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "max-w-prose text-sm leading-6 text-brand-dark/85", children: [
+      "Changed from the defaults for effects with no named target: ",
+      changed2.map((item) => `${item.id} (${SAID[item.outcome ?? item.default]})`).join(", "),
+      "."
+    ] }) : null,
+    view != null && view.state !== "invalid" && view.classes.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-sm text-brand-dark/85", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium text-brand-dark", children: "Every class, with and without the strict preset" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-prose", children: "Outcomes are for an effect with no named target while someone can answer. A rule for named targets can still change those targets, and an unattended host ignores a rule that relaxes a class held by default." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2 overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "min-w-full text-left text-xs", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "text-brand-dark/70", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 pr-3 font-medium", children: "Class" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 pr-3 font-medium", children: "Default" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 pr-3 font-medium", children: "Rules may relax it" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 pr-3 font-medium", children: "With your rules" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 font-medium", children: "With the strict preset" })
+        ] }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: view.classes.map((item) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-t border-slate-100", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1 pr-3 font-mono", children: item.id }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1 pr-3", children: item.default }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1 pr-3", children: item.relaxable ? "yes" : "no" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1 pr-3", children: item.outcome ?? "none" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1", children: item.strict ?? "none" })
+        ] }, item.id)) })
+      ] }) })
     ] }) : null
   ] });
 }
@@ -47536,11 +47683,11 @@ function App() {
       };
     })();
     latestRefresh.current = refresh;
-    const outcome = await refresh;
-    if (requireComplete && !outcome.complete) {
+    const outcome2 = await refresh;
+    if (requireComplete && !outcome2.complete) {
       throw new Error("Guard could not refresh every dashboard view.");
     }
-    return outcome.snapshot;
+    return outcome2.snapshot;
   }, [setRuntime, setRequests, setReceipts, setPolicies, setInventory]);
   const refreshStateWithoutResult = reactExports.useCallback(async (requireComplete = false) => {
     await refreshStateAfterAction(requireComplete);
@@ -47729,13 +47876,13 @@ function App() {
     resolutionInFlight.current = true;
     const queued = new Map((requests.kind === "ready" ? requests.items : []).map((item) => [item.request_id, item]));
     try {
-      const outcome = await blockRequestsOnce(selected, (id2) => queued.get(id2), resolveRequestWithQueueResult);
+      const outcome2 = await blockRequestsOnce(selected, (id2) => queued.get(id2), resolveRequestWithQueueResult);
       resolutionInFlight.current = false;
       await refreshStateAfterAction();
-      if (outcome.failed > 0) {
-        throw new BulkBlockError(bulkBlockFailureMessage(outcome), outcome.failedIds);
+      if (outcome2.failed > 0) {
+        throw new BulkBlockError(bulkBlockFailureMessage(outcome2), outcome2.failedIds);
       }
-      setResolutionMessage(bulkBlockSummary(outcome));
+      setResolutionMessage(bulkBlockSummary(outcome2));
     } finally {
       resolutionInFlight.current = false;
       bulkApproveInFlight.current = false;
@@ -47886,6 +48033,7 @@ function App() {
         homeContent: /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(EffectReviewsPanel, { approvalGate }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(EffectSessionsPanel, {}),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(EffectPolicyPanel, {}),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             HomeWorkspace,
             {
@@ -48155,7 +48303,7 @@ export {
   isApprovalProofSubmitDisabled as bT,
   buildApprovalProofCredentials as bU,
   changeCloudReviewSettings as bV,
-  isRecord$8 as bW,
+  isRecord$9 as bW,
   HiMiniArrowTopRightOnSquare as bX,
   engineLabel as bY,
   HiMiniPauseCircle as bZ,
