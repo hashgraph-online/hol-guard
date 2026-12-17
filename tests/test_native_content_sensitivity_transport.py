@@ -172,7 +172,7 @@ def test_harness_presentation_is_available_without_native_runtime(monkeypatch, t
     monkeypatch.setattr(structured, "native_render_cli", lambda *_args, **_kwargs: None)
     for harness in (" Pi_Coding_Agent ", "oh-my-pi"):
         overlay = structured.structured_outage_overlay(
-            harness=harness, event_name="PostToolUse", guard_home=tmp_path, deadline=None, load_config=lambda: None
+            harness=harness, event_name="PostToolUse", guard_home=tmp_path, deadline=None
         )
         assert overlay == structured.withhold_structured_destination({})
 

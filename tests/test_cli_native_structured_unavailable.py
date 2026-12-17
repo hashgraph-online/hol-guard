@@ -16,8 +16,6 @@ from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable
 from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
 from codex_plugin_scanner.guard.store import GuardStore
 
-STRUCTURED_OUTPUT_SETTING_PATH = "data_control.structured_output"
-
 
 @pytest.mark.usefixtures("native_hook_force")
 def test_native_cli_missing_worker_applies_the_resident_outage_projection(
@@ -58,68 +56,13 @@ def test_cli_missing_worker_withholds_with_an_earlier_resident(monkeypatch: pyte
     }
 
 
-def _structured_policy() -> tuple[dict[str, object], int]:
-    return {
-        "version": "hol-guard-structured-output-policy.v1",
-        "enabled": True,
-        "harnesses": ["pi", "omp"],
-        "event": "PostToolUse",
-        "destinationRole": "model_visible_tool_result",
-        "schema": {"fields": [{"path": ["note"], "role": "ordinary", "valueType": "string"}]},
-        "onMatch": "withhold",
-        "onUnsupported": "withhold",
-    }
-
-
 @dataclass
 class _Args:
     harness: str
     json: bool = True
 
 
-@dataclass
-class _ManagedPolicy:
-    settings: dict[str, object]
-    content_hash: str
-
-
-@dataclass
-class _Config:
-    managed_policy_status: str
-    managed_policy_hash: str | None
-    managed_locked_settings: tuple[str, ...]
-    managed_policy: _ManagedPolicy | None
-
-
-def _managed_config() -> _Config:
-    policy_hash = "a" * 64
-    return _Config(
-        managed_policy_status="active",
-        managed_policy_hash=policy_hash,
-        managed_locked_settings=(STRUCTURED_OUTPUT_SETTING_PATH,),
-        managed_policy=_ManagedPolicy(
-            settings={"data_control": {"structured_output": _structured_policy()}},
-            content_hash=policy_hash,
-        ),
-    )
-
-
-def _optional_config() -> _Config:
-    return _Config(
-        managed_policy_status="absent",
-        managed_policy_hash=None,
-        managed_locked_settings=(),
-        managed_policy=None,
-    )
-
-
-@dataclass
 class _OverlayWorker(HookWorkerNativeMixin):
-    config: _Config
-
-    def _load_config(self, _guard_home: Path, _workspace: Path | None) -> _Config:
-        return self.config
-
     def review_http_payload(self, **_kwargs: object) -> dict[str, object]:
         raise RuntimeError("injected native failure")
 
@@ -130,10 +73,19 @@ def _emit_unavailable(
     *,
     harness: str,
     event_name: str,
-    config: _Config,
+    destination_required: bool,
 ) -> tuple[dict[str, object], int]:
+    def render_outage(kind: str, requested_harness: str, params: dict[str, object], **_kwargs: object):
+        assert kind == "structured_outage"
+        assert requested_harness == harness
+        assert params["event_name"] == event_name
+        if destination_required:
+            return "document", hook_worker_unavailable.withhold_structured_destination({}), "active"
+        return "document", {}, "absent_config_checked"
+
     monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **_kwargs: None)
-    monkeypatch.setattr(authority, "HookWorker", lambda **_kwargs: _OverlayWorker(config))
+    monkeypatch.setattr(authority, "HookWorker", lambda **_kwargs: _OverlayWorker())
+    monkeypatch.setattr(hook_worker_unavailable, "native_render_cli", render_outage)
     context = HarnessContext(
         home_dir=tmp_path / "home",
         workspace_dir=tmp_path / "workspace",
@@ -164,7 +116,7 @@ def test_cli_native_unavailable_withholds_managed_posttool_destination(
         tmp_path,
         harness=harness,
         event_name="PostToolUse",
-        config=_managed_config(),
+        destination_required=True,
     )
 
     # PostToolUse unavailability is an allow envelope; rc mirrors verdict -> 0.
@@ -249,7 +201,7 @@ def test_cli_native_unavailable_keeps_optional_structured_destination_off(
         tmp_path,
         harness=harness,
         event_name="PostToolUse",
-        config=_optional_config(),
+        destination_required=False,
     )
 
     assert rc == 0
@@ -268,7 +220,7 @@ def test_cli_native_unavailable_blocks_the_prompt(
         tmp_path,
         harness="pi",
         event_name="UserPromptSubmit",
-        config=_optional_config(),
+        destination_required=False,
     )
 
     # pi/omp are envelope-driven: a preemptive (UserPromptSubmit) block rides
