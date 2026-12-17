@@ -55,6 +55,9 @@ fn a_lookup_that_could_print_other_text_does_not() {
         // Another server.
         "gh run list --repo git.example.com/example-org/widgets --json databaseId --jq '.[0].databaseId'",
         "gh api --hostname git.example.com repos/example-org/widgets/pulls/5 --jq .id",
+        "gh pr view https://git.example.com/example-org/widgets/pull/1 --json headRefOid --jq .headRefOid",
+        "gh issue view https://git.example.com/example-org/widgets/issues/1 --json number --jq .number",
+        "gh pr view git.example.com/example-org/widgets --json number --jq .number",
         // Another output form.
         "gh run list --json databaseId --template '{{.}}' --jq '.[0].databaseId'",
         "gh api -i repos/example-org/widgets/pulls/5 --jq .id",

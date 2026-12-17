@@ -62,7 +62,15 @@ fn stored<'a>(words: &[&'a str]) -> Option<&'a str> {
     let (mut json, mut expression) = (false, None);
     let mut words = words.iter();
     while let Some(&word) = words.next() {
-        if !word.starts_with('-') || listed(FLAGS, word) {
+        if !word.starts_with('-') {
+            // A URL or `HOST/OWNER/NAME` asks another server. Its answer is
+            // not an id GitHub assigned.
+            if word.contains("://") || word.matches('/').count() > 1 {
+                return None;
+            }
+            continue;
+        }
+        if listed(FLAGS, word) {
             continue;
         }
         let (option, value) = match word.split_once('=') {
