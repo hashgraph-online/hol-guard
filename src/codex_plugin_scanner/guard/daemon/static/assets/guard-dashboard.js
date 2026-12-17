@@ -46385,6 +46385,7 @@ function EffectPolicyPanel(props) {
     ] }) : null,
     view != null && view.state !== "invalid" && view.classes.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-sm text-brand-dark/85", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium text-brand-dark", children: "Every class, with and without the strict preset" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-prose", children: "Outcomes are for an effect with no named target while someone can answer. A rule for named targets can still change those targets, and an unattended host ignores a rule that relaxes a class held by default." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2 overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "min-w-full text-left text-xs", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "text-brand-dark/70", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 pr-3 font-medium", children: "Class" }),
