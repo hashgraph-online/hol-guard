@@ -12,7 +12,6 @@ from typing import Any, cast
 import pytest
 
 from codex_plugin_scanner.guard.approvals import apply_approval_resolution
-from codex_plugin_scanner.guard.codex_live_decision import complete_codex_live_decision
 from codex_plugin_scanner.guard.continuation_runtime_local import apply_local_approval_continuation
 from codex_plugin_scanner.guard.live_process_identity import (
     CODEX_BROWSER_WAIT_PROCESS_KEY,
@@ -51,9 +50,8 @@ def test_an_allow_once_passes_the_daemon_revalidation_and_resumes_the_hook(
     fresh_allow_authorized = _daemon_revalidates(worker, store, tmp_path, request_id)
     resolved = store.get_approval_request(request_id)
     assert resolved is not None
-    completed = complete_codex_live_decision(
-        store,
-        request_id=request_id,
+    completed = store.complete_codex_live_decision(
+        request_id,
         now=str(resolved["resolved_at"]),
         fresh_allow_authorized=fresh_allow_authorized,
     )
@@ -90,9 +88,8 @@ def test_a_silent_review_resumes_the_waiting_hook_after_a_cloud_review_allow(
     fresh_allow_authorized = _daemon_revalidates(worker, store, tmp_path, request_id)
     resolved = store.get_approval_request(request_id)
     assert resolved is not None
-    completed = complete_codex_live_decision(
-        store,
-        request_id=request_id,
+    completed = store.complete_codex_live_decision(
+        request_id,
         now=str(resolved["resolved_at"]),
         fresh_allow_authorized=fresh_allow_authorized,
     )
@@ -154,9 +151,8 @@ def test_allowing_a_waiting_codex_review_releases_the_hook(
     _allow_once(store, request_id, workspace)
     resolved = store.get_approval_request(request_id)
     assert resolved is not None
-    completed = complete_codex_live_decision(
-        store,
-        request_id=request_id,
+    completed = store.complete_codex_live_decision(
+        request_id,
         now=str(resolved["resolved_at"]),
         fresh_allow_authorized=True,
     )
@@ -267,6 +263,7 @@ def test_the_request_its_waiting_operation_and_resume_record_are_one_store_call(
     operation = store.get_guard_operation_for_approval_request(request_id)
     assert operation is not None
     assert operation["session_id"] == session["session_id"]
+    assert isinstance(operation["metadata"], dict)
     assert operation["metadata"]["codex_hook_waits_for_browser_approval"] is True
     with store._connect() as connection:
         resume = connection.execute(
@@ -345,7 +342,7 @@ def test_a_block_the_waiting_hook_already_completed_is_not_recorded_again_after_
         )
         resolved = store.get_approval_request(request_id)
         assert resolved is not None
-        completed = complete_codex_live_decision(store, request_id=request_id, now=str(resolved["resolved_at"]))
+        completed = store.complete_codex_live_decision(request_id, now=str(resolved["resolved_at"]))
         assert completed["completed"] is True, completed
     finally:
         bridge.kill()
@@ -407,6 +404,7 @@ def test_a_retry_folded_into_the_pending_row_releases_the_retrying_hook(
 
     retry = _review(worker, tmp_path, workspace, _live_wait())
     request_id = retry["approval_request_id"]
+    assert isinstance(request_id, str)
     assert request_id == first["approval_request_id"]
     operation = store.get_guard_operation_for_approval_request(request_id)
     assert operation is not None
@@ -417,9 +415,8 @@ def test_a_retry_folded_into_the_pending_row_releases_the_retrying_hook(
     _allow_once(store, request_id, workspace)
     resolved = store.get_approval_request(request_id)
     assert resolved is not None
-    completed = complete_codex_live_decision(
-        store,
-        request_id=request_id,
+    completed = store.complete_codex_live_decision(
+        request_id,
         now=str(resolved["resolved_at"]),
         fresh_allow_authorized=True,
     )

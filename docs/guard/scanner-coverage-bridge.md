@@ -24,6 +24,32 @@ host, install Guard, execute package code, or make a network request. A
 not prove that a user installed Guard, that a host version is supported, or that
 a live action was blocked.
 
+## Which host versions does the package declare?
+
+Check `packages[].hostFormat` in JSON or **Host compatibility** in Markdown.
+The package's own `version` stays separate. A static scan leaves `hostVersion`
+null because it never starts the host. A missing range can mean the author
+omitted it or used a range the scanner cannot safely display. It gives no
+compatibility guarantee and adds no trust points.
+
+The December 16, 2026 format review covered these declarations. The
+`reviewedOn` date records when the scanner adapter was checked.
+
+| Format | What to check |
+| --- | --- |
+| [OpenAI plugins](https://developers.openai.com/plugins/build/plugins) | Root portable manifest or the compatibility manifest under `.codex-plugin` |
+| [Claude Code](https://code.claude.com/docs/en/plugins-reference) | Manifest, marketplace components and `engines.claude-code` |
+| [Gemini CLI](https://geminicli.com/docs/extensions/reference/) | `gemini-extension.json`, MCP servers and hooks |
+| [Kimi Code](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/plugins.html) | `kimi.plugin.json`, commands, skills and session startup |
+| [OpenCode](https://opencode.ai/docs/plugins) | Project JSON or JSONC config and local plugin directories |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.md) | `engines.dsh` and each ordered `dsh.bundle.patch` file |
+
+`declaredHostRange` displays simple numeric engine ranges and wildcards.
+Peer dependencies and complex ranges need manual review. For portable plugins
+and MCP registry records, `specVersion` comes from the recognized schema URL.
+An MCP registry schema date describes the document format. Check the protocol
+negotiation separately to learn which protocol version a server supports.
+
 ## JSON shape
 
 JSON reports add an optional `guardCoverage` object only when a mapped runtime

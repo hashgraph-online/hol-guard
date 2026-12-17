@@ -3,7 +3,7 @@ import { p as planGuardHookRemoval, r as removeAllGuardHooks, a as GuardRepairRe
 import { f as filterSettingsBySearch, R as RISK_CONTROL_CONSEQUENCES } from "./app-catalog-B4VNRSTz.js";
 import { Q as QRCode } from "./index-CvgQ7WCf.js";
 import { F as Field, P as PULSE_INPUT_CLASS, p as pulseCooldownLabel, E as ErrorNote, a as PULSE_SITE_URL, b as PULSE_LABEL_CLASS, c as ProviderListPanel, B as BROWSER_AREA_HREF, I as IconTile, f as followExtensionsLink, d as fetchBrowserDrivers, e as BrowserProtectionApiError, g as browserErrorMessage, A as ACTION } from "./integrations-workspace-BHZ3Leoy.js";
-import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-C9-MNuhe.js";
+import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-BqJca-Pd.js";
 import { u as usesPromptContext, s as setSwarmContextTarget, a as useSwarmContextTarget } from "./swarm-handoff-BIqKreGh.js";
 import { C as CIGAR_TABS, a as cigarWaking, b as canStartCigar, c as cigarHomeCopy, d as cigarTabFromSearch } from "./workspace-model-BxcThTvD.js";
 function describeAffectedHarness(item) {
@@ -2743,7 +2743,7 @@ function accessSummary(review) {
   let notes = "Shared notes are off.";
   if (review.propose) notes = "It can read approved notes and suggest new ones for review.";
   else if (review.read) notes = "It can read approved notes only.";
-  return notes + (review.saved?.network_context_admission || review.saved?.network_context_workspace_id ? " Results may include reviewed Network context." : "");
+  return notes + (review.saved?.network_context_admission || review.saved?.network_context_workspace_id ? " Results may include reviewed Cluster context." : "");
 }
 function sameFiles(paths, reviewed) {
   return paths.length === reviewed.length && paths.every((path, index) => path === reviewed[index]);
@@ -9311,7 +9311,7 @@ function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeS
                 /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniBeaker, { className: "mt-0.5 h-5 w-5 shrink-0 text-brand-blue", "aria-hidden": "true" }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-medium text-brand-dark", children: [
-                    "Agent Networks ",
+                    "Agent Clusters ",
                     /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "warning", children: "Alpha" })
                   ] }),
                   /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-500", children: "Connect trusted local, cloud, and external agents through endpoint-encrypted envelopes. Guard keeps keys and approvals local. The broker can route metadata but cannot read conversation content." })
@@ -9320,8 +9320,8 @@ function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeS
               /* @__PURE__ */ jsxRuntimeExports.jsx(
                 SettingsToggleRow,
                 {
-                  label: "Enable Agent Networks",
-                  description: draft.network_alpha_eligible === true ? "Off by default. Turning this off stops new activity on this device and removes local relay credentials. Encrypted history stays here. Pair again to reconnect. To withdraw permission, open Guard Cloud → Settings → Security → Networks access." : "Requires an eligible Guard alpha release. Stable builds keep this unavailable.",
+                  label: "Enable Agent Clusters",
+                  description: draft.network_alpha_eligible === true ? "Off by default. Turning this off stops new activity on this device and removes local relay credentials. Encrypted history stays here. Pair again to reconnect. To withdraw permission, open Guard Cloud → Settings → Security → Clusters access." : "Requires an eligible Guard alpha release. Stable builds keep this unavailable.",
                   checked: draft.experimental_agent_networks_enabled === true,
                   disabled: draft.network_alpha_eligible !== true || saving || proofModalOpen,
                   onChange: (checked) => setDraft((current) => current ? { ...current, experimental_agent_networks_enabled: checked } : current)

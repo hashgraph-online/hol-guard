@@ -1,4 +1,4 @@
-//! The local Dashboard projection for experimental Network state.
+//! The local Dashboard projection for experimental Cluster state.
 use super::core::{invite_public_key, load};
 use super::*;
 

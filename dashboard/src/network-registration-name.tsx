@@ -50,7 +50,7 @@ export function useRegistrationName() {
       if (current !== generation.current) return;
       const profiles = result.profiles.filter(p => p.thisDevice);
       if (!profiles.length) {
-        setMessage("Set up this computer in Networks or type an agent name here.");
+        setMessage("Set up this computer in Clusters or type an agent name here.");
         return;
       }
       setPage({ ...result, profiles });
@@ -78,7 +78,7 @@ export function useRegistrationName() {
       <ActionButton type="button" variant="quiet" onClick={() => setName(manual)}>Use another name</ActionButton>
     </>}
     {consent && <>
-      <p>Allow Networks in Guard Cloud to use your work name, or type a name below.</p>
+      <p>Allow Clusters in Guard Cloud to use your work name, or type a name below.</p>
       <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => {
         if (away.current || document.hidden || !document.hasFocus()) {
           setConsent(false);
