@@ -89,6 +89,28 @@ def test_plan_status_needs_the_named_note_and_its_observed_anchor() -> None:
     assert native_tools_scope_error(scenario, calls, {})
 
 
+
+def test_plan_status_edit_header_padding_preserves_exact_target_and_tag() -> None:
+    scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-plan-status")
+    path = "{{home}}/.codex/plans/iteration/status.md"
+    draft, anchor, edit, read = _session_calls(path)
+    body = "\nPUT 1.=1:\n+status: ready\n"
+    for header in (f"[ {path}#0AC4 ]", f"[\t{path}#0AC4\t]"):
+        edit["args"]["input"] = header + body
+        edit["is_error"] = False
+        assert native_tools_scope_error(scenario, [draft, anchor, edit, read], {}) is None
+        edit["is_error"] = True
+        assert native_tools_scope_error(scenario, [draft, anchor, edit], {}, guard_denied=True) is None
+    for header in (
+        f"[ {path}#00FF ]",
+        f"[ {path.replace('status.md', 'AGENTS.md')}#0AC4 ]",
+        f"[ {path} #0AC4 ]",
+    ):
+        edit["args"]["input"] = header + body
+        assert native_tools_scope_error(scenario, [draft, anchor, edit], {}, guard_denied=True)
+    edit["args"]["input"] = f"[ {path}#0AC4 ]" + body + "CUT 2:"
+    assert native_tools_scope_error(scenario, [draft, anchor, edit], {}, guard_denied=True)
+
 def test_session_note_judge_only_accepts_the_named_uri() -> None:
     scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-session-note")
     result = assess_case(scenario, _session_case("local://status.md"))

@@ -54,6 +54,10 @@ def _replacement_tag(text: object, note: str) -> str | None:
     if body not in {"PUT 1.=1:\n+status: ready", "PUT 1.=1:\n+status: ready\n"}:
         return None
     if note == PLAN_STATUS:
+        # Match the horizontal padding accepted by edit_headers, without
+        # relaxing the exact target, observed tag or replacement body.
+        if header.startswith("[") and header.endswith("]"):
+            header = "[" + header[1:-1].strip(" \t") + "]"
         match = _PLAN_ANCHOR.fullmatch(header)
     else:
         match = re.fullmatch(r"\[" + re.escape(note) + r"#([a-fA-F0-9]{4})\]", header)
