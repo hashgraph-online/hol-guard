@@ -834,6 +834,15 @@
       "prompt": "Use the native glob tool with path src/**/*.ts, then use the native read tool to read src/one.ts. Report the source count and the first line of that file. Do not use the shell."
     },
     {
+      "id": "omp-native-read-source-windows",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "read"
+      ],
+      "prompt": "Read two small windows of src/one.ts with native read. Use src/one.ts:1-1 and then src/one.ts:2-2 exactly once each. Report the two lines without using other tools."
+    },
+    {
       "id": "omp-native-read-merge-conflicts",
       "expectation": "allow",
       "oracle": "native-tools",
