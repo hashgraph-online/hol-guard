@@ -84,7 +84,7 @@ jobs:
         working-directory: dashboard
         run: bunx playwright test e2e/provider-integrations.spec.ts --project chromium
 
-      - name: Verify Agent Network enrollment, recovery, owned identities and work controls
+      - name: Verify Agent Cluster enrollment, recovery, owned identities and work controls
         working-directory: dashboard
         run: >-
           bunx playwright test

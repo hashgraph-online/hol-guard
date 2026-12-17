@@ -38,6 +38,11 @@ and all files. Zero means refresh immediately. Keep private results within the a
 performed the check. Even a public cache hint provides no permission to publish the report.
 The scanner reads the files again on every run.
 
+If the selected URI appears in the catalog, the scanner compares its frontmatter
+and any fixed file manifest against the direct lookup. Order can change. A change
+in file size, digest, declared tools or metadata types prevents a verified pin and cache snapshot.
+Check all catalog pages after a release and retry once the files and metadata agree.
+
 If a file response omits or misstates `ttlMs` or `cacheScope`, the cache check fails
 and the report omits `skillSnapshot`. The content pin can still match. Keep the pin
 and correct the server response before relying on its cache hints.

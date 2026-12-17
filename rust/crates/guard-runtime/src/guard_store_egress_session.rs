@@ -94,6 +94,8 @@ struct Entry {
     /// The workspace variables the box gets, and those it does not. A
     /// session whose files or bindings changed is rebuilt, not reused.
     secrets: Secrets,
+    /// The placeholder the box self-check sends to prove the exchange.
+    self_check: Option<String>,
     /// The gate's `unattended` flag the releaser was built with. A changed
     /// flag rebuilds the session, so no restart is needed.
     unattended: bool,
@@ -322,6 +324,7 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
             gate.protected_refs.iter().cloned().collect(),
         );
         let mut exchanges = Exchanges::default();
+        let self_check = guard_egress_broker::self_check::bind(&mut exchanges);
         let secrets = secrets::deliver(
             files,
             &destinations,
@@ -346,7 +349,9 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
                 .then(|| package_verdicts(guard_home, Path::new(workspace))),
             effect_policy: effect_policy.clone(),
         };
-        let session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
+        let mut session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
+        // Each record names the journal session, joining connections with file changes.
+        session.journal = crate::effects_changes::journal(session_id);
         let session = hub.broker.open(session);
         hub.sessions.insert(
             key,
@@ -366,6 +371,7 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
                 cluster_namespace,
                 cloud_inputs,
                 secrets,
+                self_check,
                 unattended: gate.unattended,
             },
         );
@@ -399,13 +405,20 @@ fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> St
         "git_ssh_hosts": entry.git_ssh_hosts,
         "code_host_token": Host::parse(code_host::API_HOST)
             .is_some_and(|api| entry.session.context.credentials.lends_for(&api)),
-        "registry_tokens": registry_tokens(&entry.session.context.credentials),
+        // The npm key, `//host/path/`, of each registry lent a token: the box
+        // sets a placeholder under each, so npm never sends the person's own.
+        "registry_tokens": entry.session.context.credentials.registries()
+            .map(|(host, prefix)| format!("//{host}{prefix}")).collect::<Vec<_>>(),
         "cloud_signing": entry.session.context.credentials.lends_cloud(),
         "cloud_region": entry.cloud_region,
         "cluster_server": entry.session.context.credentials.cluster().map(|cluster| {
             format!("https://{}:{}", cluster.host(), cluster.port())
         }),
         "cluster_namespace": entry.cluster_namespace,
+        "database_server": entry.session.context.credentials.database().map(|database| {
+            json!({"user": database.user(), "name": database.name()})
+        }),
+        "container_engine": entry.session.context.credentials.container().is_some(),
         "outbox": entry.session.context.outbox.is_some(),
         "outbox_remotes": entry
             .outbox_remotes
@@ -414,6 +427,7 @@ fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> St
             .collect::<Vec<_>>(),
         "environment": environment,
         "withheld": withheld,
+        "self_check_placeholder": entry.self_check,
     }))
 }
 
@@ -421,16 +435,6 @@ fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> St
 /// session that lends no cloud key pair has no region to go stale.
 fn region_fits(entry: &Entry, region_now: Option<&str>) -> bool {
     !entry.session.context.credentials.lends_cloud() || entry.cloud_region.as_deref() == region_now
-}
-
-/// The npm configuration key, `//host/path/`, of each registry the session
-/// lends a token to. The box sets a placeholder under each, so npm sends
-/// that instead of the person's own token.
-fn registry_tokens(credentials: &guard_egress_broker::Credentials) -> Vec<String> {
-    credentials
-        .registries()
-        .map(|(host, prefix)| format!("//{host}{prefix}"))
-        .collect()
 }
 
 impl Hub {

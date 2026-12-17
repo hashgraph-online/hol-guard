@@ -16,7 +16,6 @@ from .hook_removal_sweep import (
     SweepUnavailableError,
     abandoned_removal_workflow,
     backup_entries,
-    check_removal_report,
     finish_removal_workflow,
     next_removal_target,
     recover_removal_workflow,
@@ -125,20 +124,18 @@ def run_native_workflow(
     advancement_failed = not integrated and harness is None and error is not None
 
     def finish(transport_error: str | None) -> dict[str, object]:
-        if advancement_failed:
-            report = finish_removal_workflow(context, workflow, transport_error=None, advancement_error=error)
-        else:
+        if integrated:
             report = finish_removal_workflow(context, workflow, transport_error=transport_error)
-        if transport_error is not None and report.get("status") != "partial":
-            raise SweepUnavailableError("unconfirmed removal reported success")
-        if not integrated:
-            check_removal_report(
+        else:
+            report = finish_removal_workflow(
                 context,
                 workflow,
-                report,
                 transport_error=None if advancement_failed else transport_error,
                 advancement_error=error if advancement_failed else None,
+                verify_report=True,
             )
+        if transport_error is not None and report.get("status") != "partial":
+            raise SweepUnavailableError("unconfirmed removal reported success")
         return _display_report(report)
 
     try:

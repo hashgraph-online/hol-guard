@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "guard.harness-profile.v1",
+  "id": "harness.zcode",
+  "harness": "zcode",
+  "publisher": {
+    "name": "ZCode",
+    "verified": false
+  },
+  "platforms": [
+    "macos",
+    "linux"
+  ],
+  "delivery": [
+    "hook-rewrite"
+  ],
+  "stateLocations": [
+    "{home}/.zcode",
+    "{workspace}/.zcode"
+  ],
+  "providerHosts": [],
+  "ownSandbox": {
+    "present": false,
+    "disableWhenGuardBoxed": null
+  },
+  "builtInTools": [
+    {
+      "name": "Bash",
+      "kind": "shell",
+      "fields": {
+        "command": [
+          "command"
+        ]
+      }
+    }
+  ]
+}

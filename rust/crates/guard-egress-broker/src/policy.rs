@@ -127,6 +127,9 @@ pub enum Route {
     /// terminates TLS, admits only downloads, and hands on an artifact only
     /// once its verdict lets it pass (GSB-T180).
     Registry(PinSource),
+    /// The box self-check's own host: the broker answers a plain-HTTP
+    /// request to it, and refuses a tunnel (GSB-T077).
+    SelfCheck,
     Deny(Refusal),
 }
 
@@ -184,6 +187,9 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
     if matches!(destination.host, Host::Address(_)) {
         return Route::Deny(Refusal::RawAddress);
     }
+    if destination.host == crate::self_check::host() {
+        return Route::SelfCheck;
+    }
     if destination.host == Host::Name(crate::outbox_remote::OUTBOX_HOST.to_owned()) {
         return match (&context.outbox, destination.port) {
             (Some(_), 443) => Route::Outbox,
@@ -211,6 +217,15 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
         } else {
             Route::Deny(Refusal::HeldEffect)
         };
+    }
+    // The database is the broker's to dial: a box that names it directly is
+    // asking to skip the statement screen (GSB-T222).
+    if context
+        .credentials
+        .database()
+        .is_some_and(|database| database.host() == &destination.host)
+    {
+        return Route::Deny(Refusal::HeldEffect);
     }
     // A registry the broker checks downloads from keeps that check even when
     // the gate binds a workspace secret to it: the registry route exchanges
@@ -245,6 +260,13 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
         if lends {
             return Route::Credential(source);
         }
+        if source == PinSource::RepositorySubmodule {
+            // The repository proposed this host in `.gitmodules`. A fetch
+            // POST carries whatever the box writes, so with nothing lent the
+            // host keeps the unknown-host rule: reads in the standard
+            // profile, nothing in the strict one.
+            return unknown_host(context.profile);
+        }
         if source == PinSource::RepositoryRemote {
             // A push to a repository remote leaves through the outbox or
             // not at all, whether or not a credential is lent: on 443 the
@@ -269,7 +291,12 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
         }
         return Route::Tunnel(source);
     }
-    match context.profile {
+    unknown_host(context.profile)
+}
+
+/// The route for a host nothing the person chose names.
+fn unknown_host(profile: Profile) -> Route {
+    match profile {
         Profile::Strict => Route::Deny(Refusal::UnknownHost),
         Profile::Standard => Route::WebRead,
     }

@@ -11,12 +11,13 @@ import tempfile
 from pathlib import Path
 
 from .integrations.scanner_subprocess import run_bounded_scanner_process, scrubbed_scanner_env
-from .mcp_skill_integrity import SkillSnapshot, skill_origin
+from .mcp_skill_integrity import SkillSnapshot, agrees_with_catalog, skill_origin
 from .mcp_stdio_capabilities import (
     _DISCOVERY_FIELDS,
     MCP_PROTOCOL_VERSIONS,
     _valid_legacy_mcp_initialization,
     _valid_modern_mcp_discovery,
+    valid_list_cache,
 )
 from .mcp_stdio_protocol import (
     _complete_list_result,
@@ -168,7 +169,7 @@ def probe_mcp_stdio_server(
     required_fields = advertised_fields or {"tools"}
     if "skills" in pages.requests:
         required_fields.add("skills")
-    successful_fields = pages.completed_fields(replies) if protocol_version else set()
+    successful_fields = pages.completed_fields(replies, messages) if protocol_version else set()
     invalid_tools = False
     analyzer_unavailable = False
     if protocol_version and "tools" in required_fields | successful_fields:
@@ -197,6 +198,17 @@ def probe_mcp_stdio_server(
         if (page_result := _complete_list_result(replies.get(request_id, {}), field, pages.protocol)) is not None
     )
     discovery_classification = "protocol"
+    invalid_cache = sorted(
+        f"{field}/list"
+        for field in required_fields - successful_fields
+        if protocol_version == MCP_PROTOCOL_VERSIONS[0]
+        and any(
+            isinstance(page := replies.get(i, {}).get("result"), dict)
+            and page.get("resultType") == "complete"
+            and not valid_list_cache(page)
+            for i in pages.requests[field]
+        )
+    )
     invalid_lists = sorted(
         f"{field}/list"
         for field in (required_fields - successful_fields) & {"resources", "prompts"}
@@ -214,7 +226,20 @@ def probe_mcp_stdio_server(
         discovery_classification = "unavailable"
         discovery_message = "Tool schema analyzer unavailable. Reinstall the scanner with its dependencies and retry."
     elif invalid_tools:
-        discovery_message = "Check tool schemas for invalid fields, unsupported dialects or excessive complexity"
+        discovery_message = (
+            "Check tools/list tool schemas, descriptions and boolean hints for invalid fields or excessive complexity"
+        )
+    elif invalid_cache:
+        discovery_message = (
+            f"Check {', '.join(invalid_cache)} on every page. Set ttlMs to a nonnegative duration "
+            "and cacheScope to public or private."
+        )
+    elif pages.unstable & required_fields:
+        methods = ", ".join(f"{field}/list" for field in sorted(pages.unstable & required_fields))
+        discovery_message = (
+            f"Check {methods} for repeated names or URIs, changed cache scope or a list change during discovery. "
+            "Retry with a stable inventory."
+        )
     elif incomplete_pages:
         discovery_message = "MCP discovery reported additional pages without a complete result"
     elif invalid_lists:
@@ -257,6 +282,11 @@ def probe_mcp_stdio_server(
         skill_status = "unavailable"
         if result.returncode == 0 and not result.timed_out:
             skill_status = pages.skill_integrity(replies)
+        if skill_status == "verified" and pages.skill_request_id is not None:
+            if "skills" not in successful_fields:
+                skill_status = "unavailable"
+            elif not agrees_with_catalog(replies, pages.requests["skills"], pages.skill_request_id):
+                skill_status = "mismatch"
         verified_files = (
             sorted((file.uri, file.digest.lower(), file.size) for file in pages.skill_reads.values())
             if skill_status == "verified"
@@ -346,7 +376,7 @@ def probe_mcp_stdio_server(
     if skill_status is not None:
         messages_by_status = {
             "verified": "Skill files matched the declared manifest and frontmatter",
-            "mismatch": "Skill content did not verify against the declared manifest",
+            "mismatch": "Compare the skill listing, requested manifest and file contents for changes",
             "dynamic": "Dynamic skill content has no immutable manifest to verify",
             "over-budget": "Declared skill files exceed the bounded verification budget",
             "unavailable": "The requested skill did not return a usable manifest within the probe limits",

@@ -87,6 +87,18 @@ impl Exchanges {
         self.by_host.is_empty()
     }
 
+    /// The exchange a request to `host` gets: the session's placeholders,
+    /// when nothing is lent at the host and the gate binds one there. The
+    /// lend path and the self-check probe both read it, so the probe judges
+    /// the route a run's request takes.
+    pub(crate) fn route<'a>(
+        &'a self,
+        lent: bool,
+        host: &'a Host,
+    ) -> Option<(&'a Exchanges, &'a Host)> {
+        (!lent && self.binds(host)).then_some((self, host))
+    }
+
     /// `header` with each of `host`'s placeholders replaced by its value.
     pub(crate) fn swapped<'a>(&self, host: &Host, header: &'a str) -> Cow<'a, str> {
         let Some(swaps) = self.by_host.get(host) else {

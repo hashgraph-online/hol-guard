@@ -558,6 +558,11 @@ mod edge_review_evidence;
 mod edge_session_cascade;
 mod edge_structured;
 mod effect_review_notice;
+#[cfg(unix)]
+mod effects_changes;
+#[cfg(not(unix))]
+#[path = "effects_changes_none.rs"]
+mod effects_changes;
 mod effects_cli;
 mod effects_report;
 mod encrypted_secret_store;
@@ -701,7 +706,9 @@ mod guard_store_effect_reviews;
 mod guard_store_egress_cloud;
 mod guard_store_egress_cluster;
 mod guard_store_egress_code_host;
+mod guard_store_egress_container;
 mod guard_store_egress_credentials;
+mod guard_store_egress_database;
 mod guard_store_egress_outbox;
 mod guard_store_egress_packs;
 mod guard_store_egress_registry;

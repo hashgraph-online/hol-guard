@@ -3,7 +3,11 @@
 Every target here feeds attacker-controlled bytes to a parser Guard runs on an
 untrusted boundary: the resident's request frame, a command model request, a
 shell command, scanned text, a harness's Python-flavoured JSON, prompt text,
-and the containment path screen. The entry points live in
+the containment path screen, a package registry's response, and the
+egress broker's parsers for what a box sends it: request heads, the Git
+transport, the database protocol and container engine requests. The broker
+targets call into `guard-egress-broker`'s own `fuzz_entry` module, which owns
+those parsers. The entry points live in
 `../crates/guard-runtime/src/fuzz_entry.rs` behind that crate's `fuzzing`
 feature, so a target is three lines and the thing under test stays in the
 crate it belongs to.
