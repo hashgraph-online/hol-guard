@@ -200,6 +200,11 @@ fn an_open_feed_takes_a_bundle_cached_after_it_opened_and_keeps_it_through_a_fai
     std::fs::write(home.path().join("guard.db"), b"not a database").unwrap();
     stale(&live);
     assert!(live.refuses(&evil));
+    // So does a stored bundle that does not parse.
+    std::fs::remove_file(home.path().join("guard.db")).unwrap();
+    store_bundle(home.path(), json!({"packages": "not a list"}));
+    stale(&live);
+    assert!(live.refuses(&evil));
     // A store that holds no bundle drops them.
     std::fs::remove_file(home.path().join("guard.db")).unwrap();
     stale(&live);

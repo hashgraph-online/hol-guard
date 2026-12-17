@@ -48,9 +48,10 @@ pub(crate) fn packages(guard_home: &Path, workspace: &Path) -> Arc<Packages> {
 
 /// What one read of the store found.
 enum Read {
-    /// The store holds no bundle, or one that does not parse.
+    /// The store holds no bundle.
     Absent,
-    /// The store could not be read this time.
+    /// The store could not be read this time, or holds a bundle that does
+    /// not parse.
     Failed,
     Bundle(Box<SupplyChainBundleResponse>),
 }
@@ -70,7 +71,8 @@ fn read(guard_home: &Path) -> Read {
         return Read::Failed;
     }
     match crate::supply_chain_bundle_cache_op::cached_bundle(&connection) {
-        Ok(bundle) => response(&bundle).map_or(Read::Absent, |found| Read::Bundle(Box::new(found))),
+        Ok(Value::Null) => Read::Absent,
+        Ok(bundle) => response(&bundle).map_or(Read::Failed, |found| Read::Bundle(Box::new(found))),
         Err(_) => Read::Failed,
     }
 }
