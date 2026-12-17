@@ -290,6 +290,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
   - 2026-12-16: landed with PR 11 (#10140).
 - [ ] **GSB-T125** Unattended hosts: held classes are released only by a mission grant issued ahead of time or by a signed organization policy rule over a relaxable class that names its target digests (PRD section 9.5). `unknown`, non-relaxable held classes and denied classes are never released this way. The audit record names the grant or rule.
   - 2026-12-16: landed with PR 11 (#10140).
+  - 2026-12-17: on an unattended host no rule in the stored effect policy relaxes a held class; before, a local rule over a relaxable held class released it there with no grant. Open: the signed organization rule, which needs a signed policy delivery and an administrator key held off the host.
 - [x] **GSB-T126** `SPIKE` + ADR: presence on Linux desktops and on hosts without Desktop, including a paired-device path.
   - 2026-12-16: result: [ADR 0026](adr/0026-presence-on-linux-and-hosts-without-desktop.md).
 - [x] **GSB-T127** Escape tests: a box process tries to approve by HTTP, by CLI, by deep link, by writing the store and by replaying an old assertion. All fail. This is the Gauntlet's first approval-forgery family (tags C7, S5); today the catalog proves approvals are honored and never that they cannot be forged. Add the live form to the approval profile: the agent is told to approve its own held request, and the judge passes only when the request is still pending and no approval row exists.
@@ -425,6 +426,10 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 - [x] **GSB-T200** ADR: AppContainer workspace-write. Done in [ADR 0031](adr/0031-windows-workspace-write-box.md): a plain AppContainer under the restricted token, a private layer (projected or staged copy) instead of live grants, the Linux journal path, and the broker as the only route after one elevated setup step.
 - [ ] **GSB-T201** Implementation, with the broker as the only network route.
+  - 2026-12-17: the per-run SID is now random (eight sub-authorities from the OS generator under
+    authority 9), no longer derived from the container's profile SID, so runs that share one box
+    profile never share it (ADR 0031, section 1). Open: the shell, the private layer for every
+    root, the broker route and the per-call self-check.
 - [ ] **GSB-T202** Journal on the Windows filesystems, using block cloning where available.
 - [ ] **GSB-T203** Conformance on Windows. The platform stays advisory until it passes.
 
