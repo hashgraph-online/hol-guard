@@ -382,6 +382,26 @@ fn a_cwd_through_an_outside_or_dangling_symlink_is_rejected() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn an_mcp_command_can_use_a_literal_backslash_in_its_filename() {
+    let root = repo(&[
+        ("plugin.json", &manifest(json!({}))),
+        ("bin", "ordinary file"),
+        (r"bin\server", "server file"),
+        (
+            "mcp.json",
+            &mcp(json!({
+                "local": {"type": "stdio", "command": r"./bin\server"}
+            })),
+        ),
+    ]);
+
+    let result = conformance(&root, false);
+    assert_eq!(result["passed"], json!(true), "{result}");
+    assert_eq!(result["components"]["mcp_servers"], json!(["local"]));
+}
+
 #[test]
 fn an_unknown_spec_is_an_error() {
     let root = repo(&[("plugin.json", &manifest(json!({})))]);

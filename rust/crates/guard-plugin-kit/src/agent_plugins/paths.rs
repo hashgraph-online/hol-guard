@@ -1,7 +1,7 @@
 //! Package paths and reads that stay inside the plugin root (§4.1).
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::walk::MAX_TEXT_BYTES;
 
@@ -12,15 +12,15 @@ pub(super) fn package_path_inside(root: &Path, relative: &str) -> bool {
         return false;
     }
     let mut current = root.to_path_buf();
-    for part in relative.split(['/', '\\']) {
-        match part {
-            "" | "." => {}
-            ".." => {
+    for component in Path::new(relative).components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
                 if current == root || !current.pop() {
                     return false;
                 }
             }
-            name => {
+            Component::Normal(name) => {
                 let next = current.join(name);
                 match fs::symlink_metadata(&next) {
                     Ok(_) => {
@@ -38,6 +38,7 @@ pub(super) fn package_path_inside(root: &Path, relative: &str) -> bool {
                     Err(_) => return false,
                 }
             }
+            Component::Prefix(_) | Component::RootDir => return false,
         }
     }
     true
