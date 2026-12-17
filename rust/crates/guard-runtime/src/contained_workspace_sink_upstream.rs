@@ -87,7 +87,7 @@ pub(super) fn requests(command: &str) -> Vec<Request> {
         }
         let plain = segment.environment_names.is_empty()
             && segment.wrapper_chain.is_empty()
-            && segment.execution_context == "top";
+            && segment.execution_context.starts_with("top:");
         if name == "git" && plain {
             found.extend(git_request(&segment.arguments));
         }
