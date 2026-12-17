@@ -216,8 +216,29 @@ fn a_new_record_removes_records_past_their_keep_time() {
         .set_modified(long_ago)
         .unwrap();
     let key = key("codex", "s", "/w");
-    record(home.path(), &key, "codex", &[], true).unwrap();
+    let probes = judge(&clean(), false, false);
+    record(home.path(), &key, "codex", &probes, true).unwrap();
     assert!(!old.exists());
     assert!(fresh.exists());
+    assert!(passed_before(home.path(), &key));
+}
+
+#[test]
+fn a_pass_recorded_before_a_probe_was_added_checks_again() {
+    let home = tempfile::tempdir().unwrap();
+    let key = key("codex", "session-1", "/w/project");
+    let probes = judge(&clean(), false, false);
+    let earlier: Vec<Value> = probes
+        .iter()
+        .filter(|probe| probe["name"] != "placeholder-exchange")
+        .cloned()
+        .collect();
+    record(home.path(), &key, "codex", &earlier, true).unwrap();
+    assert!(!passed_before(home.path(), &key));
+    let mut failed_probe = probes.clone();
+    failed_probe.last_mut().unwrap()["ok"] = Value::Bool(false);
+    record(home.path(), &key, "codex", &failed_probe, true).unwrap();
+    assert!(!passed_before(home.path(), &key));
+    record(home.path(), &key, "codex", &probes, true).unwrap();
     assert!(passed_before(home.path(), &key));
 }

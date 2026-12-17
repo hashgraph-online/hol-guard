@@ -18,6 +18,7 @@ fn a_bound_placeholder_is_exchanged() {
     assert!(placeholder.starts_with(PLACEHOLDER_PREFIX));
     assert!(exchanged(
         &exchanges,
+        false,
         &head(&format!("X-Guard-Self-Check: {placeholder}\r\n"))
     ));
 }
@@ -41,11 +42,12 @@ fn anything_else_is_not_exchanged() {
         format!("X-Guard-Self-Check: {placeholder}\r\nX-Guard-Self-Check: {placeholder}\r\n"),
         format!("X-Guard-Self-Check: {placeholder} {PLACEHOLDER_PREFIX}00\r\n"),
     ] {
-        assert!(!exchanged(&exchanges, &head(&header)), "{header:?}");
+        assert!(!exchanged(&exchanges, false, &head(&header)), "{header:?}");
     }
     // The same placeholder, with no binding for the self-check host.
     assert!(!exchanged(
         &elsewhere,
+        false,
         &head(&format!("X-Guard-Self-Check: {placeholder}\r\n"))
     ));
 }
@@ -55,4 +57,13 @@ fn each_session_gets_its_own_placeholder() {
     let (mut first, mut second) = (Exchanges::default(), Exchanges::default());
     assert_ne!(bind(&mut first), bind(&mut second));
     assert!(first.binds(&host()));
+}
+
+#[test]
+fn a_credential_lent_at_the_host_takes_the_request_off_the_exchange() {
+    let mut exchanges = Exchanges::default();
+    let placeholder = bind(&mut exchanges).unwrap();
+    let request = head(&format!("X-Guard-Self-Check: {placeholder}\r\n"));
+    assert!(exchanged(&exchanges, false, &request));
+    assert!(!exchanged(&exchanges, true, &request));
 }

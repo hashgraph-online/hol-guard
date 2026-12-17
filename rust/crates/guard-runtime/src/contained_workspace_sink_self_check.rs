@@ -12,7 +12,7 @@
 //! The result is recorded under the Guard home, keyed by a digest of the
 //! harness, the session and the workspace; the record holds no path, no
 //! session identifier and no proxy credential. A passed check is not run
-//! again for that key. A failed or incomplete one keeps the run off the
+//! again for that key, unless its record lacks a probe added since. A failed or incomplete one keeps the run off the
 //! broker: the run gets the network a box had before the broker, none (S7),
 //! and the next run of the session checks again.
 //!
@@ -114,7 +114,23 @@ pub(super) fn passed_before(guard_home: &Path, key: &str) -> bool {
     let Ok(record) = serde_json::from_slice::<Value>(&record) else {
         return false;
     };
-    record["schema"] == RECORD_SCHEMA && record["passed"] == Value::Bool(true)
+    record["schema"] == RECORD_SCHEMA
+        && record["passed"] == Value::Bool(true)
+        && covers_every_probe(&record["probes"])
+}
+
+/// Whether a record's probes include each current probe, passed: a pass
+/// recorded before a probe was added does not stand for a check that now
+/// includes it.
+fn covers_every_probe(probes: &Value) -> bool {
+    let Some(probes) = probes.as_array() else {
+        return false;
+    };
+    EXPECTED.iter().all(|(name, _)| {
+        probes
+            .iter()
+            .any(|probe| probe["name"] == *name && probe["ok"] == Value::Bool(true))
+    })
 }
 
 /// Start the probe in the run's box and read back what it saw, with whether

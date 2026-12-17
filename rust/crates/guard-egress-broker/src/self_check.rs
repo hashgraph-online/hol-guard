@@ -3,9 +3,10 @@
 //! When a session opens, Guard binds a random value to [`SELF_CHECK_HOST`]
 //! and gives the probe in the box only its placeholder. The probe sends the
 //! placeholder in [`SELF_CHECK_HEADER`] on a plain-HTTP `GET` to that host
-//! through the broker. The broker answers the request itself and nothing
-//! leaves: `204` when the header came out of the exchange holding the value
-//! and no placeholder, `409` otherwise. The answer carries neither the
+//! through the broker. The broker builds the head it would send upstream,
+//! with the lend path's own exchange rule and header code, and answers the
+//! request itself, so nothing leaves: `204` when that head carries the
+//! header holding the value and no placeholder anywhere, `409` otherwise. The answer carries neither the
 //! value nor the placeholder, so the box learns only whether the exchange
 //! worked on the route its runs take.
 
@@ -16,6 +17,7 @@ use zeroize::Zeroizing;
 use crate::audit::{self, Event};
 use crate::exchange::{Exchanges, PLACEHOLDER_PREFIX};
 use crate::host::{Destination, Host};
+use crate::lend::{lent_head, Outgoing};
 use crate::policy::Route;
 use crate::request::Head;
 use crate::session::Session;
@@ -57,8 +59,11 @@ pub(crate) fn answer(
 ) -> Event {
     let status = if destination.port == 80
         && head.method == "GET"
-        && exchanged(&session.context.exchanges, head)
-    {
+        && exchanged(
+            &session.context.exchanges,
+            session.context.credentials.lent(&host()).is_some(),
+            head,
+        ) {
         EXCHANGED
     } else {
         NOT_EXCHANGED
@@ -75,18 +80,45 @@ pub(crate) fn answer(
     audit::event(&session.id, &Route::SelfCheck, Some(destination), 0, 0)
 }
 
-/// Whether the request's one self-check header holds a placeholder the
-/// exchange swaps for its value, leaving no placeholder behind.
-pub(crate) fn exchanged(exchanges: &Exchanges, head: &Head) -> bool {
-    let Ok(Some(value)) = head.single(SELF_CHECK_HEADER) else {
+/// Whether the head the broker would send upstream for this request carries
+/// the one self-check header with its placeholder swapped for the value,
+/// and no placeholder anywhere. `lent` is whether a credential is lent at
+/// the self-check host, which takes the request off the exchange route.
+pub(crate) fn exchanged(exchanges: &Exchanges, lent: bool, head: &Head) -> bool {
+    let Ok(Some(sent)) = head.single(SELF_CHECK_HEADER) else {
         return false;
     };
-    let value = value.trim();
-    if !value.starts_with(PLACEHOLDER_PREFIX) {
+    let sent = sent.trim();
+    if !sent.starts_with(PLACEHOLDER_PREFIX) {
         return false;
     }
-    let swapped = exchanges.swapped(&host(), value);
-    matches!(swapped, std::borrow::Cow::Owned(_)) && !swapped.contains(PLACEHOLDER_PREFIX)
+    let host = host();
+    let outgoing = lent_head(
+        head,
+        &Outgoing {
+            host: SELF_CHECK_HOST,
+            authorization: None,
+            length: None,
+            strip_credentials: false,
+            identity: true,
+            signing: false,
+            added: &[],
+            exchange: exchanges.route(lent, &host),
+        },
+    );
+    let Ok(text) = std::str::from_utf8(&outgoing) else {
+        return false;
+    };
+    if text.contains(PLACEHOLDER_PREFIX) {
+        return false;
+    }
+    let mut values = text.split("\r\n").filter_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case(SELF_CHECK_HEADER)
+            .then(|| value.trim())
+    });
+    matches!((values.next(), values.next()), (Some(value), None) if !value.is_empty() && value != sent)
 }
 
 #[cfg(test)]
