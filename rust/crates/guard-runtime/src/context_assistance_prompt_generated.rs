@@ -32,13 +32,15 @@ const OPENINGS: [&str; 9] = [
 ];
 
 /// The headings a `/loop` wakeup opens with, alone on their line or followed
-/// by a parenthesised mode such as `(dynamic pacing)`.
+/// by the pacing mode.
 const LOOP_HEADINGS: [&str; 2] = ["# Autonomous loop tick", "# Autonomous loop check"];
+const LOOP_MODES: [&str; 2] = ["", " (dynamic pacing)"];
 
 /// Whether the app, not a person or agent, wrote this prompt.
 pub(crate) fn by_app(prompt: &str) -> bool {
-    let start = without_wakeup_count(prompt.trim_start()).trim_start();
-    OPENINGS.iter().any(|opening| start.starts_with(opening)) || loop_heading(start)
+    let start = prompt.trim_start();
+    OPENINGS.iter().any(|opening| start.starts_with(opening))
+        || loop_heading(without_wakeup_count(start).trim_start())
 }
 
 /// Whether the first line of `prompt` is a `/loop` heading.
@@ -47,21 +49,25 @@ fn loop_heading(prompt: &str) -> bool {
     LOOP_HEADINGS.iter().any(|heading| {
         first
             .strip_prefix(heading)
-            .is_some_and(|rest| rest.is_empty() || (rest.starts_with(" (") && rest.ends_with(')')))
+            .is_some_and(|mode| LOOP_MODES.contains(&mode))
     })
 }
 
-/// `prompt` after the `[N prior /loop wakeup(s) ...]` line the loop writes
-/// above its instructions once earlier wakeups found nothing to do.
+/// `prompt` after the line the loop writes above its instructions once
+/// earlier wakeups found nothing to do:
+/// `[N prior /loop wakeup(s) found nothing actionable; loop is healthy.]`.
 fn without_wakeup_count(prompt: &str) -> &str {
     let (first, rest) = prompt.split_once('\n').unwrap_or((prompt, ""));
     let count = first
         .trim_end()
         .strip_prefix('[')
-        .and_then(|line| line.strip_suffix(']'))
+        .and_then(|line| line.strip_suffix(" found nothing actionable; loop is healthy.]"))
         .and_then(|line| line.split_once(' '))
-        .filter(|(number, _)| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
-        .is_some_and(|(_, words)| words.starts_with("prior /loop wakeup"));
+        .is_some_and(|(number, words)| {
+            !number.is_empty()
+                && number.bytes().all(|b| b.is_ascii_digit())
+                && matches!(words, "prior /loop wakeup" | "prior /loop wakeups")
+        });
     if count {
         rest
     } else {

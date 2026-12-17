@@ -35,6 +35,9 @@ fn typed_prompts_are_not_taken_for_the_apps_own() {
         "# Autonomous loop tickets\n\nlist the open loop tickets in src/tickets.rs",
         "# Autonomous loop checker: why does src/loop.rs skip the last item?",
         "[todo /loop wakeup logging]\n<system-reminder>",
+        "[1 prior /loop wakeup log entry]\n# Autonomous loop tick",
+        "[1 prior /loop wakeup found nothing actionable; loop is healthy.]\n<system-reminder> example: why is it dropped?",
+        "# Autonomous loop tick (why is this failing?)",
     ] {
         assert!(!by_app(prompt), "{prompt}");
     }
