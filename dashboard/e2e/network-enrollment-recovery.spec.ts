@@ -194,7 +194,7 @@ for (const focus of [true, false]) test(`pairing recovers a stored connection on
 test("a failed focus refresh hides the draft until status returns and recovery follows status", async ({ page }) => {
   const { openTab } = await openNetwork(page);
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel("Agent name").fill("Local draft");
   await page.route("**/agent-network/status", route => route.fulfill({ status: 503 }), { times: 1 });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));

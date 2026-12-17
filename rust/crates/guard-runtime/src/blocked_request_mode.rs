@@ -176,20 +176,17 @@ pub(crate) fn suggest_next_step(
         "native_file_write_review" | "native_policy_reapproval_required" => {
             "Read a related test or draft the change in memory and check an independent task."
         }
-        // Inventory overrides require review themselves. Never point at a
-        // different store or interpolate a custom path into the suggestion.
+        // Inventory overrides require review. Never suggest a custom store.
         "native_unsupported_omp_read_selector"
             if !home_dir.is_empty()
                 && std::path::Path::new(home_dir).join(".hol-guard")
                     == std::path::Path::new(guard_home) =>
         {
             "For MCP discovery, run `hol-guard mcp list` now for local inventory only. \
-             It does not confirm live resource access. For local files, \
-             choose a permitted file and a simple line range."
+             It does not confirm live resource access."
         }
         "native_unsupported_omp_read_selector" => {
-            "Continue with tools already listed in this session or read a permitted local file \
-             with a simple line range."
+            "For discovery use tools already listed in this session."
         }
         "native_git_execution_context_review" | "native_git_helper_context_review" => {
             "Keep the entire Git command pending, including any writes. For commit metadata, \
@@ -228,10 +225,15 @@ pub(crate) fn suggest_next_step(
         );
     }
     reason.push_str(step);
-    reason.push_str(
+    reason.push_str(if !local_setup && code == "native_unsupported_omp_read_selector" {
+        " If the user separately named an ordinary local source file, use native read \
+            now with a short line range on that file (example: README.md:1-10) for a fresh Guard check. \
+            Never infer a path from a URI or access protected content. Leave the original selector \
+            pending. Do not poll, retry the selector or ask the user to run it."
+    } else {
         " Leave this action pending in HOL Guard. Do not poll or ask the user to run it. \
-         Do not retry or perform it another way without approval.",
-    );
+         Do not retry or perform it another way without approval."
+    });
     NextStep::Independent
 }
 
