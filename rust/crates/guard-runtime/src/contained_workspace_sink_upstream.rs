@@ -227,7 +227,13 @@ pub(super) struct Upstream {
 /// What `request` resolves to on the host, when every check passes.
 pub(super) fn resolve(git: &dyn Git, request: &Request) -> Option<Upstream> {
     let remotes = git.run(&["remote"]).filter(|(code, _)| *code == 0)?.1;
-    let remotes: Vec<&str> = remotes.lines().map(str::trim).collect();
+    // A remote name is printed in the note, so one with a control
+    // character is never resolved.
+    let remotes: Vec<&str> = remotes
+        .lines()
+        .map(str::trim)
+        .filter(|remote| !remote.chars().any(char::is_control))
+        .collect();
     let (local, remote, remote_branch) = match request {
         Request::Track { local, start } => {
             let (remote, branch) = remotes
@@ -257,7 +263,7 @@ pub(super) fn resolve(git: &dyn Git, request: &Request) -> Option<Upstream> {
             target,
         } => {
             let push_key = format!("remote.{remote}.push");
-            if !remotes.contains(&remote.as_str()) || !values(git, &push_key)?.is_empty() {
+            if !remotes.contains(&remote.as_str()) || !effective(git, &push_key)?.is_empty() {
                 return None;
             }
             let local = match source.as_str() {
@@ -325,10 +331,21 @@ fn values(git: &dyn Git, key: &str) -> Option<Vec<String>> {
     }
 }
 
+/// The values of `key` git itself acts on, from the repository's own file,
+/// a worktree's file and their includes; `None` when git could not read
+/// them. The host's git reads no system or global configuration.
+fn effective(git: &dyn Git, key: &str) -> Option<Vec<String>> {
+    match git.run(&["config", "--get-all", key])? {
+        (0, text) => Some(text.lines().map(str::to_owned).collect()),
+        (1, _) => Some(Vec::new()),
+        _ => None,
+    }
+}
+
 /// Whether `remote` fetches with git's default mapping, the only one under
 /// which `<remote>/<branch>` tracks the remote's `<branch>`.
 fn default_fetch(git: &dyn Git, remote: &str) -> bool {
-    values(git, &format!("remote.{remote}.fetch"))
+    effective(git, &format!("remote.{remote}.fetch"))
         == Some(vec![format!("+refs/heads/*:refs/remotes/{remote}/*")])
 }
 
@@ -337,9 +354,11 @@ fn head_name(name: &str) -> Option<&str> {
     (!name.starts_with("refs/") && !name.is_empty()).then_some(name)
 }
 
+/// The branch `HEAD` is on, from its full ref: the short form can name a
+/// different branch when a tag shares the name.
 fn current(git: &dyn Git) -> Option<String> {
-    let (code, name) = git.run(&["symbolic-ref", "--quiet", "--short", "HEAD"])?;
-    let name = name.trim();
+    let (code, name) = git.run(&["symbolic-ref", "--quiet", "HEAD"])?;
+    let name = name.trim().strip_prefix("refs/heads/")?;
     (code == 0 && !name.is_empty()).then(|| name.to_owned())
 }
 

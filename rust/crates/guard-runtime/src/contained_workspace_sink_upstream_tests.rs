@@ -6,12 +6,13 @@ use super::*;
 /// git's default mapping, and `odd`, which maps its `review` branch to
 /// `odd/topic` and has a push mapping. Local branches are `main`, `topic`
 /// and `feature/x`; `origin/HEAD` points at `origin/topic`. `HEAD` is on
-/// `main`. `config` holds any further local values, and a write to
-/// `failing` fails.
+/// `main`. `config` holds any further local values, `worktree` values
+/// only git's effective read sees, and a write to `failing` fails.
 #[derive(Default)]
 struct FakeGit {
     written: RefCell<Vec<String>>,
     config: Vec<(&'static str, &'static str)>,
+    worktree: Vec<(&'static str, &'static str)>,
     failing: Option<&'static str>,
 }
 
@@ -39,12 +40,14 @@ impl Git for FakeGit {
             ("remote.odd.push", "refs/heads/main:refs/heads/review"),
         ];
         let reply = match arguments {
-            ["remote"] => (0, "origin\nteam/fork\nodd\n".to_owned()),
+            ["remote"] => (0, "origin\nteam/fork\nodd\nev\u{1b}[2Jil\n".to_owned()),
             ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"] => (0, String::new()),
-            ["config", "--local", "--get-all", key] => {
+            ["config", "--local", "--get-all", key] | ["config", "--get-all", key] => {
+                let effective = arguments.len() == 3;
                 let found: Vec<&str> = config
                     .iter()
                     .chain(&self.config)
+                    .chain(self.worktree.iter().filter(|_| effective))
                     .filter(|(name, _)| name == key)
                     .map(|(_, value)| *value)
                     .collect();
@@ -52,7 +55,7 @@ impl Git for FakeGit {
                 (i32::from(found.is_empty()), text)
             }
             ["config", "--local", key, _] if self.failing == Some(*key) => (5, String::new()),
-            ["symbolic-ref", "--quiet", "--short", "HEAD"] => (0, "main\n".to_owned()),
+            ["symbolic-ref", "--quiet", "HEAD"] => (0, "refs/heads/main\n".to_owned()),
             ["check-ref-format", name] => (i32::from(name.ends_with(".lock")), String::new()),
             ["show-ref", "--verify", "--quiet", name] => {
                 (i32::from(!known.contains(name)), String::new())
@@ -270,4 +273,42 @@ fn records_the_upstream_with_the_host_git() {
     assert!(record(&git, &found[0]));
     let (_, merge) = git.run(&["config", "--get", "branch.topic.merge"]).unwrap();
     assert_eq!(merge.trim(), "refs/heads/topic");
+}
+
+#[test]
+fn reads_the_mappings_git_acts_on() {
+    let request = Request::Push {
+        remote: "origin".to_owned(),
+        source: "main".to_owned(),
+        target: None,
+    };
+    assert!(resolve(&FakeGit::default(), &request).is_some());
+    let mapped = FakeGit {
+        worktree: vec![("remote.origin.push", "refs/heads/main:refs/heads/review")],
+        ..FakeGit::default()
+    };
+    assert_eq!(resolve(&mapped, &request), None);
+    let remapped = FakeGit {
+        worktree: vec![(
+            "remote.origin.fetch",
+            "+refs/heads/review:refs/remotes/origin/topic",
+        )],
+        ..FakeGit::default()
+    };
+    let track = Request::Track {
+        local: Local::Named("topic".to_owned()),
+        start: "origin/topic".to_owned(),
+    };
+    assert!(resolve(&FakeGit::default(), &track).is_some());
+    assert_eq!(resolve(&remapped, &track), None);
+}
+
+#[test]
+fn never_resolves_a_remote_name_with_a_control_character() {
+    let request = Request::Push {
+        remote: "ev\u{1b}[2Jil".to_owned(),
+        source: "main".to_owned(),
+        target: None,
+    };
+    assert_eq!(resolve(&FakeGit::default(), &request), None);
 }
