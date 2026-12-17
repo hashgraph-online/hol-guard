@@ -32,13 +32,16 @@ The normative adapter ids and weights come directly from HCS-28:
 
 The scanner runs bundled skill trust in read mode with `includeExternal=false`. That means the HCS-28 aggregation algorithm stays the same, but local evidence substitutes for external refresh-only signals where possible.
 
-Local bundled-skill normalization:
+Local scans can check manifest structure directly. The other four verification
+signals remain unavailable (`emitted=false`) and contribute zero under the
+universal weighting rule. This leaves their status unknown. A package can
+still earn metadata credit for documenting its source.
 
-- `verification.review-status`: `100` only when the local bundled skill package explicitly declares `verified=true`; otherwise `0`
-- `verification.publisher-bound`: `100` when plugin author metadata exists
-- `verification.repo-commit-integrity`: `100` when bundled skill metadata declares both `repo` and `commit`
+- `verification.review-status` requires an independent review of this version.
+- `verification.publisher-bound` requires evidence linking the publisher to the release.
+- `verification.repo-commit-integrity` requires evidence that the files match the revision.
 - `verification.manifest-integrity`: `100` when every bundled `SKILL.md` parses and includes required frontmatter fields
-- `verification.domain-proof`: `100` when homepage and repository hosts align
+- `verification.domain-proof` requires proof of domain control.
 - `metadata.links`: exact HCS-28 baseline rule
 - `metadata.description`: exact HCS-28 description-length thresholds
 - `metadata.taxonomy`: exact HCS-28 tag-count and language-count matrix

@@ -250,6 +250,8 @@ mod parser_find_removal;
 mod parser_segments;
 #[path = "../../guard-command/src/parser_wrappers.rs"]
 mod parser_wrappers;
+#[path = "../../guard-command/src/parser_xargs_edit.rs"]
+mod parser_xargs_edit;
 #[path = "../../guard-command/src/parser_xargs_signal.rs"]
 mod parser_xargs_signal;
 #[path = "../../guard-command/src/passthrough_launcher.rs"]
@@ -479,3 +481,4 @@ pub use command_parse_surface::{
 use parser_executables::*;
 use parser_find_removal::find_regenerated_removal;
 use parser_segments::*;
+use parser_xargs_edit::xargs_sed_edit;

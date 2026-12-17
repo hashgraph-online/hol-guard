@@ -128,9 +128,11 @@ fn refused_shapes() {
         vec![("for path in a", false, false)],
         vec![("for http_proxy in a", false, false)],
         vec![("for 1x in a", false, false)],
-        vec![("for f in $x", false, false)],
+        vec![("for f in $x[1]", false, false)],
+        vec![("for f in ${x:-a}", false, false)],
+        vec![("for f in $(ls)", false, false)],
+        vec![("for f in \"*.html\"", false, false)],
         vec![("for f in 'a b'", false, false)],
-        vec![("for f in *.html", false, false)],
         vec![("for f in a", true, false)],
         vec![("for f in a=b", false, true)],
         vec![
@@ -179,7 +181,9 @@ fn line_breaks_and_plain_for_headers_keep_the_literal() {
         "F=a\necho \"x\ny\"\nrm $F",
         "F=a\necho 'x\ny'\nrm $F",
         "F=a; for F in b; do rm $F; done",
-        "F=a; for x in $F; do rm $F; done",
+        // The loop walks a value this pass never read.
+        "F=a; for x in $G; do rm $F; done",
+        "for x in $F; do F=a; rm $F; done",
         "F=a; for x in 1 | cat; do rm $F; done",
         // A nested header rebinds its name on each outer pass.
         "F=a; for x in 1 2; do cat $F; for F in b; do true; done; done",
@@ -191,6 +195,77 @@ fn line_breaks_and_plain_for_headers_keep_the_literal() {
         "F=a; for x in 1 2; do cat $F; if true; then eval \"$CODE\"; fi; done",
     ] {
         assert_eq!(substituted(command), None, "{command:?}");
+    }
+}
+
+/// A loop over plain words gives its variable one of those words, so a body
+/// that prints it first still has the folder written in. A header may walk a
+/// file pattern or a name the chain bound.
+#[test]
+fn a_plain_loop_variable_does_not_hide_the_rest_of_the_body() {
+    let substituted = super::super::substitute;
+    for (command, expected) in [
+        (
+            "M=src; for f in one two; do echo \"$f\"; cat $M/$f.ts; done",
+            "M=src; for f in one two; do echo \"$f\"; cat src/$f.ts; done",
+        ),
+        (
+            "M=src; for f in one two; do echo \"== $f ==\"; cat \"$M/$f.ts\" | head -5; done; ls $M",
+            "M=src; for f in one two; do echo \"== $f ==\"; cat \"src/$f.ts\" | head -5; done; ls src",
+        ),
+        (
+            "M=src; for f in $M/one.ts ${M}/two.ts; do wc -l $f; done",
+            "M=src; for f in src/one.ts src/two.ts; do wc -l $f; done",
+        ),
+        (
+            "M=src; for f in $M/*.ts; do wc -l $f; done",
+            "M=src; for f in src/*.ts; do wc -l $f; done",
+        ),
+    ] {
+        assert_eq!(
+            substituted(command).as_deref(),
+            Some(expected),
+            "{command:?}"
+        );
+    }
+    for command in [
+        // A quote in the middle of a header word is outside the plain shape.
+        "M=src; for f in \"$M\"/one.ts; do wc -l $f; done",
+        // One pass spells the name of a bound variable, or a builtin that sets it.
+        "M=src; for f in a M; do printf -v $f x; cat $M/one.ts; done",
+        "M=src; for f in a read; do $f M; cat $M/one.ts; done",
+        "M=src; for f in a IFS; do read $f; cat $M/one.ts; done",
+    ] {
+        assert_eq!(substituted(command), None, "{command:?}");
+    }
+    // The matches of a pattern are not spelled, so a printed name still seals.
+    assert_eq!(
+        substituted("M=src; for f in *.md; do echo \"$f\"; cat $M/one.ts; done"),
+        None
+    );
+}
+
+/// A folder named from the root or the home directory keeps the loop read
+/// while every step only prints.
+#[test]
+fn a_rooted_loop_setting_holds_only_for_readers() {
+    for command in [
+        "M=/srv/app/src; for f in one two; do echo \"$f\"; cat $M/$f.ts; done",
+        "M=~/app/src; for f in one two; do head -9 $M/$f.ts 2>/dev/null | head -3; done",
+        "M=$HOME/app/src; for f in $M/*.ts; do wc -l $f; done",
+    ] {
+        assert!(super::settings_hold(command), "{command:?}");
+    }
+    for command in [
+        "M=/srv/app/src; for f in one; do sed -n 1p $M/$f.ts; done",
+        "M=/srv/app/src; for f in one; do cat $M/$f.ts > out.txt; done",
+        "M=/srv/app/src; for f in one; do cat $M/$f.ts | tee out.txt; done",
+        "M=/srv/app/src; for f in one; do cat $M/$f.ts; done; rm notes.md",
+        "M=/srv/app/src; mkdir -p $M; for f in one; do cat $M/$f.ts; done",
+        "M=/srv/app/src; for f in one; do bash $M/$f.sh; done",
+        "M=/srv/app/src; for f in one; do cat $M/$f.ts >$f; done",
+    ] {
+        assert!(!super::settings_hold(command), "{command:?}");
     }
 }
 
@@ -249,5 +324,15 @@ fn a_closer_that_only_discards_or_merges_output_still_closes() {
         constructs.item(&words("echo x"), false, false);
         let _ = constructs.item(&words(&format!("done {tail}")), false, false);
         assert!(!constructs.closed(), "{tail}");
+    }
+}
+
+#[test]
+fn rooted_output_proof_accepts_only_complete_literal_quotes_or_known_sinks() {
+    for word in [r#""a>b""#, "'a>b'", ">/dev/null", "2>&1"] {
+        assert!(super::writes_nothing(word), "{word}");
+    }
+    for word in [r#""a">"b""#, r#""a>b"suffix"#] {
+        assert!(!super::writes_nothing(word), "{word}");
     }
 }

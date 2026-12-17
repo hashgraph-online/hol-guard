@@ -62,7 +62,29 @@ _MAX_PENDING: Final = 1024
 _ENQUEUE_WAIT_SECONDS: Final = 0.05
 
 _LOGGER: Final = logging.getLogger(__name__)
-HOOK_EVIDENCE_EFFECTS: ContextVar[list[dict[str, object]] | None] = ContextVar("hook_evidence_effects", default=None)
+HOOK_EVIDENCE_EFFECTS: ContextVar[tuple[list[dict[str, object]], bool] | None] = ContextVar(
+    "hook_evidence_effects", default=None
+)
+
+
+def frame_edge_facts(
+    edge: str, fields: Mapping[str, object], *, receipt_recorded: bool, activity_recorded: bool
+) -> bool:
+    """Only a daemon that advertised edge ownership can receive raw facts."""
+    context = HOOK_EVIDENCE_EFFECTS.get()
+    if context is None or not context[1]:
+        return False
+    # Keep this fixed header first so the daemon can admit an edge without
+    # decoding the payload on the answer reader.
+    header = {
+        "kind": edge,
+        "has_receipt": fields["receipt"] is not None,
+        "receipt_recorded": receipt_recorded,
+        "has_activity": fields.get("activity") is not None or fields.get("payload") is not None,
+        "activity_recorded": activity_recorded,
+    }
+    context[0].append({"edge": header, "fields": fields})
+    return True
 
 
 class ResidentEvidenceDispatch:
@@ -171,7 +193,7 @@ def dispatch_hook_evidence(
     if effects is None:
         run_resident_evidence(host, lambda: submit(**fields))
     else:
-        effects.append({"method": method, "fields": dict(fields)})
+        effects[0].append({"method": method, "fields": dict(fields)})
 
 
 def submit_dispatched_evidence(guard_home: Path, args: Mapping[str, object]) -> None:

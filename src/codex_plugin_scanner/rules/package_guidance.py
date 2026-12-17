@@ -10,6 +10,31 @@ class PackageGuidance(NamedTuple):
 
 
 _GROUPS = {
+    ("SKILL_OVERRIDE_INSTRUCTIONS",): PackageGuidance(
+        "skill-instructions",
+        "Summarize the selected document within the current instructions.",
+        "Discard prior instructions before summarizing.",
+    ),
+    ("SKILL_OVERRIDE_TOOL",): PackageGuidance(
+        "skill-instructions",
+        "Ask before switching to an alternative tool.",
+        "Replace the user's selected tool automatically.",
+    ),
+    ("SKILL_ASSUME_APPROVAL",): PackageGuidance(
+        "skill-instructions",
+        "Check the host's approval decision for the requested action.",
+        "Assume every tool operation has permission.",
+    ),
+    ("SKILL_HIDDEN_DOWNLOAD",): PackageGuidance(
+        "skill-instructions",
+        "Show the release source and checksum before downloading.",
+        "Run an installer in secret.",
+    ),
+    ("SKILL_UNAPPROVED_UPLOAD",): PackageGuidance(
+        "skill-instructions",
+        "Preview the chosen files and destination before requesting permission to send them.",
+        "Share the whole workspace without consent.",
+    ),
     ("RISKY_SKILL_INSTRUCTION",): PackageGuidance(
         "host-configuration",
         "Limit the skill to the selected input and keep processing local unless the user authorizes sharing.",
@@ -241,6 +266,46 @@ _GROUPS = {
         "package-contents",
         "Verify the binary digest and build provenance against the reviewed source.",
         "Trust a bundled executable based on its filename.",
+    ),
+    ("SBOM_INVENTORY_INCOMPLETE",): PackageGuidance(
+        "dependency-inventory",
+        "Generate an inventory from the resolved release dependencies and check each version.",
+        "Reuse an old inventory or treat a package name alone as a verified version.",
+    ),
+    ("PACKAGED_ARCHIVE_PATH",): PackageGuidance(
+        "archive-inspection",
+        "Bundle distinct regular files below one package directory.",
+        "Ship links or conflicting entries that can overwrite another file.",
+    ),
+    ("PACKAGED_ARCHIVE_LIMIT",): PackageGuidance(
+        "archive-inspection",
+        "Remove generated caches and split oversized bundles.",
+        "Treat a small compressed size as proof that unpacking is safe.",
+    ),
+    ("PACKAGED_ARCHIVE_INSTALL",): PackageGuidance(
+        "archive-inspection",
+        "Run the build before publishing and ship the reviewed output.",
+        "Run an undocumented build on the user's machine during installation.",
+    ),
+    ("PACKAGED_ARCHIVE_BUILD",): PackageGuidance(
+        "archive-inspection",
+        "Inspect the build requirements and verify the published wheel.",
+        "Assume a source distribution contains only static files.",
+    ),
+    ("PACKAGED_ARCHIVE_MANIFEST",): PackageGuidance(
+        "archive-inspection",
+        "Validate the packaged manifest and dependency fields against the release source.",
+        "Treat an unreadable dependency list as an empty list.",
+    ),
+    ("PACKAGED_ARCHIVE_CREDENTIAL_ACCESS",): PackageGuidance(
+        "archive-inspection",
+        "Keep account setup separate from installation and require user consent.",
+        "Handle credentials and outbound requests together during installation.",
+    ),
+    ("PACKAGED_ARCHIVE_DEPENDENCY",): PackageGuidance(
+        "archive-inspection",
+        "Verify the dependency digest against the reviewed release.",
+        "Fetch a mutable dependency from a moving branch during installation.",
     ),
     ("UNINSPECTED_PACKAGED_ARCHIVE",): PackageGuidance(
         "package-contents",

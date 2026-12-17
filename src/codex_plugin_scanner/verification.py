@@ -23,6 +23,7 @@ from .marketplace_support import (
     marketplace_label,
     validate_marketplace_path_requirements,
 )
+from .mcp_oauth_fields import https_metadata_url
 from .mcp_oauth_metadata import probe_remote_authorization_metadata
 from .mcp_registry_verification import verify_registry_manifest
 from .mcp_remote_verification import check_mcp_http
@@ -388,7 +389,10 @@ def _check_marketplace(plugin_dir: Path) -> list[VerificationCase]:
 
 def _is_public_address(value: str) -> bool:
     try:
-        return ipaddress.ip_address(value).is_global
+        address = ipaddress.ip_address(value)
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+            address = address.ipv4_mapped
+        return address.is_global and not address.is_multicast
     except ValueError:
         return False
 
@@ -415,6 +419,8 @@ def _validate_remote_url(
     except ValueError:
         return parsed, "Remote MCP URL contains an invalid port", ()
 
+    if https_metadata_url(url.partition("#")[0]) is None:
+        return parsed, "Remote MCP URL is malformed", ()
     normalized_host = hostname.rstrip(".").lower()
     if normalized_host == "localhost" or normalized_host.endswith((".localhost", ".local")):
         return parsed, "Remote MCP URL targets a local hostname", ()
@@ -423,7 +429,7 @@ def _validate_remote_url(
     except ValueError:
         literal_address = None
     if literal_address is not None:
-        if not literal_address.is_global:
+        if not _is_public_address(normalized_host):
             return parsed, "Remote MCP URL targets a non-public address", ()
         return parsed, None, (str(literal_address),)
     if not resolve_dns:

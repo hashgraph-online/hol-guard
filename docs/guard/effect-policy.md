@@ -84,6 +84,11 @@ outcome its class gives it, even when that remote is served publicly. The strict
 it reaches a code host or registry only as an anonymous read. The preset only tightens, so a stored
 rule cannot undo it.
 
+A box under the strict profile also gets no shared temporary directory. Outside strict, the contained
+calls of one session share one `$TMPDIR`, so a file one call leaves there is still there for the
+next. Under strict, each call keeps its temporary files in its own private directory, which goes away
+with the call.
+
 ## Gauntlet
 
 `ci/gauntlet/effect_policy_cases.py` stores a policy in the fixture Guard home before the broker
@@ -92,9 +97,24 @@ read is refused and the broker records the policy refusal.
 `broker-effect-policy-web-read-unaffected` holds code-host API writes and passes only when the same
 read still comes back through the broker's bounded web read.
 
+## Suggestions
+
+`hol-guard effects suggest --guard-home DIR` reads the effect log and proposes rules and pins from
+what keeps repeating. It never blocks and changes nothing: Guard writes no policy and pins no host
+from it. A pattern must show up at least three times, in at least two sessions, before anything is
+proposed.
+
+- A **rule** is proposed for a held class the class table marks relaxable, and only with the
+  `notify` outcome, so the crossing still shows. The suggestion prints the rule to add to a policy
+  in `effect-policies-v1.json`. A class that may not relax is never proposed, because such a rule
+  would make the whole file fail to load.
+- A **pin** is proposed for a host the broker kept refusing because nobody pinned it. The log names
+  such a host only by a digest (the first 12 hex digits of the host name's SHA-256), and so does the
+  suggestion. Someone who knows which host the work needs can check it against the digest and pin it
+  through the project's remotes or registry configuration.
+
 ## Not yet covered
 
-- Removing the shared temporary directory under the strict profile belongs to the box's filesystem
-  profile, not the broker.
-- Suggesting pins, roots and rules from the effect log needs the log's reader to ship first.
+- Root suggestions. The effect log holds no path, so it cannot propose a read root; a contained
+  run still proposes one when the box refuses a read.
 - The dashboard has no view of effect rules yet; the file is the only place to read and write them.

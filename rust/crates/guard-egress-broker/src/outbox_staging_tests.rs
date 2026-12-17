@@ -196,3 +196,26 @@ fn the_staging_directory_is_private() {
     let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
     assert_eq!(mode & 0o077, 0);
 }
+
+/// The runtime hands the outbox the first system git it trusts, which on
+/// macOS is the Apple git at `/usr/bin/git` (2.39 on current releases). That
+/// git refuses a `--not` line on `rev-list --stdin`, which made every
+/// routine push read as unknown there.
+#[test]
+fn new_objects_works_with_the_system_git() {
+    let system = Path::new("/usr/bin/git");
+    if !system.is_file() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    git(&work, &["init", "-q", "-b", "main"]);
+    let first = commit(&work, "README.md", "one\n");
+    let second = commit(&work, "CHANGE.md", "two\n");
+    let staging = Staging::open(system, &root.path().join("staging")).unwrap();
+    assert!(staging.index(&mut &pack(&work, &second)[..]));
+    let objects = staging.new_objects(&[&second], &[&first]).unwrap();
+    assert!(objects.iter().any(|(_, path)| path == "CHANGE.md"));
+    assert!(!objects.iter().any(|(_, path)| path == "README.md"));
+}

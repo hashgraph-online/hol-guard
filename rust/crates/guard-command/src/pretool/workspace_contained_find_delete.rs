@@ -18,7 +18,8 @@ pub(super) fn regenerated_only(arguments: &[String]) -> bool {
 /// with the name test that bounds the walk, or the bare root when it has
 /// none. `find . -name '*.py' -exec sed -i` then reads as `sed -i ./*.py`, an
 /// edit the wipe screen lets through, and `find . -type f -exec sed -i` as an
-/// edit of the whole root, which it does not.
+/// edit of the whole root, which it does not. With no plain name test, a
+/// parenthesized choice of names gives one glob per name.
 pub(super) fn found_targets(segment: &crate::CommandSegmentV1) -> Option<Vec<String>> {
     if segment.executable.as_deref() != Some("find") {
         return None;
@@ -34,17 +35,22 @@ pub(super) fn found_targets(segment: &crate::CommandSegmentV1) -> Option<Vec<Str
         }
     };
     let shape = crate::read_only_fanout::find_shape(walk)?;
-    let name = name.or_else(|| shape.patterns.first().copied());
-    Some(
-        shape
-            .roots
-            .iter()
-            .map(|root| match name {
-                Some(name) => format!("{}/{name}", root.trim_end_matches('/')),
-                None => root.clone(),
-            })
-            .collect(),
-    )
+    // A parenthesized choice bounds the walk only through every one of its
+    // names: `\( -name '*.py' -o -name '*' \)` still reaches each file.
+    let names: Vec<&str> = match name.or_else(|| shape.patterns.first().copied()) {
+        Some(name) => vec![name],
+        None => shape.name_groups.first().cloned().unwrap_or_default(),
+    };
+    let mut targets = Vec::new();
+    for root in shape.roots {
+        if names.is_empty() {
+            targets.push(root.clone());
+            continue;
+        }
+        let root = root.trim_end_matches('/');
+        targets.extend(names.iter().map(|name| format!("{root}/{name}")));
+    }
+    Some(targets)
 }
 
 /// Whether a `find ... -delete` walk could start outside `workspace`: a root

@@ -1611,20 +1611,14 @@ jobs:
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
     runs-on: macos-latest
-    # Use the three allocated CPU cores while retaining twelve runners and
-    # the full gate catalog. The catalog keeps growing: the slowest shards
-    # now spend around 430 seconds in pytest alone, so checkout and setup push
-    # them past an eight-minute limit and GitHub cancels them after their
-    # cases have already passed. Twelve minutes restores the headroom without
-    # a wider macOS fan-out, which the runner pool cannot spare. Slow macOS
-    # runners have since pushed a full shard's pytest run to about 690
-    # seconds, so twelve minutes cancels shards whose cases all passed; each
-    # shard now gets eighteen.
+    # With 87,785 cases, shards of 7,316 timed out before pytest could
+    # report failures. Split each in half and retain the runner cap.
     timeout-minutes: 18
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
-        shard-index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        shard-index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1634,7 +1628,7 @@ jobs:
           python-version: "3.12"
           suite: gates
           shard-index: ${{ matrix.shard-index }}
-          shard-count: 12
+          shard-count: 24
 
   # Shadow aggregate: reports the merged required-result contract. In shadow mode
   # it needs the full required set and evaluates the planner's lane choice so the

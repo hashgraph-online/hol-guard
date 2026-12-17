@@ -21,6 +21,9 @@ rustls = { version = "=0.23.46", default-features = false, features = ["ring", "
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+# PostgreSQL prepares a SCRAM password with SASLprep; libpq and the Rust
+# postgres client use this crate for the same step.
+stringprep = "=0.1.5"
 time.workspace = true
 url = "=2.5.9"
 webpki-roots = "=1.0.10"

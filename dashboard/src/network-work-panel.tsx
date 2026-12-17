@@ -66,7 +66,7 @@ export function NetworkWorkRow({ work, busy, onAction, onReview, now = Date.now(
         </div>
         {work.origin && <details className="mt-1 break-all text-sm text-slate-600">
           <summary>Request details</summary>
-          <p>Network {work.origin.network_id} · Epoch {work.origin.epoch}</p>
+          <p>Cluster {work.origin.network_id} · Epoch {work.origin.epoch}</p>
           <p>Request {work.origin.package_id}</p>
           <p>Local receipt {work.work_id}</p>
         </details>}

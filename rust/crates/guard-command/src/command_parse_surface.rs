@@ -397,8 +397,22 @@ pub(crate) fn parse_posix_command(
         let xargs_kill = environment_names.is_empty()
             && wrapper_chain.is_empty()
             && xargs_signals_processes(executable.as_deref(), &arguments);
+        // `rg -l old | xargs sed -i 's/old/new/g'` is the edit `find -exec sed`
+        // makes; containment screens it the same way.
+        let xargs_sed = environment_names.is_empty()
+            && wrapper_chain.is_empty()
+            && crate::xargs_sed_edit(executable.as_deref(), &arguments).is_some()
+            && segments.last().is_some_and(|previous| {
+                crate::parser_xargs_edit::fed_by_listing(
+                    previous,
+                    raw_segment.pipeline_index,
+                    &format!("top:{}", raw_segment.group_index),
+                    &arguments,
+                )
+            });
         if !read_only_xargs
             && !xargs_kill
+            && !xargs_sed
             && executable
                 .as_deref()
                 .is_some_and(|value| is_nested_command_executor(value, &arguments))
