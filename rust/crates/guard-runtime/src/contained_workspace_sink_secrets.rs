@@ -152,6 +152,12 @@ fn register(value: &[u8]) {
     values.sort_by_key(|known| std::cmp::Reverse(known.len()));
 }
 
+/// The length of the longest form of a leased value, or zero with none.
+pub(super) fn longest() -> usize {
+    let values = leased().lock().unwrap_or_else(PoisonError::into_inner);
+    values.first().map_or(0, |value| value.len())
+}
+
 /// `value` with every line feed not already after a carriage return
 /// written as a carriage return and line feed.
 fn crlf_form(value: &[u8]) -> Vec<u8> {

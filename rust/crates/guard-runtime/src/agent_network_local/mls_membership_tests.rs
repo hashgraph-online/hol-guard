@@ -2,6 +2,44 @@ use super::*;
 use crate::agent_network_local::broker::membership_outbox::queue_configured_membership;
 
 #[test]
+fn saved_join_request_cannot_authorize_a_second_cluster() {
+    use super::super::core::{create_enabled, fresh, join_enabled};
+    use openmls::prelude::tls_codec::Serialize as _;
+
+    let guest = tempfile::tempdir().unwrap();
+    let mut state = fresh();
+    let member = LocalMlsMember::new(state.device_key_id.as_bytes()).unwrap();
+    let package = member.key_package().unwrap();
+    let request = encode(&package.key_package().tls_serialize_detached().unwrap());
+    state.mls_member_snapshot = Some(encode(&member.encrypted_snapshot().unwrap()));
+    save(guest.path(), &state).unwrap();
+    let issue = || {
+        let owner = tempfile::tempdir().unwrap();
+        let (status, created) = create_enabled(owner.path(), &json!({"display_name":"Test"}));
+        assert_eq!(status, 201);
+        let (status, response) = add_member_enabled(
+            owner.path(),
+            &json!({"network_id":created["network_id"],"key_package":request}),
+        );
+        assert_eq!(status, 201);
+        let mut invite = response["invite"].clone();
+        invite["confirmed_owner_fingerprint_sha256"] = invite["owner_fingerprint_sha256"].clone();
+        invite["mls_welcome"] = response["welcome"].clone();
+        invite["mls_ratchet_tree"] = response["ratchet_tree"].clone();
+        invite["mls_material_signature"] = response["mls_material_signature"].clone();
+        invite
+    };
+    let first = issue();
+    let other = issue();
+    assert_eq!(join_enabled(guest.path(), &first).0, 201);
+    assert_eq!(join_enabled(guest.path(), &first).0, 202);
+    let (status, denied) = join_enabled(guest.path(), &other);
+    assert_eq!(status, 403);
+    assert_eq!(denied["error"], "network_mls_welcome_invalid");
+    assert_eq!(load(guest.path()).networks.len(), 1);
+}
+
+#[test]
 fn mls_material_is_bound_to_the_network_owner_and_wire_bytes() {
     let mut state = super::super::core::fresh();
     let owner_public_key = super::super::core::invite_public_key(&state.device_secret);

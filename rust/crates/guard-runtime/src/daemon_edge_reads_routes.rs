@@ -92,6 +92,11 @@ pub(super) fn respond(
         let body = crate::effects_report::summary(config.guard_home(), None);
         return Some((200, body, caller.cors_origin, true));
     }
+    if request.path == "/v1/effects/policy" {
+        // The stored effect policy, as `hol-guard effects policy`.
+        let body = crate::effects_policy::view(config.guard_home());
+        return Some((200, body, caller.cors_origin, true));
+    }
     if composed::routed(request.path) {
         let dashboard_session =
             super::session_allows(request, &config.token, caller.cors_origin.as_deref());

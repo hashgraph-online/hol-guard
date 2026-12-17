@@ -2,9 +2,26 @@
 //! directory operand, and whether any of them is sensitive.
 
 use super::verified_directory_root;
+use crate::pretool::search_pattern_clearance::PatternClearance;
 use crate::pretool::search_scope_filter::{Override, SearchFilter};
 use crate::pretool::search_scope_walk::{include_scope_proven, walk_scope, Ignores};
 use std::path::{Path, PathBuf};
+
+/// Oh My Pi `grep` below `folder`, opening only what a path glob ending in one
+/// of `names` selects: the files so named and everything below a folder so
+/// named. No ignore file narrows a glob, so hidden and ignored files count.
+pub(in crate::pretool) fn path_glob_grep_proven(
+    folder: &str,
+    names: &[&str],
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+    clearance: Option<&PatternClearance>,
+) -> bool {
+    super::listing_root(folder, home_dir, cwd).is_some()
+        && SearchFilter::from_path_glob_names(names).is_some_and(|filter| {
+            super::filtered_content_search_scope_proven(folder, &filter, home_dir, cwd, clearance)
+        })
+}
 
 /// Shell `grep` with `--include` globs the name screen cannot clear, such as
 /// `*.md` or `*.rs`: true when below each directory root no sensitive file

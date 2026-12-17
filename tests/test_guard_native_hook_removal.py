@@ -21,6 +21,13 @@ def _store(source: str) -> GuardStore:
     return cast("GuardStore", stub)
 
 
+@pytest.fixture(autouse=True)
+def _older_interruption_protocol(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import hook_removal_workflow
+
+    monkeypatch.setattr(hook_removal_workflow, "supports_interrupted_report", lambda: False)
+
+
 @pytest.mark.parametrize("lost_on,finish_lost", [("claude-code", True), ("codex", True), ("codex", False)])
 def test_removal_workflow_reports_a_lost_reply_without_repeating_the_target(
     tmp_path, monkeypatch, lost_on, finish_lost
@@ -143,7 +150,10 @@ def test_native_abandoned_report_uses_only_the_acknowledged_prefix(
         assert finishes == [None, "TimeoutError: finish reply lost"]
 
 
-def test_removal_recovers_a_committed_reply_without_resuming(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("interrupted_report", [True, False])
+def test_removal_recovers_a_committed_reply_without_resuming(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, interrupted_report: bool
+) -> None:
     from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep, hook_removal_workflow
 
     context = _context(tmp_path)
@@ -168,18 +178,27 @@ def test_removal_recovers_a_committed_reply_without_resuming(tmp_path: Path, mon
         raise TimeoutError("reply lost after commit")
 
     def recover(feature: str, command: str, request: dict[str, object], **_) -> dict[str, object]:
-        assert feature == "native-hook-removal-progress-receipt-v1"
         assert command == "hook-removal-sweep" and request["op"] == "finish-report"
-        assert request["finish_report"] == {
+        receipt = {
             **hook_removal_sweep._roots(context),
             "guard_home": str(context.guard_home),
             "receipt_workflow": prefix,
             "receipt_id": calls[-1][1],
         }
+        if interrupted_report:
+            assert feature == "native-hook-removal-interrupted-report-v1"
+            assert request["finish_report"] == {
+                "interrupted_workflow": receipt,
+                "transport_error": "TimeoutError: reply lost after commit",
+            }
+        else:
+            assert feature == "native-hook-removal-progress-receipt-v1"
+            assert request["finish_report"] == receipt
         return expected
 
     monkeypatch.setattr(hook_removal_preflight, "prepare_removal", lambda *_a, **_k: (plans, None))
     monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: True)
+    monkeypatch.setattr(hook_removal_workflow, "supports_interrupted_report", lambda: interrupted_report)
     monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_a: {})
     monkeypatch.setattr(hook_removal_workflow, "ask", step)
     monkeypatch.setattr(hook_removal_sweep, "runtime_answer", recover)

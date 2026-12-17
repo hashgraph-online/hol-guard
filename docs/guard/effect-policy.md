@@ -35,6 +35,20 @@ rules. A missing file is an empty policy.
 A session is opened under the policy in force at that moment. Changing the file rebuilds the
 session the next time a run asks for one, as changing the broker gate does.
 
+## Reading the stored policy
+
+`hol-guard effects policy --guard-home DIR` shows the stored rules, and the dashboard home shows the
+same view from `GET /v1/effects/policy`. With no policy file stored, the command still prints each
+class's default and strict outcome, while the dashboard shows no policy panel at all. Each rule lists the classes its selectors pick and how many
+target digests it names, never the digests. A rule with no target list applies to every target; a
+rule with an empty list applies to none and is shown as such. Each class shows its tier's default,
+whether a rule may relax it, and the outcome an effect with no named target gets under the stored
+rules alone and with the strict profile's preset added. Those outcomes assume an attended host: a
+rule for named targets can still change the outcome for those targets, and an unattended broker
+ignores a rule that relaxes a class held by default. A file that does not load is shown with its
+error code and no outcomes, because no new broker session opens until it is fixed or removed. The view changes nothing;
+the file stays the only way to change a rule.
+
 ## How rules combine
 
 - A selector is an exact class id (`git.push.tag`) or a dotted prefix (`cloud.*`).

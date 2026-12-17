@@ -1,10 +1,11 @@
 //! Oh My Pi's `ls`, `glob` and `find` list names, and `grep` walks a search
 //! scope. Both proofs answer the same question: does every path the selector
 //! can reach stay inside the session, under a folder the user already works
-//! in? The helpers here bound brace expansions and `;`-separated path lists
-//! before the walk is judged.
+//! in? The helpers here bound brace expansions before the walk is judged;
+//! `path_list` says which entries one `path` names.
 
 use super::grep_glob::{absolute_find_selector, glob_directory};
+use super::path_list::search_targets;
 use super::{
     contained_selector, directory_allow, generic_action, generic_result, input_path, scalar_keys,
     strict_tool_input, GenericSignals, OmpContext,
@@ -400,61 +401,6 @@ fn missing_listing_entry(target: &str, context: &OmpContext<'_>) -> bool {
         && folder.to_str().is_some_and(|folder| {
             crate::pretool::safe_reads::bounded_omp_directory_read_target(folder, home, cwd)
         })
-}
-
-/// Maximum entries proven from one semicolon-delimited `path`.
-const MAX_SEARCH_TARGETS: usize = 32;
-
-/// The entries an OMP search tool walks for one `path` string. When the whole
-/// string is not an existing path, the host splits it on every top-level `;`
-/// before trying any other delimiter (`splitDelimitedPathEntry`), so
-/// `src; ../notes` searches both entries. Each returned entry still needs its
-/// own proof. `None` keeps review when the host's split could differ from this
-/// one: braces and escapes change what counts as top level, quotes are peeled
-/// per entry, and an existing literal or selector base is kept whole.
-pub(super) fn search_targets<'a>(
-    target: &'a str,
-    context: &OmpContext<'_>,
-) -> Option<Vec<&'a str>> {
-    if !target.contains(';') {
-        return Some(vec![target]);
-    }
-    if target.trim() != target
-        || target.starts_with('[')
-        || target.contains(['{', '}', '\\', '"', '\0', '\n', '\r'])
-    {
-        return None;
-    }
-    let literal_absent = |candidate: &str| {
-        let path = match candidate.strip_prefix("~/") {
-            Some(rest) => std::path::Path::new(context.path.home_dir?).join(rest),
-            None => std::path::Path::new(context.path.cwd?).join(candidate),
-        };
-        match std::fs::symlink_metadata(path) {
-            // A list too long to look up as one path names no entry, and the
-            // host's own lookup of the whole string fails the same way, so it
-            // splits the list.
-            Err(error) => Some(matches!(
-                error.kind(),
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidFilename
-            )),
-            Ok(_) => Some(false),
-        }
-    };
-    if literal_absent(target) != Some(true) {
-        return None;
-    }
-    if let Some((base, _)) = target.rsplit_once(':') {
-        if literal_absent(base) != Some(true) {
-            return None;
-        }
-    }
-    let targets: Vec<&str> = target
-        .split(';')
-        .map(str::trim)
-        .filter(|entry| !entry.is_empty())
-        .collect();
-    (!targets.is_empty() && targets.len() <= MAX_SEARCH_TARGETS).then_some(targets)
 }
 
 /// True when the walk root is the home directory or one of its ancestors,

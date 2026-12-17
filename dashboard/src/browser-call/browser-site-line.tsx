@@ -161,7 +161,9 @@ export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) 
         <span className="mt-1.5 flex flex-wrap gap-1.5">
           {looksLike !== null && (
             <Flag tone="attention">
-              <span data-browser-looks-like="">Looks like {looksLike}, but is a different site</span>
+              <span data-browser-looks-like="" className="min-w-0 [overflow-wrap:anywhere]">
+                Looks like {looksLike}, but is a different site
+              </span>
             </Flag>
           )}
           {addressFlags.map((flag) => (

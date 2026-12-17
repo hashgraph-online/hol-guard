@@ -47377,6 +47377,158 @@
       "expect": "allow"
     },
     {
+      "id": "omp-grep-test-file-glob-beside-an-env-file",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "test",
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/__tests__/*.test.ts"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-grep-recursive-test-glob-beside-an-env-file",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "test",
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/__tests__/**/*{.test.ts,.spec.ts}"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-grep-semicolon-globs-beside-an-env-file",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "test",
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/__tests__/*.test.ts;${HOME}/Code/ignore-rules/plugin-kit/src/*.ts"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-grep-comma-globs-beside-an-env-file",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "test",
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/__tests__/*.test.ts,${HOME}/Code/ignore-rules/plugin-kit/src/*.ts"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-grep-spaced-globs-beside-an-env-file",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "test",
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/__tests__/*.test.ts ${HOME}/Code/ignore-rules/plugin-kit/src/*.ts"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-glob-comma-listing",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/Code/ui-kit/app/*.tsx,${HOME}/Code/ui-kit/__tests__/*.test.ts"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-grep-glob-that-names-the-env-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "SYNTHETIC_MARKER",
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/__tests__/**/*.{ts,local}"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-omp-grep-comma-list-reaching-an-env-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "SYNTHETIC_MARKER",
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/src/*.ts,${HOME}/Code/ignore-rules/plugin-kit/__tests__/fixtures"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-omp-grep-spaced-list-reaching-an-env-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "SYNTHETIC_MARKER",
+        "path": "${HOME}/Code/ignore-rules/plugin-kit/src/*.ts ${HOME}/Code/ignore-rules/plugin-kit/__tests__/fixtures"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-omp-grep-comma-list-reaching-cloud-credentials",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "test",
+        "path": "${HOME}/Code/ui-kit/app/*.tsx,${HOME}/.aws/*"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-omp-glob-comma-list-reaching-cloud-credentials",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/Code/ui-kit/app/*.tsx,${HOME}/.aws/**"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "home-rg-sibling-tests-excluding-key-folder",
       "fix_area": "shell",
       "harnesses": [

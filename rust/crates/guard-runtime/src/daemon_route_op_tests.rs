@@ -292,6 +292,7 @@ fn a_link_bound_session_decides_only_its_own_request() {
     for path in [
         "/v1/effects/reviews",
         "/v1/effects/sessions",
+        "/v1/effects/policy",
         "/v1/effects/decisions",
         "/v1/effects/grants",
         "/v1/presence/devices",
@@ -340,6 +341,7 @@ fn the_effect_screens_are_session_paths() {
     for path in [
         "/v1/effects/reviews",
         "/v1/effects/sessions",
+        "/v1/effects/policy",
         "/v1/effects/decisions",
         "/v1/effects/grants",
         "/v1/presence/devices",
