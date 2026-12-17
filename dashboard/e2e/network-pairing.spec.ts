@@ -12,6 +12,34 @@ function requestCode(address: string | null = null, key = "fixture_package") {
     .digest("hex").match(/.{4}/g)!.join(" ");
 }
 
+test("a rejected Welcome offers a new request without retrying membership", async ({ page }) => {
+  await openEnabledNetworks(page);
+  let joins = 0;
+  await page.route("**/v1/agent-network/join", route => {
+    joins++;
+    return route.fulfill({ status: 403, json: { error: "network_mls_welcome_invalid", message: "Invite rejected" } });
+  });
+  await page.route("**/v1/agent-network/key-package", route => route.fulfill({ json: { key_package: "new_request" } }));
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Join a Cluster").click();
+  await button("I already have an invite").click();
+  await page.getByText("Paste text instead", { exact: true }).click();
+  await page.locator("#network-invite").fill(JSON.stringify({
+    network_id: "team", display_name: "Team", invite_id: "fixture", owner_public_key: "fixture",
+    expires_at: "2099-01-01T00:00:00Z", owner_fingerprint_sha256: "a".repeat(64),
+    signature: "test", mls_welcome: "test", mls_ratchet_tree: "tree", mls_material_signature: "test",
+  }));
+  await page.getByLabel("The full owner fingerprint matches.").check();
+  await button("Join verified Cluster").click();
+  await expect(page.getByText(/Each request works once/)).toBeVisible();
+  await button("Create join request").click();
+  await expect(page.locator("#network-join-request")).toHaveValue("new_request");
+  await expect(page.locator("#network-invite")).toHaveValue("");
+  await expect(button("Join verified Cluster")).toBeDisabled();
+  expect(joins).toBe(1);
+});
+
 test("local request export, bounded reply, expiration and discard never join implicitly", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const { toggle, save, networks } = await settingsFixture(page, true);

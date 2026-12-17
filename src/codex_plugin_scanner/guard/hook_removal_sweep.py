@@ -28,6 +28,7 @@ _REPORT_CHECK_FEATURE = "native-hook-removal-verified-finish-v1"
 _WORKFLOW_FEATURE = "native-hook-removal-workflow-v1"
 _ABANDONED_REPORT_FEATURE = "native-hook-removal-abandoned-report-v1"
 _PROGRESS_RECEIPT_FEATURE = "native-hook-removal-progress-receipt-v1"
+_INTERRUPTED_REPORT_FEATURE = "native-hook-removal-interrupted-report-v1"
 _COMMAND = "hook-removal-sweep"
 _SCHEMA = "hook-removal-sweep.v1"
 _OUTPUT_LIMIT = 4 * 1024 * 1024
@@ -243,6 +244,31 @@ def recover_removal_workflow(
         },
         output_limit=_OUTPUT_LIMIT,
         deadline=time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS,
+    )
+
+
+def supports_interrupted_report() -> bool:
+    return runtime_offers(_INTERRUPTED_REPORT_FEATURE)
+
+
+def interrupted_removal_report(
+    context: HarnessContext, workflow: Mapping[str, object], receipt_id: str, error: str
+) -> dict[str, object]:
+    return _runtime(
+        {
+            "op": "finish-report",
+            "finish_report": {
+                "interrupted_workflow": {
+                    **_roots(context),
+                    "guard_home": str(context.guard_home),
+                    "receipt_workflow": workflow,
+                    "receipt_id": receipt_id,
+                },
+                "transport_error": error,
+            },
+        },
+        feature=_INTERRUPTED_REPORT_FEATURE,
+        timeout_seconds=2 * _TIMEOUT_SECONDS,
     )
 
 

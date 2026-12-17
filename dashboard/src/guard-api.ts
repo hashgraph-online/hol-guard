@@ -2705,14 +2705,6 @@ export async function createAgentNetwork(displayName: string): Promise<{ network
   });
 }
 
-export async function joinAgentNetwork(invite: AgentNetworkJoinInvite, confirmedOwnerFingerprint: string): Promise<{ network_id: string; state: string; deduplicated: boolean }> {
-  return readJson("/v1/agent-network/join", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...invite, confirmed_owner_fingerprint_sha256: confirmedOwnerFingerprint }),
-  });
-}
-
 export type AgentNetworkContextProposal = {
   package: {
     package_id: string;

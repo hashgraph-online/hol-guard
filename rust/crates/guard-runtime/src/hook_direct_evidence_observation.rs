@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{Batch, FatalAcknowledgement};
+use super::{Batch, FatalAcknowledgement, MAX_IDLE_POLL};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -11,6 +11,34 @@ pub(super) struct Observation {
     cursor: Option<Cursor>,
     #[serde(default)]
     health: Option<HealthCursor>,
+    #[serde(default)]
+    poll: Option<PollCursor>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PollCursor {
+    interval_seconds: f64,
+    previous_wait_seconds: f64,
+}
+
+impl PollCursor {
+    fn next_wait(&self, more: bool, records: u64) -> Option<f64> {
+        let base = self.interval_seconds;
+        let previous = self.previous_wait_seconds;
+        if !base.is_finite() || base < 0.0 || !previous.is_finite() || previous < 0.0 {
+            return None;
+        }
+        // The caller will reset its cursor to the base after an immediate
+        // poll. Any records also reset the backoff, even on the last page.
+        Some(if more {
+            0.0
+        } else if records > 0 {
+            base
+        } else {
+            (previous * 2.0).clamp(base, MAX_IDLE_POLL.as_secs_f64().max(base))
+        })
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -84,6 +112,16 @@ pub(super) fn project(batch: &Batch, page: &Value, fatal: Option<&Value>) -> Val
     };
     let mut observation =
         json!({"delta": totals, "cursor": cursor.as_ref().or(previous), "quiesced": quiesced});
+    if !batch.shutdown {
+        if let Some(poll) = batch
+            .observation
+            .as_ref()
+            .and_then(|state| state.poll.as_ref())
+        {
+            observation["next_wait_seconds"] =
+                json!(poll.next_wait(page["more"] == true, totals.records));
+        }
+    }
     if let Some(health) = batch
         .observation
         .as_ref()
@@ -166,6 +204,33 @@ fn observe(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn polling_backs_off_until_new_records_arrive() {
+        let mut batch: Batch = serde_json::from_value(json!({
+            "budget_ms": 100, "shutdown": false,
+            "observation": {
+                "cursor": {"epoch": "one", "totals": {"pages": 2, "records": 5, "failures": 0}},
+                "poll": {"interval_seconds": 0.25, "previous_wait_seconds": 1.5}
+            }
+        }))
+        .unwrap();
+        let mut page = json!({"epoch": "one", "consumer": {
+            "totals": {"pages": 2, "records": 5, "failures": 0}
+        }});
+        assert_eq!(project(&batch, &page, None)["next_wait_seconds"], 2.0);
+
+        page["consumer"]["totals"]["records"] = json!(6);
+        assert_eq!(project(&batch, &page, None)["next_wait_seconds"], 0.25);
+
+        page["more"] = json!(true);
+        assert_eq!(project(&batch, &page, None)["next_wait_seconds"], 0.0);
+
+        batch.shutdown = true;
+        assert!(project(&batch, &page, None)
+            .get("next_wait_seconds")
+            .is_none());
+    }
 
     #[test]
     fn health_transition_preserves_pending_fatals_until_the_exact_check_clears_them() {
