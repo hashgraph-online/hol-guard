@@ -249,12 +249,16 @@ async def isolated_write_session(
     volumes = await _docker("image", "inspect", "--format", "{{json .Config.Volumes}}", image)
     if volumes.strip() != b"null":
         raise ValueError("image volumes are unsupported")
-    container = (
-        (await _docker("create", "--rm", *_LIMITS, image, "-ISc", "import time;time.sleep(30)")).decode().strip()
-    )
-    if not re.fullmatch("[0-9a-f]{64}", container):
-        raise RuntimeError("invalid container")
+    # Creation can time out after the daemon reserves the name but before we get an ID.
+    container = "guard-probe-" + secrets.token_hex(24)
     try:
+        result = await _docker(
+            "create", "--name", container, "--rm", *_LIMITS, image, "-ISc", "import time;time.sleep(30)"
+        )
+        identifier = result.decode().strip()
+        if not re.fullmatch("[0-9a-f]{64}", identifier):
+            raise RuntimeError("invalid container")
+        container = identifier
         await _docker("start", container)
         await _docker("exec", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _CHECK)
         process = await _start("exec", "-i", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _BOOT)

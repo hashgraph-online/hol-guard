@@ -56,6 +56,32 @@ def test_rejects_other_commands(entry):
         worker._entrypoint(binding.ReleaseSource("", files), _MANIFEST)
 
 
+def test_creation_timeout_cleans_up_by_unique_name(tmp_path, monkeypatch):
+    calls = []
+
+    async def docker(*args):
+        calls.append(args)
+        if args[0] == "create":
+            raise asyncio.TimeoutError
+        return b"null"
+
+    monkeypatch.setattr(worker, "_docker", docker)
+    monkeypatch.setattr(worker, "_entrypoint", lambda *args: b"pass")
+
+    async def run():
+        async with worker.isolated_write_session(None, _MANIFEST, tmp_path, image="sha256:" + "a" * 64, enabled=True):
+            pytest.fail("unexpected session")
+
+    for _ in range(2):
+        with pytest.raises(asyncio.TimeoutError):
+            asyncio.run(run())
+        create, cleanup = calls[-2:]
+        name = create[create.index("--name") + 1]
+        assert name.startswith("guard-probe-")
+        assert cleanup == ("rm", "--force", name)
+    assert calls[2] != calls[5]
+
+
 @pytest.mark.parametrize(
     "line",
     [
