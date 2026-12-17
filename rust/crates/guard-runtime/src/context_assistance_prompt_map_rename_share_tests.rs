@@ -62,7 +62,7 @@ fn a_line_too_long_to_fit_does_not_use_up_its_files_share() {
         }
         fit
     };
-    let (whole, listed) = shared(lines, 3, show, &mut kept, &mut fits);
+    let (whole, listed) = shared(lines, 2, show, &mut kept, &mut fits);
     assert!(!whole);
     assert_eq!(listed, 1);
     assert_eq!(kept, ["a:1", "a:3"]);
