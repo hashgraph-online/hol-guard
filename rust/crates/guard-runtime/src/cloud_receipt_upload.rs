@@ -1,13 +1,9 @@
-//! Upload local receipts to Guard Cloud (`runner.sync_receipts`, up to the
-//! Cloud answers). The caller builds the sync context, the fleet posture and
-//! the workspace assessment summary, and applies the policy bundle and review
-//! keys the answers carry. The upload applies the advisories and alert
-//! preferences itself ([`crate::cloud_receipt_answers`]).
+//! Upload receipts and apply advisories and alert preferences. The caller
+//! supplies context, posture and workspace assessments, then applies policy
+//! bundles and review keys from the response.
 //!
-//! The upload runs inside [`crate::cloud_bundle_fetch::brokered`]. Each round
-//! resumes from [`UploadState`]: batches an earlier round delivered and
-//! recorded are not sent again, and the batch a round left pending is rebuilt
-//! byte for byte, so the next round reads its answer.
+//! Each [`crate::cloud_bundle_fetch::brokered`] round resumes from [`UploadState`],
+//! rebuilding the pending batch byte for byte and skipping delivered batches.
 
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
