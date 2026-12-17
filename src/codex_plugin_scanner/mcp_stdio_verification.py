@@ -196,6 +196,11 @@ def probe_mcp_stdio_server(
         if (page_result := _complete_list_result(replies.get(request_id, {}), field, pages.protocol)) is not None
     )
     discovery_classification = "protocol"
+    invalid_lists = sorted(
+        f"{field}/list"
+        for field in (required_fields - successful_fields) & {"resources", "prompts"}
+        if any(isinstance(replies.get(i, {}).get("result"), dict) for i in pages.requests[field])
+    )
     if discovery_complete:
         discovery_classification = "read-only-probe"
         discovery_message = f"MCP discovery responses were observed for {', '.join(sorted(successful_fields))}"
@@ -208,6 +213,11 @@ def probe_mcp_stdio_server(
         discovery_message = "Check tool schemas for invalid fields, unsupported dialects or excessive complexity"
     elif incomplete_pages:
         discovery_message = "MCP discovery reported additional pages without a complete result"
+    elif invalid_lists:
+        discovery_message = (
+            f"Check {', '.join(invalid_lists)} on every page. Each entry needs a name. "
+            "Check resource URIs and sizes, prompt arguments and boolean required flags."
+        )
     else:
         discovery_message = "MCP discovery did not return successful responses for the advertised surfaces"
     skill_requests = set(pages.requests.get("skills", ())) if "skills" in successful_fields else set()

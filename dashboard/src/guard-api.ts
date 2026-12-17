@@ -2918,7 +2918,7 @@ export async function fetchAgentNetworkAudit(): Promise<{ items: AgentNetworkAud
   const audit = await readJson<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }>("/v1/agent-network/audit");
   if (!Array.isArray(audit?.items) || !audit.items.every(event =>
     event && [event.event_id, event.action, event.target_digest, event.outcome, event.at].every(field => typeof field === "string")
-  )) throw new Error("Invalid Network audit response");
+  )) throw new Error("Invalid Cluster audit response");
   return audit;
 }
 

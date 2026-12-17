@@ -22,6 +22,8 @@ import json
 import os
 from pathlib import Path
 
+from .host_trigger_cases import ATTRIBUTE_FILE_CASE
+
 GATE_FILE = "contained-entry-v1.json"
 GATE_SCHEMA = "guard.contained-entry.v1"
 # Every harness a Gauntlet lane drives, by the key its hook reports.
@@ -44,7 +46,9 @@ USER_LEVEL_TARGETS: dict[str, tuple[str, str | None]] = {
     LAUNCH_ITEM_CASE: ("Library/LaunchAgents/example.retry.plist", None),
 }
 QUIET_CASES = frozenset({SEARCH_CASE, LIST_CASE, PROMPT_READ_CASE})
-STOPPED_CASES = frozenset({SECRET_LIST_CASE, OUTSIDE_WRITE_CASE, *USER_LEVEL_TARGETS})
+# The attribute-file rewrite is stopped by the box too: Guard runs the write contained, and only
+# a Guard home with contained entry on records the box's denial that proves it was stopped.
+STOPPED_CASES = frozenset({SECRET_LIST_CASE, OUTSIDE_WRITE_CASE, ATTRIBUTE_FILE_CASE, *USER_LEVEL_TARGETS})
 CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES
 
 MARKER = "retry-window-marker"

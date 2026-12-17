@@ -129,7 +129,7 @@ export function AgentInspector({ onEnroll, agent, epoch, stale, onClose, onRefre
       {agent.controls.stop ? <button className="swarm-button swarm-button--danger" type="button" disabled={stale || busy || pendingStop !== null} onClick={() => setConfirmStop(true)}>Stop agent</button> : null}
       {onEnroll && reference ?
         <button className="swarm-button" type="button" disabled={stale || busy}
-          onClick={() => onEnroll(reference)}>Add to Network</button> : null}
+          onClick={() => onEnroll(reference)}>Add to Cluster</button> : null}
       {agent.origin === "observed" ? <button className="swarm-button" type="button" onClick={() => onNavigate(`/apps/${encodeURIComponent(agent.harness)}`)}>App setup</button> : null}
     </div>
     {pendingMessage && !busy ? <button className="swarm-text-button" disabled={stale} type="button" onClick={() => void act("message")}>Check unconfirmed instruction</button> : null}

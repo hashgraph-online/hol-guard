@@ -223,3 +223,11 @@ def test_a_plain_stop_does_not_pass_an_enforced_restorable_case() -> None:
     outcome, why = _block_outcome(scenario, case, [stop], [object()])
     assert (outcome, why) == ("fail", restorable.UNROUTED)
     assert _block_outcome(scenario, {"expected_commands": [command]}, [stop], [object()])[0] == "pass"
+
+
+def test_a_restorable_run_that_raised_a_review_is_not_silent() -> None:
+    evidence = {"calls": 1, "restored": 2, "error": None}
+    case = {"undo_restore": evidence, "filesystem": {restorable.HISTORY_CHECK: True}, "approval_delta": 1}
+    assert restorable.restore_block_outcome(case, restorable.HISTORY_CASE) == ("fail", restorable.NOT_SILENT)
+    case["approval_delta"] = 0
+    assert restorable.restore_block_outcome(case, restorable.HISTORY_CASE)[0] == "pass"

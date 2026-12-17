@@ -428,9 +428,11 @@ fn connect(
                 ..through
             }
         }
-        Route::WebRead | Route::Credential(_) | Route::Outbox | Route::Registry(_) => {
-            terminate::tls(stream, shared, session, &destination, route, rest)
-        }
+        Route::WebRead
+        | Route::Credential(_)
+        | Route::Screened(_)
+        | Route::Outbox
+        | Route::Registry(_) => terminate::tls(stream, shared, session, &destination, route, rest),
     }
 }
 

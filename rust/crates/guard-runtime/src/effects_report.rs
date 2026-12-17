@@ -23,7 +23,14 @@ use crate::effects_changes;
 pub(crate) const SCHEMA: &str = "guard-effects-cli.v1";
 const EXPORT_SCHEMA: &str = "guard-effect-export.v1";
 /// Routes on which the broker reached a destination.
-const CROSSING_ROUTES: [&str; 5] = ["tunnel", "credential", "web-read", "registry", "outbox"];
+const CROSSING_ROUTES: [&str; 6] = [
+    "tunnel",
+    "credential",
+    "screened",
+    "web-read",
+    "registry",
+    "outbox",
+];
 
 fn records(home: &Path) -> Vec<Map<String, Value>> {
     audit_chain::records(home, MAX_AUDIT_BYTES)

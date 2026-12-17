@@ -10,7 +10,7 @@ from jsonschema import Draft202012Validator
 
 from codex_plugin_scanner import action_runner
 from codex_plugin_scanner.cli import main
-from codex_plugin_scanner.models import ScanResult
+from codex_plugin_scanner.models import ScanResult, build_severity_counts
 from codex_plugin_scanner.policy import PolicyEvaluation
 from codex_plugin_scanner.quality_artifact import build_quality_artifact
 from codex_plugin_scanner.reporting import build_json_payload
@@ -87,6 +87,45 @@ def test_scan_json_matches_schema(tmp_path, capsys, validator, fixture, surface,
     assert surface in universal["artifact"]["surfaces"]
     assert universal["artifact"]["sourceRevision"] == "a" * 40
     assert universal["artifact"]["packageDigest"] == "b" * 64
+
+
+@pytest.mark.parametrize("runtime_first", [True, False])
+def test_runtime_receipts_match_both_public_schemas(validator, runtime_first):
+    envelope = json.loads((TESTS.parent / "schemas" / "scan-result.v1.json").read_text(encoding="utf-8"))
+    scan = ScanResult(
+        score=94,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-30T00:00:00Z",
+        plugin_dir="sample",
+        severity_counts=build_severity_counts(()),
+    )
+    report = build_json_payload(scan)
+    universal = report["universal"]
+    static = universal["evidence"][0]
+    receipt = {
+        "type": "runtime",
+        "transport": "runtime",
+        "protocolVersion": None,
+        "capabilities": ["tools"],
+        "evidenceHash": "a" * 64,
+        "redacted": True,
+        "timedOut": False,
+    }
+    runtime = {
+        **static,
+        "type": "runtime",
+        "producer": "guard-runtime",
+        "evidenceHash": "b" * 64,
+        "receipts": [receipt],
+    }
+    universal["evidence"] = [runtime, static] if runtime_first else [static, runtime]
+    for schema, payload in ((validator, universal), (Draft202012Validator(envelope), report)):
+        schema.validate(payload)
+        for invalid in ({"redacted": False}, {"evidenceHash": "short"}, {"transport": "unknown"}, {"stdout": "raw"}):
+            runtime["receipts"] = [{**receipt, **invalid}]
+            assert not schema.is_valid(payload)
+        runtime["receipts"] = [receipt]
 
 
 @pytest.mark.parametrize("output_format", ["markdown", "sarif"])
