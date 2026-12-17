@@ -565,6 +565,7 @@ mod effects_changes;
 mod effects_changes;
 mod effects_cli;
 mod effects_report;
+mod effects_suggest;
 mod encrypted_secret_store;
 mod evaluation_contract;
 mod evaluation_contract_scope;

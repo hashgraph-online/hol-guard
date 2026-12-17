@@ -27,6 +27,13 @@ fn each_action_parses_with_its_options() {
             .action,
         Some(Action::Export)
     );
+    assert_eq!(
+        parse(&args(&["suggest", "--guard-home", "/g"]))
+            .unwrap()
+            .action,
+        Some(Action::Suggest)
+    );
+    assert!(parse(&args(&["suggest", "--guard-home", "/g", "--session", "s1"])).is_err());
 }
 
 #[test]

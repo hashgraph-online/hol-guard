@@ -358,6 +358,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 - [x] **GSB-T162** Strict profile preset: unknown hosts denied, leases refused, shared temp removed, public-visibility writes held. Preset, unknown-host denial, no lending and held public writes landed in PR 15; shared temp removal moves to the box filesystem profile.
   - 2026-12-16: shared temp removed. A contained run under the strict profile gets no session `$TMPDIR`, so each call keeps its temporary files in its own private directory. Test in `contained_prompt_grants_tests.rs`.
 - [ ] **GSB-T163** Non-blocking suggestions from the audit log: pins, roots, rules. Deferred: needs the effect log reader from PR 14.
+  - 2026-12-17: `hol-guard effects suggest` proposes a `notify` rule for a relaxable held class and a pin for an unpinned host the broker kept refusing, each only when it repeats at least three times in at least two sessions. It writes nothing. Open: roots, which the effect log cannot propose because it keeps no path.
 - [x] **GSB-T164** Portability test: one policy file gives identical verdicts on at least three harnesses.
 - [ ] **GSB-T165** Dashboard policy view for effect rules. Deferred to the dashboard slice; the policy file is the interface for now.
 
