@@ -194,7 +194,9 @@ fn read_loop(command: &str) -> Option<String> {
     let rest = rest.strip_prefix("read ")?.trim_start();
     let rest = rest.strip_prefix("-r ").unwrap_or(rest);
     let (name, body) = rest.split_once([';', '\n'])?;
-    written_loop(opener, listing, values, name.trim(), loop_body(body)?)
+    let body = loop_body(body)?;
+    commands::keeps_pipe(body).then_some(())?;
+    written_loop(opener, listing, values, name.trim(), body)
 }
 
 /// The first `keyword` that opens the stage after a pipe.
@@ -229,8 +231,17 @@ fn xargs_run(command: &str) -> Option<String> {
             _ => return None,
         }
     }
+    // GNU applies one of `-I` and `-L`/`-n`, and the order decides which.
+    // Either mode on its own is the run below; both would not be.
+    if replaced && one_each {
+        return None;
+    }
     let end = command_end(rest)?;
     let (run, after) = rest.split_at(end);
+    // `< file` on `xargs` replaces the pipe, so the run reads that file.
+    if commands::replaces_stdin(run) {
+        return None;
+    }
     let run = run.trim_end();
     if !run.starts_with("git ") || run.contains(['$', '\\']) || run.contains(OPERAND) {
         return None;
@@ -407,8 +418,11 @@ fn stateless(command: &commands::Command, name: &str) -> bool {
     let Some((&program, arguments)) = words.split_first() else {
         return true;
     };
-    let writes_a_variable = program == "printf" && arguments.iter().any(|word| word.contains("-v"));
-    if STATE_COMMANDS.contains(&program) || words.contains(&"{") || writes_a_variable {
+    if STATE_COMMANDS.contains(&program)
+        || words.contains(&"{")
+        || commands::writes_a_variable(program, arguments)
+        || arguments.iter().any(|word| commands::mutates(word))
+    {
         return false;
     }
     if command.assigned().is_some() {

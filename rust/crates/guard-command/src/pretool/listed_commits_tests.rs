@@ -138,6 +138,9 @@ fn a_body_that_changes_between_passes_is_refused() {
         "mapfile n; git show $c",
         "printf -v n a$n; git show $c",
         "printf \"-vn\" a$n; git show $c",
+        "printf -\"\"v n a$n; git show $c",
+        "[[ n++ -eq 0 ]]; git show $c",
+        "echo $[n++]; git show $c",
     ] {
         let command = format!("for c in $(git log --format=%h -3); do {body}; done");
         assert_eq!(written_out(&command), None, "{command}");
@@ -160,6 +163,12 @@ fn text_this_does_not_read_is_refused() {
         "ls | git log --format=%h -3 | while read c; do git show $c; done",
         "git log --format=%h -3 | while read a b; do git show $a; done",
         "git log --format=%h -3 | while read -d x c; do git show $c; done",
+        "git log --format=%h -3 | while read -r c; do git show $c; done < /tmp/a",
+        "git log --format=%h -3 | while read -r c; do git show $c; done < <(echo --output=/tmp/a)",
+        "git log --format=%h -3 | xargs git show --stat < /tmp/a",
+        "git log --format=%h -3 | xargs git show --stat < <(echo --output=/tmp/a)",
+        "git log --format=%h -3 | xargs -I{} -L1 git show",
+        "git log --format=%h -3 | xargs -L1 -I{} git show",
         "for c in $(git log --format=%h -3); do git show $c; done <<EOF\na\nEOF",
         "for c in $(git log --format=%h -3); do git show `id`; done",
         // A quote in a comment does not hide the commands after it.

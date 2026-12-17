@@ -148,3 +148,138 @@ pub(super) fn read(text: &str) -> Option<Vec<Command>> {
     frame.end_command(!outer.is_empty(), &mut done);
     Some(done)
 }
+
+/// The text after the whole word `word`, outside quotes.
+pub(super) fn text_after_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
+    let mut quote = None;
+    let mut boundary = true;
+    let mut characters = text.char_indices().peekable();
+    while let Some((at, character)) = characters.next() {
+        if let Some(open) = quote {
+            if character == open {
+                quote = None;
+            }
+            boundary = false;
+            continue;
+        }
+        match character {
+            '\'' | '"' => {
+                quote = Some(character);
+                boundary = false;
+            }
+            '\\' => {
+                characters.next();
+                boundary = false;
+            }
+            character
+                if character.is_whitespace() || matches!(character, ';' | '|' | '&' | '\n') =>
+            {
+                boundary = true;
+            }
+            _ if boundary && text[at..].starts_with(word) => {
+                let after = &text[at + word.len()..];
+                let ends = after.chars().next().is_none_or(|next| {
+                    next.is_whitespace() || matches!(next, ';' | '|' | '&' | '\n' | '<' | '>')
+                });
+                if ends {
+                    return Some(after);
+                }
+                boundary = false;
+            }
+            _ => boundary = false,
+        }
+    }
+    None
+}
+
+/// `text` up to the next unquoted command separator.
+pub(super) fn until_separator(text: &str) -> &str {
+    let mut quote = None;
+    for (at, character) in text.char_indices() {
+        if let Some(open) = quote {
+            if character == open {
+                quote = None;
+            }
+            continue;
+        }
+        match character {
+            '\'' | '"' => quote = Some(character),
+            ';' | '|' | '&' | '\n' => return &text[..at],
+            _ => {}
+        }
+    }
+    text
+}
+
+/// Whether `body`'s `done` leaves the pipe as the loop's input.
+pub(super) fn keeps_pipe(body: &str) -> bool {
+    text_after_word(body, "done").is_some_and(|after| !replaces_stdin(until_separator(after)))
+}
+
+/// `printf -v`, including `-v` hidden in quotes such as `-""v`.
+pub(super) fn writes_a_variable(program: &str, arguments: &[&str]) -> bool {
+    program == "printf"
+        && arguments
+            .iter()
+            .any(|word| word.replace(['"', '\''], "").contains("-v"))
+}
+
+/// Arithmetic that stores a new value on each pass: `n++`, or an assignment
+/// inside `[[ ]]` or `$[ ]`.
+pub(super) fn mutates(word: &str) -> bool {
+    let bare = word.replace(['"', '\''], "");
+    if bare.contains("++") {
+        return true;
+    }
+    let arithmetic = bare.contains("$[") || bare.contains("[[") || bare.contains("]]");
+    arithmetic && (bare.contains("--") || bare.contains('='))
+}
+
+/// Whether an unquoted `<` redirects standard input. A numbered descriptor
+/// other than `0` does not: `2<file` leaves the pipe in place.
+pub(super) fn replaces_stdin(text: &str) -> bool {
+    let mut quote = None;
+    let mut descriptor = String::new();
+    let mut fresh = true;
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        if let Some(open) = quote {
+            if character == open {
+                quote = None;
+            }
+            continue;
+        }
+        match character {
+            '\'' | '"' => {
+                quote = Some(character);
+                descriptor.clear();
+                fresh = false;
+            }
+            '\\' => {
+                characters.next();
+                descriptor.clear();
+                fresh = false;
+            }
+            ' ' | '\t' | '\n' | ';' | '|' | '&' => {
+                descriptor.clear();
+                fresh = true;
+            }
+            '<' => {
+                if descriptor.is_empty() || descriptor == "0" {
+                    return true;
+                }
+                descriptor.clear();
+                fresh = false;
+            }
+            character if character.is_ascii_digit() && (fresh || !descriptor.is_empty()) => {
+                descriptor.push(character);
+                fresh = false;
+            }
+            _ => {
+                descriptor.clear();
+                fresh = false;
+            }
+        }
+    }
+    false
+}

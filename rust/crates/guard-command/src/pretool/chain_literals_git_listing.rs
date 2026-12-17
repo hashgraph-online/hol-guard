@@ -118,12 +118,14 @@ pub(crate) fn stages(text: &str) -> Option<Vec<Vec<String>>> {
         if stage.last().is_some_and(|word| word == "2>/dev/null") {
             stage.pop();
         }
-        if stage.is_empty() {
+        // `HEAD2>/dev/null` and `2>/dev/nullx` still contain `>`. The shell
+        // discards the listing or writes a different file, so neither word
+        // is the quiet suffix popped above.
+        if stage.iter().any(|word| word.contains('>')) || stage.is_empty() {
             return None;
         }
     }
-    // A redirect left anywhere else names a file this does not read.
-    (!text.replace("2>/dev/null", "").contains('>')).then_some(stages)
+    Some(stages)
 }
 
 /// Whether the Git stage prints at most one hash; `None` when it can print

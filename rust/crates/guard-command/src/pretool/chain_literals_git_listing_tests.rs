@@ -47,6 +47,8 @@ fn a_listing_that_prints_anything_else_is_refused() {
         "git log --format=%h --output=/tmp/a -1",
         "git log --format=%h -1 > /tmp/a",
         "git log --format=%h -1 2>/tmp/a",
+        "git log --format=%h -1 HEAD2>/dev/null",
+        "git log --format=%h -1 2>/dev/nullx",
         "git log --format=%h -1 --no-index",
         "git rev-list --objects HEAD",
         "git rev-list --parents HEAD",

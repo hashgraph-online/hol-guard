@@ -14,11 +14,46 @@ pub(super) fn parent_mark(before: &str) -> bool {
 pub(super) fn safe_value(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= MAX_WORD_BYTES
-        && value.char_indices().all(|(at, c)| {
-            c.is_ascii_alphanumeric()
-                || matches!(c, '_' | '.' | '/' | '@' | '%' | '+' | '=' | ':' | ',' | '-')
-                || (matches!(c, '~' | '^') && parent_mark(&value[..at]))
-        })
+        && if value.contains(['~', '^']) {
+            // `HEAD~1` and `main^2` are revisions. `.env~ignore` is a zsh
+            // exclusion under EXTENDED_GLOB, and the shell may read `.env`.
+            git_parent(value)
+        } else {
+            value.chars().all(plain)
+        }
+}
+
+fn plain(c: char) -> bool {
+    c.is_ascii_alphanumeric()
+        || matches!(c, '_' | '.' | '/' | '@' | '%' | '+' | '=' | ':' | ',' | '-')
+}
+
+/// A revision and its parent marks: `HEAD~1`, `HEAD^`, `main^2~3`.
+fn git_parent(value: &str) -> bool {
+    let mut characters = value.chars();
+    let Some(first) = characters.next() else {
+        return false;
+    };
+    if !first.is_ascii_alphanumeric() {
+        return false;
+    }
+    let mut marked = false;
+    let mut base = true;
+    for character in characters {
+        if matches!(character, '~' | '^') {
+            marked = true;
+            base = false;
+            continue;
+        }
+        if base {
+            if !plain(character) {
+                return false;
+            }
+        } else if !character.is_ascii_digit() {
+            return false;
+        }
+    }
+    marked
 }
 
 /// A quoted word whose text holds the field separators the quotes protect,
@@ -54,6 +89,11 @@ mod tests {
             let text = text.unwrap_or_else(|| panic!("{word}"));
             assert!(text.contains(&format!("git show {written}")), "{text}");
         }
+    }
+
+    #[test]
+    fn a_tilde_exclusion_keeps_the_loop() {
+        assert_eq!(unroll("for f in .env~ignore; do cat \"$f\"; done"), None);
     }
 
     #[test]
