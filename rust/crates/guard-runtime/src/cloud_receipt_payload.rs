@@ -283,7 +283,19 @@ fn receipt_payload(
     }
     // A tool command is an argument. Neither the legacy command field nor
     // the encoded action envelope may disclose it alongside the summary.
+    // Older stored actions may have only the scope or the envelope. These
+    // hints can suppress detail, but cannot authorize request indicators.
+    let mcp_envelope = ["action_envelope_json", "envelope_redacted_json"]
+        .iter()
+        .filter_map(|key| receipt.get(*key))
+        .any(|action| {
+            action["action_type"] == "mcp_tool"
+                || action["mcp_server"].is_string()
+                || action["mcp_tool"].is_string()
+        });
     let tool_request = relay_call
+        || mcp_envelope
+        || optional_string(receipt.get("source_scope")) == Some("mcp")
         || artifact_id.starts_with("mcp:")
         || artifact_id.contains(":mcp:")
         || receipt
@@ -373,6 +385,21 @@ mod tests {
         }
         row["changed_capabilities"] = json!(["shell"]);
         assert!(project(&row, "full").get("raw_command_text").is_some());
+        for (key, marker) in [
+            ("source_scope", json!("mcp")),
+            ("action_envelope_json", json!({"action_type":"mcp_tool"})),
+            ("action_envelope_json", json!({"mcp_server":"example"})),
+            ("envelope_redacted_json", json!({"mcp_tool":"run"})),
+        ] {
+            let mut legacy = row.clone();
+            legacy[key] = marker;
+            for level in ["none", "partial", "full"] {
+                let payload = project(&legacy, level);
+                assert!(payload.get("raw_command_text").is_none());
+                assert!(payload.get("envelopeRedacted").is_none());
+                assert!(payload.get("runtimeAction").is_none());
+            }
+        }
     }
 
     #[test]
