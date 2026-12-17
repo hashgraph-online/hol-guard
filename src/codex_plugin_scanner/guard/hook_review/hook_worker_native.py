@@ -363,7 +363,13 @@ class HookWorkerNativeMixin:
                 return response, True
 
             # Rust settles custom blocks before approval, exact-command lookup and containment.
-            if edge.get("recording_only_response") is True or edge.get("local_cli_rule_blocked") is True:
+            if edge.get("local_cli_rule_blocked") is True:
+                # The decoder binds this stamp to the Rust rule. Older residents
+                # could decorate only the outer response with a staged note.
+                rule = cast("Mapping[str, dict[str, object]]", edge["local_cli_rule"])
+                block = _attach_transition_observation(dict(rule["harness_response"]), edge)
+                return finish(block, activity_recorded=recorded)
+            if edge.get("recording_only_response") is True:
                 return finish(_edge_harness_response(edge), activity_recorded=recorded)
             if edge.get("requires_approval") is True:
                 response = pause_native_pre_tool_for_approval(

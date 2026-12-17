@@ -138,6 +138,18 @@ def test_rust_custom_rule_classification_selects_the_block_response(tmp_path: Pa
         worker.close()
 
 
+def test_watch_forwards_the_legacy_rule_response_without_the_outer_note(tmp_path: Path, monkeypatch: Any) -> None:
+    worker = HookWorker(store=GuardStore(tmp_path / "guard"), start_native_policy=False)
+    edge = _edge(requires_approval=False, local_cli_rule_blocked=True)
+    edge["harness_response"] = {"continue": True, "note": "staged"}
+    edge["local_cli_rule"]["harness_response"] = {"continue": True}
+    monkeypatch.setattr(native_module, "native_or_daemon_edge", lambda *_args, **_kwargs: (edge, False))
+    try:
+        assert _watch_review(worker, tmp_path / "guard") == {"continue": True}
+    finally:
+        worker.close()
+
+
 def test_rust_custom_block_response_bypasses_python_approval_selection(tmp_path: Path, monkeypatch: Any) -> None:
     worker = HookWorker(store=GuardStore(tmp_path / "guard"), start_native_policy=False)
     monkeypatch.setattr(
