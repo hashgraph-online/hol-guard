@@ -12,7 +12,7 @@ test("local Swarm and a Cluster use the same agent picker without registering", 
   expect(calls).toEqual([]);
 });
 
-test("the shared local task composer returns to the same Cluster without buying", async ({ page }) => {
+for (const identified of [true, false]) test(`the local task composer respects the launch identity (identified=${identified})`, async ({ page }) => {
   const { calls } = await openNetwork(page);
   const agent = makeAgent({ agent_ref: selection.agent_ref });
   let started = false;
@@ -23,7 +23,7 @@ test("the shared local task composer returns to the same Cluster without buying"
   } }));
   await page.route("**/v1/swarm/launch", route => {
     started = true;
-    return route.fulfill({ json: { agent } });
+    return route.fulfill({ json: { agent: identified ? agent : makeAgent({ id: "starting" }) } });
   });
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
   await page.getByRole("button", { name: "Add an agent" }).click();
@@ -36,19 +36,46 @@ test("the shared local task composer returns to the same Cluster without buying"
   await dialog.getByLabel("Project directory").fill("/Projects/guard-dashboard");
   await dialog.getByRole("textbox", { name: "Goal", exact: true }).fill("Review the dashboard");
   await dialog.getByRole("button", { name: "Start agent", exact: true }).click();
-  await expect(page.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
+  await expect(page.getByLabel("Managed agent")).toHaveValue(identified ? selection.agent_ref : "");
+  if (!identified) {
+    await expect(page.getByText(/The task started but isn’t ready/)).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByLabel("Managed agent")).toHaveValue("");
+    await expect(page.getByRole("button", { name: "Get registration quote" })).toBeDisabled();
+  }
   await expect(page.getByLabel("Cluster for registration")).toBeDisabled();
   expect(calls).toEqual([]);
 });
 
-test("an owner can reach private invite instructions from the roster", async ({ page }) => {
+for (const denied of [false, true]) test(`an owner can share steps from the roster (clipboard denied=${denied})`, async ({ page }) => {
   const { calls } = await openNetwork(page);
+  await page.addInitScript(blocked => Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: async (text: string) => {
+      if (blocked) throw new DOMException("Denied", "NotAllowedError");
+      document.body.dataset.copied = text;
+    } },
+  }), denied);
   await page.setViewportSize({ width: 320, height: 680 });
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
-  await page.getByRole("button", { name: "Invite a member", exact: true }).click();
+  await page.getByRole("button", { name: "Review a request" }).click();
   await expect(page.getByRole("heading", { name: "Invite a member" })).toBeFocused();
-  await page.getByText("Show join instructions text").click();
-  await expect(page.getByLabel("Join instructions", { exact: true })).toHaveValue(/Create join request/);
+  await expect(page.locator("body")).not.toHaveAttribute("data-copied");
+  await page.getByRole("button", { name: "Invite a member · Copy steps", exact: true }).click();
+  const steps = await page.locator("#network-invite-steps").inputValue();
+  expect(steps).toContain("Browse Clusters → Join a Cluster → Create join request");
+  expect(steps).not.toMatch(/Labs|alpha|uaid|key_package/i);
+  if (denied) await expect(page.getByLabel("Steps to share")).toHaveValue(steps);
+  else await expect(page.locator("body")).toHaveAttribute("data-copied", steps);
+  await page.getByRole("button", { name: "Review a request" }).click();
+  await expect(page.getByRole("heading", { name: "Invite a member" })).toBeFocused();
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1,
+    local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: false }],
+  } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("button", { name: /Invite a member/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Approve and create invite" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add an agent" })).toBeVisible();
   expect(calls).toEqual([]);
 });
 

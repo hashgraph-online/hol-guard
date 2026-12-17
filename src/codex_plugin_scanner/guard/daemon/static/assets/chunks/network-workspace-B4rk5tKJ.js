@@ -2435,8 +2435,20 @@ function TransferInput({ id, label: label2, limit, value, disabled, onChange }) 
     error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error })
   ] });
 }
+function useCopyValue(value, success, fallback) {
+  const [result, setResult] = reactExports.useState({ status: "", manual: false });
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setResult({ status: success, manual: false });
+    } catch {
+      setResult({ status: fallback, manual: true });
+    }
+  }
+  return { copy, ...result };
+}
 function CopyValue({ id, label: label2, value }) {
-  const [status, setStatus] = reactExports.useState("");
+  const { copy, status } = useCopyValue(value, "Copied.", "Open the text below to copy it manually.");
   function save() {
     const anchor = document.createElement("a");
     anchor.href = URL.createObjectURL(new Blob([value], { type: "text/plain" }));
@@ -2447,14 +2459,7 @@ function CopyValue({ id, label: label2, value }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 text-sm text-brand-dark", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-slate-700", children: "Keep this private. Delete saved copies after sharing." }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "outline", onClick: async () => {
-        try {
-          await navigator.clipboard.writeText(value);
-          setStatus("Copied.");
-        } catch {
-          setStatus("Open the text below to copy it manually.");
-        }
-      }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "outline", onClick: copy, children: [
         "Copy ",
         label2.toLowerCase()
       ] }),
@@ -3169,6 +3174,30 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
     error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-brand-dark", role: "alert", children: error }) : null
   ] });
 }
+const joinInstructions = "I’d like you to join my Cluster in HOL Guard. Open Clusters → Browse Clusters → Join a Cluster → Create join request. Send me the request privately, then open my reply on the same device.";
+function InviteShortcut() {
+  const { copy, status, manual } = useCopyValue(
+    joinInstructions,
+    "Steps copied. Send them privately. No access granted.",
+    "Copy the steps below and send them privately."
+  );
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 text-sm", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: copy, children: "Invite a member · Copy steps" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => document.getElementById("network-invite-title")?.focus(), children: "Review a request" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: status }),
+    manual && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "textarea",
+      {
+        "aria-label": "Steps to share",
+        className: "w-full rounded-lg border p-2",
+        rows: 4,
+        readOnly: true,
+        value: joinInstructions,
+        onFocus: (event) => event.currentTarget.select()
+      }
+    )
+  ] });
+}
 function NetworkInvitePanel({ networkId, name }) {
   const [request, setRequest] = reactExports.useState("");
   const [relayConfirmed, setRelayConfirmed] = reactExports.useState(false);
@@ -3212,14 +3241,7 @@ function NetworkInvitePanel({ networkId, name }) {
       }, children: "Invite another member" })
     ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-slate-700", children: "Send these steps privately. They don’t grant access." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        CopyValue,
-        {
-          id: "network-invite-steps",
-          label: "Join instructions",
-          value: "I’d like you to join my Cluster in HOL Guard. Open Clusters → Join a Cluster → Create join request. Send me the request privately, then open my reply on the same device."
-        }
-      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-invite-steps", label: "Join instructions", value: joinInstructions }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "my-2 text-sm text-slate-700", children: [
         "Only accept a request from someone you’ve verified. Approval adds their device to ",
         /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: name }),
@@ -4010,7 +4032,7 @@ function NetworkWorkspace(props) {
           setSection({ route, tab: "agents" });
           requestAnimationFrame(() => document.querySelector("[data-enrollment-title]")?.focus());
         }, children: "Add an agent" }),
-        selectedNetwork.can_invite && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => document.getElementById("network-invite-title")?.focus(), children: "Invite a member" }),
+        selectedNetwork.can_invite && /* @__PURE__ */ jsxRuntimeExports.jsx(InviteShortcut, {}, selectedNetwork.network_id),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "info", children: selectedNetwork.can_invite ? "Owner" : "Member" })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600", children: [
