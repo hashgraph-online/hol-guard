@@ -156,9 +156,10 @@ pub(crate) fn by_session(home: &Path) -> BTreeMap<String, Value> {
         .collect()
 }
 
-/// The journal digest a session id maps to.
+/// The journal digest a session id maps to. The id is trimmed the way the
+/// contained run and the egress session trim it.
 pub(crate) fn digest(session: &str) -> String {
-    Journal::session_digest(session)
+    Journal::session_digest(session.trim())
 }
 
 /// The journal session a broker session's records name.

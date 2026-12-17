@@ -157,9 +157,9 @@ fn git_configs(workspace: &Path) -> Vec<PathBuf> {
 /// A submodule section exists in the configuration only after someone ran
 /// `git submodule init`, which copies the URL from `.gitmodules`, a file the
 /// repository carries. Those URLs are kept apart from the remotes: their
-/// hosts are pinned as repository submodules, which lend nothing and whose
-/// pushes are held, and a host only `.gitmodules` names stays under the
-/// web-read rule.
+/// hosts are pinned as repository submodules, which keep the unknown-host
+/// rule unless the person's own configuration lends a credential for them,
+/// and a host only `.gitmodules` names is not pinned.
 const FETCH_KEYS: &[(&str, &[&str])] = &[
     ("remote", &["url", "pushurl", "lfsurl"]),
     ("submodule", &["url"]),
@@ -189,7 +189,7 @@ pub fn submodule_urls(text: &str) -> Vec<String> {
 fn fetch_urls(text: &str) -> FetchUrls {
     let (mut section, mut keys): (&str, &[&str]) = ("", &[]);
     let mut urls = FetchUrls::default();
-    for line in text.lines() {
+    for line in joined_lines(text).lines() {
         let line = line.trim();
         if line.starts_with('[') {
             (section, keys) = section_keys(line);
@@ -211,6 +211,44 @@ fn fetch_urls(text: &str) -> FetchUrls {
         }
     }
     urls
+}
+
+/// The configuration with Git's line continuations joined: a backslash
+/// that ends a line, outside a comment, continues the value on the next
+/// line. An escaped backslash is left to `git_value`.
+fn joined_lines(text: &str) -> String {
+    let mut joined = String::with_capacity(text.len());
+    let (mut quoted, mut comment) = (false, false);
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\n' => (quoted, comment) = (false, false),
+            '"' if !comment => quoted = !quoted,
+            '#' | ';' if !quoted => comment = true,
+            '\\' if !comment => {
+                if chars.peek() == Some(&'\r') {
+                    chars.next();
+                    if chars.peek() == Some(&'\n') {
+                        chars.next();
+                        continue;
+                    }
+                    joined.push_str("\\\r");
+                    continue;
+                }
+                if chars.next_if_eq(&'\n').is_some() {
+                    continue;
+                }
+                joined.push(c);
+                if let Some(next) = chars.next() {
+                    joined.push(next);
+                }
+                continue;
+            }
+            _ => {}
+        }
+        joined.push(c);
+    }
+    joined
 }
 
 /// A Git configuration value the way Git reads it: double quotes group

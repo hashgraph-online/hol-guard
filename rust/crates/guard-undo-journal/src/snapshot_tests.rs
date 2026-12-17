@@ -175,6 +175,28 @@ fn a_build_directory_whose_marker_the_run_removed_is_not_taken_for_new() {
 }
 
 #[test]
+fn a_directory_a_new_marker_makes_rebuildable_is_still_judged() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    fs::create_dir_all(root.path().join("target/a")).unwrap();
+    fs::write(root.path().join("target/a/kept.txt"), "kept\n").unwrap();
+    fs::write(root.path().join("target/a/edited.txt"), "before\n").unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
+    fs::write(root.path().join("Cargo.toml"), "[package]\n").unwrap();
+    fs::write(root.path().join("target/a/edited.txt"), "after\n").unwrap();
+    let call = snapshot.settle().unwrap().unwrap();
+    let kept: Vec<String> = kept_paths(&journal, &call)
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    assert!(kept.contains(&"Cargo.toml".to_owned()), "{kept:?}");
+    assert!(kept.contains(&"target/a/edited.txt".to_owned()), "{kept:?}");
+    assert!(!kept.contains(&"target/a/kept.txt".to_owned()), "{kept:?}");
+}
+
+#[test]
 fn a_scoped_snapshot_keeps_only_the_named_paths_and_their_parents() {
     let home = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();

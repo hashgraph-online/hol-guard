@@ -185,7 +185,7 @@ impl Snapshot {
                     marks.insert(path.to_vec(), Mark::of(stat, kind));
                     Ok(kind == Kind::Dir)
                 };
-            let mut skip = |parent: &Path, name: &[u8]| {
+            let mut skip = |parent: &Path, name: &[u8], _: &[u8]| {
                 exclusions && Catalog::shipped().rebuildable(parent, at::name(name))
             };
             walk(&root, root_fd, &[], &mut visit, &mut skip, &mut excluded)?;
@@ -289,8 +289,13 @@ impl Snapshot {
             };
         // A walk that fails part way leaves the rest unjudged, which keeps it.
         let exclusions = self.exclusions;
-        let mut skip = |parent: &Path, name: &[u8]| {
-            exclusions && Catalog::shipped().rebuildable(parent, at::name(name))
+        // A directory the capture entered is entered again, even when a
+        // marker file the run added now makes it rebuildable, so what the
+        // run did inside it is still judged.
+        let mut skip = |parent: &Path, name: &[u8], path: &[u8]| {
+            exclusions
+                && !marks.get(path).is_some_and(|mark| mark.kind == Kind::Dir)
+                && Catalog::shipped().rebuildable(parent, at::name(name))
         };
         let complete = walk(
             &self.root,
@@ -306,17 +311,20 @@ impl Snapshot {
 }
 
 type Visit<'v> = dyn FnMut(BorrowedFd<'_>, &[u8], &FileStat, Kind) -> Result<bool> + 'v;
+/// Whether to skip a directory, by its parent, its name and its path.
+type Skip<'s> = dyn FnMut(&Path, &[u8], &[u8]) -> bool + 's;
 
 /// Walks `dir` (the root, or the directory at `prefix` under it) depth
 /// first, in name order, never following a link and never entering a
-/// rebuildable directory (one `skip` names), whose path goes into
+/// rebuildable directory (one `skip` names by its parent, name and path),
+/// whose path goes into
 /// `excluded`. `visit` says whether to enter a directory.
 fn walk(
     root: &Path,
     dir: OwnedFd,
     prefix: &[u8],
     visit: &mut Visit<'_>,
-    skip: &mut dyn FnMut(&Path, &[u8]) -> bool,
+    skip: &mut Skip<'_>,
     excluded: &mut HashSet<Vec<u8>>,
 ) -> Result<()> {
     let parent_path = root.join(at::name(prefix));
@@ -332,7 +340,7 @@ fn walk(
             continue;
         };
         let kind = at::kind(&stat);
-        if kind == Kind::Dir && skip(&parent_path, &name) {
+        if kind == Kind::Dir && skip(&parent_path, &name, &path) {
             excluded.insert(path);
             continue;
         }

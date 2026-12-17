@@ -49,9 +49,11 @@ configuration and agent instruction files, Git metadata, and the rest of the wor
 into created and replaced or removed. The first calls are listed one by one under the session's
 totals, with a count of the calls left out. Paths kept before a run that the run has not yet narrowed
 to what it changed are counted as unsettled, not as changes, and so are the paths of a run whose
-settling walk could not read the whole workspace. It prints no path; `hol-guard undo list`
+settling walk could not read the whole workspace. A directory the run made rebuildable, by adding
+the build file that marks it, is still compared with what was kept. It prints no path; `hol-guard undo list`
 counts each session's calls and paths, and `hol-guard undo restore` puts them back. Each broker
-record names the digest of the journal session it serves. When a resident restart gives one harness
+record names the digest of the journal session it serves, taken from the same trimmed session id
+as the file changes. When a resident restart gives one harness
 session more than one broker session, the changes stay with the earliest of them, so selecting
 either broker session, the journal digest or the harness session id never moves or repeats them. A
 session that changed files but made no connection is named by its journal digest, and `--session`

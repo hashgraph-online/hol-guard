@@ -73,6 +73,22 @@ fn a_value_is_read_the_way_git_reads_it() {
 }
 
 #[test]
+fn a_continued_line_is_joined_the_way_git_joins_it() {
+    let text = "[remote \"origin\"]\n\turl = https://code.example.test\\\n/team\n\
+\tpushurl = \"https://push.example.test\\\r\n/a\"\n\
+\t# a comment that ends in a backslash \\\n\
+\tlfsurl = https://media.example.test/m\\\\\n";
+    assert_eq!(
+        remote_urls(text),
+        vec![
+            "https://code.example.test/team",
+            "https://push.example.test/a",
+            "https://media.example.test/m\\",
+        ]
+    );
+}
+
+#[test]
 fn many_submodules_cannot_push_the_remotes_past_the_cap() {
     let workspace = tempfile::tempdir().unwrap();
     let mut text = String::new();
