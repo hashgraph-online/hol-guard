@@ -131,7 +131,6 @@ fn extracting_or_changing_attributes_keeps_its_review() {
         "xattr -p * README.md",
         "xattr {README.md,-w,flag,1}",
         "xattr *",
-        "tar -tzf dist/app.zip",
     ] {
         assert!(
             !action(&home, command).starts_with("allow"),

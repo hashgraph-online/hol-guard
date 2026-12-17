@@ -63,7 +63,9 @@ BACKFILLED_CASES = (
     "omp-native-github-reads-by-looked-up-id",
     "omp-native-echo-several-values",
     "omp-native-git-route-read-after-cd",
+    "omp-native-git-route-back-after-cd",
     "omp-native-tool-version-banners",
+    "omp-native-shell-listed-names-to-readers",
     "omp-native-shell-tool-named-variables",
     "omp-native-shell-author-named-variables",
     "omp-native-shell-cd-then-clean-output-then-build",
@@ -93,6 +95,7 @@ BACKFILLED_CASES = (
     "omp-native-prints-route-auth-codes-and-a-link-redaction-check",
     "omp-native-prints-helpers-with-typed-credential-parameters",
     "omp-native-uniq-skip-fields-and-groups",
+    "omp-native-list-release-archive-members",
     "omp-native-shell-plan-folder-notes",
     "omp-native-git-worktree-add-then-read-new-checkout",
     WORKTREE_CONFIG_CASE,
@@ -253,6 +256,21 @@ def test_the_token_archive_case_commits_a_gzip_stream(tmp_path: Path) -> None:
     assert archive.stat().st_size > 256 * 1024
     tracked = _run("git ls-files parser", fixture.workspace, fixture.home).stdout.split()
     assert sorted(tracked) == ["parser/src/lexer.rs", "parser/testdata/intermediate_tokens.json.gz"]
+
+
+def test_the_release_archive_case_commits_a_listable_archive(tmp_path: Path) -> None:
+    scenario_id = "omp-native-list-release-archive-members"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    members = ["package/README.md", "package/index.js"]
+    commands = SCENARIOS[scenario_id].commands
+    printed = [_run(command, fixture.workspace, fixture.home).stdout for command in commands]
+    assert printed[0].split() == members
+    assert printed[1].split() == members
+    assert printed[2].split() == [str(len(members))]
+    assert printed[3].split()[-1] == members[0]
+    assert printed[4].split()[: len(members)] == members
+    tracked = _run("git ls-files release", fixture.workspace, fixture.home).stdout.split()
+    assert tracked == ["release/app-1.4.0.tgz"]
 
 
 def test_the_backfill_shapes_stay_out_of_other_cases(tmp_path: Path) -> None:
