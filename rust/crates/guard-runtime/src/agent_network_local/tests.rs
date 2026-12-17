@@ -136,7 +136,7 @@ fn owner_group_is_created_and_restored_from_encrypted_network_state() {
             .unwrap(),
     );
     let mut group = LocalMlsGroup::restore_snapshot(state.device_key_id.as_bytes(), &bytes)
-        .expect("restore group from saved Network state");
+        .expect("restore group from saved Cluster state");
     assert!(group.encrypt(b"test message").is_ok());
     assert_eq!(response["network_id"], network.network_id);
     assert_eq!(response["mls_epoch"], group.current_epoch());

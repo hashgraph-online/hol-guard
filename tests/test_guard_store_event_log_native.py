@@ -10,6 +10,7 @@ from typing import Any, cast
 import pytest
 
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.support.native_cloud_read_shims import list_events_after
 
 
 def _log(store: GuardStore, rows: list[tuple[str, str, str]]) -> None:
@@ -63,12 +64,12 @@ def test_events_after_an_id_can_be_limited_to_named_events(tmp_path: Path) -> No
         ],
     )
 
-    named = store.list_events_after(1, event_names=("beta", "gamma"))
+    named = list_events_after(store, 1, event_names=("beta", "gamma"))
 
     assert [event["event_name"] for event in named] == ["beta", "gamma"]
     assert named[0]["payload"] == {"k": 2}
     assert named[1]["payload"] == {}
-    assert len(store.list_events_after(0, limit=2)) == 2
+    assert len(list_events_after(store, 0, limit=2)) == 2
 
 
 @pytest.mark.parametrize(
@@ -155,7 +156,7 @@ def test_events_after_an_id_are_read_oldest_first_across_pages(tmp_path: Path, m
 
     monkeypatch.setattr(store, "_native_store_call", native)
 
-    events = store.list_events_after(2, limit=5, event_names=("a",))
+    events = list_events_after(store, 2, limit=5, event_names=("a",))
 
     assert [event["payload"] for event in events] == [{"k": 3}, {}]
     assert calls == [
@@ -177,4 +178,4 @@ def test_a_payload_too_large_for_one_reply_reads_as_empty(tmp_path: Path) -> Non
     )
 
     assert [event["payload"] for event in store.list_events()] == [{"k": 3}, {}, {"k": 1}]
-    assert [event["payload"] for event in store.list_events_after(0)] == [{"k": 1}, {}, {"k": 3}]
+    assert [event["payload"] for event in list_events_after(store, 0)] == [{"k": 1}, {}, {"k": 3}]

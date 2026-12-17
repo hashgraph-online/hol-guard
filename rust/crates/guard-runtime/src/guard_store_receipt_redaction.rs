@@ -164,20 +164,36 @@ pub(crate) fn persist(
     }
     if rank(Some(level)) > rank(Some("full")) {
         store.write(RELAXED_RESYNC_MARKER, &level_marker(level, now), now)?;
+    } else {
+        clear_progress(store)?;
     }
     Ok(())
 }
 
+fn clear_progress(store: &mut impl Bookkeeping) -> StoreResult<()> {
+    store.delete(RELAXED_RESYNC_MARKER)?;
+    store.delete(COMMAND_DETAIL_BACKFILL_MARKER)
+}
+
 /// `_reset_cloud_receipt_redaction_authority`: no signed override is in
-/// effect, so the local level applies and the relaxation markers go.
+/// effect. Progress for the effective local level grants no policy authority.
 pub(crate) fn reset(store: &mut impl Bookkeeping, local_level: &str, now: &str) -> StoreResult<()> {
     let previous = stored_level(store)?;
     store.write(LEVEL_KEY, &level_marker(local_level, now), now)?;
     if previous.is_some_and(|previous| previous != local_level) {
         store.requeue_projection(local_level, now)?;
     }
-    store.delete(RELAXED_RESYNC_MARKER)?;
-    store.delete(COMMAND_DETAIL_BACKFILL_MARKER)
+    // A policy-free response is normal after each successful local upload.
+    // Losing this marker would restart the cursor at zero on every sync.
+    if local_level == "full"
+        || marker_level(store, RELAXED_RESYNC_MARKER)?.as_deref() != Some(local_level)
+    {
+        return clear_progress(store);
+    }
+    if marker_level(store, COMMAND_DETAIL_BACKFILL_MARKER)?.as_deref() != Some(local_level) {
+        store.delete(COMMAND_DETAIL_BACKFILL_MARKER)?;
+    }
+    Ok(())
 }
 
 /// `_ensure_cloud_review_privacy_projection`.

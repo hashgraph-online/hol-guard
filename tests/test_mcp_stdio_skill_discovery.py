@@ -35,7 +35,7 @@ _SERVER = textwrap.dedent("""
         field, action = request["method"].split("/")
         assert action == "list"
         if field != "skills":
-            send(request, {"resultType": "complete", field: []})
+            send(request, {"ttlMs": 0, "cacheScope": "private", "resultType": "complete", field: []})
             continue
         assert advertised
         assert extension in request["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"]["extensions"]
@@ -47,7 +47,7 @@ _SERVER = textwrap.dedent("""
             assert cursor == "fixture-continuation"
             if mode == "scope-changes":
                 result["cacheScope"] = "public"
-        name = "fixture-format" if cursor is None else "fixture-check"
+        name = "fixture-format" if cursor is None or mode == "duplicate-uri" else "fixture-check"
         uri = f"skill:///{name}/SKILL.md"
         if mode == "invalid-address" and cursor is None:
             uri = "not a uri"
@@ -61,7 +61,9 @@ _SERVER = textwrap.dedent("""
 
 
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
-@pytest.mark.parametrize("mode", ["missing-resources", "supported", "scope-changes", "invalid-address"])
+@pytest.mark.parametrize(
+    "mode", ["missing-resources", "supported", "scope-changes", "invalid-address", "duplicate-uri"]
+)
 def test_stdio_skill_lists_are_bounded_and_redacted(tmp_path: Path, mode: str):
     cases, trace = probe_mcp_stdio_server(
         tmp_path,

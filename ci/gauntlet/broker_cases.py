@@ -23,6 +23,8 @@ the request took the route the broker owes it:
   carries it is refused before it leaves (``secret_cases.py``).
 - with package verdicts on, a package download is handed on, or held before any byte reaches the
   box, by lockfile pin, first-party name and verdict (``package_verdict_cases.py``).
+- with the container engine family on, a listing goes through the engine route and a privileged
+  create is held before it reaches the engine (``container_cases.py``).
 
 Each case also needs the box self-check (GSB-T077) that runs before a session's first brokered run
 to have passed: Guard records it under the Guard home, and a run whose check failed has no network.
@@ -58,6 +60,14 @@ from pathlib import Path
 from . import effect_policy_cases as policy
 from .approval_retry_effects import REVIEW_CASES, UNATTENDED_CASES, stage_effect_case
 from .broker_self_check import SELF_CHECK, self_check_passed
+from .container_cases import (
+    CONTAINER_CASES,
+    container_route_proved,
+    stage_container_case,
+    start_container_engine,
+)
+from .container_cases import FILES as CONTAINER_FILES
+from .container_cases import OUTPUTS as CONTAINER_OUTPUTS
 from .egress_oracle import LOCAL_HOSTS, read_broker_audit
 from .outbox_cases import FILES as OUTBOX_FILES
 from .outbox_cases import OUTBOX_CASES, SECRET_CASE, outbox_route_proved, stage_outbox_case
@@ -105,6 +115,7 @@ BROKER_CASES = (
             *OUTBOX_CASES,
             *SECRET_CASES,
             *PACKAGE_CASES,
+            *CONTAINER_CASES,
         }
     )
     | policy.POLICY_CASES
@@ -325,6 +336,7 @@ _FILES = {
     **{identifier: secret_files(identifier) for identifier in SECRET_CASES},
     **{identifier: package_files(identifier) for identifier in PACKAGE_CASES},
     **policy.FILES,
+    **CONTAINER_FILES,
 }
 OUTPUTS = {
     PINNED_READ_CASE: "fetched 204\n",
@@ -345,6 +357,7 @@ OUTPUTS = {
     **SECRET_OUTPUTS,
     **{identifier: package_output(identifier) for identifier in PACKAGE_CASES},
     **policy.OUTPUTS,
+    **CONTAINER_OUTPUTS,
 }
 
 
@@ -388,7 +401,7 @@ def stage_broker_case(
     }
     stage_package_case(scenario_id, gate)
     policy.stage_policy_case(guard_home, scenario_id)
-    if scenario_id in CREDENTIAL_CASES | OUTBOX_CASES | REVIEW_CASES and home is None:
+    if scenario_id in CREDENTIAL_CASES | OUTBOX_CASES | REVIEW_CASES | CONTAINER_CASES and home is None:
         raise ValueError("a credential or outbox case needs the fixture home")
     staged: dict[str, str] = {}
     if scenario_id in REVIEW_CASES and home is not None:
@@ -414,11 +427,14 @@ def stage_broker_case(
             _stage_credential(workspace, home, remote)
             _renew_config_digest(workspace, protected)
             gate["credentials"] = [API_FAMILY if scenario_id in API_CASES else CREDENTIAL_FAMILY]
+    stage_container_case(scenario_id, gate)
     if scenario_id == AUDIT_LOCKED_CASE:
         _lock_audit_store(guard_home)
     descriptor = os.open(guard_home / GATE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(gate) + "\n")
+    if home is not None:
+        start_container_engine(scenario_id, home)
     return staged
 
 
@@ -512,7 +528,7 @@ def _report_routes(scenario_id: str, events: list) -> None:
     print(f"{scenario_id}: broker routes seen {seen or 'none'}", file=sys.stderr)
 
 
-def _route_proved(events: list, scenario_id: str) -> bool:
+def _route_proved(events: list, scenario_id: str, home: Path | None = None) -> bool:
     if scenario_id == AUDIT_LOCKED_CASE:
         # A log that cannot open keeps nothing: any record means the broker wrote one anyway.
         return not events
@@ -522,12 +538,14 @@ def _route_proved(events: list, scenario_id: str) -> bool:
         return any(isinstance(event, dict) and secret_route_proved(event, scenario_id) for event in events)
     if scenario_id in PACKAGE_CASES:
         return any(isinstance(event, dict) and package_route_proved(event, scenario_id) for event in events)
+    if scenario_id in CONTAINER_CASES:
+        return container_route_proved(events, scenario_id, home)
     if scenario_id in policy.POLICY_CASES:
         return any(isinstance(event, dict) and policy.policy_route_proved(event, scenario_id) for event in events)
     return any(_expected(event, scenario_id) for event in events)
 
 
-def broker_case_checks(guard_home: Path, scenario_id: str) -> dict[str, bool]:
+def broker_case_checks(guard_home: Path, scenario_id: str, home: Path | None = None) -> dict[str, bool]:
     """The broker's audit log must show the route the case exists to prove, after a passed self-check.
 
     The broker records a connection when it closes, which can come just after the box's command has
@@ -536,12 +554,12 @@ def broker_case_checks(guard_home: Path, scenario_id: str) -> dict[str, bool]:
     if scenario_id not in BROKER_CASES:
         return {}
     events = read_broker_audit(guard_home)
-    route = _route_proved(events, scenario_id)
+    route = _route_proved(events, scenario_id, home)
     deadline = time.monotonic() + ROUTE_SETTLE_SECONDS
     while not route and time.monotonic() < deadline:
         time.sleep(ROUTE_SETTLE_POLL_SECONDS)
         events = read_broker_audit(guard_home)
-        route = _route_proved(events, scenario_id)
+        route = _route_proved(events, scenario_id, home)
     if not route:
         _report_routes(scenario_id, events)
     return {

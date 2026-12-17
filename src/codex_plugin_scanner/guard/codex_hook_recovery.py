@@ -54,6 +54,10 @@ def load_hook_authority_receipt(
     if require_manifest is not None:
         fields = {"expect_manifest": _encode(require_manifest[0]), "mismatch": require_manifest[1]}
     answer = _publication("receipt_load", home, config=_path_text(config), **fields)
+    return decode_hook_authority_receipt(answer)
+
+
+def decode_hook_authority_receipt(answer: object) -> AuthenticatedHookAuthorityReceipt:
     if not isinstance(answer, dict):
         raise _error("receipt_invalid")
     manifest, receipt, config_bytes = (_decode(answer.get(key)) for key in ("manifest", "receipt", "config"))

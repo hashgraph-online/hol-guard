@@ -48,7 +48,7 @@ export type AppView =
   | "vault"
   | "cigar"
   | "swarm"
-  | "networks"
+  | "clusters"
   | "extensions"
   | "app-detail"
   | "supply-chain"

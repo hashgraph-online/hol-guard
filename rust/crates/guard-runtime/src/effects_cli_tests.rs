@@ -27,6 +27,13 @@ fn each_action_parses_with_its_options() {
             .action,
         Some(Action::Export)
     );
+    assert_eq!(
+        parse(&args(&["suggest", "--guard-home", "/g"]))
+            .unwrap()
+            .action,
+        Some(Action::Suggest)
+    );
+    assert!(parse(&args(&["suggest", "--guard-home", "/g", "--session", "s1"])).is_err());
 }
 
 #[test]
@@ -57,7 +64,7 @@ fn an_empty_log_says_so() {
     assert_eq!(execute(&options, &mut out), 0);
     assert_eq!(
         String::from_utf8(out).unwrap(),
-        "No sandboxed session has reached outside the sandbox.\n"
+        "No sandboxed session has reached outside the sandbox or changed a file.\n"
     );
     let options = parse(&args(&[
         "verify",

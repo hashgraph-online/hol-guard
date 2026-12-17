@@ -17,7 +17,7 @@ test("diagnostics copy only previewed categories and discard stale status on fai
       details: { invite: "private-invite", text: "private-note", fingerprint: "private-fingerprint",
         history: "private-history", headers: "private-header" } }],
   } }));
-  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
   await page.getByText("Technical details", { exact: true }).click();
   const preview = page.locator("pre").filter({ hasText: "guard.network.diagnostics.v1" });

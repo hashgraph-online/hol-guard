@@ -25,7 +25,7 @@ from ..skill_frontmatter import resolve_skill_files
 from .manifest import load_manifest
 from .skill_command_urls import CommandUrlPattern
 from .skill_curl_context import read_only_curl_spans
-from .skill_disclosure import check_chat_disclosure
+from .skill_disclosure import review_skill_prose
 from .skill_linked_documents import linked_disclosures
 
 
@@ -216,6 +216,16 @@ def _analyzability_check(summary: CiscoSkillScanSummary) -> CheckResult:
             completed=False,
         )
 
+    if summary.analyzer_gaps:
+        return CheckResult(
+            name="Skills analyzable",
+            passed=False,
+            points=0,
+            max_points=4,
+            message="Cisco reported incomplete analysis. Resolve the analyzer gaps and rescan.",
+            completed=False,
+        )
+
     if summary.skills_scanned > 0:
         return CheckResult(
             name="Skills analyzable",
@@ -271,7 +281,8 @@ def _local_skill_instruction_findings(plugin_dir: Path, skills_dir: Path) -> tup
         linked, links_complete = linked_disclosures(skill_path, content, relative_path)
         findings.extend(linked)
         completed = completed and links_complete
-        disclosure, reviewed = check_chat_disclosure(content)
+        disclosure, directives, reviewed = review_skill_prose(content, relative_path)
+        findings.extend(directives)
         completed = completed and reviewed
         if disclosure:
             findings.append(
@@ -354,7 +365,7 @@ def _local_skill_instruction_check(plugin_dir: Path, skills_dir: Path | None) ->
         passed=False,
         points=0,
         max_points=5,
-        message="Guard found risky local skill instructions that can expose secrets or contact remote endpoints.",
+        message="Review the flagged skill instructions and their requested permissions.",
         findings=findings,
     )
 

@@ -21,7 +21,6 @@ from types import SimpleNamespace
 import pytest
 
 from ci.guard_daemon_harness import GuardDaemonServer
-from codex_plugin_scanner.guard import codex_live_decision
 from codex_plugin_scanner.guard.config import update_guard_settings
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.library_call_deadline import LIBRARY_CALL_DEADLINE
@@ -90,7 +89,7 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
 
     review_calls = 0
     review_deadline = None
-    fresh_review = {"decision": "block"}
+    fresh_review: dict[str, object] = {"decision": "block"}
     permission_repairs: list[bool] = []
     store_effects = hook_calls._codex_live_store_effects
 
@@ -114,7 +113,7 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     monkeypatch.setattr(hook_calls, "_codex_live_store_effects", record_store_effects)
     hook_payload = {"hook_event_name": "PreToolUse"}
     raw = {"hook_input": json.dumps(hook_payload)}
-    args = {
+    args: dict[str, object] = {
         "home_dir": str(tmp_path),
         "request_id": request_id,
         "payload": raw,
@@ -338,7 +337,7 @@ def test_live_decision_releases_only_the_approved_codex_action(
             ).fetchone()
         return int(count)
 
-    complete = codex_live_decision.complete_codex_live_decision
+    complete = GuardStore.complete_codex_live_decision
     python_settlements = 0
 
     def complete_after_review(*args, **kwargs):
@@ -347,7 +346,7 @@ def test_live_decision_releases_only_the_approved_codex_action(
         assert admission_count() == 0
         return complete(*args, **kwargs)
 
-    monkeypatch.setattr(codex_live_decision, "complete_codex_live_decision", complete_after_review)
+    monkeypatch.setattr(GuardStore, "complete_codex_live_decision", complete_after_review)
 
     posted = dict(payload)
     if hook_input == "changed-command":
@@ -407,7 +406,8 @@ def test_live_decision_releases_only_the_approved_codex_action(
                             continue
                         if isinstance(entry, dict) and entry.get("event") == "codex_live_decision_dropped":
                             phases.append(entry.get("detail"))
-                error.add_note(f"Rust live-decision failure phases: {phases}")
+                if callable(add_note := getattr(error, "add_note", None)):
+                    add_note(f"Rust live-decision failure phases: {phases}")
                 raise
         finally:
             daemon.stop()

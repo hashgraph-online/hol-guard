@@ -20,6 +20,7 @@ _ANALYZER_NAMES = frozenset(
 
 
 _INCOMPLETE = {"failed", "error", "timed_out", "timeout"}
+_COMPLETE = {"ok", "completed", "complete", "success", "succeeded", "passed", "scanned"}
 _SEVERITIES = frozenset(severity.value for severity in Severity)
 
 
@@ -75,10 +76,12 @@ def extract_analyzers_used(results: list[object]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(analyzers))
 
 
-def extract_analyzer_gaps(summary: dict[str, object], results: list[object]) -> tuple[str, ...]:
+def extract_analyzer_gaps(
+    summary: dict[str, object], results: list[object], *, report: dict[str, object]
+) -> tuple[str, ...]:
     """Preserve a reported failure even when its analyzer name is unavailable."""
     failed: list[object] = []
-    for result in (summary, *results):
+    for result in (report, summary, *results):
         if not isinstance(result, dict):
             continue
         for key in ("failed_analyzers", "analyzers_failed", "analyzer_errors"):
@@ -87,7 +90,11 @@ def extract_analyzer_gaps(summary: dict[str, object], results: list[object]) -> 
                 failed.extend(entries)
             elif entries:
                 failed.append(None)
-        if str(result.get("status") or "").strip().lower() in _INCOMPLETE:
+        # The vendor omits status on normal reports. Explicit partial or unknown states
+        # cannot establish completion, even if every count happens to match.
+        if "status" in result and str(result["status"]).strip().lower() not in _COMPLETE:
+            failed.append(result)
+        if result.get("skipped", False) is not False or result.get("completed", True) is not True:
             failed.append(result)
 
     names: list[str] = []
