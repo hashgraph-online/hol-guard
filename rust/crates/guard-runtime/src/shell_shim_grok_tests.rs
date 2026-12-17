@@ -48,6 +48,30 @@ fn the_command_is_read_up_to_the_first_nul_and_never_past_the_cap() {
     );
     let over = "a".repeat(MAX_COMMAND + 1);
     assert_eq!(read_command(over.as_bytes()), None);
+    let delimited = format!("{exact}\0");
+    assert_eq!(
+        read_command(delimited.as_bytes()).as_deref(),
+        Some(exact.as_str())
+    );
+    let trailing = format!("ls\0{over}");
+    assert_eq!(read_command(trailing.as_bytes()).as_deref(), Some("ls"));
+}
+
+#[test]
+fn the_read_stops_at_the_nul_without_waiting_for_the_writer_to_close() {
+    let (reader, mut writer) = std::io::pipe().unwrap();
+    std::io::Write::write_all(&mut writer, b"ls\0more").unwrap();
+    assert_eq!(read_command(reader).as_deref(), Some("ls"));
+    drop(writer);
+}
+
+#[test]
+fn the_longest_command_fits_one_host_argument() {
+    let work = tempfile::tempdir().unwrap();
+    let command = format!("echo ok #{}", "a".repeat(MAX_COMMAND - 9));
+    assert_eq!(command.len(), MAX_COMMAND);
+    let host = host_arguments(WRAPPER, &command).unwrap();
+    assert_eq!(run_bash(&host, "", work.path()), "ok\n");
 }
 
 #[test]

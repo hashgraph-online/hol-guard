@@ -16,7 +16,7 @@
 //!   never runs on the host.
 
 use std::ffi::OsString;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 
 use sha2::{Digest, Sha256};
 
@@ -32,8 +32,9 @@ const HOST_PREFIX: &str = "__grok_user_cmd=\"$1\"; builtin shift; exec 5<&-; ";
 const KNOWN_WRAPPERS: [&str; 1] =
     ["08e5b76f591648d933354398e7ee7370e8ccec6110efcaebb999b6c909b98955"];
 /// The largest command the shim reads. One argument holds at most 128 KiB
-/// on Linux, so a larger command could not reach bash on the host route.
-pub(crate) const MAX_COMMAND: usize = 128 * 1024;
+/// on Linux, terminating NUL included, so a larger command could not reach
+/// bash on the host route.
+pub(crate) const MAX_COMMAND: usize = 128 * 1024 - 1;
 /// Grok fills in the path of its `bfs` and `ugrep` helpers when it has one.
 const HELPER_PATH: &str = "local __grok_bin='";
 
@@ -51,18 +52,19 @@ pub(crate) fn wrapper(arguments: &[OsString]) -> Option<&str> {
 }
 
 /// The command Grok wrote to descriptor 5, as its wrapper reads it: up to
-/// the first NUL byte. `None` for text over [`MAX_COMMAND`] or not UTF-8.
+/// the first NUL byte, or the end. Reading stops at the NUL, so data after it
+/// is never read or waited for. `None` for a command over [`MAX_COMMAND`]
+/// bytes or one that is not UTF-8.
 pub(crate) fn read_command(source: impl Read) -> Option<String> {
     let mut bytes = Vec::new();
-    source
-        .take(MAX_COMMAND as u64 + 1)
-        .read_to_end(&mut bytes)
+    BufReader::new(source.take(MAX_COMMAND as u64 + 1))
+        .read_until(0, &mut bytes)
         .ok()?;
+    if bytes.last() == Some(&0) {
+        bytes.pop();
+    }
     if bytes.len() > MAX_COMMAND {
         return None;
-    }
-    if let Some(end) = bytes.iter().position(|byte| *byte == 0) {
-        bytes.truncate(end);
     }
     String::from_utf8(bytes).ok()
 }
