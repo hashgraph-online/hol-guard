@@ -2261,6 +2261,10 @@ def _build_consumer_summary_table(payload: dict[str, object]) -> Table:
         if len(labels) > 5:
             preview += f"\n+{len(labels) - 5} more in JSON"
         body.add_row("Declared", Text(preview))
+        source = context.get("source")
+        if isinstance(source, dict) and source.get("binding") == "git-snapshot":
+            body.add_row("Git snapshot", Text(str(source.get("source_revision"))[:64]))
+            body.add_row("Snapshot SHA-256", Text(str(source.get("package_digest"))[:64]))
         body.add_row("Scan profile", Text(str(context.get("profile") or "unknown")))
         body.add_row("Cisco policy", Text(str(context.get("cisco_policy") or "unknown")))
         body.add_row("At scan time", Text(str(context.get("freshness") or "unknown")))
