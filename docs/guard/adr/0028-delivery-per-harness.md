@@ -37,7 +37,7 @@ Releases read: Claude Code 2.1.347, Codex 0.177.4, Oh My Pi 19.4.9, Grok 1.0.112
 | --- | --- | --- | --- |
 | Claude Code | `hook-rewrite` (code; Windows too) | `CLAUDE_CODE_SHELL` selects the shell and `CLAUDE_CODE_SHELL_PREFIX` prefixes each command (release); both can be set through the settings file's `env` block | `shell-interposition` |
 | Codex | `hook-rewrite` through the hook bridge (code; Windows too) | The user's login shell; an experimental zsh fork exists (release). No supported switch found | `hook-rewrite` |
-| Oh My Pi | `hook-rewrite` in the extension (code) | `shellPath` setting and `PI_SHELL_PREFIX` (release) | `shell-interposition` |
+| Oh My Pi | `hook-rewrite` in the extension (code) | None for agent calls: they run in its embedded shell; `shellPath` reaches only the person's `!` commands (settled below) | Stays `hook-rewrite` in the extension |
 | Pi | `hook-rewrite` in the extension (code) | Shares the extension; the switch is open | `hook-rewrite` |
 | Grok | `hook-rewrite` (code) | `GROK_SHELL` (release) | `shell-interposition` |
 | Qoder | `hook-rewrite` (code) | No switch found (release) | `hook-rewrite` |
@@ -144,15 +144,13 @@ Each is a local check against an installed harness, recorded in the harness prof
 - Claude Code: whether a shell command the person types into the session (not the agent) reaches the
   same shell without a PreToolUse event. If it does, the shim would box the person's own command,
   so the shim is not installed for Claude Code until the profile names a way to tell the two apart.
-- Oh My Pi and Grok: the argument form each passes its shell, so the shim recovers the call the hook
-  saw.
+- Grok: the shim reads the command from descriptor 5, takes its receipt, and hands the same bytes to
+  bash on descriptor 5 (settled below). Until then Grok keeps the hook rewrite.
 - OpenCode: whether `SHELL` alone selects the bash tool's shell. The hook rewrite does not need it.
 - Every shim harness, session: a host receipt names the session that issued it, and the shim checks
   it, so another session of the same harness in the same directory cannot take it. Built; Claude
   Code's shell carries `CLAUDE_CODE_SESSION_ID`, checked equal to the hook's `session_id` in a live
-  session. Oh My Pi's bash tool exports `PI_SESSION_ID`, read from the same session manager call
-  that Guard's Oh My Pi extension uses for `session_id`; this was checked in the source, not yet in
-  a live session. Grok's bash tool exports `GROK_SESSION_ID`, checked in a live session to equal the
+  session. Grok's bash tool exports `GROK_SESSION_ID`, checked in a live session to equal the
   session id its hooks receive. A wrong or missing variable costs only the receipt: the call runs in the box.
 - Every shim harness, self-check: a call with no receipt fails closed with a tool error when the box
   self-check fails, with or without egress, instead of running with network removed. Built: a call
@@ -197,12 +195,22 @@ Each is a local check against an installed harness, recorded in the harness prof
   rewritten call outside the sandbox with no prompt, and a bare `<prefix>` entry matched only the
   exact text.
 
+- Oh My Pi 18.18.0 (checked with a one-call print-mode session and a logging shell, then in the
+  source). The agent's bash calls run in Oh My Pi's embedded shell and start no shell executable.
+  The configured shell runs once to write the environment snapshot and runs the person's own `!`
+  commands, with `-i`. A shim there would box the person's commands and miss the agent's, so Oh My
+  Pi gets no shim and keeps the extension's route.
+- Grok 1.0.112 (checked with a one-call print-mode session and a logging shell). Two `-lc`
+  environment probes run first. Each tool call then runs as `bash -O extglob -c <wrapper> --`: the
+  wrapper reads the command from descriptor 5 and the snapshot from descriptor 3, so the argument
+  list never names the command. Its bash tool exports `GROK_SESSION_ID`, equal to the Grok session
+  its hooks are given.
 - Kimi Code 0.22.3 (read from the release). Its hook answer is read for `permissionDecision: "deny"`
   and its reason only; no field replaces the input. Its calls keep the receipt.
 
 ## Consequences
 
-- Claude Code, Oh My Pi and Grok can drop the rewrite once the shim is installed for them, which
+- Claude Code and Grok can drop the rewrite once the shim is installed for them, which
   removes the rewritten sink command from the transcript.
 - Codex, Cursor, Qoder, ZCode and Pi keep the rewrite. It is already direct delivery.
 - OpenCode moves off receipt and re-issue through its plugin's rewrite, and Devin through its own

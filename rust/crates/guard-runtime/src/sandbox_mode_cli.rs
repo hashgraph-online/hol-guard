@@ -226,6 +226,11 @@ pub(crate) fn latest_self_check(guard_home: &Path, harness: &str) -> SelfCheck {
         else {
             continue;
         };
+        // An offline pass proves less than the brokered check, so it never
+        // reports the box healthy. An offline failure still counts.
+        if passed && record["offline"] == Value::Bool(true) {
+            continue;
+        }
         if newest.is_none_or(|(seen, _)| checked_at > seen) {
             newest = Some((checked_at, passed));
         }

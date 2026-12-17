@@ -151,9 +151,9 @@ fn only_a_passed_record_skips_the_next_check() {
     let key = key("codex", "session-1", "/w/project");
     assert!(!passed_before(home.path(), &key, EXPECTED));
     let probes = judge(EXPECTED, &clean(), false, false);
-    record(home.path(), &key, "codex", &probes, false).unwrap();
+    record(home.path(), &key, "codex", &probes, false, false).unwrap();
     assert!(!passed_before(home.path(), &key, EXPECTED));
-    record(home.path(), &key, "codex", &probes, true).unwrap();
+    record(home.path(), &key, "codex", &probes, true, false).unwrap();
     assert!(passed_before(home.path(), &key, EXPECTED));
     let text = std::fs::read_to_string(record_path(home.path(), &key)).unwrap();
     let saved: Value = serde_json::from_str(&text).unwrap();
@@ -217,7 +217,7 @@ fn a_new_record_removes_records_past_their_keep_time() {
         .unwrap();
     let key = key("codex", "s", "/w");
     let probes = judge(EXPECTED, &clean(), false, false);
-    record(home.path(), &key, "codex", &probes, true).unwrap();
+    record(home.path(), &key, "codex", &probes, true, false).unwrap();
     assert!(!old.exists());
     assert!(fresh.exists());
     assert!(passed_before(home.path(), &key, EXPECTED));
@@ -233,13 +233,13 @@ fn a_pass_recorded_before_a_probe_was_added_checks_again() {
         .filter(|probe| probe["name"] != "placeholder-exchange")
         .cloned()
         .collect();
-    record(home.path(), &key, "codex", &earlier, true).unwrap();
+    record(home.path(), &key, "codex", &earlier, true, false).unwrap();
     assert!(!passed_before(home.path(), &key, EXPECTED));
     let mut failed_probe = probes.clone();
     failed_probe.last_mut().unwrap()["ok"] = Value::Bool(false);
-    record(home.path(), &key, "codex", &failed_probe, true).unwrap();
+    record(home.path(), &key, "codex", &failed_probe, true, false).unwrap();
     assert!(!passed_before(home.path(), &key, EXPECTED));
-    record(home.path(), &key, "codex", &probes, true).unwrap();
+    record(home.path(), &key, "codex", &probes, true, false).unwrap();
     assert!(passed_before(home.path(), &key, EXPECTED));
 }
 
@@ -270,7 +270,13 @@ fn an_offline_check_judges_only_the_direct_probes_and_never_stands_for_a_brokere
     let home = tempfile::tempdir().unwrap();
     let key = key("codex", "session-1", "/w/project");
     let probes = judge(offline, &observed, false, false);
-    record(home.path(), &key, "codex", &probes, true).unwrap();
+    record(home.path(), &key, "codex", &probes, true, true).unwrap();
     assert!(passed_before(home.path(), &key, offline));
     assert!(!passed_before(home.path(), &key, EXPECTED));
+    let brokered = judge(EXPECTED, &clean(), false, false);
+    record(home.path(), &key, "codex", &brokered, true, false).unwrap();
+    assert!(
+        !passed_before(home.path(), &key, offline),
+        "a brokered record never stands for an offline check either"
+    );
 }

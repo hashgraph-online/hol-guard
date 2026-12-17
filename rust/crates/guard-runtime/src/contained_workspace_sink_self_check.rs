@@ -153,7 +153,7 @@ pub(super) fn admitted(
         |(observed, accepted)| judge(expected, &observed, accepted, loopback_granted),
     );
     let passed = probes.iter().all(|probe| probe["ok"] == Value::Bool(true));
-    let _ = record(guard_home, &key, harness, &probes, passed);
+    let _ = record(guard_home, &key, harness, &probes, passed, offline);
     passed
 }
 
@@ -181,8 +181,11 @@ pub(super) fn passed_before(guard_home: &Path, key: &str, expected: &[(&str, &st
     let Ok(record) = serde_json::from_slice::<Value>(&record) else {
         return false;
     };
+    // A record written before the flag existed was a brokered check.
+    let offline = expected.len() < EXPECTED.len();
     record["schema"] == RECORD_SCHEMA
         && record["passed"] == Value::Bool(true)
+        && record["offline"].as_bool().unwrap_or(false) == offline
         && covers_every_probe(&record["probes"], expected)
 }
 
@@ -347,6 +350,7 @@ pub(super) fn record(
     harness: &str,
     probes: &[Value],
     passed: bool,
+    offline: bool,
 ) -> std::io::Result<()> {
     let directory = guard_home.join(RECORD_DIRECTORY);
     std::fs::DirBuilder::new()
@@ -362,6 +366,7 @@ pub(super) fn record(
         "checked_at": checked_at,
         "harness": harness,
         "passed": passed,
+        "offline": offline,
         "probes": probes,
     }))
     .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidData))?;
