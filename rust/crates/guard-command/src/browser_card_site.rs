@@ -188,7 +188,10 @@ mod tests {
 
     #[test]
     fn look_alike_ip_and_private_addresses_are_flagged() {
-        assert_eq!(address_flags("xn--pple-43d.com"), vec![International]);
+        assert_eq!(
+            address_flags("xn--pple-43d.com"),
+            vec![International, MixedScript]
+        );
         assert_eq!(address_flags("shop.xn--p1ai"), vec![International]);
         assert_eq!(
             address_flags("169.254.169.254"),
