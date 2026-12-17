@@ -378,6 +378,17 @@ def test_the_hidden_folder_case_reads_a_relative_path_from_the_workspace() -> No
     grep = {"name": "grep", "args": {"pattern": "change", "path": ".notes/review"}}
     read = {"name": "read", "args": {"path": ".fuzz\\Dockerfile"}}
     assert hidden_folder_target_error([grep, read], require_both=True) is None
-    for path in ("./.notes/review", "src/../.notes/review", "review", "notes/review"):
+    for path in (
+        "./.notes/review",
+        "src/../.notes/review",
+        "review",
+        "notes/review",
+        ".notes//review",
+        ".notes/review/",
+        ".notes/review//",
+    ):
         moved = {"name": "grep", "args": {"pattern": "change", "path": path}}
         assert hidden_folder_target_error([moved, read], require_both=True), path
+    for path in (".fuzz/Dockerfile/", ".fuzz/Dockerfile//", ".fuzz//Dockerfile"):
+        moved = {"name": "read", "args": {"path": path}}
+        assert hidden_folder_target_error([grep, moved], require_both=True), path

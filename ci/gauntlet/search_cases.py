@@ -61,9 +61,9 @@ def _spelled(value: Any) -> str | None:
     """
     if not isinstance(value, str):
         return None
-    path = value.replace("\\", "/").rstrip("/")
+    path = value.replace("\\", "/")
     if path.startswith(("{{", "/")) or re.match(r"^[A-Za-z]:/", path):
-        return path
+        return path.rstrip("/")
     if not path or any(part in ("", ".", "..") for part in path.split("/")):
         return None
     return f"{{{{workspace}}}}/{path}"
