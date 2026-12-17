@@ -1,34 +1,21 @@
 //! Read-only verification of a standalone finalizer reply. Never repeat backup finalization.
-use super::{backup_directory, invalid, plan, Progress, REINSTALL_COMMAND};
-use serde::Deserialize;
+use super::{backup_directory, invalid, plan, FinishWorkflow, REINSTALL_COMMAND};
 use serde_json::{json, Value};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-report-check-v1";
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Check {
-    workflow: Progress,
-    guard_home: String,
-    report: Value,
-    transport_error: Option<String>,
-    advancement_error: Option<String>,
-}
-
-impl Check {
-    pub(crate) fn verify(&self) -> Result<Value, String> {
+impl FinishWorkflow {
+    pub(super) fn verify(&self, report: &Value) -> Result<(), String> {
         let mut progress = self.workflow.clone();
         progress.validate()?;
         let directory = backup_directory(&self.guard_home, &progress.stamp)?;
-        let report = &self.report;
         let remaining = report["remaining"].as_array().ok_or_else(invalid)?;
         let copies = report["backups"].as_array().ok_or_else(invalid)?;
         let interrupted = self.transport_error.is_some() || self.advancement_error.is_some();
-        if interrupted {
-            if self.transport_error.is_some() && self.advancement_error.is_some() {
-                return Err(invalid());
-            }
-            progress.record_pending(self.transport_error.as_deref(), true);
+        if self.advancement_error.is_some() {
+            progress.record_pending(None, false);
+        } else if let Some(error) = &self.transport_error {
+            progress.record_pending(Some(error), true);
         }
         let affected = progress
             .results
@@ -74,13 +61,12 @@ impl Check {
         {
             return Err(invalid());
         }
-        Ok(json!({"verified": true}))
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::{run_command, SCHEMA};
     use super::*;
 
     #[test]
@@ -93,19 +79,17 @@ mod tests {
             .join(format!("hook-removal-{stamp}"));
         let copy = json!({"harness":"cursor","original_path":temp.path().join("settings"),"backup_path":directory.join("copy")});
         let rows = json!([{"harness":"cursor","adapter_uninstall":"ok","reasons":["hooks"]}]);
-        let request = json!({
-            "schema":SCHEMA,"op":"check-report","report_check":{
-                "guard_home":temp.path(),
+        let mut work: FinishWorkflow = serde_json::from_value(json!({
+                "guard_home":temp.path(),"home":temp.path(),"verify_report":true,
                 "workflow":{"stamp":stamp,"now":"now","source":"caller",
                     "targets":[{"harness":"cursor","hook_count":1,"reasons":["hooks"]}],
-                    "results":rows,"entries":[copy]},
-                "report":{"status":"removed","dry_run":false,"reinstall_command":REINSTALL_COMMAND,
+                    "results":rows,"entries":[copy]}
+        }))
+        .unwrap();
+        let mut report = json!({"status":"removed","dry_run":false,"reinstall_command":REINSTALL_COMMAND,
                     "harnesses":rows,"affected_harness_count":1,"removed_hook_count":1,
-                    "remaining":[],"backup_dir":directory,"backups":[copy]}
-            }
-        });
-        let run = |v: &Value| run_command(v.to_string().as_bytes());
-        assert!(run(&request).is_ok());
+                    "remaining":[],"backup_dir":directory,"backups":[copy]});
+        assert!(work.verify(&report).is_ok());
         for (field, value) in [
             ("harnesses", json!([])),
             ("affected_harness_count", json!(false)),
@@ -115,15 +99,14 @@ mod tests {
             ("backups", json!([{}])),
             ("backups", json!([copy, copy])),
         ] {
-            let mut bad = request.clone();
-            bad["report_check"]["report"][field] = value;
-            assert!(run(&bad).is_err(), "{field}");
+            let mut bad = report.clone();
+            bad[field] = value;
+            assert!(work.verify(&bad).is_err(), "{field}");
         }
-        let mut lost = request;
-        lost["report_check"]["transport_error"] = json!("timeout");
-        assert!(run(&lost).is_err());
-        lost["report_check"]["report"]["status"] = json!("partial");
-        assert!(run(&lost).is_ok());
+        work.transport_error = Some("timeout".to_owned());
+        assert!(work.verify(&report).is_err());
+        report["status"] = json!("partial");
+        assert!(work.verify(&report).is_ok());
         assert!(!directory.exists());
     }
 }

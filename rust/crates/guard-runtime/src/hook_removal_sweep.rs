@@ -51,7 +51,6 @@ struct Request {
     plan: Option<plan::PlanRequest>,
     report: Option<plan::ReportRequest>,
     finish_report: Option<plan::FinishReport>,
-    report_check: Option<progress::report_check::Check>,
     next_target: Option<progress::Progress>,
     target_answer: Option<Value>,
     summary: Option<summary::Report>,
@@ -177,7 +176,6 @@ fn answer(request: &Request) -> Result<Value, String> {
         || request.plan.is_some() != matches!(request.op.as_str(), "plan" | "preflight")
         || request.report.is_some() != (request.op == "report")
         || request.finish_report.is_some() != (request.op == "finish-report")
-        || request.report_check.is_some() != (request.op == "check-report")
         || request.next_target.is_some() != (request.op == "next-target")
         || (request.target_answer.is_some() && request.next_target.is_none())
         || request.summary.is_some() != (request.op == "render-summary")
@@ -216,15 +214,13 @@ fn answer(request: &Request) -> Result<Value, String> {
                 .ok_or_else(invalid)?
                 .target_request(request.target_answer.as_ref())
         }
-        "plan" | "preflight" | "report" | "finish-report" | "check-report"
+        "plan" | "preflight" | "report" | "finish-report"
             if request.path.is_none()
                 && request.candidates.is_empty()
                 && request.roots.is_empty()
                 && (!request.dry_run || request.op == "preflight") =>
         {
-            if let Some(check) = &request.report_check {
-                check.verify()
-            } else if let Some(finish) = &request.finish_report {
+            if let Some(finish) = &request.finish_report {
                 plan::finish(finish)
             } else if let Some(plan) = &request.plan {
                 plan::answer(plan, (request.op == "preflight").then_some(request.dry_run))

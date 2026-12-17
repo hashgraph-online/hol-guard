@@ -121,31 +121,6 @@ def supports_report_check() -> bool:
     return runtime_offers(_REPORT_CHECK_FEATURE)
 
 
-def check_removal_report(
-    context: HarnessContext,
-    workflow: Mapping[str, object],
-    report: Mapping[str, object],
-    *,
-    transport_error: str | None,
-    advancement_error: str | None,
-) -> None:
-    reply = _runtime(
-        {
-            "op": "check-report",
-            "report_check": {
-                "guard_home": str(context.guard_home),
-                "workflow": workflow,
-                "report": report,
-                "transport_error": transport_error,
-                "advancement_error": advancement_error,
-            },
-        },
-        feature=_REPORT_CHECK_FEATURE,
-    )
-    if reply.get("verified") is not True:
-        raise SweepUnavailableError("native hook removal report malformed")
-
-
 def next_removal_target(
     workflow: Mapping[str, object],
     expected: str | None,
@@ -174,8 +149,9 @@ def finish_removal_workflow(
     *,
     transport_error: str | None,
     advancement_error: str | None = None,
+    verify_report: bool = False,
 ) -> dict[str, object]:
-    return _runtime(
+    answer = _runtime(
         {
             "op": "finish-report",
             "finish_report": {
@@ -183,12 +159,19 @@ def finish_removal_workflow(
                 "guard_home": str(context.guard_home),
                 "workflow": workflow,
                 "transport_error": transport_error,
+                **({"verify_report": True} if verify_report else {}),
                 **({"advancement_error": advancement_error} if advancement_error else {}),
             },
         },
         feature=_WORKFLOW_FEATURE,
         timeout_seconds=2 * _TIMEOUT_SECONDS,
     )
+    if not verify_report:
+        return answer
+    report = answer.get("verified_report")
+    if not isinstance(report, dict):
+        raise SweepUnavailableError("native hook removal report unverified")
+    return report
 
 
 def abandoned_removal_workflow(

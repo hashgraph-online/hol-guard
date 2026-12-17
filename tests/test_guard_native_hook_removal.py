@@ -266,6 +266,7 @@ def test_older_resident_keeps_progress_without_replaying_a_target(tmp_path, monk
         if feature == "native-hook-removal-workflow-v1":
             key = "transport_error" if failure in {"lost-target", "malformed-report"} else "advancement_error"
             assert request["finish_report"][key]
+            assert request["finish_report"]["verify_report"] is True
             if failure == "malformed-report":
                 return {"status": "partial", "harnesses": [], "backups": [{}]}
         return real_answer(feature, command, request, **kwargs)
@@ -285,6 +286,7 @@ def test_older_resident_keeps_progress_without_replaying_a_target(tmp_path, monk
     assert [row["adapter_uninstall"] for row in rows] == ["ok", "error" if dispatched else "skipped", "skipped"]
     if not dispatched:
         assert result["workflow_error"]
+        assert result["removed_hook_count"] == 3
         assert rows[1]["backup_error"]
         assert "adapter_error" not in rows[1]
     assert result["backups"] == [{key: value for key, value in copied.items() if key != "sha256"}]
@@ -322,10 +324,11 @@ def test_native_finish_removal_does_not_run_a_second_backup_finalizer(tmp_path, 
     finalized = []
     native_finish = hook_removal_workflow.finish_removal_workflow
 
-    def finish(_context, workflow, *, transport_error):
+    def finish(_context, workflow, *, transport_error, verify_report, advancement_error):
+        assert verify_report and advancement_error is None
         if transport_error is not None:
             assert reply_lost
-            return native_finish(_context, workflow, transport_error=transport_error)
+            return native_finish(_context, workflow, transport_error=transport_error, verify_report=True)
         assert workflow["entries"] == entries
         finalized.append(workflow)
         unchanged.unlink()

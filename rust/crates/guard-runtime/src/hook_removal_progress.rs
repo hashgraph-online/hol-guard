@@ -49,6 +49,8 @@ pub(super) struct FinishWorkflow {
     guard_home: String,
     transport_error: Option<String>,
     advancement_error: Option<String>,
+    #[serde(default)]
+    verify_report: bool,
 }
 
 #[derive(Deserialize)]
@@ -89,6 +91,10 @@ pub(super) fn finish(work: &FinishWorkflow) -> Result<Value, String> {
     )?;
     if let Some(error) = &work.advancement_error {
         report["workflow_error"] = json!(error);
+    }
+    if work.verify_report {
+        work.verify(&report)?;
+        return Ok(json!({"verified_report": report}));
     }
     Ok(report)
 }
