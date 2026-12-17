@@ -164,6 +164,8 @@ fn text_this_does_not_read_is_refused() {
         "git log --format=%h -3 | while read a b; do git show $a; done",
         "git log --format=%h -3 | while read -d x c; do git show $c; done",
         "git log --format=%h -3 | while read -r c; do git show $c; done < /tmp/a",
+        "git log --format=%h -3 | while read -r c; do echo done; git show $c; done < /tmp/a",
+        "git log --format=%h -3 | while read -r c; do git show $c; done 2>&1 < /tmp/a",
         "git log --format=%h -3 | while read -r c; do git show $c; done < <(echo --output=/tmp/a)",
         "git log --format=%h -3 | xargs git show --stat < /tmp/a",
         "git log --format=%h -3 | xargs git show --stat < <(echo --output=/tmp/a)",

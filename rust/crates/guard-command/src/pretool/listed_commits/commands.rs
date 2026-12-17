@@ -149,17 +149,32 @@ pub(super) fn read(text: &str) -> Option<Vec<Command>> {
     Some(done)
 }
 
-/// The text after the whole word `word`, outside quotes.
-pub(super) fn text_after_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
+/// Whether `body`'s closing `done` leaves the pipe as the loop's input.
+///
+/// `echo done` is not that closer. `done 2>&1 < file` still replaces the
+/// pipe: the `&` belongs to the descriptor copy, and the `<` after it does.
+pub(super) fn keeps_pipe(body: &str) -> bool {
+    let Some(after) = after_closing_done(body) else {
+        return false;
+    };
+    !replaces_stdin(redirect_tail(after))
+}
+
+/// The text after the last `done` that stands where a command starts.
+fn after_closing_done(text: &str) -> Option<&str> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut quote = None;
     let mut boundary = true;
-    let mut characters = text.char_indices().peekable();
-    while let Some((at, character)) = characters.next() {
+    let mut found = None;
+    let mut index = 0;
+    while index < chars.len() {
+        let (at, character) = chars[index];
         if let Some(open) = quote {
             if character == open {
                 quote = None;
             }
             boundary = false;
+            index += 1;
             continue;
         }
         match character {
@@ -168,52 +183,65 @@ pub(super) fn text_after_word<'a>(text: &'a str, word: &str) -> Option<&'a str> 
                 boundary = false;
             }
             '\\' => {
-                characters.next();
                 boundary = false;
+                index += 1;
             }
-            character
-                if character.is_whitespace() || matches!(character, ';' | '|' | '&' | '\n') =>
-            {
-                boundary = true;
-            }
-            _ if boundary && text[at..].starts_with(word) => {
-                let after = &text[at + word.len()..];
+            character if command_separator(character, &chars, index) => boundary = true,
+            _ if boundary && text[at..].starts_with("done") => {
+                let after = &text[at + "done".len()..];
                 let ends = after.chars().next().is_none_or(|next| {
                     next.is_whitespace() || matches!(next, ';' | '|' | '&' | '\n' | '<' | '>')
                 });
                 if ends {
-                    return Some(after);
+                    found = Some(after);
                 }
                 boundary = false;
             }
+            c if c.is_whitespace() => {}
             _ => boundary = false,
         }
+        index += 1;
     }
-    None
+    found
 }
 
-/// `text` up to the next unquoted command separator.
-pub(super) fn until_separator(text: &str) -> &str {
+/// `&` inside `>&`, `<&` or `&>` is part of a redirect, not a separator.
+fn command_separator(character: char, chars: &[(usize, char)], index: usize) -> bool {
+    match character {
+        ';' | '\n' | '|' => true,
+        '&' => {
+            let previous = index.checked_sub(1).and_then(|at| chars.get(at));
+            let next = chars.get(index + 1);
+            !matches!(previous.map(|(_, previous)| *previous), Some('>' | '<'))
+                && !matches!(next.map(|(_, next)| *next), Some('>'))
+        }
+        _ => false,
+    }
+}
+
+/// Redirects on `done`, stopping at the next command rather than at `>&`.
+fn redirect_tail(text: &str) -> &str {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut quote = None;
-    for (at, character) in text.char_indices() {
+    let mut index = 0;
+    while index < chars.len() {
+        let (at, character) = chars[index];
         if let Some(open) = quote {
             if character == open {
                 quote = None;
             }
+            index += 1;
             continue;
         }
         match character {
             '\'' | '"' => quote = Some(character),
-            ';' | '|' | '&' | '\n' => return &text[..at],
+            '\\' => index += 1,
+            character if command_separator(character, &chars, index) => return &text[..at],
             _ => {}
         }
+        index += 1;
     }
     text
-}
-
-/// Whether `body`'s `done` leaves the pipe as the loop's input.
-pub(super) fn keeps_pipe(body: &str) -> bool {
-    text_after_word(body, "done").is_some_and(|after| !replaces_stdin(until_separator(after)))
 }
 
 /// `printf -v`, including `-v` hidden in quotes such as `-""v`.
