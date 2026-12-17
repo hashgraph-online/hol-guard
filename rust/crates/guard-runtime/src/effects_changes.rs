@@ -146,7 +146,7 @@ pub(crate) fn by_session(home: &Path) -> BTreeMap<String, Value> {
     if !home.join("journal").join("v1").join("sessions").is_dir() {
         return BTreeMap::new();
     }
-    let Ok(sessions) = Journal::open(home).and_then(|journal| journal.sessions()) else {
+    let Ok(sessions) = Journal::open_existing(home).and_then(|journal| journal.sessions()) else {
         return BTreeMap::new();
     };
     sessions
@@ -159,6 +159,11 @@ pub(crate) fn by_session(home: &Path) -> BTreeMap<String, Value> {
 /// The journal digest a session id maps to.
 pub(crate) fn digest(session: &str) -> String {
     Journal::session_digest(session)
+}
+
+/// The journal session a broker session's records name.
+pub(crate) fn journal(session: &str) -> Option<String> {
+    Some(digest(session))
 }
 
 #[cfg(test)]

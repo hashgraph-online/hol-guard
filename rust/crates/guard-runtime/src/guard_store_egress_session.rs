@@ -346,12 +346,10 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
                 .then(|| package_verdicts(guard_home, Path::new(workspace))),
             effect_policy: effect_policy.clone(),
         };
-        let session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
+        let mut session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
+        // Each record names the journal session, joining connections with file changes.
+        session.journal = crate::effects_changes::journal(session_id);
         let session = hub.broker.open(session);
-        // Lets the effect summary join this session with its journal's.
-        #[cfg(unix)]
-        hub.broker
-            .link_journal(&session, &crate::effects_changes::digest(session_id));
         hub.sessions.insert(
             key,
             Entry {

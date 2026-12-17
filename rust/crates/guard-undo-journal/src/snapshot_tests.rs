@@ -267,3 +267,37 @@ fn a_discarded_snapshot_leaves_no_record() {
     assert!(journal.find_call(&call).unwrap().is_none());
     assert!(journal.sessions().unwrap().is_empty());
 }
+
+#[test]
+fn a_settling_walk_that_cannot_read_a_directory_leaves_the_record_unsettled() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
+    fs::write(root.path().join("README.md"), "changed\n").unwrap();
+    let src = root.path().join("src");
+    fs::set_permissions(&src, fs::Permissions::from_mode(0o000)).unwrap();
+    let call = snapshot.settle();
+    fs::set_permissions(&src, fs::Permissions::from_mode(0o755)).unwrap();
+    let call = call.unwrap().unwrap();
+    let (_, record) = journal.find_call(&call).unwrap().unwrap();
+    assert!(record.provisional);
+    // Unchanged files below the unread directory are still kept.
+    let kept = kept_paths(&journal, &call);
+    assert!(kept.iter().any(|(path, _)| path == "src/lib.rs"));
+}
+
+#[test]
+fn a_settling_walk_that_reads_the_whole_root_settles_the_record() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
+    fs::write(root.path().join("README.md"), "changed\n").unwrap();
+    let call = snapshot.settle().unwrap().unwrap();
+    let (_, record) = journal.find_call(&call).unwrap().unwrap();
+    assert!(!record.provisional);
+}

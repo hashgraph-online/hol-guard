@@ -15,3 +15,8 @@ pub(crate) fn by_session(_home: &Path) -> BTreeMap<String, Value> {
 pub(crate) fn digest(_session: &str) -> String {
     String::new()
 }
+
+/// No journal, so a broker session's records name none.
+pub(crate) fn journal(_session: &str) -> Option<String> {
+    None
+}

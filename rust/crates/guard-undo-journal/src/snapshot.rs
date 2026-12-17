@@ -208,9 +208,14 @@ impl Snapshot {
     /// Compares the root with the snapshot and publishes the record of what
     /// the run changed. `None` when it changed nothing. Settling never holds:
     /// the run has already happened, so an entry this walk cannot judge is
-    /// kept. When settling fails, the full snapshot stays published.
+    /// kept. When settling fails, the full snapshot stays published. A walk
+    /// that could not read the whole root keeps the record provisional: what
+    /// it could not judge is still restorable, but not known to be changed.
     pub fn settle(mut self) -> Result<Option<String>> {
-        let now = self.current()?;
+        let (now, complete) = self.current();
+        if !complete {
+            self.writer.keep_provisional();
+        }
         let mut unchanged = HashSet::new();
         for (path, mark) in &self.marks {
             if now.get(path).is_some_and(|current| mark.unchanged(current)) {
@@ -270,11 +275,11 @@ impl Snapshot {
 
     /// The root as it is now: every kept entry, and the first level of each
     /// entry the run created. A new directory is not entered: restoring its
-    /// absence removes all of it.
-    fn current(&self) -> Result<HashMap<Vec<u8>, Mark>> {
+    /// absence removes all of it. Also whether the walk read the whole root.
+    fn current(&self) -> (HashMap<Vec<u8>, Mark>, bool) {
         let mut now = HashMap::new();
         let Ok(root_fd) = at::open_root(&self.root) else {
-            return Ok(now);
+            return (now, false);
         };
         let marks = &self.marks;
         let mut visit =
@@ -287,15 +292,16 @@ impl Snapshot {
         let mut skip = |parent: &Path, name: &[u8]| {
             exclusions && Catalog::shipped().rebuildable(parent, at::name(name))
         };
-        let _ = walk(
+        let complete = walk(
             &self.root,
             root_fd,
             &[],
             &mut visit,
             &mut skip,
             &mut HashSet::new(),
-        );
-        Ok(now)
+        )
+        .is_ok();
+        (now, complete)
     }
 }
 

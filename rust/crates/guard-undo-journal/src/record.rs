@@ -32,7 +32,9 @@ pub struct CallRecord {
     pub metadata: bool,
     /// Set on a snapshot published before its run, which keeps every entry
     /// of the root. Settling replaces it with the record of what the run
-    /// changed. It stays restorable, but it is not a list of changes.
+    /// changed. It stays restorable, but it is not a list of changes. A
+    /// settled record keeps it when the settling walk could not read the
+    /// whole root.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub provisional: bool,
     pub entries: Vec<Kept>,

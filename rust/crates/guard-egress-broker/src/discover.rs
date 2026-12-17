@@ -73,6 +73,7 @@ pub fn pin_inputs(
 ) -> PinInputs {
     PinInputs {
         remotes: remotes(workspace),
+        submodules: submodules(workspace),
         // A home folder inside the workspace is one the box can write, so
         // its registries count as the project's.
         user_registries: if home.starts_with(workspace) {
@@ -91,19 +92,33 @@ pub fn pin_inputs(
     }
 }
 
-/// The remote URLs of the workspace's repository.
+/// The remote URLs of the workspace's repository: each remote's URLs, then
+/// the large-file storage URL the `[lfs]` section sets.
 pub fn remotes(workspace: &Path) -> Vec<String> {
-    // Remote URLs come first, so a long list of submodules cannot push the
-    // repository's own remotes past the cap.
+    // Remote URLs come first, so a long large-file storage list cannot push
+    // the repository's own remotes past the cap.
     let (mut found, mut others) = (Vec::new(), Vec::new());
     for config in git_configs(workspace) {
         if let Some(text) = read_capped(&config) {
-            let (remote, other) = ranked_urls(&text);
-            found.extend(remote);
-            others.extend(other);
+            let urls = fetch_urls(&text);
+            found.extend(urls.remote);
+            others.extend(urls.storage);
         }
     }
     found.append(&mut others);
+    found.truncate(MAX_ENTRIES);
+    found
+}
+
+/// The URLs of the submodules someone initialized in the workspace's
+/// repository, capped on their own so they never crowd out a remote.
+pub fn submodules(workspace: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    for config in git_configs(workspace) {
+        if let Some(text) = read_capped(&config) {
+            found.extend(fetch_urls(&text).submodule);
+        }
+    }
     found.truncate(MAX_ENTRIES);
     found
 }
@@ -140,26 +155,40 @@ fn git_configs(workspace: &Path) -> Vec<PathBuf> {
 /// `[submodule "..."]` section and `url` of the `[lfs]` section.
 ///
 /// A submodule section exists in the configuration only after someone ran
-/// `git submodule init` in the repository, so this reads the submodules the
-/// person set up, not every URL `.gitmodules` names: a repository carries
-/// `.gitmodules`, and a host only it names stays under the web-read rule.
+/// `git submodule init`, which copies the URL from `.gitmodules`, a file the
+/// repository carries. Those URLs are kept apart from the remotes: their
+/// hosts are pinned as repository submodules, which lend nothing and whose
+/// pushes are held, and a host only `.gitmodules` names stays under the
+/// web-read rule.
 const FETCH_KEYS: &[(&str, &[&str])] = &[
     ("remote", &["url", "pushurl", "lfsurl"]),
     ("submodule", &["url"]),
     ("lfs", &["url"]),
 ];
 
-/// The URLs the `FETCH_KEYS` sections of one Git configuration name, the
-/// `[remote]` sections' first.
-pub fn remote_urls(text: &str) -> Vec<String> {
-    let (remote, other) = ranked_urls(text);
-    [remote, other].concat()
+/// The fetch URLs of one Git configuration, by where they came from.
+#[derive(Default)]
+struct FetchUrls {
+    remote: Vec<String>,
+    storage: Vec<String>,
+    submodule: Vec<String>,
 }
 
-/// The `[remote]` sections' URLs, then the submodule and LFS URLs.
-fn ranked_urls(text: &str) -> (Vec<String>, Vec<String>) {
+/// The remote and large-file storage URLs of one Git configuration, the
+/// `[remote]` sections' first.
+pub fn remote_urls(text: &str) -> Vec<String> {
+    let urls = fetch_urls(text);
+    [urls.remote, urls.storage].concat()
+}
+
+/// The URLs of the initialized submodules one Git configuration names.
+pub fn submodule_urls(text: &str) -> Vec<String> {
+    fetch_urls(text).submodule
+}
+
+fn fetch_urls(text: &str) -> FetchUrls {
     let (mut section, mut keys): (&str, &[&str]) = ("", &[]);
-    let (mut remote, mut other) = (Vec::new(), Vec::new());
+    let mut urls = FetchUrls::default();
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with('[') {
@@ -168,17 +197,56 @@ fn ranked_urls(text: &str) -> (Vec<String>, Vec<String>) {
         }
         if let Some((name, value)) = line.split_once('=') {
             let name = name.trim();
-            if keys.iter().any(|key| name.eq_ignore_ascii_case(key)) {
-                let list = if section == "remote" {
-                    &mut remote
-                } else {
-                    &mut other
-                };
-                list.push(unquote(value.trim()).to_owned());
+            if !keys.iter().any(|key| name.eq_ignore_ascii_case(key)) {
+                continue;
+            }
+            let Some(value) = git_value(value) else {
+                continue;
+            };
+            match section {
+                "remote" => urls.remote.push(value),
+                "submodule" => urls.submodule.push(value),
+                _ => urls.storage.push(value),
             }
         }
     }
-    (remote, other)
+    urls
+}
+
+/// A Git configuration value the way Git reads it: double quotes group
+/// without being kept, `#` or `;` outside quotes starts a comment, the
+/// escapes `\\`, `\"`, `\n`, `\t` and `\b` are honoured, and whitespace
+/// outside quotes at either end is dropped. A value Git would refuse is
+/// `None`.
+fn git_value(raw: &str) -> Option<String> {
+    let mut value = String::new();
+    let mut space = String::new();
+    let mut quoted = false;
+    let mut chars = raw.trim_start().chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => quoted = !quoted,
+            '#' | ';' if !quoted => break,
+            '\\' => {
+                value.push_str(&std::mem::take(&mut space));
+                match chars.next()? {
+                    'n' => value.push('\n'),
+                    't' => value.push('\t'),
+                    'b' => {
+                        value.pop();
+                    }
+                    escaped @ ('"' | '\\') => value.push(escaped),
+                    _ => return None,
+                }
+            }
+            c if c.is_whitespace() && !quoted => space.push(c),
+            c => {
+                value.push_str(&std::mem::take(&mut space));
+                value.push(c);
+            }
+        }
+    }
+    (!quoted).then_some(value)
 }
 
 fn section_keys(header: &str) -> (&'static str, &'static [&'static str]) {

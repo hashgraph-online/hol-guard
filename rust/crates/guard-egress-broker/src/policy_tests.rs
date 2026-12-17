@@ -118,6 +118,28 @@ fn a_credential_host_is_terminated() {
 }
 
 #[test]
+fn an_initialized_submodule_is_read_on_443_alone_and_lends_nothing() {
+    for profile in [Profile::Strict, Profile::Standard] {
+        let mut context = context(profile);
+        context.pins = Pins::derive(&PinInputs {
+            submodules: vec!["https://modules.example.test/team/kit.git".into()],
+            ..PinInputs::default()
+        });
+        assert_eq!(
+            route(&context, &at("modules.example.test:443")),
+            Route::Credential(PinSource::RepositorySubmodule)
+        );
+        for port in [22, 80, 9418] {
+            assert_eq!(
+                route(&context, &at(&format!("modules.example.test:{port}"))),
+                Route::Deny(Refusal::HeldEffect),
+                "{port}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_repository_remote_is_never_a_raw_tunnel() {
     // With no credential lent a push could otherwise ride an opaque tunnel
     // past the outbox.

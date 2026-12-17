@@ -9,6 +9,13 @@ fn log(home: &Path, events: &[Event]) {
     }
 }
 
+fn served(session: &str, journal: &str, sent: u64) -> Event {
+    Event {
+        journal: Some(effects_changes::digest(journal)),
+        ..pinned(session, sent)
+    }
+}
+
 fn pinned(session: &str, sent: u64) -> Event {
     let destination = Destination::parse_authority("pinned.example.test:443").unwrap();
     event(
@@ -118,8 +125,8 @@ fn journal_change(home: &Path, session: &str) {
 #[test]
 fn the_summary_carries_what_each_session_changed_on_disk() {
     let home = tempfile::tempdir().unwrap();
-    log(home.path(), &[pinned("s1", 5)]);
-    journal_change(home.path(), "s1");
+    log(home.path(), &[served("s1", "harness-1", 5)]);
+    journal_change(home.path(), "harness-1");
     journal_change(home.path(), "offline");
 
     let report = summary(home.path(), None);
@@ -136,20 +143,15 @@ fn the_summary_carries_what_each_session_changed_on_disk() {
     let only = summary(home.path(), Some("offline"));
     let sessions = only["sessions"].as_array().unwrap();
     assert_eq!(sessions.len(), 1);
-    assert_eq!(sessions[0]["session"], "offline");
+    assert_eq!(sessions[0]["session"], "");
     assert_eq!(sessions[0]["changes"]["created"], 1);
 }
 
 #[cfg(unix)]
 #[test]
-fn a_broker_session_joins_the_journal_session_it_links_and_a_shown_digest_selects() {
-    use guard_egress_broker::audit::journal_link;
+fn a_broker_session_joins_the_journal_session_it_serves_and_a_shown_digest_selects() {
     let home = tempfile::tempdir().unwrap();
-    let journal = effects_changes::digest("harness-1");
-    log(
-        home.path(),
-        &[journal_link("b1", &journal), pinned("b1", 5)],
-    );
+    log(home.path(), &[served("b1", "harness-1", 5)]);
     journal_change(home.path(), "harness-1");
     journal_change(home.path(), "offline");
 
@@ -170,4 +172,38 @@ fn a_broker_session_joins_the_journal_session_it_links_and_a_shown_digest_select
     let linked = summary(home.path(), Some("b1"));
     assert_eq!(linked["sessions"].as_array().unwrap().len(), 1);
     assert_eq!(linked["sessions"][0]["changes"]["calls"], 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rebuilt_broker_session_leaves_the_changes_where_a_selection_finds_them() {
+    let home = tempfile::tempdir().unwrap();
+    // `b2` sorts after `a9` but its records come first: it owns the changes.
+    log(
+        home.path(),
+        &[served("b2", "harness-1", 5), served("a9", "harness-1", 7)],
+    );
+    journal_change(home.path(), "harness-1");
+
+    let report = summary(home.path(), None);
+    let sessions = report["sessions"].as_array().unwrap();
+    let owner = |id: &str| {
+        sessions
+            .iter()
+            .find(|session| session["session"] == id)
+            .unwrap()["changes"]
+            .clone()
+    };
+    assert_eq!(owner("b2")["calls"], 1);
+    assert!(owner("a9").is_null());
+    assert_eq!(sessions[0]["journal"], sessions[1]["journal"]);
+
+    // Selecting either session keeps the changes where they were.
+    let b2 = summary(home.path(), Some("b2"));
+    assert_eq!(b2["sessions"][0]["changes"]["calls"], 1);
+    let a9 = summary(home.path(), Some("a9"));
+    assert_eq!(a9["sessions"].as_array().unwrap().len(), 1);
+    assert!(a9["sessions"][0]["changes"].is_null());
+    let both = summary(home.path(), Some("harness-1"));
+    assert_eq!(both["sessions"].as_array().unwrap().len(), 2);
 }

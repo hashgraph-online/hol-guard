@@ -39,6 +39,11 @@ pub struct Event {
     /// carries no phase.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phase: Option<&'static str>,
+    /// The undo-journal session the broker session serves: the journal's
+    /// own digest, never the harness session id. The effect summary joins a
+    /// call's connections with the files it changed through it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
 }
 
 impl Event {
@@ -193,37 +198,12 @@ pub fn event(
         upstream_port: None,
         effect: None,
         phase: None,
+        journal: None,
     }
 }
 
 pub fn refusal_event(session: &str, refusal: Refusal, destination: Option<&Destination>) -> Event {
     event(session, &Route::Deny(refusal), destination, 0, 0)
-}
-
-/// The route of the record that links a broker session to the undo-journal
-/// session it serves. It reaches nothing.
-pub const JOURNAL_ROUTE: &str = "journal";
-/// What the link record's host starts with; the journal digest follows.
-pub const JOURNAL_PREFIX: &str = "journal:";
-
-/// The record that says broker session `session` serves the journal session
-/// with digest `journal`, so the effect summary can show a call's
-/// connections beside the files it changed. The digest is the journal's own
-/// session name, never the harness session id.
-pub fn journal_link(session: &str, journal: &str) -> Event {
-    Event {
-        session: session.to_owned(),
-        route: JOURNAL_ROUTE,
-        refusal: None,
-        source: None,
-        host: format!("{JOURNAL_PREFIX}{journal}"),
-        port: 0,
-        sent: 0,
-        received: 0,
-        upstream_port: None,
-        effect: None,
-        phase: None,
-    }
 }
 
 /// The event for a push the outbox holds without reading its effect: it

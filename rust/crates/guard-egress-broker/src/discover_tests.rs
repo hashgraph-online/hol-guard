@@ -38,9 +38,12 @@ fn initialized_submodules_and_large_file_storage_urls_are_fetch_urls() {
         vec![
             "https://code.example.test/team/app",
             "https://media.example.test/team/app",
-            "https://modules.example.test/team/kit.git",
             "https://objects.example.test/team/app.git/info/lfs",
         ]
+    );
+    assert_eq!(
+        submodule_urls(text),
+        vec!["https://modules.example.test/team/kit.git"]
     );
 }
 
@@ -48,8 +51,24 @@ fn initialized_submodules_and_large_file_storage_urls_are_fetch_urls() {
 fn a_tab_may_separate_a_section_from_its_subsection() {
     let text = "[submodule\t\"kit\"]\n\turl = https://modules.example.test/team/kit.git\n";
     assert_eq!(
-        remote_urls(text),
+        submodule_urls(text),
         vec!["https://modules.example.test/team/kit.git"]
+    );
+}
+
+#[test]
+fn a_value_is_read_the_way_git_reads_it() {
+    let text = "[lfs]\n\turl = \"https://objects.example.test/team/app/info/lfs\" # storage\n\
+[remote \"origin\"]\n\turl = https://code.example.test/team/app ; mirror\n\
+\tpushurl = \"https://push.example.test/a#b\"\n\
+\tlfsurl = \"https://media.example.test/unclosed\n";
+    assert_eq!(
+        remote_urls(text),
+        vec![
+            "https://code.example.test/team/app",
+            "https://push.example.test/a#b",
+            "https://objects.example.test/team/app/info/lfs",
+        ]
     );
 }
 
@@ -57,16 +76,42 @@ fn a_tab_may_separate_a_section_from_its_subsection() {
 fn many_submodules_cannot_push_the_remotes_past_the_cap() {
     let workspace = tempfile::tempdir().unwrap();
     let mut text = String::new();
-    for index in 0..MAX_ENTRIES {
+    for index in 0..=MAX_ENTRIES {
         text.push_str(&format!(
             "[submodule \"m{index}\"]\n\turl = https://modules.example.test/m{index}\n"
         ));
     }
     text.push_str("[remote \"origin\"]\n\turl = https://code.example.test/team/app\n");
     write(&workspace.path().join(".git/config"), &text);
-    let found = remotes(workspace.path());
-    assert_eq!(found.len(), MAX_ENTRIES);
-    assert_eq!(found[0], "https://code.example.test/team/app");
+    assert_eq!(
+        remotes(workspace.path()),
+        vec!["https://code.example.test/team/app"]
+    );
+    assert_eq!(submodules(workspace.path()).len(), MAX_ENTRIES);
+}
+
+#[test]
+fn an_initialized_submodule_is_pinned_apart_from_the_remotes() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path().join("app");
+    write(
+        &workspace.join(".git/config"),
+        "[remote \"origin\"]\n\turl = https://code.example.test/team/app\n\
+[submodule \"kit\"]\n\turl = https://modules.example.test/team/kit.git\n\
+[submodule \"same\"]\n\turl = https://code.example.test/team/same.git\n",
+    );
+    let inputs = pin_inputs(&workspace, root.path(), "omp", &[]);
+    assert_eq!(inputs.remotes, vec!["https://code.example.test/team/app"]);
+    let pins = Pins::derive(&inputs);
+    assert_eq!(
+        pins.source(&Host::parse("modules.example.test").unwrap()),
+        Some(PinSource::RepositorySubmodule)
+    );
+    // A host a remote names keeps the remote's source.
+    assert_eq!(
+        pins.source(&Host::parse("code.example.test").unwrap()),
+        Some(PinSource::RepositoryRemote)
+    );
 }
 
 #[test]

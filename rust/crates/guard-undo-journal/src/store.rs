@@ -362,9 +362,10 @@ impl CallWriter {
     /// it kept stays restorable even when the run's process dies. The writer
     /// stays open: [`CallWriter::commit`] then replaces the record.
     pub fn publish(&mut self) -> Result<()> {
+        let settled = !self.record.provisional;
         self.record.provisional = true;
         let written = self.write_record(&self.staging.join(RECORD));
-        self.record.provisional = false;
+        self.record.provisional = !settled;
         written?;
         fs::rename(&self.staging, &self.done).map_err(unavailable("cannot write a call record"))?;
         self.published = true;
@@ -487,6 +488,9 @@ pub(crate) fn now_secs() -> u64 {
         .map(|elapsed| elapsed.as_secs())
         .unwrap_or(0)
 }
+
+#[path = "store_view.rs"]
+mod view;
 
 #[cfg(test)]
 #[path = "store_tests.rs"]
