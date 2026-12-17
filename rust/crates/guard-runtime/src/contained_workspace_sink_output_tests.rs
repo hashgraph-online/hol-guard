@@ -24,7 +24,7 @@ fn a_filter_chain_reads_the_whole_raw_stream() {
     written.extend_from_slice(b"\x1b[0mend\r\n");
     let shaping = Shaping::default();
     assert!(shaping.enter(false, true));
-    let checked = shaping.replay_out(stream(&written));
+    let checked = shaping.replay_out(stream(&written), &Streamed::default());
     let (captured, cut) = shaping.leave();
     assert!(!cut);
     // The denial check still reads the first `OUTPUT_LIMIT` bytes.
@@ -54,8 +54,11 @@ fn a_chain_result_is_limited_and_made_display_text() {
 fn a_cut_capture_is_noted_after_the_chain_not_in_its_input() {
     let shaping = Shaping::default();
     assert!(shaping.enter(true, true));
-    shaping.replay_out(stream(&b"x".repeat(CAPTURE_LIMIT + 1)));
-    shaping.replay_err(stream(b"FAILED\n"));
+    shaping.replay_out(
+        stream(&b"x".repeat(CAPTURE_LIMIT + 1)),
+        &Streamed::default(),
+    );
+    shaping.replay_err(stream(b"FAILED\n"), &Streamed::default());
     let (captured, cut) = shaping.leave();
     assert!(cut);
     assert_eq!(captured.len(), CAPTURE_LIMIT + b"FAILED\n".len());
@@ -119,4 +122,62 @@ fn a_scratch_log_that_cannot_be_written_reports_the_failure() {
         .open("/dev/full")
         .unwrap();
     assert!(write_log(full, b"report\n", false).is_err());
+}
+
+#[test]
+fn a_running_stream_shows_only_its_settled_lines() {
+    assert_eq!(
+        settled(b"one\ntwo\npar", b"", 0),
+        Some(b"one\ntwo\n".to_vec())
+    );
+    assert_eq!(
+        settled(b"one\ntwo\npar", b"one\n", 0),
+        Some(b"two\n".to_vec())
+    );
+    assert_eq!(settled(b"one\ntwo\npar", b"one\ntwo\n", 0), None);
+    assert_eq!(settled(b"no line yet", b"", 0), None);
+    // Display text, as the replay writes it.
+    assert_eq!(
+        settled(b"a\r\n\x1b[0m\n", b"", 0),
+        Some("a\n\u{fffd}[0m\n".as_bytes().to_vec())
+    );
+}
+
+#[test]
+fn a_running_stream_holds_back_what_a_value_could_still_cover() {
+    // Lines within the longest value's reach of the end wait for more.
+    let raw = b"early\nlate\n";
+    assert_eq!(settled(raw, b"", 5), Some(b"early\n".to_vec()));
+    assert_eq!(settled(raw, b"", raw.len()), None);
+}
+
+#[test]
+fn a_running_stream_stops_at_the_output_limit() {
+    let raw = b"x\n".repeat(OUTPUT_LIMIT);
+    let shown = settled(&raw, b"", 0).unwrap();
+    assert_eq!(shown.len(), OUTPUT_LIMIT);
+}
+
+#[test]
+fn the_replay_writes_only_what_the_stream_has_not() {
+    let shaping = Shaping::default();
+    let streamed = Streamed {
+        shown: b"one\n".to_vec(),
+        length: 0,
+    };
+    assert!(shaping.enter(false, false));
+    let checked = shaping.replay_out(stream(b"one\ntwo\n"), &streamed);
+    assert_eq!(checked, b"one\ntwo\n");
+    shaping.leave();
+}
+
+#[test]
+fn a_held_stream_is_left_to_the_replay() {
+    let shaping = Shaping::default();
+    assert!(shaping.enter(false, true));
+    let mut streamed = Streamed::default();
+    shaping.follow(&stream(b"one\n"), false, &mut streamed);
+    assert!(streamed.shown.is_empty());
+    shaping.replay_out(stream(b"one\n"), &streamed);
+    assert_eq!(shaping.leave().0, b"one\n");
 }

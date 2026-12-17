@@ -23,7 +23,7 @@ use std::time::Duration;
 use nix::sys::signal::{kill, killpg, SigSet, Signal};
 use nix::unistd::Pid;
 
-use super::output::Shaping;
+use super::output::{Shaping, Streamed};
 use super::{envelope, Failure, Outcome, LAUNCH_COMMAND, SANDBOX_UNAVAILABLE};
 use crate::contained_workspace_sink_denial::{denial_note, loopback_denied};
 
@@ -252,10 +252,16 @@ pub(super) fn run_backend(
         .stdout(clone(&stdout)?)
         .stderr(clone(if merge { &stdout } else { &stderr })?);
     signals.launching(tagged);
-    let (status, timed_out) = run_tracked(&mut command, signals, timeout_seconds, true)
-        .map_err(|error| not_started(&error))?;
-    let stdout_text = signals.output.replay_out(stdout);
-    let stderr_text = signals.output.replay_err(stderr);
+    let (ran, streamed) = std::thread::scope(|scope| {
+        let (stop, stopped) = mpsc::channel::<()>();
+        let follower = scope.spawn(|| follow(&signals.output, &stdout, &stderr, stopped));
+        let ran = run_tracked(&mut command, signals, timeout_seconds, true);
+        drop(stop);
+        (ran, follower.join().unwrap_or_default())
+    });
+    let (status, timed_out) = ran.map_err(|error| not_started(&error))?;
+    let stdout_text = signals.output.replay_out(stdout, &streamed.0);
+    let stderr_text = signals.output.replay_err(stderr, &streamed.1);
     if timed_out {
         return Err(Failure::with_exit(
             "pytest_restricted_timeout",
@@ -287,6 +293,24 @@ pub(super) fn run_backend(
             .err(format!("\n[HOL Guard] {note}\n").as_bytes());
     }
     Ok(code)
+}
+
+/// How often a running stream is checked for new settled lines.
+const FOLLOW_EVERY: Duration = Duration::from_millis(200);
+
+/// Write a run's settled output while it runs, until `stopped` ends.
+fn follow(
+    output: &Shaping,
+    stdout: &File,
+    stderr: &File,
+    stopped: mpsc::Receiver<()>,
+) -> (Streamed, Streamed) {
+    let mut streamed = (Streamed::default(), Streamed::default());
+    while let Err(mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(FOLLOW_EVERY) {
+        output.follow(stdout, false, &mut streamed.0);
+        output.follow(stderr, true, &mut streamed.1);
+    }
+    streamed
 }
 
 /// The process ceiling the launcher lowers a sandboxed command to.
