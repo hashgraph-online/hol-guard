@@ -63,7 +63,17 @@ def isolate_user_home() -> Path:
     if not home_base.is_absolute():
         raise ValueError("HOL_GUARD_TEST_HOME_BASE must be an absolute test-only directory")
     private_home = home_base / name
-    private_home.mkdir(parents=True, exist_ok=True)
+    home_base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    private_home.mkdir(mode=0o700, exist_ok=True)
+    if sys.platform == "darwin":
+        # Repair a reused checkout home without following a replacement link.
+        fd = os.open(private_home, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            if os.fstat(fd).st_uid != os.getuid():
+                raise PermissionError("Test home belongs to another user")
+            os.fchmod(fd, 0o700)
+        finally:
+            os.close(fd)
     private_home = private_home.resolve()
     for variable, relative in _TOOL_HOMES.items():
         _link_tool_home(variable, real_home / relative, private_home / relative)
