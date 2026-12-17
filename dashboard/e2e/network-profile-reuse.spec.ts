@@ -45,7 +45,7 @@ test("two windows racing setup reuse one profile, even after tools restart", asy
     await panels[i].getByRole("button", { name: "Set up or manage profiles" }).click();
     await expect(panels[i].getByText(writes[0], { exact: true })).toBeVisible();
     await expect(panels[i].getByLabel("Work name")).toHaveCount(0);
-    const registration = tab.getByRole("region", { name: "Register an agent with Broker" });
+    const registration = tab.getByRole("region", { name: "Add an agent to a Cluster" });
     const tool = registration.getByLabel("Managed agent");
     await expect(tool).toHaveValue("");
     await tool.selectOption({ label: i ? "Local · Claude Code" : "Local · Codex" });
@@ -54,7 +54,7 @@ test("two windows racing setup reuse one profile, even after tools restart", asy
     // End managed runs while an unrelated observed process is still running.
     sessions[i].stopTools();
     await registration.getByRole("button", { name: "Refresh agents" }).click();
-    await expect(registration.getByRole("button", { name: "Open Swarm" })).toBeVisible();
+    await expect(registration.getByRole("button", { name: "Start a local task" })).toBeVisible();
     await expect(tool).toHaveCount(0);
     await expect(registration.getByRole("button", { name: "Get registration quote" })).toHaveCount(0);
     await expect(panels[i].getByText(writes[0], { exact: true })).toBeVisible();
