@@ -238,6 +238,23 @@ async def _finish(session, container, script):
         stream.write(data[1:])
 
 
+async def _remove_probe(container: str) -> None:
+    # After a create timeout the daemon can finish reserving the name *after*
+    # the first removal. Retry cleanup only, never start a late container.
+    delays = (0, 1, 2, 4, 8, 8, 8) if container.startswith("guard-probe-") else (0,)
+    for delay in delays:
+        if delay:
+            await asyncio.sleep(delay)
+        try:
+            removed = await _docker("rm", "--force", container)
+            # Docker can exit successfully for an absent name with --force.
+            if removed.strip() == container.encode("ascii"):
+                return
+        except (RuntimeError, asyncio.TimeoutError):
+            continue
+    raise RuntimeError("disposable cleanup unavailable")
+
+
 @asynccontextmanager
 async def isolated_write_session(
     source: ReleaseSource, manifest: str, root: Path, *, image: str, enabled: bool = False
@@ -270,7 +287,7 @@ async def isolated_write_session(
         finally:
             await _stop(process)
     finally:
-        await _docker("rm", "--force", container)
+        await asyncio.wait_for(_remove_probe(container), 40)
 
 
 def _snapshot(root: Path, commit: Path) -> ReleaseSource:

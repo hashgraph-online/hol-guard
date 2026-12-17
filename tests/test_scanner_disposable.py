@@ -63,6 +63,8 @@ def test_creation_timeout_cleans_up_by_unique_name(tmp_path, monkeypatch):
         calls.append(args)
         if args[0] == "create":
             raise asyncio.TimeoutError
+        if args[0] == "rm":
+            return args[-1].encode()
         return b"null"
 
     monkeypatch.setattr(worker, "_docker", docker)
@@ -80,6 +82,34 @@ def test_creation_timeout_cleans_up_by_unique_name(tmp_path, monkeypatch):
         assert name.startswith("guard-probe-")
         assert cleanup == ("rm", "--force", name)
     assert calls[2] != calls[5]
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_late_creation_retries_only_removal(monkeypatch, available):
+    name = "guard-probe-" + "a" * 48
+    calls = []
+
+    async def docker(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            raise asyncio.TimeoutError
+        if len(calls) == 2:
+            return b""
+        if not available:
+            raise RuntimeError("not found")
+        return name.encode() + b"\n"
+
+    async def sleep(delay):
+        assert 0 < delay <= 8
+
+    monkeypatch.setattr(worker, "_docker", docker)
+    monkeypatch.setattr(worker.asyncio, "sleep", sleep)
+    if available:
+        asyncio.run(worker._remove_probe(name))
+    else:
+        with pytest.raises(RuntimeError, match="cleanup unavailable"):
+            asyncio.run(worker._remove_probe(name))
+    assert calls == [("rm", "--force", name)] * (3 if available else 7)
 
 
 @pytest.mark.parametrize(
