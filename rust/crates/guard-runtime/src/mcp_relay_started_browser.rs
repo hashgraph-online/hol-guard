@@ -414,7 +414,7 @@ mod process {
     use std::path::Path;
     use std::time::Duration;
 
-    use guard_runtime_windows_process::{spawn_managed_child, ManagedChild};
+    use guard_runtime_windows_process::{spawn_owned_browser_child, ManagedChild};
 
     use super::STOP_LIMIT;
 
@@ -428,7 +428,7 @@ mod process {
             _environment: &BTreeMap<String, String>,
         ) -> io::Result<Self> {
             let arguments: Vec<&OsStr> = arguments.iter().map(OsString::as_os_str).collect();
-            spawn_managed_child(chrome, &arguments).map(Self)
+            spawn_owned_browser_child(chrome, &arguments).map(Self)
         }
 
         pub(super) fn exited(&mut self) -> bool {
