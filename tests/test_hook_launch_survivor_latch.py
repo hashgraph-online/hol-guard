@@ -77,6 +77,7 @@ def test_the_latch_clears_once_the_survivor_is_confirmed_stopped(monkeypatch: py
         assert operation == {"op": "check_survivors", "pids": [pid]}
         return next(replies)
 
+    monkeypatch.setattr(launch, "native_launcher_path", lambda *_a, **_k: "validated-runtime")
     monkeypatch.setattr(launch, "native_launcher_call", check)
     assert launch.hook_processes_contained() is False
     assert launch.hook_processes_contained() is False
@@ -90,3 +91,44 @@ def test_a_survivor_the_launcher_cannot_name_is_never_confirmed(monkeypatch: pyt
     assert launch.hook_processes_contained() is False
     assert _run(monkeypatch, dict(_ANSWER)).containment_failed
     assert launch.hook_processes_contained() is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stop probe is POSIX only")
+def test_cold_launcher_resolution_can_check_the_latch(monkeypatch: pytest.MonkeyPatch) -> None:
+    pid = 731
+    launch._track_survivors({"survivors": [pid]})
+    calls = []
+
+    def check(operation, *, launcher, deadline):
+        assert operation == {"op": "check_survivors", "pids": [pid]}
+        assert launcher == "validated-runtime"
+        calls.append(operation)
+        return {"stopped": [pid]}
+
+    def resolve(*, deadline):
+        assert not launch._HOOK_PROCESS_SURVIVORS_LOCK.locked()
+        assert not launch._containment_failed(deadline=deadline, launcher="validated-runtime")
+        return "validated-runtime"
+
+    monkeypatch.setattr(launch, "native_launcher_call", check)
+    monkeypatch.setattr(launch, "native_launcher_path", resolve)
+    assert launch.hook_processes_contained()
+    assert len(calls) == 1
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stop probe is POSIX only")
+def test_resolution_rechecks_the_live_latch(monkeypatch: pytest.MonkeyPatch) -> None:
+    launch._track_survivors({"survivors": [731]})
+
+    def resolve(*, deadline):
+        assert not launch._HOOK_PROCESS_SURVIVORS_LOCK.locked()
+        launch._track_survivors(None)
+        return "validated-runtime"
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("must not clear an unknown survivor")
+
+    monkeypatch.setattr(launch, "native_launcher_call", unexpected)
+    monkeypatch.setattr(launch, "native_launcher_path", resolve)
+    assert not launch.hook_processes_contained()
+    assert set(launch._HOOK_PROCESS_SURVIVORS) == {launch._UNKNOWN_SURVIVOR, 731}
