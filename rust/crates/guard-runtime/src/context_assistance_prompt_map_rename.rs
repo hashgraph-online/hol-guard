@@ -235,6 +235,8 @@ fn every_line(
     let mut building = Vec::new();
     let mut extended: Vec<String> = Vec::new();
     let mut holders: Vec<&File> = Vec::new();
+    // Files with a line in the list; one read whose lines missed the limit is left out.
+    let mut listed = 0;
     for file in files {
         let found = naming(file, &item.text, exact, until)?;
         written = written.or(found.written);
@@ -242,10 +244,14 @@ fn every_line(
         if !found.lines.is_empty() {
             holders.push(file);
         }
+        let mut shown = false;
         for number in found.lines {
             let count = entries.len();
-            whole &= fits(line_entry(file, number), &mut entries, count);
+            let fit = fits(line_entry(file, number), &mut entries, count);
+            whole &= fit;
+            shown |= fit;
         }
+        listed += usize::from(shown);
         others.extend(
             found
                 .longer
@@ -273,7 +279,9 @@ fn every_line(
         if !found.lines.is_empty() {
             holders.push(file);
             let count = entries.len();
-            whole &= fits(kept_entry(file, &found.lines), &mut entries, count);
+            let fit = fits(kept_entry(file, &found.lines), &mut entries, count);
+            whole &= fit;
+            listed += usize::from(fit);
         }
         if !found.longer.is_empty() {
             others.push(kept_entry(file, &found.longer));
@@ -301,10 +309,16 @@ fn every_line(
         Some(count) => count == holders.len(),
         None => longer_fit && item.spelled == Some(holding),
     };
-    let title = if whole {
-        format!("Every line naming `{name}`; no other project file holds it:")
-    } else {
-        format!("Lines naming `{name}` in the files read; other files may hold it too:")
+    // Told only that other files "may" hold the name, an agent renamed the
+    // listed lines and left the tests calling the old name as an alias.
+    let title = match counted.filter(|count| *count > listed) {
+        _ if whole => format!("Every line naming `{name}`; no other project file holds it:"),
+        Some(count) => format!(
+            "Lines naming `{name}` in {listed} of the {count} project files holding it; \
+             the other {} also need the rename:",
+            count - listed
+        ),
+        None => format!("Lines naming `{name}` in the files read; other files may hold it too:"),
     };
     // Only for a list that is whole and builds no longer name, which one
     // replacement would break.

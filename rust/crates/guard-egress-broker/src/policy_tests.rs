@@ -118,6 +118,33 @@ fn a_credential_host_is_terminated() {
 }
 
 #[test]
+fn an_initialized_submodule_with_nothing_lent_keeps_the_unknown_host_rule() {
+    for (profile, expected) in [
+        (Profile::Strict, Route::Deny(Refusal::UnknownHost)),
+        (Profile::Standard, Route::WebRead),
+    ] {
+        let mut context = context(profile);
+        context.pins = Pins::derive(&PinInputs {
+            submodules: vec!["https://modules.example.test/team/kit.git".into()],
+            ..PinInputs::default()
+        });
+        assert_eq!(
+            context
+                .pins
+                .source(&Host::parse("modules.example.test").unwrap()),
+            Some(PinSource::RepositorySubmodule)
+        );
+        for port in [443, 22, 80, 9418] {
+            assert_eq!(
+                route(&context, &at(&format!("modules.example.test:{port}"))),
+                expected,
+                "{profile:?} {port}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_repository_remote_is_never_a_raw_tunnel() {
     // With no credential lent a push could otherwise ride an opaque tunnel
     // past the outbox.

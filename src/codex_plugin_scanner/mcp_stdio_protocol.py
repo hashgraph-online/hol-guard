@@ -15,6 +15,8 @@ from .mcp_stdio_capabilities import (
     MCP_PROTOCOL_VERSIONS,
     _valid_legacy_mcp_initialization,
     _valid_modern_mcp_discovery,
+    inconsistent_list,
+    valid_list_cache,
     valid_list_metadata,
 )
 from .mcp_tool_schema import has_tool_schema
@@ -288,15 +290,16 @@ def _complete_list_result(response: dict[str, object], field: str, protocol: str
     if not isinstance(items, list):
         return None
     modern = protocol == MCP_PROTOCOL_VERSIONS[0]
+    if modern and not valid_list_cache(result):
+        return None
+    if result.get("nextCursor") is not None and not isinstance(result["nextCursor"], str):
+        return None
     if field == "tools" and not all(has_tool_schema(tool, modern=modern) for tool in items):
         return None
     if field in {"prompts", "resources"} and not valid_list_metadata(field, items):
         return None
-    if field == "skills":
-        if skill_cache_hint(result) is None:
-            return None
-        if not all(has_skill_manifest(skill) for skill in items):
-            return None
+    if field == "skills" and (skill_cache_hint(result) is None or not all(has_skill_manifest(s) for s in items)):
+        return None
     return result
 
 
@@ -323,6 +326,8 @@ class _McpDiscoveryPages:
         self.next_id = len(self.requests) + 2
         self.sent_ids = {1}
         self.early_replies: set[int] = set()
+        self.list_start = 0
+        self.unstable: set[str] = set()
         self.legacy_ping_ids: set[int | str] = set()
         self.skill_uri = skill_uri
         self.skill_request_id: int | None = None
@@ -430,6 +435,7 @@ class _McpDiscoveryPages:
         elif not _valid_legacy_mcp_initialization(handshake):
             return b"", True
         if len(self.sent_ids) == 1:
+            self.list_start = len(messages)
             if self.protocol == MCP_PROTOCOL_VERSIONS[1]:
                 outgoing.append(_mcp_frame({"jsonrpc": "2.0", "method": "notifications/initialized"}))
             elif _advertises_skills(handshake):
@@ -476,17 +482,19 @@ class _McpDiscoveryPages:
             waiting = waiting or self.skill_request_id not in replies or not self.skill_reads.keys() <= replies.keys()
         return "".join(outgoing).encode("utf-8"), not waiting
 
-    def completed_fields(self, replies: dict[int, dict[str, object]]) -> set[str]:
+    def completed_fields(self, replies: dict[int, dict[str, object]], messages: list[dict[str, object]]) -> set[str]:
         completed: set[str] = set()
+        self.unstable.clear()
+        modern = self.protocol == MCP_PROTOCOL_VERSIONS[0]
         for field, chain in self.requests.items():
             if any(request_id in self.early_replies for request_id in chain):
                 continue
-            results = [_complete_list_result(replies.get(request_id, {}), field, self.protocol) for request_id in chain]
-            if field == "skills" and len({result.get("cacheScope") for result in results if result is not None}) > 1:
-                continue
+            results = [_complete_list_result(replies.get(i, {}), field, self.protocol) for i in chain]
             if all(
                 result is not None and (result.get("nextCursor") is not None) == (index < len(chain) - 1)
                 for index, result in enumerate(results)
             ):
-                completed.add(field)
+                pages = [result for result in results if result is not None]
+                changed = inconsistent_list(field, pages, messages[self.list_start :], modern=modern)
+                (self.unstable if changed else completed).add(field)
         return completed

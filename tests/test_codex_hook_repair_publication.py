@@ -78,6 +78,27 @@ def test_provisional_manifest_only_and_ordinary_commit_refused(prepared_repair):
     assert [_unchanged_identity(path) for path in preserved] == before
 
 
+def test_legacy_resident_consumes_claim_only_once(prepared_repair, monkeypatch):  # noqa: F811
+    context, config, manifest, prepared = prepared_repair
+    original = repair.publication_record
+    publications = []
+
+    def legacy(op, home, **fields):
+        if op == "repair_publish":
+            assert fields["prepare_inverse"] is True
+            publications.append(fields["publication"])
+            return original(op, home, grant_id=fields["grant_id"], publication=fields["publication"])
+        return original(op, home, **fields)
+
+    monkeypatch.setattr(repair, "publication_record", legacy)
+    with codex_install_transaction(context.guard_home, config, actor=CODEX_AUTHORITY_REPAIR_ACTION) as owner:
+        pending = repair.publish_codex_hook_repair(_authorize(prepared, owner))
+        assert publications == [pending.publication_monotonic]
+        assert manifest.read_bytes() == prepared.manifest_change.after
+        assert recover_hook_publication(context.guard_home)
+        assert not manifest.exists()
+
+
 def test_post_publication_failure_restores_absence(prepared_repair, monkeypatch):  # noqa: F811
     context, config, manifest, prepared = prepared_repair
     original_write = repair.atomic_write_bytes

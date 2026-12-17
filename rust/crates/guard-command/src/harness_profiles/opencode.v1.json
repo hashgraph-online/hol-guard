@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "guard.harness-profile.v1",
+  "id": "harness.opencode",
+  "harness": "opencode",
+  "publisher": {
+    "name": "SST",
+    "verified": false
+  },
+  "platforms": [
+    "macos",
+    "linux"
+  ],
+  "delivery": [
+    "hook-rewrite"
+  ],
+  "stateLocations": [
+    "{home}/.config/opencode",
+    "{workspace}/.opencode"
+  ],
+  "providerHosts": [],
+  "ownSandbox": {
+    "present": false,
+    "disableWhenGuardBoxed": null
+  },
+  "builtInTools": [
+    {
+      "name": "bash",
+      "kind": "shell",
+      "fields": {
+        "command": [
+          "command"
+        ]
+      }
+    }
+  ]
+}

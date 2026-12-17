@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "guard.harness-profile.v1",
+  "id": "harness.devin",
+  "harness": "devin",
+  "publisher": {
+    "name": "Cognition",
+    "verified": false
+  },
+  "platforms": [
+    "macos",
+    "linux"
+  ],
+  "delivery": [
+    "hook-rewrite"
+  ],
+  "stateLocations": [
+    "{home}/.devin",
+    "{workspace}/.devin"
+  ],
+  "providerHosts": [],
+  "ownSandbox": {
+    "present": false,
+    "disableWhenGuardBoxed": null
+  },
+  "builtInTools": [
+    {
+      "name": "exec",
+      "kind": "shell",
+      "fields": {
+        "command": [
+          "command"
+        ]
+      }
+    }
+  ]
+}
