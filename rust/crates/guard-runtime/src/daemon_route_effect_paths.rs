@@ -1,11 +1,12 @@
 //! Session paths for the approval center's effect screens.
 
-/// The approval center's effect, grant and presence screens: five reads and
+/// The approval center's effect, grant and presence screens: six reads and
 /// the answers given on them. Each answer still needs its own proof.
 pub(super) fn effect_session_path(method: &str, path: &str) -> bool {
-    const READS: [&str; 5] = [
+    const READS: [&str; 6] = [
         "/v1/effects/reviews",
         "/v1/effects/sessions",
+        "/v1/effects/policy",
         "/v1/effects/decisions",
         "/v1/effects/grants",
         "/v1/presence/devices",

@@ -569,6 +569,7 @@ mod effects_changes;
 #[path = "effects_changes_none.rs"]
 mod effects_changes;
 mod effects_cli;
+mod effects_policy;
 mod effects_report;
 mod effects_suggest;
 mod encrypted_secret_store;
