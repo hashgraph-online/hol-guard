@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 use super::{retire_resident, Resident, MAX_QUEUED_BYTES};
 
+#[path = "daemon_edge_library_evidence_pending.rs"]
+mod pending;
 #[path = "daemon_edge_library_evidence_writer.rs"]
 mod writer;
 
@@ -62,13 +64,15 @@ impl Dispatch {
             return false;
         };
         if let Some(effect) = effect.strip_suffix(b"}\n") {
-            self.queue_call(effect);
+            if let Some((method, fields)) = pending::submission(effect) {
+                self.queue_call(method, fields);
+            }
         }
         true
     }
 
-    fn queue_call(&self, effect: &[u8]) {
-        let size = CALL_PREFIX.len() + effect.len() + 2;
+    fn queue_call(&self, method: &[u8], effect: &[u8]) {
+        let size = CALL_PREFIX.len() + method.len() + effect.len() + 2;
         // Reserve space before copying a frame. A full queue never stalls
         // the answer reader or falls back inline and overtakes other work.
         if size > MAX_CALL_BYTES {
@@ -82,6 +86,7 @@ impl Dispatch {
         if room {
             let mut call = Vec::with_capacity(size);
             call.extend_from_slice(CALL_PREFIX);
+            call.extend_from_slice(method);
             call.extend_from_slice(effect);
             call.extend_from_slice(b"}\n");
             if self.queue.try_send(call).is_ok() {
@@ -192,6 +197,32 @@ mod tests {
             workspace_publication: Mutex::new(None),
         });
         (resident, requests)
+    }
+
+    #[test]
+    fn settled_edges_leave_the_last_queue_slot_for_pending_evidence() {
+        let (queue, calls) = mpsc::sync_channel(1);
+        let dispatch = Dispatch {
+            queue,
+            bytes: Arc::default(),
+        };
+        for line in [
+            r#"{"hook_evidence":{"edge":"pre","fields":{"receipt_recorded":true,"activity_recorded":false,"activity":null,"receipt":{}}}}"#,
+            r#"{"hook_evidence":{"edge":"post","fields":{"payload":null,"receipt":null,"harness":"codex"}}}"#,
+        ] {
+            assert!(dispatch.take_frame(format!("{line}\n").as_bytes()));
+            assert_eq!(dispatch.bytes.load(Ordering::SeqCst), 0);
+        }
+        let pending = r#"{"hook_evidence":{"edge":"pre","fields":{"receipt_recorded":false,"activity_recorded":true,"activity":null,"receipt":{"decision_id":"pending"}}}}"#;
+        assert!(dispatch.take_frame(format!("{pending}\n").as_bytes()));
+        let call = calls.try_recv().unwrap();
+        assert_eq!(dispatch.bytes.load(Ordering::SeqCst), call.len());
+        let envelope: serde_json::Value =
+            serde_json::from_slice(&[&b"{"[..], &call[..]].concat()).unwrap();
+        assert_eq!(
+            envelope["args"]["fields"]["receipt"]["decision_id"],
+            "pending"
+        );
     }
 
     #[test]

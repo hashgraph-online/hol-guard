@@ -112,6 +112,7 @@ def check_mcp_http(
             cases.append(VerificationCase("mcp", "remote destination", False, validation_error, "unsafe-destination"))
             continue
         if online:
+            assert deadline is not None
             origin = _remote_origin(parsed)
             if origin in rate_limited_origins:
                 cases.append(
@@ -125,7 +126,9 @@ def check_mcp_http(
                 )
                 continue
             try:
-                timeout_seconds = max((deadline or time.monotonic()) - time.monotonic(), 0.001)
+                timeout_seconds = deadline - time.monotonic()
+                if timeout_seconds <= 0:
+                    raise TimeoutError
                 challenge = probe(
                     parsed,
                     addresses,
@@ -147,6 +150,8 @@ def check_mcp_http(
                     cases.append(
                         rate_limited_case("remote reachability", f"Rate limited: {endpoint_label}", rate_limit)
                     )
+                elif time.monotonic() >= deadline:
+                    raise TimeoutError
                 elif status in (401, 403):
                     authorization_details: dict[str, object] = {"metadataStatus": "not-probed"}
                     try:
@@ -154,7 +159,7 @@ def check_mcp_http(
                             parsed,
                             addresses,
                             probe=probe,
-                            deadline=deadline or time.monotonic(),
+                            deadline=deadline,
                             headers=challenge.headers,
                         )
                         cases.extend(metadata_cases)
@@ -217,6 +222,10 @@ def check_mcp_http(
                             "transport",
                         )
                     )
+            except TimeoutError:
+                cases.append(
+                    VerificationCase("mcp", "remote reachability", False, f"Timed out: {endpoint_label}", "transport")
+                )
             except Exception:
                 cases.append(
                     VerificationCase(
