@@ -31,7 +31,7 @@ pub(super) fn request_id_is_safe(value: &str) -> bool {
     opaque_token || compact_uuid || dashed_uuid
 }
 
-pub(super) fn request_payload_identity(
+pub(crate) fn request_payload_identity(
     payload: &Value,
     harness: &str,
     event: &str,
