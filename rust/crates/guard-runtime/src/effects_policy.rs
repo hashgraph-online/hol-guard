@@ -3,11 +3,13 @@
 //!
 //! The policy file stays the interface for changing rules; this only shows
 //! it. For each rule it gives the classes the rule selects and how many
-//! target digests it names, never the digests. For each class it gives the
+//! target digests it names, never the digests: `null` when it names none
+//! and so applies to every target, `0` when its list is empty and it
+//! applies to none. For each class it gives the
 //! tier's default outcome, whether a rule may relax it, and the outcome an
 //! effect without a named target gets under the stored rules alone and with
 //! the strict profile's preset added. A file that does not load is shown as
-//! such: the broker then opens for no session, so no class has an outcome.
+//! such: no new broker session opens, so no class has an outcome.
 
 use std::path::Path;
 
@@ -80,7 +82,7 @@ fn document(registry: &EffectRegistry, policy: &EffectPolicyV1) -> Value {
                 "id": rule.id,
                 "classes": rule.classes,
                 "selects": selected,
-                "targets": rule.target_digests.as_ref().map_or(0, Vec::len),
+                "targets": rule.target_digests.as_ref().map(Vec::len),
                 "outcome": label(rule.outcome),
             })
         })
@@ -107,8 +109,8 @@ pub(crate) fn render(view: &Value) -> String {
     let mut out = match view["state"].as_str() {
         Some("invalid") => {
             return format!(
-                "The effect policy file does not load ({}). No sandboxed session can reach the \
-network until it is fixed or removed.\n",
+                "The effect policy file does not load ({}). No new sandbox network session can \
+open until it is fixed or removed.\n",
                 text(&view["error"])
             )
         }
@@ -122,46 +124,60 @@ network until it is fixed or removed.\n",
             text(&policy["source"])
         ));
         for rule in policy["rules"].as_array().into_iter().flatten() {
-            let classes: Vec<String> = rule["classes"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(text)
-                .collect();
-            let targets = rule["targets"].as_u64().unwrap_or(0);
-            let scope = if targets == 0 {
-                "any target".to_owned()
+            let list = |key: &str| -> Vec<String> {
+                rule[key]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(text)
+                    .collect()
+            };
+            let (classes, selects) = (list("classes"), list("selects"));
+            let picked = if selects == classes {
+                String::new()
+            } else if selects.is_empty() {
+                " [selects no class]".to_owned()
             } else {
-                format!(
+                format!(" [selects {}]", selects.join(", "))
+            };
+            let scope = match rule["targets"].as_u64() {
+                None => "any target".to_owned(),
+                Some(0) => "no target: the rule never applies".to_owned(),
+                Some(targets) => format!(
                     "{targets} named target{}",
                     if targets == 1 { "" } else { "s" }
-                )
+                ),
             };
             out.push_str(&format!(
-                "  rule {}: {} -> {} ({scope})\n",
+                "  rule {}: {}{picked} -> {} ({scope})\n",
                 text(&rule["id"]),
                 classes.join(", "),
                 text(&rule["outcome"]),
             ));
         }
     }
-    let changed: Vec<String> = view["classes"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|class| class["outcome"] != class["default"])
-        .map(|class| {
-            format!(
-                "  {}: {} instead of {}\n",
-                text(&class["class"]),
-                text(&class["outcome"]),
-                text(&class["default"])
-            )
-        })
-        .collect();
-    if !changed.is_empty() {
-        out.push_str("Classes the stored rules change for any target:\n");
-        out.push_str(&changed.concat());
+    out.push_str(
+        "Classes, for effects with no named target (default, relaxable, with your rules, with \
+the strict preset):\n",
+    );
+    for class in view["classes"].as_array().into_iter().flatten() {
+        let changed = if class["outcome"] == class["default"] {
+            ""
+        } else {
+            "  (changed)"
+        };
+        out.push_str(&format!(
+            "  {}: {}, {}, {}, {}{changed}\n",
+            text(&class["class"]),
+            text(&class["default"]),
+            if class["relaxable"] == true {
+                "relaxable"
+            } else {
+                "fixed"
+            },
+            text(&class["outcome"]),
+            text(&class["strict"]),
+        ));
     }
     out
 }

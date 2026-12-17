@@ -46272,7 +46272,7 @@ function readRule(value) {
   if (!isRecord$2(value) || typeof value.id !== "string") return null;
   const ruled = outcome(value.outcome);
   if (ruled == null) return null;
-  const targets = typeof value.targets === "number" && Number.isSafeInteger(value.targets) && value.targets > 0 ? value.targets : 0;
+  const targets = typeof value.targets === "number" && Number.isSafeInteger(value.targets) && value.targets >= 0 ? value.targets : null;
   return { id: value.id, classes: strings(value.classes), selects: strings(value.selects), targets, outcome: ruled };
 }
 function readDocument(value) {
@@ -46293,7 +46293,8 @@ function readClass(value) {
     summary: typeof value.summary === "string" ? value.summary : "",
     default: fallback,
     relaxable: value.relaxable === true,
-    outcome: outcome(value.outcome)
+    outcome: outcome(value.outcome),
+    strict: outcome(value.strict)
   };
 }
 function readEffectPolicy(value) {
@@ -46310,7 +46311,6 @@ function readEffectPolicy(value) {
 }
 async function fetchEffectPolicy() {
   const response = await fetchGuardApi("/v1/effects/policy");
-  if (response.status === 404) return { state: "none", error: null, policies: [], classes: [] };
   const payload = await response.json().catch(() => null);
   const view = response.ok ? readEffectPolicy(payload) : null;
   if (view == null) throw new Error("The effect policy could not be loaded. Try again.");
@@ -46323,8 +46323,10 @@ const SAID = {
   denied: "are refused"
 };
 function ruleSentence(rule2) {
-  const scope = rule2.targets === 0 ? "for any target" : `for ${rule2.targets} named target${rule2.targets === 1 ? "" : "s"}`;
-  return `${rule2.classes.join(", ")}: ${SAID[rule2.outcome]}, ${scope}.`;
+  const scope = rule2.targets == null ? "for any target" : rule2.targets === 0 ? "for no target, so the rule never applies" : `for ${rule2.targets} named target${rule2.targets === 1 ? "" : "s"}`;
+  const same = rule2.selects.length === rule2.classes.length && rule2.selects.every((item, index) => item === rule2.classes[index]);
+  const picked = same ? "" : rule2.selects.length === 0 ? " (selects no class)" : ` (selects ${rule2.selects.join(", ")})`;
+  return `${rule2.classes.join(", ")}${picked}: ${SAID[rule2.outcome]}, ${scope}.`;
 }
 function EffectPolicyPanel(props) {
   const [view, setView] = reactExports.useState(props.initial ?? null);
@@ -46362,7 +46364,7 @@ function EffectPolicyPanel(props) {
     view?.state === "invalid" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", className: "max-w-prose text-sm leading-6 text-brand-dark", children: [
       "The policy file does not load (",
       view.error ?? "unknown error",
-      "). Sandboxed sessions get no network until you fix or remove it."
+      "). No new sandbox network session can open until you fix or remove it."
     ] }) : null,
     view?.policies.map((policy) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-1 rounded-lg border border-slate-200 p-3 text-sm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-semibold text-brand-dark", children: [
@@ -46377,9 +46379,28 @@ function EffectPolicyPanel(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-1", children: policy.rules.map((rule2) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "text-brand-dark/85", children: ruleSentence(rule2) }, rule2.id)) })
     ] }, policy.id)),
     changed2.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "max-w-prose text-sm leading-6 text-brand-dark/85", children: [
-      "Changed from the defaults for any target: ",
+      "Changed from the defaults for effects with no named target: ",
       changed2.map((item) => `${item.id} (${SAID[item.outcome ?? item.default]})`).join(", "),
       "."
+    ] }) : null,
+    view != null && view.state !== "invalid" && view.classes.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-sm text-brand-dark/85", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium text-brand-dark", children: "Every class, with and without the strict preset" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2 overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "min-w-full text-left text-xs", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "text-brand-dark/70", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 pr-3 font-medium", children: "Class" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 pr-3 font-medium", children: "Default" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 pr-3 font-medium", children: "Rules may relax it" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 pr-3 font-medium", children: "With your rules" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 font-medium", children: "With the strict preset" })
+        ] }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: view.classes.map((item) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-t border-slate-100", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1 pr-3 font-mono", children: item.id }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1 pr-3", children: item.default }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1 pr-3", children: item.relaxable ? "yes" : "no" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1 pr-3", children: item.outcome ?? "none" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1", children: item.strict ?? "none" })
+        ] }, item.id)) })
+      ] }) })
     ] }) : null
   ] });
 }

@@ -2,12 +2,16 @@ import { fetchGuardApi } from "./guard-api";
 
 export type EffectOutcome = "silent" | "notify" | "held" | "denied";
 
-/** One rule of a stored policy. Target digests are only counted. */
+/**
+ * One rule of a stored policy. Target digests are only counted: `targets` is
+ * null when the rule names none and applies to every target, and 0 when its
+ * list is empty and it applies to none.
+ */
 export type EffectPolicyRule = {
   id: string;
   classes: string[];
   selects: string[];
-  targets: number;
+  targets: number | null;
   outcome: EffectOutcome;
 };
 
@@ -21,6 +25,8 @@ export type EffectPolicyClass = {
   relaxable: boolean;
   /** Null when the stored file does not load. */
   outcome: EffectOutcome | null;
+  /** The outcome with the strict profile's preset added; null when the file does not load. */
+  strict: EffectOutcome | null;
 };
 
 /** `GET /v1/effects/policy`, the same view `hol-guard effects policy` prints. */
@@ -49,8 +55,8 @@ function readRule(value: unknown): EffectPolicyRule | null {
   if (!isRecord(value) || typeof value.id !== "string") return null;
   const ruled = outcome(value.outcome);
   if (ruled == null) return null;
-  const targets = typeof value.targets === "number" && Number.isSafeInteger(value.targets) && value.targets > 0
-    ? value.targets : 0;
+  const targets = typeof value.targets === "number" && Number.isSafeInteger(value.targets) && value.targets >= 0
+    ? value.targets : null;
   return { id: value.id, classes: strings(value.classes), selects: strings(value.selects), targets, outcome: ruled };
 }
 
@@ -74,6 +80,7 @@ function readClass(value: unknown): EffectPolicyClass | null {
     default: fallback,
     relaxable: value.relaxable === true,
     outcome: outcome(value.outcome),
+    strict: outcome(value.strict),
   };
 }
 
@@ -90,10 +97,9 @@ export function readEffectPolicy(value: unknown): EffectPolicyView | null {
   };
 }
 
-/** The stored effect policy. An older daemon without the route has none. */
+/** The stored effect policy. */
 export async function fetchEffectPolicy(): Promise<EffectPolicyView> {
   const response = await fetchGuardApi("/v1/effects/policy");
-  if (response.status === 404) return { state: "none", error: null, policies: [], classes: [] };
   const payload: unknown = await response.json().catch(() => null);
   const view = response.ok ? readEffectPolicy(payload) : null;
   if (view == null) throw new Error("The effect policy could not be loaded. Try again.");

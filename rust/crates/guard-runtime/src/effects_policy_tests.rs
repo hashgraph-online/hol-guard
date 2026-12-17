@@ -2,11 +2,16 @@ use super::*;
 use guard_contracts::{EffectPolicyRuleV1, EffectPolicySchemaVersion, EffectPolicySource};
 use guard_egress_broker::effect_policy_file::{write, EffectPolicies, EFFECT_POLICY_FILE};
 
-fn rule(id: &str, class: &str, outcome: EffectPolicyOutcome, targets: usize) -> EffectPolicyRuleV1 {
+fn rule(
+    id: &str,
+    class: &str,
+    outcome: EffectPolicyOutcome,
+    targets: Option<usize>,
+) -> EffectPolicyRuleV1 {
     EffectPolicyRuleV1 {
         id: id.to_owned(),
         classes: vec![class.to_owned()],
-        target_digests: (targets > 0).then(|| {
+        target_digests: targets.map(|targets| {
             (0..targets)
                 .map(|n| format!("{n:064x}").try_into().unwrap())
                 .collect()
@@ -57,14 +62,15 @@ fn a_stored_rule_shows_what_it_selects_and_counts_targets_without_naming_them() 
                 "hold-pushes",
                 "git.push.routine",
                 EffectPolicyOutcome::Held,
-                0,
+                None,
             ),
             rule(
                 "quiet-drafts",
                 "cloud.draft.held",
                 EffectPolicyOutcome::Silent,
-                2,
+                Some(2),
             ),
+            rule("inactive", "cloud.*", EffectPolicyOutcome::Denied, Some(0)),
         ]),
     )
     .unwrap();
@@ -72,8 +78,10 @@ fn a_stored_rule_shows_what_it_selects_and_counts_targets_without_naming_them() 
     assert_eq!(view["state"], "loaded");
     let rules = &view["policies"][0]["rules"];
     assert_eq!(rules[0]["selects"], json!(["git.push.routine"]));
-    assert_eq!(rules[0]["targets"], 0);
+    assert_eq!(rules[0]["targets"], Value::Null);
     assert_eq!(rules[1]["targets"], 2);
+    assert_eq!(rules[2]["targets"], 0);
+    assert!(rules[2]["selects"].as_array().unwrap().len() > 1);
     assert_eq!(view["policies"][0]["source"], "local");
     assert!(!view.to_string().contains(&format!("{:064x}", 1)));
     assert_eq!(class(&view, "git.push.routine")["outcome"], "held");
@@ -82,7 +90,11 @@ fn a_stored_rule_shows_what_it_selects_and_counts_targets_without_naming_them() 
     let text = render(&view);
     assert!(text.contains("rule hold-pushes: git.push.routine -> held (any target)"));
     assert!(text.contains("rule quiet-drafts: cloud.draft.held -> silent (2 named targets)"));
-    assert!(text.contains("  git.push.routine: held instead of silent\n"));
+    assert!(text.contains("rule inactive: cloud.* [selects cloud."));
+    assert!(text.contains("-> denied (no target: the rule never applies)"));
+    assert!(text.contains("  git.push.routine: silent, fixed, held, "));
+    assert!(text.contains("  (changed)\n"));
+    assert!(text.contains("  cloud.draft.held: held, relaxable, held, "));
 }
 
 #[test]
@@ -99,5 +111,7 @@ fn a_file_that_does_not_load_gives_no_class_an_outcome() {
     assert_eq!(view["state"], "invalid");
     assert_eq!(view["error"], "effect_policy_file_malformed");
     assert_eq!(class(&view, "git.push.routine")["outcome"], Value::Null);
-    assert!(render(&view).contains("does not load (effect_policy_file_malformed)"));
+    let text = render(&view);
+    assert!(text.contains("does not load (effect_policy_file_malformed)"));
+    assert!(text.contains("No new sandbox network session can open"));
 }
