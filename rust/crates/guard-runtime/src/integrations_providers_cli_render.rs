@@ -91,7 +91,7 @@ pub(super) fn detail(answer: &Map<String, Value>) -> String {
     }
     let verified_at = match answer.get("last_verified_at_ms") {
         None | Some(Value::Null) => "never".to_owned(),
-        value => show(value),
+        value => verified_time(value),
     };
     text.push_str(&format!("  Key last verified: {verified_at}\n"));
     text.push_str(&noise(answer.get("noise")));
@@ -159,8 +159,11 @@ pub(super) fn disconnect_preview(preview: &Map<String, Value>) -> String {
     )
 }
 
+/// The connect route answers with the provider's detail, whose summary names it.
 pub(super) fn connected(answer: &Map<String, Value>) -> String {
-    format!("{} is connected.\n", show(answer.get("provider_id")))
+    let summary = object(answer.get("summary"));
+    let id = summary.get("id").or_else(|| answer.get("provider_id"));
+    format!("{} is connected.\n", show(id))
 }
 
 pub(super) fn disconnected(answer: &Map<String, Value>) -> String {
@@ -200,4 +203,15 @@ pub(super) fn tested(answer: &Map<String, Value>) -> String {
         show(answer.get("provider_id")),
         show(answer.get("capability")),
     )
+}
+
+/// A stored Unix time in milliseconds as a UTC time, or the raw value when it is not one.
+fn verified_time(value: Option<&Value>) -> String {
+    value
+        .and_then(Value::as_i64)
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map_or_else(
+            || show(value),
+            |time| time.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
+        )
 }

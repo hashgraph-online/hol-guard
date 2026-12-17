@@ -25,6 +25,16 @@ pub(super) const PACKAGE_UNEVALUATED: &str = "mcp_relay_package_unevaluated";
 /// The decide carrying the evaluation asked for one again, which is no
 /// decision: the evaluation is performed once per call.
 pub(super) const PACKAGE_UNDECIDED: &str = "mcp_relay_package_undecided";
+/// The relay asked for a second prompt for one call, which decides nothing.
+pub(crate) const SECOND_PROMPT: &str = "mcp_relay_second_prompt";
+/// The relay asked for a second page probe for one call, which decides nothing.
+pub(crate) const SECOND_PROBE: &str = "mcp_relay_second_probe";
+/// The catalog or the page moved between the decision and its claim.
+pub(crate) const CLAIM_MOVED: &str = "mcp_relay_claim_moved";
+/// A claim could not be sent, or was answered with something a claim cannot take.
+pub(crate) const CLAIM_UNSETTLED: &str = "mcp_relay_claim_unsettled";
+/// The server's catalog changed while a forwarded call was being written.
+pub(crate) const BOUNDARY_CHANGED: &str = "mcp_relay_boundary_changed";
 /// The stderr prefix a deferral line starts with.
 pub(super) const DEFER_LINE_PREFIX: &str = "hol-guard mcp-relay: no native decision: ";
 const MAX_CODE_BYTES: usize = 64;
@@ -65,7 +75,7 @@ pub(super) fn defer_line(cause: &str) -> String {
 }
 
 /// Name the cause on stderr; a closed stderr never affects the answer.
-pub(super) fn note(cause: &str) {
+pub(crate) fn note(cause: &str) {
     let _ = std::io::stderr().write_all(defer_line(cause).as_bytes());
 }
 

@@ -1,0 +1,116 @@
+.evidence-heatmap-0 {
+  background-color: var(--evidence-heatmap-0);
+}
+
+.evidence-heatmap-1 {
+  background-color: var(--evidence-heatmap-1);
+}
+
+.evidence-heatmap-2 {
+  background-color: var(--evidence-heatmap-2);
+}
+
+.evidence-heatmap-3 {
+  background-color: var(--evidence-heatmap-3);
+}
+
+.evidence-heatmap-4 {
+  background-color: var(--evidence-heatmap-4);
+}
+
+.evidence-heatmap-active {
+  outline: 2px solid color-mix(in srgb, var(--brand-blue) 45%, white);
+  outline-offset: 1px;
+}
+
+.evidence-heatmap-motion.evidence-heatmap-active {
+  transform: scale(1.12);
+}
+
+.evidence-chart-allowed {
+  background-color: var(--evidence-allowed);
+}
+
+.evidence-chart-stopped {
+  background-color: var(--evidence-stopped);
+}
+
+.evidence-chart-reviewed {
+  background-color: var(--evidence-reviewed);
+}
+
+.evidence-trend-chart-well {
+  background-color: color-mix(in srgb, var(--surface-2) 88%, white);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 70%, transparent);
+}
+
+.evidence-trend-chart-bar {
+  transition:
+    transform 180ms var(--ease-out-quart),
+    box-shadow 180ms var(--ease-out-quart);
+}
+
+.evidence-trend-chart-bar:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--brand-blue) 55%, white);
+  outline-offset: 2px;
+}
+
+.evidence-trend-chart-bar-active {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 6px 16px color-mix(in srgb, var(--brand-blue) 12%, transparent);
+}
+
+@keyframes evidence-trend-bar-rise {
+  from {
+    transform: scaleY(0);
+    opacity: 0.65;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.evidence-trend-chart-bar-motion {
+  transform-origin: bottom center;
+  animation: evidence-trend-bar-rise 520ms var(--ease-out-expo) both;
+}
+
+.evidence-trend-chart-bar-motion.evidence-trend-chart-bar-active {
+  animation: none;
+  transform: translateY(-2px);
+}
+
+.evidence-share-bar-fill {
+  width: 100%;
+}
+
+@keyframes evidence-share-bar-enter {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(var(--share-scale, 1));
+  }
+}
+
+.evidence-share-bar-fill-animate {
+  animation: evidence-share-bar-enter 400ms var(--ease-out-quart) both;
+}
+
+@keyframes evidence-metric-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.evidence-metric-enter {
+  animation: evidence-metric-enter 280ms var(--ease-out-quart) both;
+}

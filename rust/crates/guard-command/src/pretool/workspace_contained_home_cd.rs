@@ -12,6 +12,31 @@ use super::super::contained_wrapper::package_dir::Projected;
 use super::super::{directory_targets, PathContext};
 use crate::{CanonicalCommandV1, CommandModelRequestV1};
 
+/// The sandbox seeds a private HOME. Whole runs need the absolute spelling
+/// admission checked even when the wrapper must leave the `cd` in the text.
+/// Admission already checked the original shell's HOME. The sink requires
+/// that receipt and reauthorizes the projected text before running it.
+pub(in crate::pretool) fn sink_target(command: &str, context: PathContext<'_>) -> Option<String> {
+    let model = crate::parse_command(&CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".into(),
+        transport: "shell_string".into(),
+        extraction_provenance: "pre-tool-generic".into(),
+    })
+    .ok()?;
+    let context = PathContext {
+        shell_home_matches: true,
+        ..context
+    };
+    let directory = as_absolute_cd(&model, context);
+    let model = directory
+        .as_ref()
+        .map_or(&model, |projected| &projected.model);
+    super::home_exec::as_absolute_program(model, context)
+        .or(directory)
+        .map(|projected| projected.text)
+}
+
 /// A word the shell passes through unchanged, so the projected text lexes
 /// into the same words it was built from.
 pub(in crate::pretool) fn plain(word: &str) -> bool {

@@ -105,3 +105,19 @@ def test_actual_git_inspection_does_not_invoke_helpers(tmp_path, capfd, linked):
     assert "example.txt" in output and "fixture" in output
     assert source.read_text() == "new\n"
     assert not marker.exists()
+
+
+def test_a_host_without_process_groups_sends_none(monkeypatch, tmp_path):
+    # Windows has no `os.getgroups`; the planner must still answer, so a
+    # contained list that starts with `git` can fall through to its own route.
+    sent = {}
+
+    def native(operation, request, _kind):
+        sent.update(request)
+        raise RestrictedPytestError("git_restricted_invalid_command", "refused")
+
+    monkeypatch.delattr(git.os, "getgroups", raising=False)
+    monkeypatch.setattr(git, "restricted_native", native)
+    with pytest.raises(RestrictedPytestError):
+        git.prepare_restricted_git(["git", "status", "--short"], workspace=tmp_path)
+    assert sent["groups"] == []

@@ -13,7 +13,27 @@ from tests.pi_extension_support import managed_extension_source
 
 
 @pytest.mark.parametrize(
-    "mode", ["ready", "unready", "replaced", "cancelled", "mutated", "same-unready", "missing", "slow"]
+    "mode",
+    [
+        "ready",
+        "unready",
+        "replaced",
+        "cancelled",
+        "mutated",
+        "same-unready",
+        "missing",
+        "slow",
+        "cold",
+        "transport",
+        "persistent",
+        "stale",
+        "changed",
+        "cancel-retry",
+        "abort",
+        "mixed",
+        "cached",
+        "late",
+    ],
 )
 def test_tool_call_reprepares_replaced_daemon_without_replaying_authority(tmp_path: Path, mode: str) -> None:
     source = managed_extension_source(
@@ -28,6 +48,8 @@ def test_tool_call_reprepares_replaced_daemon_without_replaying_authority(tmp_pa
     ]
     tool_start = source.index('  pi.on("tool_call",')
     tool = source[tool_start : source.index("    const signal = handlerAbortSignal(ctx);", tool_start)]
+    if mode in {"slow", "late"}:
+        tool = tool.replace("Date.now() + 19_000", "Date.now() + 70")
     javascript = (
         """
 let connection = {stateId: 'a'};
@@ -44,14 +66,27 @@ function snapshotToolCall(event, ctx) {return {cwd: ctx.cwd, payload: {...event}
 function toolCallStillMatches(event, ctx, config, snapshot) {
   return ctx.cwd === snapshot.cwd && event.arguments === snapshot.payload.arguments;
 }
-function handlerAbortSignal() {return undefined;}
+const controller = new AbortController();
+function handlerAbortSignal(ctx) {return ctx.signal;}
 let mode = 'ready';
 let event;
-async function daemonWorkspaceReadiness() {
+async function daemonWorkspaceReadiness(_cwd, options) {
   calls++;
   const stateId = connection.stateId;
   await Promise.resolve();
-  if (mode === 'slow') await new Promise(resolve => setTimeout(resolve, 120));
+  const failures = ['transport', 'persistent', 'stale', 'changed', 'cancel-retry', 'cached', 'late', 'abort', 'mixed'];
+  if (failures.includes(mode)) {
+    if (mode === 'late') await new Promise(resolve => setTimeout(resolve, 100));
+    if (mode === 'stale') connection = {stateId: 'other'};
+    if (mode === 'cancel-retry') invalidateApprovalContinuations();
+    if (mode === 'abort' || mode === 'mixed') controller.abort();
+    if (calls === 2 || mode === 'persistent') {
+      return {ready: false, reasonCode: 'daemon_readiness_transport_failure', daemonStateId: stateId};
+    }
+    if (!options?.deadlineAt || options.allowRecovery !== false) throw new Error('unbounded retry');
+    if (mode === 'changed') event.arguments += 'changed';
+  }
+  if (mode === 'slow' || mode === 'cold') await new Promise(resolve => setTimeout(resolve, 120));
   if (mode === 'replaced') connection = {stateId: 'replacement-' + calls};
   if (mode === 'cancelled') invalidateApprovalContinuations();
   if (mode === 'mutated') event.arguments += 'changed';
@@ -63,6 +98,7 @@ async function daemonWorkspaceReadiness() {
         + cache
         + tool
         + """
+    if (mode === 'cold' && hookDeadlineAt <= Date.now()) throw new Error('No time for review');
     reviews++;
     return {reviewed: true};
   });
@@ -73,7 +109,13 @@ connection = {stateId: 'b'};
         + """
 event = {arguments: 'byte-exact original'};
 const ctx = {cwd: '/fixture', ui: {notify() {}}};
-const first = await callbacks.tool_call(event, ctx);
+if (mode === 'cached') await prepareGuardWorkspaceForTurn(ctx.cwd);
+const parallel = ['transport', 'persistent', 'cached', 'mixed'].includes(mode);
+const batch = await Promise.all(Array.from({length: parallel ? 3 : 1}, (_, i) =>
+  callbacks.tool_call(event, i === 0 ? {...ctx, signal: controller.signal} : ctx)));
+const first = batch[0];
+if (mode === 'late') await new Promise(resolve => setTimeout(resolve, 120));
+if (mode === 'persistent') await callbacks.tool_call(event, ctx);
 if (mode === 'slow') await new Promise(resolve => setTimeout(resolve, 150));
 if (mode === 'same-unready' || mode === 'missing') {
   connection = {stateId: mode === 'missing' ? null : 'b'};
@@ -92,12 +134,30 @@ console.log(JSON.stringify({first, second, calls, invalidations, reviews}));
         ["node", "--input-type=module", "-e", javascript], capture_output=True, text=True, check=True, timeout=30
     )
     output = json.loads(result.stdout)
-    if mode == "slow":
+    if mode in {"transport", "cached"}:
+        assert output["reviews"] == 3
+        assert output["calls"] == 3
+    elif mode == "mixed":
+        assert output["first"]["block"] is True
+        assert output["reviews"] == 2
+        assert output["calls"] == 3
+    elif mode in {"persistent", "stale", "changed", "cancel-retry", "late", "abort"}:
+        assert output["reviews"] == 0
+        assert output["first"]["block"] is True
+        assert output["calls"] == (3 if mode in {"persistent", "changed"} else 2)
+        if mode in {"persistent", "late"}:
+            assert "No approval was requested" in output["first"]["reason"]
+    elif mode == "slow":
         assert output["first"]["block"] is True
         assert "workspace_setup_pending" in output["first"]["reason"]
         assert output["second"] == {"reviewed": True}
         assert output["reviews"] == 1
         assert output["calls"] == 2
+    elif mode == "cold":
+        assert output["first"] == {"reviewed": True}
+        assert output["reviews"] == 1
+        assert output["calls"] == 2
+        assert output["invalidations"] == 1
     elif mode == "ready":
         assert output["reviews"] == 2
         assert output["first"] == {"reviewed": True}

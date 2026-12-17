@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::hook_direct::saved_decision::review_request::browser::HookLaunch;
 use crate::hook_direct::saved_decision::site_grant::{
-    blocks, covers, granted, site_selectors, SiteSelectors,
+    blocks, covers, granted, relay, site_selectors, SiteSelectors,
 };
 use crate::local_store_read::open_read_only_cached;
 
@@ -45,13 +45,30 @@ pub(super) fn selectors(
     site_selectors(harness, payload, guard_home, launch, review)
 }
 
-/// Whether a grant is saved under any of `selectors`. An unreadable store reads as none, so the
-/// review stands.
-pub(super) fn saved(store: &Path, harness: &str, selectors: &[String]) -> bool {
+/// The harness home whose launch the selectors read: the home the lane was bound to, else the
+/// home the hook reported to the daemon, which the review it answers was read under. A daemon
+/// whose own home differs from the hook's binds no lane, and reading this process's home then
+/// misses the launch, so the call would carry the shared-profile risk its review never had.
+pub(super) fn launch_home(bound: Option<String>, inputs: &Object) -> Option<String> {
+    bound.or_else(|| {
+        inputs
+            .get("home_dir")
+            .and_then(Value::as_str)
+            .filter(|home| !home.is_empty())
+            .map(str::to_owned)
+    })
+}
+
+/// Whether a grant is saved under any of `selectors`, or the relay decides the call. An
+/// unreadable store reads as none, so the review stands.
+pub(super) fn saved(store: &Path, harness: &str, selectors: &SiteSelectors) -> bool {
+    if selectors.relay {
+        return true;
+    }
     let Ok(Some(connection)) = open_read_only_cached(store) else {
         return false;
     };
-    selectors.iter().any(|selector| {
+    selectors.grant.iter().any(|selector| {
         connection
             .query_row(
                 "select 1 from policy_decisions where harness in (?1, '*') and scope = 'artifact' \
@@ -74,6 +91,10 @@ pub(super) fn answer(
     selectors: &SiteSelectors,
     evaluate: impl Fn(&PolicyDecisionLookupRequestV1) -> Result<Value, String>,
 ) -> Option<(Object, &'static str)> {
+    if selectors.relay {
+        selectors.remember_grant();
+        return Some((relay::deferred(verdict), "accepted"));
+    }
     if !unblocked(lookup, &selectors.deny, &evaluate) {
         return None;
     }
@@ -84,8 +105,11 @@ pub(super) fn answer(
             continue;
         };
         if covers(&found, selector) {
-            return unblocked(lookup, &selectors.deny, &evaluate)
-                .then(|| (granted(verdict), "accepted"));
+            if !unblocked(lookup, &selectors.deny, &evaluate) {
+                return None;
+            }
+            selectors.remember_grant();
+            return Some((granted(verdict), "accepted"));
         }
     }
     None

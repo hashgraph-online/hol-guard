@@ -1,10 +1,6 @@
-//! Local Git writes that keep every change reachable: `git add`, a non-forced
-//! `git rm`, `git commit -m`, a new branch at `HEAD` or at a start point that
-//! replaces no untracked file, a non-forced branch rename, a plain stash push,
-//! `git stash apply` or `pop` of one entry, `git stash list`, a `git merge` or
-//! `git cherry-pick` (`git_local_writes_merge`), a `git rebase` onto a local
-//! ref or `--continue` (`git_local_writes_rebase`), a `git reset` that writes
-//! no file, `git restore --staged` or `git bisect`, with helper-free Git reads.
+//! Local Git writes that keep changes reachable, plus helper-free Git reads.
+//! Merge and cherry-pick live in `git_local_writes_merge`, rebase in
+//! `git_local_writes_rebase`.
 //! On a host with a workspace sandbox the sandbox runs them contained, in a
 //! main checkout or in a linked worktree whose shared Git directory it grants,
 //! before this proof is asked. Some hosts have no sandbox, and a command the
@@ -27,10 +23,11 @@
 //! permissions already let run alone. Every step keeps the proof it has on
 //! its own; anything else in the chain keeps the review.
 
-use super::git_remote_config::GitConfig;
 use super::git_session_probe::Probe;
 use crate::native_command_controls::CompiledNativeCommandControls;
-use crate::{CanonicalCommandV1, CommandSegmentV1};
+use crate::CanonicalCommandV1;
+use config::identity_only;
+pub(in crate::pretool) use config::{inert, signs_by_default};
 use guard_contracts::{
     GuardExecutionEnvironmentV1, NativeCommandPermissionObservationV1, PreToolActionTypeV1,
     PreToolResultV1,
@@ -140,6 +137,7 @@ pub(super) fn settle(
         execution_environment,
     ) else {
         super::git_init_chain::settle(result, model, context, deadline, execution_environment);
+        signing::explain_message_file(result, model);
         return;
     };
     result.minimum_action = "allow".into();
@@ -172,7 +170,7 @@ pub(super) fn settle(
 /// `Some(true)` when the proven chain also pushes, `Some(false)` when it
 /// only writes locally, and `None` when any step is unproven.
 fn proven(
-    result: &PreToolResultV1,
+    result: &mut PreToolResultV1,
     model: &CanonicalCommandV1,
     controls: Option<&CompiledNativeCommandControls>,
     context: super::PathContext<'_>,
@@ -227,8 +225,11 @@ fn proven(
         .map(|evidence| evidence.segment_index)
         .collect();
     let identified = route::without_identity(model);
-    let route = route::route(identified.as_ref().unwrap_or(model), context)?;
-    let model = route.model(identified.as_ref().unwrap_or(model));
+    let model = identified.as_ref().unwrap_or(model);
+    let pinned = signing::pinned_commit(model);
+    let model = pinned.as_ref().map_or(model, |(projected, _)| projected);
+    let route = route::route(model, context)?;
+    let model = route.model(model);
     let shell = context;
     let context = super::PathContext {
         cwd: route.cwd().or(context.cwd),
@@ -389,21 +390,13 @@ fn proven(
             .any(|(index, _)| forms::signs(&model.segments[*index]));
     let (external_off, textconv_off) = config::diff_drivers_disarmed(model, &writes, &stashed);
     if branch_scoped
+        || (committing && repository.contains_key("alias.commit"))
         || !config::inert_with(&effective, &repository, external_off, textconv_off)
         || ((merging || rebasing) && !merge::inert(&effective, &repository))
         || !rebases
             .iter()
             .all(|index| rebase::proven(&probe, &model.segments[*index], &effective))
-        || (signs
-            && !signing::trusted(
-                &effective,
-                &repository,
-                &probe.home,
-                &probe.cwd,
-                execution_environment,
-            ))
-        || forms::aliased(&effective, model)
-        || !probe.hooks_inert(writes.iter().flat_map(|(_, hooks)| hooks.iter().copied()))
+        || !hooks::inert(&probe, &writes, result)
         || !stashed.iter().all(|index| {
             forms::stash_free(
                 &effective,
@@ -421,6 +414,22 @@ fn proven(
             .iter()
             .all(|point| start::replaces_nothing(&probe, point))
     {
+        return None;
+    }
+    if !signing::permitted(
+        signs,
+        pinned.as_ref().map(|(_, program)| *program),
+        &effective,
+        &repository,
+        &probe,
+        execution_environment,
+    ) {
+        if pinned.is_none() && committing && model.segments.len() == 1 {
+            signing::explain(result, &effective, &probe, execution_environment);
+        }
+        return None;
+    }
+    if pinned.is_none() && forms::aliased(&effective, model) {
         return None;
     }
     let Some(push) = push else {
@@ -488,29 +497,4 @@ pub(in crate::pretool) fn index_or_commit(words: &[&str]) -> bool {
         "commit" => forms::commit_form(rest) == Some(false),
         _ => false,
     }
-}
-
-/// Whether every setting in front of the Git step only names the commit
-/// identity or adjusts output; none can choose a program Git runs.
-fn identity_only(segment: &CommandSegmentV1) -> bool {
-    segment
-        .environment_names
-        .iter()
-        .all(|name| crate::command_compatibility::inert_git_environment_name(name))
-}
-
-/// Whether the effective configuration signs commits without `-S`.
-pub(in crate::pretool) fn signs_by_default(effective: &GitConfig) -> bool {
-    effective.get("commit.gpgsign").is_some_and(|values| {
-        values
-            .iter()
-            .any(|value| !super::git_remote_ops::pull::disabled(value))
-    })
-}
-
-/// Whether the effective configuration lets these writes start no program.
-/// Commit signing is left to the caller: only a write that creates a commit
-/// runs the signing program, and [`signs_by_default`] reports it.
-pub(in crate::pretool) fn inert(effective: &GitConfig, repository: &GitConfig) -> bool {
-    config::inert_with(effective, repository, false, false)
 }

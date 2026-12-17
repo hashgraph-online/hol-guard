@@ -13,12 +13,16 @@ static PYTHON_TIMEOUT: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Interpreters whose standard-input program is a heredoc this module reads:
-/// `python` or `python3`, optionally after a bare `timeout DURATION`, with at
-/// most `-I` and `-u` and an optional `-` naming standard input. `-I` only
-/// takes away what Python would otherwise load (the `PYTHON*` environment,
-/// the user's site directory and the current directory on the import path),
-/// `-u` only unbuffers output and a bare `timeout` only stops the program
-/// late, so none of them changes which program runs or what it can reach.
+/// `python` or `python3`, optionally after a bare `timeout DURATION`, with
+/// flags that only take away what Python loads, writes or prints, and an
+/// optional `-` naming standard input. `-I` drops the `PYTHON*` environment,
+/// the user's site directory and the current directory from the import path;
+/// `-B` stops bytecode writes; `-O` and `-OO` strip assertions and
+/// docstrings; `-u` unbuffers output and `-q` drops the banner. A `-W`
+/// warning filter names an action and at most a built-in category, which
+/// Python looks up without importing anything. A bare `timeout` only stops
+/// the program late. None of them changes which program runs or what it can
+/// reach.
 pub(super) fn heredoc_python(command: &str) -> bool {
     let mut words = command.split(' ').peekable();
     if words.peek() == Some(&"timeout") {
@@ -32,19 +36,62 @@ pub(super) fn heredoc_python(command: &str) -> bool {
     if !matches!(words.next(), Some("python" | "python3")) {
         return false;
     }
-    let (mut isolated, mut unbuffered, mut stdin) = (false, false, false);
-    for word in words {
-        let seen = match word {
-            "-I" if !stdin => &mut isolated,
-            "-u" if !stdin => &mut unbuffered,
-            "-" => &mut stdin,
-            _ => return false,
-        };
-        if std::mem::replace(seen, true) {
+    let mut seen: Vec<&str> = Vec::new();
+    while let Some(word) = words.next() {
+        if word == "-" {
+            return words.next().is_none();
+        }
+        if word == "-W" {
+            if seen.contains(&word) || !warning_filter(words.next().unwrap_or_default()) {
+                return false;
+            }
+            seen.push(word);
+            continue;
+        }
+        if !QUIET_FLAGS.contains(&word) || seen.contains(&word) {
             return false;
         }
+        seen.push(word);
     }
     true
+}
+
+/// Python flags that only take away what the interpreter loads, writes or
+/// prints.
+const QUIET_FLAGS: &[&str] = &["-I", "-B", "-O", "-OO", "-u", "-q"];
+
+/// Python's built-in warning categories, which a `-W` filter names without
+/// importing a module.
+const WARNING_CATEGORIES: &[&str] = &[
+    "Warning",
+    "UserWarning",
+    "DeprecationWarning",
+    "PendingDeprecationWarning",
+    "SyntaxWarning",
+    "RuntimeWarning",
+    "FutureWarning",
+    "ImportWarning",
+    "UnicodeWarning",
+    "BytesWarning",
+    "ResourceWarning",
+    "EncodingWarning",
+];
+
+/// A `-W` value of an action alone or an action and one of the built-in
+/// warning categories (`error::DeprecationWarning`). A dotted category would make
+/// Python import its module, and a message or module pattern is kept out so
+/// the value stays this plain shape.
+fn warning_filter(value: &str) -> bool {
+    let mut fields = value.split(':');
+    let action = fields.next().unwrap_or_default();
+    let message = fields.next().unwrap_or_default();
+    let category = fields.next().unwrap_or_default();
+    matches!(
+        action,
+        "default" | "error" | "ignore" | "always" | "module" | "once"
+    ) && message.is_empty()
+        && (category.is_empty() || WARNING_CATEGORIES.contains(&category))
+        && fields.next().is_none()
 }
 
 /// Whether `command`, the whole simple command a heredoc feeds, is Python
@@ -298,6 +345,10 @@ mod tests {
             "python3 -I -",
             "python -u -",
             "python3 -I -u",
+            "python -O",
+            "python3 -OO -B -",
+            "python3 -W error::DeprecationWarning",
+            "python3 -W ignore -q -",
             "timeout 5 python3 -",
             "timeout 30s python -u -",
             "timeout 2m python3 -I -u -",
@@ -322,6 +373,18 @@ mod tests {
             "timeout 5 timeout 5 python3 -",
             "nice python3 -",
             "python3 -X importtime -",
+            "python3 -O -O -",
+            "python3 -W",
+            "python3 -W error::pkg.Warn -",
+            "python3 -W error:boom:UserWarning -",
+            "python3 -W error::UserWarning:mod -",
+            "python3 -W run -",
+            "python3 -W error -W ignore -",
+            "python3 -W error::NotAWarning -",
+            "python3 -m pkg -",
+            "python3 -i -",
+            "python3 -E -",
+            "python3 -S -",
         ] {
             assert!(!python_stdin(command), "{command}");
         }

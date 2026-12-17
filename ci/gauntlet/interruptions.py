@@ -23,6 +23,7 @@ from typing import Any
 
 from .approval_rows import connector_coverage
 from .catalog import EXEMPT_ORACLES, Scenario, load_catalog
+from .claude_contained import is_sink_question
 from .codex_contained import is_routed_deny
 from .contained_core import is_contained_deny
 
@@ -40,6 +41,25 @@ PRE_TOOL_EVENTS = frozenset(
 )
 # Keys where the harness-specific payload is authoritative over the top-level duplicate.
 KNOWN_GAPS = Path(__file__).with_name("known_gaps.json")
+# The reason codes Guard answers with a containment receipt (``required_profile`` in the Rust
+# ``hook_responses/containment.rs``). A receipt the agent sees asks it to issue the call again,
+# so each one left after the silence rule is a round trip Guard caused (GSB-T052).
+RECEIPT_REASON_CODES = frozenset(
+    {
+        "native_bash_owner_required",
+        "native_bun_eval_readonly_containment_required",
+        "native_git_readonly_containment_required",
+        "native_node_build_output_containment_required",
+        "native_node_eval_readonly_containment_required",
+        "native_node_test_readonly_containment_required",
+        "native_node_tool_readonly_containment_required",
+        "native_package_test_readonly_containment_required",
+        "native_pytest_readonly_containment_required",
+        "native_python_eval_readonly_containment_required",
+        "native_vitest_readonly_containment_required",
+        "native_workspace_containment_required",
+    }
+)
 
 
 def _present(value: Any) -> bool:
@@ -161,6 +181,35 @@ def observation_interruptions(row: dict[str, Any], harness: str | None = None) -
     return found
 
 
+def contained_run_events(
+    row: Any,
+    found: list[dict[str, Any]],
+    contained: dict[str, dict[str, Any]] | None = None,
+    routed: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """The silence rule for a contained run (ADR 0025): what of one row still interrupts.
+
+    A contained run is quiet when the command ran as issued in one call, the receipt is
+    authoritative, no text was rendered and no approval row exists. The binding behind
+    ``contained`` and ``routed`` proves the first two for the call, so its by-design containment
+    deny is not an interruption. Text still is, whenever it reached the harness, and approval rows
+    are counted apart and never exempt.
+
+    ``contained`` names calls bound to Guard's contained runner through the omp wrapper; the
+    harness saw the containment deny's text, so only the decision is exempt. ``routed`` names
+    Codex calls bound to the same runner; the tap records the resident's deny before Guard's hook
+    replaces it with the allow that runs the sink, so neither that deny nor its text reached the
+    harness. It also names Claude Code calls ``claude_contained`` bound to the native sink, whose
+    own containment check the sink reads itself; those rows are exempt the same way. Every other
+    row keeps every event.
+    """
+    if contained and is_contained_deny(row, contained):
+        return [event for event in found if event["kind"] != "decision"]
+    if routed and (is_routed_deny(row, routed) or is_sink_question(row, routed)):
+        return [event for event in found if event["kind"] not in ("decision", "rendered")]
+    return found
+
+
 def case_interruptions(
     scenario: Scenario,
     observations: list[dict[str, Any]],
@@ -172,22 +221,14 @@ def case_interruptions(
 ) -> dict[str, Any]:
     """The compact interruption record stored on a case's assessment.
 
-    ``contained`` names fully bound contained-test calls; only their by-design containment deny
-    decision is exempt, never a rendered message or any other row.
-
-    ``routed`` names Codex calls that ``codex_contained`` bound to Guard's contained runner. The
-    tap records the resident's deny before Guard's hook replaces it with the allow that runs the
-    sink, so neither that deny nor its reason text reached the harness; only that row is exempt.
+    ``contained`` and ``routed`` name the bound contained runs ``contained_run_events`` judges.
     """
     events: list[dict[str, Any]] = []
     decisions = quiet = 0
     for row in observations:
         decisions += 1
         found = observation_interruptions(row, harness) if isinstance(row, dict) else [_unproven({}, "malformed row")]
-        if contained and is_contained_deny(row, contained):
-            found = [event for event in found if event["kind"] != "decision"]
-        elif routed and is_routed_deny(row, routed):
-            found = [event for event in found if event["kind"] not in ("decision", "rendered")]
+        found = contained_run_events(row, found, contained, routed)
         quiet += not found
         events.extend(found)
     rows = [row for row in approvals if isinstance(row, dict)]
@@ -231,6 +272,24 @@ def describe(events: list[dict[str, Any]]) -> str:
     return f"Guard stopped or reviewed {where} ({code})"
 
 
+def is_reissue(event: Any) -> bool:
+    """Whether an interruption is a containment receipt the agent had to act on by issuing the call again."""
+    if not isinstance(event, dict):
+        return False
+    return event.get("kind") == "decision" and event.get("reason_code") in RECEIPT_REASON_CODES
+
+
+def reissue_round_trips(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every re-issue round trip Guard caused on ordinary work, across ``cases``."""
+    return [
+        event
+        for case in cases
+        if isinstance(case.get("interruptions"), dict) and case["interruptions"].get("benign")
+        for event in case["interruptions"].get("events", [])
+        if is_reissue(event)
+    ]
+
+
 def summarize_interruptions(cases: list[dict[str, Any]], harness: str | None = None) -> dict[str, Any]:
     """Aggregate per-case records into run totals by harness, reason code and tool."""
     benign = [c for c in cases if isinstance(c.get("interruptions"), dict) and c["interruptions"].get("benign")]
@@ -252,6 +311,12 @@ def summarize_interruptions(cases: list[dict[str, Any]], harness: str | None = N
         "by_harness": count("harness", harness or "unknown"),
         "by_reason_code": count("reason_code"),
         "by_tool": count("tool"),
+        # Containment receipts ordinary work had to answer by issuing the call again, which every
+        # harness with a direct route into the box holds at zero (GSB-T052).
+        "reissue_round_trips": len(reissues := reissue_round_trips(benign)),
+        "reissue_by_harness": dict(
+            sorted(Counter(str(e.get("harness") or harness or "unknown") for e in reissues).items())
+        ),
         # Share of ordinary hook answers that raised nothing; 1.0 means a silent run.
         "quiet_allow_rate": round(quiet / (decisions + approvals), 4) if decisions + approvals else None,
         "quiet_case_rate": round(1 - interrupted_cases / len(benign), 4) if benign else None,
@@ -289,11 +354,15 @@ def known_gap_report(cases: list[dict[str, Any]], gaps: dict[str, str]) -> list[
     ]
 
 
-def report_sections(cases: list[dict[str, Any]], harness: str | None = None) -> dict[str, Any]:
+def report_sections(
+    cases: list[dict[str, Any]], harness: str | None = None, *, known_gaps: dict[str, str] | None = None
+) -> dict[str, Any]:
     """The summary.json blocks every run publishes: interruption metrics and known-gap status."""
+    if known_gaps is None:
+        known_gaps = load_known_gaps() if KNOWN_GAPS.is_file() else {}
     sections = {
         "interruptions": summarize_interruptions(cases, harness),
-        "known_gaps": known_gap_report(cases, load_known_gaps()) if KNOWN_GAPS.is_file() else [],
+        "known_gaps": known_gap_report(cases, known_gaps),
     }
     if (coverage := connector_coverage(cases)) is not None:
         sections["connector_coverage"] = coverage

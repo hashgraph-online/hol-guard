@@ -45,7 +45,7 @@ def test_specific_deny_text_names_reason_and_inbox_when_approval_queued(code: st
     assert expected in text
     assert "HOL Guard inbox" in text
     assert "hol-guard approvals" in text
-    assert "Do not retry the same action until it is approved" in text
+    assert "Do not retry it until it is approved" in text
     assert "safe, permitted alternative" not in text
 
 
@@ -104,7 +104,7 @@ def test_unbound_review_does_not_tell_the_agent_to_wait_for_approval() -> None:
     )
     assert "approving it there will not let you run it" in text
     assert "Do not retry this exact command." in text
-    assert "Do not retry the same action until it is approved" not in text
+    assert "Do not retry it until it is approved" not in text
 
 
 def test_unproven_command_review_says_its_steps_may_run_separately() -> None:
@@ -148,14 +148,14 @@ def test_unbound_review_with_exact_action_names_always_allow_as_the_only_way_thr
     )
     assert "approving it just once will not let you run it" in text
     assert '"Always allow exact action"' in text
-    assert "Do not retry the same action until it is approved" not in text
+    assert "Do not retry it until it is approved" not in text
 
 
 def test_bound_review_keeps_the_wait_for_approval_text() -> None:
     text = safe_alternative_reason(
         "Blocked.", reason_code="native_pre_tool_unknown_review", approval_queued=True, exact_action_allowable=True
     )
-    assert "Do not retry the same action until it is approved" in text
+    assert "Do not retry it until it is approved" in text
     assert "will not let you run it" not in text
 
 

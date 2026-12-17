@@ -57,12 +57,15 @@ fn resolving_an_absent_absolute_path_reads_no_more_than_printing_it() {
         "realpath /nonexistent-guard-sample/notes.txt",
         "realpath -q /nonexistent-guard-sample/nested/notes.txt",
         "readlink -f /nonexistent-guard-sample/notes.txt",
-        // The reader that prints the bytes already passes, so the resolver
-        // that prints only the path cannot need more.
-        "cat /nonexistent-guard-sample/notes.txt",
     ] {
         assert!(allowed(command), "{command}");
     }
+    // The reader that prints the bytes already passes, so the resolver that
+    // prints only the path cannot need more. On Windows `/name` has no drive
+    // and Git's `cat` reads it from Git's own folder, so only the resolvers
+    // pass there.
+    #[cfg(unix)]
+    assert!(allowed("cat /nonexistent-guard-sample/notes.txt"));
 }
 
 #[test]
@@ -203,5 +206,57 @@ fn a_hidden_component_outside_a_package_tree_is_not_admitted() {
         "/w/src/main.rs",
     ] {
         assert!(!package_tree_path(std::path::Path::new(path)), "{path}");
+    }
+}
+
+/// On Windows a `/NAME` operand has no drive. Git for Windows reads `/c/...`
+/// as drive C and `/usr/...`, `/tmp/...` from its own install folder, so those
+/// keep their review; a missing name elsewhere resolves the same as on macOS.
+#[cfg(windows)]
+#[test]
+fn a_root_relative_operand_on_windows_passes_only_where_nothing_is_there() {
+    for command in [
+        "realpath -m /nonexistent-guard-sample/notes.txt",
+        "readlink -m /nonexistent-guard-sample/nested/notes.txt",
+    ] {
+        assert!(allowed(command), "{command}");
+    }
+    for command in [
+        "realpath -m /c/Users/someone/.ssh/id_rsa",
+        "realpath -m /usr/bin/missing-tool",
+        "realpath -m /tmp/missing-note.txt",
+        "realpath -m /cygdrive/c/missing.txt",
+        "realpath -m /nonexistent-guard-sample/../Windows/notes.txt",
+        "realpath -m /etc/missing-guard-note.txt",
+        "realpath -m /nonexistent-guard-fixture/secret.key",
+    ] {
+        assert!(!allowed(command), "{command}");
+    }
+    // Something that is there, at the root of the working directory's drive,
+    // under a name Git keeps no folder for, keeps its review.
+    let drive_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .canonicalize()
+        .unwrap()
+        .ancestors()
+        .last()
+        .unwrap()
+        .to_path_buf();
+    let present = std::fs::read_dir(&drive_root)
+        .unwrap()
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .find(|name| {
+            name.chars().count() > 1
+                && name
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
+                && !super::path_word_reads::MSYS_ROOT_ENTRIES
+                    .contains(&name.to_ascii_lowercase().as_str())
+        })
+        .expect("the drive root holds a plainly named entry");
+    for command in [
+        format!("realpath -m /{present}"),
+        format!("readlink -m /{present}"),
+    ] {
+        assert!(!allowed(&command), "{command}");
     }
 }

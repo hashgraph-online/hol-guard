@@ -116,3 +116,168 @@ fn a_workspace_script_earns_its_ports_again_at_launch() {
     .unwrap();
     assert!(lines("node server.js").is_empty());
 }
+
+#[test]
+fn a_broker_session_opens_only_the_broker_port_outbound() {
+    let mut with_broker = input("npm install");
+    with_broker.broker_port = Some(48123);
+    let lines: Vec<String> = workspace_profile::compose(&with_broker, &[], &[])
+        .unwrap()
+        .lines()
+        .filter(|line| line.contains("network"))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        lines,
+        ["(allow network-outbound (remote ip \"localhost:48123\"))"]
+    );
+    assert!(network_lines("npm install").is_empty());
+    with_broker.broker_port = Some(0);
+    let none = workspace_profile::compose(&with_broker, &[], &[]).unwrap();
+    assert!(!none.lines().any(|line| line.contains("network")));
+}
+
+/// A loopback listener that answers every connection with an empty `200`.
+#[cfg(target_os = "macos")]
+fn answering_listener() -> u16 {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut buffer = [0u8; 1024];
+            let _ = stream.read(&mut buffer);
+            let _ = stream.write_all(b"HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n");
+        }
+    });
+    port
+}
+
+/// Escape attempts from a box whose only route is the broker (GSB-T066):
+/// the broker's port answers; another loopback service, a raw address, an
+/// IPv6 address, a direct name lookup, a host daemon socket and a raw ICMP
+/// socket all fail.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_box_with_a_broker_session_reaches_only_the_broker() {
+    let root = std::env::temp_dir().join(format!("guard-wp-broker-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("ws")).unwrap();
+    std::fs::create_dir_all(root.join("private/tmp")).unwrap();
+    let root = root.canonicalize().unwrap();
+    let workspace = root.join("ws");
+    let (broker, service) = (answering_listener(), answering_listener());
+    let mut value = input("curl");
+    value.workspace = workspace.clone();
+    value.cwd = workspace.clone();
+    value.private_root = root.join("private");
+    value.broker_port = Some(broker);
+    let profile =
+        workspace_profile::compose(&value, &existing(MAC_ROOTS), &existing(MAC_FILES)).unwrap();
+    let run = |script: &str| {
+        std::process::Command::new("/usr/bin/sandbox-exec")
+            .arg("-p")
+            .arg(&profile)
+            .args(["/bin/sh", "-c", script])
+            .current_dir(&workspace)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    let curl = "/usr/bin/curl -fsS --max-time 5 -o /dev/null";
+    assert!(run(&format!("{curl} http://127.0.0.1:{broker}/")));
+    for script in [
+        format!("{curl} http://127.0.0.1:{service}/"),
+        format!("{curl} http://localhost:{service}/"),
+        format!("{curl} http://192.0.2.10/"),
+        format!("{curl} -6 http://[2001:db8::10]/"),
+        format!("{curl} https://example.com/"),
+        format!("{curl} --unix-socket /var/run/mDNSResponder http://local/"),
+        "/sbin/ping -c 1 -t 2 127.0.0.1".to_owned(),
+    ] {
+        assert!(!run(&script), "{script}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A broker that stopped is no network, never a direct route (S7, GSB-T074):
+/// the session's port refuses and the other routes stay closed.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_box_whose_broker_stopped_has_no_network() {
+    let root = std::env::temp_dir().join(format!("guard-wp-broker-down-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("ws")).unwrap();
+    std::fs::create_dir_all(root.join("private/tmp")).unwrap();
+    let root = root.canonicalize().unwrap();
+    let workspace = root.join("ws");
+    let stopped = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let service = answering_listener();
+    let mut value = input("curl");
+    value.workspace = workspace.clone();
+    value.cwd = workspace.clone();
+    value.private_root = root.join("private");
+    value.broker_port = Some(stopped);
+    let profile =
+        workspace_profile::compose(&value, &existing(MAC_ROOTS), &existing(MAC_FILES)).unwrap();
+    let curl = "/usr/bin/curl -fsS --max-time 5 -o /dev/null";
+    for script in [
+        format!("{curl} http://127.0.0.1:{stopped}/"),
+        format!("{curl} --proxy http://127.0.0.1:{stopped} http://127.0.0.1:{service}/"),
+        format!("{curl} http://127.0.0.1:{service}/"),
+        format!("{curl} https://example.com/"),
+    ] {
+        let status = std::process::Command::new("/usr/bin/sandbox-exec")
+            .arg("-p")
+            .arg(&profile)
+            .args(["/bin/sh", "-c", &script])
+            .current_dir(&workspace)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .status()
+            .unwrap();
+        assert!(!status.success(), "{script}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_port_guards_daemon_may_answer_on_is_never_granted() {
+    use crate::browser_guard_origin::tests::{guard_home, with_guard_home};
+    let home = guard_home("profile-daemon-port", Some(51_263));
+    let server = "node -e \"const http=require('node:http');http.createServer((q,r)=>r.end('ok')).listen(51263,'127.0.0.1')\"";
+    let fetch =
+        "node --input-type=module -e 'await fetch(\"http://127.0.0.1:51263/v1/effects/reviews\")'";
+    with_guard_home(&home.0, || {
+        assert!(network_lines(server).is_empty());
+        assert!(network_lines(fetch).is_empty());
+    });
+}
+
+#[test]
+fn the_guard_home_is_closed_to_the_box_whatever_root_holds_it() {
+    use crate::browser_guard_origin::tests::{guard_home, with_guard_home};
+    let home = guard_home("profile-guard-home", Some(51_264));
+    let resolved = home.0.canonicalize().unwrap();
+    let profile = with_guard_home(&home.0, || {
+        workspace_profile::compose(&input("make"), &[], &[]).unwrap()
+    });
+    let rule = profile
+        .lines()
+        .find(|line| line.starts_with("(deny file-read* file-write* (subpath"))
+        .expect("a Guard home rule");
+    assert!(rule.contains(resolved.to_str().unwrap()), "{rule}");
+    // It comes after every allow but the credential denials that close it.
+    let at = profile.lines().position(|line| line == rule).unwrap();
+    assert!(profile
+        .lines()
+        .skip(at + 1)
+        .all(|line| line.starts_with("(deny ")));
+}

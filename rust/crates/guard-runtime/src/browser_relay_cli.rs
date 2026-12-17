@@ -169,7 +169,11 @@ pub(crate) fn relay_args(options: &Options, command: String) -> RelayArgs {
 }
 
 /// A decider for one driver connection, over a fresh resident authority whose lane is ready.
-pub(crate) fn connection_decider(args: &RelayArgs, launch: &Launch) -> Box<dyn RelayDecider> {
+pub(crate) fn connection_decider(
+    args: &RelayArgs,
+    launch: &Launch,
+    managed: bool,
+) -> Box<dyn RelayDecider> {
     let mut authority = ResidentRelayAuthority::new(args, launch, &ProcessFacts::current());
     let workspace = authority.lane_workspace().unwrap_or_default().to_owned();
     let mut kick = DaemonKick::new(args, &[], std::path::Path::new(&workspace));
@@ -181,7 +185,7 @@ pub(crate) fn connection_decider(args: &RelayArgs, launch: &Launch) -> Box<dyn R
     note(&gate);
     let warming = matches!(gate, Gate::NotReady(_));
     let authority = authority.with_kick(Box::new(kick)).warming(warming);
-    Box::new(AuthorityDecider::new(authority, Vec::new()))
+    Box::new(AuthorityDecider::new(authority, Vec::new()).covered(managed))
 }
 
 fn fail(reason: &str, status: i32) -> i32 {
@@ -232,7 +236,7 @@ pub(crate) fn run(argv: &[String]) -> i32 {
     };
     // The endpoint carries the capability: printed once, here, and never logged.
     println!("{}", relay.endpoint());
-    let factory: Arc<DeciderFactory> = Arc::new(move || connection_decider(&args, &launch));
+    let factory: Arc<DeciderFactory> = Arc::new(move || connection_decider(&args, &launch, false));
     match relay.serve(factory) {
         Ok(()) => 0,
         Err(error) => fail(&format!("listener stopped: {error}"), 1),

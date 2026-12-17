@@ -1,5 +1,6 @@
 //! `hol-guard browser`: explain a browser tool call, report a review that should not have asked,
-//! and the `status`, `sites` and `grants` commands of `browser-state`.
+//! say why a stored browser review asked (`why`), and the `status`, `sites` and `grants`
+//! commands of `browser-state`. `why` reads one stored approval read-only, like `report-prompt`.
 //!
 //! The Python CLI finds this runtime, resolves the Guard home and hands every word here. `explain`
 //! and `report-prompt` run in this process: `explain` projects the call through the named shipped
@@ -12,11 +13,15 @@ use std::io::Write;
 use serde_json::{json, Map, Value};
 
 use crate::{
-    browser_explain_command, browser_relay_cli, browser_report_prompt_command, browser_state_cli,
+    browser_connect_cli, browser_explain_command, browser_relay_cli, browser_report_prompt_command,
+    browser_state_cli, browser_why_command,
 };
 
 #[path = "browser_cli_args.rs"]
 mod args;
+#[cfg(test)]
+#[path = "browser_cli_connect_tests.rs"]
+mod connect_tests;
 #[path = "browser_cli_render.rs"]
 mod render;
 #[cfg(test)]
@@ -91,6 +96,20 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
             return 2;
         }
     };
+    if let Action::Connect {
+        driver,
+        harness,
+        pin,
+    } = &command.action
+    {
+        let home = command.guard_home.as_deref();
+        let request = browser_connect_cli::Request {
+            driver,
+            harness,
+            pin: pin.as_deref(),
+        };
+        return browser_connect_cli::run(home, &request, command.json, out, err);
+    }
     let result = match &command.action {
         Action::Explain {
             driver,
@@ -100,6 +119,8 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
         Action::ReportPrompt { request_id } => {
             report_prompt(command.guard_home.as_deref(), request_id)
         }
+        Action::Why { request_id } => why(command.guard_home.as_deref(), request_id),
+        Action::Connect { .. } => return 2,
     };
     match result {
         Ok(answer) if command.json => {
@@ -109,7 +130,8 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
         Ok(answer) => {
             let text = match command.action {
                 Action::Explain { .. } => render::explained(&answer),
-                Action::ReportPrompt { .. } => render::report(&answer),
+                Action::Why { .. } => render::why(&answer),
+                Action::ReportPrompt { .. } | Action::Connect { .. } => render::report(&answer),
             };
             let _ = out.write_all(text.as_bytes());
             0
@@ -159,6 +181,19 @@ fn report_prompt(
         reply,
         "browser_report_prompt",
         "The approval could not be reported.",
+    )
+}
+
+fn why(guard_home: Option<&str>, request_id: &str) -> Result<Map<String, Value>, Failure> {
+    let Some(guard_home) = guard_home else {
+        return Err(failure("guard_home_invalid", "Guard home is not set."));
+    };
+    let request = json!({"guard_home": guard_home, "request_id": request_id.trim()});
+    let reply = browser_why_command::run_command(request.to_string().as_bytes());
+    answer(
+        reply,
+        "browser_why",
+        "The browser review could not be explained.",
     )
 }
 

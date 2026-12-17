@@ -96,7 +96,11 @@ fn a_saved_row_under_a_site_selector_asks_for_the_lookup() {
              artifact_hash text)",
         )
         .unwrap();
-    let wanted = vec!["browser-grant:site:a".to_owned()];
+    let only = |selector: &str| SiteSelectors {
+        grant: vec![selector.to_owned()],
+        ..SiteSelectors::default()
+    };
+    let wanted = only("browser-grant:site:a");
     assert!(!saved(&store, HARNESS, &wanted));
     connection
         .execute(
@@ -105,11 +109,12 @@ fn a_saved_row_under_a_site_selector_asks_for_the_lookup() {
         )
         .unwrap();
     assert!(saved(&store, HARNESS, &wanted));
-    assert!(!saved(
-        &store,
-        HARNESS,
-        &["browser-grant:site:b".to_owned()]
-    ));
+    assert!(!saved(&store, HARNESS, &only("browser-grant:site:b")));
+    let relayed = SiteSelectors {
+        relay: true,
+        ..SiteSelectors::default()
+    };
+    assert!(saved(&home.path().join("missing.db"), HARNESS, &relayed));
     assert!(!saved(&store, "codex", &wanted));
     assert!(!saved(&home.path().join("missing.db"), HARNESS, &wanted));
 }
@@ -253,4 +258,64 @@ fn the_bound_harness_home_names_the_launch_the_selectors_read() {
     };
     assert!(site_wide(&selectors_for("--isolated")));
     assert!(!site_wide(&selectors_for("--shared")));
+}
+
+/// With no bound lane, the home the hook reported names the launch, so the site-wide grant the
+/// review offered is the one the render path reads. A bound home still wins.
+#[test]
+fn the_hook_home_names_the_launch_when_no_lane_is_bound() {
+    let home = tempfile::tempdir().expect("user home");
+    let state = json!({"mcpServers": {"playwright": {
+        "command": "npx", "args": ["-y", "@playwright/mcp"],
+    }}});
+    std::fs::write(home.path().join(".claude.json"), state.to_string()).expect("state");
+    let session = home.path().join("project");
+    std::fs::create_dir(&session).expect("session");
+    let guard_home = tempfile::tempdir().expect("guard home");
+    let reported = home.path().to_str().expect("utf-8 home");
+    let mut hook = inputs("https://docs.example.test/guide", "native_mcp_tool_review");
+    hook["payload"]["cwd"] = json!(session.to_str().expect("utf-8 session"));
+    hook.insert("home_dir".to_owned(), json!(reported));
+
+    assert_eq!(launch_home(None, &hook).as_deref(), Some(reported));
+    assert_eq!(
+        launch_home(Some("/bound/home".to_owned()), &hook).as_deref(),
+        Some("/bound/home")
+    );
+    let mut unnamed = hook.clone();
+    unnamed.insert("home_dir".to_owned(), json!(""));
+    assert_eq!(launch_home(None, &unnamed), None);
+
+    let launch = launch_home(None, &hook);
+    let found = selectors(
+        HARNESS,
+        &hook,
+        guard_home.path().to_str().expect("utf-8 guard home"),
+        launch.as_deref(),
+    );
+    assert!(
+        found
+            .grant
+            .iter()
+            .any(|selector| selector.contains(":site:") && !selector.contains(":session:")),
+        "{:?}",
+        found.grant
+    );
+}
+
+#[test]
+fn a_call_the_relay_decides_is_passed_on_without_a_lookup() {
+    let home = tempfile::tempdir().unwrap();
+    let mut lookup = lookup_request(&home.path().join("guard.db"));
+    let relayed = SiteSelectors {
+        relay: true,
+        ..SiteSelectors::default()
+    };
+    let verdict = object(review("native_mcp_tool_review"));
+    let never = |_: &PolicyDecisionLookupRequestV1| -> Result<Value, String> {
+        panic!("the relay decides the call")
+    };
+    let (passed, status) = answer(&mut lookup, &verdict, &relayed, never).unwrap();
+    assert_eq!(status, "accepted");
+    assert_eq!(passed["reason_code"], json!(relay::RELAY_REASON_CODE));
 }

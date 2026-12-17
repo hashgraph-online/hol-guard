@@ -54,7 +54,7 @@
 //! that one spelling.
 
 /// The Chromium-family executables this screen reads.
-const BROWSERS: &[&str] = &[
+pub(super) const BROWSERS: &[&str] = &[
     "chromium",
     "chromium-browser",
     "google-chrome",
@@ -66,7 +66,7 @@ const BROWSERS: &[&str] = &[
 
 /// Switches that change nothing about the profile, the network or the files
 /// the browser writes.
-const INERT_SWITCHES: &[&str] = &[
+pub(super) const INERT_SWITCHES: &[&str] = &[
     "--disable-gpu",
     "--no-first-run",
     "--no-default-browser-check",
@@ -99,7 +99,21 @@ pub(super) fn no_peer_creates_page(
         .segments
         .iter()
         .filter(|other| other.span != segment.span)
-        .all(|other| super::search::grep::creates_nothing(other) || profileless_file_dump(other))
+        .all(|other| {
+            super::search::grep::creates_nothing(other)
+                || profileless_file_dump(other)
+                || (names_no_profile(segment)
+                    && super::headless_browser_peers::plain_directory_make(other))
+        })
+}
+
+/// Whether the dump names no profile directory, so a directory another step
+/// makes cannot become the profile it runs on.
+fn names_no_profile(segment: &crate::CommandSegmentV1) -> bool {
+    !segment
+        .arguments
+        .iter()
+        .any(|argument| argument.starts_with("--user-data-dir"))
 }
 
 /// Another step of the line that is itself a headless dump of one file page
@@ -117,12 +131,36 @@ fn profileless_file_dump(segment: &crate::CommandSegmentV1) -> bool {
     };
     segment.wrapper_chain.is_empty()
         && !segment.path_overridden
-        && !segment.text.contains(['<', '>'])
-        && !segment
-            .arguments
-            .iter()
-            .any(|argument| argument.starts_with("--user-data-dir"))
-        && headless_dump(basename, &segment.arguments, |_| true)
+        && quiet_redirects_only(&segment.text)
+        && names_no_profile(segment)
+        && headless_dump(
+            basename,
+            &without_quiet_redirects(&segment.arguments),
+            |_| true,
+        )
+}
+
+/// The arguments with the `2>&1` the parser keeps as a word dropped, after
+/// [`quiet_redirects_only`] has read every redirect of the step.
+fn without_quiet_redirects(arguments: &[String]) -> Vec<String> {
+    arguments
+        .iter()
+        .filter(|argument| !QUIET_REDIRECTS.contains(&argument.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// Whether every redirect in a step only discards or merges its output:
+/// `2>/dev/null`, `>/dev/null` or `2>&1`, each written as one word. A dump
+/// that hides the browser's startup noise creates no file, so it stays a
+/// peer that cannot plant the page beside it. Any other `<` or `>` word, a
+/// redirect into a file or one split over two words, refuses.
+/// The redirects that only discard or merge a step's output.
+const QUIET_REDIRECTS: [&str; 3] = ["2>/dev/null", ">/dev/null", "2>&1"];
+
+pub(super) fn quiet_redirects_only(text: &str) -> bool {
+    text.split_whitespace()
+        .all(|word| !word.contains(['<', '>']) || QUIET_REDIRECTS.contains(&word))
 }
 
 fn headless_dump(basename: &str, arguments: &[String], page: impl Fn(&str) -> bool) -> bool {
@@ -174,6 +212,68 @@ fn headless_dump(basename: &str, arguments: &[String], page: impl Fn(&str) -> bo
     headless && dump_dom && targets == 1 && (profiles == 1 || (profiles == 0 && file_pages == 1))
 }
 
+std::thread_local! {
+    /// The page an earlier heredoc on the same line writes with bytes
+    /// already proven inert, and the directory its relative path is under;
+    /// see `heredoc_page_dump`.
+    static WRITTEN_PAGE: std::cell::RefCell<Option<(String, String)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `evaluate` with `cwd/target` standing for inert bytes a heredoc writes.
+pub(super) fn with_written_page<T>(cwd: &str, target: &str, evaluate: impl FnOnce() -> T) -> T {
+    let page = (cwd.trim_end_matches('/').to_owned(), target.to_owned());
+    let previous = WRITTEN_PAGE.with(|slot| slot.replace(Some(page)));
+    let result = evaluate();
+    WRITTEN_PAGE.with(|slot| *slot.borrow_mut() = previous);
+    result
+}
+
+/// Whether heredoc bytes pass the inert scan a page on disk passes.
+pub(super) fn inert_written_markup(bytes: &[u8]) -> bool {
+    bytes.len() as u64 <= INERT_PAGE_LIMIT && inert_markup(bytes)
+}
+
+/// The written page, read before the write lands. It has to be missing, so
+/// a failed write leaves nothing to load; an existing page passes only on
+/// its own bytes. Its directory has to be a real one below the session
+/// directory, reached through no link.
+fn written_page(path: &str) -> bool {
+    WRITTEN_PAGE.with(|slot| {
+        let slot = slot.borrow();
+        let Some((cwd, target)) = slot.as_ref() else {
+            return false;
+        };
+        path == format!("{cwd}/{target}")
+            && std::fs::symlink_metadata(path)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+            && real_page_directory(cwd, target)
+    })
+}
+
+/// Whether a write to `cwd/target` lands where it names: the page's
+/// directory is a real one below `cwd`, reached through no link, and the page
+/// is missing or a regular file, not a link.
+pub(super) fn unlinked_page_target(cwd: &str, target: &str) -> bool {
+    let path = std::path::Path::new(cwd).join(target);
+    let leaf = match std::fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata.file_type().is_file(),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    };
+    leaf && real_page_directory(cwd, target)
+}
+
+/// The page's directory is a real directory below `cwd`, reached through no link.
+fn real_page_directory(cwd: &str, target: &str) -> bool {
+    let parent = std::path::Path::new(target)
+        .parent()
+        .unwrap_or(std::path::Path::new(""));
+    std::fs::canonicalize(cwd).is_ok_and(|real_cwd| {
+        std::fs::canonicalize(std::path::Path::new(cwd).join(parent))
+            .is_ok_and(|real| real == real_cwd.join(parent) && real.is_dir())
+    })
+}
+
 /// An existing `.html` page a shell read of the same absolute path may print.
 fn file_page(path: &str, context: super::PathContext<'_>) -> bool {
     path.starts_with('/')
@@ -184,8 +284,12 @@ fn file_page(path: &str, context: super::PathContext<'_>) -> bool {
         && path
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte))
-        && super::read_paths::existing_regular_read_target(path, context.home_dir, context.cwd)
-        && inert_page(std::path::Path::new(path))
+        && (written_page(path)
+            || (super::read_paths::existing_regular_read_target(
+                path,
+                context.home_dir,
+                context.cwd,
+            ) && inert_page(std::path::Path::new(path))))
 }
 
 /// The largest page the inert scan reads.
@@ -258,7 +362,7 @@ fn event_handler(text: &[u8]) -> bool {
 }
 
 /// A named directory under the shared temporary directory.
-fn temporary_profile(directory: &str) -> bool {
+pub(super) fn temporary_profile(directory: &str) -> bool {
     let Some(rest) = directory
         .strip_prefix("/tmp/")
         .or_else(|| directory.strip_prefix("/private/tmp/"))
@@ -316,18 +420,18 @@ fn private_directory(_metadata: &std::fs::Metadata) -> bool {
 }
 
 /// `WIDTH,HEIGHT` in pixels.
-fn window_size(value: &str) -> bool {
+pub(super) fn window_size(value: &str) -> bool {
     matches!(value.split_once(','), Some((width, height)) if plain_number(width) && plain_number(height))
 }
 
 /// A plain number of at most six digits.
-fn plain_number(value: &str) -> bool {
+pub(super) fn plain_number(value: &str) -> bool {
     (1..=6).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// One `http` or `https` address on this host, with an optional port and a
 /// path made of ordinary URL characters.
-fn loopback_address(word: &str) -> bool {
+pub(super) fn loopback_address(word: &str) -> bool {
     let Some(rest) = word
         .strip_prefix("http://")
         .or_else(|| word.strip_prefix("https://"))

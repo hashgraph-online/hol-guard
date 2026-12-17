@@ -96,7 +96,7 @@ struct Request {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct WatchInput {
+pub(crate) struct WatchInput {
     auto_revert_hours: i64,
     protection_posture: String,
     watch_entered_at: Option<String>,
@@ -171,6 +171,14 @@ fn harness_postures(facts: &HarnessPostureConfigV1) -> Value {
 /// does a stamp that does not parse or a deadline past the representable
 /// range.
 fn watch_auto_revert_deadlines(watch: &WatchInput) -> Value {
+    let (posture, harnesses) = watch_deadlines(watch);
+    json!({
+        "protection_posture": posture,
+        "harnesses": harnesses,
+    })
+}
+
+pub(crate) fn watch_deadlines(watch: &WatchInput) -> (Option<i64>, BTreeMap<String, i64>) {
     let window = watch.auto_revert_hours.checked_mul(3_600_000_000);
     let deadline = |posture: &str, stamp: Option<&String>| {
         if posture != "watch" {
@@ -180,18 +188,18 @@ fn watch_auto_revert_deadlines(watch: &WatchInput) -> Value {
         let entered = stamp.map(String::as_str).and_then(iso_epoch_micros)?;
         entered.checked_add(window)
     };
-    let harnesses: BTreeMap<&String, i64> = watch
+    let harnesses = watch
         .harness_postures
         .iter()
         .filter_map(|(harness, posture)| {
             let stamp = watch.harness_watch_entered_at.get(harness);
-            Some((harness, deadline(posture, stamp)?))
+            Some((harness.clone(), deadline(posture, stamp)?))
         })
         .collect();
-    json!({
-        "protection_posture": deadline(&watch.protection_posture, watch.watch_entered_at.as_ref()),
-        "harnesses": harnesses,
-    })
+    (
+        deadline(&watch.protection_posture, watch.watch_entered_at.as_ref()),
+        harnesses,
+    )
 }
 
 /// The action every risk class resolves to for `harness`. A class nothing

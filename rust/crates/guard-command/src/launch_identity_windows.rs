@@ -14,8 +14,8 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::launch_identity_common::strip_generated_extended_prefix;
 use crate::mcp_decision::launcher_file_names;
+use crate::windows_path_spelling::strip_generated_extended_prefix;
 
 // Same caps as the unix identity (`launch_identity.rs`).
 const MAX_EXECUTABLE_HASH_BYTES: u64 = 256 * 1024 * 1024;

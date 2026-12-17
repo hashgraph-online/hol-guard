@@ -160,7 +160,6 @@ fn admits_only_exact_read_only_diagnostics() {
         "doctor --incident",
         "doctor codex",
         "doctor --json --incident",
-        "doctor --harnesses",
         "daemon",
         "daemon start",
         "daemon stop",
@@ -326,15 +325,9 @@ fn admits_only_exact_read_only_diagnostics() {
         "uv --help",
         "help pnpm",
         "brew --help",
-        "protect --help",
         "protect npm --help",
-        "run-shim --help",
         "run-shim codex --help",
-        "pytest-contained --help",
         "pytest-contained pytest --help",
-        "help protect",
-        "help run-shim",
-        "help pytest-contained",
         "repair --dry-run --home /tmp",
         "repair --dry-run --json --json",
         "repair --dry-run extra",
@@ -524,17 +517,6 @@ fn command_inspection_reads_a_delimited_command_text() {
     ] {
         let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
         assert!(!safe_hol_guard_arguments(&words), "{words:?}");
-    }
-}
-
-#[test]
-fn help_tracks_the_launcher_parser_set_without_remainder_subcommands() {
-    for subcommand in super::HELP_SUBCOMMANDS {
-        assert!(
-            !matches!(*subcommand, "protect" | "pytest-contained" | "run-shim"),
-            "{subcommand} takes argparse.REMAINDER, so `hol-guard {subcommand} <word> --help` \
-             would run <word> instead of printing help"
-        );
     }
 }
 

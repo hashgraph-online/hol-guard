@@ -40,13 +40,17 @@ mod cd;
 #[path = "workspace_contained_chmod.rs"]
 mod chmod;
 #[path = "workspace_contained_climb_cd.rs"]
-mod climb_cd;
+pub(in crate::pretool) mod climb_cd;
 #[path = "workspace_contained_compiled.rs"]
 mod compiled;
 #[path = "workspace_contained_credential_names.rs"]
 mod credential_names;
 #[path = "workspace_contained_cwd.rs"]
 mod cwd;
+#[path = "workspace_contained_entry.rs"]
+pub(crate) mod entry;
+#[path = "workspace_contained_environment_reads.rs"]
+pub(crate) mod environment_reads;
 #[path = "workspace_contained_find_delete.rs"]
 mod find_delete;
 #[path = "workspace_contained_git.rs"]
@@ -62,7 +66,7 @@ pub(super) mod kill;
 #[path = "workspace_contained_launch.rs"]
 mod launch;
 #[path = "workspace_contained_links.rs"]
-mod links;
+pub(in crate::pretool) mod links;
 #[path = "workspace_contained_lookups.rs"]
 mod lookups;
 #[path = "workspace_contained_package.rs"]
@@ -83,12 +87,17 @@ mod script;
 mod search_widening;
 #[path = "workspace_contained_sed.rs"]
 mod sed;
+#[path = "workspace_contained_sensitive.rs"]
+pub(crate) mod sensitive;
 #[path = "workspace_contained_settings.rs"]
 mod settings;
 #[path = "workspace_contained_sibling.rs"]
 pub(super) mod sibling;
 #[path = "workspace_contained_vendored.rs"]
 mod vendored;
+#[path = "workspace_contained_windows_chain.rs"]
+mod windows_chain_gate;
+use windows_chain_gate::windows_chain;
 #[cfg(test)]
 #[path = "workspace_contained_windows_content_tests.rs"]
 mod windows_content_tests;
@@ -280,8 +289,18 @@ pub(crate) fn command_shape(
         if !sed::segment_without_execution(name, &segment.arguments) {
             return None;
         }
-        // A scratch script outside the workspace is read as that one file.
-        let script = script::outside_script(segment, workspace);
+        if sed::xargs_edit_unbounded(
+            &model.segments,
+            index,
+            workspace,
+            below.get(index).copied().unwrap_or(0),
+        ) {
+            return None;
+        }
+        // A scratch script outside the workspace is read as that one file,
+        // and so is the message file a commit reads with `-F`.
+        let script = script::outside_script(segment, workspace)
+            .or_else(|| script::outside_message_file(segment, workspace));
         // The sandbox has no network, so a network client would only fail,
         // and it reaches no directory outside the workspace.
         // `rsync -a src/ build/` is a local copy written the way build
@@ -488,7 +507,8 @@ fn extensions_contain(
 /// Seatbelt, or a Linux bubblewrap that passed the overlay probe.
 ///
 /// Grok and Qoder apply a `PreToolUse` `updatedInput` on an allow, so their
-/// hooks reach the sink the same way Claude Code and ZCode do. Muse is absent
+/// hooks reach the sink the same way Claude Code and ZCode do, as does Devin
+/// for its `exec` tool (ADR 0028). Muse is absent
 /// on purpose: it applies `updatedInput` only from an `onFailure` correction,
 /// so a requirement it cannot route would record a contained run it ran
 /// uncontained.
@@ -496,9 +516,30 @@ pub(super) fn host_eligible(harness: &str, event: &str, payload: &Value) -> bool
     event == "PreToolUse"
         && (matches!(
             harness,
-            "omp" | "oh-my-pi" | "pi" | "zcode" | "claude-code" | "codex" | "grok" | "qoder"
-        ) || cursor_shell_route(harness, payload))
+            "omp"
+                | "oh-my-pi"
+                | "pi"
+                | "zcode"
+                | "claude-code"
+                | "codex"
+                | "grok"
+                | "qoder"
+                | "devin"
+        ) || cursor_shell_route(harness, payload)
+            || opencode_plugin_route(harness, payload))
         && sandbox_available()
+}
+
+/// Whether an OpenCode call can be rewritten into the contained sink.
+/// OpenCode runs the original command unless Guard's plugin replaces it, so
+/// only a `bash` call the plugin marks as one it rewrites qualifies, and the
+/// sink's own receipt-only check of the call it saved. A plugin from an older
+/// release sets no mark, so its calls keep their review.
+pub(crate) fn opencode_plugin_route(harness: &str, payload: &Value) -> bool {
+    let flag = |name: &str| payload.get(name).and_then(Value::as_bool) == Some(true);
+    let bash = payload.get("tool_name").and_then(Value::as_str) == Some("bash");
+    harness == "opencode"
+        && ((bash && flag("guard_applies_updated_input")) || flag("guard_containment_receipt_only"))
 }
 
 /// Whether a Cursor call can be rewritten into the contained sink. Cursor
@@ -533,6 +574,17 @@ pub(super) fn admitted_workspace(context: PathContext<'_>) -> Option<std::path::
     workspace_admissible(Path::new(context.cwd?), context.home_dir.map(Path::new))
 }
 
+/// The directory the sandbox runs a program in, whose absolute spelling a
+/// fed Python program may use for the working directory. Windows plans its
+/// own sandbox root (`windows_workspace`), which `admitted_workspace` does not
+/// see.
+pub(super) fn sandbox_directory(context: PathContext<'_>) -> Option<std::path::PathBuf> {
+    if cfg!(windows) {
+        return super::windows_workspace::admitted_root(Path::new(context.cwd?), context.home_dir);
+    }
+    admitted_workspace(context)
+}
+
 /// Convert a generic review into a workspace sandbox requirement when every
 /// condition holds. `pre_floor` is the reason and action before the Git
 /// execution-context floor ran.
@@ -549,12 +601,17 @@ pub(super) fn convert(
     payload: &Value,
     command_text: Option<&str>,
 ) {
+    let keyword_only = sensitive::keyword_only(result, model, context, payload);
     if !(host_eligible(harness, event, payload) || windows_eligible(harness, event))
         || !matches!(
             result.action.action_type,
             PreToolActionTypeV1::Command | PreToolActionTypeV1::Package
         )
-        || result.action.sensitive_target
+        // The sandbox's allowlisted environment holds no secret, so a program
+        // that only reads its own environment no longer counts as sensitive.
+        || (result.action.sensitive_target
+            && !environment_reads::only_environment_reads(command_text)
+            && !keyword_only)
         // A spelled-out key, token or password is already in the transcript,
         // and the sandbox still lets the command write it into the workspace.
         || model.is_some_and(|model| super::literal_secrets::holds_literal_secret(&model.normalized_text))
@@ -597,7 +654,19 @@ pub(super) fn convert(
     // matched rule to carry only risks the sandbox bounds.
     let reviewable =
         |reason: &str| reason == floor_reason || (!package && reason == EXTENSION_REVIEW);
-    let generic = reviewable(result.reason_code.as_str()) && result.minimum_action == "review";
+    // A sensitive-data review raised only by a protected word in the command
+    // text: the sandbox withholds every credential path and the home folder,
+    // so it can stand in for the review once the workspace walk below finds
+    // no credential-named file the sandbox would leave readable.
+    let sensitive_review = !package && keyword_only;
+    // A program whose only sensitive word is its own environment is reviewed
+    // as a sensitive read on the host; the sandbox's environment holds no
+    // secret, so that review is one the sandbox can stand in for.
+    let environment_only = result.reason_code == "native_sensitive_access_review"
+        && result.action.sensitive_target
+        && environment_reads::only_environment_reads(command_text);
+    let generic = (reviewable(result.reason_code.as_str()) || environment_only || sensitive_review)
+        && result.minimum_action == "review";
     // The Git floor existed because unsandboxed helpers could run; inside the
     // sandbox the configuration is write-denied and helpers stay contained.
     let git_floor = result.reason_code == "native_git_execution_context_review"
@@ -609,12 +678,25 @@ pub(super) fn convert(
     let (Some(model), Some(controls), Some(cwd)) = (model, controls, context.cwd) else {
         return;
     };
+    if cfg!(windows) && sensitive_review {
+        // The Windows planner has no workspace walk to bound the read.
+        return;
+    }
     if cfg!(windows) {
         // Windows runs no shell in its sandbox: only the command lists the
         // planner reads into steps are admitted, and Git steps keep their
         // review.
-        if generic && !git_floor && !package {
-            windows_chain(result, model, controls, context, cwd, command_text);
+        if generic && !git_floor {
+            windows_chain(
+                result,
+                model,
+                controls,
+                context,
+                cwd,
+                command_text,
+                execution_environment,
+                package,
+            );
         }
         return;
     }
@@ -730,8 +812,11 @@ pub(super) fn convert(
     {
         return;
     }
-    // Last, so a check above that keeps the review keeps its own reason.
-    if super::script_content::keeps_network_review(result, issued, sent_text, launch_context) {
+    // Last, so a check above that keeps the review keeps its own reason. A
+    // run the egress broker serves reaches the network only through it.
+    if !super::script_content::carries_network(issued, sent_text, harness, launch_context)
+        && super::script_content::keeps_network_review(result, issued, sent_text, launch_context)
+    {
         return;
     }
     if super::script_content::keeps_system_file_review(result, issued, sent_text, launch_context) {
@@ -743,6 +828,9 @@ pub(super) fn convert(
         sent_text,
         launch_context,
     ) {
+        return;
+    }
+    if sensitive_review && !sensitive::workspace_holds_no_readable_credential_file(&workspace) {
         return;
     }
     if launch::outside(shaped, &workspace, context, execution_environment) {
@@ -759,6 +847,105 @@ pub(super) fn convert(
         return;
     }
     mark_contained(result);
+    if sensitive_review {
+        // The sandbox, not a review, now bounds the access, so the policy
+        // layer must not raise its secret-read setting for this run.
+        result.action.sensitive_target = false;
+    }
+}
+
+/// Whether every package-manager word in this command is a local runner the
+/// Windows planner already resolved to an installed entry: `bun <entry>`, or
+/// `npx`/`bunx`/`pnpm exec` of a bin the workspace's `node_modules` holds.
+/// The chain plans every segment or none, and the planner refuses installs,
+/// registry fetches (`npx -y`, `--package`) and uninstalled names, so such a
+/// segment reaches here only as a run of a file already in the workspace.
+fn runs_planned_local_entry(
+    model: &CanonicalCommandV1,
+    chain: &super::windows_workspace::Chain,
+) -> bool {
+    let entry_runs = chain
+        .steps
+        .iter()
+        .filter(|step| {
+            matches!(
+                &step.action,
+                super::windows_workspace::Action::Run(run)
+                    if matches!(
+                        run.program,
+                        super::windows_workspace::Program::Bun { .. }
+                            | super::windows_workspace::Program::Node { .. }
+                    )
+            )
+        })
+        .count();
+    let manager_segments = model
+        .segments
+        .iter()
+        .filter(|segment| {
+            segment
+                .executable
+                .as_deref()
+                .map(super::executable_basename)
+                .is_some_and(|name| {
+                    matches!(name, "bun" | "bunx" | "npm" | "npx" | "pnpm" | "yarn")
+                })
+        })
+        .collect::<Vec<_>>();
+    !manager_segments.is_empty()
+        && manager_segments.len() <= entry_runs
+        && manager_segments.iter().all(|segment| {
+            segment.wrapper_chain.is_empty()
+                && match segment
+                    .executable
+                    .as_deref()
+                    .map(super::executable_basename)
+                {
+                    Some("bun" | "npx" | "bunx") => true,
+                    Some("pnpm") => segment.arguments.first().map(String::as_str) == Some("exec"),
+                    _ => false,
+                }
+        })
+}
+
+/// Whether every package manager the command names is a `go build|test|vet`
+/// the Windows planner read as a run of a module the workspace holds. Go
+/// marks itself a package manager to the extensions; the sandbox runs it with
+/// no network, no module proxy and no toolchain download, and the planner
+/// admits only modules that need no other module, so the run fetches nothing.
+fn runs_planned_go(model: &CanonicalCommandV1, chain: &super::windows_workspace::Chain) -> bool {
+    let go_runs = chain
+        .steps
+        .iter()
+        .filter(|step| {
+            matches!(
+                &step.action,
+                super::windows_workspace::Action::Run(run)
+                    if matches!(run.program, super::windows_workspace::Program::Go)
+            )
+        })
+        .count();
+    let managers = model
+        .segments
+        .iter()
+        .filter(|segment| {
+            segment
+                .executable
+                .as_deref()
+                .map(super::executable_basename)
+                .is_some_and(|name| package::manager_program(&name.to_ascii_lowercase()))
+        })
+        .collect::<Vec<_>>();
+    !managers.is_empty()
+        && managers.len() <= go_runs
+        && managers.iter().all(|segment| {
+            segment.wrapper_chain.is_empty()
+                && segment
+                    .executable
+                    .as_deref()
+                    .map(super::executable_basename)
+                    .is_some_and(|name| name.eq_ignore_ascii_case("go"))
+        })
 }
 
 /// Whether Windows runs the workspace sandbox for this harness hook: the
@@ -768,36 +955,6 @@ pub(super) fn windows_eligible(harness: &str, event: &str) -> bool {
         && event == "PreToolUse"
         && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
         && !super::in_process_scope::active()
-}
-
-/// Admit a command list the Windows sink can step. `split` is the planner's
-/// own reading, so a list admitted here is one the runtime plans.
-fn windows_chain(
-    result: &mut PreToolResultV1,
-    model: &CanonicalCommandV1,
-    controls: &CompiledNativeCommandControls,
-    context: PathContext<'_>,
-    cwd: &str,
-    command_text: Option<&str>,
-) {
-    let Some(text) = command_text else {
-        return;
-    };
-    let Some(chain) = super::windows_workspace::split(text, Path::new(cwd), context.home_dir)
-    else {
-        return;
-    };
-    if !extensions_contain(result, controls, model, false)
-        || credential_names::names_credential_path(model, &chain.root)
-    {
-        return;
-    }
-    if windows_content_keeps_review(result, model, text, context)
-        || windows_python_steps_keep_review(result, model, &chain, context)
-    {
-        return;
-    }
-    mark_contained(result);
 }
 
 /// Whether the Windows planner reads `command`, settings included, and none
@@ -827,6 +984,7 @@ fn windows_settings_admitted(
     !credential_names::names_credential_path(&model, &chain.root)
         && !windows_content_keeps_review(&mut scratch, &model, command, context)
         && !windows_python_steps_keep_review(&mut scratch, &model, &chain, context)
+        && !windows_pytest_steps_keep_review(&model, &chain)
 }
 
 /// Whether a command the Windows planner reads still keeps its review for
@@ -863,7 +1021,11 @@ fn windows_python_steps_keep_review(
         let super::windows_workspace::Program::Python { source, .. } = &run.program else {
             return false;
         };
-        if source.lines().any(|line| line.trim() == END) {
+        // The bare heredoc is judged from the session directory, which is
+        // where its imports resolve only when the step runs at the root. A
+        // step moved elsewhere keeps its review rather than be judged against
+        // the wrong folder.
+        if source.lines().any(|line| line.trim() == END) || run.cwd != chain.root {
             return true;
         }
         let bare = format!("python3 - <<'{END}'\n{source}\n{END}");
@@ -876,6 +1038,51 @@ fn windows_python_steps_keep_review(
             return true;
         };
         windows_content_keeps_review(result, &bare_model, &bare, context)
+    })
+}
+
+/// Whether a pytest step of a Windows chain keeps its review: each one must
+/// be, read as a command of its own, the pytest run the read-only pytest
+/// route delegates, so the sink's pytest planner is the one that decides
+/// which interpreter it starts and whether the profile contains it.
+fn windows_pytest_steps_keep_review(
+    model: &CanonicalCommandV1,
+    chain: &super::windows_workspace::Chain,
+) -> bool {
+    chain.steps.iter().any(|step| {
+        let super::windows_workspace::Action::Run(run) = &step.action else {
+            return false;
+        };
+        let super::windows_workspace::Program::Pytest { launcher, .. } = &run.program else {
+            return false;
+        };
+        // A bounded `| head -N` or `| tail -N` only trims what the pytest run
+        // prints; the run itself is the one the check below reads. A report
+        // label, a stage or a log file adds more than the run, and a
+        // redirect writes a file the check cannot see.
+        let bounded_output = run.output.as_ref().is_none_or(|output| {
+            matches!(output.kind, "head" | "tail")
+                && output.status_label.is_none()
+                && output.success_label.is_none()
+                && output.failure_label.is_none()
+                && output.stages.is_empty()
+                && output.file.is_none()
+        });
+        if !bounded_output || run.redirect.is_some() {
+            return true;
+        }
+        let words: Vec<String> = std::iter::once(launcher.clone())
+            .chain(run.arguments.iter().cloned())
+            .collect();
+        let Ok(alone) = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: crate::command_launcher_floors::shlex_join(&words),
+            dialect: model.dialect.clone(),
+            transport: model.transport.clone(),
+            extraction_provenance: model.extraction_provenance.clone(),
+        }) else {
+            return true;
+        };
+        !super::restricted_test_commands::requires_pytest_containment(&alone)
     })
 }
 

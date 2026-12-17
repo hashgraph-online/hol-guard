@@ -7,8 +7,9 @@ scripted result and appended to a journal, so a judge can tell which commands re
 through the relay. ``Page.navigate`` reports the navigation the way a browser does, with a
 ``Page.frameNavigated`` event, so the relay learns the page's site.
 
-``cdp_call`` is the client half the driver stand-in uses when it is given an endpoint flag: it
-discovers the page socket, sends one command and returns its answer.
+``CdpSession`` is the client half the driver stand-in uses when it is given an endpoint flag: it
+discovers the page socket and keeps it open across commands, as a real driver does. ``cdp_call``
+sends one command on a socket of its own.
 
 Nothing here opens a browser. Every origin is invented for the Gauntlet.
 """
@@ -56,6 +57,12 @@ def forwarded_method(tool: str) -> str | None:
     """
     name = tool.rsplit("__", 1)[-1]
     return next((method for suffix, method in FORWARDED_METHODS if name.endswith(suffix)), None)
+
+
+def command_digest(method: str, params: Any) -> str:
+    """The identity of one protocol command, shared by the driver's journal and the peer's."""
+    body = json.dumps({"method": method, "params": params}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(body.encode()).hexdigest()
 
 
 def _accept_key(key: str) -> str:
@@ -127,6 +134,7 @@ class CdpPeer:
     def __init__(self, journal: Path, start_url: str = "about:blank") -> None:
         self.journal = journal
         self.url = start_url
+        self.connections = 0
         self._lock = threading.Lock()
         peer = self
 
@@ -224,6 +232,8 @@ class CdpPeer:
         handler.send_header("Sec-WebSocket-Accept", _accept_key(handler.headers.get("Sec-WebSocket-Key", "")))
         handler.end_headers()
         handler.wfile.flush()
+        with self._lock:
+            self.connections += 1
         sock = handler.connection
         try:
             while (text := read_frame(sock)) is not None:
@@ -258,30 +268,73 @@ def _page_socket(endpoint: str, timeout: float) -> str:
     raise ConnectionError("the endpoint lists no page")
 
 
+class CdpSession:
+    """One page socket a driver keeps open across commands, as a browser automation client does.
+
+    The relay learns a page's site from the events on the connection that carries them, so a
+    driver that reconnected for every command would send each one to a page of unknown site. The
+    socket opens on the first command and again after a failure.
+    """
+
+    def __init__(self, endpoint: str, *, timeout: float = 30.0) -> None:
+        self.endpoint = endpoint
+        self.timeout = timeout
+        self._sock: socket.socket | None = None
+        self._next_id = 0
+
+    def _open(self) -> socket.socket:
+        url = urlsplit(_page_socket(self.endpoint, self.timeout))
+        if url.scheme != "ws" or url.hostname is None:
+            raise ConnectionError("only a plain loopback socket is supported")
+        sock = socket.create_connection((url.hostname, url.port or 80), timeout=self.timeout)
+        try:
+            key = base64.b64encode(os.urandom(16)).decode("ascii")
+            path = url.path + (f"?{url.query}" if url.query else "")
+            request = (
+                f"GET {path} HTTP/1.1\r\nHost: {url.netloc}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            )
+            sock.sendall(request.encode("ascii"))
+            head = b""
+            while b"\r\n\r\n" not in head:
+                chunk = sock.recv(1024)
+                if not chunk:
+                    raise ConnectionError("the socket closed during its handshake")
+                head += chunk
+            if not head.startswith(b"HTTP/1.1 101"):
+                raise ConnectionError("the socket refused the handshake")
+        except BaseException:
+            sock.close()
+            raise
+        return sock
+
+    def call(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        """Send one command on the session's socket; its answer, ``result`` or ``error``."""
+        try:
+            if self._sock is None:
+                self._sock = self._open()
+            self._next_id += 1
+            wanted = self._next_id
+            send_frame(self._sock, json.dumps({"id": wanted, "method": method, "params": params}), masked=True)
+            while (text := read_frame(self._sock)) is not None:
+                message = json.loads(text)
+                if message.get("id") == wanted:
+                    return dict(message)
+            raise ConnectionError("the socket closed before it answered")
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        if self._sock is not None:
+            self._sock.close()
+            self._sock = None
+
+
 def cdp_call(endpoint: str, method: str, params: dict[str, Any], *, timeout: float = 30.0) -> dict[str, Any]:
-    """Send one command to the page an endpoint names; its answer, ``result`` or ``error``."""
-    url = urlsplit(_page_socket(endpoint, timeout))
-    if url.scheme != "ws" or url.hostname is None:
-        raise ConnectionError("only a plain loopback socket is supported")
-    with socket.create_connection((url.hostname, url.port or 80), timeout=timeout) as sock:
-        key = base64.b64encode(os.urandom(16)).decode("ascii")
-        path = url.path + (f"?{url.query}" if url.query else "")
-        request = (
-            f"GET {path} HTTP/1.1\r\nHost: {url.netloc}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-            f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
-        )
-        sock.sendall(request.encode("ascii"))
-        head = b""
-        while b"\r\n\r\n" not in head:
-            chunk = sock.recv(1024)
-            if not chunk:
-                raise ConnectionError("the socket closed during its handshake")
-            head += chunk
-        if not head.startswith(b"HTTP/1.1 101"):
-            raise ConnectionError("the socket refused the handshake")
-        send_frame(sock, json.dumps({"id": 1, "method": method, "params": params}), masked=True)
-        while (text := read_frame(sock)) is not None:
-            message = json.loads(text)
-            if message.get("id") == 1:
-                return dict(message)
-    raise ConnectionError("the socket closed before it answered")
+    """Send one command to the page an endpoint names on a socket of its own; its answer."""
+    session = CdpSession(endpoint, timeout=timeout)
+    try:
+        return session.call(method, params)
+    finally:
+        session.close()

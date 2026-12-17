@@ -25,6 +25,23 @@ fn verb_site_group_and_driver_scopes_are_accepted() {
 }
 
 #[test]
+fn the_revision_2_verbs_are_accepted() {
+    let scoped = rule(json!({
+        "browserVerb": [
+            "extension_manage",
+            "profile_manage",
+            "authenticator_manage",
+            "app_install",
+            "record",
+            "emulate",
+            "delegate",
+            "delegate_read"
+        ],
+    }));
+    assert!(rule_is_valid(&scoped));
+}
+
+#[test]
 fn a_verb_outside_the_contract_is_rejected() {
     for verb in ["press", "Click", "cookie-read", ""] {
         let scoped = rule(json!({ "browserVerb": [verb] }));

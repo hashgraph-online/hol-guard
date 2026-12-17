@@ -290,7 +290,7 @@ fn the_full_check_still_finds_a_filter_the_quick_check_passed_on() {
             Instant::now() + Duration::from_secs(10),
             &[],
             true,
-            true,
+            Some(&[]),
         )
     };
     assert_eq!(inspect(), Some(false));

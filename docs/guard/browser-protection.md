@@ -90,14 +90,31 @@ you to do so.
 
 ## The Browser area
 
-Open **Protection Center → Browser** (`/extensions/browser`) in the Guard dashboard. It shows:
+Open **Extensions → Browser** (`/extensions/browser`) in the Guard dashboard. The Extensions header
+holds a **Browser** link beside an **Extensions** link, and both pages show the same links, so either
+one is a click from the other. The page uses the same full-width layout as the Extensions list. It shows:
 
 - **Sessions.** Active agent browser sessions and their posture.
 - **Sites.** The sites you allowed, the sites that still ask, and the sites you blocked. You can
   block a site that asks, or forget an allowed or blocked site.
 - **Grants.** Live grants with their remaining time. You can revoke any of them.
-- **Drivers.** The browser driver profiles Guard has installed.
-- **Providers.** Connected site-reputation providers, with a link to Integrations.
+- **Expired asks.** Browser cards that expired before anyone answered. **Ask again** puts a card
+  back in the approval queue as pending. Guard does this once per card; it never allows the action.
+  A card that a newer card for the same action replaced is not listed, and the list shows the newest
+  50. Each site's ask count also says how many of its cards expired with no answer; a card asked
+  again that expires again is counted once.
+
+When a browser card is held, the agent is told to wait, and that if the review expires unanswered it
+should ask you to open HOL Guard, where this page lists recent expired cards.
+
+Setup lives in **Settings → Browser**, which the **Browser settings** link in the page header opens:
+the browser driver profiles Guard has installed and the connected site-reputation providers.
+
+The header also carries the two ways to add to the catalog, the same ones the Extensions page offers:
+**Contribute a driver profile** opens the
+[browser driver contribution guide](extensions/browser-driver-contributing.md), and **Sponsor an
+extension** opens the same sponsor flow as the Extensions page. Sponsoring buys placement and a
+disclosure label only; it never changes a Guard decision.
 
 The **Simple**, **Advanced** and **Developer** densities show the same data at different depths:
 Advanced adds selectors and expiry details, and Developer adds identities and digests. Changing
@@ -106,6 +123,80 @@ density never changes a setting.
 Every change shows a preview first and asks you to confirm, and the confirmation is valid once.
 Forgetting a site removes its block and every grant on it. A site that is already blocked or already
 forgotten is left as it is.
+
+## Connect a browser driver
+
+When an agent needs browser tools that are not connected yet, Guard connects them for you from a
+link. You do not edit MCP settings by hand.
+
+1. In Claude Code or Codex, ask the agent for browser work, or ask it to set up browser tools. If
+   no browser driver is connected to that AI tool, Guard hands the agent a link to the connect page,
+   and the agent passes it on to you. Cursor's prompt hook cannot hand the agent a note, so in
+   Cursor run `hol-guard browser connect <driver> --harness cursor` for the link. You can also open
+   the page yourself from **Connect a driver** under **Browser sessions** in the Browser area.
+2. The page (`/extensions/browser/connect/<driver>/<ai-tool>`) shows the exact change: the settings
+   file, the server name and the entry Guard adds. When you open the page from the Browser area,
+   you can switch between **Claude Code**, **Codex** and **Cursor** at the top of the page. A page
+   opened from an agent's link stays on the AI tool the link names; for another AI tool, ask for a
+   new link or open the page from the Browser area.
+3. Press **Connect**. Guard writes that one entry and keeps the other settings. Codex's TOML file
+   keeps its comments and layout. Claude Code and Cursor JSON files are written out again with
+   their key order, indentation and line endings, but inline objects and arrays become multiline
+   and blank lines between entries are dropped. A copy of the previous file is kept in Guard's
+   backups.
+4. Restart the AI tool or start a new agent session. A session that is already running does not load
+   new MCP servers.
+
+| Driver              | Entry Guard adds                                  |
+| ------------------- | ------------------------------------------------- |
+| Playwright MCP      | `npx -y @playwright/mcp@0.0.86 --isolated`         |
+| Chrome DevTools MCP | `npx -y chrome-devtools-mcp@1.14.0 --isolated`     |
+
+| AI tool     | Settings file                                                  |
+| ----------- | -------------------------------------------------------------- |
+| Claude Code | `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`)        |
+| Codex       | `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`)          |
+| Cursor      | `~/.cursor/mcp.json`                                           |
+
+Both drivers start with `--isolated`, so each session gets a fresh browser profile and the agent
+never reaches the browser you are signed in to.
+
+Each entry names one exact driver version. When you press **Connect**, Guard also records that
+package and version, with the registry's integrity value, in its package policy store. When the AI
+tool then starts the driver, Guard's package policy allows that exact version without asking, as
+long as the only finding about it is that Guard has no intelligence on it yet or that Guard Cloud
+rates it low or medium from package signals (a browser driver starts processes, which earns a medium
+rating). A published advisory, a malware or KEV match, a high rating, or another package in the same
+launch still asks.
+
+A floating tag such as `@latest`, a bare package name, a range, or any other version starts whatever
+the registry hands out that day, so Guard keeps asking about it, and the card says first: "This is not
+the driver version you connected." When the driver is already connected through an entry like that,
+`hol-guard browser connect` and the connect page say so and show the exact version to put in the
+entry. After you change the entry, connect again so Guard records that version. Guard moves the
+pinned version forward in its own releases, after the newer driver has been out for at least a week.
+An entry you connected earlier keeps the version it names and the version Guard recorded for it, so
+it goes on starting without a prompt; the connect page reports it as not on the current version.
+
+If Guard's store does not exist yet when you connect (Guard has never run in that home), the entry is
+still written but no version is recorded, and the first launch asks as before.
+
+Guard writes nothing when:
+
+- the driver is already connected and turned on, under any server name. The page says so. An entry
+  that runs the driver but is turned off (`enabled = false` in Codex) is reported, and Guard leaves
+  turning it back on to you.
+- the file would grow past the size Guard changes safely.
+- the file already has a different entry with the same server name, or Guard cannot read the file.
+  The page shows the problem and the entry it would have added.
+- the file changed after you opened the preview, or changed while Guard was writing it. Press
+  **Review again** to see the new preview. If the file changed in the moment Guard wrote it and
+  Guard could not put the other version back, it keeps that version beside the file and names it.
+
+Each confirmation is valid once. The connect routes refuse requests from agent shells, so an agent
+cannot connect a driver for itself. A link opens only the connect page, connects only the driver and
+AI tool it names, and expires like any other Guard dashboard link. To connect a different pair, ask
+the agent for a new link or open the page from the Browser area.
 
 ## From the terminal
 
@@ -141,11 +232,60 @@ A site is an origin (`https://shop.example.test`) or a registrable domain (`exam
 that change something show the preview and ask before applying; `--yes` skips the question and
 `--json` prints machine-readable output.
 
+To get a connect link from the terminal:
+
+```bash
+hol-guard browser connect playwright --harness claude-code
+```
+
+It prints the change and a link to confirm it in the dashboard. Nothing is written from the terminal.
+`--json` prints the same preview as JSON with the link in `confirm_url`. The driver is `playwright`,
+`chrome-devtools` or a profile id such as `browser.playwright-mcp`, and `--harness` is
+`claude-code`, `codex` or `cursor`.
+
+The link is signed by the Guard service for this Guard home, whether you started it with
+`hol-guard daemon ensure` or through the desktop app. When no link can be made, the command says why
+instead, and `--json` puts the same reason in `confirm_link_error` (`code` and `message`):
+
+| Code                           | What to do                                                                                         |
+| ------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `guard_service_not_found`      | Start Guard (`hol-guard daemon ensure` or the desktop app), or pass the app's `--guard-home`.      |
+| `guard_service_key_unreadable` | Run the command as the user that runs Guard, or run `hol-guard daemon repair`.                     |
+| `guard_service_unverified`     | The recorded service did not prove its identity. Run `hol-guard daemon ensure` or restart the app. |
+| `confirm_link_unsigned`        | Update HOL Guard, then run the command again.                                                      |
+
+Each message names the Guard home it checked, and its `hol-guard daemon` command carries that home as
+`--guard-home`, so the recovery acts on the same Guard as the connect command.
+
+Playwright MCP can also be connected without a link from **Connect a driver** under **Browser
+sessions** in the Browser area. Other drivers need the link from this command.
+
+The entry Guard adds runs with `--isolated`: the agent gets its own browser with an empty, temporary
+profile and does not see your signed-in Chrome tabs, cookies or saved logins. Guard does not change a
+browser entry that is already in the settings file, and it reports such an entry as already
+connected. Check any existing entry for a persistent profile such as `--user-data-dir`, or for a
+missing `--isolated`, before you rely on it.
+
 To see what Guard would decide for a call without running it:
 
 ```bash
 hol-guard browser explain --driver browser.playwright-mcp --tool browser_click --args '{"element":"Submit"}'
 ```
+
+## Find out why Guard asked
+
+To see why a browser card appeared, run:
+
+```bash
+hol-guard browser why last
+```
+
+Use a request id from the approval card instead of `last` to pick one card; `last` is the newest
+browser review. The answer names the rule's action and the facts Guard used, such as the driver, the
+intent and the site, with the stored field each one came from. For every reason it says, in plain
+words, why that reason applies and the smallest grant or setup change that would have kept it quiet.
+Some reasons, such as a file transfer or a password field, have no quiet path and say so. Add `--json`
+for the same answer as JSON. Nothing is written or sent.
 
 ## Report a prompt that should not have asked
 
@@ -165,8 +305,8 @@ covers the task without opening sensitive surfaces.
 ## Providers
 
 Site-reputation providers can add findings to a browser card, for example that a site is new or known
-to be risky. Connect and manage them from **Protection Center → Integrations**
-(`/extensions/integrations`). Each provider has its own page under `/extensions/provider.<slug>`,
+to be risky. Connect and manage them from **Settings → Browser**; the retired
+`/extensions/integrations` address opens it. Each provider has its own page under `/extensions/provider.<slug>`,
 which shows how often it caused a review and the reasons you stopped being asked about.
 
 A provider can only make Guard more careful. A `caution` from an unverified publisher is a finding

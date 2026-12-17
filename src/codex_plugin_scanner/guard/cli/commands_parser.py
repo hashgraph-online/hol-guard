@@ -90,6 +90,38 @@ def _configure_guard_parser(guard_parser: argparse.ArgumentParser) -> None:
         "Inspect and control optional local context assistance",
         aliases=("ctx",),
     )
+    configure_forward(
+        guard_subparsers,
+        "metrics",
+        "Report how often Guard interrupts tool calls, read-only, aggregate counts only",
+        needs_resident=False,
+        value_flags=("--days", "--until", "--db", "--exclude-harness"),
+        schema="guard-friction-metrics.v1",
+    )
+    configure_forward(
+        guard_subparsers,
+        "sandbox",
+        "Run commands Guard cannot prove safe in the workspace sandbox instead of asking",
+        needs_resident=False,
+        value_flags=("--harness",),
+        schema="guard-contained-entry-cli.v1",
+    )
+    configure_forward(
+        guard_subparsers,
+        "undo",
+        "List and restore the changes sandboxed commands made in the workspace",
+        needs_resident=False,
+        value_flags=("--call", "--session", "--path"),
+        schema="guard-undo-cli.v1",
+    )
+    configure_forward(
+        guard_subparsers,
+        "effects",
+        "Show what sandboxed sessions reached outside the sandbox, and check the record",
+        needs_resident=False,
+        value_flags=("--session",),
+        schema="guard-effects-cli.v1",
+    )
 
 __all__ = [
     "_add_aibom_cli_args",

@@ -12,7 +12,7 @@ from .native_business_source_store import ANCHOR_FILE_NAME, SOURCE_FILE_NAME
 from .native_command_control_authority import AUTHORITY_FILE_NAME
 from .native_command_control_binding import read_native_command_control_binding
 from .native_guard_config import WORKSPACE_CONFIG_FILENAMES
-from .native_policy_effective import compose_native_publication
+from .native_policy_effective import compose_native_publication_with_settings
 from .native_policy_snapshot_codec import _digest_v3
 from .native_policy_snapshot_constants import (
     NATIVE_POLICY_VERIFIER_KEY_NAME,
@@ -237,26 +237,38 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         return observed
 
     @staticmethod
-    def _resident_fingerprint_matches_generation(
-        fingerprint: tuple[tuple[str, int, int], ...],
-        resident_generation: int,
-    ) -> bool:
-        """Require the ACK generation to be the newest observed resident."""
-
+    def _resident_generations(fingerprint: tuple[tuple[str, int, int], ...]) -> list[int] | None:
         generations: list[int] = []
         for path_key, _mtime_ns, _size in fingerprint:
             filename = path_key.rsplit("/", 1)[-1]
             if not filename.startswith("generation-") or not filename.endswith(".json"):
                 continue
             raw_generation = filename[len("generation-") : -len(".json")]
-            if not raw_generation.isdigit():
-                return False
+            if not raw_generation.isascii() or not raw_generation.isdigit():
+                return None
             generations.append(int(raw_generation))
+        return generations
+
+    def _live_resident_generation(self) -> int | None:
+        """Read one unambiguous generation before sending a publication."""
+
+        if self._live_resident_scope() is None:
+            return None
+        generations = self._resident_generations(self._current_resident_fingerprint())
+        return generations[0] if generations is not None and len(generations) == 1 else None
+
+    @classmethod
+    def _resident_fingerprint_matches_generation(
+        cls, fingerprint: tuple[tuple[str, int, int], ...], resident_generation: int
+    ) -> bool:
+        """Require the ACK generation to be the newest observed resident."""
+
+        generations = cls._resident_generations(fingerprint)
         # Test doubles may acknowledge without materializing state files. A
         # real managed resident always publishes at least one generation file;
         # when files are present, an ACK for anything other than the newest
         # resident is definitively stale.
-        return not generations or max(generations) == resident_generation
+        return generations is not None and (not generations or max(generations) == resident_generation)
 
     @staticmethod
     def _overlay_paths(workspaces: tuple[Path, ...]) -> tuple[Path, ...]:
@@ -285,9 +297,6 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         """
 
         from .config import load_guard_config
-        from .config_file_io import ConfigFileTrustError
-        from .harness_posture import compose_watch_revert_deadlines
-        from .native_policy_snapshot_direct_lane_structured import uniform_structured_output_view
 
         with self._condition:
             selected = self._workspace_paths if workspaces is None else self._workspace_paths & workspaces
@@ -314,18 +323,14 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
             provider_hash = provider_authority_reader()
             if provider_hash is not None:
                 observed["mcp_provider_catalog_hash"] = provider_hash
-        # Rust derives the blocked-request mode and the MCP relay harness views
-        # from the same request that composes the policy.
-        policy, blocked_request_mode, harnesses = compose_native_publication(tuple(configs), observed=observed)
+        # Rust derives the publication settings from the same configs it composes into policy.
+        policy, blocked_request_mode, harnesses, settings = compose_native_publication_with_settings(
+            tuple(configs), observed=observed, guard_home=self.guard_home
+        )
         self._compiled_blocked_request_mode = blocked_request_mode
-        self._compiled_structured_output_view = uniform_structured_output_view(configs)
         self._compiled_mcp_relay_harnesses = harnesses
-        # The sidecar signs these beside the postures compiled here, so a
-        # bridge whose daemon is down ends Watch when the daemon would have.
-        try:
-            self._compiled_watch_ends = compose_watch_revert_deadlines(configs)
-        except (ConfigFileTrustError, OSError, RuntimeError, ValueError):
-            self._compiled_watch_ends = None
+        self._compiled_structured_output_view = settings.structured_output
+        self._compiled_watch_ends = settings.watch_ends
         return policy
 
     def warm_first_publication(self) -> None:
@@ -344,7 +349,9 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
                 return
             workspaces = frozenset(self._workspace_paths)
         try:
-            effective_native_policy_v3(self._compiled_effective_policy(workspaces=workspaces))
+            effective_native_policy_v3(
+                self._compiled_effective_policy(workspaces=workspaces), guard_home=self.guard_home
+            )
         except Exception:
             return
 

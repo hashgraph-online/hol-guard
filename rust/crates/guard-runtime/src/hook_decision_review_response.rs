@@ -34,7 +34,7 @@ use crate::blocked_request_mode::{
 };
 use crate::guard_store_json::py_strip;
 use crate::native_review_link::{
-    canonical_harness, native_review_reason, now_micros, without_raw_url, SIGNED_LINK_UNAVAILABLE,
+    agent_review_reason, canonical_harness, now_micros, without_raw_url, SIGNED_LINK_UNAVAILABLE,
 };
 
 const INVALID: &str = "native_hook_decision_payload_invalid";
@@ -69,16 +69,15 @@ pub(crate) fn paused_review(inputs: &PausedReviewInputsV1) -> PausedReviewV1 {
     })
 }
 
-/// `native_review_reason` with the daemon token of `guard_home` and the clock.
+/// `agent_review_reason` for `guard_home` at the current clock: signed with
+/// the daemon token unless a presence device is enrolled.
 fn signed_review_reason(
     guard_home: &str,
     harness: &str,
     reason: &str,
     url: &str,
 ) -> Option<String> {
-    let auth_token =
-        crate::daemon_policy_authority::load_guard_daemon_auth_token(Path::new(guard_home));
-    let linked = native_review_reason(harness, reason, url, auth_token.as_deref(), now_micros()?)?;
+    let linked = agent_review_reason(harness, reason, url, Path::new(guard_home), now_micros()?)?;
     Some(crate::desktop_review_link::with_desktop_link(
         linked,
         Path::new(guard_home),
@@ -161,7 +160,26 @@ fn respond(
         inputs.connector_is_local,
     );
     let request_id = inputs.request_id.as_deref().filter(|_| inputs.queued);
-    if let Some(id) = request_id.filter(|_| inputs.retry_reuses_approval) {
+    use crate::blocked_request_mode::NextStep;
+    let step =
+        if inputs.retry_reuses_approval && request_id.is_some_and(|id| !id.is_empty()) && links {
+            crate::blocked_request_mode::suggest_next_step(
+                &canonical_harness(&inputs.harness),
+                inputs.ask,
+                setup.is_some(),
+                result
+                    .get("reason_code")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                &inputs.guard_home,
+                &inputs.home_dir,
+                &mut reason,
+            )
+        } else {
+            NextStep::Wait
+        };
+    let redirected = step != NextStep::Wait;
+    if let Some(id) = request_id.filter(|_| inputs.retry_reuses_approval && !redirected) {
         let hint = approval_wait_hint_for_home(id, &inputs.guard_home, &inputs.home_dir);
         reason = py_strip(&format!("{reason} {hint}")).to_owned();
     }
@@ -175,7 +193,7 @@ fn respond(
         // A link shape the resident cannot sign leaves no raw URL behind, as
         // the direct lane does once a request is queued.
         reason = match link(&canonical_harness(&inputs.harness), &reason, url) {
-            Some(linked) => linked,
+            Some(linked) => crate::native_review_link::redirect_relay(linked, redirected),
             None => py_strip(&format!(
                 "{} {SIGNED_LINK_UNAVAILABLE}",
                 without_raw_url(&reason, url)
@@ -184,7 +202,9 @@ fn respond(
         };
     }
     let mut response = safe_alternative_block(&inputs.harness, result, &reason);
-    if let Some(id) = request_id.filter(|id| inputs.retry_reuses_approval && !id.is_empty()) {
+    if let Some(id) = request_id.filter(|id| {
+        inputs.retry_reuses_approval && !id.is_empty() && step != NextStep::Replacement
+    }) {
         response.insert(
             "approval_resume".to_owned(),
             json!({"request_id": id, "poll_path": format!("/v1/requests/{id}")}),

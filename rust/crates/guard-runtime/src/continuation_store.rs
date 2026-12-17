@@ -3,6 +3,9 @@ use crate::guard_store_db::{exec, query_one, runtime_error, value_error, StoreEr
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde_json::{json, Value};
 
+#[path = "continuation_admission.rs"]
+pub(crate) mod admission;
+
 fn string<'a>(args: &'a Value, key: &str) -> StoreResult<&'a str> {
     args[key]
         .as_str()
@@ -77,6 +80,64 @@ pub(crate) fn evaluate(args: &Value) -> super::runner_authority_op::KindResult {
         Err(_) => Err("native_runner_authority_continuation_store_unavailable"),
     }
 }
+
+pub(crate) fn finalize_current(
+    args: &Value,
+    guard_home: &str,
+) -> super::runner_authority_op::KindResult {
+    if !args.is_object() {
+        return Err(super::runner_authority_op::ERR_INVALID);
+    }
+    let mut args = args.clone();
+    args["guard_home"] = json!(guard_home);
+    args["call"] = json!("store_finalize_current");
+    evaluate(&args)
+}
+
+fn project_current(connection: &Connection, args: &Value) -> StoreResult<Value> {
+    let request_id = string(args, "request_id")?;
+    let operation =
+        crate::codex_live_operation::read(connection, request_id, args["cwd"].as_str())?;
+    let (operation, nonfinite) = operation.map_or((Value::Null, Vec::new()), |operation| {
+        (operation.carried, operation.nonfinite)
+    });
+    let prior = crate::codex_request_resume_store::resume(connection, request_id)?;
+    let fields = json!({
+        "request_id": request_id,
+        "action": args["action"],
+        "offer": args["offer"],
+        "result": args["result"],
+        "operation": operation,
+        "prior": prior,
+        "now": args["now"],
+        "claim_id": args["claim_id"],
+        "approval_decision": args["approval_decision"],
+    });
+    let mut finalization = crate::continuation_authority_op::finalize_for_store(&fields)
+        .map_err(StoreError::Invalid)?["finalization"]
+        .take();
+    finalization["metadata_nonfinite"] = Value::Array(nonfinite);
+    Ok(finalization)
+}
+
+// Resolve the winner while the same transaction still owns the snapshot.
+// A losing claimant must never publish its proposed evidence or notification.
+fn publication(args: &Value, prior: &Value, finalized: bool) -> StoreResult<Value> {
+    use crate::continuation_authority_op::{project, replay};
+    let mut fields = json!({"offer":args["offer"], "action":args["action"], "prior":prior});
+    let result = replay(&fields).map_err(StoreError::Invalid)?["result"].take();
+    if result.is_null() || (finalized && result["evidence_id"] != args["result"]["evidence_id"]) {
+        return runtime_error("continuation publication missing bound evidence");
+    }
+    fields["result"] = result;
+    let key = if finalized && args["claim_id"].is_string() {
+        "payload"
+    } else {
+        "replayed_payload"
+    };
+    Ok(project(&fields).map_err(StoreError::Invalid)?[key].take())
+}
+
 fn sqlite_exception(error: &rusqlite::Error) -> &'static str {
     // CPython Modules/_sqlite/util.c selects by the primary SQLite result code.
     let rusqlite::Error::SqliteFailure(code, _) = error else {
@@ -125,9 +186,17 @@ fn run(args: &Value) -> StoreResult<Value> {
         None
     };
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let output = match string(args, "call")? {
+    let mut output = match string(args, "call")? {
+        "store_begin" => admission::begin(&tx, args)?,
         "store_claim" => claim(&tx, args)?,
-        "store_finalize" => {
+        call @ ("store_finalize" | "store_finalize_current") => {
+            let current;
+            let args = if call == "store_finalize_current" {
+                current = project_current(&tx, args)?;
+                &current
+            } else {
+                args
+            };
             if !args["approval_decision"].is_null() {
                 let Some(material) = material else {
                     return Ok(json!({"finalized":false}));
@@ -147,12 +216,22 @@ fn run(args: &Value) -> StoreResult<Value> {
         }
         _ => return Err(StoreError::Invalid("continuation_call_invalid")),
     };
+    if args["call"] == "store_finalize_current"
+        && args["publish"] == true
+        // A live hook can complete as soon as we release the write lock.
+        // Leave provisional acknowledgments on the bound post-commit read path.
+        && !(output["finalized"] == true && args["result"]["status"] == "waiting")
+        && args["approval_decision"].is_null()
+    {
+        let prior = crate::codex_request_resume_store::resume(&tx, string(args, "request_id")?)?
+            .ok_or(StoreError::Invalid("continuation_resume_missing"))?;
+        output["publication"] = publication(args, &prior, output["finalized"] == true)?;
+    }
     if output.get("finalized") == Some(&Value::Bool(false)) {
         return Ok(output);
     }
     let changes = tx.total_changes();
     tx.commit()?;
-    let mut output = output;
     output["database_key"] = json!(database_key);
     output["outbox_generation"] = if changes > 0 {
         let exists = query_one(&connection,"select name from sqlite_master where type='table' and name='guard_review_outbox_wake_state'",&[])?;
@@ -212,7 +291,13 @@ fn claim(connection: &Connection, args: &Value) -> StoreResult<Value> {
             }
         }
     }
-    let claim_id = string(args, "new_claim_id")?;
+    let generated;
+    let claim_id = if args.get("new_claim_id").is_some() {
+        string(args, "new_claim_id")?
+    } else {
+        generated = format!("claim-{}", crate::guard_store_outbox_append::uuid4_hex()?);
+        &generated
+    };
     exec(connection,"insert into guard_continuation_claims (request_id,offer_hash,action,state,claimed_at,lease_expires_at,claim_id,evidence_id) values (?,?,?,'claimed',?,?,?,null) on conflict(request_id,offer_hash,action) do update set state='claimed',claimed_at=excluded.claimed_at,lease_expires_at=excluded.lease_expires_at,claim_id=excluded.claim_id,evidence_id=null",
         &[keys[0].clone(),keys[1].clone(),keys[2].clone(),json!(now),json!(expiry),json!(claim_id)])?;
     Ok(json!({"claim_id":claim_id}))

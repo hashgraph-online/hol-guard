@@ -349,7 +349,8 @@ fn an_unoffered_fact_is_refused_after_the_preview() {
 
 #[test]
 fn a_typed_key_is_hidden_and_the_person_confirms() {
-    let mut daemon = FakeDaemon::with(vec![connect_preview(), json!({"provider_id": PROVIDER})]);
+    let answer = json!({"summary": {"id": PROVIDER}});
+    let mut daemon = FakeDaemon::with(vec![connect_preview(), answer]);
     let mut prompt = terminal("synthetic-key-value\n", &["y\n"]);
     let outcome = drive(&["connect", PROVIDER], &mut daemon, &mut prompt);
     assert_eq!(outcome.code, 0, "{}", outcome.err);
@@ -481,9 +482,8 @@ fn a_test_lookup_trims_the_origin_and_waits_on_the_provider() {
 fn status_shows_settings_and_the_week_of_noise() {
     let answer = json!({
         "summary": {"id": PROVIDER, "state": "connected", "verified": false, "capabilities": []},
-        "shares": ["origin"],
+        "shares": ["origin"], "last_verified_at_ms": 1_764_892_800_000_i64,
         "settings": [{"capability": "browser.download", "effect": "observe", "require_fresh_check": true}],
-        "last_verified_at_ms": 1700,
         "noise": {"reviews": 4, "allowed_through": 1, "blocks": 2, "would_have_reviewed": 3,
                   "quieted_reason_codes": {"zeta": 1, "alpha": 2}},
     });
@@ -493,7 +493,7 @@ fn status_shows_settings_and_the_week_of_noise() {
         "provider.exampleshield  connected  unverified  no capabilities\n  \
          Shares: origin\n  Opt-in facts shared: none\n  \
          browser.download: observe, fresh check required\n  \
-         Key last verified: 1700\n  \
+         Key last verified: 2025-12-05 00:00:00 UTC\n  \
          Last 7 days: 4 reviews (1 allowed through), 2 blocks, 3 held back by observe\n  \
          Quieted to findings: alpha (2), zeta (1)\n"
     );

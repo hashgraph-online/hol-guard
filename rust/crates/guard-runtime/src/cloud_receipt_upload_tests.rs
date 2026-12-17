@@ -143,6 +143,42 @@ fn a_completed_backfill_at_the_same_level_stays_done() {
 }
 
 #[test]
+fn forward_and_historical_pages_resume_without_overlap() {
+    let store = FakeStore::new(vec![
+        ("latest_receipt_rowid", json!(500)),
+        (
+            "list_receipts_since_rowid",
+            json!([receipt(101), receipt(102)]),
+        ),
+        (
+            "list_receipts_for_command_detail_backfill",
+            json!([receipt(7)]),
+        ),
+    ]);
+    for (saved, expected) in [
+        (Value::Null, 101),
+        (json!({"level":"partial", "before_rowid": 50}), 50),
+        (json!({"level":"none", "before_rowid": 50}), 101),
+        (json!({"level":"partial", "before_rowid": 300}), 101),
+    ] {
+        let page = plan(
+            &|method, args| store.call(method, args),
+            Some(&json!({"last_rowid": 100})),
+            Some(&saved),
+            "partial",
+            "2026-11-19T00:00:00Z",
+        )
+        .unwrap();
+        let calls = store.calls.borrow();
+        assert_eq!(calls.last().unwrap().1["before_rowid"], expected);
+        assert_eq!(page.history_start.unwrap()["before_rowid"], expected);
+        assert_eq!(page.marker.unwrap()["before_rowid"], 7);
+        assert_eq!(page.rows.len(), 3);
+        assert!(!page.cursor_ids.contains("r-7"));
+    }
+}
+
+#[test]
 fn an_empty_backfill_page_completes_the_walk() {
     let store = FakeStore::new(vec![(
         "list_receipts_for_command_detail_backfill",
@@ -390,4 +426,21 @@ fn a_context_only_request_is_one_body_without_receipts() {
         body["syncContext"]["fleetPosture"],
         json!({"mode": "delta"})
     );
+}
+
+#[test]
+fn every_sync_reports_the_browser_contract_revision() {
+    let request: UploadRequest = serde_json::from_value(json!({
+        "redactionLevel": "full",
+        "deviceId": "device-1",
+        "deviceName": "Device",
+        "now": "2026-11-19T00:00:00Z",
+        "syncContext": {"deviceId": "device-1", "browserContractRevision": 99},
+    }))
+    .unwrap();
+    assert_eq!(
+        request.sync_context["browserContractRevision"],
+        json!(guard_contracts::BROWSER_CONTRACT_REVISION)
+    );
+    assert_eq!(request.sync_context["deviceId"], json!("device-1"));
 }

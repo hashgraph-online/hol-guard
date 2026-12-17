@@ -6,10 +6,15 @@ clients keep the tests driving the resident's per-kind answers directly.
 
 from __future__ import annotations
 
+import hashlib
 import os
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
+import pytest
+
+from codex_plugin_scanner.guard import native_restricted_pytest
 from codex_plugin_scanner.guard.native_restricted_pytest import restricted_native
 from codex_plugin_scanner.guard.runtime.restricted_package_test import KIND_NAMES
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
@@ -61,6 +66,21 @@ _PROFILES = {
 }
 
 
+def chain_reason(module: str) -> str:
+    path = Path(__file__).resolve().parents[1] / f"rust/crates/guard-command/src/pretool/{module}.rs"
+    body = path.read_text(encoding="utf-8").split("const REASON_TEXT: &str = concat!(", 1)[1].split("\n);", 1)[0]
+    return "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', body))
+
+
+def _chain(receipt: dict[str, object]) -> str:
+    if contained_expectation_reply({"route": receipt})["route"] != "workspace":
+        return "reject"
+    for module, kind in (("contained_publish", "publish"), ("contained_worktree_add", "worktree")):
+        if receipt.get("reason_sha256") == hashlib.sha256(chain_reason(module).encode()).hexdigest():
+            return kind
+    return "sandbox"
+
+
 def contained_expectation_reply(fields: object) -> dict[str, str]:
     """A stand-in resident's `contained_expectation` answer, for tests that fake every other reading.
 
@@ -70,6 +90,50 @@ def contained_expectation_reply(fields: object) -> dict[str, str]:
     """
 
     assert isinstance(fields, dict)
+    if "evidence" in fields:
+        request = fields["evidence"]
+        role, current = request["role"], request["current"]
+        if role == "chain":
+            return {"evidence": _chain(current)}
+        if role == "recheck":
+            first = request["first"]
+            if _chain(current) == "reject":
+                return {"evidence": "reject"}
+            same = (
+                _chain(current) == _chain(first)
+                and current["command_binding_digest"] == first["command_binding_digest"]
+            )
+            return {"evidence": "same" if same else "changed"}
+        assert role in ("host", "windows_reader")
+        actions = ("allow", "warn") if role == "windows_reader" else ("allow",)
+        allowed = (
+            current.get("decision") == "allow"
+            and current.get("policy_action") in actions
+            and current.get("observe_mode", False) is False
+        )
+        return {"evidence": "allow" if allowed else "reject"}
+    if "route" in fields:
+        receipt = fields["route"]
+        if receipt.get("observe_mode", False) is not False:
+            return {"route": "other"}
+        if receipt.get("decision") == "allow" and receipt.get("policy_action", "allow") == "allow":
+            return {"route": "plain"}
+        profile = receipt.get("required_execution_profile")
+        if (
+            receipt.get("decision") != "deny"
+            or receipt.get("policy_action") != "sandbox-required"
+            or not isinstance(profile, str)
+        ):
+            return {"route": "other"}
+        digest = receipt.get("command_binding_digest")
+        if (
+            profile == "workspace-contained-v1"
+            and receipt.get("reason_code") == "native_workspace_containment_required"
+            and isinstance(digest, str)
+            and digest
+        ):
+            return {"route": "workspace"}
+        return {"route": "contained"}
     kind, plan_profile, command = fields["kind"], fields["plan_profile"], fields["command"]
     if kind == "inline_eval" and plan_profile == "node-eval-readonly-v1":
         # `contained_argv::program_name`: the platform's own file name, and an
@@ -84,4 +148,54 @@ def contained_expectation_reply(fields: object) -> dict[str, str]:
         )
     else:
         reason = _EXPECTATIONS[(kind, plan_profile)]
-    return {"reason": reason, "profile": _PROFILES[reason]}
+    check = fields["check"]
+    receipt = check["receipt"]
+    if receipt.get("observe_mode", False) is not False:
+        return {"outcome": "reject"}
+    role = check["role"]
+    action = receipt.get("policy_action")
+    profile = _PROFILES[reason]
+    if role == "package":
+        reason, profile = "native_package_test_readonly_containment_required", "package-test-readonly-v1"
+    elif role == "capability":
+        if receipt.get("decision") == action == "allow":
+            return {"outcome": "accept"}
+        if kind != "vitest" and (kind, plan_profile) != ("node_tool", "node-build-output-v1"):
+            return {"outcome": "reject"}
+        reason = _EXPECTATIONS[("vitest", None)]
+        profile = _PROFILES[reason]
+    else:
+        assert role == "planned"
+    if (
+        receipt.get("decision") == "deny"
+        and action == "sandbox-required"
+        and receipt.get("reason_code") == reason
+        and receipt.get("required_execution_profile") == profile
+    ):
+        return {"outcome": "accept"}
+    pending = action == "block" and isinstance(receipt.get("approval_resume"), dict)
+    if role != "capability" and (action in ("review", "sandbox-required") or pending):
+        return {"outcome": "retry_wrapped"}
+    return {"outcome": "reject"}
+
+
+def stub_receipt_routes(monkeypatch: pytest.MonkeyPatch, *, base_plan: bool = False) -> None:
+    """Keep mocked workspace launches independent of a running resident."""
+    if base_plan:
+        from codex_plugin_scanner.guard.runtime import restricted_workspace
+
+        monkeypatch.setattr(restricted_workspace, "link_private_caches", lambda *_: None)
+    original = native_restricted_pytest.restricted_native
+
+    def native(operation: str, fields: dict[str, object], expected: type) -> object:
+        if operation == "contained_expectation" and ("route" in fields or "evidence" in fields):
+            return contained_expectation_reply(fields)
+        if base_plan and operation == "workspace_grant_script_roots":
+            plan = fields["plan"]
+            assert fields["expected"] is None and isinstance(plan, dict)
+            assert plan["grant_identity_hash"] is None and plan["capabilities"] == []
+            assert plan["read_only_roots"] == []
+            return []
+        return original(operation, fields, expected)
+
+    monkeypatch.setattr(native_restricted_pytest, "restricted_native", native)

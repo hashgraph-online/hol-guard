@@ -13,10 +13,9 @@ use super::profiles::workspace_profile::{
     bare_head_pattern, git_exec_pattern, protected_patterns, ref_store_repository_pattern,
 };
 use super::workspace_linked::LinkedGit;
+use super::workspace_overlay_paths::{copy_hashing, open_beneath};
 use super::*;
 use regex::Regex;
-use serde::Deserialize;
-use serde_json::{json, Value};
 use std::fs::{FileTimes, OpenOptions};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt};
 
@@ -24,23 +23,7 @@ pub(crate) const WRITE_DENIED_REASON_CODE: &str = "workspace_contained_write_den
 /// Entries checked across the upper layer and every removed directory.
 const MAX_ENTRIES: usize = 500_000;
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Input {
-    workspace: PathBuf,
-    upper: PathBuf,
-    write_denials: Vec<PathBuf>,
-    /// A linked worktree's shared Git directory and its overlay upper layer.
-    #[serde(default)]
-    linked_git: Option<LinkedGit>,
-    #[serde(default)]
-    shared_upper: Option<PathBuf>,
-    /// Added to every request by the Python bridge; unused here.
-    #[serde(default, rename = "search_path")]
-    _search_path: String,
-}
-
-fn invalid() -> RestrictedPytestError {
+pub(super) fn invalid() -> RestrictedPytestError {
     RestrictedPytestError::new(
         PYTEST_INVALID_COMMAND_REASON_CODE,
         "Invalid workspace sandbox request.",
@@ -62,7 +45,7 @@ fn failed() -> RestrictedPytestError {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     Whiteout,
     /// A directory whose lower contents are hidden or that has no lower.
     NewDirectory,
@@ -72,9 +55,9 @@ enum Kind {
     Symlink,
 }
 
-struct Change {
-    relative: PathBuf,
-    kind: Kind,
+pub(super) struct Change {
+    pub(super) relative: PathBuf,
+    pub(super) kind: Kind,
 }
 
 struct Denials {
@@ -86,6 +69,44 @@ struct Denials {
     own_heads: Vec<PathBuf>,
     /// When set, the only paths a change may touch.
     only: Option<Regex>,
+    /// Whether the workspace's disk folds case, so prefixes compare folded.
+    fold: bool,
+}
+
+/// `path` lowercased, for comparisons that hold on a case-insensitive disk.
+fn folded(path: &Path) -> PathBuf {
+    PathBuf::from(path.to_string_lossy().to_lowercase())
+}
+
+/// Whether `workspace` is on a disk that folds case: the same directory
+/// answers to its path with every letter's case flipped. A path with no
+/// letters cannot tell, so it is read as folding, the stricter reading.
+#[cfg(not(unix))]
+fn folds_case(_workspace: &Path) -> bool {
+    true
+}
+
+#[cfg(unix)]
+fn folds_case(workspace: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let text = workspace.to_string_lossy();
+    let flipped: String = text
+        .chars()
+        .map(|c| {
+            if c.is_ascii_lowercase() {
+                c.to_ascii_uppercase()
+            } else {
+                c.to_ascii_lowercase()
+            }
+        })
+        .collect();
+    if flipped == text {
+        return true;
+    }
+    match (std::fs::metadata(workspace), std::fs::metadata(&flipped)) {
+        (Ok(named), Ok(other)) => named.dev() == other.dev() && named.ino() == other.ino(),
+        _ => false,
+    }
 }
 
 fn compiled(sources: &[String]) -> Result<Vec<Regex>, RestrictedPytestError> {
@@ -103,9 +124,14 @@ impl Denials {
         ];
         sources.extend(protected_patterns(workspace)?);
         sources.extend(patterns());
+        let fold = folds_case(workspace);
         Ok(Self {
             patterns: compiled(&sources)?,
-            prefixes: prefixes.to_vec(),
+            prefixes: prefixes
+                .iter()
+                .map(|prefix| if fold { folded(prefix) } else { prefix.clone() })
+                .collect(),
+            fold,
             head: Regex::new(&bare_head_pattern(workspace)?).map_err(|_| invalid())?,
             own_heads: vec![
                 workspace.join(".git/HEAD"),
@@ -124,6 +150,7 @@ impl Denials {
             head: Regex::new(&bare_head_pattern(linked.checkout())?).map_err(|_| invalid())?,
             own_heads: linked.heads(),
             only: Some(Regex::new(&linked.overlay_pattern()?).map_err(|_| invalid())?),
+            fold: true,
         })
     }
 
@@ -132,11 +159,19 @@ impl Denials {
     /// also prevents.
     fn denies(&self, path: &Path) -> bool {
         let text = path.to_string_lossy();
+        // A case-insensitive workspace names one denied path many ways, so
+        // there the prefixes compare case-folded and hold every spelling; on
+        // a case-sensitive one a differently spelled name is another path.
+        let path_folded = if self.fold {
+            folded(path)
+        } else {
+            path.to_path_buf()
+        };
         self.patterns.iter().any(|pattern| pattern.is_match(&text))
             || self
                 .prefixes
                 .iter()
-                .any(|prefix| path.starts_with(prefix) || prefix.starts_with(path))
+                .any(|prefix| path_folded.starts_with(prefix) || prefix.starts_with(&path_folded))
             || (self.head.is_match(&text) && !self.own_heads.iter().any(|own| path == own))
             || self.only.as_ref().is_some_and(|only| !only.is_match(&text))
     }
@@ -166,7 +201,10 @@ fn overlay_attribute(_path: &Path, _name: &str) -> Option<Vec<u8>> {
 /// Every entry in the upper layer, parents before children. Fails on an
 /// entry this overlay should never produce: a device, socket or FIFO, a
 /// redirect, metacopy or attribute whiteout, or an unknown opaque value.
-fn changes(upper: &Path, workspace: &Path) -> Result<Vec<Change>, RestrictedPytestError> {
+pub(super) fn changes(
+    upper: &Path,
+    workspace: &Path,
+) -> Result<Vec<Change>, RestrictedPytestError> {
     let mut result = Vec::new();
     // Below a new or opaque directory the kernel never reads the lower
     // layer, so a lower directory at the same path says nothing.
@@ -298,58 +336,24 @@ fn stage(
     Err(failed())
 }
 
-/// Move a staged entry over `target`, removing a directory there first.
-fn commit(staging: &Path, target: &Path) -> Result<(), RestrictedPytestError> {
-    if target.symlink_metadata().is_ok_and(|lower| lower.is_dir()) {
-        if let Err(error) = remove(target) {
-            let _ = fs::remove_file(staging);
-            return Err(error);
-        }
-    }
-    fs::rename(staging, target).map_err(|_| {
-        let _ = fs::remove_file(staging);
-        failed()
-    })
-}
-
-fn copy_file(source: &Path, target: &Path) -> Result<(), RestrictedPytestError> {
-    let metadata = source.symlink_metadata().map_err(|_| failed())?;
-    let staging = stage(target, |path| {
-        let mut output = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .custom_flags(libc::O_NOFOLLOW)
-            .mode(0o600)
-            .open(path)?;
-        let written = std::io::copy(
-            &mut crate::pretool::regular_file::open_regular(source)?,
-            &mut output,
-        )
-        .and_then(|_| output.set_permissions(fs::Permissions::from_mode(metadata.mode() & 0o777)))
-        .and_then(|_| output.set_times(FileTimes::new().set_modified(metadata.modified()?)));
-        if let Err(error) = written {
-            let _ = fs::remove_file(path);
-            // Any failure after creation must not read as a name collision.
-            return Err(std::io::Error::other(error));
-        }
-        Ok(())
-    })?;
-    commit(&staging, target)
-}
-
-fn copy_symlink(source: &Path, target: &Path) -> Result<(), RestrictedPytestError> {
-    let destination = fs::read_link(source).map_err(|_| failed())?;
-    let staging = stage(target, |path| {
-        std::os::unix::fs::symlink(&destination, path)
-    })?;
-    commit(&staging, target)
-}
-
+/// Apply one change. A file or symlink returns the state it installed.
 fn apply_change(
     change: &Change,
     upper: &Path,
     workspace: &Path,
-) -> Result<(), RestrictedPytestError> {
+) -> Result<Option<String>, RestrictedPytestError> {
+    apply_change_to(change, upper, workspace, false)
+}
+
+/// Apply one change, with `exclusive` only onto a free name: nothing at the
+/// target is removed or replaced, so an entry the host made there since the
+/// caller checked it stays and the change fails.
+fn apply_change_to(
+    change: &Change,
+    upper: &Path,
+    workspace: &Path,
+    exclusive: bool,
+) -> Result<Option<String>, RestrictedPytestError> {
     let source = upper.join(&change.relative);
     let target = workspace.join(&change.relative);
     // Each parent is an earlier change that left a real directory.
@@ -361,23 +365,27 @@ fn apply_change(
         return Err(failed());
     }
     match change.kind {
-        Kind::Whiteout => remove(&target),
+        Kind::Whiteout if exclusive => Ok(None),
+        Kind::Whiteout => remove(&target).map(|()| None),
         Kind::Directory => target
             .symlink_metadata()
             .ok()
             .filter(|metadata| metadata.is_dir())
-            .map(|_| ())
+            .map(|_| None)
             .ok_or_else(failed),
         Kind::NewDirectory => {
-            remove(&target)?;
+            if !exclusive {
+                remove(&target)?;
+            }
             let mode = source.symlink_metadata().map_err(|_| failed())?.mode() & 0o777;
             fs::DirBuilder::new()
                 .mode(mode | 0o700)
                 .create(&target)
+                .map(|()| None)
                 .map_err(|_| failed())
         }
-        Kind::File => copy_file(&source, &target),
-        Kind::Symlink => copy_symlink(&source, &target),
+        Kind::File => copy_file(upper, &change.relative, &target, exclusive).map(Some),
+        Kind::Symlink => copy_symlink(&source, &target, exclusive).map(Some),
     }
 }
 
@@ -394,11 +402,23 @@ pub(crate) fn apply(
 
 /// [`apply`], and for a linked worktree also `shared`'s upper layer to its
 /// shared Git directory. Both layers are checked before either is applied.
+#[cfg(test)]
 pub(crate) fn apply_linked(
     upper: &Path,
     workspace: &Path,
     write_denials: &[PathBuf],
     shared: Option<(&LinkedGit, &Path)>,
+) -> Result<usize, RestrictedPytestError> {
+    check_linked(upper, workspace, write_denials, shared, true)
+}
+
+/// [`apply_linked`]'s checks; the layers are applied only when `write` is set.
+pub(super) fn check_linked(
+    upper: &Path,
+    workspace: &Path,
+    write_denials: &[PathBuf],
+    shared: Option<(&LinkedGit, &Path)>,
+    write: bool,
 ) -> Result<usize, RestrictedPytestError> {
     let mut layers = vec![(upper, workspace, Denials::new(workspace, write_denials)?)];
     if let Some((linked, shared_upper)) = shared {
@@ -409,6 +429,9 @@ pub(crate) fn apply_linked(
         let changes = changes(upper, root)?;
         validate(&changes, root, denials)?;
         checked.push(changes);
+    }
+    if !write {
+        return Ok(checked.iter().map(Vec::len).sum());
     }
     let mut count = 0;
     for ((upper, root, _), changes) in layers.iter().zip(&checked) {
@@ -459,35 +482,15 @@ pub(crate) fn probe_changes(upper: &Path) -> Option<bool> {
     )
 }
 
-pub(super) fn evaluate(operation: &str, input: &Value) -> Option<Value> {
-    if operation != "apply_workspace_overlay" {
-        return None;
-    }
-    let result = serde_json::from_value::<Input>(input.clone())
-        .map_err(|_| invalid())
-        .and_then(|input| {
-            if !input.workspace.is_absolute()
-                || !input.upper.is_absolute()
-                || input.upper.starts_with(&input.workspace)
-                || input.workspace.starts_with(&input.upper)
-            {
-                return Err(invalid());
-            }
-            let shared = match (&input.linked_git, &input.shared_upper) {
-                (None, None) => None,
-                (Some(linked), Some(upper)) => Some((
-                    linked.with_layers(&input.workspace, &[upper], &[&input.upper])?,
-                    upper.as_path(),
-                )),
-                _ => return Err(invalid()),
-            };
-            apply_linked(&input.upper, &input.workspace, &input.write_denials, shared)
-        });
-    Some(match result {
-        Ok(count) => json!({"value": {"applied": count}}),
-        Err(error) => crate::restricted_command::error_reply(error),
-    })
-}
+#[path = "workspace_overlay_install.rs"]
+mod install;
+use install::{copy_file, copy_symlink, rename_new};
+
+#[path = "workspace_overlay_session.rs"]
+pub(super) mod session;
+
+#[cfg(test)]
+use super::workspace_overlay_op::evaluate;
 
 #[cfg(test)]
 #[path = "workspace_overlay_tests.rs"]

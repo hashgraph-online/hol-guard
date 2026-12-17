@@ -183,6 +183,66 @@ fn recursive_removal_runs_in_the_sandbox_only_for_ignored_or_missing_targets() {
     ] {
         assert_ne!(reason(command), CONTAINED, "{command}");
     }
+    // A file added with `--force` inside the ignored tree is still work Git
+    // tracks, so the tree keeps its review.
+    std::fs::write(repo.join("dist/keep.js"), "1").unwrap();
+    assert!(std::process::Command::new("git")
+        .current_dir(&repo)
+        .args(["add", "--force", "dist/keep.js"])
+        .status()
+        .unwrap()
+        .success());
+    assert_ne!(reason("rm -rf dist"), CONTAINED);
+    // A cache that ignores its own contents, as pytest writes it, holds
+    // nothing Git keeps although `check-ignore` does not name the folder.
+    let cache = repo.join(".pytest_cache");
+    std::fs::create_dir_all(cache.join("v/cache")).unwrap();
+    std::fs::write(cache.join(".gitignore"), "# Created by pytest.\n*\n").unwrap();
+    std::fs::write(cache.join("v/cache/lastfailed"), "{}").unwrap();
+    for command in [
+        "rm -rf .pytest_cache",
+        "rm -rf .pytest_cache && npm run build",
+        "rm -rf .pytest_cache; npm run build",
+        // A walk rooted at the cache removes what `rm -r` of it would.
+        "find .pytest_cache -type f -delete",
+        "find .pytest_cache -type f -delete; true",
+        "find ./.pytest_cache/ -delete",
+    ] {
+        let got = reason(command);
+        if host() {
+            assert_eq!(got, CONTAINED, "{command}");
+        } else {
+            assert_ne!(got, CONTAINED, "{command}");
+        }
+    }
+    // A file its rules leave visible is work, and so is a tracked one.
+    std::fs::write(cache.join(".gitignore"), "*\n!notes.md\n").unwrap();
+    std::fs::write(cache.join("notes.md"), "draft").unwrap();
+    assert_ne!(reason("rm -rf .pytest_cache"), CONTAINED);
+    assert_ne!(reason("find .pytest_cache -type f -delete"), CONTAINED);
+    std::fs::write(cache.join(".gitignore"), "*\n").unwrap();
+    assert!(std::process::Command::new("git")
+        .current_dir(&repo)
+        .args(["add", "--force", ".pytest_cache/notes.md"])
+        .status()
+        .unwrap()
+        .success());
+    assert_ne!(reason("rm -rf .pytest_cache && npm run build"), CONTAINED);
+    assert_ne!(
+        reason("find .pytest_cache -type f -delete; true"),
+        CONTAINED
+    );
+    // A regular file that only carries a cache name is work, whether Git
+    // tracks it or merely sees it.
+    std::fs::write(repo.join("__pycache__"), "notes").unwrap();
+    assert_ne!(reason("find __pycache__ -delete"), CONTAINED);
+    assert!(std::process::Command::new("git")
+        .current_dir(&repo)
+        .args(["add", "--force", "__pycache__"])
+        .status()
+        .unwrap()
+        .success());
+    assert_ne!(reason("find __pycache__ -delete"), CONTAINED);
     let _ = std::fs::remove_dir_all(&root);
 }
 

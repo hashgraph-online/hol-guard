@@ -30,6 +30,14 @@ pub(crate) fn exact_shape(text: &str, workspace: &Path) -> Option<Shape> {
 }
 
 fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
+    // `python3 - <<PY` with a body the shell cannot expand runs the bytes
+    // `python3 - <<'PY'` runs, and the decision judged it quoted.
+    if let Some(shape) = super::generic::inert_unquoted_heredocs::quoted(text)
+        .and_then(|projected| reading_shape(&projected, workspace, round))
+        .filter(runs_whole)
+    {
+        return Some(shape);
+    }
     // A command that is nothing but a list of groups models no command of its
     // own. It is read as the list it runs below, not here.
     if !crate::parser_segments::command_has_top_level_group_list(text) {
@@ -48,12 +56,16 @@ fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
         // The sandbox runs the raw text, where the real `cat` or `printf`
         // prints exactly the text the projection already wrote, so the words
         // the projection names are the words that run. Only those forms are
-        // read here: `cat` and `printf` are the commands the projection judges
-        // for them, so any other substitution leaves the text without a shape.
-        if let Some(shape) =
-            chain_literals::inert::project(text, |body| body == "cat" || body == "printf")
-                .and_then(|projected| reading_shape(&projected, workspace, round))
-                .filter(runs_whole)
+        // read here, so any other substitution leaves the text without a shape.
+        // `git commit -m "$(git log -1 --format=%B)..."` is the third form:
+        // the real `git log` prints the last message into the same slot, a
+        // value Git only ever reads as message text, and the read itself runs
+        // inside the same sandbox.
+        if let Some(shape) = chain_literals::inert::project(text, |body| {
+            body == "cat" || body == "printf" || chain_literals::inert::logged_message(body)
+        })
+        .and_then(|projected| reading_shape(&projected, workspace, round))
+        .filter(runs_whole)
         {
             return Some(shape);
         }

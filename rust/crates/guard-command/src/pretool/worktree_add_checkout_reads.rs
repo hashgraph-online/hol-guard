@@ -180,9 +180,11 @@ pub(super) fn proven_checkout_read(
         {
             return false;
         }
-        let path = names
-            .iter()
-            .fold(root.clone(), |path, name| path.join(name));
+        let path = spelled(
+            names
+                .iter()
+                .fold(root.clone(), |path, name| path.join(name)),
+        );
         let Some(path) = path.to_str() else {
             return false;
         };
@@ -199,7 +201,8 @@ pub(super) fn proven_checkout_read(
             .all(|argument| argument.starts_with('-'))
         && entry(&[]) == Some(CheckoutEntry::Plain)
     {
-        let Some(path) = root.to_str() else {
+        let path = spelled(root.clone());
+        let Some(path) = path.to_str() else {
             return false;
         };
         through = true;
@@ -364,6 +367,14 @@ enum Placement {
     Outside,
     Inside(Vec<String>),
     Refused,
+}
+
+/// The path a screen reads in place of the checkout path: the drive spelling
+/// of a Windows verbatim path (`\\?\C:\...` becomes `C:\...`), the form an
+/// agent writes. The listing screen refuses `?` as a wildcard. Elsewhere
+/// the path is unchanged.
+fn spelled(path: std::path::PathBuf) -> std::path::PathBuf {
+    crate::runtime_read_paths::strip_verbatim_prefix(path)
 }
 
 /// Where `argument` points: an option, a path outside the checkout, or the

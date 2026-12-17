@@ -10,6 +10,9 @@ use std::path::Path;
 
 #[path = "approval_enrollment_platform.rs"]
 mod platform;
+#[cfg(any(target_os = "macos", test))]
+#[path = "approval_enrollment_secret_cache.rs"]
+mod secret_cache;
 #[path = "approval_enrollment_state.rs"]
 mod state;
 #[cfg(not(test))]
@@ -271,7 +274,7 @@ where
         #[cfg(windows)]
         _directory_binding: opened.directory_binding,
     };
-    operation()
+    platform::run_locked_operation(operation)
 }
 
 pub(super) fn account_for_state_base(state_base: &Path) -> Result<String, String> {

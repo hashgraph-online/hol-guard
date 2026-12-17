@@ -41,10 +41,37 @@ pub(crate) struct BrowserPageV1 {
     /// On a site other than the one a grant last covered (`mcp_relay_browser_page.rs`).
     #[serde(default)]
     pub(crate) left_granted_site: bool,
+    /// On a site the session first reached partway through the task (`mcp_relay_browser_page.rs`).
+    #[serde(default)]
+    pub(crate) reached_mid_task: bool,
     /// BP-T086: the SHA-256 hashes of the scripts the confirmed page's main document loaded, as
     /// the protocol relay inventoried them. Empty when unknown.
     #[serde(default)]
     pub(crate) script_hashes: Vec<String>,
+}
+
+impl BrowserPageV1 {
+    /// BP-T062: mark an intent whose site came from this page as off the site a grant last
+    /// covered ("Outside the site you allowed") or first reached partway through the task
+    /// ("First visit in this task"). An intent that names its own site is left alone.
+    pub(crate) fn mark_intent(&self, intent: &mut Value) {
+        let Some(intent) = intent.as_object_mut() else {
+            return;
+        };
+        if intent.get("origin_source").and_then(Value::as_str)
+            != Some(crate::browser_page_scope::PAGE_ORIGIN_SOURCE)
+        {
+            return;
+        }
+        for (flag, set) in [
+            ("left_granted_site", self.left_granted_site),
+            ("first_visit_in_task", self.reached_mid_task),
+        ] {
+            if set {
+                intent.insert(flag.to_owned(), Value::Bool(true));
+            }
+        }
+    }
 }
 
 /// The decision source of an allow a temporary grant gave.
@@ -115,6 +142,24 @@ pub(super) fn check(request: &McpRelayDecideRequestV1, unpaged: Resolved) -> Che
         Some(answer) => Checked::Probe(answer),
         None => Checked::Unpaged(Box::new(unpaged)),
     }
+}
+
+/// BP-T057: the page probe to send for a reviewed call when the relay knows no page. A driver
+/// whose ordinary answers name no page leaves the relay without one, so without this a site grant
+/// could never cover its calls that carry no URL. The relay asks only when it has no page, no call
+/// in flight and no probe answer for this call, so the call is decided again at most once, with the
+/// page the probe confirmed or with none.
+pub(super) fn probe_unknown(
+    request: &McpRelayDecideRequestV1,
+    decision: &crate::mcp_tool_policy_decision::Decision,
+) -> Option<Answer> {
+    if request.browser_page.is_some()
+        || !request.browser_page_probe
+        || decision.action != GuardAction::Review
+    {
+        return None;
+    }
+    probe(request)
 }
 
 /// The page probe the first-party profile that claims this call declares.

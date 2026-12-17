@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 use crate::cloud_request_text::first_optional_string;
 use crate::codex_app_server_socket::{exchange, Failure};
 
-const THREAD_ID_KEYS: [&str; 5] = [
+pub(crate) const THREAD_ID_KEYS: [&str; 5] = [
     "codex_thread_id",
     "thread_id",
     "threadId",
@@ -25,8 +25,7 @@ const THREAD_ID_KEYS: [&str; 5] = [
 ];
 /// What a recorded target may call its thread when only its reachability is
 /// asked: the continuation's keys, and the two conversation spellings.
-#[cfg(unix)]
-const TARGET_THREAD_ID_KEYS: [&str; 7] = [
+pub(crate) const TARGET_THREAD_ID_KEYS: [&str; 7] = [
     "codex_thread_id",
     "thread_id",
     "threadId",
@@ -405,6 +404,7 @@ pub(crate) fn default_socket_available(
 pub(crate) fn target_reachable(
     request: &ContinueRequest<'_>,
     metadata: &Map<String, Value>,
+    deadline: Option<Instant>,
 ) -> bool {
     let Some(thread_id) = first_optional_string(metadata, &TARGET_THREAD_ID_KEYS) else {
         return false;
@@ -418,13 +418,13 @@ pub(crate) fn target_reachable(
         None => roots.default_socket(first_optional_string(metadata, &CODEX_HOME_KEYS)),
     };
     socket.is_some_and(|socket| {
-        roots.is_safe(&socket)
-            && is_trusted_socket(&socket)
-            && crate::codex_app_server_socket::connect(
-                &socket,
-                Instant::now() + Duration::from_millis(200),
-            )
-            .is_ok()
+        if !roots.is_safe(&socket) || !is_trusted_socket(&socket) {
+            return false;
+        }
+        let now = Instant::now();
+        let limit = now + Duration::from_millis(200);
+        let until = deadline.unwrap_or(limit).min(limit);
+        now < until && crate::codex_app_server_socket::connect(&socket, until).is_ok()
     })
 }
 
@@ -432,6 +432,7 @@ pub(crate) fn target_reachable(
 pub(crate) fn target_reachable(
     _request: &ContinueRequest<'_>,
     _metadata: &Map<String, Value>,
+    _deadline: Option<Instant>,
 ) -> bool {
     false
 }

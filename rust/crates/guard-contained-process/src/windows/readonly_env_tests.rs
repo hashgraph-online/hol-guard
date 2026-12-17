@@ -109,10 +109,13 @@ fn stages_an_outside_environment_beside_the_snapshot() {
         stage_executable: false,
         staged_environment: Some(StagedEnvironment {
             source: &environment,
+            executable: None,
             withhold: &withhold,
             max_entries: 100,
             max_bytes: 1024 * 1024,
         }),
+        git_metadata: None,
+        winsock: false,
     })
     .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -125,4 +128,75 @@ fn stages_an_outside_environment_beside_the_snapshot() {
     assert!(stdout.contains("staged-sentinel"), "{stdout}");
     assert!(stdout.contains("False"), "{stdout}");
     assert!(environment.join(".env").is_file());
+}
+
+/// A caller cannot know the staging folder before the run begins, so it names
+/// the staged environment and the private temp folder by marker; the runner
+/// fills them in, and leaves every other value alone.
+#[test]
+fn environment_markers_name_the_staged_folders_once_they_exist() {
+    let staged = Path::new(r"C:\stage\environment");
+    let temp = Path::new(r"C:\stage\tmp");
+    let mut environment = vec![
+        (
+            OsString::from("PATH"),
+            OsString::from(format!("{ENVIRONMENT_FOLDER}\\bin;C:\\Windows")),
+        ),
+        (
+            OsString::from("CARGO_TARGET_DIR"),
+            OsString::from(format!("{TEMPORARY_FOLDER}\\target")),
+        ),
+        (OsString::from("PLAIN"), OsString::from("value")),
+    ];
+    anchor_folders(&mut environment, staged, temp);
+    let value = |name: &str| {
+        environment
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.to_string_lossy().into_owned())
+            .unwrap()
+    };
+    assert_eq!(value("PATH"), r"C:\stage\environment\bin;C:\Windows");
+    assert_eq!(value("CARGO_TARGET_DIR"), r"C:\stage\tmp\target");
+    assert_eq!(value("PLAIN"), "value");
+}
+
+/// Markers are filled in values that are not valid Unicode, and the staged
+/// folder's own spelling is never mistaken for a marker.
+#[test]
+fn environment_markers_are_filled_without_decoding_the_value() {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    let staged = Path::new(r"C:\stage\environment");
+    // A parent folder named like a marker, and one unpaired surrogate.
+    let temp = Path::new(r"C:\{hol-guard-environment}\tmp");
+    let mut wide: Vec<u16> = format!("{ENVIRONMENT_FOLDER}\\bin;")
+        .encode_utf16()
+        .collect();
+    wide.push(0xD800);
+    wide.extend(format!(";{TEMPORARY_FOLDER}").encode_utf16());
+    let mut environment = vec![(OsString::from("PATH"), OsString::from_wide(&wide))];
+    anchor_folders(&mut environment, staged, temp);
+    let mut expected: Vec<u16> = r"C:\stage\environment\bin;".encode_utf16().collect();
+    expected.push(0xD800);
+    expected.extend(r";C:\{hol-guard-environment}\tmp".encode_utf16());
+    let got: Vec<u16> = environment[0].1.encode_wide().collect();
+    assert_eq!(got, expected);
+}
+
+/// The generated home and temp folders keep the names they were given, even
+/// when the staging folder's parent is named like a marker.
+#[test]
+fn generated_folders_are_not_rewritten_by_the_markers() {
+    let home = Path::new(r"C:\{hol-guard-temp}\home");
+    let temp = Path::new(r"C:\{hol-guard-temp}\tmp");
+    let environment = private_environment(&[], home, temp);
+    let value = |name: &str| {
+        environment
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
+            .unwrap()
+    };
+    assert_eq!(value("HOME"), OsString::from(home));
+    assert_eq!(value("TEMP"), OsString::from(temp));
 }

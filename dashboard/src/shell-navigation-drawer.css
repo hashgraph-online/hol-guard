@@ -1,0 +1,275 @@
+.guard-navigation-drawer-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  grid-template-columns: minmax(0, 24rem) 1fr;
+}
+
+.guard-navigation-drawer-scrim {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgb(15 23 42 / 0.52);
+  cursor: default;
+}
+
+.guard-navigation-drawer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  height: 100dvh;
+  width: min(24rem, calc(100vw - 1rem));
+  min-width: 0;
+  flex-direction: column;
+  border-right: 1px solid #e2e8f0;
+  background: #f8fafc;
+  box-shadow: 18px 0 56px rgb(15 23 42 / 0.22);
+  animation: guard-navigation-drawer-enter 180ms ease-out;
+}
+
+@keyframes guard-navigation-drawer-enter {
+  from {
+    transform: translateX(-1.5rem);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.guard-navigation-drawer:focus {
+  outline: none;
+}
+
+.guard-navigation-drawer__header {
+  display: flex;
+  min-height: 5rem;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid rgb(255 255 255 / 0.16);
+  background: linear-gradient(105deg, #2d75db, #182554);
+  padding: max(1rem, env(safe-area-inset-top)) 1rem 1rem max(1rem, env(safe-area-inset-left));
+  color: white;
+}
+
+.guard-navigation-drawer__header p {
+  margin: 0;
+  color: rgb(255 255 255 / 0.62);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.guard-navigation-drawer__header h2 {
+  margin: 0.2rem 0 0;
+  font-size: 1.25rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.guard-navigation-drawer__header button {
+  display: inline-flex;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgb(255 255 255 / 0.24);
+  border-radius: 0.875rem;
+  background: rgb(255 255 255 / 0.1);
+  color: white;
+}
+
+@media (hover: hover) {
+  .guard-navigation-drawer__header button:hover {
+    background: rgb(255 255 255 / 0.18);
+  }
+}
+
+.guard-navigation-drawer__header button:active {
+  background: rgb(255 255 255 / 0.18);
+}
+
+.guard-navigation-drawer__header button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+
+.guard-navigation-drawer__header button svg {
+  height: 1.25rem;
+  width: 1.25rem;
+}
+
+.guard-navigation-drawer__body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1.25rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem 1rem max(1.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  scrollbar-gutter: stable;
+}
+
+.guard-navigation-drawer__body section > h3 {
+  margin: 0 0 0.45rem;
+  padding-inline: 0.5rem;
+  color: #94a3b8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.625rem;
+  font-weight: 750;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+.guard-navigation-drawer__body nav {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.guard-shell-navigation-link--drawer {
+  display: grid;
+  min-height: 3.75rem;
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 0.875rem;
+  padding: 0.65rem 0.75rem;
+}
+
+@media (hover: hover) {
+  .guard-shell-navigation-link--drawer:hover {
+    border-color: #dbeafe;
+    background: white;
+    color: #0f172a;
+    box-shadow: 0 8px 20px rgb(15 23 42 / 0.05);
+  }
+}
+
+.guard-shell-navigation-link--drawer:active {
+  border-color: #dbeafe;
+  background: white;
+  color: #0f172a;
+}
+
+.guard-shell-navigation-link--drawer[data-active="true"] {
+  border-color: rgb(45 117 219 / 0.24);
+  background: rgb(45 117 219 / 0.08);
+  color: #1e3a8a;
+}
+
+.guard-shell-navigation-link--drawer[data-active="true"]:active {
+  background: rgb(45 117 219 / 0.16);
+}
+
+.guard-shell-navigation-link--drawer .guard-shell-navigation-link__icon {
+  grid-row: 1 / 3;
+  height: 2rem;
+  width: 2rem;
+  border-radius: 0.625rem;
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.guard-shell-navigation-link--drawer[data-active="true"] .guard-shell-navigation-link__icon {
+  background: #2d75db;
+  color: white;
+}
+
+.guard-shell-navigation-link--drawer .guard-shell-navigation-link__label {
+  min-width: 0;
+  overflow: hidden;
+  color: currentColor;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.guard-shell-navigation-link--drawer .guard-shell-navigation-link__description {
+  grid-column: 2;
+  min-width: 0;
+  overflow: hidden;
+  color: #64748b;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.guard-shell-navigation-link--drawer .guard-shell-navigation-link__badge {
+  grid-column: 3;
+  grid-row: 1 / 3;
+}
+
+.guard-navigation-drawer__quick-actions {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.guard-navigation-drawer__quick-actions a {
+  display: grid;
+  min-height: 2.75rem;
+  grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.65rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  background: white;
+  padding: 0.55rem 0.75rem;
+  color: #334155;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .guard-navigation-drawer__quick-actions a:hover {
+    border-color: rgb(45 117 219 / 0.3);
+    color: #0f172a;
+  }
+}
+
+.guard-navigation-drawer__quick-actions a:active {
+  border-color: rgb(45 117 219 / 0.3);
+  color: #0f172a;
+}
+
+.guard-navigation-drawer__quick-actions a svg {
+  height: 1rem;
+  width: 1rem;
+  color: #64748b;
+}
+
+.guard-navigation-drawer__status {
+  border: 1px solid rgb(45 117 219 / 0.2);
+  border-radius: 0.875rem;
+  background: linear-gradient(135deg, rgb(45 117 219 / 0.07), rgb(24 37 84 / 0.03));
+  padding: 0.85rem;
+}
+
+.guard-navigation-drawer__status > h3 {
+  padding: 0 !important;
+  color: #2d75db !important;
+}
+
+.guard-navigation-drawer__status > p {
+  margin: 0.35rem 0 0.75rem;
+  color: #475569;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+@media (min-width: 30rem) {
+  .guard-shell-mobile-header__brand-name {
+    display: inline;
+  }
+}

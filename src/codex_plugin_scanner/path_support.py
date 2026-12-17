@@ -9,6 +9,9 @@ from urllib.parse import urlparse
 
 REMOTE_PREFIXES = ("https://", "git+", "github://")
 DEFAULT_SAFE_READ_LIMIT_BYTES = 1_048_576
+SECURITY_SCAN_EXCLUDED_DIRS = frozenset(
+    {"node_modules", ".git", "dist", ".next", "coverage", ".turbo", "__pycache__", ".venv", "venv"}
+)
 
 # Shared filename allowlist for license checks and safe autofix; no arbitrary suffixes.
 LICENSE_FILENAMES = tuple(
@@ -39,6 +42,11 @@ def read_text_file_within_root(
     errors: str = "strict",
 ) -> str:
     """Read a bounded regular file without following symbolic links."""
+    return read_bytes_file_within_root(root, candidate, max_bytes=max_bytes).decode(encoding, errors=errors)
+
+
+def read_bytes_file_within_root(root: Path, candidate: Path, *, max_bytes: int) -> bytes:
+    """Read the checked descriptor once, including binary inputs."""
     resolved_root = root.resolve(strict=True)
     metadata = candidate.lstat()
     if not stat.S_ISREG(metadata.st_mode):
@@ -51,7 +59,7 @@ def read_text_file_within_root(
     if metadata.st_size > max_bytes:
         raise OSError(f"file exceeds {max_bytes} bytes: {candidate}")
 
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     descriptor = os.open(candidate, flags)
     try:
         opened = os.fstat(descriptor)
@@ -65,7 +73,7 @@ def read_text_file_within_root(
             raw = handle.read(max_bytes + 1)
         if len(raw) > max_bytes:
             raise OSError(f"file exceeds {max_bytes} bytes: {candidate}")
-        return raw.decode(encoding, errors=errors)
+        return raw
     finally:
         os.close(descriptor)
 

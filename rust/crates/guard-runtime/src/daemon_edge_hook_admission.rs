@@ -31,11 +31,13 @@ const HINTED_MAX_TOOL_BUDGET_SECONDS: f64 = 20.0;
 pub(super) const LATE_ANSWER_GRACE: Duration = Duration::from_millis(400);
 
 /// Whether a tool hook on this route may use the whole time its client
-/// hinted, up to [`HINTED_MAX_TOOL_BUDGET_SECONDS`]: Oh My Pi, Claude Code
-/// and Codex, whose hosts wait far longer than the client does. Other routes
-/// keep the 3 s window, so their clients' shorter waits stay covered.
+/// hinted, up to [`HINTED_MAX_TOOL_BUDGET_SECONDS`]: Oh My Pi, Claude Code,
+/// Codex and Grok, whose hosts wait far longer than the client does, and
+/// Qoder, whose host waits 310 s for a hook that carries an approval request.
+/// Other routes keep the 3 s window, so their clients' shorter waits stay
+/// covered.
 pub(super) fn uses_hinted_tool_budget(harness: &str) -> bool {
-    matches!(harness, "omp" | "claude-code" | "codex")
+    matches!(harness, "omp" | "claude-code" | "codex" | "qoder" | "grok")
 }
 /// `native_directory_trust.UNAVAILABLE_REASON`.
 const DIRECTORY_TRUST_UNAVAILABLE: &str = "native_directory_trust_unavailable";

@@ -87,3 +87,32 @@ fn expanding_bodies_and_protected_targets_keep_their_review() {
         assert!(!permitted(&fixture, &command), "{command:?}");
     }
 }
+
+/// Agents often start a command with `cd` into the directory they already
+/// run in. The same quoted heredoc written to an absolute temporary file was
+/// allowed alone and reviewed after that `cd`, though a `cd` cannot move an
+/// absolute target.
+#[test]
+fn a_leading_cd_keeps_a_quoted_heredoc_into_a_temporary_file_proven() {
+    let fixture = fixture("cd-temporary");
+    let project = fixture.project.display();
+    let allowed = [
+        format!("cd {project} && cat > /tmp/test_scratch.py << 'EOF'\nimport sys\nprint(1)\nEOF"),
+        format!("cd {project} && cat > /tmp/notes.txt <<'EOF'\n$HOME stays literal\nEOF"),
+    ];
+    for command in &allowed {
+        assert!(permitted(&fixture, command), "{command:?}");
+    }
+    let reviewed = [
+        format!("cd {project} && cat > /tmp/notes.txt <<EOF\n$(id)\nEOF"),
+        "cd docs && cat > notes.md <<'EOF'\nhello\nEOF".to_owned(),
+        "cd docs && cat > ../docs/notes.md <<'EOF'\nhello\nEOF".to_owned(),
+        "cd docs && cat > /tmp/notes.txt <<'EOF' && sh /tmp/notes.txt\nid\nEOF".to_owned(),
+        "cd docs && cat /etc/hostname > /tmp/notes.txt <<'EOF'\nhello\nEOF".to_owned(),
+        "cd -P docs && cat > /tmp/notes.txt <<'EOF'\nhello\nEOF".to_owned(),
+        format!("cd {project} && cat > {project}/.git/hooks/pre-commit <<'SH'\nexit 0\nSH"),
+    ];
+    for command in &reviewed {
+        assert!(!permitted(&fixture, command), "{command:?}");
+    }
+}

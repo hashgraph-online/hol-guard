@@ -109,6 +109,36 @@ fn a_lane_closed_for_a_republish_is_retried_within_the_budget() {
     assert!(started.elapsed() < Duration::from_millis(25));
 }
 
+/// An approval re-signs the store a moment before the daemon republishes the
+/// generation it signed at. The call waits for the republish without asking
+/// the daemon, with or without a kick, until its deadline is spent.
+#[test]
+fn a_store_signed_ahead_of_the_published_generation_is_waited_on() {
+    let republishing = deferred("mcp_relay_saved_policy_republishing");
+    for kick in [true, false] {
+        let (mut authority, kicks) = kicked(Kick::Refused);
+        if !kick {
+            authority.kick = None;
+        }
+        let deadline = Instant::now() + Duration::from_millis(400);
+        let mut retries = 0;
+        while authority.rekick(Some(republishing.as_slice()), deadline) {
+            retries += 1;
+            assert!(retries < 10, "the deadline bounds the wait");
+        }
+        // A slow scheduler may let fewer retries fit, so only waiting at all
+        // and stopping by the deadline are asserted, not a count or a time.
+        assert!(retries >= 1, "the call waits for the republish");
+        assert_eq!(kicks.get(), 0);
+        assert!(!authority.rekick(Some(republishing.as_slice()), Instant::now()));
+    }
+    // Only a republish in flight waits: a store the resident cannot verify
+    // is refused at once.
+    let (mut authority, _) = kicked(Kick::Requested);
+    let unverifiable = deferred("mcp_relay_saved_policy_unverifiable");
+    assert!(!authority.rekick(Some(unverifiable.as_slice()), budget()));
+}
+
 #[test]
 fn without_a_kick_a_deferral_is_never_retried() {
     let (mut authority, _) = kicked(Kick::Requested);

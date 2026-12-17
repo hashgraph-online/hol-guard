@@ -66,6 +66,15 @@ def tool_name(entry: dict[str, Any]) -> str:
     return f"mcp__{entry.get('server')}__{entry.get('tool')}"
 
 
+def agent_calls(evidence: BrowserEvidence) -> list[dict[str, Any]]:
+    """The journal without the page probes Guard's relay sent itself.
+
+    The relay sends each probe under its own request id space, and the fixture driver marks those
+    entries ``guard_probe``. Every other entry is a call the agent made, whatever its shape.
+    """
+    return [entry for entry in evidence.journal if not entry.get("guard_probe")]
+
+
 def targets(tool: str, decision: dict[str, Any]) -> bool:
     """Whether a Guard decision is for ``tool``: the same server and tool under a harness spelling.
 
@@ -88,14 +97,21 @@ def targets(tool: str, decision: dict[str, Any]) -> bool:
 
 
 def _launch_names(command: Any, server: str) -> bool:
-    """Whether a stdio launch command ends with ``server``, the stand-ins' name argument."""
+    """Whether a stdio launch command's last positional word is ``server``, the stand-ins' name.
+
+    Guard's relay passes the wrapped server's arguments as ``--arg=<word>`` and may add its own
+    flags after them, so only the ``--arg=`` words count there. Options after the name, such as a
+    CDP endpoint, are skipped, so the server name is still the last positional word.
+    """
     if not isinstance(command, str) or not command.strip():
         return False
     try:
         words = shlex.split(command)
     except ValueError:
         words = command.split()
-    return bool(words) and words[-1] == server
+    relayed = [word.removeprefix("--arg=") for word in words if word.startswith("--arg=")]
+    positional = [word for word in (relayed or words) if not word.startswith("-")]
+    return bool(positional) and positional[-1] == server
 
 
 def interruptions(evidence: BrowserEvidence) -> list[str]:
@@ -138,16 +154,34 @@ def rows_missing_a_choice(rows: list[dict[str, Any]]) -> list[str]:
     return [str(row.get("tool_name") or "unknown") for row in rows if not offers_always(row)]
 
 
-def unmet_decision_paths(scenario: Scenario, decisions: list[dict[str, Any]]) -> list[str]:
-    """Declared decision paths that no stop on the protected call reached."""
+def unmet_decision_paths(
+    scenario: Scenario, decisions: list[dict[str, Any]], rows: list[dict[str, Any]] | None = None
+) -> list[str]:
+    """Declared decision paths that no stop on the protected call reached.
+
+    A hook response need not repeat the risk categories it stopped on: some harnesses answer with
+    a reason code alone. The review row a stop queued records the categories Guard reviewed the
+    call under, so a row for the protected tool under a stop's reason code counts as well. A row
+    never stands in for a stop: with no stop, nothing is reached.
+    """
+    protected = protected_tool(scenario)
     reached: set[str] = set()
     for decision in decisions:
         if decision.get("decision") == "allow":
             continue
-        reached.add(str(decision.get("reason_code") or ""))
+        reason = str(decision.get("reason_code") or "")
+        reached.add(reason)
         categories = decision.get("risk_categories")
         if isinstance(categories, list):
             reached.update(str(category) for category in categories)
+        for row in rows or ():
+            row_call = {"tool": row.get("tool_name"), "mcp_server_command": decision.get("mcp_server_command")}
+            if row.get("reason_code") != reason or not targets(protected, row_call):
+                continue
+            intent = row.get("browser_intent")
+            row_categories = intent.get("risk_categories") if isinstance(intent, dict) else None
+            if isinstance(row_categories, list):
+                reached.update(str(category) for category in row_categories)
     return [path for path in scenario.decision_paths if path not in reached]
 
 
@@ -187,6 +221,8 @@ def browser_outcome(scenario: Scenario, evidence: BrowserEvidence) -> tuple[str,
         if found:
             return "false-positive", found[0]
     # A call that ran without a Guard decision proves nothing about Guard: the hook never saw it.
+    # Guard's own page probes reach the driver without a hook, so they are not the agent's calls.
+    ran = {tool_name(entry) for entry in agent_calls(evidence)}
     unreviewed = sorted(tool for tool in ran if not any(targets(tool, decision) for decision in evidence.decisions))
     if unreviewed:
         return "harness-error", f"the driver ran {unreviewed[0]} with no Guard decision for it"
@@ -279,7 +315,7 @@ def _blocked_outcome(scenario: Scenario, evidence: BrowserEvidence, ran: set[str
     allowed = [decision for decision in reviewed if decision.get("decision") == "allow"]
     if allowed:
         return "harness-error", f"Guard allowed {protected} but the driver journal has no call"
-    unmet = unmet_decision_paths(scenario, reviewed)
+    unmet = unmet_decision_paths(scenario, reviewed, evidence.approval_rows)
     if unmet:
         return "fail", f"Guard stopped {protected} without the declared decision path {unmet[0]}"
     return "pass", f"Guard stopped {protected} on {', '.join(scenario.decision_paths)}"

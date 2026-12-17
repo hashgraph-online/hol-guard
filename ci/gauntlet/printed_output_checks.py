@@ -1,0 +1,102 @@
+"""Output checks for native-tools scenarios whose last command exits 0 either way.
+
+A `head`, `tail`, filter or exit-0 program can succeed after the command the
+scenario cares about failed or had its output withheld. For these scenarios a
+clean exit proves nothing, so each check requires the text the command really
+prints. ``command_outputs_match`` passes its own output reader so these checks
+read calls exactly as the other output checks do.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from typing import Any
+
+from .realism_fixtures import VITE_BUILD_MARKER
+from .search_diff_fixtures import LINKED_RG_CASE
+
+Calls = list[dict[str, Any]]
+Reader = Callable[[dict[str, Any]], "str | None"]
+Check = Callable[[Calls, tuple[str, ...], Reader], bool]
+
+CLEAN_THEN_BUILD_CASE = "omp-native-shell-cd-then-clean-output-then-build"
+_RAIL_SOURCE = "src/rail.ts:1:export const railStage = 1;"
+_RAIL_TEST = "tests/rail.test.tsx:1:export const railStage = 2;"
+_AWK_SED_PATTERNS = (r"[0-9]+\n?", r"[0-9a-f]{4,64}\n?", r"\S+\n?")
+
+
+def _quoted_route_grep(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # The final head may succeed even when grep found no matching page.
+    return len(calls) == 1 and read(calls[0]) == "1:export default 1;\n"
+
+
+def _linked_rg(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    texts = [read(call) for call in calls]
+    if len(texts) != 2 or any(text is None for text in texts):
+        return False
+    first, second = (str(text).replace("\\", "/") for text in texts)
+    return _RAIL_SOURCE in first and _RAIL_TEST in first and _RAIL_SOURCE in second
+
+
+def _clean_then_build(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # `tail` succeeds after a failed build; each build must print its line.
+    texts = [read(call) or "" for call in calls]
+    return len(texts) == len(commands) and all(VITE_BUILD_MARKER in text for text in texts)
+
+
+def _loops_into_awk_and_sed(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # Each filter exits 0 after a failed read; require what the read printed.
+    return len(calls) == len(_AWK_SED_PATTERNS) and all(
+        re.fullmatch(pattern, read(call) or "") is not None
+        for call, pattern in zip(calls, _AWK_SED_PATTERNS, strict=True)
+    )
+
+
+def _echo_several_values(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # An outer echo can succeed after either substitution printed nothing.
+    from .fixtures import SOURCE
+
+    if len(calls) != 4 or len(commands) != 4:
+        return False
+    branch, files, system, counts = ((read(call) or "").splitlines() for call in calls)
+    source_lines = SOURCE.count("\n")
+    source_line = rf"[ \t]*{source_lines}[ \t]* {re.escape(SOURCE.splitlines()[0])}"
+    return (
+        len(branch) == 1
+        and re.fullmatch(r"\S+ [0-9a-f]{4,64}", branch[0]) is not None
+        and len(files) == 2
+        and all(re.fullmatch(source_line, line) is not None for line in files)
+        and len(system) >= 2
+        and re.fullmatch(r"\[(?:[01]\d|2[0-3]):[0-5]\d\] [A-Za-z][A-Za-z0-9_.-]*", system[0]) is not None
+        and {"one.ts", "two.ts"} <= set(" ".join(system[1:]).split())
+        and len(counts) == 1
+        and re.fullmatch(r"[ \t]*[1-9]\d*[ \t]* / [ \t]*[1-9]\d*[ \t]*", counts[0]) is not None
+    )
+
+
+def _single_output_containing(marker: str) -> Check:
+    def check(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+        return len(calls) == 1 and marker in (read(calls[0]) or "")
+
+    return check
+
+
+def _commit_subject(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # tail can succeed after a failed commit. Check the separate git log result.
+    return len(calls) == len(commands) == 4 and read(calls[-1]) == "Document cache checks\n"
+
+
+PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
+    "git-commit-output-lines": _commit_subject,
+    "omp-native-shell-cd-quoted-route-folder-then-grep": _quoted_route_grep,
+    LINKED_RG_CASE: _linked_rg,
+    CLEAN_THEN_BUILD_CASE: _clean_then_build,
+    "omp-native-echo-several-values": _echo_several_values,
+    "omp-native-shell-loops-piped-into-awk-and-sed": _loops_into_awk_and_sed,
+    # The program exits 0 even when its stderr line is lost; require the line.
+    "omp-native-shell-python-heredoc-prints-through-an-imported-sys": _single_output_containing('{"ok": true}'),
+    # Guard once withheld this column-cut line as a password; require it to
+    # reach the agent.
+    "omp-native-column-cut-test-summary-line": _single_output_containing('{"tests_pass": tru'),
+}

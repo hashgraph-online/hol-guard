@@ -1,5 +1,5 @@
 #[path = "read_path_allowances.rs"]
-mod allowances;
+pub(in crate::pretool) mod allowances;
 pub(super) use allowances::{
     agent_skill_document, agent_skill_listing_directory, agent_skill_script,
     agent_state_tree_holds_only_documents, inside_agent_state_tree,
@@ -370,13 +370,20 @@ pub(super) fn resolved_path_allowed_in_scope(
     resolved_path_allowed_for_operation(canonical, home_dir, cwd, verified_temporary, false)
 }
 
+/// Whether the actual repository configuration text meets its credential
+/// and continued-line screens.
+pub fn repository_git_config_text_free(text: &str) -> bool {
+    allowances::git_config_text_free(text)
+}
+
 /// Whether `canonical`, a resolved file, is a document the repository the
 /// session works in keeps below a hidden directory, such as
 /// `.claude-plugin/plugin.json`, read from that checkout or from a linked
 /// worktree of it, or one of the Git ref documents `git_ref_document` admits
-/// (`HEAD`, a branch or tag ref, a linked worktree's `gitdir` pointer).
-/// PreToolUse admits the read with this proof; the output review repeats it,
-/// or the file is read and its content withheld.
+/// (`HEAD`, a branch or tag ref, a linked worktree's `gitdir` pointer),
+/// a project skill document, the repository's credential-free `.git/config`,
+/// or a linked worktree's `.git` pointer file. Output review repeats the
+/// PreToolUse proof so an admitted document can reach the content scanner.
 pub fn proven_repository_hidden_document(
     canonical: &std::path::Path,
     home_dir: Option<&str>,
@@ -385,8 +392,11 @@ pub fn proven_repository_hidden_document(
     let temporary = private_temporary::inside_private_temporary_directory(canonical, home_dir);
     location_allowed(canonical, home_dir, cwd, temporary, true, false)
         && (hidden_listing::repository_hidden_source_document(canonical, home_dir, cwd)
+            || project_skill_document(canonical, home_dir, cwd)
             || hidden_listing::repository_hidden_marker_file(canonical, home_dir, cwd)
-            || git_ref_document(canonical, home_dir, cwd))
+            || git_ref_document(canonical, home_dir, cwd)
+            || git_config_document(canonical, cwd)
+            || worktree_gitfile(canonical))
 }
 
 pub(super) fn resolved_path_allowed_for_operation(
@@ -483,7 +493,8 @@ fn path_gate(
                 || virtualenv_activation_script(canonical)
                 || hidden_listing::repository_hidden_source_document(canonical, home_dir, cwd)
                 || hidden_listing::repository_hidden_marker_file(canonical, home_dir, cwd)
-                || super::cursor_session_outputs::own_output(canonical, home_dir)))
+                || super::cursor_session_outputs::own_output(canonical, home_dir)
+                || super::claude_session_outputs::own_output(canonical, home_dir)))
         || (read_only && execution_output_log(canonical, home_dir)))
     {
         return false;

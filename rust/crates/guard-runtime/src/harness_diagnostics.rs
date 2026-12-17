@@ -21,6 +21,8 @@
 //! - `{"op": "uses_guard", "artifacts"}` answers `{"uses_guard": bool}`.
 //! - `{"op": "readiness", "setup_status", "runtime_probe"}` answers the
 //!   doctor's runtime readiness; `harness_diagnostics_readiness` has it.
+//! - `{"op": "readiness_display", ...}` answers the readiness and reason the
+//!   global doctor table should display from the same probe and a passive projection.
 //! - `{"op": "launcher_artifact", ...}` answers the artifact for the Guard
 //!   launcher shim a harness installed; `harness_launcher_artifact` has the
 //!   request and answer.
@@ -109,6 +111,19 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         "launcher_artifact" => crate::harness_launcher_artifact::answer(fields),
         "diagnostics" => crate::harness_diagnostics_report::answer(fields),
         "shell_command" => crate::harness_shell_command::answer(fields),
+        "readiness_display" => {
+            expect_keys(
+                fields,
+                &[
+                    "op",
+                    "setup_status",
+                    "runtime_probe",
+                    "projected_state",
+                    "projected_reason",
+                ],
+            )?;
+            crate::harness_diagnostics_readiness::display_answer(fields)
+        }
         "readiness" => {
             expect_keys(fields, &["op", "setup_status", "runtime_probe"])?;
             crate::harness_diagnostics_readiness::answer(fields)

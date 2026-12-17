@@ -6,21 +6,6 @@ import json
 from typing import Any
 
 RUNTIME_MISSING = "HOL Guard's native runtime is missing, so Guard blocked this hook. Run `hol-guard repair`."
-# The events that decide whether something runs, taken from the fail-closed
-# envelope contract (`guard/contracts/hook-fail-closed-envelopes.v1.json`).
-_DECIDING_EVENTS = frozenset(
-    {
-        "pretool",
-        "pretoolcall",
-        "pretooluse",
-        "copilotpermissionrequest",
-        "permissionrequest",
-        "permissionrequestv2",
-        "userpromptsubmit",
-        "userpromptsubmitted",
-    }
-)
-_DECIDING_EVENT_PREFIXES = ("before",)
 
 
 def outage_stderr_failure(event_name: str) -> tuple[str, str, int]:
@@ -31,8 +16,9 @@ def outage_stderr_failure(event_name: str) -> tuple[str, str, int]:
     agent from stopping.
     """
 
-    compact = event_name.strip().replace("_", "").replace("-", "").lower()
-    if compact in _DECIDING_EVENTS or compact.startswith(_DECIDING_EVENT_PREFIXES):
+    from .hook_review.hook_fail_closed import fail_closed_event_kind
+
+    if fail_closed_event_kind(event_name) in {"pre_tool", "permission", "prompt"}:
         return "", RUNTIME_MISSING, 2
     return "", "", 0
 

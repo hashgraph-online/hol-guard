@@ -28,8 +28,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::bounded_hook_bridge_render::{
-    daemon_response_to_native, emergency_safe_output, event_name, event_pauses_when_unavailable,
-    Rendered, FAILURE_REASON,
+    daemon_response_to_native, event_name, Rendered, FAILURE_REASON,
 };
 use crate::claude_hook_bridge_http::remaining;
 use crate::codex_hook_bridge_direct_resident::DirectMiss;
@@ -43,15 +42,21 @@ mod input;
 #[cfg(windows)]
 #[path = "bounded_hook_bridge_input_windows.rs"]
 mod input;
-pub(crate) use input::read_hook_input;
+pub(crate) use input::read_hook_input as read_hook_input_bounded;
 #[path = "bounded_hook_bridge_daemon.rs"]
 mod daemon;
 #[path = "bounded_hook_bridge_devin.rs"]
 mod devin;
+#[path = "bounded_hook_bridge_hint.rs"]
+mod hint;
+#[path = "bounded_hook_bridge_pause.rs"]
+mod pause;
 use daemon::post_hook;
 pub(crate) use daemon::{
     daemon_target, post_hook_reply_missed, transport_deadline, DaemonTarget, PostFailure,
 };
+use hint::hinted_data;
+use pause::paused_route;
 #[path = "bounded_hook_bridge_muse.rs"]
 pub(crate) mod muse;
 #[path = "bounded_hook_bridge_output.rs"]
@@ -61,9 +66,19 @@ use output::{emit, fail};
 
 pub(crate) const BRIDGE_COMMAND: &str = "bounded-hook-bridge";
 pub(crate) const BRIDGE_FEATURE: &str = "bounded-hook-bridge-v1";
-/// The bounded bridge also answers Muse. A runtime without it refuses a Muse
-/// config, so an install registers Muse natively only with this feature.
-pub(crate) const MUSE_BRIDGE_FEATURE: &str = "bounded-hook-bridge-muse-v1";
+pub(crate) const FEATURES: [&str; 5] = [
+    BRIDGE_FEATURE,
+    "bounded-hook-bridge-muse-v1",
+    "bounded-hook-bridge-forward-v1",
+    opencode::FEATURE,
+    gemini::FEATURE,
+];
+#[path = "bounded_hook_bridge_forward.rs"]
+mod forward;
+#[path = "bounded_hook_bridge_gemini.rs"]
+pub(crate) mod gemini;
+#[path = "bounded_hook_bridge_opencode.rs"]
+pub(crate) mod opencode;
 
 pub(crate) const MAX_HOOK_INPUT_BYTES: usize = 1_000_000;
 const READ_CHUNK: usize = 65_536;
@@ -93,6 +108,10 @@ pub(crate) enum Input {
     Read(Vec<u8>),
     /// The deadline passed or stdin failed: Python's `_emit_failure`.
     Failed,
+}
+
+pub(crate) fn read_hook_input(deadline: Instant) -> Input {
+    read_hook_input_bounded(deadline, MAX_HOOK_INPUT_BYTES)
 }
 
 /// A hook the daemon can be asked about: the stamped text and its event.
@@ -136,6 +155,9 @@ impl Prepared {
         if unmap && (self.collision || answer.collision) {
             return None;
         }
+        if harness == gemini::HARNESS {
+            return Some(gemini::render(entries, unmap));
+        }
         if harness == "muse" {
             let daemon = daemon_target(guard_home, harness);
             return Some(muse::muse_answer(
@@ -146,6 +168,22 @@ impl Prepared {
                 daemon.as_ref(),
                 deadline,
             ));
+        }
+        // A settled Qoder wait rewrites the answer before the generic
+        // renderer; a lone surrogate cannot cross the rewrite's round-trip,
+        // so such an answer renders without waiting.
+        if harness == "qoder" && !unmap {
+            if let Some(waited) = daemon_target(guard_home, harness).and_then(|daemon| {
+                muse::qoder_waited(entries, &self.event_name, guard_home, &daemon, deadline)
+            }) {
+                return daemon_response_to_native(
+                    &waited,
+                    harness,
+                    &self.event_name,
+                    unmap,
+                    Some(guard_home),
+                );
+            }
         }
         daemon_response_to_native(entries, harness, &self.event_name, unmap, Some(guard_home))
     }
@@ -245,6 +283,7 @@ pub(crate) fn route_hook_from(
         Err(refused) => return refused,
     };
     devin::apply(&config.harness, &mut prepared);
+    gemini::apply(&config.harness, &mut prepared);
     if Instant::now() >= deadline {
         return prepared.failed();
     }
@@ -270,13 +309,10 @@ pub(crate) fn route_hook_from(
             let Some(transport) = transport_deadline(deadline, left, budget) else {
                 return prepared.failed();
             };
-            match post_hook(
-                &target,
-                &config.harness,
-                &prepared.data,
-                transport,
-                Some(miss),
-            ) {
+            // The hint names this post's own wait, so the daemon admits the
+            // review for exactly as long as the bridge will wait for it.
+            let hinted = hinted_data(&config.harness, &prepared.data, transport);
+            match post_hook(&target, &config.harness, &hinted, transport, Some(miss)) {
                 Some(answer) => {
                     let rendered =
                         prepared.render(&config.harness, &answer, &config.guard_home, deadline);
@@ -332,91 +368,16 @@ fn restarted_route(
     });
     let answer = started.and_then(|target| {
         let transport = transport_deadline(deadline, remaining(deadline), budget)?;
-        post_hook(
-            &target,
-            &config.harness,
-            &prepared.data,
-            transport,
-            Some(miss),
-        )
+        // The restarted post waits its own time, which the daemon start and
+        // the wait for it already spent part of: it hints that time.
+        let hinted = hinted_data(&config.harness, &prepared.data, transport);
+        post_hook(&target, &config.harness, &hinted, transport, Some(miss))
     });
     let Some(answer) = answer else {
         return paused_route(config, &prepared, deadline, budget);
     };
     let rendered = prepared.render(&config.harness, &answer, &config.guard_home, deadline);
     answered_route(rendered, &prepared, deadline)
-}
-
-/// The route for a hook no daemon answered: the pause, unless a live
-/// resident continues the call under the ratified emergency-safe profile.
-///
-/// The pause is the right default, and it stays the default: the resident is
-/// asked only here, once the daemon has failed and the bridge is about to
-/// write the fail-closed payload, and only about a hook that payload would
-/// pause. The resident holds the proofs the profile requires and continues
-/// nothing outside it, so anything else comes back a defer and the hook
-/// pauses as it did before this ask existed.
-fn paused_route(
-    config: &BridgeConfig,
-    prepared: &Prepared,
-    deadline: Instant,
-    budget: Duration,
-) -> Route {
-    emergency_safe_route(config, prepared, deadline, budget).unwrap_or_else(|| prepared.failed())
-}
-
-/// The continue a live resident answered under the emergency-safe profile,
-/// or `None` to pause the hook.
-///
-/// The resident answers the finished harness payload, so it is written as it
-/// stands. Half the time left bounds the ask, which leaves the pause its own
-/// room: a resident that does not answer in that time costs the hook nothing
-/// but the wait.
-fn emergency_safe_route(
-    config: &BridgeConfig,
-    prepared: &Prepared,
-    deadline: Instant,
-    budget: Duration,
-) -> Option<Route> {
-    if !event_pauses_when_unavailable(&prepared.event_name) {
-        return None;
-    }
-    let rpc_deadline = deadline.min(Instant::now() + (remaining(deadline) / 2).min(budget));
-    let answer = crate::codex_hook_bridge_direct::bounded_emergency_safe_answer(
-        &config.harness,
-        &config.guard_home,
-        &prepared.event_name,
-        &prepared.data,
-        rpc_deadline,
-    )
-    .ok()?;
-    emergency_safe_response(prepared, &answer, deadline)
-}
-
-/// The route for what the resident continued with, or `None` to pause.
-///
-/// A resident that answered something other than a mapping, or a lone
-/// surrogate this bridge cannot write back as Python does, is read as no
-/// answer at all. So is one that answered after the deadline: the hook is
-/// out of time either way, and the pause is what the caller writes.
-fn emergency_safe_response(prepared: &Prepared, answer: &str, deadline: Instant) -> Option<Route> {
-    let parsed = pyjson::parse_mapping_lone_surrogates(answer).ok()?;
-    let PyVal::Dict(response) = &parsed.value else {
-        return None;
-    };
-    let unmap = prepared.mapped || parsed.mapped;
-    if unmap && (prepared.collision || parsed.collision) {
-        return None;
-    }
-    if Instant::now() >= deadline {
-        return None;
-    }
-    let rendered = emergency_safe_output(response, unmap);
-    Some(Route::Respond {
-        stdout: rendered.stdout,
-        stderr: rendered.stderr,
-        exit_code: rendered.exit_code,
-    })
 }
 
 /// The route for an answer the daemon or its resident gave. An answer the
@@ -459,6 +420,26 @@ fn direct_route(
 
 pub(crate) fn run(python_argv: &[String]) -> i32 {
     let started = Instant::now();
+    if let [flag, rest @ ..] = python_argv {
+        if matches!(flag.as_str(), "--forward" | "--opencode-forward") {
+            let forwarded = if flag == "--forward" {
+                forward::budgeted(rest)
+            } else {
+                opencode::forwarded(rest)
+            };
+            let Some(args) = forwarded else {
+                eprintln!(
+                    "HOL Guard blocked an invalid or expired hook launch. Run `hol-guard repair`."
+                );
+                return 2;
+            };
+            return dispatch(&args, started);
+        }
+    }
+    dispatch(python_argv, started)
+}
+
+fn dispatch(python_argv: &[String], started: Instant) -> i32 {
     if python_argv.len() == 4 && python_argv[1] == "-I" && python_argv[2] != "-c" {
         return crate::bounded_hook_bridge_grok::run(python_argv, started);
     }
@@ -496,3 +477,7 @@ mod frozen_tests;
 #[cfg(all(test, unix))]
 #[path = "bounded_hook_bridge_muse_tests.rs"]
 mod muse_tests;
+
+#[cfg(all(test, unix))]
+#[path = "bounded_hook_bridge_qoder_tests.rs"]
+mod qoder_tests;

@@ -13,12 +13,42 @@ findings and the Guard harness claims in [`harness-claims.md`](harness-claims.md
 - A boundary statement that separates static package analysis from runtime
   protection.
 
+Standalone MCP servers, Agent Skills, and portable plugins can run in several
+hosts. The scanner shows setup guidance for these integrations and leaves host
+claims empty until it detects a package tied to a supported host.
+
 The bridge reads the checked-in
 `harness-protection-contracts.v1.json` contract. It does not inspect the local
 host, install Guard, execute package code, or make a network request. A
 `configured` claim means Guard declares that boundary in its contract. It does
 not prove that a user installed Guard, that a host version is supported, or that
 a live action was blocked.
+
+## Which host versions does the package declare?
+
+Check `packages[].hostFormat` in JSON or **Host compatibility** in Markdown.
+The package's own `version` stays separate. A static scan leaves `hostVersion`
+null because it never starts the host. A missing range can mean the author
+omitted it or used a range the scanner cannot safely display. It gives no
+compatibility guarantee and adds no trust points.
+
+The December 16, 2026 format review covered these declarations. The
+`reviewedOn` date records when the scanner adapter was checked.
+
+| Format | What to check |
+| --- | --- |
+| [OpenAI plugins](https://developers.openai.com/plugins/build/plugins) | Root portable manifest or the compatibility manifest under `.codex-plugin` |
+| [Claude Code](https://code.claude.com/docs/en/plugins-reference) | Manifest, marketplace components and `engines.claude-code` |
+| [Gemini CLI](https://geminicli.com/docs/extensions/reference/) | `gemini-extension.json`, MCP servers and hooks |
+| [Kimi Code](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/plugins.html) | `kimi.plugin.json`, commands, skills and session startup |
+| [OpenCode](https://opencode.ai/docs/plugins) | Project JSON or JSONC config and local plugin directories |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.md) | `engines.dsh` and each ordered `dsh.bundle.patch` file |
+
+`declaredHostRange` displays simple numeric engine ranges and wildcards.
+Peer dependencies and complex ranges need manual review. For portable plugins
+and MCP registry records, `specVersion` comes from the recognized schema URL.
+An MCP registry schema date describes the document format. Check the protocol
+negotiation separately to learn which protocol version a server supports.
 
 ## JSON shape
 

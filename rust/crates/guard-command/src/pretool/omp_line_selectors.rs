@@ -3,7 +3,7 @@
 /// OMP's line windows: `N`, `N-`, `N-M`, `N+K` and `-N`, alone or joined by
 /// commas. Each picks lines of the same file or entries of the same directory,
 /// so it reads no more than the bare path would.
-pub(super) fn line_selector(selector: &str) -> bool {
+pub(in crate::pretool) fn line_selector(selector: &str) -> bool {
     selector.len() <= 256
         && selector.split(',').count() <= 32
         && selector.split(',').all(line_window)

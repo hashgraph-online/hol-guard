@@ -12,6 +12,11 @@
 //! is not empty in place. A recursive `rm -r` removes a directory's contents
 //! too, so it is accepted only for cache directories whose whole contents the
 //! tools write. A directory merely named `x.pyc` keeps the review.
+//!
+//! A walk whose every root is itself a cache directory (`find .pytest_cache
+//! -type f -delete`) needs no name test: everything it can reach is cache
+//! content. It removes what `rm -r` of those roots would, so it is read as
+//! recursive and held to the same proof that Git keeps nothing there.
 
 /// Names Python and the common test tools write and rewrite on their own.
 const REGENERATED: [&str; 8] = [
@@ -42,8 +47,12 @@ pub(crate) struct FindRemoval<'a> {
     pub name: &'a str,
     /// The program `-exec` starts (`rm`), or `None` for `-delete`.
     pub exec: Option<&'a str>,
-    /// Whether that program removes a directory's contents too.
+    /// Whether that program removes a directory's contents too, or the walk
+    /// covers a cache directory's whole contents.
     pub recursive: bool,
+    /// Whether the roots themselves are the cache directories that bound the
+    /// walk, rather than a name test below them.
+    pub cache_roots: bool,
 }
 
 /// `find ROOTS WALK -delete`, or `find ROOTS WALK -exec rm [OPTIONS] {} +`
@@ -58,6 +67,15 @@ pub(crate) fn find_regenerated_removal(arguments: &[String]) -> Option<FindRemov
     let shape = crate::read_only_fanout::find_shape(walk)?;
     if shape.print0 || shape.roots.iter().any(|root| unexpanded(root)) {
         return None;
+    }
+    if let Some(name) = cache_root(shape.roots) {
+        return Some(FindRemoval {
+            walk,
+            name,
+            exec,
+            recursive: true,
+            cache_roots: true,
+        });
     }
     let allowed: &[&str] = if recursive {
         &CACHE_DIRECTORIES
@@ -86,7 +104,24 @@ pub(crate) fn find_regenerated_removal(arguments: &[String]) -> Option<FindRemov
         name,
         exec,
         recursive,
+        cache_roots: false,
     })
+}
+
+/// The cache directory name every root ends in, when each does.
+fn cache_root(roots: &[String]) -> Option<&'static str> {
+    let name = |root: &String| {
+        let last = root.trim_end_matches('/').rsplit('/').next()?;
+        CACHE_DIRECTORIES
+            .iter()
+            .copied()
+            .find(|cache| cache.eq_ignore_ascii_case(last))
+    };
+    let first = name(roots.first()?)?;
+    roots
+        .iter()
+        .all(|root| name(root).is_some())
+        .then_some(first)
 }
 
 /// `-exec rm OPTIONS {} +` (or `;`) as the walk's only action: the walk and

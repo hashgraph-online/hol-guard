@@ -99,6 +99,15 @@ fn find_patterns(arguments: &[String]) -> Option<Vec<usize>> {
     )
 }
 
+/// The `-k` expressions of a `pytest` or `python -m pytest` run.
+pub(crate) fn pytest_keyword_expressions(executable: &str, arguments: &[String]) -> Vec<String> {
+    pytest_keyword_values(executable, arguments)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|position| arguments[position].clone())
+        .collect()
+}
+
 /// The argument positions holding a `-k` expression of `pytest` or
 /// `python -m pytest`. pytest reads every `-k` before a `--` as its own
 /// option, so a value-taking option before it cannot swallow it.

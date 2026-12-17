@@ -959,6 +959,17 @@ fn _command_activity_record_from_json(value: &Map<String, Value>) -> Option<Comm
 // Stats + the writer (`:56-517`).
 // ---------------------------------------------------------------------------
 
+/// One consistent reading of a writer's progress: see
+/// [`RuntimeHookEvidenceWriter::settlement`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RuntimeHookEvidenceSettlement {
+    /// Which writer this reading is from: unique within the process.
+    pub writer: u64,
+    pub settled: bool,
+    pub accepted: u64,
+    pub dropped: u64,
+}
+
 /// `RuntimeHookEvidenceWriterStats` TypedDict (:57-73).
 #[derive(Debug, Clone, Default)]
 pub struct RuntimeHookEvidenceWriterStats {
@@ -1009,6 +1020,10 @@ struct EvidenceState {
     degraded: bool,
     /// `_drain_deadline` (monotonic).
     drain_deadline: Option<Instant>,
+    /// Set when the drain deadline skipped a record. Its journal key may be
+    /// shared with a record that was stored, so this keeps the writer from
+    /// reporting itself settled.
+    skipped: bool,
     /// Set once the worker has left its loop, so a stop can wait for the
     /// thread to finish without joining it past its own drain deadline.
     exited: bool,
@@ -1039,6 +1054,9 @@ pub struct RuntimeHookEvidenceWriter {
     condition: Arc<(Mutex<EvidenceState>, Condvar)>,
     correlation_key: Mutex<Option<InstallationCorrelationKey>>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    /// Unique among the writers this process created, so a writer that
+    /// replaces a stopped one is never taken for it.
+    instance: u64,
 }
 
 #[allow(dead_code)]
@@ -1082,6 +1100,10 @@ impl RuntimeHookEvidenceWriter {
             condition: Arc::new((Mutex::new(EvidenceState::default()), Condvar::new())),
             correlation_key: Mutex::new(correlation_key),
             thread: Mutex::new(None),
+            instance: {
+                static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            },
         };
         writer._recover_journal();
         writer._spawn_thread();
@@ -1337,6 +1359,24 @@ impl RuntimeHookEvidenceWriter {
                     .derive_proven_request_correlation(harness, event, payload, key_ref)
             }
             Err(err) => Err(err),
+        }
+    }
+
+    /// Whether every record this writer accepted is stored or dropped (none
+    /// is queued, popped for a batch, journaled awaiting the store, or being
+    /// written), read under one lock with the accepted and dropped counts. A
+    /// record submitted before a settled reading has been stored, or counted
+    /// in its `dropped`.
+    pub fn settlement(&self) -> RuntimeHookEvidenceSettlement {
+        let state = self.lock_state();
+        RuntimeHookEvidenceSettlement {
+            writer: self.instance,
+            settled: state.records.is_empty()
+                && state.durable.is_empty()
+                && !state.in_flight
+                && !state.skipped,
+            accepted: state.accepted,
+            dropped: state.dropped,
         }
     }
 
@@ -1648,7 +1688,8 @@ impl EvidenceWorker {
                 if !ready {
                     continue;
                 }
-                self.lock_state().in_flight = true;
+                // `next_batch` marked the whole batch in flight; it stays so
+                // until every record in it is settled below.
                 {
                     let mut state = self.lock_state();
                     if state.stopping
@@ -1657,7 +1698,7 @@ impl EvidenceWorker {
                             .is_some_and(|deadline| Instant::now() >= deadline)
                     {
                         state.degraded = true;
-                        state.in_flight = false;
+                        state.skipped = true;
                         continue;
                     }
                 }
@@ -1747,7 +1788,6 @@ impl EvidenceWorker {
                         }
                     }
                 }
-                state.in_flight = false;
             }
             self.settle_journal_batch(&settled);
             self.lock_state().in_flight = false;
@@ -1834,6 +1874,9 @@ impl EvidenceWorker {
         while let Some(record) = waiting.pop_back() {
             state.records.push_front(record);
         }
+        // A popped batch is in no queue and not yet journaled; mark it in
+        // flight under the same lock, so `settlement` never misses it.
+        state.in_flight |= !batch.is_empty();
         batch
     }
 
@@ -2010,7 +2053,10 @@ mod preview;
 #[path = "hook_evidence_guard_event.rs"]
 mod guard_event;
 
-pub use guard_event::{GuardEventRecord, POLICY_SOURCE_FENCE_WINDOW_EVENT};
+pub use guard_event::{
+    GuardEventRecord, CONTAINED_RUN_FAILED_EVENT, CONTAINED_RUN_FINISHED_EVENT,
+    POLICY_SOURCE_FENCE_WINDOW_EVENT,
+};
 
 pub use preview::{
     build_invocation_preview, build_invocation_preview_from_payload, checked_command_from_payload,

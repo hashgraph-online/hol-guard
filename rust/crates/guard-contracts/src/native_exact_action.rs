@@ -139,6 +139,8 @@ pub enum NativeExactActionQueryV1 {
         environment: BTreeMap<String, String>,
         extension_control_digest: String,
         budget_ms: u64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        review_payload_facts: bool,
     },
     /// The short-lived binding that fences a retry of one review.
     ReviewBinding {
@@ -197,6 +199,8 @@ pub enum NativeExactActionPayloadV1 {
         binding: Option<String>,
         token: Option<String>,
         once_only_reason: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payload_facts: Option<GuardHookReviewPayloadFactsV1>,
     },
 }
 
@@ -232,6 +236,23 @@ pub struct NativeExactActionResultV1 {
 /// Capability advertised by the runtime when a reviewed `PreToolUse` edge
 /// answer carries its review evidence.
 pub const EDGE_REVIEW_EVIDENCE_FEATURE: &str = "edge-review-evidence-v1";
+pub const EDGE_REVIEW_PAYLOAD_FACTS_FEATURE: &str = "edge-review-payload-facts-v1";
+
+/// The launch identity used by saved decisions and approval retries.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GuardHookReviewPayloadFactsV1 {
+    /// A command is its own launch target, so even a large command travels once.
+    pub is_command: bool,
+    pub tool_name: String,
+    pub launch_target: String,
+    pub artifact_id: String,
+    /// A setup lookup can use the caller's environment when this review queues.
+    pub connector_candidate: bool,
+    pub receipt_only: bool,
+    /// A package review the registry evaluator may settle before the row is queued.
+    pub package_review_reason: Option<String>,
+}
 
 /// The `HookReview` answers of one reviewed `PreToolUse`, returned in the
 /// edge answer so the daemon does not ask for them in a second request.
@@ -244,4 +265,6 @@ pub struct GuardHookReviewEvidenceV1 {
     pub binding: Option<String>,
     pub token: Option<String>,
     pub once_only_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload_facts: Option<GuardHookReviewPayloadFactsV1>,
 }

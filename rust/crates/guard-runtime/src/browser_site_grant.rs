@@ -29,6 +29,7 @@
 //! it or covers it. An intent without these fields offers only the older
 //! `exact`, `category` and `server` targets.
 
+use guard_command::browser_provider_switches::{browser_protection_mode, BrowserProtectionMode};
 use serde_json::{Map, Value};
 
 use crate::browser_session_schema::is_digest;
@@ -93,6 +94,15 @@ fn named_digest(value: &str) -> Option<String> {
 /// The site scope of a filed intent, or none when it lacks a driver identity
 /// hash or a target origin.
 pub(crate) fn site_scope(intent: &Value) -> Option<SiteScope> {
+    site_scope_in(browser_protection_mode(), intent)
+}
+
+/// [`site_scope`] under `mode`. The legacy rollback path has no site grants: no card offers one,
+/// none is recorded and no stored one covers a call, so only `exact`, `category` and `server` apply.
+pub(crate) fn site_scope_in(mode: BrowserProtectionMode, intent: &Value) -> Option<SiteScope> {
+    if mode == BrowserProtectionMode::Legacy {
+        return None;
+    }
     let intent = intent.as_object()?;
     let driver_identity_hash = text(intent, "driver_identity_hash").filter(|d| is_digest(d))?;
     let origin_digest = named_digest(text(intent, "target_origin")?)?;

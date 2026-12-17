@@ -26,7 +26,10 @@
 
 use std::path::Path;
 
-use guard_contracts::PolicyDecisionLookupRequestV1;
+use guard_contracts::{
+    GuardStoreRequestV1, GuardStoreResultV1, PolicyDecisionLookupRequestV1,
+    GUARD_STORE_RESULT_SCHEMA,
+};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
@@ -43,6 +46,113 @@ pub(crate) const EVIDENCE_REQUIRED: &str = "codex_live_evidence_required";
 /// `EVIDENCE_REQUIRED` as the store transport reports it to the caller.
 pub(crate) const NATIVE_EVIDENCE_REQUIRED: &str = "native_guard_store_codex_live_evidence_required";
 
+/// Prepare the stored facts for a fresh review of the waiting Codex hook.
+pub(crate) fn prepare(
+    connection: &Connection,
+    transport: &GuardStoreRequestV1,
+    args: &Args<'_>,
+    owner: Option<&PolicySnapshotStore>,
+) -> StoreResult<Value> {
+    let guard_home = &transport.guard_home;
+    let request_id = args.str("request_id")?;
+    let precheck_projection = args.flag("precheck_projection")?;
+    let (request, previous, authority_resolved) =
+        review_facts(connection, guard_home, args, owner, true)?;
+    if precheck_projection {
+        let precheck = crate::hook_artifact_compose_codex_live_allow::prepared_precheck(
+            &request,
+            &previous,
+            request_id,
+            authority_resolved,
+        );
+        let original_input = args.raw("live_input").and_then(|input| {
+            crate::hook_adapter_op::codex_live_input::store_projection(input, &precheck)
+        });
+        if let Some(projected) = original_input.and_then(|projected| {
+            limit_projected_reply(&transport.request_id, json!({
+                "authority_resolved": authority_resolved,
+                "precheck": {
+                    "workspace": precheck["workspace"],
+                    "facts": {"request_id": request_id, "authority_resolved": authority_resolved},
+                },
+                "original_input": projected,
+            }))
+        }) {
+            return Ok(projected);
+        }
+        return Ok(json!({"precheck": precheck, "authority_resolved": authority_resolved}));
+    }
+    let facts = request.as_object().map(|request| {
+        json!({
+            "request_id": request.get("request_id"),
+            "resolution_action": request.get("resolution_action"),
+            "artifact_hash": request.get("artifact_hash"),
+            "action_envelope_json": request.get("action_envelope_json"),
+            "workspace": request.get("workspace"),
+        })
+    });
+    let previous = previous.as_object().map(|previous| {
+        json!({
+            "status": previous.get("status"),
+            "resolution_action": previous.get("resolution_action"),
+        })
+    });
+    Ok(json!({
+        "request": facts,
+        "previous": previous,
+        "authority_resolved": authority_resolved,
+    }))
+}
+
+fn review_facts(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+    owner: Option<&PolicySnapshotStore>,
+    published_only: bool,
+) -> StoreResult<(Value, Value, bool)> {
+    let request_id = args.str("request_id")?;
+    let request = crate::guard_store_approval_reads::get_approval_request(
+        connection, guard_home, args, owner,
+    )?;
+    let previous = crate::codex_request_resume_store::get(connection, args)?;
+    let authority_resolved = if request["request_id"].as_str() == Some(request_id)
+        && request["resolution_action"] == "allow"
+    {
+        let authority = if published_only {
+            resolve_native(connection, guard_home, args, owner)
+        } else {
+            resolve(connection, guard_home, args, owner)
+        };
+        match authority {
+            Ok(decision) => answers(&decision, request_id),
+            Err(StoreError::Invalid(reason)) if reason == EVIDENCE_REQUIRED => {
+                return Err(StoreError::Invalid(NATIVE_EVIDENCE_REQUIRED));
+            }
+            Err(error) => return Err(error),
+        }
+    } else {
+        false
+    };
+    Ok((request, previous, authority_resolved))
+}
+
+fn limit_projected_reply(request_id: &str, payload: Value) -> Option<Value> {
+    // The actual response digest has this width. Allow for the longest outbox
+    // generation too, in case the authority lookup records an audit event.
+    let response = GuardStoreResultV1 {
+        schema: GUARD_STORE_RESULT_SCHEMA.to_owned(),
+        request_id: request_id.to_owned(),
+        request_sha256: format!("sha256:{}", "0".repeat(64)),
+        status: "ok".to_owned(),
+        code: "ok".to_owned(),
+        payload: Some(payload),
+        outbox_generation: Some(i64::MIN),
+    };
+    crate::encode_response(&response).ok()?;
+    response.payload
+}
+
 /// `codex_live_allow_authority`.
 pub(crate) fn op(
     connection: &Connection,
@@ -50,6 +160,18 @@ pub(crate) fn op(
     args: &Args<'_>,
     owner: Option<&PolicySnapshotStore>,
 ) -> StoreResult<Value> {
+    // A resident without published evidence may still prepare the review
+    // against the caller's lookup. Read the rows before evaluating it: a
+    // lookup can record an integrity audit and must not be repeated.
+    if args.flag("precheck_projection")? {
+        let request_id = args.str("request_id")?;
+        let (request, previous, resolved) =
+            review_facts(connection, guard_home, args, owner, false)?;
+        let precheck = crate::hook_artifact_compose_codex_live_allow::prepared_precheck(
+            &request, &previous, request_id, resolved,
+        );
+        return Ok(json!({"precheck": precheck, "authority_resolved": resolved}));
+    }
     if !args.flag("native_evidence")? {
         return resolve(connection, guard_home, args, owner);
     }

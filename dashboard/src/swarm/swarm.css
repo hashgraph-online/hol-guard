@@ -171,7 +171,7 @@ button.swarm-stat:hover, .swarm-stat.is-selected { background: #f5f8ff; }
 .swarm-banner--error { background: #fffbf4; border-color: #eedfc7; color: #8b703e; }
 .swarm-filter-note { font-size: 10px; padding: 10px 17px; background: #f1f5ff; color: #6f7faa; display: flex; justify-content: space-between; }
 .swarm-error { font-size: 11px; line-height: 1.6; background: #fff4f4; color: #aa505b; border-radius: 7px; padding: 10px; margin: 10px 0; }
-.swarm-composer { width: min(560px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; padding: 26px; background: white; border: 1px solid #e0e6f0; border-radius: 16px; box-shadow: 0 24px 100px #10264a36; color: #25334c; }
+.swarm-composer { width: min(560px, 100%); max-height: min(100%, calc(100dvh - 32px)); overflow-y: auto; padding: 26px; background: white; border: 1px solid #e0e6f0; border-radius: 16px; box-shadow: 0 24px 100px #10264a36; color: #25334c; }
 .swarm-composer-heading { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; }
 .swarm-composer-heading h2 { font-size: 26px; font-weight: 700; margin: 7px 0 0; letter-spacing: -.035em; }
 .swarm-composer fieldset { margin: 0; padding: 0; border: 0; }

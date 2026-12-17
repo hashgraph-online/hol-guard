@@ -199,7 +199,6 @@ fn shapes_the_sandbox_cannot_step_are_not_chains() {
     let other = spelled(&f.other);
     for command in [
         // A program no step reads.
-        "rm -rf node_modules",
         "git status --short",
         "node scripts/build.js",
         "node -e 1",
@@ -208,9 +207,10 @@ fn shapes_the_sandbox_cannot_step_are_not_chains() {
         "./node_modules/.bin/vite-evil build",
         "/usr/bin/node node_modules/jest/bin/jest.js",
         "C:/tools/node.exe node_modules/jest/bin/jest.js",
-        // Shell syntax: substitution, redirects to files, backgrounds, or.
+        // Shell syntax: substitution, redirects the sink does not apply,
+        // backgrounds, or.
         "node node_modules/jest/bin/jest.js $(whoami)",
-        "node node_modules/jest/bin/jest.js > out.txt",
+        "node node_modules/jest/bin/jest.js >> out.txt",
         "node node_modules/jest/bin/jest.js &",
         "node node_modules/jest/bin/jest.js || true",
         "node node_modules/jest/bin/jest.js && ",
@@ -243,6 +243,145 @@ fn shapes_the_sandbox_cannot_step_are_not_chains() {
     .is_none());
     // No home, no sibling proof.
     assert!(split("node node_modules/jest/bin/jest.js", &f.app, None).is_none());
+}
+
+#[test]
+fn a_run_may_send_its_output_to_one_file_inside_the_root() {
+    let f = fixture();
+    let run_js = "node node_modules/jest/bin/jest.js";
+    for (command, file, stderr) in [
+        (format!("{run_js} > calc.log"), "calc.log", Stderr::Keep),
+        (format!("{run_js} >calc.log"), "calc.log", Stderr::Keep),
+        (format!("{run_js} > ./calc.log"), "calc.log", Stderr::Keep),
+        (
+            format!("{run_js} > calc.log 2>&1"),
+            "calc.log",
+            Stderr::Merge,
+        ),
+        (
+            format!("{run_js} > calc.log 2>/dev/null"),
+            "calc.log",
+            Stderr::Discard,
+        ),
+        (
+            format!("{run_js} > dashboard/build.log"),
+            "dashboard/build.log",
+            Stderr::Keep,
+        ),
+    ] {
+        let chain = chain(&f, &command).unwrap_or_else(|| panic!("{command}"));
+        assert_eq!(chain.steps.len(), 1, "{command}");
+        let written = run(&chain.steps[0]);
+        assert_eq!(written.redirect, Some(f.app.join(file)), "{command}");
+        assert_eq!(written.stderr, stderr, "{command}");
+        assert!(written.output.is_none(), "{command}");
+        assert!(matches!(written.program, Program::Node { .. }), "{command}");
+    }
+    // From a folder, a name above it still names a place inside the root.
+    let chain = chain(
+        &f,
+        "cd dashboard && ./node_modules/.bin/vite build > ../build.log 2>&1",
+    )
+    .unwrap();
+    assert_eq!(run(&chain.steps[1]).redirect, Some(f.app.join("build.log")));
+}
+
+#[test]
+fn later_steps_read_the_file_the_run_wrote() {
+    let f = fixture();
+    let run_js = "node node_modules/jest/bin/jest.js";
+    for (command, link, filtered) in [
+        (
+            format!("{run_js} > calc.log && tail -5 calc.log"),
+            Link::And,
+            false,
+        ),
+        (
+            format!("{run_js} > calc.log; grep ok calc.log | grep -v warn"),
+            Link::Then,
+            true,
+        ),
+        (
+            format!("{run_js} > calc.log 2>&1 && tail -5 calc.log"),
+            Link::And,
+            false,
+        ),
+    ] {
+        let chain = chain(&f, &command).unwrap_or_else(|| panic!("{command}"));
+        assert_eq!(chain.steps.len(), 2, "{command}");
+        assert_eq!(run(&chain.steps[0]).redirect, Some(f.app.join("calc.log")));
+        let reader = run(&chain.steps[1]);
+        assert_eq!(chain.steps[1].link, link, "{command}");
+        assert!(
+            matches!(reader.program, Program::Reader { .. }),
+            "{command}"
+        );
+        assert_eq!(reader.output.is_some(), filtered, "{command}");
+        assert!(reader.redirect.is_none(), "{command}");
+    }
+}
+
+#[test]
+fn a_redirect_that_is_not_one_plain_file_inside_the_root_is_not_read() {
+    let f = fixture();
+    let run_js = "node node_modules/jest/bin/jest.js";
+    let outside = spelled(&f.home.join("x.log"));
+    let inside = spelled(&f.app.join("calc.log"));
+    let commands = [
+        // A place outside the root, spelled any way.
+        format!("{run_js} > ../x.log"),
+        format!("{run_js} > ../../x.log"),
+        format!("{run_js} > dashboard/../../x.log"),
+        format!("{run_js} > {outside}"),
+        format!("{run_js} > /tmp/x.log"),
+        format!("{run_js} > C:/x.log"),
+        format!("{run_js} > {inside}"),
+        format!("{run_js} > '~/x.log'"),
+        format!("{run_js} > ~/x.log"),
+        format!("{run_js} > $HOME/x.log"),
+        format!("{run_js} > \"$HOME/x.log\""),
+        format!("{run_js} > ${{TMPDIR}}/x.log"),
+        // Expansion, options, streams and devices in the name.
+        format!("{run_js} > *.log"),
+        format!("{run_js} > calc.log:stream"),
+        format!("{run_js} > -calc.log"),
+        format!("{run_js} > ''"),
+        format!("{run_js} > nul"),
+        format!("{run_js} > NUL.txt"),
+        format!("{run_js} > dashboard/con"),
+        format!("{run_js} > COM1"),
+        // Git's own directory, a directory, a missing folder.
+        format!("{run_js} > .git/config"),
+        format!("{run_js} > .git"),
+        format!("{run_js} > .GIT./config"),
+        format!("{run_js} > dashboard"),
+        format!("{run_js} > missing/calc.log"),
+        // Another redirect, or one the sink does not apply.
+        format!("{run_js} >> calc.log"),
+        format!("{run_js} >| calc.log"),
+        format!("{run_js} &> calc.log"),
+        format!("{run_js} >& calc.log"),
+        format!("{run_js} < calc.log"),
+        format!("{run_js} > calc.log > other.log"),
+        format!("{run_js} > calc.log 2> err.log"),
+        format!("{run_js} > calc.log 1>&2"),
+        format!("{run_js} 2>&1 > calc.log"),
+        format!("{run_js} 2>/dev/null > calc.log"),
+        format!("{run_js} > calc.log extra"),
+        format!("{run_js} > calc.log | tail -5"),
+        format!("{run_js} 2>&1 | tail -5 > calc.log"),
+        format!("{run_js} >"),
+        format!("{run_js} > calc.log &"),
+        // A step that is not a program run.
+        "echo hi > calc.log".to_owned(),
+        "ls > calc.log".to_owned(),
+        "grep ok package.json > calc.log".to_owned(),
+        "cat package.json > calc.log".to_owned(),
+        "cd dashboard > calc.log".to_owned(),
+    ];
+    for command in commands {
+        assert!(chain(&f, &command).is_none(), "{command}");
+    }
 }
 
 #[test]
@@ -292,8 +431,16 @@ fn a_git_step_is_read_by_the_planner_and_never_by_the_hook() {
 fn a_git_step_with_a_pipe_a_redirect_or_a_quoted_word_is_not_read() {
     let f = fixture();
     for command in [
-        "git status | head -3 && node node_modules/jest/bin/jest.js",
+        "git status | tee out.txt && node node_modules/jest/bin/jest.js",
+        "git status | head -3 > out.txt && node node_modules/jest/bin/jest.js",
+        "git status | sh && node node_modules/jest/bin/jest.js",
+        "git status | grep -f patterns.txt && node node_modules/jest/bin/jest.js",
+        "git status 2>err.txt | head -3 && node node_modules/jest/bin/jest.js",
         "git status > out.txt && node node_modules/jest/bin/jest.js",
+        "git status 2>err.txt && node node_modules/jest/bin/jest.js",
+        "git status 2>/dev/null > out.txt && node node_modules/jest/bin/jest.js",
+        "git status &>/dev/null && node node_modules/jest/bin/jest.js",
+        "git add -A 2>../err.txt; git log -1 --oneline",
         "git log --format='%h %s' && node node_modules/jest/bin/jest.js",
         "git && node node_modules/jest/bin/jest.js",
         "git status",
@@ -308,6 +455,147 @@ fn a_git_step_with_a_pipe_a_redirect_or_a_quoted_word_is_not_read() {
             super::split_with_hosts(command, &f.app, f.home.to_str()).is_none(),
             "{command}"
         );
+    }
+}
+
+#[test]
+fn a_git_step_ending_in_a_quiet_or_merged_stderr_is_read_without_it() {
+    let f = fixture();
+    for (command, expected) in [
+        (
+            "git add -A 2>/dev/null && node node_modules/jest/bin/jest.js",
+            Stderr::Discard,
+        ),
+        (
+            "git status --short 2>&1 && node node_modules/jest/bin/jest.js",
+            Stderr::Merge,
+        ),
+        (
+            "git status --short && node node_modules/jest/bin/jest.js",
+            Stderr::Keep,
+        ),
+    ] {
+        let read = super::split_with_hosts(command, &f.app, f.home.to_str()).unwrap();
+        let Action::Host(host) = &read.steps[0].action else {
+            panic!("expected a Git step: {command}");
+        };
+        assert_eq!(host.stderr, expected, "{command}");
+        // Guard judges the step without the redirect, which opens no file.
+        assert!(!host.text.contains("2>"), "{}", host.text);
+        assert!(
+            !host.words.iter().any(|word| word.contains('>')),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_git_step_piped_into_output_filters_is_read_with_them() {
+    let f = fixture();
+    for (command, kind, count, merged) in [
+        (
+            "git status --short | tail -4 && node node_modules/jest/bin/jest.js",
+            "tail",
+            4,
+            false,
+        ),
+        (
+            "git status 2>/dev/null | head -3 && node node_modules/jest/bin/jest.js",
+            "head",
+            3,
+            false,
+        ),
+        (
+            "git log --oneline 2>&1 | head -5 && node node_modules/jest/bin/jest.js",
+            "head",
+            5,
+            true,
+        ),
+    ] {
+        let read = super::split_with_hosts(command, &f.app, f.home.to_str()).unwrap();
+        let Action::Host(host) = &read.steps[0].action else {
+            panic!("expected a Git step: {command}");
+        };
+        let output = host.output.as_ref().expect(command);
+        assert_eq!(
+            (output.kind, output.count, output.merge_stderr),
+            (kind, count, merged),
+            "{command}"
+        );
+        // Guard judges the Git command alone; the sink filters what it printed.
+        assert!(!host.text.contains('|'), "{}", host.text);
+        assert!(
+            !host.words.iter().any(|word| word == "|" || word == kind),
+            "{command}"
+        );
+    }
+    let read = super::split_with_hosts(
+        "git status --short && node node_modules/jest/bin/jest.js",
+        &f.app,
+        f.home.to_str(),
+    )
+    .unwrap();
+    let Action::Host(host) = &read.steps[0].action else {
+        panic!("expected a Git step");
+    };
+    assert!(host.output.is_none());
+}
+
+#[test]
+fn a_list_of_git_steps_alone_is_read_as_host_steps() {
+    let f = fixture();
+    let read = super::split_with_hosts(
+        "git add -A 2>/dev/null; git log -1 --oneline",
+        &f.app,
+        f.home.to_str(),
+    )
+    .unwrap();
+    assert_eq!(read.steps.len(), 2);
+    let hosts: Vec<(&[String], Stderr)> = read
+        .steps
+        .iter()
+        .map(|step| match &step.action {
+            Action::Host(host) => (host.words.as_slice(), host.stderr),
+            other => panic!("expected a Git step, found {other:?}"),
+        })
+        .collect();
+    assert_eq!(hosts[0].0, ["add", "-A"]);
+    assert_eq!(hosts[0].1, Stderr::Discard);
+    assert_eq!(hosts[1].0, ["log", "-1", "--oneline"]);
+    assert_eq!(hosts[1].1, Stderr::Keep);
+    assert_eq!(read.steps[1].link, Link::Then);
+    // The hook's own reading still leaves the list alone, a single Git
+    // command is not a list, and a list with a step that is neither Git, a
+    // reader nor `cd` keeps the rules it had.
+    assert!(chain(&f, "git add -A 2>/dev/null; git log -1 --oneline").is_none());
+    for command in ["git log -1 --oneline", "git add -A; echo done"] {
+        assert!(
+            super::split_with_hosts(command, &f.app, f.home.to_str()).is_none(),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_host_reader_never_carries_a_leading_at_word() {
+    // An MSYS reader takes `@args` as a file of more words, which could name
+    // a file outside the workspace; the host must not start it that way.
+    let f = fixture();
+    for command in [
+        "git status; printf '%s' @args",
+        "git add -A 2>/dev/null; cat @notes; git log -1",
+    ] {
+        let Some(read) = super::split_with_hosts(command, &f.app, f.home.to_str()) else {
+            continue;
+        };
+        for step in &read.steps {
+            if let Action::Host(host) = &step.action {
+                assert!(
+                    !host.words.iter().any(|word| word.starts_with('@')),
+                    "{command}: {host:?}"
+                );
+            }
+        }
     }
 }
 
@@ -393,9 +681,7 @@ fn a_group_the_flat_list_would_misread_is_not_read() {
         "node node_modules/jest/bin/jest.js && echo -n done",
         "node node_modules/jest/bin/jest.js && echo $HOME",
         "node node_modules/jest/bin/jest.js && echo *",
-        "node node_modules/jest/bin/jest.js && ls -la",
         "node node_modules/jest/bin/jest.js && ls ..",
-        "node node_modules/jest/bin/jest.js && ls | head -2",
         // Nothing to run.
         "(cd dashboard && ls)",
         // A quoted or escaped brace is a command name, not a group keyword.
@@ -560,37 +846,44 @@ fn git_readers_then_a_python_heredoc_are_one_chain_with_host_steps() {
 }
 
 #[test]
-fn readers_beside_a_python_heredoc_are_host_steps_judged_alone() {
+fn readers_beside_a_python_heredoc_run_in_the_copy_and_git_steps_are_judged_alone() {
     let f = fixture();
     fs::write(f.app.join("README.md"), "# title\n").unwrap();
-    for (command, hosts, sandboxed) in [
+    // (command, Git host steps, reader stages run in the copy, sandboxed part)
+    for (command, hosts, readers, sandboxed) in [
         (
             "git status --short; sed -n '1,20p' README.md; python3 - <<'PY'\nprint(1)\nPY",
-            vec!["git status --short", "sed -n 1,20p README.md"],
-            "python3 - <<'PY'\nprint(1)\nPY",
+            vec!["git status --short"],
+            vec![vec![vec!["sed", "-n", "1,20p", "README.md"]]],
+            "sed -n 1,20p README.md ; python3 - <<'PY'\nprint(1)\nPY",
         ),
         (
             "ls -l /usr/bin/env; python3 - <<'PY'\nprint('ok')\nPY",
             vec!["ls -l /usr/bin/env"],
+            vec![],
+            // A reader that leaves the workspace is a host step, so it is
+            // judged on its own and not with the sandboxed part.
             "python3 - <<'PY'\nprint('ok')\nPY",
         ),
         (
             "python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF\nls README.md && rg -n -i 'title|name' README.md; wc -l README.md; printf 'done\\n'",
+            vec!["printf 'done\\n'"],
             vec![
-                "ls README.md",
-                "rg -n -i 'title|name' README.md",
-                "wc -l README.md",
-                "printf 'done\\n'",
+                vec![vec!["ls", "README.md"]],
+                vec![vec!["rg", "-n", "-i", "title|name", "README.md"]],
+                vec![vec!["wc", "-l", "README.md"]],
             ],
-            "python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF",
+            "python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF\nls README.md && rg -n -i 'title|name' README.md ; wc -l README.md",
         ),
         (
             "python3 - <<'EOF'\nprint(2)\nEOF\nrg -n -i \"title\\(|name\" README.md; printf 'done\\n'",
-            vec!["rg -n -i 'title\\(|name' README.md", "printf 'done\\n'"],
-            "python3 - <<'EOF'\nprint(2)\nEOF",
+            vec!["printf 'done\\n'"],
+            vec![
+                vec![vec!["rg", "-n", "-i", "title\\(|name", "README.md"]],
+            ],
+            "python3 - <<'EOF'\nprint(2)\nEOF\nrg -n -i 'title\\(|name' README.md",
         ),
     ] {
-        assert!(chain(&f, command).is_none(), "{command}");
         let read = super::split_with_hosts(command, &f.app, f.home.to_str()).unwrap();
         let texts: Vec<String> = read
             .steps
@@ -601,8 +894,31 @@ fn readers_beside_a_python_heredoc_are_host_steps_judged_alone() {
             })
             .collect();
         assert_eq!(texts, hosts, "{command}");
-        assert_eq!(read.steps.len(), hosts.len() + 1, "{command}");
+        let stages: Vec<Vec<Vec<String>>> = read
+            .steps
+            .iter()
+            .filter_map(|step| match &step.action {
+                Action::Run(Run {
+                    program: Program::Reader { stages },
+                    ..
+                }) => Some(stages.clone()),
+                _ => None,
+            })
+            .collect();
+        let expected: Vec<Vec<Vec<String>>> = readers
+            .iter()
+            .map(|reader| {
+                reader
+                    .iter()
+                    .map(|stage| stage.iter().map(|word| (*word).to_owned()).collect())
+                    .collect()
+            })
+            .collect();
+        assert_eq!(stages, expected, "{command}");
+        assert_eq!(read.steps.len(), hosts.len() + readers.len() + 1, "{command}");
         assert_eq!(super::without_hosts(command).as_deref(), Some(sandboxed), "{command}");
+        // With no Git step, the hook reads the whole list as one sandboxed run.
+        assert_eq!(chain(&f, command).is_some(), hosts.is_empty(), "{command}");
     }
 }
 
@@ -661,6 +977,84 @@ fn a_list_that_moves_or_quotes_its_separator_before_a_heredoc_is_not_read() {
             "{command}"
         );
     }
+}
+
+#[test]
+fn a_remove_step_names_entries_inside_the_root() {
+    let f = fixture();
+    touch(&f.app.join("docs/notes.md"));
+    touch(&f.app.join("dashboard/dist/index.html"));
+    let note = chain(&f, "rm docs/notes.md && echo removed").expect("a file removal is read");
+    assert!(matches!(
+        &note.steps[0].action,
+        Action::Remove { paths, recursive: false, force: false } if *paths == [f.app.join("docs/notes.md")]
+    ));
+    assert!(matches!(&note.steps[1].action, Action::Print { .. }));
+    let build = chain(
+        &f,
+        "cd dashboard && rm -rf dist && ./node_modules/.bin/vite build 2>&1 | tail -15",
+    )
+    .expect("an output folder removal before a build is read");
+    assert!(matches!(
+        &build.steps[1].action,
+        Action::Remove { paths, recursive: true, force: true } if *paths == [f.app.join("dashboard/dist")]
+    ));
+    // A missing entry is left to `-f` and the sink.
+    assert!(chain(&f, "rm -f gone.txt").is_some());
+}
+
+#[test]
+fn a_remove_step_never_reaches_past_the_root_git_or_a_link() {
+    let f = fixture();
+    touch(&f.app.join("docs/notes.md"));
+    touch(&f.home.join("outside.md"));
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&f.other, f.app.join("away")).unwrap();
+    let other = spelled(&f.other.join("package.json"));
+    for command in [
+        "rm ../outside.md",
+        "rm -rf ..",
+        "rm -rf .",
+        "rm -rf docs/..",
+        "rm -rf .git",
+        "rm .git/config",
+        "rm -rf .GIT",
+        "rm -rf .git.",
+        "rm -rf '.git '",
+        "rm -rf .git./config",
+        "rm docs/notes.md/.",
+        "rm -rf docs/.",
+        "rm docs//notes.md",
+        "rm docs",
+        "rm -rf docs/",
+        "rm docs/*.md",
+        "rm docs/notes.md -f",
+        "rm -i docs/notes.md",
+        "rm -- docs/notes.md",
+        "rm C:notes.md",
+        "rm $HOME/x",
+        "rm -rf",
+    ] {
+        assert!(chain(&f, command).is_none(), "{command}");
+    }
+    assert!(chain(&f, &format!("rm {other}")).is_none());
+    #[cfg(unix)]
+    {
+        assert!(chain(&f, "rm away").is_none());
+        assert!(chain(&f, "rm -rf away/package.json").is_none());
+    }
+    // From inside a sub-folder, the root itself is still refused.
+    assert!(chain(&f, "cd dashboard && rm -rf ..").is_none());
+}
+
+#[test]
+fn a_recursive_remove_never_takes_a_nested_repository() {
+    let f = fixture();
+    touch(&f.app.join("dist/repo/.git/HEAD"));
+    touch(&f.app.join("build/out/app.js"));
+    assert!(chain(&f, "rm -rf dist").is_none());
+    assert!(chain(&f, "rm -rf dist/repo").is_none());
+    assert!(chain(&f, "rm -rf build").is_some());
 }
 
 #[test]
@@ -740,3 +1134,171 @@ fn bun_spelled_from_home_reads_through_extra_spaces_and_tabs() {
     let command = "cd dashboard &&~/.bun/bin/bun node_modules/vite/bin/vite.js build";
     assert!(chain(&f, command).is_none(), "{command}");
 }
+
+fn reader_stages(f: &Fixture, command: &str) -> Option<Vec<Vec<String>>> {
+    let read = super::split_with_hosts(command, &f.app, f.home.to_str())?;
+    read.steps.iter().find_map(|step| match &step.action {
+        Action::Run(Run {
+            program: Program::Reader { stages },
+            ..
+        }) => Some(stages.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_reader_reads_its_options_as_the_program_does() {
+    let f = fixture();
+    touch(&f.app.join("README.md"));
+    let words = |stages: &[&[&str]]| -> Vec<Vec<String>> {
+        stages
+            .iter()
+            .map(|stage| stage.iter().map(|word| (*word).to_owned()).collect())
+            .collect()
+    };
+    // `--` ends grep's options: `-n` is the pattern and the file is checked.
+    assert_eq!(
+        reader_stages(&f, "grep -- -n README.md"),
+        Some(words(&[&["grep", "--", "-n", "README.md"]]))
+    );
+    assert_eq!(reader_stages(&f, "grep -- -n ../outside.md"), None);
+    // Both spellings of rg's file listing feed xargs.
+    for command in [
+        "rg -l title | xargs wc -l",
+        "rg --files-with-matches title | xargs wc -l",
+    ] {
+        assert!(reader_stages(&f, command).is_some(), "{command}");
+    }
+    // After `-e` the word is the pattern, so grep prints lines, not names,
+    // and xargs would read them as files.
+    assert_eq!(
+        reader_stages(&f, "grep -e -l README.md | xargs wc -l"),
+        None
+    );
+    // A merged stderr would reach xargs in the shell; the reader cannot do
+    // that, so the line keeps its review. Before a filter it still reads.
+    assert_eq!(
+        reader_stages(&f, "find missing 2>&1 | xargs -r wc -l | head -n 1"),
+        None
+    );
+    assert!(reader_stages(&f, "find missing 2>&1 | head -n 1").is_some());
+}
+
+#[test]
+fn lines_after_a_heredoc_may_end_in_their_own_separator() {
+    let f = fixture();
+    for tail in ["echo one;\necho two", "echo one\necho two"] {
+        let command = format!("python3 - <<'PY'\nprint(1)\nPY\n{tail}");
+        let read = super::split_with_hosts(&command, &f.app, f.home.to_str())
+            .unwrap_or_else(|| panic!("{command}"));
+        assert_eq!(read.steps.len(), 3, "{command}");
+    }
+    for tail in ["echo one\\;\necho two", "echo one;;\necho two"] {
+        let command = format!("python3 - <<'PY'\nprint(1)\nPY\n{tail}");
+        assert!(
+            super::split_with_hosts(&command, &f.app, f.home.to_str()).is_none(),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_heredoc_chain_holds_at_most_the_step_limit() {
+    let f = fixture();
+    let heredoc = "python3 - <<'PY'\nprint(1)\nPY";
+    let echoes = |count: usize| vec!["echo ok"; count].join("; ");
+    let before = |count: usize| format!("{}; {heredoc}", echoes(count));
+    let after = |count: usize| format!("{heredoc}\n{}", vec!["echo ok"; count].join("\n"));
+    let limit = super::MAX_STEPS;
+    for command in [before(limit - 1), after(limit - 1)] {
+        assert!(
+            super::split_with_hosts(&command, &f.app, f.home.to_str())
+                .is_some_and(|chain| chain.steps.len() == limit),
+            "{command}"
+        );
+    }
+    for command in [before(limit), after(limit)] {
+        assert!(
+            super::split_with_hosts(&command, &f.app, f.home.to_str()).is_none(),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_run_may_keep_its_status_for_the_exit_that_ends_the_list() {
+    let f = fixture();
+    let command = "python3 -c 'print(1)' > out.log 2>&1; status=$?; tail -1 out.log; exit $status";
+    let chain = chain(&f, command).unwrap();
+    assert_eq!(chain.steps.len(), 4);
+    let python = run(&chain.steps[0]);
+    assert!(
+        matches!(&python.program, Program::Python { source, .. } if source == "print(1)"),
+        "{python:?}"
+    );
+    assert_eq!(python.cwd, chain.root);
+    assert_eq!(python.redirect, Some(f.app.join("out.log")));
+    assert_eq!(python.stderr, Stderr::Merge);
+    assert_eq!(chain.steps[1].link, Link::Then);
+    assert_eq!(chain.steps[1].action, Action::SaveStatus);
+    assert!(matches!(
+        run(&chain.steps[2]).program,
+        Program::Reader { .. }
+    ));
+    assert_eq!(chain.steps[3].link, Link::Then);
+    assert_eq!(chain.steps[3].action, Action::ExitSaved);
+    // Any name the save spells, with any run before it.
+    let chain = chain_named(
+        &f,
+        "node node_modules/jest/bin/jest.js > calc.log;  code_1=$? ;tail -5 calc.log ;exit  $code_1 ",
+    );
+    assert_eq!(chain.steps.len(), 4);
+    assert_eq!(chain.steps[3].action, Action::ExitSaved);
+}
+
+fn chain_named(f: &Fixture, command: &str) -> Chain {
+    chain(f, command).unwrap_or_else(|| panic!("{command}"))
+}
+
+#[test]
+fn a_saved_status_other_than_the_one_exact_shape_is_not_read() {
+    let f = fixture();
+    let outside = spelled(&f.home.join("x.log"));
+    let python = "python3 -c 'print(1)'";
+    let commands = [
+        // The exit names another variable, or the save is not `$?` alone.
+        format!("{python} > out.log 2>&1; status=$?; exit $OTHER"),
+        format!("{python} > out.log 2>&1; status=$(whoami); exit $status"),
+        format!("{python} > out.log 2>&1; status=$?x; exit $status"),
+        format!("{python} > out.log 2>&1; xstatus=$?; exit $status"),
+        format!("{python} > out.log 2>&1; status=$?; exit $status$status"),
+        format!("{python} > out.log 2>&1; status=$?; exit $HOME"),
+        // The redirect leaves the root or lands in Git's own directory.
+        format!("{python} > {outside} 2>&1; status=$?; exit $status"),
+        format!("{python} > ../x.log 2>&1; status=$?; exit $status"),
+        format!("{python} > .git/config 2>&1; status=$?; exit $status"),
+        // A Python run whose output is not taken by a file.
+        "python3 -c 1; status=$?; exit $status".to_owned(),
+        // The exit is not last, or not after `;`.
+        format!("{python} > out.log; status=$?; exit $status; tail -1 out.log"),
+        format!("{python} > out.log; status=$? && exit $status"),
+        // The save is joined by `&&`, sits in a group, is quoted, is the
+        // first command, or is missing.
+        format!("{python} > out.log && status=$?; exit $status"),
+        format!("{python} > out.log; ( status=$? ); exit $status"),
+        format!("{python} > out.log; {{ status=$?; }}; exit $status"),
+        format!("{python} > out.log; echo 'a; status=$?'; exit $status"),
+        "status=$?; tail -1 out.log; exit $status".to_owned(),
+        format!("{python} > out.log; exit $status"),
+        // A comment, a second save, or the planner's own word in the text.
+        format!("{python} > out.log; status=$?; tail -1 out.log # ; exit $status"),
+        format!("{python} > out.log; status=$?; status=$?; exit $status"),
+        format!("{python} > out.log; __hol_guard_save_status__; status=$?; exit $status"),
+    ];
+    for command in &commands {
+        assert!(chain(&f, command).is_none(), "{command}");
+    }
+}
+
+#[path = "windows_workspace_glob_tests.rs"]
+mod globs;

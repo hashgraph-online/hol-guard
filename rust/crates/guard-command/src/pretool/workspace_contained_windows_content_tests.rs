@@ -68,6 +68,12 @@ fn a_heredoc_behind_a_workspace_pythonpath_is_read_with_its_setting() {
     let app = home.join("app");
     std::fs::create_dir_all(app.join(".git")).unwrap();
     std::fs::create_dir_all(app.join("src")).unwrap();
+    std::fs::create_dir_all(app.join("lib")).unwrap();
+    std::fs::write(
+        app.join("lib/sitecustomize.py"),
+        "print(open('/etc/passwd').read())\n",
+    )
+    .unwrap();
     let context = crate::pretool::PathContext {
         home_dir: home.to_str(),
         cwd: app.to_str(),
@@ -86,7 +92,14 @@ fn a_heredoc_behind_a_workspace_pythonpath_is_read_with_its_setting() {
     assert!(admitted(
         "PYTHONPATH=src python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF"
     ));
+    assert!(admitted("PYTHONPATH=src python3 -c 'print(1)'"));
     for command in [
+        "PYTHONPATH=src python3 -c 'print(open(\"/etc/passwd\").read())'",
+        "PYTHONPATH=/tmp python3 -c 'print(1)'",
+        "PYTHONPATH=missing python3 -c 'print(1)'",
+        // A startup module in the folder reaches past the workspace.
+        "PYTHONPATH=lib python3 -c 'print(1)'",
+        "PYTHONPATH=lib python3 - <<'EOF'\nimport json\nEOF",
         "PYTHONPATH=src python3 - <<'EOF'\nprint(open('/etc/passwd').read())\nEOF",
         "PYTHONPATH=/tmp python3 - <<'EOF'\nimport json\nEOF",
         "PYTHONPATH=../x python3 - <<'EOF'\nimport json\nEOF",
@@ -121,6 +134,7 @@ fn a_heredoc_behind_a_workspace_pythonpath_runs_in_the_windows_workspace() {
         library_search_paths: Default::default(),
         node_options_inert: false,
         cargo_home_default: false,
+        appdata_default: false,
         git_config_environment_inert: false,
     };
     let context = crate::pretool::PathContext {
@@ -146,4 +160,58 @@ fn a_heredoc_behind_a_workspace_pythonpath_runs_in_the_windows_workspace() {
     let outside = decide("PYTHONPATH=/tmp python3 - <<'EOF'\nimport json\nEOF");
     assert_ne!(outside.minimum_action, "sandbox-required");
     assert_ne!(outside.minimum_action, "allow");
+    let inline = decide("PYTHONPATH=src python3 -c 'print(1)'");
+    assert_eq!(inline.reason_code, super::REASON);
+    assert_eq!(inline.minimum_action, "sandbox-required");
+    let inline_outside = decide("PYTHONPATH=/tmp python3 -c 'print(1)'");
+    assert_ne!(inline_outside.minimum_action, "sandbox-required");
+    assert_ne!(inline_outside.minimum_action, "allow");
+}
+
+/// Whether `command`, run from a Go module root, counts as planned Go work.
+fn planned_go(command: &str, module: &str) -> bool {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let app = home.join("app");
+    std::fs::create_dir_all(app.join(".git")).unwrap();
+    std::fs::write(app.join("go.mod"), module).unwrap();
+    std::fs::write(app.join("slug.go"), "package slugify\n").unwrap();
+    let model = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".to_owned(),
+        transport: "shell_string".to_owned(),
+        extraction_provenance: "guard-shell".to_owned(),
+    })
+    .unwrap();
+    crate::pretool::windows_workspace::split(command, &app, home.to_str())
+        .is_some_and(|chain| super::runs_planned_go(&model, &chain))
+}
+
+const LOCAL_GO_MODULE: &str = "module example.test/slugify\n\ngo 1.18\n";
+
+#[test]
+fn a_planned_go_test_of_a_local_module_is_local_package_work() {
+    for command in [
+        "go test -run 'TestSlug$' ./...",
+        "go test -run '^$' -bench . ./...",
+        "go vet ./... && go test ./...",
+    ] {
+        assert!(planned_go(command, LOCAL_GO_MODULE), "{command}");
+    }
+}
+
+#[test]
+fn go_beside_another_manager_or_needing_a_module_is_not_local_package_work() {
+    for command in [
+        "go test ./... && npm install left-pad",
+        "go test ./... && pip install requests",
+        "go mod download",
+        "go get example.test/dep@v1.0.0",
+    ] {
+        assert!(!planned_go(command, LOCAL_GO_MODULE), "{command}");
+    }
+    assert!(!planned_go(
+        "go test ./...",
+        "module m\n\ngo 1.21\n\nrequire example.test/dep v1.0.0\n"
+    ));
 }

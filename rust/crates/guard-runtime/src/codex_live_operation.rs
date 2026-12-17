@@ -4,7 +4,7 @@
 //!
 //! Its metadata is decoded as `json.loads` decodes it: a repeated key keeps
 //! its first position and its last value, nonfinite floats survive, and a
-//! lone surrogate escape is held in the mapped plane. The metadata is then
+//! lone surrogate escape remains distinct from Unicode scalars. The metadata is then
 //! enriched with its project identity, and carried as the continuation
 //! writer expects it: every nonfinite float and every string holding a lone
 //! surrogate is `null` beside a record of its `json.dumps` token, so the
@@ -21,7 +21,7 @@ use crate::guard_store_args::Args;
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_json::{add_micros_aware_isoformat, py_str, py_strip};
 use crate::project_identity::PortableIdentity;
-use crate::pyjson::{float_repr, in_surrogate_plane, PyVal, SURROGATE_PLANE_BASE};
+use crate::pyjson::{escaped_code_points, float_repr, PyVal, SURROGATE_ESCAPE};
 
 const INVALID: &str = "codex_live_operation_invalid";
 /// The configured wait when the config cannot be read.
@@ -36,8 +36,7 @@ pub(crate) struct Operation {
     pub(crate) nonfinite: Vec<Value>,
     /// The metadata as Python reads it, nonfinite floats aside.
     pub(crate) metadata: Value,
-    /// Whether the metadata held a lone surrogate escape.
-    mapped: bool,
+    workspace_has_surrogate: bool,
 }
 
 /// The operation listing `request_id`, or `None` when no operation does.
@@ -62,19 +61,13 @@ pub(crate) fn decode(row: Value, cwd: Option<&str>) -> StoreResult<Option<Operat
     let text = |field: &str| py_str(&row[field]).ok_or(StoreError::Invalid(INVALID));
     let ids = crate::pyjson::parse(&text("approval_request_ids_json")?)
         .map_err(|_| StoreError::Invalid(INVALID))?;
-    let parsed = crate::pyjson::parse_mapping_lone_surrogates(&text("metadata_json")?)
+    let mut metadata = crate::pyjson::parse_escaping_lone_surrogates(&text("metadata_json")?)
         .map_err(|_| StoreError::Invalid(INVALID))?;
-    if parsed.mapped && parsed.collision {
-        // A mapped surrogate can no longer be told from a genuine character.
-        return Err(StoreError::Invalid(INVALID));
-    }
-    let mapped = parsed.mapped;
-    let mut metadata = collapse(parsed.value);
     if let PyVal::Dict(entries) = &mut metadata {
-        enrich(entries, mapped, cwd);
+        enrich(entries, cwd);
     }
     let mut nonfinite = Vec::new();
-    let carried_metadata = carry(&metadata, &mut Vec::new(), mapped, &mut nonfinite)?;
+    let carried_metadata = carry(&metadata, &mut Vec::new(), true, &mut nonfinite)?;
     let resume_token = match &row["resume_token"] {
         Value::Null => Value::Null,
         value => json!(py_str(value).ok_or(StoreError::Invalid(INVALID))?),
@@ -92,11 +85,14 @@ pub(crate) fn decode(row: Value, cwd: Option<&str>) -> StoreResult<Option<Operat
         "updated_at": text("updated_at")?,
     });
     Ok(Some(Operation {
-        metadata: facts(&metadata)?,
+        metadata: facts(&metadata, true)?,
         row,
         carried,
         nonfinite,
-        mapped,
+        workspace_has_surrogate: metadata
+            .get("workspace")
+            .and_then(PyVal::as_str)
+            .is_some_and(surrogate),
     }))
 }
 
@@ -128,7 +124,7 @@ pub(crate) fn wait_deadline(guard_home: &str, operation: &Operation) -> Option<S
     add_micros_aware_isoformat(started, 0)?;
     let configured = match first_text(metadata, &["workspace"]) {
         // A path holding a lone surrogate cannot be encoded: a `ValueError`.
-        Some(workspace) if surrogate(operation.mapped, workspace) => DEFAULT_WAIT_SECONDS,
+        Some(_) if operation.workspace_has_surrogate => DEFAULT_WAIT_SECONDS,
         workspace => crate::guard_config_load::approval_wait_timeout_seconds_under(
             Path::new(guard_home),
             workspace.map(Path::new),
@@ -148,28 +144,9 @@ pub(crate) fn first_text<'a>(mapping: &'a Value, keys: &[&str]) -> Option<&'a st
         .find(|text| !text.is_empty())
 }
 
-/// `json.loads` keeps a repeated key at its first position with its last value.
-fn collapse(value: PyVal) -> PyVal {
-    match value {
-        PyVal::Dict(entries) => {
-            let mut collapsed: Vec<(String, PyVal)> = Vec::with_capacity(entries.len());
-            for (key, item) in entries {
-                let item = collapse(item);
-                match collapsed.iter_mut().find(|(existing, _)| *existing == key) {
-                    Some(slot) => slot.1 = item,
-                    None => collapsed.push((key, item)),
-                }
-            }
-            PyVal::Dict(collapsed)
-        }
-        PyVal::List(items) => PyVal::List(items.into_iter().map(collapse).collect()),
-        other => other,
-    }
-}
-
 /// `enrich_project_identity_metadata`: the canonical project identity in
 /// `project_id`. A workspace that settles no identity keeps the explicit id.
-fn enrich(entries: &mut Vec<(String, PyVal)>, mapped: bool, cwd: Option<&str>) {
+fn enrich(entries: &mut Vec<(String, PyVal)>, cwd: Option<&str>) {
     let text = |entries: &[(String, PyVal)], keys: &[&str]| -> Option<String> {
         keys.iter().find_map(|key| {
             entries
@@ -189,7 +166,7 @@ fn enrich(entries: &mut Vec<(String, PyVal)>, mapped: bool, cwd: Option<&str>) {
         _ => {
             let workspace =
                 text(entries, &["workspace_path", "workspacePath"]).or(explicit.clone());
-            portable(workspace.as_deref(), mapped, cwd).or(explicit)
+            portable(workspace.as_deref(), cwd).or(explicit)
         }
     };
     let Some(identity) = identity else {
@@ -203,10 +180,15 @@ fn enrich(entries: &mut Vec<(String, PyVal)>, mapped: bool, cwd: Option<&str>) {
 
 /// `portable_project_identity_or_none`: an identity that cannot be settled,
 /// including a workspace holding a lone surrogate, is none.
-fn portable(workspace: Option<&str>, mapped: bool, cwd: Option<&str>) -> Option<String> {
-    let workspace = workspace.filter(|workspace| !surrogate(mapped, workspace))?;
-    match crate::guard_store_codex_live_authority::identity(Some(workspace), cwd) {
-        PortableIdentity::Identity(identity) => Some(identity),
+fn portable(workspace: Option<&str>, cwd: Option<&str>) -> Option<String> {
+    let workspace = workspace?;
+    let workspace: String = escaped_code_points(workspace)
+        .map(char::from_u32)
+        .collect::<Option<_>>()?;
+    match crate::guard_store_codex_live_authority::identity(Some(&workspace), cwd) {
+        PortableIdentity::Identity(identity) => {
+            Some(identity.replace(SURROGATE_ESCAPE, "\u{F0800}\u{F0800}"))
+        }
         PortableIdentity::Absent | PortableIdentity::Unknown => None,
     }
 }
@@ -224,8 +206,18 @@ fn looks_like_local_path(value: &str) -> bool {
 }
 
 /// Whether `text` holds a character read from a lone surrogate escape.
-fn surrogate(mapped: bool, text: &str) -> bool {
-    mapped && text.chars().any(in_surrogate_plane)
+fn surrogate(text: &str) -> bool {
+    text.contains(SURROGATE_ESCAPE)
+        && escaped_code_points(text).any(|code| (0xd800..0xe000).contains(&code))
+}
+
+fn decoded_text(text: &str, escaped: bool) -> String {
+    if escaped && text.contains(SURROGATE_ESCAPE) {
+        return escaped_code_points(text)
+            .map(|code| char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect();
+    }
+    text.to_owned()
 }
 
 fn number(text: &str) -> StoreResult<Value> {
@@ -243,21 +235,26 @@ fn plain(value: &PyVal) -> StoreResult<Value> {
     }
 }
 
-/// The metadata as the facts read it: strings keep their mapped surrogates,
-/// so a surrogate never matches a timestamp, an event name or a correlation.
-fn facts(value: &PyVal) -> StoreResult<Value> {
+/// Metadata used for comparisons and timestamps. The writer uses the separate
+/// lossless carrier for strings that contain lone surrogates.
+fn facts(value: &PyVal, escaped: bool) -> StoreResult<Value> {
     Ok(match value {
         PyVal::Null => Value::Null,
         PyVal::Bool(flag) => Value::Bool(*flag),
         PyVal::Int(digits) => number(digits)?,
         PyVal::Float(float) if float.is_finite() => number(&float_repr(*float))?,
         PyVal::Float(_) => Value::Null,
-        PyVal::Str(text) => Value::String(text.clone()),
-        PyVal::List(items) => Value::Array(items.iter().map(facts).collect::<StoreResult<_>>()?),
+        PyVal::Str(text) => Value::String(decoded_text(text, escaped)),
+        PyVal::List(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| facts(item, escaped))
+                .collect::<StoreResult<_>>()?,
+        ),
         PyVal::Dict(entries) => Value::Object(
             entries
                 .iter()
-                .map(|(key, item)| Ok((key.clone(), facts(item)?)))
+                .map(|(key, item)| Ok((decoded_text(key, escaped), facts(item, escaped)?)))
                 .collect::<StoreResult<_>>()?,
         ),
     })
@@ -267,7 +264,7 @@ fn facts(value: &PyVal) -> StoreResult<Value> {
 fn carry(
     value: &PyVal,
     at: &mut Vec<Value>,
-    mapped: bool,
+    escaped: bool,
     records: &mut Vec<Value>,
 ) -> StoreResult<Value> {
     Ok(match value {
@@ -282,7 +279,7 @@ fn carry(
             records.push(json!([at.clone(), token]));
             Value::Null
         }
-        PyVal::Str(text) if surrogate(mapped, text) => {
+        PyVal::Str(text) if escaped && surrogate(text) => {
             records.push(json!([at.clone(), ascii_literal(text)]));
             Value::Null
         }
@@ -290,7 +287,7 @@ fn carry(
             let mut carried = Vec::with_capacity(items.len());
             for (index, item) in items.iter().enumerate() {
                 at.push(json!(index));
-                carried.push(carry(item, at, mapped, records)?);
+                carried.push(carry(item, at, escaped, records)?);
                 at.pop();
             }
             Value::Array(carried)
@@ -298,38 +295,34 @@ fn carry(
         PyVal::Dict(entries) => {
             let mut carried = Map::new();
             for (key, item) in entries {
-                if surrogate(mapped, key) {
+                if escaped && surrogate(key) {
                     // The request envelope cannot carry the key at all.
                     return Err(StoreError::Invalid(INVALID));
                 }
+                let key = decoded_text(key, escaped);
                 at.push(json!(key));
-                carried.insert(key.clone(), carry(item, at, mapped, records)?);
+                carried.insert(key, carry(item, at, escaped, records)?);
                 at.pop();
             }
             Value::Object(carried)
         }
-        other => facts(other)?,
+        other => facts(other, escaped)?,
     })
 }
 
-/// `json.dumps(text)`: ASCII only, with each mapped character written back
-/// as the lone surrogate escape it was read from.
-fn ascii_literal(text: &str) -> String {
+/// `json.dumps(text)`: ASCII only, preserving lone surrogate escapes.
+pub(crate) fn ascii_literal(text: &str) -> String {
     let mut literal = String::from("\"");
-    for character in text.chars() {
-        let code = character as u32;
-        match character {
-            '"' => literal.push_str("\\\""),
-            '\\' => literal.push_str("\\\\"),
-            '\n' => literal.push_str("\\n"),
-            '\r' => literal.push_str("\\r"),
-            '\t' => literal.push_str("\\t"),
-            '\u{8}' => literal.push_str("\\b"),
-            '\u{c}' => literal.push_str("\\f"),
-            ' '..='~' => literal.push(character),
-            _ if in_surrogate_plane(character) => {
-                let _ = write!(literal, "\\u{:04x}", 0xD800 + code - SURROGATE_PLANE_BASE);
-            }
+    for code in escaped_code_points(text) {
+        match char::from_u32(code) {
+            Some('"') => literal.push_str("\\\""),
+            Some('\\') => literal.push_str("\\\\"),
+            Some('\n') => literal.push_str("\\n"),
+            Some('\r') => literal.push_str("\\r"),
+            Some('\t') => literal.push_str("\\t"),
+            Some('\u{8}') => literal.push_str("\\b"),
+            Some('\u{c}') => literal.push_str("\\f"),
+            Some(character @ ' '..='~') => literal.push(character),
             _ if code > 0xFFFF => {
                 let offset = code - 0x1_0000;
                 let _ = write!(

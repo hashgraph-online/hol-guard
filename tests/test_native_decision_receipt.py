@@ -10,10 +10,7 @@ from pathlib import Path
 import pytest
 
 from ci.native_runtime.post_tool_review import response_from_payload
-from codex_plugin_scanner.guard.native_decision_receipt import (
-    receipt_matches_edge,
-    validate_native_decision_receipt,
-)
+from ci.native_runtime.receipt_store_fixtures import write_native_receipt_fixture
 from codex_plugin_scanner.guard.native_hook_adapter import native_review_query
 from codex_plugin_scanner.guard.runtime.actions import (
     GuardActionEnvelope,
@@ -22,7 +19,7 @@ from codex_plugin_scanner.guard.runtime.actions import (
 )
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_native_decision_receipts import native_decision_receipt_schema_statement
-from tests.native_pretool_edge_fixtures import canonical_receipt_bytes
+from tests.native_pretool_edge_fixtures import canonical_receipt_bytes, native_receipt_is_valid
 
 
 def _receipt(**overrides: object) -> dict[str, object]:
@@ -78,26 +75,26 @@ def _receipt(**overrides: object) -> dict[str, object]:
 
 def test_receipt_is_strictly_redacted_and_identity_bound() -> None:
     receipt = _receipt()
-    assert validate_native_decision_receipt(receipt) == receipt
+    assert native_receipt_is_valid(receipt)
     with_raw = dict(receipt)
     with_raw["command"] = "private command"
-    assert validate_native_decision_receipt(with_raw) is None
+    assert not native_receipt_is_valid(with_raw)
     with_bad_id = dict(receipt)
     with_bad_id["decision_id"] = "not-a-digest"
-    assert validate_native_decision_receipt(with_bad_id) is None
+    assert not native_receipt_is_valid(with_bad_id)
     with_mutated_identity = dict(receipt)
     with_mutated_identity["reason_code"] = "native_other_reason"
-    assert validate_native_decision_receipt(with_mutated_identity) is None
+    assert not native_receipt_is_valid(with_mutated_identity)
 
 
 def test_business_review_binding_is_strict_and_changes_receipt_identity() -> None:
     ordinary = _receipt()
     business = _receipt(business_review_binding="e" * 64)
-    assert validate_native_decision_receipt(business) == business
+    assert native_receipt_is_valid(business)
     assert business["decision_id"] != ordinary["decision_id"]
     assert hashlib.sha256(canonical_receipt_bytes(business)).hexdigest() == business["decision_id"]
     for invalid in (None, "", "E" * 64, "e" * 63, "e" * 64 + "\n"):
-        assert validate_native_decision_receipt(_receipt(business_review_binding=invalid)) is None
+        assert not native_receipt_is_valid(_receipt(business_review_binding=invalid))
     # Shared vector with native_hook_receipt::tests in the Rust producer.
     native_vector = _receipt(
         request_id="request",
@@ -111,51 +108,51 @@ def test_business_review_binding_is_strict_and_changes_receipt_identity() -> Non
         deadline_budget_ms=100,
         business_review_binding="b" * 64,
     )
-    assert validate_native_decision_receipt(native_vector) == native_vector
+    assert native_receipt_is_valid(native_vector)
     assert native_vector["decision_id"] == "c3613993d236fb3d798bcbcd227fb80875328e5bb072590151e17bad67b424ed"
 
 
 def test_origin_authentication_is_optional_and_not_decision_identity() -> None:
     legacy = _receipt()
     sealed = _receipt(origin_authentication="e" * 64)
-    assert validate_native_decision_receipt(sealed) == sealed
+    assert native_receipt_is_valid(sealed)
     assert sealed["decision_id"] == legacy["decision_id"]
     assert canonical_receipt_bytes(sealed) == canonical_receipt_bytes(legacy)
 
     malformed = dict(sealed)
     malformed["origin_authentication"] = "E" * 64
-    assert validate_native_decision_receipt(malformed) is None
+    assert not native_receipt_is_valid(malformed)
     for field in _receipt():
         missing_required = dict(sealed)
         _ = missing_required.pop(field)
-        assert validate_native_decision_receipt(missing_required) is None
+        assert not native_receipt_is_valid(missing_required)
     unknown = dict(sealed)
     unknown["unexpected"] = True
-    assert validate_native_decision_receipt(unknown) is None
+    assert not native_receipt_is_valid(unknown)
 
 
 def test_execution_intent_evidence_is_optional_and_not_decision_identity() -> None:
     legacy = _receipt()
     evidence = _receipt(execution_intent_digest="f" * 64)
-    assert validate_native_decision_receipt(evidence) == evidence
+    assert native_receipt_is_valid(evidence)
     assert evidence["decision_id"] == legacy["decision_id"]
     assert canonical_receipt_bytes(evidence) == canonical_receipt_bytes(legacy)
     for invalid in (None, 1, "", "f" * 63, "F" * 64, "f" * 65):
         malformed = dict(evidence)
         malformed["execution_intent_digest"] = invalid
-        assert validate_native_decision_receipt(malformed) is None
+        assert not native_receipt_is_valid(malformed)
 
 
 def test_review_anchor_is_optional_and_not_decision_identity() -> None:
     legacy = _receipt()
     anchored = _receipt(review_anchor_digest="a" * 64)
-    assert validate_native_decision_receipt(anchored) == anchored
+    assert native_receipt_is_valid(anchored)
     assert anchored["decision_id"] == legacy["decision_id"]
     assert canonical_receipt_bytes(anchored) == canonical_receipt_bytes(legacy)
     for invalid in (None, 1, "", "a" * 63, "A" * 64, "a" * 65):
         malformed = dict(anchored)
         malformed["review_anchor_digest"] = invalid
-        assert validate_native_decision_receipt(malformed) is None
+        assert not native_receipt_is_valid(malformed)
 
 
 def _review_envelope(payload: dict[str, object], receipt: dict[str, object], workspace: Path) -> dict[str, object]:
@@ -244,14 +241,14 @@ def test_prompt_receipt_requires_matching_native_prompt_result() -> None:
         "recording_only_response": False,
         "result": result,
     }
-    assert validate_native_decision_receipt(receipt) == receipt
-    assert receipt_matches_edge(edge, receipt)
-    assert not receipt_matches_edge({**edge, "result": {**result, "decision": "allow"}}, receipt)
+    assert native_receipt_is_valid(receipt)
+    assert native_receipt_is_valid(receipt, edge=edge)
+    assert not native_receipt_is_valid(receipt, edge={**edge, "result": {**result, "decision": "allow"}})
     other_action = {**result, "action": {"event": "PreToolUse", "action_type": "prompt"}}
-    assert not receipt_matches_edge({**edge, "result": other_action}, receipt)
+    assert not native_receipt_is_valid(receipt, edge={**edge, "result": other_action})
     changed_classes = {**result, "prompt_risk_classes": ["local_env_read"]}
-    assert not receipt_matches_edge({**edge, "result": changed_classes}, receipt)
-    assert validate_native_decision_receipt({**receipt, "prompt_risk_classes": ["guard_bypass_intent"]}) is None
+    assert not native_receipt_is_valid(receipt, edge={**edge, "result": changed_classes})
+    assert not native_receipt_is_valid({**receipt, "prompt_risk_classes": ["guard_bypass_intent"]})
 
 
 @pytest.mark.parametrize(
@@ -266,9 +263,9 @@ def test_prompt_receipt_requires_matching_native_prompt_result() -> None:
 )
 def test_prompt_risk_classes_reject_unknown_duplicate_or_unbounded_values(classes: list[str]) -> None:
     receipt = _receipt(event_name="UserPromptSubmit", model_output_action="not_applicable", prompt_risk_classes=classes)
-    assert validate_native_decision_receipt(receipt) is None
+    assert not native_receipt_is_valid(receipt)
     tool = _receipt(event_name="PreToolUse", prompt_risk_classes=["local_env_read"])
-    assert validate_native_decision_receipt(tool) is None
+    assert not native_receipt_is_valid(tool)
 
 
 def _receipt_row_count(store: GuardStore) -> int:
@@ -282,8 +279,8 @@ def _receipt_row_count(store: GuardStore) -> int:
 def test_store_receipt_insert_is_idempotent(tmp_path: Path) -> None:
     store = GuardStore(tmp_path / "guard-home")
     receipt = _receipt()
-    assert store.record_native_decision_receipt(receipt)
-    assert store.record_native_decision_receipt(receipt)
+    write_native_receipt_fixture(store, receipt)
+    write_native_receipt_fixture(store, receipt)
     assert _receipt_row_count(store) == 1
 
 
@@ -298,8 +295,8 @@ def test_prompt_receipt_persists_without_rewriting_tool_receipt_schema(tmp_path:
         reason_code="native_guard_bypass_prompt",
         prompt_risk_classes=["local_env_read", "exfil_intent", "guard_bypass_intent"],
     )
-    assert store.record_native_decision_receipt(tool)
-    assert store.record_native_decision_receipt(prompt)
+    write_native_receipt_fixture(store, tool)
+    write_native_receipt_fixture(store, prompt)
     assert _receipt_row_count(store) == 2
     tool_id, prompt_id = tool["decision_id"], prompt["decision_id"]
     assert isinstance(tool_id, str) and isinstance(prompt_id, str)
@@ -335,8 +332,8 @@ def test_existing_tool_receipt_schema_gains_prompt_storage_additively(tmp_path: 
         policy_action="block",
         reason_code="native_guard_bypass_prompt",
     )
-    assert store.record_native_decision_receipt(existing)
-    assert store.record_native_decision_receipt(prompt)
+    write_native_receipt_fixture(store, existing)
+    write_native_receipt_fixture(store, prompt)
     existing_id, prompt_id = existing["decision_id"], prompt["decision_id"]
     assert isinstance(existing_id, str) and isinstance(prompt_id, str)
     assert store.get_native_decision_receipt(existing_id) == existing

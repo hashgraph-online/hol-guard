@@ -8,10 +8,10 @@ from dataclasses import replace
 import pytest
 
 from codex_plugin_scanner.guard import codex_harness_client as adapter
-from codex_plugin_scanner.guard import codex_hook_self_binding
 from codex_plugin_scanner.guard.runtime_transition import TransitionError
 from tests import codex_install_flow_support as flow
 from tests import codex_plan_segments as segments
+from tests.codex_hook_registration_support import ask_hook_owners, install_fields
 from tests.codex_toml_support import parse_toml_object
 
 from .test_codex_publication_preparation import _context, _tree
@@ -118,16 +118,16 @@ def migration_kept_hooks(context, hooks_payload, owned_bindings=()):
     hooks = hooks_payload.get("hooks")
     if not isinstance(hooks, dict):
         return {}
-    answer = codex_hook_self_binding.ask_hook_owners(
+    answer = ask_hook_owners(
         "strip",
         hooks=json.dumps(hooks),
         owned=json.dumps(list(owned_bindings)),
         unlaunchable=True,
         hold_recorded=False,
         **flow.legacy_fields(context),
-        **codex_hook_self_binding.install_fields(adapter._runtime_guard_home(context), None),
+        **install_fields(adapter._runtime_guard_home(context)),
     )
-    cleaned = json.loads(codex_hook_self_binding.answer_text(answer, "hooks"))
+    cleaned = json.loads(answer["hooks"])
     return {"hooks": cleaned} if cleaned else {}
 
 

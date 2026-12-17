@@ -215,3 +215,22 @@ pub(super) fn bun_lockfile_binary_fallback_packages(
         },
     )]
 }
+
+/// Order Guard Cloud's package results worst decision first, the way the
+/// local bundle path does, so the summary and block card name the package
+/// that set the decision instead of whichever one Cloud listed first. The
+/// sort is stable, so packages with the same decision keep Cloud's order.
+pub(super) fn deciding_packages_first(packages: &mut [Map<String, Value>]) {
+    packages.sort_by_key(|package| {
+        std::cmp::Reverse(decision_rank(
+            package
+                .get("decision")
+                .and_then(Value::as_str)
+                .unwrap_or("monitor"),
+        ))
+    });
+}
+
+#[cfg(test)]
+#[path = "cloud_packages_tests.rs"]
+mod tests;

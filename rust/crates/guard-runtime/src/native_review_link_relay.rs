@@ -19,3 +19,15 @@ pub(crate) fn with_relay_note(text: String, approval_url: &str) -> String {
     }
     format!("{text} {RELAY_SIGNED_LINK}")
 }
+
+/// A silent redirect already gave the agent work it can do. Keep the
+/// signed URL intact without making relay the next step.
+pub(crate) fn redirect_relay(mut text: String, redirected: bool) -> String {
+    if redirected && text.ends_with(RELAY_SIGNED_LINK) {
+        text.truncate(text.len() - RELAY_SIGNED_LINK.len());
+        text.push_str(
+            "Continue now. If the user needs this link, share it unchanged so sign-in works.",
+        );
+    }
+    text
+}

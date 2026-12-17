@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "guard.effect-record.v1",
+  "sequence": 4,
+  "previousRecordDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "recordedAt": "2026-01-05T10:00:00Z",
+  "mode": "enforced",
+  "kind": "crossing",
+  "sessionDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "harness": "example-harness",
+  "toolCallDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "effectClass": "git.push.routine",
+  "tier": "routine-crossing",
+  "verdict": "performed",
+  "effectKey": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "effectDigest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "targetDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "credentialDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "conditionsVerified": [
+    "pinned-remote",
+    "fast-forward",
+    "no-known-secret"
+  ],
+  "bytesOut": 2048,
+  "bytesIn": 512
+}

@@ -2,9 +2,9 @@
 //! rendered and snapshotted without changing a file.
 //!
 //! Python sends the installing interpreter's facts (`executable`, `frozen`,
-//! `package_interpreter`, `python_flags`, `import_root` and the ordered
-//! `launcher_env` pairs) and gets back the transition files and the shim
-//! manifest it publishes with the rest of the install.
+//! `package_interpreter`, `python_flags` and `import_root`) and gets back
+//! the transition files and manifest. This version computes the environment from
+//! the installer's context. Older callers may still supply ordered env pairs.
 
 use std::path::Path;
 
@@ -41,21 +41,30 @@ fn strings(value: Option<&Value>) -> Step<Vec<String>> {
         .collect()
 }
 
-fn interpreter(fields: &Map<String, Value>) -> Step<Interpreter> {
+fn interpreter(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Interpreter> {
     let facts = fields
         .get("interpreter")
         .and_then(Value::as_object)
         .ok_or(Failure::Invalid)?;
-    let launcher_env = facts
-        .get("launcher_env")
-        .and_then(Value::as_array)
-        .ok_or(Failure::Invalid)?
-        .iter()
-        .map(|pair| match strings(Some(pair))?.as_slice() {
-            [key, value] => Ok((key.clone(), value.clone())),
-            _ => Err(Failure::Invalid),
-        })
-        .collect::<Step<_>>()?;
+    let launcher_env = match (facts.get("launcher_environment"), facts.get("launcher_env")) {
+        (Some(Value::String(wire)), None) if wire == "context.v1" => {
+            super::shim_launcher_env::build(
+                ctx,
+                facts
+                    .get("launcher_strict_link_loops")
+                    .and_then(Value::as_bool)
+                    .ok_or(Failure::Invalid)?,
+            )?
+        }
+        (None, Some(Value::Array(pairs))) => pairs
+            .iter()
+            .map(|pair| match strings(Some(pair))?.as_slice() {
+                [key, value] => Ok((key.clone(), value.clone())),
+                _ => Err(Failure::Invalid),
+            })
+            .collect::<Step<_>>()?,
+        _ => return Err(Failure::Invalid),
+    };
     Ok(Interpreter {
         executable: string(facts, "executable")?,
         frozen: facts
@@ -102,7 +111,7 @@ fn change(ctx: &Ctx, path: &Path, source: &str, executable: bool) -> Step<Value>
 
 pub(super) fn prepare(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     let harness = string(fields, "harness")?;
-    let interpreter = interpreter(fields)?;
+    let interpreter = interpreter(ctx, fields)?;
     let shim_name = optional(fields, "launcher_name")?.unwrap_or_else(|| harness.clone());
     let label = optional(fields, "display_name")?.unwrap_or_else(|| harness.clone());
     let shim_dir = ctx.guard_home.join("bin");

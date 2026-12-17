@@ -72,3 +72,27 @@ fn a_word_behind_the_first_spec_is_another_file_the_test_runner_loads() {
     // the rest of the line is that script's own arguments.
     assert_eq!(reason("tsx src/parse.test.ts --expose-gc"), Some(TSX));
 }
+
+#[cfg(windows)]
+#[test]
+fn the_sinks_resolved_node_image_keeps_the_tsx_test_route_on_windows() {
+    // On Windows the sink asks again with the Node image it resolved, so the
+    // program word ends in `node.exe`. It is the same Node, and the run is the
+    // same tsx test the hook routed.
+    for command in [
+        "'C:\\nvm\\v22\\node.exe' 'C:\\ws\\node_modules\\tsx\\dist\\cli.mjs' --test __tests__/media.test.ts",
+        "C:/nvm/v22/node.exe C:/ws/node_modules/tsx/dist/cli.mjs --test __tests__/media.test.ts",
+    ] {
+        assert_eq!(reason(command), Some(TSX), "{command}");
+    }
+
+    // The name is still read whole: another program, or Node running a
+    // script that is not the tsx loader, keeps its review.
+    for command in [
+        "C:/nvm/v22/nodex.exe C:/ws/node_modules/tsx/dist/cli.mjs --test __tests__/media.test.ts",
+        "C:/nvm/v22/node.exe C:/ws/vendor/tsx/dist/cli.mjs --test __tests__/media.test.ts",
+        "C:/nvm/v22/node.exe C:/ws/node_modules/tsx/dist/cli.mjs --test-reporter=spec __tests__/media.test.ts",
+    ] {
+        assert_ne!(reason(command), Some(TSX), "{command}");
+    }
+}

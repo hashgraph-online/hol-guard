@@ -11,7 +11,7 @@ const MAX_CALLERS: usize = 2;
 /// The most helpers listed.
 const MAX_CALLEES: usize = 6;
 /// The most code shown under the listed helpers.
-const MAX_CALLEE_CODE_CHARS: usize = 1_200;
+const MAX_CALLEE_CODE_CHARS: usize = 600;
 /// Shorter names are too often a local closure or a library call.
 const MIN_NAME_CHARS: usize = 3;
 /// Words a method calls its own class or value through.

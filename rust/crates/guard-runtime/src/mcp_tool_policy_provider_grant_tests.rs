@@ -72,8 +72,21 @@ fn a_fresh_danger_answer_suspends_a_temporary_grant() {
 }
 
 #[test]
-fn the_grant_answers_again_once_the_danger_answer_is_no_longer_fresh() {
+fn an_expired_danger_answer_holds_the_grant_for_a_fresh_check() {
     let connection = connected(V::Danger);
+    let held = run_granted(&connection, true, EXPIRES);
+    assert_eq!(held.action, GuardAction::Review);
+    assert_eq!(held.source, PROVIDER_FRESH_CHECK_SOURCE);
+}
+
+#[test]
+fn a_clock_before_the_danger_answer_was_observed_is_not_expiry() {
+    grant_answers(&run_granted(&connected(V::Danger), true, OBSERVED - 1));
+}
+
+#[test]
+fn the_grant_answers_again_once_a_caution_answer_is_no_longer_fresh() {
+    let connection = connected(V::Caution);
     grant_answers(&run_granted(&connection, true, EXPIRES));
     grant_answers(&run_granted(&connection, true, OBSERVED - 1));
 }

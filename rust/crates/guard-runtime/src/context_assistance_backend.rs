@@ -74,6 +74,10 @@ pub(super) struct Backend {
     note_expires: Option<Instant>,
     proposal_owners: BTreeMap<String, String>,
     cache: Option<guard_context_assistance::EvidenceSlot>,
+    #[cfg(feature = "agent_network_mls")]
+    network_workspace_id: Option<String>,
+    #[cfg(feature = "agent_network_mls")]
+    network_sources: BTreeSet<String>,
     restored: bool,
     deferred_scope: Option<(
         std::sync::Arc<guard_context_assistance::PreparedEvidenceGeneration>,
@@ -125,12 +129,23 @@ impl Backend {
             note_expires: None,
             proposal_owners: BTreeMap::new(),
             cache: None,
+            #[cfg(feature = "agent_network_mls")]
+            network_workspace_id: None,
+            #[cfg(feature = "agent_network_mls")]
+            network_sources: BTreeSet::new(),
             restored: false,
             deferred_scope: None,
         }
     }
     pub(super) fn is_shared(&self) -> bool {
         self.config.features.shared_agents
+    }
+    pub(super) fn reviewed_sources(&self) -> Option<&BTreeSet<String>> {
+        #[cfg(feature = "agent_network_mls")]
+        let sources = Some(&self.network_sources);
+        #[cfg(not(feature = "agent_network_mls"))]
+        let sources = None;
+        sources
     }
     pub(super) fn access(&self) -> NotesAccess {
         self.access
@@ -241,7 +256,11 @@ impl Backend {
             }
             Mode::Shared(_) => View::Shared {
                 client: None,
-                sources: self.include_notes(sources),
+                sources: if name == "network-dispatch" {
+                    sources
+                } else {
+                    self.include_notes(sources)
+                },
                 writable: if proposals && self.access.propose {
                     BTreeSet::from(["guard:notes".into()])
                 } else {
@@ -310,13 +329,23 @@ impl Backend {
                         .map(|t| t.saturating_duration_since(Instant::now()))
                         .unwrap_or(Duration::from_secs(300))
                         .min(Duration::from_secs(300));
+                    #[cfg(feature = "agent_network_mls")]
+                    let mut sources = if matches!(view, "action" | "network-dispatch") {
+                        sources.clone()
+                    } else {
+                        sources.union(&self.network_sources).cloned().collect()
+                    };
+                    #[cfg(not(feature = "agent_network_mls"))]
+                    let mut sources = sources.clone();
+                    let mut writable = writable.clone();
+                    // A note can depend on a reviewed package. Keep unrelated
+                    // sources usable when this view no longer has the package.
+                    if !self.note_basis.is_subset(&sources) {
+                        sources.remove("guard:notes");
+                        writable.remove("guard:notes");
+                    }
                     *client = Some(runtime.grant_broker_client_with_deadline(
-                        domain,
-                        sources.clone(),
-                        writable.clone(),
-                        policy,
-                        lease,
-                        expires,
+                        domain, sources, writable, policy, lease, expires,
                     )?);
                 }
                 Ok(())

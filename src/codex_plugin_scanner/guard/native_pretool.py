@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 from .native_resident_client import native_resident_client_request
-from .native_route_receipt import record_native_hook_result
 from .native_runtime import _isolated_environment, _native_error, native_runtime_status
 from .native_runtime_resilience import (
     native_record_overload,
@@ -192,11 +191,11 @@ def _decode_pre_tool(payload: object, *, command: str) -> dict[str, Any] | None:
         or not isinstance(model, dict)
         or model.get("normalized_text") != command.strip()
     ):
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     if explicitly_benign != (decision == "allow" and action == "allow"):
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     if action in REVIEW_TIER_ACTIONS and decision != "deny":
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     return payload
 
 
@@ -249,7 +248,7 @@ def review_pre_tool_native(
         or _PRETOOL_AUTHORITY_FEATURE not in status.capabilities.features
         or timeout_seconds <= 0
     ):
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     timeout_seconds = min(timeout_seconds, max(0.0, min(timeout_ceiling_seconds, 9.0)))
     deadline_started = time.monotonic()
     deadline_monotonic = deadline_started + timeout_seconds
@@ -283,7 +282,7 @@ def review_pre_tool_native(
         request.pop("execution_environment", None)
         encoded = json.dumps(request, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         if len(encoded) > _MAX_REQUEST_BYTES:
-            return record_native_hook_result("native_fail_safe", None)
+            return None
     environment = _isolated_environment()
     resident = json.dumps(
         {
@@ -309,19 +308,19 @@ def review_pre_tool_native(
         if _native_error(payload, deadline_monotonic=deadline_monotonic) == "native_overloaded":
             if record_health:
                 native_record_overload(status.identity.sha256, guard_home)
-            return record_native_hook_result("native_fail_safe", None)
+            return None
         decoded = _decode_pre_tool(payload, command=command)
         if decoded is not None:
             if record_health:
                 native_record_resident_success(status.identity.sha256, guard_home)
-            return record_native_hook_result("native_resident", decoded)
+            return decoded
     if record_health:
         native_record_resident_failure(
             status.identity.sha256,
             guard_home,
             reason="native_pre_tool_resident_unavailable",
         )
-    return record_native_hook_result("native_fail_safe", None)
+    return None
 
 
 __all__ = ["review_pre_tool_native"]

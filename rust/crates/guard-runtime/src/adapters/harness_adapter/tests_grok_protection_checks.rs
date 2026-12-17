@@ -180,9 +180,11 @@ fn a_missing_hook_file_is_the_connect_instruction() {
 #[test]
 fn a_stale_pretool_hook_and_a_missing_prompt_gate_are_repair_instructions() {
     let stale = warnings(|facts| facts.pretool_catchall = false);
-    assert!(stale[0].contains("stale per-tool matcher list"));
+    assert!(stale[0].contains("could not verify"));
+    assert!(!stale[0].contains("stale per-tool matcher"));
+    assert!(stale[0].contains("apps repair grok"));
     let prompt = warnings(|facts| facts.prompt_observe = false);
-    assert!(prompt[0].contains("prompt gate or lifecycle hooks are missing"));
+    assert!(prompt[0].contains("could not verify the Grok prompt hook"));
     // Only the first hook problem is reported.
     let both = warnings(|facts| {
         facts.pretool_catchall = false;
@@ -206,9 +208,10 @@ fn the_config_warnings_are_exclusive_and_ordered() {
     });
     assert!(legacy[0].contains("literal home prefixes"));
     let stale = warnings(|facts| facts.managed_active = false);
-    assert!(stale[0].contains("missing or stale in .grok/config.toml"));
+    assert!(stale[0].contains("could not verify"));
+    assert!(stale[0].contains(".grok/config.toml"));
     let absent = warnings(|facts| facts.config_is_file = false);
-    assert!(absent[0].contains("missing or stale in .grok/config.toml"));
+    assert_eq!(absent, stale);
 }
 
 #[test]

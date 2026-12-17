@@ -22,12 +22,15 @@ mod workspace_fix_proposals;
 
 #[path = "guard_store_workspace_assessment_reads.rs"]
 mod workspace_assessment;
+pub(crate) use workspace_assessment::CODEBASE_REPORT_FEATURE;
 
 #[path = "guard_store_catalog_writer_version.rs"]
 mod catalog_writer_version;
 
 #[path = "guard_store_cloud_workspace_id.rs"]
 mod cloud_workspace_id;
+
+use crate::guard_store_native_schema as native_schema;
 
 const OAUTH_STATE_KEY: &str = "oauth_local_credentials";
 const MIRROR_STATE_KEYS: [&str; 3] = [
@@ -54,6 +57,7 @@ pub(crate) fn handles(method: &str) -> bool {
         || workspace_assessment::handles(method)
         || catalog_writer_version::handles(method)
         || cloud_workspace_id::handles(method)
+        || native_schema::handles(method)
 }
 
 pub(crate) fn dispatch(connection: &Connection, method: &str, args: &Args) -> StoreResult<Value> {
@@ -82,6 +86,7 @@ pub(crate) fn dispatch(connection: &Connection, method: &str, args: &Args) -> St
             catalog_writer_version::dispatch(connection, args)
         }
         _ if cloud_workspace_id::handles(method) => cloud_workspace_id::dispatch(connection),
+        _ if native_schema::handles(method) => native_schema::dispatch(connection),
         _ => Err(StoreError::Invalid("native_guard_store_method_unknown")),
     }
 }

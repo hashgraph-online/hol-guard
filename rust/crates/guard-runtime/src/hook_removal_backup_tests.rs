@@ -91,6 +91,35 @@ fn backup_skips_files_an_earlier_harness_already_copied() {
 }
 
 #[test]
+fn managed_backup_keeps_the_mapping_owner_only_and_prunes_it_with_an_unchanged_copy() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let settings = root.path().join("settings.json");
+    fs::write(&settings, b"{}").expect("write settings");
+    let directory = root.path().join("backups");
+    let candidates = [settings.to_str().expect("utf-8").to_owned()];
+    let answer = copy_candidates(&directory, "codex", &candidates, &[], true).expect("backup");
+    let entry = &answer["entries"][0];
+    let copy = entry["backup_path"].as_str().expect("backup path");
+    let record = recovery_path(&directory, copy);
+    let evidence: Value = serde_json::from_slice(&fs::read(&record).expect("record")).unwrap();
+    assert_eq!(evidence, *entry);
+    assert_eq!(mode(&record), 0o600);
+
+    // A failed attempt to publish a mapping must leave an existing record
+    // alone and must report backup failure before any mutation.
+    fs::remove_file(copy).expect("remove copy to retry recording");
+    let failed = copy_candidates(&directory, "codex", &candidates, &[], true).expect("backup");
+    assert_eq!(failed["outcome"], "error");
+    assert!(!Path::new(copy).exists());
+    assert!(record.is_file());
+
+    fs::write(copy, b"{}").expect("restore unchanged copy");
+    let final_answer = run(finalize_request(&directory, &answer["entries"])).expect("finalize");
+    assert_eq!(final_answer["backup_dir"], Value::Null);
+    assert!(!directory.exists());
+}
+
+#[test]
 fn a_failed_copy_removes_this_harness_copies_and_reports_the_error() {
     let root = tempfile::tempdir().expect("tempdir");
     let first = root.path().join("a.json");

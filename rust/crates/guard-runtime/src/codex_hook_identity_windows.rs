@@ -28,6 +28,13 @@ pub(crate) fn process_start_token(pid: u32) -> Option<String> {
     token_from_start_marker(&marker)
 }
 
+/// Check liveness and read the creation time through the same process handle.
+#[cfg(windows)]
+pub(crate) fn running_process_start_token(pid: u32) -> Option<String> {
+    let marker = crate::resident_process_identity::running_process_start_marker(pid).ok()?;
+    token_from_start_marker(&marker)
+}
+
 /// Windows answers the start token without `ps`, so there is nothing for a
 /// timeout to bound.
 #[cfg(windows)]

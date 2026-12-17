@@ -11,7 +11,11 @@
 //! known to its later sessions even when this one started before the
 //! resident did. A newer catalog replaces a report still pending, and the
 //! session's exit gives an attempt in flight up to `REPORT_TIMEOUT`, as
-//! `_finish_relay_report` does.
+//! `_finish_relay_report` does. A `tools/call` decided while an attempt is
+//! in flight waits for that attempt, up to `REPORT_TIMEOUT` (`await_flight`):
+//! the resident reads which driver tools a session's catalog covers when it
+//! scopes a browser grant, so a call decided before the catalog landed would
+//! bind a scope the session's later calls no longer match.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -93,6 +97,26 @@ impl CatalogReport {
         self.last = Some(now);
         self.answer = Some((self.deliver)(&self.guard_home, &self.payload));
         Progress::Pending
+    }
+
+    /// Wait up to `REPORT_TIMEOUT` for the attempt in flight, so a decision
+    /// reads the catalog the session already sent. Starts no new attempt and
+    /// returns at once when none is in flight.
+    pub(super) fn await_flight(&mut self) -> Progress {
+        let Some(answer) = &self.answer else {
+            return Progress::Pending;
+        };
+        match answer.recv_timeout(REPORT_TIMEOUT) {
+            Ok(true) => {
+                self.answer = None;
+                Progress::Recorded
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => Progress::Pending,
+            Ok(false) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                self.answer = None;
+                Progress::Pending
+            }
+        }
     }
 
     /// Drop a report a newer catalog replaces, without waiting for it.

@@ -13,6 +13,14 @@
 //! no symbolic link can make the shell's lexical climb and the sink's
 //! resolved directory differ. The absolute spelling must then pass the same
 //! directory proof an absolute `cd` faces.
+//!
+//! Windows reads the climb the same way. Its sink peels the same relative
+//! climb (`sink_peel::peel_contained_wrapper`) and runs the core contained in
+//! the directory it reaches, so a climb that stayed relative was reviewed
+//! while `cd C:/<dir>` to the same directory ran contained. The contained-test
+//! route (`package_script_route`) projects the climb there. The absolute
+//! directory is written with forward slashes, the spelling a command names a
+//! drive path in and the one the absolute proof reads.
 use super::super::contained_wrapper::package_dir::Projected;
 use super::super::{directory_targets, PathContext};
 use super::home_cd::plain;
@@ -23,11 +31,7 @@ pub(in crate::pretool) fn as_absolute_climb(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<Projected> {
-    if cfg!(windows)
-        || model.confidence != "exact"
-        || model.path_overridden
-        || !model.wrapper_chain.is_empty()
-    {
+    if model.confidence != "exact" || model.path_overridden || !model.wrapper_chain.is_empty() {
         return None;
     }
     let first = model.segments.first()?;
@@ -60,11 +64,19 @@ pub(in crate::pretool) fn as_absolute_climb(
         return None;
     }
     let climbed = directory_targets::verified_climb_target(spelled, context)?;
+    // A shell word reads a backslash as an escape, so on Windows the drive
+    // path is written with forward slashes. Both proofs answer in the
+    // backslash spelling the harness reports, so they still compare alike.
+    #[cfg(windows)]
+    let absolute = climbed.replace('\\', "/");
+    #[cfg(not(windows))]
+    let absolute = climbed.clone();
     // The absolute spelling faces the proof every absolute `cd` faces.
-    let directory = directory_targets::verified_cwd_target(&climbed, context)?;
-    if directory != climbed || !plain(&directory) {
+    let directory = directory_targets::verified_cwd_target(&absolute, context)?;
+    if directory != climbed || !plain(&absolute) {
         return None;
     }
+    let directory = absolute;
     let remainder: String = chars.get(first.span.end..)?.iter().collect();
     let text = format!("cd {directory}{remainder}");
     let projected = crate::parse_command(&CommandModelRequestV1 {

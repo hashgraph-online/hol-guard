@@ -300,6 +300,10 @@ fn reads_the_manifest_questions_cargo_answers_without_resolving() {
         "locate-project --workspace",
         "locate-project --message-format plain",
         "locate-project --message-format=json",
+        "pkgid",
+        "pkgid --offline",
+        "pkgid --locked --quiet",
+        "pkgid --frozen",
         "metadata --no-deps",
         "metadata --no-deps --format-version 1",
         "metadata --format-version=1 --no-deps",
@@ -319,7 +323,6 @@ fn a_resolving_or_redirected_manifest_query_keeps_its_review() {
         "metadata --format-version 1",
         "tree",
         "tree -p serde",
-        "pkgid",
         // A manifest somewhere else, configuration set on the line, an
         // unstable option and a toolchain the proxy installs first.
         "metadata --no-deps --manifest-path ../other/Cargo.toml",
@@ -332,6 +335,19 @@ fn a_resolving_or_redirected_manifest_query_keeps_its_review() {
         "metadata --no-deps --format-version 2",
         "locate-project --message-format yaml",
         "locate-project extra",
+        // `pkgid` reads the lockfile; a spec, a package option, another
+        // manifest or an option of the other subcommands is not the bare
+        // question.
+        "pkgid serde",
+        "pkgid -p serde",
+        "pkgid --package serde",
+        "pkgid --manifest-path ../other/Cargo.toml",
+        "pkgid --workspace",
+        "pkgid --message-format json",
+        "pkgid --no-deps",
+        "pkgid --config net.offline=true",
+        "+nightly pkgid",
+        "pkgid {--config,evil.toml}",
         // The flags belong to the subcommand that has them.
         "locate-project --no-deps",
         "metadata --no-deps --workspace",
@@ -366,11 +382,13 @@ fn an_environment_naming_the_compiler_keeps_the_manifest_query_reviewed() {
     let query = words("metadata --no-deps");
 
     assert!(safe_cargo_probe(&query, context(true)));
+    assert!(safe_cargo_probe(&words("pkgid"), context(true)));
 
     // An inherited `RUSTC_WRAPPER` or per-target runner chooses the program
     // Cargo starts for the host-target answer, exactly as a `[build]` or
     // `[target]` table would, so the query keeps its review.
     assert!(!safe_cargo_probe(&query, context(false)));
+    assert!(!safe_cargo_probe(&words("pkgid"), context(false)));
     // A registry query compiles nothing, so the same environment leaves it
     // alone.
     assert!(safe_cargo_probe(&words("search serde"), context(false)));
@@ -399,6 +417,7 @@ fn a_configured_compiler_keeps_the_manifest_query_reviewed() {
     let query = words("metadata --no-deps");
 
     assert!(safe_cargo_probe(&query, context()));
+    assert!(safe_cargo_probe(&words("pkgid"), context()));
 
     // Cargo asks the compiler what the target supports while it builds the
     // answer, so a file naming which compiler -- or a wrapper around it --
@@ -411,6 +430,7 @@ fn a_configured_compiler_keeps_the_manifest_query_reviewed() {
     ] {
         std::fs::write(&path, contents).unwrap();
         assert!(!safe_cargo_probe(&query, context()), "{contents}");
+        assert!(!safe_cargo_probe(&words("pkgid"), context()), "{contents}");
         // The same file leaves a registry query alone: it compiles nothing.
         assert!(
             safe_cargo_probe(&words("search serde"), context()),

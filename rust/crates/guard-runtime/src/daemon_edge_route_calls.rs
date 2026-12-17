@@ -8,7 +8,12 @@
 use serde_json::{Map, Value};
 
 use super::super::super::library::{self, CallError};
+use super::super::{NativeReads, ReadConfig};
 use super::DROPPED;
+
+#[path = "daemon_edge_codex_live.rs"]
+mod codex_live;
+use codex_live::CODEX_LIVE_DECISION;
 
 /// The library call that answers `POST path`, with its path arguments.
 pub(in crate::daemon_edge) fn route(path: &str) -> Option<(&'static str, Map<String, Value>)> {
@@ -66,7 +71,7 @@ pub(in crate::daemon_edge) fn resident_route(
         let mut args = Map::new();
         args.insert("request_id".to_owned(), Value::from(*request_id));
         args.insert("home_dir".to_owned(), user_home.into());
-        return Some(("hook.codex_live_decision", args));
+        return Some((CODEX_LIVE_DECISION, args));
     }
     if crate::daemon_route_paths::route_class(path) != "local_cli" {
         return None;
@@ -98,12 +103,22 @@ fn local_cli_op(path: &str) -> &'static str {
     }
 }
 
-/// Runs `name` with its arguments in the resident library process.
-pub(in crate::daemon_edge) fn call_resident<'a>(
-    config: &'a super::super::ReadConfig,
-    name: &'a str,
-) -> impl FnOnce(Value) -> Result<Value, CallError> + 'a {
-    move |args| library::call_resident(config, name, args)
+/// Complete a waiting Codex hook's terminal block at the edge. An allow
+/// needs the hook worker to review the original action before spending it.
+/// Answer a resident route, invoking its library worker for any remaining work.
+pub(super) fn respond_resident(
+    config: &ReadConfig,
+    reads: &NativeReads,
+    name: &str,
+    args: Map<String, Value>,
+    payload: &Map<String, Value>,
+) -> Option<(u16, Value, bool)> {
+    if name == CODEX_LIVE_DECISION {
+        return codex_live::respond(config, reads, args, payload);
+    }
+    respond(args, payload, |args| {
+        library::call_resident(config, name, args)
+    })
 }
 
 /// `POST` paths the extension-control service answers in the resident

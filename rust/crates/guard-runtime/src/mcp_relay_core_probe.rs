@@ -29,8 +29,10 @@ use serde_json::{json, Value};
 use super::{live_id, same_id, ChildEof, ChildLink, Relay, RelayAuthority, CHILD_EOF};
 use crate::mcp_relay_host::HostLink;
 
-/// How long the relay waits for the probe's answer.
-pub(super) const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
+/// How long the relay waits for the probe's answer. A driver answers its read-only probe at once
+/// when it is idle, so this bounds only a stalled or busy driver; one second missed answers from a
+/// driver on a loaded host, and the call a site grant covered was then reviewed.
+pub(super) const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 /// The ids the relay keeps for its own probes.
 const ID_PREFIX: &str = "guard-page-probe-";
 /// The most late probe answers the relay remembers to drop.

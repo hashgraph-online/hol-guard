@@ -161,7 +161,9 @@ test("Block selected refuses the last seeded request once and leaves nothing of 
   } else {
     await searchQueue(page, SEED_SEARCH);
     await expect(page.getByText("No matching actions")).toBeVisible();
-    await expect(page.getByText(`${waiting}/${waiting}`, { exact: true })).toBeVisible();
+    // The search hides every remaining row, so the counter reads none of the
+    // whole queue.
+    await expect(page.getByText(`0/${waiting}`, { exact: true })).toBeVisible();
   }
   await expectNoErrorBoundary(page);
 });

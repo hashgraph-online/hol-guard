@@ -70,7 +70,7 @@ const FORMAT_VALUES: [&str; 2] = ["--format", "--sort"];
 const PROGRAM_ATOMS: [&str; 2] = ["signature", "describe"];
 
 /// Whether a `--format` or `--sort` value names an atom that starts a program.
-fn starts_program(value: &str) -> bool {
+pub(super) fn starts_program(value: &str) -> bool {
     let value = value.to_ascii_lowercase();
     PROGRAM_ATOMS.iter().any(|atom| value.contains(atom))
 }

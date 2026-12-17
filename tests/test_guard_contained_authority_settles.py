@@ -211,7 +211,8 @@ def test_only_a_command_that_never_named_pytest_loses_the_planner_error(
         if operation == "contained_expectation":
             return contained_expectation_reply(fields)
         if operation == "pytest_command":
-            words: list[str] = fields["command"]  # type: ignore[assignment]
+            words = fields["command"]
+            assert isinstance(words, list)
             return any(tuple(words[: len(named)]) == named for named in names_pytest)
         if operation == "command_words":
             # The commands above are plain words, so the stand-in hands them
@@ -230,6 +231,7 @@ def test_only_a_command_that_never_named_pytest_loses_the_planner_error(
         }
 
     monkeypatch.setattr(contained_authority.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(sink, "peel_contained_wrapper", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(native_restricted_pytest, "restricted_native", native)
     monkeypatch.setattr(sink, "prepare_restricted_pytest", not_a_pytest)
     with pytest.raises(RestrictedPytestError) as failure:
@@ -268,7 +270,9 @@ def test_a_later_contained_receipt_waits_for_the_resident(tmp_path: Path, monkey
         # The sink asks again for the argv the plan runs; a Node test plan
         # runs the argv it was routed for.
         if operation == "planned_route_argv":
-            return list(fields["command"])
+            command = fields["command"]
+            assert isinstance(command, list)
+            return list(command)
         return {
             "inline_eval": False,
             "node_test": True,
@@ -278,6 +282,7 @@ def test_a_later_contained_receipt_waits_for_the_resident(tmp_path: Path, monkey
             "package_test": False,
         }
 
+    monkeypatch.setattr(sink, "peel_contained_wrapper", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(native_restricted_pytest, "restricted_native", native)
     monkeypatch.setattr(
         node,

@@ -84,6 +84,63 @@ pub(super) fn project_roots(root: &Path) -> Option<Vec<(String, String)>> {
     Some(roots)
 }
 
+/// Popularity is evidence about the public package, not a private tarball
+/// with the same name. Refuse every project lock or manifest that could
+/// redirect the install, including npm's hidden lock in node_modules.
+pub(super) fn public_registry_project_sources(directories: &BTreeSet<PathBuf>) -> bool {
+    directories.iter().all(|root| {
+        // npm can import resolutions from a Yarn lock even without an npm
+        // lockfile. Until its format is independently proved, its presence
+        // (or an inability to establish absence) keeps the native review.
+        if !std::fs::symlink_metadata(root.join("yarn.lock"))
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        {
+            return false;
+        }
+        let manifest_ok = match optional_project_object(&root.join("package.json")) {
+            Some(None) => true,
+            Some(Some(manifest)) => {
+                !manifest.contains_key("overrides")
+                    && !manifest.contains_key("workspaces")
+                    && PROJECT_DEPENDENCY_FIELDS
+                        .iter()
+                        .all(|field| registry_dependencies(manifest.get(*field)).is_some())
+            }
+            None => false,
+        };
+        if !manifest_ok {
+            return false;
+        }
+        match std::fs::symlink_metadata(root.join("node_modules")) {
+            Ok(metadata) if metadata.is_dir() => {}
+            Ok(_) => return false,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return false,
+        }
+        [
+            "npm-shrinkwrap.json",
+            "package-lock.json",
+            "node_modules/.package-lock.json",
+        ]
+        .iter()
+        .all(|name| match optional_project_object(&root.join(name)) {
+            Some(None) => true,
+            Some(Some(lock)) => registry_only_lock(&lock).is_some(),
+            None => false,
+        })
+    })
+}
+
+/// An absent file is fine; an unreadable, oversized, non-regular, or invalid
+/// one cannot establish the origin of an install.
+fn optional_project_object(path: &Path) -> Option<Option<Map<String, Value>>> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => read_object(path).map(Some),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(None),
+        Err(_) => None,
+    }
+}
+
 /// npm installs from an ancestor workspace root that lists the project, so any
 /// ancestor manifest that declares workspaces, or cannot be read, keeps the
 /// review.

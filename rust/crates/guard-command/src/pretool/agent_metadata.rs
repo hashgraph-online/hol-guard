@@ -33,14 +33,13 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>, harnes
     let Some(root) = payload.as_object() else {
         return false;
     };
-    // The app names the server that runs its turn tools in `mcp_server`, as
-    // `{"name": "ccd_turn", "source": "sdk"}`. Any other record there is a
-    // server someone configured, so the call keeps its review.
+    // A call that names its server in `mcp_server` is checked against the
+    // harness profile's host UI tools (`claude_host_tools`), not here. Only
+    // an app build that sends no server record reaches the closed-shape
+    // proof below.
     let mut envelope = root.clone();
-    if let Some(server) = envelope.remove("mcp_server") {
-        if !host_turn_tool || !super::claude_host_tools::in_process_server(&server, "ccd_turn") {
-            return false;
-        }
+    if envelope.remove("mcp_server").is_some() {
+        return false;
     }
     if let Some(context) = envelope.remove("skill_context") {
         if tool_name != Some("Skill") || !skill_context::bounded_skill_context(&context) {
@@ -95,10 +94,10 @@ pub(super) fn host_envelope_only(root: &serde_json::Map<String, Value>) -> bool 
                 | "transcript_path"
                 | "transcriptPath"
                 | "permission_mode"
-                // Claude Code's turn, reasoning effort and session scratch
-                // directory: host context that names nothing the tool runs.
+                // Claude Code's turn, effort, context size and scratch dir: nothing the tool runs.
                 | "prompt_id"
                 | "effort"
+                | "context_window"
                 | "scratchpad_dir"
                 | "harness"
                 | "guard_execution_environment"
@@ -210,7 +209,7 @@ fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<
         return false;
     };
     todos.len() <= 64
-        && task_tools::inert_task_text(input)
+        && inert_task_text(input)
         && todos.iter().all(|todo| {
             let Some(item) = todo.as_object() else {
                 return false;
@@ -245,9 +244,8 @@ fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<
 /// only move the marker along that list.
 const HOST_PLAN_TOOL: &str = "mcp__ccd_turn__update_plan";
 
-/// The Claude desktop app's end-of-turn card: a recap, an optional question
-/// and at most two buttons from a fixed set. A button only proposes the next
-/// step to the user, who still starts it; the card itself runs nothing.
+/// The Claude desktop app's end-of-turn card: a recap, a question and up to two
+/// reply or app-action buttons. A button only proposes; the card runs nothing.
 const HOST_WRAP_UP_TOOL: &str = "mcp__ccd_turn__wrap_up";
 
 fn bounded_turn_plan(input: &serde_json::Map<String, Value>) -> bool {
@@ -298,25 +296,26 @@ fn bounded_turn_wrap_up(input: &serde_json::Map<String, Value>) -> bool {
 }
 
 fn bounded_wrap_up_action(action: &Value) -> bool {
+    const APP_ACTIONS: [&str; 9] = [
+        "commit",
+        "create_pr",
+        "merge",
+        "fix_ci",
+        "address_comments",
+        "resolve_conflicts",
+        "verify",
+        "archive",
+        "new_session",
+    ];
     action.as_object().is_some_and(|action| {
         action
             .keys()
             .all(|key| matches!(key.as_str(), "label" | "action"))
             && bounded_text(action.get("label"), 128)
-            && matches!(
-                action.get("action").and_then(Value::as_str),
-                Some(
-                    "commit"
-                        | "create_pr"
-                        | "merge"
-                        | "fix_ci"
-                        | "address_comments"
-                        | "resolve_conflicts"
-                        | "verify"
-                        | "archive"
-                        | "new_session"
-                )
-            )
+            && action.get("action").is_none_or(|kind| {
+                kind.as_str()
+                    .is_some_and(|kind| APP_ACTIONS.contains(&kind))
+            })
     })
 }
 
@@ -498,3 +497,4 @@ mod qoder_tests;
 
 #[path = "agent_task_tools.rs"]
 mod task_tools;
+pub(super) use task_tools::inert_task_text;

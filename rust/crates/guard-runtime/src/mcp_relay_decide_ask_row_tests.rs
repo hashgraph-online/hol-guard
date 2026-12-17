@@ -78,11 +78,25 @@ fn intent(categories: Value) -> Map<String, Value> {
     row
 }
 
+/// Mark `found` the way the decide does for a page with these flags.
+fn mark(found: &mut Projection, left_granted_site: bool, reached_mid_task: bool) {
+    let page = crate::mcp_relay_decide::BrowserPageV1 {
+        url: "https://example.test/".to_owned(),
+        confirmed: false,
+        left_granted_site,
+        reached_mid_task,
+        script_hashes: Vec::new(),
+    };
+    if let Some(intent) = found.browser_intent.as_mut() {
+        page.mark_intent(intent);
+    }
+}
+
 #[test]
 fn only_an_intent_filed_on_the_page_is_marked_as_outside_the_granted_site() {
     let paged = json!({"target_origin": "https://pay.example.invalid", "origin_source": "page"});
     let mut on_page = projection(Some(paged));
-    mark_left_granted_site(&mut on_page);
+    mark(&mut on_page, true, false);
     assert_eq!(
         on_page.browser_intent.as_ref().unwrap()["left_granted_site"],
         true
@@ -90,11 +104,25 @@ fn only_an_intent_filed_on_the_page_is_marked_as_outside_the_granted_site() {
     // A call that names its own URL is not judged by the page it left.
     let named = json!({"target_origin": "https://pay.example.invalid"});
     let mut by_url = projection(Some(named.clone()));
-    mark_left_granted_site(&mut by_url);
+    mark(&mut by_url, true, false);
     assert_eq!(by_url.browser_intent, Some(named));
     let mut none = projection(None);
-    mark_left_granted_site(&mut none);
+    mark(&mut none, true, false);
     assert!(none.browser_intent.is_none());
+}
+
+#[test]
+fn a_page_first_reached_mid_task_marks_only_its_own_flag() {
+    let paged =
+        json!({"target_origin": "https://sign-in.example.invalid", "origin_source": "page"});
+    let mut found = projection(Some(paged));
+    mark(&mut found, false, true);
+    let intent = found.browser_intent.unwrap();
+    assert_eq!(intent["first_visit_in_task"], true);
+    assert!(intent.get("left_granted_site").is_none());
+    let wire = json!({"url": "https://sign-in.example.invalid/", "reached_mid_task": true});
+    let page: crate::mcp_relay_decide::BrowserPageV1 = serde_json::from_value(wire).unwrap();
+    assert!(page.reached_mid_task && !page.left_granted_site);
 }
 
 #[test]
@@ -340,3 +368,49 @@ fn the_temporary_grant_hint_follows_the_intent_the_row_carries() {
 
 #[path = "mcp_relay_decide_ask_invariant_tests.rs"]
 mod invariant;
+
+/// BPN-T043: the review row files the step the decision found on the open page, with the page's
+/// site, so the Always allow saved from it is looked up under the same step and site. A click in a
+/// frame files neither.
+#[test]
+fn a_consent_click_files_the_step_and_site_of_its_page() {
+    let filed = |reference: &str| {
+        let mut request = request();
+        request.build.server_name = "playwright".to_owned();
+        request.build.tool_name = "browser_click".to_owned();
+        request.arguments = serde_json::from_value(json!({
+            "format": "mapping",
+            "entries": [["element", "Allow"], ["ref", reference]],
+        }))
+        .unwrap();
+        request.params = json!({
+            "name": "browser_click",
+            "arguments": {"element": "Allow", "ref": reference},
+        });
+        request.browser_page = Some(
+            serde_json::from_value(json!({"url": "https://id.example.test/oauth/consent"}))
+                .unwrap(),
+        );
+        let mut artifact = artifact();
+        artifact.name = "playwright:browser_click".to_owned();
+        artifact.command = Some("browser_click".to_owned());
+        artifact.metadata = json!({
+            "server_name": "playwright",
+            "mcp_tool_identity": {"tool_name": "browser_click"},
+        })
+        .as_object()
+        .cloned()
+        .unwrap();
+        project(&request, &artifact)
+            .unwrap_or_else(|reason| panic!("{reason}"))
+            .browser_intent
+            .expect("browser intent")
+    };
+    let page = filed("e2");
+    assert_eq!(page["step_kind"], json!("grant_access"));
+    assert_eq!(page["target_origin"], json!("https://id.example.test"));
+    assert!(page["target_path_prefix"].is_null(), "{page}");
+    let frame = filed("f2e7");
+    assert!(frame["step_kind"].is_null(), "{frame}");
+    assert!(frame["target_origin"].is_null(), "{frame}");
+}

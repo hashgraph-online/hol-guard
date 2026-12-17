@@ -595,13 +595,6 @@ fn values_used_as_more_than_output_stay_opaque() {
         // Split and matched by the shell.
         "echo $(cat x)",
         "echo '$(cat x)' \"$(cat x)\"x$(cat y)",
-        // The print adds nothing of its own to the value.
-        "echo \"$(cat x)\"",
-        "echo -n -e \"$(cat x)\"",
-        "printf '%s' \"$(cat x)\"",
-        "printf '%s\\n' \"$(cat x)\"",
-        "printf '%-10.3s%%\\t' \"$(cat x)\"",
-        "printf '%s' \"$(cat workspace/notes)\" \"$(cat x)\"",
         "printf '%ls' \"$(cat x)\"",
         // zsh's `%n` stores into the variable its argument names.
         "printf 'label %n' \"$(cat x)\"",
@@ -611,7 +604,6 @@ fn values_used_as_more_than_output_stay_opaque() {
         "printf 'count: %d\\n' \"$(cat x)\"",
         "printf 'label: %x' \"$(cat x)\"",
         "printf 'label: %*s' \"$(cat x)\" y",
-        "echo \"$(cat x)\" | sh",
         // Nested or heredoc-fed substitutions.
         "echo \"$(cat $(ls))\"",
         "echo \"$(cat `ls`)\"",

@@ -107,6 +107,11 @@ def answer(script: dict[str, Any], method: str, path: str, body: Any) -> tuple[i
     }
 
 
+def answered_journal(journal_path: Path) -> Path:
+    """Where the stub notes each request once its answer has been sent."""
+    return journal_path.with_name(journal_path.name + ".answered")
+
+
 def make_handler(script_path: Path, journal_path: Path) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -131,6 +136,7 @@ def make_handler(script_path: Path, journal_path: Path) -> type[BaseHTTPRequestH
             time.sleep(delay_seconds(script, method, routed, body))
             status, payload = answer(script, method, routed, body)
             self._send(status, payload)
+            self._answered(method, path, body)
 
         def _journal(self, method: str, path: str, body: Any) -> None:
             with journal_path.open("a", encoding="utf-8") as handle:
@@ -142,6 +148,11 @@ def make_handler(script_path: Path, journal_path: Path) -> type[BaseHTTPRequestH
                 }
                 handle.write(json.dumps(entry, sort_keys=True) + "\n")
 
+        def _answered(self, method: str, path: str, body: Any) -> None:
+            # Beside the journal, so its readers keep one line per request.
+            with answered_journal(journal_path).open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"method": method, "path": path, "body": body}, sort_keys=True) + "\n")
+
         def _send(self, status: int, payload: dict[str, Any]) -> None:
             data = json.dumps(payload).encode("utf-8")
             self.send_response(status)
@@ -152,10 +163,10 @@ def make_handler(script_path: Path, journal_path: Path) -> type[BaseHTTPRequestH
             self.end_headers()
             self.wfile.write(data)
 
-        def do_GET(self) -> None:  # noqa: N802 - http.server naming
+        def do_GET(self) -> None:
             self._serve("GET")
 
-        def do_POST(self) -> None:  # noqa: N802 - http.server naming
+        def do_POST(self) -> None:
             self._serve("POST")
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - http.server signature

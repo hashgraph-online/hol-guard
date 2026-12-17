@@ -61,11 +61,78 @@ pub(super) fn lexical(path: &str) -> String {
 }
 
 /// Whether `code` names a system file by a literal path.
+#[cfg(test)]
 pub(super) fn names_system_file(code: &str) -> bool {
+    names_system_file_outside(code, None)
+}
+
+/// The directory the program runs in, when a literal path below it can be
+/// read as the relative path it spells. Only a checkout in root's home
+/// qualifies: the one system root where a container that runs as root
+/// clones projects. It must be a plain absolute path below `/root`, with no
+/// hidden directory in it, and not the home directory itself. A checkout
+/// such as `/root/src/app` qualifies; `/root`, `/root/.ssh`, and any
+/// directory under `/var`, `/usr` or `/etc` never do, since those hold
+/// system state the workspace sandbox would expose. Callers also require
+/// the directory to be its own real path ([`real_directory`]).
+fn local_root<'a>(cwd: Option<&'a str>, home_dir: Option<&str>) -> Option<&'a str> {
+    let cwd = cwd?;
+    let parts: Vec<&str> = cwd.split('/').skip(1).collect();
+    let plain = cwd.starts_with('/')
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && !part.starts_with('.'));
+    let home = home_dir.is_some_and(|home| home.trim_end_matches('/') == cwd);
+    (plain && parts.len() >= 2 && parts[0] == "root" && !home).then_some(cwd)
+}
+
+/// Whether `dir` is its own real path, with no link anywhere in it.
+fn real_directory(dir: &str) -> bool {
+    std::fs::canonicalize(dir).is_ok_and(|real| real == std::path::Path::new(dir))
+}
+
+/// Whether `rest`, a relative path below `local`, passes through no link
+/// that exists now. A link such as `config -> /etc` in the checkout would
+/// make `<local>/config/shadow` open a system file, so such a path keeps
+/// the scan. The walk stops at the first missing component.
+fn without_links(local: &str, rest: &str) -> bool {
+    let mut path = std::path::PathBuf::from(local);
+    for part in rest.split('/').filter(|part| !part.is_empty()) {
+        path.push(part);
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.file_type().is_symlink() => return false,
+            Ok(_) => {}
+            Err(_) => return true,
+        }
+    }
+    true
+}
+
+/// Whether `code` names a system file by a literal path that does not lie
+/// inside `local`. A path inside the directory the program runs in is the
+/// same file its relative spelling names, and that spelling is never read as
+/// a system file, so a checkout under `/root` is not system state merely
+/// because of where it was cloned. The path is resolved first, so
+/// `<local>/../.bashrc` is still judged as the file it opens.
+fn names_system_file_outside(code: &str, local: Option<&str>) -> bool {
     ABSOLUTE_PATH.captures_iter(code).any(|captures| {
-        let path = &lexical(&captures[1]);
+        let raw = &captures[1];
+        let path = &lexical(raw);
         let path = path.as_str();
-        SYSTEM_ROOT.is_match(path)
+        // A `..` after a link climbs from the link's target, not from the
+        // checkout, so a literal that spells one is never read as local. An
+        // escape such as `\x2e\x2e` decodes to `..` when the program runs, so
+        // a literal with any backslash is not read as local either.
+        let climbs = raw.contains('\\') || raw.split('/').any(|part| part == "..");
+        let inside = !climbs
+            && local.is_some_and(|local| {
+                path == local
+                    || path
+                        .strip_prefix(local)
+                        .is_some_and(|rest| rest.starts_with('/') && without_links(local, rest))
+            });
+        !inside
+            && SYSTEM_ROOT.is_match(path)
             && !matches!(path, "/usr" | "/var" | "/private/var")
             && !NOT_SYSTEM_STATE.iter().any(|prefix| {
                 // `/var/tmp/` resolves to `/var/tmp`: the directory itself
@@ -76,16 +143,17 @@ pub(super) fn names_system_file(code: &str) -> bool {
 }
 
 fn programs_name_system_file(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+    let local = local_root(context.cwd, context.home_dir).filter(|dir| real_directory(dir));
     let modeled = assess_programs(model, context, false).iter().any(|found| {
         found.sources.iter().any(|source| match found.language {
-            Some(language) => names_system_file(&without_comments(language, source)),
-            None => names_system_file(source),
+            Some(language) => names_system_file_outside(&without_comments(language, source), local),
+            None => names_system_file_outside(source, local),
         })
     });
     modeled
         || super::destructive_git::other_inline_sources(model, context)
             .iter()
-            .any(|source| names_system_file(source))
+            .any(|source| names_system_file_outside(source, local))
 }
 
 /// Whether an inline program the POSIX shell text `command` launches names a

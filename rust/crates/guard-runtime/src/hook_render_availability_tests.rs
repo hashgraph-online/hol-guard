@@ -86,6 +86,35 @@ fn unavailable_event_projects_aliases_and_permission_passthrough_in_rust() {
 }
 
 #[test]
+#[cfg(unix)]
+fn unavailable_event_can_include_the_structured_outage_for_its_canonical_event() {
+    use crate::policy_store::policy_store_direct_lane::tests::{binding, fixture, push};
+
+    let fixture = fixture("structured-outage");
+    push(&fixture, Some(binding(&fixture, "/work/repo"))).unwrap();
+    let mut req = request("unavailable_event");
+    req.harness = "oh_my_pi".into();
+    req.cli = Some(json!({
+        "payload": {"hook_event_name": "post_toolcall"},
+        "include_structured_outage": true,
+    }));
+    let unbound = decode(evaluate_hook_render_request(&req).expect("encoded"));
+    assert!(unbound.payload.expect("payload")["response"]
+        .get("structured_outage")
+        .is_none());
+
+    let document = decode(evaluate_with_store(&req, Some(&fixture.store)).expect("encoded"))
+        .payload
+        .expect("payload")["response"]
+        .clone();
+    assert_eq!(document["event_name"], "PostToolUse");
+    assert_eq!(
+        document["structured_outage"]["structured_content_mediation"]["action"],
+        "withhold"
+    );
+}
+
+#[test]
 fn standalone_unavailable_event_matches_the_resident_without_recording_evidence() {
     for (harness, wire_event, event) in [
         ("claude-code", "PermissionRequestV2", "PermissionRequest"),

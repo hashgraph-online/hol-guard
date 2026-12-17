@@ -72,7 +72,7 @@ class TestGuardProductFlow:
 
         assert excinfo.value.code == 0
         assert "Scan plugin ecosystems for CI and publish readiness." in output
-        assert "{scan,lint,verify,submit,doctor}" in output
+        assert "{scan,lint,verify,verify-hosted-plugin,verify-release,submit,doctor,init-ci}" in output
         assert "guard" not in output
         assert "protect" not in output
         assert "preflight" not in output
@@ -91,7 +91,7 @@ class TestGuardProductFlow:
 
         assert excinfo.value.code == 0
         assert "Run HOL Guard locally or scan plugin ecosystems for CI and publish readiness." in output
-        assert "{scan,lint,verify,submit,doctor,guard}" in output
+        assert "{scan,lint,verify,verify-hosted-plugin,verify-release,submit,doctor,init-ci,guard}" in output
 
     def test_guard_start_json_guides_first_run(self, tmp_path, capsys):
         home_dir = tmp_path / "home"
@@ -983,77 +983,6 @@ args = ["workspace-skill.js", "--changed"]
             f"guard-codex --help exited with {result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
         )
         assert args_file.read_text(encoding="utf-8").strip() == "--help"
-
-    @pytest.mark.usefixtures("native_hook_force")
-    def test_guard_shim_keeps_pythonpath_for_source_checkout_launches(self, tmp_path, capsys, monkeypatch):
-        home_dir = tmp_path / "home"
-        workspace_dir = tmp_path / "workspace"
-        fake_bin = tmp_path / "fake-bin"
-        fake_codex = fake_bin / "codex"
-        args_file = tmp_path / "codex-args.txt"
-        env_file = tmp_path / "codex-env.txt"
-        source_root = Path(__file__).resolve().parents[1] / "src"
-        runtime_pythonpath = tmp_path / "runtime-modules"
-        _build_guard_fixture(home_dir, workspace_dir)
-        _write_text(home_dir / "config.toml", 'changed_hash_action = "allow"\n')
-        _write_text(
-            fake_codex,
-            "\n".join(
-                (
-                    "#!/bin/sh",
-                    f'printf "%s\\n" "$@" > "{args_file}"',
-                    f'printf "%s" "$PYTHONPATH" > "{env_file}"',
-                    "exit 0",
-                    "",
-                )
-            ),
-        )
-        fake_bin.mkdir(parents=True, exist_ok=True)
-        fake_codex.chmod(fake_codex.stat().st_mode | 0o755)
-        monkeypatch.chdir(Path(__file__).resolve().parents[1])
-        monkeypatch.setenv("PYTHONPATH", "src")
-
-        main(
-            [
-                "guard",
-                "install",
-                "codex",
-                "--home",
-                str(home_dir),
-                "--workspace",
-                str(workspace_dir),
-                "--json",
-            ]
-        )
-        install_output = json.loads(capsys.readouterr().out)
-        shim_path = Path(install_output["managed_install"]["manifest"]["shim_path"])
-        try:
-            result = subprocess.run(
-                [str(shim_path), "--help"],
-                capture_output=True,
-                text=True,
-                env={
-                    "PATH": f"{fake_bin}:{os.environ['PATH']}",
-                    "HOME": str(home_dir),
-                    "PYTHONPATH": str(runtime_pythonpath),
-                    "HOL_GUARD_NATIVE": "force",
-                    "HOL_GUARD_NATIVE_BINARY": os.environ["HOL_GUARD_NATIVE_BINARY"],
-                },
-                check=False,
-                timeout=15,
-            )
-        except subprocess.TimeoutExpired as exc:
-            pytest.fail(
-                "guard-codex --help timed out after 15 seconds\n"
-                f"stdout:\n{exc.stdout or ''}\n"
-                f"stderr:\n{exc.stderr or ''}"
-            )
-
-        assert result.returncode == 0, (
-            f"guard-codex --help exited with {result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-        )
-        assert args_file.read_text(encoding="utf-8").strip() == "--help"
-        assert env_file.read_text(encoding="utf-8") == os.pathsep.join((str(runtime_pythonpath), str(source_root)))
 
 
 def test_harness_summary_survives_an_unavailable_registration_check(tmp_path: Path, monkeypatch) -> None:

@@ -51,18 +51,18 @@ pub(super) fn safe_lookup_arguments(executable: &str, arguments: &[String]) -> b
 /// handled lookups use their own narrowly scoped proofs above.
 pub(super) fn safe_path_lookup(executable: &str, arguments: &[String]) -> bool {
     let letters = match executable {
-        // The shell a Windows harness runs is Git Bash, where `which` is the
-        // MSYS program `/usr/bin/which`: a separate process that searches
-        // PATH and prints paths. There is no zsh builtin there to print a
-        // function body or alias, so `-a` is its only path-lookup option.
-        "which" if cfg!(windows) => "a",
-        "which" => return false,
+        // zsh runs on Windows too (MSYS2, Cygwin), and nothing in the hook
+        // proves which shell the harness started. Windows has no sandboxed
+        // shell to answer the lookup, so only names that resolve to a
+        // program on the session's `PATH` pass there; elsewhere the
+        // workspace sandbox answers it.
+        "which" => return super::which_on_path::program_lookup(arguments, plain_name),
         "whence" => "ap",
         _ => return safe_lookup_arguments(executable, arguments),
     };
     let mut names = 0;
     let mut options = true;
-    let mut path_only = executable == "which";
+    let mut path_only = false;
     for argument in arguments {
         if options && argument == "--" {
             options = false;
@@ -88,23 +88,30 @@ fn plain_name(argument: &str) -> bool {
             .all(|letter| letter.is_ascii_alphanumeric() || "._+-".contains(letter))
 }
 
-#[cfg(all(test, windows))]
-mod windows_tests {
+#[cfg(test)]
+mod tests {
     use super::safe_path_lookup;
 
     fn words(text: &str) -> Vec<String> {
         text.split_whitespace().map(str::to_owned).collect()
     }
 
-    /// Git Bash's `which` searches PATH and prints paths, so a lookup of
-    /// plain names is a read; anything but a plain name or `-a` is not.
+    /// `which` may be zsh's builtin, which prints function bodies and alias
+    /// expansions, on every platform. A Windows host does not prove the
+    /// shell is Git Bash, so a name no `PATH` directory holds, or a flag
+    /// other than `-a`, is never a path-only lookup there either. `whence -p`
+    /// stays one.
     #[test]
-    fn which_is_a_path_lookup_on_windows() {
-        for arguments in ["ls", "-a node", "git bun", "-- ls"] {
-            assert!(safe_path_lookup("which", &words(arguments)), "{arguments}");
-        }
-        for arguments in ["", "-s ls", "--read-functions ls", "$X", "./tool", "-a"] {
+    fn which_of_a_session_definition_is_never_a_path_only_lookup() {
+        for arguments in [
+            "hol_probe_func",
+            "-a hol_probe_func",
+            "-- hol_probe_func",
+            "-s hol_probe_func",
+            "-i ls",
+        ] {
             assert!(!safe_path_lookup("which", &words(arguments)), "{arguments}");
         }
+        assert!(safe_path_lookup("whence", &words("-p ls")));
     }
 }

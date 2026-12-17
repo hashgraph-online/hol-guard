@@ -1,4 +1,5 @@
-//! A Windows command reads `\[slug\]` and `find`'s `\( … \)` as Git Bash does.
+//! A Windows command reads `\[slug\]`, `\(group\)` and `find`'s `\( … \)` as
+//! Git Bash does.
 //!
 //! Agents write `ls app/items/\[slug\]` for a route folder and
 //! `find src \( -name '*.ts' -o -name '*.tsx' \)` for a group of tests. With the
@@ -155,7 +156,6 @@ fn a_group_that_could_run_something_else_stays_literal() {
         "find . \\( Remove-Item x \\)",
         "find . \\(Write-Host x \\)",
         "find . \\(-name x \\)",
-        "ls app/\\(group\\)",
         "find . \\( -name $(whoami) \\)",
         "find . \\( -name x ; whoami \\)",
         "find . \\( -name x | whoami \\)",
@@ -174,4 +174,61 @@ fn a_group_that_could_run_something_else_stays_literal() {
         escapes_at("find . \\( -name x \\( -name y \\) \\)", 1),
         "the inner group is whole"
     );
+}
+
+#[test]
+fn a_route_group_folder_reads_as_the_folder_name() {
+    for (command, expected) in [
+        (
+            "nl app/\\(group\\)/blog/\\[slug\\]/page.tsx",
+            vec!["nl", "app/(group)/blog/[slug]/page.tsx"],
+        ),
+        ("ls app/\\(marketing\\)", vec!["ls", "app/(marketing)"]),
+        (
+            "cat app/\\[locale\\]/\\(auth\\)/\\(shell\\)/layout.tsx",
+            vec!["cat", "app/[locale]/(auth)/(shell)/layout.tsx"],
+        ),
+    ] {
+        assert_eq!(
+            segment_texts(command),
+            vec![command.to_owned()],
+            "{command}"
+        );
+        assert_eq!(preserved_tokens(command), expected, "{command}");
+        assert_eq!(windows_shell_tokens(command).0, expected, "{command}");
+    }
+}
+
+/// A route group is read only as a whole folder component of plain name
+/// characters after a folder. Anywhere else PowerShell could run the text in
+/// the parentheses, or reach outside the folder, so the backslash stays
+/// literal and the line keeps its review.
+#[test]
+fn a_parenthesis_outside_a_whole_route_group_stays_literal() {
+    for command in [
+        "ls \\(group\\)",
+        "ls /\\(group\\)",
+        "ls ~/\\(group\\)",
+        "ls app/x\\(group\\)",
+        "ls app/\\(group",
+        "ls app/\\(\\)",
+        "ls app/\\(a b\\)",
+        "ls app/\\(whoami;x\\)",
+        "ls app/\\($HOME\\)",
+        "ls app/\\(\\(group\\)\\)",
+    ] {
+        assert!(!escapes_at(command, 0), "{command}");
+    }
+    // A component with a suffix after it, or one longer than the scan limit,
+    // keeps both escapes literal.
+    let long = format!("ls app/\\({}\\)", "a".repeat(4096)) + "/page.tsx";
+    for command in [
+        "ls app/\\(group\\)suffix",
+        "ls app/\\[slug\\]x",
+        long.as_str(),
+    ] {
+        assert!(!escapes_at(command, 0), "{command}");
+        assert!(!escapes_at(command, 1), "{command}");
+    }
+    assert!(escapes_at("ls app/\\(group\\)>out.txt", 1));
 }

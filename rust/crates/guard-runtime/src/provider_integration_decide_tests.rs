@@ -206,7 +206,7 @@ fn an_ok_from_one_provider_does_not_cancel_danger_from_another() {
 #[test]
 fn an_expired_answer_or_a_lost_connection_has_no_effect_and_is_unavailable() {
     let connection = store(&[SHIELD, OTHER]);
-    cache(&connection, SHIELD, 1, Verdict::Danger, 500);
+    cache(&connection, SHIELD, 1, Verdict::Caution, 500);
     cache(&connection, OTHER, 1, Verdict::Danger, 60_000);
     set_connection_state(&connection, OTHER, State::KeyInvalid, NOW).unwrap();
     let decided = run(
@@ -225,6 +225,61 @@ fn an_expired_answer_or_a_lost_connection_has_no_effect_and_is_unavailable() {
         vec![SHIELD.to_owned(), OTHER.to_owned()]
     );
     assert!(decided.answers.iter().all(|answer| !answer.fresh));
+    assert!(decided.fresh_check_required.is_empty());
+}
+
+#[test]
+fn an_expired_danger_waits_for_a_fresh_check_instead_of_allowing() {
+    for level in [Level::Tighten, Level::Enforce] {
+        let connection = store(&[SHIELD]);
+        set(&connection, SHIELD, level, false);
+        cache(&connection, SHIELD, 1, Verdict::Danger, 500);
+        let decided = run(
+            &connection,
+            &mut NoiseLedger::new(),
+            Allow,
+            1,
+            &[verified(SHIELD)],
+        );
+        assert_eq!(decided.decision, Review, "{level:?}");
+        assert_eq!(decided.fresh_check_required, vec![SHIELD.to_owned()]);
+        assert!(
+            !decided.suspend_grants,
+            "a stale answer never blocks or suspends"
+        );
+
+        cache(&connection, SHIELD, 1, Verdict::Ok, 60_000);
+        let decided = run(
+            &connection,
+            &mut NoiseLedger::new(),
+            Allow,
+            1,
+            &[verified(SHIELD)],
+        );
+        assert_eq!(
+            decided.decision, Allow,
+            "a fresh answer replaces the lapsed danger"
+        );
+        assert!(decided.fresh_check_required.is_empty());
+    }
+
+    let connection = store(&[SHIELD, OTHER]);
+    set(&connection, SHIELD, Level::Observe, false);
+    cache(&connection, SHIELD, 1, Verdict::Danger, 500);
+    cache(&connection, OTHER, 1, Verdict::Danger, 500);
+    set_connection_state(&connection, OTHER, State::KeyInvalid, NOW).unwrap();
+    let decided = run(
+        &connection,
+        &mut NoiseLedger::new(),
+        Allow,
+        1,
+        &[verified(SHIELD), verified(OTHER)],
+    );
+    assert_eq!(
+        decided.decision, Allow,
+        "observe-only or disconnected providers never review"
+    );
+    assert!(decided.fresh_check_required.is_empty());
 }
 
 #[test]

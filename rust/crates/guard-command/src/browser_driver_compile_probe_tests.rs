@@ -186,4 +186,20 @@ fn the_shipped_page_drivers_declare_their_probe() {
     let devtools = probe("browser.chrome-devtools-mcp");
     assert_eq!(devtools.tool, "list_pages");
     assert!(devtools.arguments.is_empty());
+    for (id, tool) in [
+        ("browser.browserbase", "browserbase_stagehand_get_url"),
+        ("browser.browsermcp", "browser_snapshot"),
+        ("browser.browser-use", "browser_get_state"),
+    ] {
+        let declared = probe(id);
+        assert_eq!(declared.tool, tool, "{id}");
+        assert!(declared.arguments.is_empty(), "{id}");
+    }
+    for id in ["browser.puppeteer-mcp", "browser.computer-use"] {
+        let driver = first_party_browser_drivers()
+            .iter()
+            .find(|driver| driver.id == id)
+            .expect("shipped");
+        assert!(driver.page_probe.is_none(), "{id} reports no page");
+    }
 }

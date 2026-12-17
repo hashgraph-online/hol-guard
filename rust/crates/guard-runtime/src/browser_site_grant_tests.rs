@@ -198,3 +198,14 @@ fn a_site_grant_covers_other_profiled_tools_of_the_driver_on_that_site_only() {
         assert!(!site_covers("server", interact, navigate));
     }
 }
+
+#[test]
+fn the_legacy_rollback_path_has_no_site_scope() {
+    let intent = json!({
+        "driver_identity_hash": digest('d'),
+        "target_origin": "https://shop.example.test",
+        "site_group": "example.test",
+    });
+    assert!(site_scope_in(BrowserProtectionMode::Current, &intent).is_some());
+    assert_eq!(site_scope_in(BrowserProtectionMode::Legacy, &intent), None);
+}

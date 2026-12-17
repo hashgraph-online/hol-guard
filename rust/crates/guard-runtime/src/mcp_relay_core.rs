@@ -21,6 +21,7 @@ use crate::mcp_relay_authority::{
 };
 use crate::mcp_relay_catalog::{cursor_fact, CatalogSnapshot, RelayCatalog};
 use crate::mcp_relay_host::{HostLink, HostRead};
+use crate::mcp_relay_resident::defer;
 
 /// `_TOOLS_CALL_PREWRITE_QUIET_SECONDS`.
 pub(crate) const PREWRITE_QUIET: Duration = Duration::from_millis(5);
@@ -291,15 +292,20 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
                             Ok(Some(self.authority.complete(ticket, response)))
                         }
                         Guarded::BoundaryChanged => {
+                            defer::note(defer::BOUNDARY_CHANGED);
                             Ok(Some(self.authority.boundary_changed(ticket)))
                         }
                     }
                 }
                 // A claim answers with a respond or a forward, never a claim.
-                ToolCallVerdict::Claim(ticket) => Ok(Some(ticket.no_decision())),
+                ToolCallVerdict::Claim(ticket) => {
+                    defer::note(defer::CLAIM_UNSETTLED);
+                    Ok(Some(ticket.no_decision()))
+                }
                 // One prompt per call: the answer is a fact of this call, and
                 // an authority that asks for a second one decided nothing.
                 ToolCallVerdict::Elicit(_) if asked => {
+                    defer::note(defer::SECOND_PROMPT);
                     Ok(Some(no_decision_response(message.get("id"), &params)))
                 }
                 ToolCallVerdict::Elicit(ask) => {
@@ -317,6 +323,7 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
                 // One probe per call, as one prompt: a second request for
                 // one decided nothing.
                 ToolCallVerdict::ConfirmPage(_) if probed => {
+                    defer::note(defer::SECOND_PROBE);
                     Ok(Some(no_decision_response(message.get("id"), &params)))
                 }
                 ToolCallVerdict::ConfirmPage(probe) => {
@@ -342,6 +349,7 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
             return ToolCallVerdict::Respond(ticket.no_decision());
         }
         if !self.catalog.matches(&ticket.expected) || self.moved_since(probe_mark) {
+            defer::note(defer::CLAIM_MOVED);
             return ToolCallVerdict::Respond(ticket.no_decision());
         }
         self.authority.claim(ticket)
@@ -408,9 +416,14 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
                 Err(ChildEof) => return Err(CHILD_EOF.to_owned()),
             }
         }
-        self.child.send(message)?;
-        self.await_response(message.get("id"))
-            .map(Guarded::Response)
+        // The call passed its last checks: only now may its cover forward the driver's command.
+        crate::browser_relay_cover::arm(message);
+        let sent = self.child.send(message);
+        let answered = sent.and_then(|()| self.await_response(message.get("id")));
+        if answered.is_err() {
+            crate::browser_relay_cover::release(message);
+        }
+        answered.map(Guarded::Response)
     }
 
     /// Whether a host message was handled since the probe that `mark`

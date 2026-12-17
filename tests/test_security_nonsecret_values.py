@@ -19,6 +19,108 @@ FIELD_MAP = """const SUFFIX_BY_FIELD: Record<Field, string> = {
 };"""
 
 
+TOKEN_UNION = "export interface Input { readonly token: 'instance' | 'constant'; }"
+
+
+def step_table(row: str) -> str:
+    return (
+        "export interface PipelineStep { readonly id: string; readonly docsLabel: string; "
+        "readonly protocolToken: string; }\n"
+        f"export const steps = [{row},] as const satisfies readonly PipelineStep[];"
+    )
+
+
+@pytest.mark.parametrize(
+    ("step", "label", "token"),
+    [
+        ("syntax_check", "syntax_check", "syntax_check"),
+        ("reviewer", "reviewer", "reviewer"),
+        ("test_engineer_verification", "test_engineer verification", "testengineer-verification"),
+        ("coverage_check", "coverage check", "COVERAGE CHECK"),
+        ("pre_commit_checklist", "pre-commit checklist", "PRE-COMMIT RULE"),
+        ("test_engineer_adversarial", "test_engineer adversarial", "ADVERSARIAL TEST STEP"),
+    ],
+)
+def test_documented_protocol_labels_preserve_adjacent_assignments(step, label, token):
+    row = f"{{ id: '{step}',\n docsLabel: '`{label}`', protocolToken: '{token}', }}"
+    source = step_table(row)
+    path = Path("pipeline.ts")
+    assert _first_hardcoded_secret_line(path, source) is None
+    assert _first_hardcoded_secret_line(path, source + "\nconst token = 'literal-value';") == 4
+    assert _first_hardcoded_secret_line(Path("pipeline.py"), source) == 3
+
+
+@pytest.mark.parametrize(
+    "token",
+    ["literal-value", "syntax_check937", "syntax_check_extra", "UNRELATED TEST STEP", "SYNTAX-CHECK EXTRA RULE"],
+)
+def test_unrelated_protocol_values_remain_findings(token):
+    row = f"{{ id: 'syntax_check', docsLabel: '`syntax_check`', protocolToken: '{token}' }}"
+    assert _first_hardcoded_secret_line(Path("pipeline.ts"), step_table(row)) == 2
+
+
+def test_protocol_labels_require_static_table():
+    row = "{ id: 'syntax_check', docsLabel: '`syntax_check`', protocolToken: 'syntax_check' }"
+    path = Path("pipeline.ts")
+    for source in (
+        row,
+        "/* " + step_table(row) + " */",
+        'const text = "' + row + '";',
+        step_table("get(" + row + ")"),
+    ):
+        assert _first_hardcoded_secret_line(path, source) is not None
+    reordered = "{ protocolToken: 'syntax_check', docsLabel: '`syntax_check`', id: 'syntax_check' }"
+    assert _first_hardcoded_secret_line(path, step_table(reordered)) is None
+
+
+@pytest.mark.parametrize("value", ["privatephrase", "gh" + "p_" + "a" * 36])
+def test_repository_labels_cannot_define_new_public_tokens(value):
+    row = f"{{ id: '{value}', docsLabel: '`{value}`', protocolToken: '{value}' }}"
+    assert _first_hardcoded_secret_line(Path("pipeline.ts"), step_table(row)) == 2
+
+
+def test_protocol_labels_require_corroboration():
+    for row in (
+        "{ protocolToken: 'syntax_check' }",
+        "{ id: 'syntax_check', docsLabel: '`other`', protocolToken: 'syntax_check' }",
+        "{ id: 'syntax_check', docsLabel: '`syntax_check`', accessToken: 'syntax_check' }",
+    ):
+        assert _first_hardcoded_secret_line(Path("pipeline.ts"), step_table(row)) == 2
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx", "mts", "cts"])
+def test_token_union_declares_types_without_assigning_a_value(extension: str) -> None:
+    source = TOKEN_UNION + '\r\ninterface Kind { token: "function" | "variable" }\r\n'
+    assert _first_hardcoded_secret_line(Path(f"input.{extension}"), source) is None
+
+
+def test_multiline_token_union_keeps_following_assignment() -> None:
+    source = "interface Input {\n  token: 'instance'\n    | 'constant';\n}\n"
+    assert _first_hardcoded_secret_line(Path("input.ts"), source) is None
+    assert _first_hardcoded_secret_line(Path("input.ts"), source + "const token = 'instance';") == 5
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "export const input = { token: 'instance' };",
+        "interface Input { token: 'instance'; }",
+        "interface Input { token: 'mixed-937' | 'other' }",
+        "interface Input { token: 'instance' | 'constant'; extraToken: 'literal-value' }",
+        "interface Input { token: 'instance' | 'constant'; } const value = 1;",
+    ],
+)
+def test_only_standalone_token_union_declarations_qualify(source: str) -> None:
+    assert _first_hardcoded_secret_line(Path("input.ts"), source) == 1
+
+
+def test_token_union_keeps_adjacent_assignments_and_non_typescript_matches() -> None:
+    source = TOKEN_UNION + "\nconst input = { token: 'instance' };"
+    assert _first_hardcoded_secret_line(Path("input.ts"), source) == 2
+    assert _first_hardcoded_secret_line(Path("input.js"), TOKEN_UNION) == 1
+    assert _first_hardcoded_secret_line(Path("input.ts"), f"const text = `\n{TOKEN_UNION}\n`;") == 2
+
+
 @pytest.mark.parametrize("path", ["scripts/start.sh", "src/config.py", "src/provider.ts"])
 @pytest.mark.parametrize(
     "content",

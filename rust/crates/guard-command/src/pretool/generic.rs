@@ -2,6 +2,8 @@
 mod evaluate;
 use evaluate::evaluate_signals;
 
+#[path = "generic_blank_command.rs"]
+mod blank_command;
 #[path = "chain_literals.rs"]
 pub(crate) mod chain_literals;
 #[path = "generic_command_rewrite.rs"]
@@ -14,11 +16,16 @@ mod cursor_compaction_writes;
 pub(in crate::pretool) mod cursor_project_reads;
 #[path = "env_prefix_projection.rs"]
 mod env_prefix_projection;
+#[path = "heredoc_inline_route.rs"]
+mod heredoc_inline_route;
+#[path = "inert_unquoted_heredocs.rs"]
+pub(in crate::pretool) mod inert_unquoted_heredocs;
 #[path = "windows_host_steps.rs"]
 mod windows_host_steps;
 #[cfg(unix)]
 pub(super) use env_prefix_projection::project_heredoc_script;
 pub use env_prefix_projection::{bindable_setting, reviewable_setting_name};
+pub(in crate::pretool) use omp::local_scratch_file;
 #[cfg(test)]
 pub(crate) use omp::loopback_browser_program;
 pub use omp::omp_eval_commit_drafts;
@@ -43,6 +50,17 @@ mod omp;
 mod omp_bash_cwd;
 #[path = "generic_read_decisions.rs"]
 mod read_decisions;
+
+/// Whether a tool input reads as sensitive only because its command text names
+/// a protected word: no sensitive path, URL, text or prompt value, and no
+/// intent to get around Guard.
+pub(crate) fn sensitive_only_from_command_text(payload: &serde_json::Value) -> bool {
+    extract::extract_generic_signals(payload).is_ok_and(|signals| {
+        signals.sensitive_target
+            && !signals.independent_sensitive_target
+            && !signals.guard_bypass_intent
+    })
+}
 
 /// Resolve the host's tool-level directory for an execution-owner preview.
 /// This is path observation only; the owner must still judge current policy.
@@ -120,38 +138,30 @@ pub fn venv_activation_target(command: &str, context: super::PathContext<'_>) ->
 /// whose flattened list would run more than the group does, such as
 /// `false && (a; b)`, keeps its own text: the sink executes what it plans.
 pub fn contained_target(command: &str, context: super::PathContext<'_>) -> Option<String> {
-    let ungrouped = super::runnable_ungrouped_command_list(command);
-    let text = ungrouped.as_deref().unwrap_or(command);
-    let projected = venv_activation_target(text, context).or(ungrouped);
-    let text = projected.as_deref().unwrap_or(command);
-    home_launcher_target(text, context).or(projected)
+    contained_target_steps(command, context).pop()
 }
 
-/// The launcher the pre-tool pass answered for, spelled as the path it names.
-///
-/// The sandbox seeds its own private HOME, so the `/bin/sh` it runs the text
-/// through would expand `~/<dir>/<program>` below a directory holding nothing
-/// and report the launcher missing. The pass admits that spelling only as the
-/// absolute path it expands to, from the declared home, and the sink runs the
-/// text the pass answered for.
-///
-/// The shell proof is set here, as the sink's own peel expands a leading
-/// `cd ~/<dir>` from the declared home without one: that proof was made
-/// before the call was admitted, under the environment the agent ran in, and
-/// only a command it admitted reaches a sink at all.
-fn home_launcher_target(command: &str, context: super::PathContext<'_>) -> Option<String> {
-    let model = crate::parse_command(&crate::CommandModelRequestV1 {
-        command: command.to_owned(),
-        dialect: "posix".into(),
-        transport: "shell_string".into(),
-        extraction_provenance: "pre-tool-generic".into(),
-    })
-    .ok()?;
-    let context = super::PathContext {
-        shell_home_matches: true,
-        ..context
-    };
-    Some(super::workspace_contained::home_exec::as_absolute_program(&model, context)?.text)
+/// Each text [`contained_target`] passes through on the way to its answer:
+/// the ungrouped list, the activation's command, then the home-resolved
+/// spelling, for whichever of those steps apply. Empty when the call is its
+/// own answer.
+pub(super) fn contained_target_steps(
+    command: &str,
+    context: super::PathContext<'_>,
+) -> Vec<String> {
+    let mut steps = Vec::new();
+    if let Some(ungrouped) = super::runnable_ungrouped_command_list(command) {
+        steps.push(ungrouped);
+    }
+    let text = steps.last().map_or(command, String::as_str);
+    if let Some(activated) = venv_activation_target(text, context) {
+        steps.push(activated);
+    }
+    let text = steps.last().map_or(command, String::as_str);
+    if let Some(resolved) = super::workspace_contained::home_cd::sink_target(text, context) {
+        steps.push(resolved);
+    }
+    steps
 }
 
 /// Bounded caller-supplied context, never authenticated provider facts.
@@ -180,7 +190,12 @@ pub fn network_targets(payload: &Value, limit: usize) -> Vec<String> {
         return Vec::new();
     };
     let mut targets = Vec::new();
-    for target in signals.url_values.into_iter().chain(
+    // Read URLs stay borrowed until the loop keeps one: past `limit` the
+    // caller reviews the call as naming too many destinations, so no more
+    // than `limit` of them are ever copied.
+    let read_urls = web_fetch::read_tool_urls(&signals);
+    let read_urls = read_urls.into_iter().map(str::to_owned);
+    for target in read_urls.chain(signals.url_values.iter().cloned()).chain(
         signals
             .command
             .as_deref()
@@ -203,6 +218,16 @@ mod agent_metadata;
 /// Reuse the exact host-input proof after execution; output content still
 /// requires its independent native scan and installed policy enforcement.
 pub fn bounded_task_metadata_output(payload: &serde_json::Value, harness: &str) -> bool {
+    bounded_task_metadata_output_with_environment(payload, harness, None)
+}
+
+/// The OMP extension encrypts a copy of the host stamp alongside the result.
+/// Its PATH is transport metadata only if it matches the separate envelope.
+pub fn bounded_task_metadata_output_with_environment(
+    payload: &serde_json::Value,
+    harness: &str,
+    environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> bool {
     let Some(root) = payload.as_object() else {
         return false;
     };
@@ -218,7 +243,7 @@ pub fn bounded_task_metadata_output(payload: &serde_json::Value, harness: &str) 
     {
         return false;
     }
-    let input = root
+    let mut input: serde_json::Map<String, serde_json::Value> = root
         .iter()
         // The result, and Claude Code's `duration_ms` run time in whole milliseconds.
         .filter(|(key, value)| match key.as_str() {
@@ -228,6 +253,20 @@ pub fn bounded_task_metadata_output(payload: &serde_json::Value, harness: &str) 
         })
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
+    if harness == "omp" && input.contains_key("guard_execution_environment") {
+        let Some(expected) = environment.filter(|env| env.has_valid_shape()) else {
+            return false;
+        };
+        // Typed equality accounts for omitted defaults and rejects unknown fields.
+        let stamp = input
+            .remove("guard_execution_environment")
+            .and_then(|value| {
+                serde_json::from_value::<guard_contracts::GuardExecutionEnvironmentV1>(value).ok()
+            });
+        if stamp.as_ref() != Some(expected) {
+            return false;
+        }
+    }
     let input = serde_json::Value::Object(input);
     if harness == "omp" && omp::bounded_delegation_metadata(&input) {
         return true;
@@ -331,6 +370,10 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> PreToolResultV1 {
     let _cursor = super::cursor_session_outputs::scope(harness, context.cwd);
+    let _claude = super::claude_session_outputs::scope(harness, payload);
+    // Every reading below, and the containment that follows, screens the
+    // same imported modules; each is screened once.
+    let _screens = super::script_content::screen_cache::session();
     // A browser call on Guard's own approval center is read against the call's Guard home.
     #[cfg(not(guard_source_bootstrap))]
     let _guard_home = crate::browser_guard_origin::scope_call_guard_home(context.guard_home);
@@ -398,7 +441,10 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
                 let judged = contained_publish::rejudge(judged, payload, context, evaluate);
                 windows_host_steps::rejudge(judged, payload, context, evaluate)
             };
-            substituted_input::rejudge(judge(payload), payload, context, judge)
+            let settle = |payload: &Value| {
+                substituted_input::rejudge(judge(payload), payload, context, judge)
+            };
+            inert_unquoted_heredocs::rejudge(settle(payload), payload, context, settle)
         })
     });
     // Name what kept the extension controls from evaluating the command, a
@@ -487,6 +533,7 @@ fn evaluate_envelope(
     project_redirects: bool,
 ) -> PreToolResultV1 {
     let _git_sources = super::removal_git_sources::session_scope(execution_environment);
+    let _which_path = super::which_on_path::session_scope(execution_environment);
     let context = super::PathContext {
         guard_home: context.guard_home,
         ..super::PathContext::for_session(context.home_dir, context.cwd, execution_environment)
@@ -495,6 +542,24 @@ fn evaluate_envelope(
     let yield_payload = (harness == "omp")
         .then(|| omp::yield_signal_payload(payload))
         .flatten();
+    if event == "PreToolUse"
+        && yield_payload.is_none()
+        && blank_command::blank_shell_command(payload)
+    {
+        return generic_result(
+            generic_action(
+                harness,
+                event,
+                PreToolActionTypeV1::Command,
+                PreToolOperationV1::Execute,
+                true,
+                false,
+            ),
+            "allow",
+            "native_empty_command",
+            "HOL Guard allowed this shell call because its command is empty and runs nothing.",
+        );
+    }
     let mut signals = match extract_generic_signals(yield_payload.as_ref().unwrap_or(payload)) {
         Ok(value) => value,
         Err(error) => return generic_error_result(harness, event, error),
@@ -565,9 +630,13 @@ fn evaluate_envelope(
         && !edit_signals.independent_sensitive_target)
         .then(|| omp::strict_tool_input(edit_payload.as_ref().unwrap_or(payload)))
         .flatten()
-        .filter(|input| input.len() == 1)
+        .filter(|input| super::omp_hashline_writes::edit_keys(input).count() == 1)
         .and_then(|input| input.get("input")?.as_str())
-        .and_then(|patch| super::omp_hashline_writes::evaluate_hashline_edit(patch, home_dir, cwd));
+        .and_then(|patch| {
+            super::safe_writes::omp_notes::edit(patch, payload, home_dir, cwd).or_else(|| {
+                super::omp_hashline_writes::evaluate_hashline_edit(patch, home_dir, cwd)
+            })
+        });
     // Exporting only Git-config isolation (`GIT_CONFIG_GLOBAL=/dev/null`)
     // removes configuration sources, so the remaining command's allow carries.
     if let Some(projected) = signals
@@ -594,6 +663,77 @@ fn evaluate_envelope(
             );
             if projected.minimum_action == "allow" {
                 return projected;
+            }
+        }
+    }
+    // A host-reaching Python heredoc runs where its `python -c` spelling does.
+    if let Some(contained) = signals
+        .command
+        .as_deref()
+        .filter(|_| !search_scope_proven && !apply_patch_proven)
+        .and_then(|command| {
+            heredoc_inline_route::contained(command, payload, context, |inline| {
+                evaluate_envelope(
+                    harness,
+                    event,
+                    inline,
+                    controls,
+                    deadline,
+                    context,
+                    execution_environment,
+                    project_redirects,
+                )
+            })
+        })
+    {
+        return contained;
+    }
+    // A heredoc that writes an inert page, then a dump of that page on the
+    // next line; see `heredoc_page_dump`. Each half must earn its own allow.
+    if let Some(split) = signals
+        .command
+        .as_deref()
+        .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
+        .and_then(|command| super::heredoc_page_dump::split(command, context.cwd))
+    {
+        let raw_text = signals.command.as_deref().unwrap_or_default();
+        let plain = |result: &PreToolResultV1| {
+            result.minimum_action == "allow" && result.decision == "allow"
+        };
+        // `$PWD` in a half is expanded the way the whole command's is.
+        let evaluate = |payload: &Value| {
+            evaluate_envelope(
+                harness,
+                event,
+                payload,
+                controls,
+                deadline,
+                context,
+                execution_environment,
+                project_redirects,
+            )
+        };
+        let half = |text: &str| {
+            let payload = payload_with_command(payload, raw_text, text);
+            chain_literals::rejudge(evaluate(&payload), &payload, context, evaluate)
+        };
+        let written = half(&split.write);
+        // On a host with the workspace sandbox a lone write runs contained,
+        // though the same write followed by plain readers runs directly. The
+        // rest of this line is proven a plain read below, so a write the
+        // sandbox route took as workspace work runs directly here too, but
+        // only when no link can carry it out of the session directory.
+        let workspace_write = written.minimum_action == "sandbox-required"
+            && written.reason_code == "native_workspace_containment_required"
+            && !written.action.sensitive_target
+            && super::headless_browser_reads::unlinked_page_target(&split.cwd, &split.target);
+        if plain(&written) || workspace_write {
+            let rest =
+                super::headless_browser_reads::with_written_page(&split.cwd, &split.target, || {
+                    half(&split.rest)
+                });
+            if plain(&rest) {
+                return if plain(&written) { written } else { rest };
             }
         }
     }
@@ -782,44 +922,27 @@ fn evaluate_envelope(
     }
 
     // `diff <(sort a.txt) b.txt` hands `diff` a pipe to read. Prove the inner
-    // commands and the command around them separately, and keep the projected
-    // answer only when every one of them settles on its own.
-    if let Some(substitution) = signals
+    // commands and the command around them separately.
+    if let Some(proven) = signals
         .command
         .as_deref()
         .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
-        .and_then(process_substitution::project)
+        .and_then(|command| {
+            process_substitution::proven(command, payload, context, |payload| {
+                evaluate_envelope(
+                    harness,
+                    event,
+                    payload,
+                    controls,
+                    deadline,
+                    context,
+                    execution_environment,
+                    project_redirects,
+                )
+            })
+        })
     {
-        let raw_text = signals.command.as_deref().unwrap_or_default();
-        let inner_reads = substitution.inner.iter().all(|inner| {
-            let inner_payload = payload_with_command(payload, raw_text, inner);
-            process_substitution::reads_only(&evaluate_envelope(
-                harness,
-                event,
-                &inner_payload,
-                controls,
-                deadline,
-                context,
-                execution_environment,
-                project_redirects,
-            ))
-        });
-        if inner_reads {
-            let projected_payload = payload_with_command(payload, raw_text, &substitution.command);
-            let projected = evaluate_envelope(
-                harness,
-                event,
-                &projected_payload,
-                controls,
-                deadline,
-                context,
-                execution_environment,
-                project_redirects,
-            );
-            if process_substitution::reads_only(&projected) {
-                return projected;
-            }
-        }
+        return proven;
     }
 
     // `cmd | tee PATH` writes the same file `cmd > PATH` writes, but the
@@ -880,6 +1003,10 @@ fn evaluate_envelope(
         projection.sink_log = signals.command.as_deref().is_some_and(|command| {
             crate::pretool::sink_peel::scratch_log::sink_writes(command, context)
         });
+        projection.windows_log = signals
+            .command
+            .as_deref()
+            .is_some_and(|command| windows_planned_redirect(command, context));
         let projected_payload = payload_with_command(
             payload,
             signals.command.as_deref().unwrap_or_default(),
@@ -916,7 +1043,23 @@ fn evaluate_envelope(
                 execution_environment,
                 false,
             );
-            return redirect_projection::join(projected, raw, &projection);
+            // A read-only test route cannot write the log the Windows
+            // planner reads; the raw text then goes through the planner gate
+            // itself, with the caller's controls.
+            let planned =
+                redirect_projection::windows_test_route(&projected, &projection).then(|| {
+                    evaluate_envelope(
+                        harness,
+                        event,
+                        payload,
+                        controls,
+                        deadline,
+                        context,
+                        execution_environment,
+                        false,
+                    )
+                });
+            return redirect_projection::join(projected, raw, &projection, planned);
         }
     }
     let task_metadata = event == "PreToolUse"
@@ -1006,6 +1149,12 @@ fn evaluate_envelope(
             false,
         );
         match edit {
+            super::omp_hashline_writes::HashlineEdit::SessionNote => generic_result(
+                action,
+                "allow",
+                "native_exact_safe_file_write",
+                "This edit updates a regular Markdown note in the active session's local folder.",
+            ),
             super::omp_hashline_writes::HashlineEdit::Routine => generic_result(
                 action,
                 "allow",
@@ -1179,7 +1328,9 @@ fn evaluate_envelope(
         if signals.destructive_intent {
             classes.push(NativePromptRiskClassV1::DestructiveIntent);
         }
-        if signals.subprocess_intent {
+        if signals.subprocess_intent
+            || (signals.transfer_tool_named && result.reason_code == "native_prompt_review")
+        {
             classes.push(NativePromptRiskClassV1::SubprocessIntent);
         }
         if signals.guard_bypass_intent {
@@ -1282,16 +1433,27 @@ fn evaluate_envelope(
     {
         crate::native_command_controls::settle_with_explicit_allow(&mut result);
     }
-    let contained_test_reason = command_model.and_then(|model| {
-        super::restricted_test_commands::package_script::contained_test_reason(
-            model,
-            super::PathContext {
-                home_dir,
-                cwd,
-                ..context
-            },
-        )
+    let path_context = super::PathContext {
+        home_dir,
+        cwd,
+        ..context
+    };
+    // The sink plans the text the runtime hands it: the submitted command, or
+    // its projection with a trailing group or activation removed and a home
+    // path resolved. The model may name any step of that projection.
+    let candidates: Option<Vec<String>> = signals.command.as_deref().map(|command| {
+        std::iter::once(command.to_owned())
+            .chain(contained_target_steps(command, path_context))
+            .collect()
     });
+    let contained_test_reason = command_model
+        .filter(|model| super::readonly_sink_shape::runs_as_judged(model, candidates.as_deref()))
+        .and_then(|model| {
+            super::restricted_test_commands::package_script::contained_test_reason(
+                model,
+                path_context,
+            )
+        });
     // macOS runs every credential-filtering profile, and Linux runs every
     // read-only one under bubblewrap where the mount is available. Windows
     // runs the Python and Node evaluation profiles, the read-only pytest
@@ -1356,8 +1518,9 @@ fn evaluate_envelope(
         && event == "PreToolUse"
         && (matches!(
             harness,
-            "omp" | "oh-my-pi" | "pi" | "zcode" | "claude-code" | "codex" | "qoder"
-        ) || super::workspace_contained::cursor_shell_route(harness, payload))
+            "omp" | "oh-my-pi" | "pi" | "zcode" | "claude-code" | "codex" | "qoder" | "devin"
+        ) || super::workspace_contained::cursor_shell_route(harness, payload)
+            || super::workspace_contained::opencode_plugin_route(harness, payload))
         && cwd.is_some()
         && (result.action.action_type == PreToolActionTypeV1::Command
             || (matches!(
@@ -1411,6 +1574,14 @@ fn evaluate_envelope(
                     })
         })
         && contained_test_reason.is_some()
+        // A directory the sink's planner refuses would end the run before it
+        // starts, with nothing the user could approve.
+        && super::contained_workspace_root::sink_plans_from(
+            contained_test_reason,
+            signals.command.as_deref(),
+            cwd,
+            home_dir,
+        )
         // Inline source that needs the network would only fail in a sandbox
         // that withholds it; it keeps its review.
         && command_model.is_none_or(|model| {
@@ -1542,6 +1713,31 @@ fn evaluate_envelope(
             },
             deadline,
             execution_environment,
+        );
+    }
+    // Last of the settles, so every proof that can allow a command has had
+    // its turn; what is still a generic review runs in the sandbox as issued
+    // when the user turned contained entry on for this harness.
+    {
+        let _entry_budget = super::search_scope_budget::begin_submission_budget(
+            super::workspace_contained::entry::screen_deadline(&result, deadline),
+        );
+        super::workspace_contained::entry::admit(
+            &mut result,
+            &super::workspace_contained::entry::Call {
+                model: command_model,
+                controls,
+                context: super::PathContext {
+                    home_dir,
+                    cwd,
+                    ..context
+                },
+                execution_environment,
+                harness,
+                event,
+                payload,
+                command_text: signals.command.as_deref(),
+            },
         );
     }
     crate::native_command_controls::explain_expired_proof(
@@ -1731,4 +1927,21 @@ fn git_read_order_reason(
         "HOL Guard requires review because {noun} {}{more} {verb} before the Git read and could not be proven to leave Git's configuration unchanged. The Git read was checked and runs no configured helper; run it as its own command.",
         named.join(", "),
     ))
+}
+
+/// Whether the Windows workspace planner reads `command`, its `> file`
+/// included, into a chain whose run writes that file inside the root. The
+/// sink then opens the file itself, so the redirect leaves the route of the
+/// redirect-free text in place.
+fn windows_planned_redirect(command: &str, context: crate::pretool::PathContext<'_>) -> bool {
+    use crate::pretool::windows_workspace::{split, Action};
+    cfg!(windows)
+        && context.cwd.is_some_and(|cwd| {
+            split(command, std::path::Path::new(cwd), context.home_dir).is_some_and(|chain| {
+                chain
+                    .steps
+                    .iter()
+                    .any(|step| matches!(&step.action, Action::Run(run) if run.redirect.is_some()))
+            })
+        })
 }

@@ -149,3 +149,49 @@ fn the_images_directory_goes_with_its_guard() {
     drop(images);
     assert!(!path.exists());
 }
+
+/// Run `script` under Node with the preload loaded after it, or `None` when
+/// this host has no Node.
+fn node_with_preload(script: &str) -> Option<std::process::Output> {
+    let private = tempfile::tempdir().expect("private");
+    let preload = write_preload(private.path()).expect("preload");
+    let source = format!(
+        "{script}\nrequire({});\n{}",
+        serde_json::to_string(&preload.to_string_lossy()).expect("path"),
+        "console.log(JSON.stringify({usage: process.memoryUsage(), rss: process.memoryUsage.rss()}));"
+    );
+    std::process::Command::new("node")
+        .args(["-e", &source])
+        .output()
+        .ok()
+}
+
+#[test]
+fn a_refused_memory_read_answers_with_heap_figures() {
+    // Inside the sandbox libuv's resident-set read of /proc fails EACCES;
+    // tinypool calls memoryUsage() after each task and loses the result.
+    let refuse = "const refuse = () => { const e = new Error('EACCES: permission denied, uv_resident_set_memory'); e.code = 'EACCES'; throw e; }; process.memoryUsage = refuse; refuse.rss = refuse;";
+    let Some(output) = node_with_preload(refuse) else {
+        return;
+    };
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let reply: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert!(reply["usage"]["heapUsed"]
+        .as_u64()
+        .is_some_and(|used| used > 0));
+    assert!(reply["rss"].as_u64().is_some_and(|rss| rss > 0));
+}
+
+#[test]
+fn any_other_memory_error_still_throws() {
+    let broken = "const broken = () => { const e = new Error('boom'); e.code = 'EIO'; throw e; }; process.memoryUsage = broken; broken.rss = broken;";
+    let Some(output) = node_with_preload(broken) else {
+        return;
+    };
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("boom"));
+}

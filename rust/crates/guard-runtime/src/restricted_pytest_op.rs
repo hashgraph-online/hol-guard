@@ -28,6 +28,16 @@ pub(crate) fn evaluate(
         budget.check()?;
         return Ok(result);
     }
+    if operation == "contained_anchor_argv" {
+        let result = crate::contained_run_directory::anchor_request(input);
+        budget.check()?;
+        return Ok(result);
+    }
+    if operation == "contained_run_directory" {
+        let result = crate::contained_run_directory::directory_request(input);
+        budget.check()?;
+        return Ok(result);
+    }
     // The grant reading lives with the workspace sink, which is contained on
     // Unix only. Where there is no sink the operation falls through to the
     // platform's own answer below, which reports no enforceable backend
@@ -101,6 +111,12 @@ pub(crate) fn evaluate(
     } else if cfg!(windows) && operation == "prepare_workspace_contained" {
         #[cfg(windows)]
         let result = crate::windows_workspace::prepare(input);
+        #[cfg(not(windows))]
+        let result = Value::Null;
+        result
+    } else if cfg!(windows) && operation == "read_workspace" {
+        #[cfg(windows)]
+        let result = crate::windows_workspace_read::read(input);
         #[cfg(not(windows))]
         let result = Value::Null;
         result

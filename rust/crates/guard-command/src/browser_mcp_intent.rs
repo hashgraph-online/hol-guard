@@ -14,9 +14,10 @@ use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
+use crate::browser_action_target::browser_target;
 use crate::browser_first_party_drivers::{
-    first_party_operation_intent, first_party_profile_mode, BROWSERMCP_DRIVER_ID,
-    CHROME_DEVTOOLS_DRIVER_ID, PLAYWRIGHT_DRIVER_ID, PUPPETEER_DRIVER_ID,
+    first_party_operation_intent, first_party_profile_mode, first_party_server_driver,
+    BROWSERMCP_DRIVER_ID, CHROME_DEVTOOLS_DRIVER_ID, PLAYWRIGHT_DRIVER_ID, PUPPETEER_DRIVER_ID,
 };
 use crate::browser_relay_intent::{is_relayed, relayed_call};
 use crate::cloud_audit_sync::{urlparse_path_end, urlsplit, urlunsplit, UrlSplit};
@@ -101,6 +102,14 @@ fn optional_str(value: Option<&Value>) -> Option<&str> {
         .filter(|text| !text.is_empty())
 }
 
+/// The profile claiming `server` by its exact registered name, in the current protection mode.
+fn profile_server(server: &str) -> Option<&'static str> {
+    (crate::browser_provider_switches::browser_protection_mode()
+        == crate::browser_provider_switches::BrowserProtectionMode::Current)
+        .then(|| first_party_server_driver(&server.to_lowercase()))
+        .flatten()
+}
+
 fn scalar_text(value: Option<&Value>) -> Cow<'_, str> {
     match value {
         None => Cow::Borrowed(""),
@@ -116,7 +125,7 @@ pub(crate) fn is_browser_server(artifact: &BrowserMcpArtifactV1) -> bool {
     combined.push(' ');
     combined.extend(artifact.name.chars().flat_map(char::to_lowercase));
     let matchers = patterns();
-    if matchers.server.is_match(&regex_text(&combined)) {
+    if matchers.server.is_match(&regex_text(&combined)) || profile_server(&server).is_some() {
         return true;
     }
     if let Some(identity) = artifact
@@ -158,6 +167,20 @@ pub(crate) fn is_browser_server(artifact: &BrowserMcpArtifactV1) -> bool {
 }
 
 pub fn classify_operation(operation: &str, server_name: &str) -> Option<BrowserIntentV1> {
+    classify_operation_in(
+        crate::browser_provider_switches::browser_protection_mode(),
+        operation,
+        server_name,
+    )
+}
+
+/// [`classify_operation`] under `mode`. The legacy rollback path classifies on the pattern tables
+/// alone, as before driver profiles.
+pub fn classify_operation_in(
+    mode: crate::browser_provider_switches::BrowserProtectionMode,
+    operation: &str,
+    server_name: &str,
+) -> Option<BrowserIntentV1> {
     use BrowserIntentV1::*;
     let operation = operation.to_lowercase();
     let server = server_name.to_lowercase();
@@ -167,19 +190,35 @@ pub fn classify_operation(operation: &str, server_name: &str) -> Option<BrowserI
     let playwright = matchers.playwright.is_match(&server);
     let puppeteer = matchers.puppeteer.is_match(&server);
     let browsermcp = matchers.browsermcp.is_match(&server);
+    let profiles = mode == crate::browser_provider_switches::BrowserProtectionMode::Current;
+    // A server registered under the exact name a profile claims, such as `browser-use`.
+    let named = profiles
+        .then(|| first_party_server_driver(&server_name.to_lowercase()))
+        .flatten();
+    if let Some(intent) =
+        named.and_then(|driver_id| first_party_operation_intent(driver_id, &operation))
+    {
+        return Some(intent);
+    }
     for (claimed, driver_id) in [
         (chrome, CHROME_DEVTOOLS_DRIVER_ID),
         (playwright, PLAYWRIGHT_DRIVER_ID),
         (puppeteer, PUPPETEER_DRIVER_ID),
         (browsermcp, BROWSERMCP_DRIVER_ID),
     ] {
-        if claimed {
+        if claimed && profiles {
             if let Some(intent) = first_party_operation_intent(driver_id, &operation) {
                 return Some(intent);
             }
         }
     }
-    if chrome || playwright || puppeteer || browsermcp || matchers.other_browser.is_match(&server) {
+    if chrome
+        || playwright
+        || puppeteer
+        || browsermcp
+        || named.is_some()
+        || matchers.other_browser.is_match(&server)
+    {
         let operation = regex_text(&operation);
         for (expressions, intent) in [
             (&matchers.navigation, Navigation),
@@ -690,6 +729,13 @@ fn intent_for(
             &artifact.metadata,
         ),
         volatile_fields_dropped: arguments.volatile.clone(),
+        site_group: target.and_then(|target| browser_target(target, &[]).site_group),
+        step_kind: crate::browser_step_kind::browser_step_kind(
+            intent,
+            operation,
+            |key| arguments.values.get(key),
+            crate::browser_step_kind::step_page(target, &artifact.metadata),
+        ),
     }
 }
 
@@ -824,6 +870,8 @@ pub(crate) struct BrowserRiskFacts {
     pub profile: BrowserProfileModeV1,
     /// The server's launch arguments name a remote-debugging or shared-profile flag.
     pub debugging_or_shared_launch: bool,
+    /// The high-stakes step the call takes, if any (PRD B3).
+    pub step_kind: Option<guard_contracts::BrowserStepKindV1>,
 }
 
 /// Whether the page the driver reports is where this action lands. Inspection and interaction act
@@ -867,6 +915,16 @@ pub(crate) fn browser_risk_facts(
     };
     let current_page = optional_str(artifact.metadata.get("browser_current_page_url"));
     let target = argument_target.or(current_page);
+    let step_kind = if relayed {
+        None
+    } else {
+        crate::browser_step_kind::browser_step_kind(
+            intent,
+            operation,
+            |key| values.get(key),
+            crate::browser_step_kind::step_page(target, &artifact.metadata),
+        )
+    };
     let destination = argument_target
         .or_else(|| current_page.filter(|_| current_page_is_destination(&intent, operation)));
     let external_domain = target.is_some_and(|target| {
@@ -896,6 +954,15 @@ pub(crate) fn browser_risk_facts(
     } else {
         profile_mode(&artifact.metadata)
     };
+    // A delegated tool on a shared browser asks on every call: no grant covers it (PRD B2).
+    let intent = if !relayed
+        && crate::browser_first_party_drivers::first_party_delegated_on_shared(
+            &server, operation, profile,
+        ) {
+        BrowserIntentV1::Privileged
+    } else {
+        intent
+    };
     Some(BrowserRiskFacts {
         intent,
         external_domain,
@@ -910,9 +977,14 @@ pub(crate) fn browser_risk_facts(
         debugging_or_shared_launch: crate::browser_launch_args::debugging_or_shared_launch(
             crate::browser_launch_args::launch_args(&artifact.metadata),
         ),
+        step_kind,
     })
 }
 
 #[cfg(test)]
 #[path = "browser_mcp_intent_driver_tests.rs"]
 mod driver_tests;
+
+#[cfg(test)]
+#[path = "browser_mcp_intent_legacy_tests.rs"]
+mod legacy_tests;

@@ -9,7 +9,10 @@
 //!
 //! Every recorded value only tightens what Guard already knows: the profile
 //! mode keeps the riskier of the old and new mode, and debugging ports are only
-//! added. Nothing here can produce an allow.
+//! added. The one exception is the current origin the Claude Code hook records
+//! after a navigation a site grant allowed (`hook_direct_site_grant_page.rs`):
+//! it lets that grant cover a read-only call that names no page, and any other
+//! browser call of the harness session clears it.
 
 use guard_contracts::BrowserProfileModeV1;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -414,6 +417,20 @@ pub fn expire_harness_session(
     )?;
     Ok(connection.execute(
         "delete from guard_browser_sessions where harness = ? and harness_session_digest = ?",
+        params![harness, harness_session_digest],
+    )?)
+}
+
+/// Clears the current origin of every browser session of a harness session, so
+/// no later call is scoped to a page another call may have left.
+pub fn forget_current_origins(
+    connection: &Connection,
+    harness: &str,
+    harness_session_digest: &str,
+) -> BrowserSessionResult<usize> {
+    Ok(connection.execute(
+        "update guard_browser_sessions set current_origin = null \
+         where harness = ? and harness_session_digest = ? and current_origin is not null",
         params![harness, harness_session_digest],
     )?)
 }

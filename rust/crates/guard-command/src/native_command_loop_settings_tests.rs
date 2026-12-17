@@ -76,3 +76,35 @@ fn a_loop_after_a_setting_the_text_does_not_bound_still_blocks() {
         );
     }
 }
+
+/// Saving a patch and then restoring the file is how agents back out an edit.
+/// The restore may leave a committed symlink, but the write ran first, so the
+/// chain reaches the review the restore reaches on its own instead of
+/// blocking outright.
+#[test]
+fn a_write_before_a_working_tree_restore_reaches_review() {
+    let (home, project) = verified_context();
+    let binding = binding_with_layers(serde_json::json!([]));
+    for command in [
+        "echo hi > p.txt && git checkout src/a.py",
+        "echo hi > p.txt; git restore src/a.py",
+        "git diff src/a.py > /tmp/p.patch && git checkout src/a.py && python -m pytest -x",
+    ] {
+        let result = evaluate_in(&binding, command, home.path(), &project);
+        assert_eq!(
+            (result.minimum_action.as_str(), result.reason_code.as_str()),
+            ("review", "native_command_review_required"),
+            "{command}"
+        );
+    }
+    let result = evaluate_in(
+        &binding,
+        "git checkout src/a.py && echo hi > p.txt",
+        home.path(),
+        &project,
+    );
+    assert_eq!(
+        result.reason_code,
+        "native_command_extension_evaluation_failed"
+    );
+}

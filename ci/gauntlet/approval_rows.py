@@ -34,12 +34,21 @@ def _opaque_group(value: Any) -> str:
     return group if not group or CONNECTOR_GROUP_ID.fullmatch(group) else REDACTED_GROUP
 
 
-# A browser row keeps only the normalized verb class and tool operation of its intent: no origin,
-# domain, URL, selector or text, so the projection stays redacted by construction.
+# A browser row keeps only the normalized verb class and tool operation of its intent, plus the
+# names of the risk categories it was reviewed under: no origin, domain, URL, selector or text, so
+# the projection stays redacted by construction.
 BROWSER_INTENT_FIELDS = ("intent", "operation")
+_CATEGORY_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 
-def _browser_intent(row: dict[str, Any]) -> dict[str, str] | None:
+def _risk_category_names(value: Any) -> list[str]:
+    """Risk category names from a row intent; anything that is not a plain category name is dropped."""
+    if not isinstance(value, list):
+        return []
+    return [str(name) for name in value if isinstance(name, str) and _CATEGORY_NAME.fullmatch(name)]
+
+
+def _browser_intent(row: dict[str, Any]) -> dict[str, Any] | None:
     """The redacted browser intent a row was reviewed under, or None when the row carries none."""
     value = row.get("browser_intent")
     if value is None:
@@ -49,8 +58,12 @@ def _browser_intent(row: dict[str, Any]) -> dict[str, str] | None:
         except ValueError:
             value = None
     intent = _mapping(value)
-    kept = {field: str(intent[field]) for field in BROWSER_INTENT_FIELDS if intent.get(field)}
-    return kept if kept.get("intent") else None
+    kept: dict[str, Any] = {field: str(intent[field]) for field in BROWSER_INTENT_FIELDS if intent.get(field)}
+    if not kept.get("intent"):
+        return None
+    if categories := _risk_category_names(intent.get("risk_categories")):
+        kept["risk_categories"] = categories
+    return kept
 
 
 def _action_key(row: dict[str, Any]) -> str:
@@ -84,9 +97,7 @@ def approval_rows(
             continue
         request_id = str(row.get("request_id") or "")
         dedupe_count = int(row.get("dedupe_count") or 1)
-        if request_id in known_ids and (
-            changed_from is None or dedupe_count <= changed_from.get(request_id, 0)
-        ):
+        if request_id in known_ids and (changed_from is None or dedupe_count <= changed_from.get(request_id, 0)):
             continue
         # The native contract also binds a token carried in the artifact hash, not only the envelope's.
         ((contract, token),) = _native_scopes([row])

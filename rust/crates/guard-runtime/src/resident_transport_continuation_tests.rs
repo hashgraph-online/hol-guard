@@ -178,7 +178,7 @@ fn trusted_socket() -> (PathBuf, PathBuf, thread::JoinHandle<()>, Arc<AtomicBool
 #[test]
 fn continuation_io_leaves_the_evaluation_worker() {
     let (home, socket, acceptor, stop) = trusted_socket();
-    seed_store(&home, &socket, &["approval1", "approval2"]);
+    seed_store(&home, &socket, &["approval1", "approval2", "approval3"]);
     let (mut first_client, first) = submit(&retry_bytes(&home, "approval1", 800));
     let started = Instant::now();
     handle_pending_request(first, None, None, None);
@@ -232,6 +232,71 @@ fn continuation_io_leaves_the_evaluation_worker() {
     );
 
     stop.store(true, Ordering::Relaxed);
-    let _ = acceptor.join();
+    acceptor.join().unwrap();
+    fs::remove_file(&socket).unwrap();
+    disconnected_retry_holds_storage_gate(&home, &socket);
     let _ = fs::remove_dir_all(home);
+}
+
+fn disconnected_retry_holds_storage_gate(home: &Path, socket: &Path) {
+    use crate::hook_evidence_store_gate::try_exclusive_storage_gate;
+
+    let listener = UnixListener::bind(socket).unwrap();
+    fs::set_permissions(socket, fs::Permissions::from_mode(0o600)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let (client, pending) = submit(&retry_bytes(home, "approval3", 5000));
+    handle_pending_request(pending, None, None, None);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                assert!(Instant::now() < deadline, "retry never connected");
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("accept failed: {error}"),
+        }
+    };
+    drop(client);
+    assert!(try_exclusive_storage_gate(home).is_err());
+    drop(stream);
+    drop(listener);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let _recovery = loop {
+        if let Ok(hold) = try_exclusive_storage_gate(home) {
+            break hold;
+        }
+        assert!(Instant::now() < deadline, "retry retained the storage gate");
+        thread::sleep(Duration::from_millis(5));
+    };
+    let db = rusqlite::Connection::open(home.join("guard.db")).unwrap();
+    let outcome: (String, i64) = db
+        .query_row(
+            "SELECT status, attempt_count FROM guard_request_resumes WHERE request_id = 'approval3'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(outcome, ("failed".to_owned(), 1));
+}
+
+#[test]
+fn only_socket_capable_resume_calls_use_continuation_slots() {
+    for call in [
+        "retry",
+        "local",
+        "worker",
+        "defer_live",
+        "defer",
+        "status",
+        "seed",
+        "capabilities",
+    ] {
+        let request =
+            serde_json::json!({"operation":"codex_request_resume","request":{"call":call}});
+        assert_eq!(
+            super::is_codex_resume_retry(request.to_string().as_bytes()),
+            matches!(call, "retry" | "local" | "worker")
+        );
+    }
 }

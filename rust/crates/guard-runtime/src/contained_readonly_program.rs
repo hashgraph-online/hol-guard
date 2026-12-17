@@ -24,6 +24,23 @@ pub(crate) enum Kind {
 /// front of it allows, and its kind.
 pub(crate) type Program = (Vec<String>, Option<u64>, Kind);
 
+/// Seconds the sandbox gets to start on top of what a system `timeout` asked
+/// for. The agent's `timeout 2` budgets its program; setting up the sandbox
+/// around it can take seconds on a busy machine, and counting that against
+/// the program stopped trivial scripts at their deadline.
+pub(crate) const START_ALLOWANCE_SECONDS: u64 = 10;
+
+/// The deadline a read-only run gets: Guard's cap when no `timeout` is in
+/// front, and otherwise the seconds it asked for plus the sandbox's start,
+/// never more than the cap.
+pub(crate) fn run_deadline(seconds: Option<u64>) -> u64 {
+    seconds.map_or(RUN_TIMEOUT_SECONDS, |seconds| {
+        seconds
+            .saturating_add(START_ALLOWANCE_SECONDS)
+            .min(RUN_TIMEOUT_SECONDS)
+    })
+}
+
 /// The program a plain read-only run starts, the seconds a system `timeout`
 /// in front of it allows, and its kind, read with the operations Guard's
 /// own sink reads it with. `None` for anything else: a setting, carried or

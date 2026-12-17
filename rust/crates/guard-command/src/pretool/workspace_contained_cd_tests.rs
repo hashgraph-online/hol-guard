@@ -116,6 +116,8 @@ fn the_launcher_runs_the_raw_text_that_assigns_a_private_directory() {
         "cat > src/url.js <<'EOF'\nexport const url = `file://${process.argv[1]}`;\nEOF\nexport TODO_FILE=$(mktemp -d)/t.json\nnode src/cli.js list",
         // A builtin-only program fed to `python3 -` from a quoted heredoc.
         "python3 - <<'EOF'\nprint(1)\nEOF\nexport X=$(mktemp -d)/t.json\nls",
+        // The same program behind an unquoted delimiter: nothing in it expands.
+        "python3 - <<EOF\nprint(1)\nEOF\nexport X=$(mktemp -d)/t.json\nls",
     ] {
         let shape = crate::pretool::workspace_exact_shape(raw, &ws).unwrap();
         assert!(shape.bootstrap.is_none() && shape.prefix.is_none() && shape.remainder.is_none());
@@ -133,7 +135,7 @@ fn the_launcher_runs_the_raw_text_that_assigns_a_private_directory() {
         "cat > run.sh <<EOF\ncd $(mktemp -d)\nEOF\nsh run.sh",
         // Any other program fed to an interpreter on stdin.
         "python3 - <<'EOF'\nimport subprocess\nEOF\nexport X=$(mktemp -d)/t.json\nls",
-        "python3 - <<EOF\nprint(1)\nEOF\nexport X=$(mktemp -d)/t.json\nls",
+        "python3 - <<EOF\nprint($HOME)\nEOF\nexport X=$(mktemp -d)/t.json\nls",
         "python3 <<'EOF'\nprint(1)\nEOF\nexport X=$(mktemp -d)/t.json\nls",
         "sh <<'EOF'\necho 1\nEOF\nexport X=$(mktemp -d)/t.json\nls",
         "node - <<'EOF'\nconsole.log(1)\nEOF\nexport X=$(mktemp -d)/t.json\nls",

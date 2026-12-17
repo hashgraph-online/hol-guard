@@ -10,7 +10,6 @@ the one fact only this interpreter knows: its own package roots.
 from __future__ import annotations
 
 import math
-import os
 import sys
 import sysconfig
 import time
@@ -152,31 +151,24 @@ _IO_MESSAGE = "Guard could not verify the Codex hook installation; run repair an
 _TIMEOUT_SECONDS = 30.0
 
 
-def _native(op: str, *, deadline_bound: bool = True, **fields: object) -> dict[str, object]:
-    """One ``codex_hook_file_integrity`` op, refused as the runtime refuses it.
-
-    The hook validation deadline bounds the call unless ``deadline_bound`` is
-    false, for a verdict on a child that already ran under its own limits.
-    """
+def _native(op: str, **fields: object) -> dict[str, object]:
+    """Bound every integrity call and its reply by the active validation deadline."""
 
     from .native_runner_authority import native_runner_authority
 
-    if deadline_bound:
-        check_hook_validation_deadline()
+    check_hook_validation_deadline()
     request = {"op": op, "package_roots": [str(root) for root in _python_package_roots()], **fields}
     try:
         answer = native_runner_authority(
             "codex_hook_file_integrity",
             request,
             timeout_seconds=_TIMEOUT_SECONDS,
-            deadline_monotonic=active_hook_validation_deadline() if deadline_bound else None,
+            deadline_monotonic=active_hook_validation_deadline(),
         )
     except (OSError, ValueError) as exc:
-        if deadline_bound:
-            check_hook_validation_deadline()
-        raise CodexHookIntegrityError(_IO_REASON, _IO_MESSAGE) from exc
-    if deadline_bound:
         check_hook_validation_deadline()
+        raise CodexHookIntegrityError(_IO_REASON, _IO_MESSAGE) from exc
+    check_hook_validation_deadline()
     error = answer.get("error")
     if isinstance(error, dict):
         reason, message = error.get("reason"), error.get("message")
@@ -187,72 +179,4 @@ def _native(op: str, *, deadline_bound: bool = True, **fields: object) -> dict[s
     return answer
 
 
-def _identity(answer: dict[str, object]) -> dict[str, object]:
-    identity = answer.get("identity")
-    if not isinstance(identity, dict):
-        raise CodexHookIntegrityError(_IO_REASON, _IO_MESSAGE)
-    return identity
-
-
-def describe_regular_file(path: Path, *, role: str, executable_required: bool) -> dict[str, object]:
-    return _identity(
-        _native(
-            "describe_regular",
-            path=str(path.expanduser()),
-            role=role,
-            executable_required=executable_required,
-        )
-    )
-
-
-def describe_executable_file(path: Path, *, role: str) -> dict[str, object]:
-    """Describe an executable invocation and its canonical regular target.
-
-    Virtual-environment interpreters are commonly symlinks. Executing only the
-    resolved target can silently escape that environment, so the manifest binds
-    both the absolute invocation path and the canonical target instead.
-    """
-
-    return _identity(_native("describe_executable", path=str(path.expanduser()), role=role))
-
-
-def verify_regular_file_identity(identity: object) -> None:
-    _native("verify_regular", identity=_wire(identity))
-
-
-def verify_executable_file_identity(identity: object) -> None:
-    _native("verify_executable", identity=_wire(identity))
-
-
-def _wire(identity: object) -> object:
-    """An identity as JSON carries it; anything else is refused as invalid."""
-
-    return identity if isinstance(identity, dict) else None
-
-
-def validate_regular_file(path: Path, *, role: str, executable_required: bool) -> os.stat_result:
-    """The runtime's verdict on ``path``, with the metadata it judged.
-
-    The runtime brackets its own check with the file's ``lstat``, so a file
-    replaced while it judged is refused there; this returns the metadata the
-    caller binds its descriptor to.
-    """
-
-    _native("validate", path=str(path), role=role, executable_required=executable_required)
-    try:
-        return path.lstat()
-    except OSError as exc:
-        raise CodexHookIntegrityError(
-            f"codex_hook_{role}_missing",
-            f"The Codex hook {role} is missing; repair the installation.",
-        ) from exc
-
-
-__all__ = [
-    "CodexHookIntegrityError",
-    "describe_executable_file",
-    "describe_regular_file",
-    "validate_regular_file",
-    "verify_executable_file_identity",
-    "verify_regular_file_identity",
-]
+__all__ = ["CodexHookIntegrityError"]

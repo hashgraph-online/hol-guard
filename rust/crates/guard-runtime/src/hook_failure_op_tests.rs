@@ -2,6 +2,42 @@ use serde_json::{json, Value};
 
 use super::dispatch;
 
+#[test]
+fn offline_document_status_matches_native_delivery() {
+    let rows = &super::contract()["cli_document_pause_status"];
+    for harness in [
+        "claude-code",
+        "cursor",
+        "codex",
+        "pi",
+        "omp",
+        "opencode",
+        "superagent",
+        "unknown",
+    ] {
+        assert!(super::cli_bridge_outage(harness).is_none());
+        let row = rows.get(harness).unwrap_or(&rows["*"]);
+        for event in [
+            "PreToolUse",
+            "UserPromptSubmit",
+            "PermissionRequest",
+            "pre_tool_use",
+            "unknown",
+        ] {
+            let status = crate::hook_decision_directive::document_status(
+                harness,
+                guard_contracts::GuardAction::Block,
+                event,
+            );
+            assert_eq!(
+                row.get(event).unwrap_or(&row["*"]),
+                &json!(status),
+                "{harness}/{event}"
+            );
+        }
+    }
+}
+
 const REASON: &str = "Guard could not finish.";
 
 fn answer(harness: &str, event_name: &str) -> (Value, i64) {

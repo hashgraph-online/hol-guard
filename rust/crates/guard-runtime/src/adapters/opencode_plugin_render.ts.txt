@@ -25,7 +25,7 @@ const GUARD_RUNTIME_MISSING =
   "HOL Guard's OpenCode plugin cannot find the Guard runtime that generated it. " +
   "Run `hol-guard install opencode` in a host terminal outside OpenCode, then restart OpenCode.";
 
-export function resolveGuardPythonTarget(): string {
+function resolveGuardPythonTarget(): string {
   try {
     const invocationStat = lstatSync(GUARD_PYTHON.invocationPath, { bigint: true });
     let invocationType = "other";
@@ -53,8 +53,8 @@ export function resolveGuardPythonTarget(): string {
 // The native runtime answers a hook from the Guard daemon and runs the Python
 // bridge for everything else. A missing or non-executable runtime keeps the
 // Python launcher.
-export function resolveGuardNativeRuntime(): string | null {
-  if (GUARD_NATIVE_BRIDGE === null || process.platform === "win32") {
+function resolveGuardNativeRuntime(): string | null {
+  if (GUARD_NATIVE_BRIDGE === null__WINDOWS_LEGACY_BRIDGE_EXCLUSION__) {
     return null;
   }
   try {
@@ -77,11 +77,11 @@ function nativeHookArgs(pythonTarget: string, guardArgv: string[]): string[] {
   return ["bounded-hook-bridge", JSON.stringify(config)];
 }
 
-export function verifyGuardPythonIdentity(): void {
+function verifyGuardPythonIdentity(): void {
   resolveGuardPythonTarget();
 }
 
-export function isGuardSelfRepairCommand(command: string): boolean {
+function isGuardSelfRepairCommand(command: string): boolean {
   const normalized = command.trim();
   if (/[&|;`$<>()\n]/.test(normalized)) {
     return false;
@@ -272,7 +272,7 @@ async function terminateGuardProcessGroup(
   }
 }
 
-export async function spawnGuardProcess(options: {
+async function __GUARD_SPAWN_FUNCTION__(options: {
   args: string[];
   nativeArgs?: (pythonTarget: string) => string[];
   cwd: string;

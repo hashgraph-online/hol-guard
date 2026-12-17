@@ -15,6 +15,9 @@
 //! the same lists), a family a program does read in lower case (npm reads
 //! `npm_config_*`), or a name that marks a credential or a proxy.
 
+#[path = "author_names.rs"]
+pub(crate) mod author_names;
+
 use super::{listed, ordinary_name, CREDENTIAL_MARKERS, SPECIAL_NAMES};
 use crate::command_compatibility::environment;
 
@@ -23,6 +26,15 @@ use crate::command_compatibility::environment;
 /// `zcurses_windows` among them), and npm's, which it reads in either.
 const LOWERCASE_PREFIXES: &str =
     "COMP DIS_ EPOCH FUNC HIST NPM_ PROMPT PS RPROMPT RPS SPROMPT TERMCAP TERMINFO ZCURSES_ ZLE ZSH";
+
+/// Names the shells keep only in upper case, for the terminal size and the
+/// login. zsh ties a lowercase array to `PATH`, `FPATH`, `CDPATH` and the
+/// like, and keeps `argv`, `status`, `reply` or `match` in lower case, so
+/// those stay refused. No shell gives `lines`, `columns` or `user` a meaning,
+/// so `lines=$(wc -l a.md)` sets an ordinary variable. A name that picks a
+/// program, a home or a host (`editor`, `pager`, `shell`, `home`, `host`)
+/// keeps its refusal through the family checks below.
+const UPPERCASE_ONLY_NAMES: &str = "BAUD COLUMNS LINES LOGNAME TTY USER USERNAME";
 
 /// [`ordinary_name`], or a lowercase name that only shares its first letters
 /// with a family a program reads in upper case.
@@ -63,13 +75,13 @@ fn lowercase_ordinary_name(name: &str) -> bool {
             .bytes()
             .next()
             .is_some_and(|byte| byte.is_ascii_lowercase())
-        && !listed(SPECIAL_NAMES, &upper)
+        && (!listed(SPECIAL_NAMES, &upper) || listed(UPPERCASE_ONLY_NAMES, &upper))
         && !LOWERCASE_PREFIXES
             .split_ascii_whitespace()
             .any(|prefix| upper.starts_with(prefix))
         && !CREDENTIAL_MARKERS
             .split_ascii_whitespace()
-            .any(|marker| upper.contains(marker))
+            .any(|marker| author_names::carries_marker(&upper, marker))
         && !environment::trust_anchor_environment_name(name)
         && !environment::endpoint_steering_environment_name(name)
         && !environment::credential_routing_environment_name(name)

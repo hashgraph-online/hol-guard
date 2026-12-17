@@ -22,6 +22,7 @@ from ..protection_coverage import PROTECTION_NOT_IN_EFFECT_DETAIL, protection_is
 from ..redaction import redact_text
 from ..value_coercion import coerce_int as _coerce_int
 from .claude_settings_target import render_settings_target
+from .doctor_native_lifecycle import carry_redacted_lifecycle_note
 from .doctor_readiness import doctor_runtime_readiness
 from .protect_inline_approval import human_protect_guidance
 from .protect_output import (
@@ -384,6 +385,10 @@ def emit_guard_payload(
         safe_box=not unicode_console,
     )
     renderer = _RENDERERS.get(command, _render_fallback)
+    if command == "doctor":
+        carry_redacted_lifecycle_note(
+            payload, redacted_payload, lambda text: str(_redact_payload(text, command=command))
+        )
     renderer(console, redacted_payload)
 
 
@@ -2249,6 +2254,21 @@ def _build_consumer_summary_table(payload: dict[str, object]) -> Table:
         body.add_row("Categories", ", ".join(categories))
     if packages:
         body.add_row("Packages", str(len(packages)))
+    context = payload.get("scanner_context")
+    if isinstance(context, dict) and context.get("schema_version") == "guard.local-scan-context.v1":
+        labels = _coerce_string_list(context.get("declared"))
+        preview = ", ".join(labels[:5]) or "No public labels reported"
+        if len(labels) > 5:
+            preview += f"\n+{len(labels) - 5} more in JSON"
+        body.add_row("Declared", Text(preview))
+        source = context.get("source")
+        if isinstance(source, dict) and source.get("binding") == "git-snapshot":
+            body.add_row("Git snapshot", Text(str(source.get("source_revision"))[:64]))
+            body.add_row("Snapshot SHA-256", Text(str(source.get("package_digest"))[:64]))
+        body.add_row("Scan profile", Text(str(context.get("profile") or "unknown")))
+        body.add_row("Cisco policy", Text(str(context.get("cisco_policy") or "unknown")))
+        body.add_row("At scan time", Text(str(context.get("freshness") or "unknown")))
+        body.add_row("Evidence expires", Text(str(context.get("expires_at") or "unknown")))
     if isinstance(recommendation, dict):
         body.add_row("Recommended action", _action_text(str(recommendation.get("action", "review"))))
         body.add_row("Reason", str(recommendation.get("reason") or "No recommendation detail provided."))

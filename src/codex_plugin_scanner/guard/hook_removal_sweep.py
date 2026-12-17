@@ -15,99 +15,64 @@ re-parsed file equals the pruned payload.
 from __future__ import annotations
 
 import os
-from collections.abc import Collection, Mapping
-from dataclasses import dataclass, field
-from pathlib import Path
+import time
+from collections.abc import Mapping
 
 from .harness_context import HarnessContext
-from .mdm.runtime_request import runtime_answer
+from .mdm.runtime_request import runtime_answer, runtime_offers
 
-_FEATURE = "native-hook-removal-sweep-v1"
-_DISCOVERY_FEATURE = "native-hook-removal-discovery-v1"
 _PLAN_FEATURE = "native-hook-removal-plan-v1"
-_REPORT_FEATURE = "native-hook-removal-report-v1"
-_BACKUP_FEATURE = "native-hook-removal-backup-v1"
+_PREFLIGHT_FEATURE = "native-hook-removal-preflight-v1"
+_LEGACY_CHECK_FEATURE = "native-hook-removal-report-check-v1"
+_REPORT_CHECK_FEATURE = "native-hook-removal-verified-finish-v1"
+_WORKFLOW_FEATURE = "native-hook-removal-workflow-v1"
+_ABANDONED_REPORT_FEATURE = "native-hook-removal-abandoned-report-v1"
+_PROGRESS_RECEIPT_FEATURE = "native-hook-removal-progress-receipt-v1"
 _COMMAND = "hook-removal-sweep"
 _SCHEMA = "hook-removal-sweep.v1"
 _OUTPUT_LIMIT = 4 * 1024 * 1024
 _TIMEOUT_SECONDS = 60.0
-
-
-class BackupError(OSError):
-    """A config file could not be backed up, so its harness must not be edited."""
+_ABANDONED_REPORT_TIMEOUT_SECONDS = 5.0
 
 
 class SweepUnavailableError(OSError):
     """The native runtime could not scan or rewrite the hook files."""
 
 
-@dataclass(frozen=True)
-class SweepFileResult:
-    path: Path
-    removed: int = 0
-    wrote: bool = False
-    error: str | None = None
-    event_names: tuple[str, ...] = ()
-
-
-@dataclass
-class SweepTotals:
-    files: list[SweepFileResult] = field(default_factory=list)
-
-    @property
-    def removed(self) -> int:
-        return sum(item.removed for item in self.files)
-
-
-def _runtime(request: Mapping[str, object], *, feature: str = _FEATURE) -> dict[str, object]:
+def _runtime(
+    request: Mapping[str, object], *, feature: str, timeout_seconds: float = _TIMEOUT_SECONDS
+) -> dict[str, object]:
     answer = runtime_answer(
         feature,
         _COMMAND,
         {"schema": _SCHEMA, **request},
         output_limit=_OUTPUT_LIMIT,
-        timeout_seconds=_TIMEOUT_SECONDS,
+        timeout_seconds=timeout_seconds,
     )
     if answer is None:
         raise SweepUnavailableError("native hook sweep unavailable")
     return answer
 
 
-def _answer(request: Mapping[str, object], key: str, *, feature: str = _FEATURE) -> object:
-    answer = _runtime(request, feature=feature)
-    if key not in answer:
-        raise SweepUnavailableError("native hook sweep unavailable")
-    return answer[key]
+def removal_control(**control: object) -> dict[str, object]:
+    """Send only removal control fields, never proof material or the report."""
+    return _runtime(
+        {"op": "control", "control": control},
+        feature="native-hook-removal-control-v1",
+        timeout_seconds=5.0,
+    )
 
 
-def _result(value: object) -> SweepFileResult:
-    if not isinstance(value, dict):
-        raise SweepUnavailableError("native hook sweep answer malformed")
-    path = value.get("path")
-    removed = value.get("removed")
-    wrote = value.get("wrote")
-    error = value.get("error")
-    events = value.get("event_names")
-    if (
-        not isinstance(path, str)
-        or not isinstance(removed, int)
-        or isinstance(removed, bool)
-        or removed < 0
-        or not isinstance(wrote, bool)
-        or (error is not None and not isinstance(error, str))
-        or not isinstance(events, list)
-        or not all(isinstance(name, str) for name in events)
-    ):
-        raise SweepUnavailableError("native hook sweep answer malformed")
-    return SweepFileResult(path=Path(path), removed=removed, wrote=wrote, error=error, event_names=tuple(events))
-
-
-def sweep_config_file(path: Path, *, dry_run: bool) -> SweepFileResult:
-    """Remove Guard hook handlers from one file.
-
-    Raises ``SweepUnavailableError`` when the native runtime cannot answer.
-    """
-
-    return _result(_answer({"op": "sweep-file", "path": str(path.absolute()), "dry_run": dry_run}, "file"))
+def removal_summary(report: Mapping[str, object]) -> str:
+    answer = _runtime(
+        {"op": "render-summary", "summary": report},
+        feature="native-hook-removal-summary-v1",
+        timeout_seconds=5.0,
+    )
+    summary = answer.get("summary")
+    if not isinstance(summary, str) or not summary:
+        raise SweepUnavailableError("native removal summary malformed")
+    return summary
 
 
 def _roots(context: HarnessContext) -> dict[str, object]:
@@ -118,58 +83,187 @@ def _roots(context: HarnessContext) -> dict[str, object]:
     }
 
 
-def _scope(harness: str, context: HarnessContext) -> dict[str, object]:
-    return {"harness": harness, **_roots(context)}
+def removal_plan_request(context: HarnessContext, harnesses: tuple[str, ...], active: set[str]) -> dict[str, object]:
+    return {**_roots(context), "harnesses": list(harnesses), "active": sorted(active)}
 
 
 def removal_plans(context: HarnessContext, harnesses: tuple[str, ...], active: set[str]) -> list[object]:
-    plan = {**_roots(context), "harnesses": list(harnesses), "active": sorted(active)}
-    rows = _answer({"op": "plan", "plan": plan}, "plans", feature=_PLAN_FEATURE)
+    return removal_scan(context, harnesses, active)[0]
+
+
+def removal_scan(
+    context: HarnessContext, harnesses: tuple[str, ...], active: set[str]
+) -> tuple[list[object], bool | None]:
+    plan = removal_plan_request(context, harnesses, active)
+    answer = _runtime({"op": "plan", "plan": plan}, feature=_PLAN_FEATURE)
+    rows = answer.get("plans")
     if not isinstance(rows, list):
         raise SweepUnavailableError("native hook removal plan malformed")
-    return rows
+    clean = answer.get("clean")
+    if "clean" in answer and (not isinstance(clean, bool) or clean != (bool(harnesses) and not rows)):
+        raise SweepUnavailableError("native hook removal verification malformed")
+    return rows, clean if isinstance(clean, bool) else None
 
 
-def removal_report(context: HarnessContext, outcomes: list[dict[str, object]]) -> dict[str, object]:
-    """Read the runtime's post-removal verification and counts."""
-    answer = _runtime(
-        {"op": "report", "report": {**_roots(context), "outcomes": outcomes}},
-        feature=_REPORT_FEATURE,
+def supports_removal_preflight() -> bool:
+    return runtime_offers(_PREFLIGHT_FEATURE)
+
+
+def removal_preflight(
+    context: HarnessContext, harnesses: tuple[str, ...], active: set[str], *, dry_run: bool
+) -> dict[str, object]:
+    return _runtime(
+        {"op": "preflight", "plan": removal_plan_request(context, harnesses, active), "dry_run": dry_run},
+        feature=_PREFLIGHT_FEATURE,
     )
+
+
+def supports_report_check() -> bool:
+    return runtime_offers(_REPORT_CHECK_FEATURE)
+
+
+def next_removal_target(
+    workflow: Mapping[str, object],
+    expected: str | None,
+    answer: Mapping[str, object] | None = None,
+) -> tuple[dict[str, object], list[str]]:
+    """Advance a single-target reply without dispatching another write."""
+    reply = _runtime(
+        {"op": "next-target", "next_target": workflow, "target_answer": answer},
+        feature="native-hook-removal-next-target-v1",
+    )
+    skip, candidate = reply.get("skip"), reply.get("workflow")
     if (
-        set(answer) != {"status", "remaining", "removed_hook_count", "affected_harness_count"}
-        or answer.get("status") not in ("removed", "partial")
-        or not isinstance(answer.get("remaining"), list)
-        or any(
-            not isinstance(count, int) or isinstance(count, bool) or count < 0
-            for count in (answer.get("removed_hook_count"), answer.get("affected_harness_count"))
-        )
+        "next_harness" not in reply
+        or reply["next_harness"] != expected
+        or not isinstance(candidate, dict)
+        or not isinstance(skip, list)
+        or not all(isinstance(p, str) for p in skip)
     ):
-        raise SweepUnavailableError("native hook removal report malformed")
-    return answer
+        raise SweepUnavailableError("native hook removal target malformed")
+    return candidate, skip
 
 
-def harness_hook_files(harness: str, context: HarnessContext) -> tuple[Path, ...]:
-    """Existing regular JSON/TOML config files that may hold hooks for ``harness``."""
+def finish_removal_workflow(
+    context: HarnessContext,
+    workflow: Mapping[str, object],
+    *,
+    transport_error: str | None,
+    advancement_error: str | None = None,
+    verify_report: bool = False,
+) -> dict[str, object]:
+    # A launcher can change after admission. Select the wire format before
+    # dispatch and never switch protocols in response to an unanswered write.
+    legacy = verify_report and not supports_report_check()
+    feature = _WORKFLOW_FEATURE
+    if verify_report:
+        feature = _LEGACY_CHECK_FEATURE if legacy else _REPORT_CHECK_FEATURE
+    answer = _runtime(
+        {
+            "op": "finish-report",
+            "finish_report": {
+                **_roots(context),
+                "guard_home": str(context.guard_home),
+                "workflow": workflow,
+                "transport_error": transport_error,
+                **({"verify_report": True} if verify_report and not legacy else {}),
+                **({"advancement_error": advancement_error} if advancement_error else {}),
+            },
+        },
+        feature=feature,
+        timeout_seconds=2 * _TIMEOUT_SECONDS,
+    )
+    if not verify_report:
+        return answer
+    if legacy:
+        checked = _runtime(
+            {
+                "op": "check-report",
+                "report_check": {
+                    "guard_home": str(context.guard_home),
+                    "workflow": workflow,
+                    "report": answer,
+                    "transport_error": transport_error,
+                    "advancement_error": advancement_error,
+                },
+            },
+            feature=_LEGACY_CHECK_FEATURE,
+        )
+        if checked.get("verified") is not True:
+            raise SweepUnavailableError("native hook removal report unverified")
+        return answer
+    report = answer.get("verified_report")
+    if not isinstance(report, dict):
+        raise SweepUnavailableError("native hook removal report unverified")
+    return report
 
-    files = _answer({"op": "files", "scope": _scope(harness, context)}, "files", feature=_DISCOVERY_FEATURE)
-    if not isinstance(files, list) or not all(isinstance(item, str) for item in files):
-        raise SweepUnavailableError("native hook sweep answer malformed")
-    return tuple(Path(item) for item in files)
+
+def abandoned_removal_workflow(
+    context: HarnessContext,
+    workflow: Mapping[str, object],
+    *,
+    harness: str | None,
+    error: str | None,
+) -> dict[str, object] | None:
+    """Report acknowledged work using the launcher's read-only recovery mode."""
+    unanswered = {"harness": harness, "error": error} if harness is not None and error is not None else None
+    return runtime_answer(
+        _ABANDONED_REPORT_FEATURE,
+        _COMMAND,
+        {
+            "schema": _SCHEMA,
+            "op": "finish-report",
+            "finish_report": {
+                "guard_home": str(context.guard_home),
+                "abandoned_workflow": workflow,
+                "unanswered": unanswered,
+            },
+        },
+        output_limit=_OUTPUT_LIMIT,
+        deadline=time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS,
+    )
 
 
-def sweep_harness(harness: str, context: HarnessContext, *, dry_run: bool) -> SweepTotals:
-    """Sweep every candidate file for ``harness``.
+def recover_removal_workflow(
+    context: HarnessContext, workflow: Mapping[str, object], receipt_id: str
+) -> dict[str, object] | None:
+    """Look for a committed step after losing its reply."""
+    return runtime_answer(
+        _PROGRESS_RECEIPT_FEATURE,
+        _COMMAND,
+        {
+            "schema": _SCHEMA,
+            "op": "finish-report",
+            "finish_report": {
+                **_roots(context),
+                "guard_home": str(context.guard_home),
+                "receipt_workflow": workflow,
+                "receipt_id": receipt_id,
+            },
+        },
+        output_limit=_OUTPUT_LIMIT,
+        deadline=time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS,
+    )
 
-    A symlinked config is never edited through the link: its hooks come back
-    as ``symlink_not_followed``, counted as found in a dry run.
-    """
 
-    request = {"op": "sweep", "dry_run": dry_run, "scope": _scope(harness, context)}
-    files = _answer(request, "files", feature=_DISCOVERY_FEATURE)
-    if not isinstance(files, list):
-        raise SweepUnavailableError("native hook sweep answer malformed")
-    return SweepTotals(files=[_result(item) for item in files])
+def retire_removal_workflow(context: HarnessContext, workflow: Mapping[str, object], receipt_id: str) -> None:
+    """Retire completed receipt data after the finish report arrived."""
+    _ = runtime_answer(
+        _PROGRESS_RECEIPT_FEATURE,
+        _COMMAND,
+        {
+            "schema": _SCHEMA,
+            "op": "finish-report",
+            "finish_report": {
+                **_roots(context),
+                "guard_home": str(context.guard_home),
+                "retired_workflow": workflow,
+                "receipt_id": receipt_id,
+            },
+        },
+        output_limit=_OUTPUT_LIMIT,
+        deadline=time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS,
+    )
 
 
 def _entries(value: object, keys: frozenset[str]) -> list[dict[str, str]]:
@@ -186,63 +280,9 @@ def _entries(value: object, keys: frozenset[str]) -> list[dict[str, str]]:
 _BACKUP_KEYS = frozenset({"harness", "original_path", "backup_path"})
 
 
-def backup_harness_files(
-    backup_dir: Path, harness: str, files: tuple[Path, ...], *, skip: Collection[str]
-) -> list[dict[str, str]]:
-    """Copy each existing file of ``harness`` that ``skip`` does not name.
-
-    Returns one entry per copy, with the copied bytes' ``sha256``. Raises
-    ``BackupError`` when any file cannot be copied (the runtime removes this
-    harness's copies again).
-    """
-
-    request = {
-        "op": "backup",
-        "backup_dir": str(backup_dir),
-        "harness": harness,
-        "candidates": [str(path) for path in files],
-        "skip": sorted(skip),
-    }
-    answer = _runtime(request, feature=_BACKUP_FEATURE)
-    if answer.get("outcome") == "error":
-        raise BackupError(str(answer.get("error", "backup_failed")))
-    if answer.get("outcome") != "ok":
-        raise SweepUnavailableError("native hook sweep answer malformed")
-    return _entries(answer.get("entries"), _BACKUP_KEYS | {"sha256"})
+def backup_entries(value: object) -> list[dict[str, str]]:
+    return _entries(value, _BACKUP_KEYS | {"sha256"})
 
 
-def finalize_backups(
-    backup_dir: Path, entries: list[dict[str, str]], *, stamp: str
-) -> tuple[Path | None, list[dict[str, str]]]:
-    """Keep copies of files that changed, drop the rest, and write the manifest.
-
-    Without a runtime answer every copy that still exists is kept, since
-    nothing proved its file unchanged. The runtime may have removed some
-    copies before the answer was lost, so the report lists only the copies
-    still on disk.
-    """
-
-    request = {"op": "finalize-backups", "backup_dir": str(backup_dir), "stamp": stamp, "entries": entries}
-    try:
-        answer = _runtime(request, feature=_BACKUP_FEATURE)
-        kept = _entries(answer.get("files"), _BACKUP_KEYS)
-    except SweepUnavailableError:
-        kept = [{key: entry[key] for key in _BACKUP_KEYS} for entry in entries if os.path.lexists(entry["backup_path"])]
-        return (backup_dir if kept else None), kept
-    directory = answer.get("backup_dir")
-    return (Path(directory) if isinstance(directory, str) else None), kept
-
-
-__all__ = [
-    "BackupError",
-    "SweepFileResult",
-    "SweepTotals",
-    "SweepUnavailableError",
-    "backup_harness_files",
-    "finalize_backups",
-    "harness_hook_files",
-    "removal_plans",
-    "removal_report",
-    "sweep_config_file",
-    "sweep_harness",
-]
+def retained_backups(entries: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [{key: entry[key] for key in _BACKUP_KEYS} for entry in entries if os.path.lexists(entry["backup_path"])]

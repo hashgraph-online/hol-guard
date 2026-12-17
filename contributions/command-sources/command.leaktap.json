@@ -1,0 +1,506 @@
+{
+  "extension": {
+    "action_classes": [
+      "command.leaktap invocation"
+    ],
+    "aliases": [],
+    "conflicts": [],
+    "dependencies": [],
+    "description": "Classifies leaktap local AI secret auditing, log scrubbing, and MCP wiretapping invocations: offline read-only report literals add no extra review finding, while in-place scrubbing (--apply), live key verification (--verify), MCP spawning (--inspect-mcp), pin updates (--update-mcp-pins), untrusted config loading, and wrapped sessions stay under review.",
+    "ecosystem_ids": [],
+    "executables": [
+      "leaktap"
+    ],
+    "extension_id": "command.leaktap",
+    "homepage": "https://github.com/vssinghh/leaktap",
+    "icon": {
+      "kind": "none"
+    },
+    "license": "MIT",
+    "name": "leaktap",
+    "permissions": [
+      {
+        "action_classes": [
+          "command.leaktap invocation"
+        ],
+        "baseline_floor": "review",
+        "configurable": false,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Reviews inventoried operations; unknown invocations also require review.",
+        "example_command": "leaktap",
+        "fixed_reason": "Unknown operations retain review.",
+        "implementation_version": "1.0.15035884252290709622",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "Unclassified invocation",
+        "permission_id": "command.leaktap.permission.unclassified",
+        "risk_tier": "medium",
+        "safer_guidance": [
+          "Inspect the exact target and required permissions before running this operation."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "command.leaktap invocation"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Reviews state-changing, network-active, or child-wrapping leaktap operations while allowing offline read-only literal checks without an extra finding.",
+        "example_command": "leaktap clean --apply",
+        "fixed_reason": null,
+        "implementation_version": "1.0.15035884252290709622",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "Root invocation",
+        "permission_id": "command.leaktap.permission.op-9a4f4de4aa7304d3",
+        "risk_tier": "medium",
+        "safer_guidance": [
+          "Preview with leaktap scan --format json or dry-run leaktap clean offline before passing --apply, --verify, --inspect-mcp, or wrapping child commands with tap."
+        ],
+        "typed_capabilities": []
+      }
+    ],
+    "project_markers": [],
+    "publisher": {
+      "display_name": "Vipin Singh",
+      "id": "community.vssinghh",
+      "url": "https://github.com/vssinghh/leaktap"
+    },
+    "reference_urls": [
+      "https://github.com/vssinghh/leaktap",
+      "https://vssinghh.github.io/leaktap/"
+    ],
+    "required": false,
+    "risk_classes": [
+      "execution",
+      "filesystem_write",
+      "network_egress"
+    ],
+    "rules": [
+      {
+        "action_classes": [
+          "command.leaktap invocation"
+        ],
+        "default_mode": "review",
+        "description": "Reviews inventoried operations; unknown invocations also require review.",
+        "matcher": {
+          "config": {
+            "allow_leading_options": false,
+            "executables": [
+              "leaktap",
+              "leaktap.cmd",
+              "leaktap.exe"
+            ],
+            "fail_secure_unknown_options": false,
+            "forbidden_flags": [],
+            "interspersed_flags": [],
+            "interspersed_options_with_values": [],
+            "inverse_flag_pairs": [],
+            "leading_options_with_values": [],
+            "options_with_values": [],
+            "required_flags": [],
+            "required_flags_in_all_arguments": false,
+            "required_option_values": [],
+            "subcommands": []
+          },
+          "op": "executable.v1"
+        },
+        "permission_id": "command.leaktap.permission.unclassified",
+        "risk_classes": [
+          "execution"
+        ],
+        "rule_id": "command.leaktap.unclassified",
+        "rule_version": "1.0.15035884252290709622",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "--help"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-deaba1a8f93ae5dc"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "--version"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-4be4856bb4ddb9a4"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "-V"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-b3c2adce79bc5207"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "-h"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-417f183d380e6d86"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "clean"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-7e8abafb662a18f1"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "rules"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-6d9d8c0127065166"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "rules",
+                  "--format",
+                  "json"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-b2726cfab262f20e"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "scan",
+                  "--all",
+                  "--format",
+                  "json"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-d2f6f95eb49655c2"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "scan",
+                  "--format",
+                  "json"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-c3ff1c525587ea74"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "scan",
+                  "--format",
+                  "sarif"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-986e6e8b972b0d4b"
+          }
+        ],
+        "safer_alternatives": [
+          "Inspect the exact target and required permissions before running this operation."
+        ],
+        "severity": "medium",
+        "title": "Unclassified invocation"
+      },
+      {
+        "action_classes": [
+          "command.leaktap invocation"
+        ],
+        "default_mode": "review",
+        "description": "Reviews state-changing, network-active, or child-wrapping leaktap operations.",
+        "matcher": {
+          "config": {
+            "allow_leading_options": false,
+            "executables": [
+              "leaktap",
+              "leaktap.cmd",
+              "leaktap.exe"
+            ],
+            "fail_secure_unknown_options": false,
+            "forbidden_flags": [],
+            "interspersed_flags": [
+              "--all",
+              "--allow-inline-ignore",
+              "--apply",
+              "--backup",
+              "--block-secrets",
+              "--ci",
+              "--help",
+              "--include-code",
+              "--inspect-api",
+              "--inspect-mcp",
+              "--no-config",
+              "--no-inline-ignore",
+              "--no-inspect-api",
+              "--no-live-log",
+              "--no-mcp",
+              "--no-net-watch",
+              "--no-pii",
+              "--no-scrub-env",
+              "--quiet",
+              "--redact-secrets",
+              "--scrub-env",
+              "--scrub-ssh-agent",
+              "--trust-project-config",
+              "--update-mcp-pins",
+              "--verify",
+              "--version",
+              "-V",
+              "-h",
+              "-q"
+            ],
+            "interspersed_options_with_values": [
+              "--allow-env",
+              "--config",
+              "--fail-on",
+              "--format",
+              "--log",
+              "--mcp-pins-file",
+              "--path",
+              "--policy-git-ref",
+              "-f",
+              "-p"
+            ],
+            "inverse_flag_pairs": [],
+            "leading_options_with_values": [
+              "--allow-env",
+              "--config",
+              "--mcp-pins-file",
+              "--policy-git-ref"
+            ],
+            "options_with_values": [],
+            "required_flags": [],
+            "required_flags_in_all_arguments": false,
+            "required_option_values": [],
+            "subcommands": []
+          },
+          "op": "executable.v1"
+        },
+        "permission_id": "command.leaktap.permission.op-9a4f4de4aa7304d3",
+        "risk_classes": [
+          "execution",
+          "filesystem_write",
+          "network_egress"
+        ],
+        "rule_id": "command.leaktap.op-9a4f4de4aa7304d3",
+        "rule_version": "1.0.15035884252290709622",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "--help"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-deaba1a8f93ae5dc"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "--version"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-4be4856bb4ddb9a4"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "-V"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-b3c2adce79bc5207"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "-h"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-417f183d380e6d86"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "clean"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-7e8abafb662a18f1"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "rules"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-6d9d8c0127065166"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "rules",
+                  "--format",
+                  "json"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-b2726cfab262f20e"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "scan",
+                  "--all",
+                  "--format",
+                  "json"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-d2f6f95eb49655c2"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "scan",
+                  "--format",
+                  "json"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-c3ff1c525587ea74"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "scan",
+                  "--format",
+                  "sarif"
+                ],
+                "executable": "leaktap"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Explicitly reviewed literal invocation",
+            "variant_id": "literal-986e6e8b972b0d4b"
+          }
+        ],
+        "safer_alternatives": [
+          "Run leaktap scan --format json or dry-run leaktap clean offline before passing --apply, --verify, --inspect-mcp, or wrapping child processes."
+        ],
+        "severity": "medium",
+        "title": "Root invocation"
+      }
+    ],
+    "safer_alternatives": [
+      "Inspect the exact target and required permissions before running this operation."
+    ],
+    "source": "built-in",
+    "version": "1.0.0"
+  },
+  "schema": "guard.command-extension-source.v1"
+}

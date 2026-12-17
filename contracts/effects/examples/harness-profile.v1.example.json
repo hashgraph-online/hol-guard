@@ -1,0 +1,62 @@
+{
+  "schemaVersion": "guard.harness-profile.v1",
+  "id": "harness.example-agent",
+  "harness": "example-agent",
+  "publisher": {
+    "name": "Example Org",
+    "verified": false
+  },
+  "platforms": [
+    "macos",
+    "linux"
+  ],
+  "delivery": [
+    "shell-interposition",
+    "hook-rewrite"
+  ],
+  "stateLocations": [
+    "{home}/.example-agent",
+    "{workspace}/.example-agent"
+  ],
+  "providerHosts": [
+    "api.example-model.test"
+  ],
+  "ownSandbox": {
+    "present": true,
+    "disableWhenGuardBoxed": {
+      "mechanism": "config-key",
+      "name": "sandbox.mode",
+      "value": "off"
+    }
+  },
+  "builtInTools": [
+    {
+      "name": "Read",
+      "kind": "file-read",
+      "fields": {
+        "path": [
+          "file_path"
+        ]
+      }
+    },
+    {
+      "name": "Fetch",
+      "kind": "fetch",
+      "fields": {
+        "url": [
+          "url"
+        ]
+      }
+    }
+  ],
+  "hostUiTools": [
+    {
+      "server": "example_ui",
+      "source": "sdk",
+      "tools": [
+        "show_panel",
+        "set_title"
+      ]
+    }
+  ]
+}

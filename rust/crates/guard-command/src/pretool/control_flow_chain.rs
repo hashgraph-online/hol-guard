@@ -33,6 +33,7 @@ pub(super) fn spliced(command: &str, home_dir: Option<&str>) -> Option<String> {
     spliced_conditionals(command)
         .or_else(|| loops::spliced_loops(command, home_dir))
         .or_else(|| spliced_wait(command))
+        .or_else(|| spliced_counted_poll(command))
 }
 
 /// A `while` or `until` loop written after a plain list, as in
@@ -65,6 +66,49 @@ pub(super) fn spliced_wait(command: &str) -> Option<String> {
     };
     let (before, construct) = text.split_at(start);
     if before.trim().is_empty() || construct.contains(['$', '`']) {
+        return None;
+    }
+    let flat = super::control_flow_flatten::flatten(construct)?;
+    let out = format!("{before}{flat}");
+    (out.len() <= MAX_FLATTENED_BYTES).then_some(out)
+}
+
+/// The steps a conditional or polling loop runs, read the way the substitution
+/// proofs open one: the loop at the start of the text, or a counted poll
+/// written after a plain list (see [`spliced_counted_poll`]).
+pub(crate) fn flattened_poll(command: &str) -> Option<String> {
+    super::control_flow_flatten::flatten(command).or_else(|| spliced_counted_poll(command))
+}
+
+/// A counted poll written after a plain list, as in
+/// `sleep 1; for i in 1 2 3; do b=$(git branch --show-current); [ -n "$b" ] && break; sleep 1; done; echo "on: $b"`.
+///
+/// `control_flow_flatten` reads the poll and the list after it once the loop
+/// opens the text. The commands in front run once, before the loop, so they
+/// are written out ahead of the flattened poll in the order the shell runs
+/// them, as for a wait after a list (see [`spliced_wait`]).
+///
+/// A poll's body reads the values it binds, so unlike a wait the loop may
+/// expand names. The list in front then may neither assign nor expand
+/// anything: every value the flat list reads comes from the loop itself. It
+/// ends in `;` or a line break, so the poll always runs after it.
+fn spliced_counted_poll(command: &str) -> Option<String> {
+    if command
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+    {
+        return None;
+    }
+    let text = command.trim();
+    let start = next_construct(text, "for")??;
+    let (before, construct) = text.split_at(start);
+    if before.trim().is_empty() || before.contains(['$', '`', '=']) {
+        return None;
+    }
+    // A poll behind `&&` or `||` may not run at all, and a list that leaves
+    // it out says nothing the flat list can.
+    let joined = before.trim_end();
+    if joined.ends_with("&&") || joined.ends_with("||") {
         return None;
     }
     let flat = super::control_flow_flatten::flatten(construct)?;
@@ -255,8 +299,14 @@ pub(super) fn changes_shell_state(item: &str) -> bool {
     })
 }
 
+/// Where the first `for` in a plain list starts, when everything in front of
+/// it is in the list grammar [`next_construct`] reads.
+pub(super) fn first_loop(command: &str) -> Option<usize> {
+    next_construct(command, "for")?
+}
+
 #[path = "control_flow_chain_loop.rs"]
-mod loops;
+pub(super) mod loops;
 
 #[cfg(test)]
 #[path = "control_flow_chain_tests.rs"]

@@ -139,6 +139,154 @@ def test_a_deeply_nested_call_line_is_answered_as_invalid(tmp_path: Path) -> Non
     assert answer == {"error": {"type": "LibraryCallError", "message": "invalid_request", "kind": "library_call"}}
 
 
+def test_edge_facts_require_negotiation_and_are_scoped_to_the_call(monkeypatch, tmp_path: Path) -> None:
+    from unittest.mock import Mock
+
+    from codex_plugin_scanner.guard import library_calls
+    from codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence import (
+        submit_edge_receipt,
+        submit_post_tool_edge,
+    )
+
+    host = Mock()
+
+    def review(_store, _args):
+        submit_edge_receipt(host, {"decision_id": "pre"}, recorded=True)
+        submit_post_tool_edge(
+            host,
+            harness="codex",
+            payload={"tool": "read"},
+            receipt={"decision_id": "post"},
+            receipt_recorded=True,
+            activity_recorded=False,
+            discovery_recorded=True,
+        )
+        return {"continue": True}
+
+    monkeypatch.setitem(library_calls.REGISTRY, "hook.review", review)
+    legacy = _line(2).replace(b"test.call", b"hook.review").replace(b'"call"', b'"accept_hook_evidence":true,"call"')
+    modern = legacy.replace(b'"call"', b'"accept_edge_facts":"fields-v1","call"')
+    pre, post, answer = desktop_library_call.answer_line(tmp_path, modern).splitlines()
+    assert pre == (
+        b'{"hook_evidence":{"edge":"pre","fields":{"receipt_recorded":true,"activity_recorded":false,'
+        b'"activity":null,"receipt":{"decision_id":"pre"}}}}'
+    )
+    assert post == (
+        b'{"hook_evidence":{"edge":"post","fields":{"payload":{"tool":"read"},"receipt":null,'
+        b'"harness":"codex","discovery_recorded":true}}}'
+    )
+    previous = legacy.replace(b'"call"', b'"accept_edge_facts":true,"call"')
+    for request in (previous, legacy):
+        effect, old_answer = desktop_library_call.answer_line(tmp_path, request).splitlines()
+        assert json.loads(effect)["hook_evidence"]["method"] == "submit_post_tool_edge_evidence"
+        assert post.split(b',"fields":', 1)[1] == effect.split(b',"fields":', 1)[1]
+        assert old_answer == answer
+    assert not host.mock_calls
+
+
+def test_evidence_is_framed_only_for_a_daemon_that_accepts_it(monkeypatch, tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import library_calls
+    from codex_plugin_scanner.guard.resident_evidence_dispatch import dispatch_hook_evidence
+    from codex_plugin_scanner.guard.routes import hook_calls
+
+    submitted: list[dict[str, object]] = []
+
+    def review(_store, _args):
+        dispatch_hook_evidence(
+            object(), "submit_post_tool_activity", {"event": "PostToolUse"}, lambda **fields: submitted.append(fields)
+        )
+        return {"answer": {"continue": True}}
+
+    monkeypatch.setitem(library_calls.REGISTRY, "hook.review", review)
+    ordinary = desktop_library_call.answer_line(tmp_path, _line(1).replace(b"test.call", b"hook.review"))
+    assert json.loads(ordinary) == {"id": 1, "ok": {"answer": {"continue": True}}}
+    assert submitted == [{"event": "PostToolUse"}]
+
+    framed = _line(2).replace(b"test.call", b"hook.review").replace(b'"call"', b'"accept_hook_evidence":true,"call"')
+    effect, answer = desktop_library_call.answer_line(tmp_path, framed).splitlines()
+    assert json.loads(effect) == {
+        "hook_evidence": {"method": "submit_post_tool_activity", "fields": {"event": "PostToolUse"}},
+    }
+    assert json.loads(answer) == {"id": 2, "ok": {"answer": {"continue": True}}}
+    assert submitted == [{"event": "PostToolUse"}]
+
+    writer = SimpleNamespace(
+        submit_hook_edge_evidence=lambda **_: None,
+        submit_post_tool_edge_evidence=lambda **_: None,
+        submit_post_tool_activity=lambda **fields: submitted.append(fields),
+    )
+    server = SimpleNamespace(hook_worker=SimpleNamespace(activity_writer=writer))
+    monkeypatch.setitem(hook_calls._SERVERS, str(tmp_path), server)
+    request = json.dumps({"id": 3, "call": "hook.dispatch_evidence", "args": json.loads(effect)["hook_evidence"]})
+    assert json.loads(desktop_library_call.answer_line(tmp_path, request.encode())) == {"id": 3, "ok": None}
+    assert submitted == [{"event": "PostToolUse"}, {"event": "PostToolUse"}]
+
+
+def test_evidence_bridge_forwards_a_large_pair_to_the_writer(monkeypatch, tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import library_calls
+    from codex_plugin_scanner.guard.resident_evidence_dispatch import dispatch_hook_evidence
+    from codex_plugin_scanner.guard.routes import hook_calls
+
+    part = {"fixture": "x" * (3 * 1024 * 1024)}
+    fields = {"receipt": part, "payload": part, "harness": "codex"}
+
+    def review(_store, _args):
+        dispatch_hook_evidence(object(), "submit_post_tool_edge_evidence", fields, lambda **_: None)
+        return {"answer": {"continue": True}}
+
+    monkeypatch.setitem(library_calls.REGISTRY, "hook.review", review)
+    framed = _line(1).replace(b"test.call", b"hook.review").replace(b'"call"', b'"accept_hook_evidence":true,"call"')
+    effect, answer = desktop_library_call.answer_line(tmp_path, framed).splitlines()
+    assert json.loads(answer)["ok"]["answer"] == {"continue": True}
+    assert len(effect) > 4 * 1024 * 1024 + 4096
+
+    submitted = []
+    writer = SimpleNamespace(
+        submit_hook_edge_evidence=lambda **_: None,
+        submit_post_tool_edge_evidence=lambda **kwargs: submitted.append(kwargs),
+        submit_post_tool_activity=lambda **_: None,
+    )
+    monkeypatch.setitem(
+        hook_calls._SERVERS, str(tmp_path), SimpleNamespace(hook_worker=SimpleNamespace(activity_writer=writer))
+    )
+    call = (
+        json.dumps(
+            {
+                "id": 2,
+                "expires_in_ms": 30_000,
+                "accept_hook_evidence": True,
+                "call": "hook.dispatch_evidence",
+                "args": json.loads(effect)["hook_evidence"],
+            },
+            separators=(",", ":"),
+        ).encode()
+        + b"\n"
+    )
+    lines = iter([call, b""])
+    written: list[bytes] = []
+    assert desktop_library_call.serve_lines(tmp_path, lambda: next(lines), written.append) == 0
+    assert [json.loads(line) for line in written] == [{"id": 2, "ok": None}]
+    assert submitted == [fields]
+
+
+def test_evidence_recovery_returns_only_the_writers_acknowledgement(monkeypatch, tmp_path: Path) -> None:
+    from unittest.mock import Mock
+
+    from codex_plugin_scanner.guard.hook_server_registry import SERVERS
+
+    fatal = {"id": "test-fatal", "code": "native_guard_store_sqlite_corrupt"}
+    writer = Mock()
+    writer.recover_drain_store_fatal.return_value = fatal["id"]
+    monkeypatch.setitem(SERVERS, str(tmp_path), Mock(hook_worker=Mock(activity_writer=writer)))
+    request = json.dumps({"id": 2, "call": "hook.recover_evidence_store", "args": fatal}).encode()
+    assert json.loads(desktop_library_call.answer_line(tmp_path, request)) == {"id": 2, "ok": "test-fatal"}
+    writer.recover_drain_store_fatal.assert_called_once_with(fatal)
+
+
 def test_a_worker_exception_returns_a_structured_answer_and_the_pool_continues(monkeypatch, tmp_path: Path) -> None:
     calls = 0
 

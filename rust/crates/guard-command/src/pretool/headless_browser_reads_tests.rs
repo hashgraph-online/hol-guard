@@ -160,3 +160,26 @@ fn only_inert_markup_passes() {
         assert!(!super::inert_markup(active), "{active:?}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_heredoc_page_target_reached_through_a_link_is_not_unlinked() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let cwd = root.path().join("site");
+    std::fs::create_dir_all(cwd.join("public")).unwrap();
+    std::fs::write(cwd.join("public/index.html"), "<title>Index</title>").unwrap();
+    std::fs::write(outside.path().join("notes.html"), "x").unwrap();
+    std::os::unix::fs::symlink(
+        outside.path().join("notes.html"),
+        cwd.join("public/linked.html"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(outside.path(), cwd.join("elsewhere")).unwrap();
+    let cwd = cwd.to_str().unwrap();
+    assert!(super::unlinked_page_target(cwd, "public/new.html"));
+    assert!(super::unlinked_page_target(cwd, "public/index.html"));
+    assert!(!super::unlinked_page_target(cwd, "public/linked.html"));
+    assert!(!super::unlinked_page_target(cwd, "elsewhere/new.html"));
+    assert!(!super::unlinked_page_target(cwd, "missing/new.html"));
+}

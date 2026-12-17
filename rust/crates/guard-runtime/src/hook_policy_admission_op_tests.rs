@@ -91,3 +91,31 @@ fn malformed_state_is_rejected() {
         "hook_policy_admission_payload_invalid"
     );
 }
+
+#[test]
+fn standalone_cli_matches_the_resident_posture() {
+    let response = super::cli(
+        br#"{"schema":"guard-hook-policy-admission-request.v1","request_id":"request-1","last_error":"native_client_timed_out","resident_failure_streak":4}"#,
+    )
+    .expect("valid standalone response");
+    assert_eq!(response["result"]["request_id"], "request-1");
+    assert_eq!(response["result"]["wait_for_ack"], false);
+    assert!(response["result"]["reason"]
+        .as_str()
+        .expect("reason")
+        .contains("hol-guard repair"));
+}
+
+#[test]
+fn worker_and_daemon_share_admission_for_every_retryable_error() {
+    for code in super::TRANSIENT_PUBLICATION_ERRORS {
+        assert!(waits_for_ack(Some(code), 0), "{code}");
+        assert!(super::waits_for_ack(Some(code), 0), "{code}");
+    }
+    for missing in [None, Some(""), Some("   ")] {
+        assert!(waits_for_ack(missing, 0));
+        assert_eq!(reason(missing, 0), reason(None, 0));
+    }
+    assert!(!waits_for_ack(Some(" native_approval_authority_busy"), 0));
+    assert!(!waits_for_ack(Some("unexpected_failure"), 0));
+}

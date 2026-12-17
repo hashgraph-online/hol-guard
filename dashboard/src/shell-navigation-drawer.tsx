@@ -15,7 +15,7 @@ import { NavigationLink, navigateFromAnchor, shellHref } from "./shell-navigatio
 import { LocalGuardStatusCopy } from "./shell-navigation-status";
 import {
   NAVIGATION_GROUPS,
-  SHELL_NAV_ITEMS,
+  visibleNavigationItems,
 } from "./shell-navigation-model";
 import type { ShellNavigationProps } from "./shell-navigation-model";
 
@@ -52,7 +52,9 @@ function useNavigationDrawerFocus(
     );
     persistentSurfaces.forEach((surface) => surface.setAttribute("inert", ""));
 
-    const focusFrame = window.requestAnimationFrame(() => closeButtonRef.current?.focus());
+    const focusFrame = window.requestAnimationFrame(() => {
+      if (!dialogRef.current?.contains(document.activeElement)) closeButtonRef.current?.focus();
+    });
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         if (Number(document.documentElement.dataset.guardModalOpen ?? 0) > 0) {
@@ -156,7 +158,7 @@ export function NavigationDrawer(
             <section key={group.id} aria-labelledby={`guard-navigation-group-${group.id}`}>
               <h3 id={`guard-navigation-group-${group.id}`}>{group.label}</h3>
               <nav aria-label={`${group.label} sections`}>
-                {SHELL_NAV_ITEMS.filter((item) => item.group === group.id && (item.view !== "networks" || props.networkAvailable === true)).map((item) => (
+                {visibleNavigationItems(props.networkAvailable).filter(item => item.group === group.id).map((item) => (
                   <NavigationLink
                     key={item.href}
                     item={item}

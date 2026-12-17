@@ -162,6 +162,7 @@ fn sensitive_basename_labels() -> &'static BTreeMap<&'static str, &'static str> 
             ("credentials.tfrc.json", "Terraform CLI credentials"),
             (".vault-token", "Vault token"),
             (".pgpass", "PostgreSQL password file"),
+            (".pg_service.conf", "PostgreSQL service file"),
             (".my.cnf", "MySQL client credentials"),
             (".htpasswd", "htpasswd credential file"),
             ("rclone.conf", "rclone remote credentials"),
@@ -214,6 +215,7 @@ fn sensitive_directory_labels() -> &'static BTreeMap<&'static str, &'static str>
             (".gnupg", "GnuPG key material"),
             (".ssh", "SSH key material"),
             (".password-store", "password store secrets"),
+            (".git-credential-cache", "Git credential cache"),
         ]
         .into_iter()
         .collect()
@@ -221,13 +223,19 @@ fn sensitive_directory_labels() -> &'static BTreeMap<&'static str, &'static str>
 }
 /// Directory pairs whose whole subtree holds credentials under names the
 /// client picks, so no fixed basename can anchor them: an AWS SSO token cache
-/// and a gcloud account directory are both named after the account.
+/// and a gcloud account directory are both named after the account. Git's
+/// cache helper keeps a socket that hands out what it holds to any caller.
 fn sensitive_directory_sequences() -> &'static [(&'static [&'static str], &'static str)] {
     const AWS_SSO: &[&str] = &[".aws", "sso"];
     const GCLOUD_LEGACY: &[&str] = &["gcloud", "legacy_credentials"];
+    const GIT_CACHE: &[&str] = &[".cache", "git", "credential"];
+    // A context names another engine and keeps the TLS key that reaches it.
+    const DOCKER_CONTEXTS: &[&str] = &[".docker", "contexts"];
     &[
         (AWS_SSO, "AWS SSO cached credentials"),
+        (DOCKER_CONTEXTS, "Docker engine contexts"),
         (GCLOUD_LEGACY, "Google Cloud credentials"),
+        (GIT_CACHE, "Git credential cache"),
     ]
 }
 fn sensitive_suffix_labels() -> &'static BTreeMap<&'static [&'static str], &'static str> {
@@ -353,6 +361,9 @@ fn sensitive_path_reason(family: &str) -> &'static str {
         "netrc credentials" => "Guard treats .netrc as sensitive because it may contain login secrets.",
         "Git credential store" => {
             "Guard treats .git-credentials as sensitive because it may contain repository credentials."
+        }
+        "Git credential cache" => {
+            "Guard treats Git's credential cache as sensitive because its socket hands out the credentials it holds."
         }
         "GitHub CLI credentials" => {
             "Guard treats the GitHub CLI host file as sensitive because it stores OAuth tokens."
