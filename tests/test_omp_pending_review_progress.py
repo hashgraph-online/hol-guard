@@ -58,3 +58,22 @@ def test_omp_continues_while_review_stays_pending(
     assert "next tool call" in reason and "approvals wait" not in reason
     if tool == "eval":
         assert command in reason
+
+
+def test_selector_hold_keeps_the_local_line_window_available(
+    gate_environment: tuple[BenignFixture, HookWorker],  # noqa: F811
+) -> None:
+    fixture, worker = gate_environment
+
+    def read(path: str):
+        case = GateCase(path, "selector", "read", "omp", "read", {"path": path}, "worktree", "allow")
+        return _review(case, fixture, worker)
+
+    held, created = read("README.md:raw:conflicts")
+    assert _decision(held) == "deny" and created == 1
+    assert held["reason_code"] == "native_unsupported_omp_read_selector"
+    assert "README.md:1-10" in held["reason"] and "perform it another way" not in held["reason"]
+    pending = worker.store.list_approval_requests(status="pending")
+    assert any(row["request_id"] == held["approval_resume"]["request_id"] for row in pending)
+    assert _quiet_allow(*read("README.md:1-10"))
+    assert worker.store.list_approval_requests(status="pending") == pending
