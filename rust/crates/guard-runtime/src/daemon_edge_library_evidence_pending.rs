@@ -68,17 +68,16 @@ impl Edge {
     }
 }
 
-pub(super) fn submission(call: Vec<u8>) -> Option<Vec<u8>> {
-    let body = call
-        .strip_prefix(super::CALL_PREFIX)?
-        .strip_suffix(b"}\n")?;
+pub(super) fn submission(body: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
     // The host writes the discriminator first. Ordinary submissions (including
     // older hosts) retain their original bytes without another JSON parse.
     if !body.starts_with(br#"{"edge":"#) {
-        return Some(call);
+        return Some(std::borrow::Cow::Borrowed(body));
     }
     let edge: Edge = serde_json::from_value(crate::strict_json_value(body).ok()?).ok()?;
-    super::super::call_body("hook.dispatch_evidence", &edge.pending()?)
+    serde_json::to_vec(&edge.pending()?)
+        .ok()
+        .map(std::borrow::Cow::Owned)
 }
 
 #[cfg(test)]
@@ -86,18 +85,13 @@ mod tests {
     use super::*;
 
     fn pending(edge: Value) -> Option<Value> {
-        let mut call = super::super::CALL_PREFIX.to_vec();
+        let mut call = Vec::new();
         // Match the actual host's insertion order regardless of map sorting.
         let mut fields = edge;
         let kind = fields.as_object_mut()?.remove("edge")?;
         call.extend_from_slice(format!("{{\"edge\":{kind},").as_bytes());
         call.extend_from_slice(&serde_json::to_vec(&fields).unwrap()[1..]);
-        call.extend_from_slice(b"}\n");
-        let normalized = submission(call)?;
-        let body = normalized
-            .strip_prefix(super::super::CALL_PREFIX)?
-            .strip_suffix(b"}\n")?;
-        Some(serde_json::from_slice(body).unwrap())
+        Some(serde_json::from_slice(&submission(&call)?).unwrap())
     }
 
     #[test]

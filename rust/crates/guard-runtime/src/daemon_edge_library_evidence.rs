@@ -64,7 +64,14 @@ impl Dispatch {
             return false;
         };
         if let Some(effect) = effect.strip_suffix(b"}\n") {
-            self.queue_call(effect);
+            // A settled edge must never displace pending evidence in the
+            // bounded queue. Bound the input before decoding and the
+            // normalized submission again before reserving queue bytes.
+            if CALL_PREFIX.len() + effect.len() + 2 <= MAX_CALL_BYTES {
+                if let Some(submission) = pending::submission(effect) {
+                    self.queue_call(&submission);
+                }
+            }
         }
         true
     }
@@ -103,9 +110,7 @@ fn dispatch_call(
     call: Vec<u8>,
     timeout: Duration,
 ) {
-    let Some(mut current) = pending::submission(call) else {
-        return;
-    };
+    let mut current = call;
     let mut outcome = writer.submit(&current);
     if let writer::Outcome::Split([receipt, activity]) = outcome {
         match writer.submit(&receipt) {
@@ -196,6 +201,32 @@ mod tests {
             workspace_publication: Mutex::new(None),
         });
         (resident, requests)
+    }
+
+    #[test]
+    fn settled_edges_leave_the_last_queue_slot_for_pending_evidence() {
+        let (queue, calls) = mpsc::sync_channel(1);
+        let dispatch = Dispatch {
+            queue,
+            bytes: Arc::default(),
+        };
+        for line in [
+            r#"{"hook_evidence":{"edge":"pre","receipt":{},"receipt_recorded":true,"activity_recorded":false}}"#,
+            r#"{"hook_evidence":{"edge":"post","harness":"codex","receipt_recorded":false,"activity_recorded":true,"discovery_recorded":true}}"#,
+        ] {
+            assert!(dispatch.take_frame(format!("{line}\n").as_bytes()));
+            assert_eq!(dispatch.bytes.load(Ordering::SeqCst), 0);
+        }
+        let pending = r#"{"hook_evidence":{"edge":"pre","receipt":{"decision_id":"pending"},"receipt_recorded":false,"activity_recorded":true}}"#;
+        assert!(dispatch.take_frame(format!("{pending}\n").as_bytes()));
+        let call = calls.try_recv().unwrap();
+        assert_eq!(dispatch.bytes.load(Ordering::SeqCst), call.len());
+        let envelope: serde_json::Value =
+            serde_json::from_slice(&[&b"{"[..], &call[..]].concat()).unwrap();
+        assert_eq!(
+            envelope["args"]["fields"]["receipt"]["decision_id"],
+            "pending"
+        );
     }
 
     #[test]
