@@ -5,6 +5,7 @@ from copy import deepcopy
 
 import pytest
 
+from codex_plugin_scanner.integrations.cisco_mcp_scanner import CiscoIntegrationStatus, CiscoMcpScanSummary
 from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult
 from codex_plugin_scanner.verification import VerificationResult
 from scripts import scanner_calibration
@@ -138,6 +139,29 @@ def test_metrics_count_misses_and_exclude_unavailable_cases():
         "expectedNotApplicable": 0,
     }
     assert metrics["correctnessByConfidence"]["low"] == {"correct": 1, "labeled": 3}
+
+
+def test_local_mcp_calibration_rejects_remote_analyzers(monkeypatch):
+    monkeypatch.setenv("MCP_SCANNER_LLM_API_KEY", "fixture")
+    with pytest.raises(ValueError, match="without remote analyzer credentials"):
+        run_calibration(include_mcp_rules=True)
+
+
+def test_local_rule_counts_completed_package_scoped_analyzer(monkeypatch, tmp_path):
+    case = next(c for c in scanner_calibration._mcp_rule_cases() if c["label"] == "benign")
+    scanner_calibration._materialize(case["files"], tmp_path)
+    summary = CiscoMcpScanSummary(CiscoIntegrationStatus.ENABLED, "", (), 2, ("yara",), 0, {})
+    monkeypatch.setattr("codex_plugin_scanner.checks.mcp_security.run_cisco_mcp_scan", lambda *a, **kw: summary)
+    assert scanner_calibration._scan(case, tmp_path, "a" * 40)["outcome"] == "true_negative"
+
+
+def test_unavailable_local_mcp_analyzer_cannot_earn_a_true_negative(monkeypatch, tmp_path):
+    monkeypatch.setattr(scanner_calibration, "BEHAVIOR_SCAN", scanner_calibration.STATIC_ONLY)
+    for case in scanner_calibration._mcp_rule_cases():
+        root = tmp_path / case["id"]
+        scanner_calibration._materialize(case["files"], root)
+        result = scanner_calibration._scan(case, root, "a" * 40)
+        assert result["outcome"] == "unavailable"
 
 
 def test_behavior_cases_require_real_high_confidence_evidence(monkeypatch):

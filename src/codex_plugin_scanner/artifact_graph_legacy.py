@@ -8,6 +8,7 @@ import re
 from itertools import chain
 from pathlib import Path
 
+from .artifact_graph_wire import without_private_endpoints
 from .models import PackageSummary, ScanResult
 
 _MAX_NODE_COUNT = 512
@@ -39,7 +40,7 @@ def _public_text(value: str | None) -> str | None:
 def public_capabilities(capabilities: tuple[str, ...], *, snapshot: bool = False) -> list[str]:
     """Exclude local paths and ambiguous legacy prompt labels before publication."""
     public = set()
-    for capability in capabilities:
+    for capability in without_private_endpoints(capabilities):
         if _public_text(capability) is None:
             continue
         kind, _, operand = capability.partition(":")
