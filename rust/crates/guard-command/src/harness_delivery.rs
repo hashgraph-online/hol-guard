@@ -65,10 +65,15 @@ pub const SHELL_SELECTION: [ShellSelection; 3] = [
 
 /// The variable each harness sets in its shell's environment to the session
 /// id its hooks receive, so the shim takes only a host receipt its own
-/// session's hook issued. Claude Code was checked against a live session; a
-/// harness with no entry gets no host receipt, and every call it makes
-/// through the shim runs in the box.
-pub const SHELL_SESSION_VARIABLE: [(&str, &str); 1] = [("claude-code", "CLAUDE_CODE_SESSION_ID")];
+/// session's hook issued. Claude Code was checked against a live session.
+/// Oh My Pi's bash tool exports `PI_SESSION_ID` from the same session
+/// manager call Guard's Oh My Pi extension reads for `session_id`. A harness
+/// with no entry gets no host receipt, and every call it makes through the
+/// shim runs in the box.
+pub const SHELL_SESSION_VARIABLE: [(&str, &str); 2] = [
+    ("claude-code", "CLAUDE_CODE_SESSION_ID"),
+    ("omp", "PI_SESSION_ID"),
+];
 
 /// The variable naming the session in `harness`'s shell, if it sets one.
 #[must_use]
@@ -158,7 +163,8 @@ mod tests {
             shell_session_variable("claude-code"),
             Some("CLAUDE_CODE_SESSION_ID")
         );
-        assert_eq!(shell_session_variable("omp"), None);
+        assert_eq!(shell_session_variable("omp"), Some("PI_SESSION_ID"));
+        assert_eq!(shell_session_variable("grok"), None);
         assert_eq!(shim_selection("codex"), None);
     }
 

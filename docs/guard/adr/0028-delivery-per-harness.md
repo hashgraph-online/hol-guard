@@ -150,7 +150,10 @@ Each is a local check against an installed harness, recorded in the harness prof
 - Every shim harness, session: a host receipt names the session that issued it, and the shim checks
   it, so another session of the same harness in the same directory cannot take it. Built; Claude
   Code's shell carries `CLAUDE_CODE_SESSION_ID`, checked equal to the hook's `session_id` in a live
-  session. Oh My Pi and Grok still need their variable named.
+  session. Oh My Pi's bash tool exports `PI_SESSION_ID`, read from the same session manager call
+  that Guard's Oh My Pi extension uses for `session_id`; this was checked in the source, not yet in
+  a live session. Grok documents `GROK_SESSION_ID` for hook processes only, so Grok still needs its
+  variable named. A wrong or missing variable costs only the receipt: the call runs in the box.
 - Every shim harness, self-check: a call with no receipt fails closed with a tool error when the box
   self-check fails, with or without egress, instead of running with network removed. Built: a call
   without egress runs the offline check.
