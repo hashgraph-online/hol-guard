@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from .harness_context import HarnessContext
 from .mdm.runtime_request import runtime_answer, runtime_offers
@@ -145,7 +145,7 @@ def encode_removal_controller(controller: Mapping[str, object], transport: Mappi
     return request if len(request) <= _CONTROLLER_INPUT_LIMIT else None
 
 
-def run_removal_controller(request: str, *, target_count: int) -> dict[str, object]:
+def run_removal_controller(request: str, *, target_count: int, on_dispatch: Callable[[], None]) -> dict[str, object]:
     answer = runtime_answer(
         _CONTROLLER_FEATURE,
         _COMMAND,
@@ -153,6 +153,7 @@ def run_removal_controller(request: str, *, target_count: int) -> dict[str, obje
         output_limit=_OUTPUT_LIMIT,
         timeout_seconds=(target_count + 1) * _TIMEOUT_SECONDS,
         bounded_input=True,
+        on_dispatch=on_dispatch,
         allow_windows_breakaway=True,
     )
     if answer is None:

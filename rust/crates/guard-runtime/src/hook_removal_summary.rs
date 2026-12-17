@@ -12,7 +12,8 @@ pub(super) struct Report {
     status: String,
     harnesses: Vec<Harness>,
     affected_harness_count: Option<usize>,
-    removed_hook_count: usize,
+    removed_hook_count: Option<usize>,
+    reason: Option<String>,
     backup_dir: Option<String>,
     reinstall_command: Option<String>,
     #[serde(default)]
@@ -44,6 +45,11 @@ pub(super) fn answer(request: &Request) -> Result<Value, String> {
             .collect::<Vec<_>>()
             .join(", ")
     };
+    if !report.dry_run && report.status == "partial" && !report.outcome_unconfirmed {
+        if let Some(message) = not_started_message(report.reason.as_deref()) {
+            return Ok(json!({"summary": message}));
+        }
+    }
     let summary = match (report.dry_run, report.status.as_str()) {
         (true, _) if count == 0 => "No Guard hooks found. Nothing would be removed.".to_owned(),
         (true, _) => format!("Dry run. Guard hooks would be removed from {count} app(s): {names}."),
@@ -64,7 +70,7 @@ pub(super) fn answer(request: &Request) -> Result<Value, String> {
                 format!("Guard hooks removed from {affected} app(s): {names}."),
                 format!(
                     "Hook handlers removed from config files: {}.",
-                    report.removed_hook_count
+                    report.removed_hook_count.ok_or_else(invalid)?
                 ),
             ];
             if let Some(dir) = report.backup_dir.as_deref().filter(|s| !s.is_empty()) {
@@ -85,6 +91,24 @@ pub(super) fn answer(request: &Request) -> Result<Value, String> {
         _ => return Err(invalid()),
     };
     Ok(json!({"summary":summary}))
+}
+
+fn not_started_message(reason: Option<&str>) -> Option<&'static str> {
+    match reason? {
+        "native_hook_removal_controller_unavailable" => Some(
+            "Guard did not start hook removal. Update Guard before trying again.",
+        ),
+        "native_hook_removal_preparation_failed" => Some(
+            "Guard did not start hook removal. The request could not be prepared. See `--json` for details.",
+        ),
+        "native_hook_removal_request_too_large" => Some(
+            "Guard did not start hook removal. The request exceeded the size limit.",
+        ),
+        "native_hook_removal_not_dispatched" => Some(
+            "Guard did not start hook removal. The native controller refused the request. See `--json` for details.",
+        ),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -113,10 +137,41 @@ mod tests {
     }
 
     #[test]
+    fn known_not_started_reasons_use_fixed_copy() {
+        for (reason, message) in [
+            (
+                "native_hook_removal_controller_unavailable",
+                "Guard did not start hook removal. Update Guard before trying again.",
+            ),
+            (
+                "native_hook_removal_preparation_failed",
+                "Guard did not start hook removal. The request could not be prepared. See `--json` for details.",
+            ),
+            (
+                "native_hook_removal_request_too_large",
+                "Guard did not start hook removal. The request exceeded the size limit.",
+            ),
+            (
+                "native_hook_removal_not_dispatched",
+                "Guard did not start hook removal. The native controller refused the request. See `--json` for details.",
+            ),
+        ] {
+            let wire = json!({"schema":SCHEMA,"op":"render-summary","summary":{
+                "status":"partial","dry_run":false,"harnesses":[{"harness":"codex","backup_error":"private diagnostic"}],
+                "removed_hook_count":0,"reason":reason
+            }});
+            let bytes = run_command(wire.to_string().as_bytes()).unwrap();
+            let reply: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(reply["summary"], message);
+        }
+        assert_eq!(not_started_message(Some("private diagnostic")), None);
+    }
+
+    #[test]
     fn unconfirmed_output_suggests_backup_location_without_claiming_success() {
         let wire = json!({"schema":SCHEMA,"op":"render-summary","summary":{
             "status":"partial","dry_run":false,"harnesses":[{"harness":"codex"}],
-            "removed_hook_count":0,"backup_dir":"copies","outcome_unconfirmed":true
+            "removed_hook_count":null,"backup_dir":"copies","outcome_unconfirmed":true
         }});
         let bytes = run_command(wire.to_string().as_bytes()).unwrap();
         let reply: Value = serde_json::from_slice(&bytes).unwrap();

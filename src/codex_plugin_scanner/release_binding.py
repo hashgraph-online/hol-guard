@@ -1,4 +1,4 @@
-"""Opt-in Git release comparison for independently pinned, trusted MCP fixtures."""
+"""Git release comparison for independently pinned, trusted MCP fixtures."""
 
 from __future__ import annotations
 
@@ -176,12 +176,9 @@ async def compare_release_effects(
     read_scan_source: Callable[[], ReleaseSource],
     read_launch_source: Callable[[], ReleaseSource],
     observe: Callable[[ReleaseSource, str], Awaitable[ObservedEffects]],
-    enabled: bool = False,
     runtime_max_age_hours: int = 24,
 ) -> dict[str, object] | None:
     """Compare one trusted host observation. No report, manifest or tool can supply the collector."""
-    if enabled is not True:
-        return None
     targets: dict[str, object] = {}
     bound = await _bind_release(
         revision, manifest, read_scan_source, read_launch_source, runtime_max_age_hours, targets=targets
@@ -196,7 +193,6 @@ async def compare_release_effects(
         launch,
         ObservedEffects(),
         complete=complete,
-        enabled=True,
         release_targets=targets,
     )
     if (
@@ -219,7 +215,6 @@ async def compare_release_effects(
         launch,
         effects,
         complete=complete,
-        enabled=True,
         release_targets=targets,
     )
 
@@ -231,7 +226,6 @@ async def compare_release_write(
     read_scan_source: Callable[[], ReleaseSource],
     read_launch_source: Callable[[], ReleaseSource],
     open_isolated_session: Callable[[ReleaseSource, str, Path], AbstractAsyncContextManager[WriteSession]],
-    enabled: bool = False,
     allow_disposable_write: bool = False,
     dry_run: bool = False,
     record_observation: Callable[[bytes], None] | None = None,
@@ -243,7 +237,7 @@ async def compare_release_write(
     the supplied launch bytes in isolation. No command from the manifest is run here.
     The result is local evidence only. Never accept a session factory from a package.
     """
-    if enabled is not True or allow_disposable_write is not True or type(dry_run) is not bool:
+    if allow_disposable_write is not True or type(dry_run) is not bool:
         return "unavailable", None
     bound = await _bind_release(revision, manifest, read_scan_source, read_launch_source, runtime_max_age_hours)
     if bound is None:
@@ -256,7 +250,6 @@ async def compare_release_write(
         launched_revision=revision,
         launched_bytes=launch.package_bytes,
         complete=complete,
-        enabled=True,
         allow_disposable_write=True,
         dry_run=dry_run,
     )

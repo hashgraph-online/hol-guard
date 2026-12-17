@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -66,17 +67,19 @@ def test_remove_all_sweeps_unrecorded_hooks_with_backup(
 
         run_controller = hook_removal_workflow.run_removal_controller
 
-        def lose_reply(request: str, *, target_count: int) -> dict[str, object]:
-            run_controller(request, target_count=target_count)
+        def lose_reply(request: str, *, target_count: int, on_dispatch: Callable[[], None]) -> dict[str, object]:
+            run_controller(request, target_count=target_count, on_dispatch=on_dispatch)
             raise TimeoutError("native removal reply lost")
 
         monkeypatch.setattr(hook_removal_workflow, "run_removal_controller", lose_reply)
 
     report = remove_all_guard_hooks(context=context, store=store)
     assert report["status"] == ("removed" if reply_available else "partial")
-    assert report["removed_hook_count"] == (2 if reply_available else 0)
+    assert report["removed_hook_count"] == (2 if reply_available else None)
     if not reply_available:
-        assert report["remaining"] == [{"harness": "claude-code", "path": "", "hook_count": 2}]
+        assert report["outcome_unconfirmed"] is True
+        assert report["backup_dir"] is None
+        assert report["remaining"] is None
     assert report["reinstall_command"] == "hol-guard install --all"
     assert GUARD_COMMAND not in settings.read_text()
     assert USER_COMMAND in settings.read_text()
@@ -144,6 +147,14 @@ def test_missing_native_removal_authority_never_mutates(
     assert report["status"] == "partial"
     assert report["backups"] == []
     assert report["removed_hook_count"] == 0
+    assert (
+        report["reason"]
+        == {
+            "missing": "native_hook_removal_controller_unavailable",
+            "oversized": "native_hook_removal_request_too_large",
+            "malformed": "native_hook_removal_preparation_failed",
+        }[controller_mode]
+    )
     assert settings.read_bytes() == original
     assert store.managed_install_revision() == revision
 

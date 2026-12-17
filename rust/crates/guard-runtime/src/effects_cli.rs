@@ -5,19 +5,20 @@
 //! that ties every record to the one before it. `export` prints one JSON
 //! line per record for an organization's log sink, with sessions and named
 //! hosts reduced to digests. `suggest` proposes rules and pins from what
-//! keeps repeating, and changes nothing (GSB-T163). Nothing here prints a
-//! path, a command or a request.
+//! keeps repeating, and changes nothing (GSB-T163). `policy` shows the
+//! stored effect policy (GSB-T165). Nothing here prints a path, a command or
+//! a request.
 
 use std::io::Write;
 use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::{effects_report, effects_suggest};
+use crate::{effects_policy, effects_report, effects_suggest};
 
 pub(crate) const COMMAND: &str = "effects";
 
-const USAGE: &str = "usage: hol-guard effects {summary,verify,export,suggest} [-h] \
+const USAGE: &str = "usage: hol-guard effects {summary,verify,export,suggest,policy} [-h] \
 [--guard-home GUARD_HOME] [--session ID] [--json]";
 
 const HELP: &str = "\n\nShow what sandboxed sessions reached outside the sandbox.\n\
@@ -29,7 +30,8 @@ the files its contained calls changed, by class\n\
   verify    check that no record was edited, removed or reordered\n\
   export    print one JSON line per record for an organization's log sink\n\
   suggest   propose rules and pins from what repeats across sessions; \
-changes nothing\n\n\
+changes nothing\n\
+  policy    show the stored effect policy and what it does to each class\n\n\
 options:\n\
   --guard-home DIR   Guard home that holds the log\n\
   --session ID       summarize only this session\n\
@@ -41,6 +43,7 @@ enum Action {
     Verify,
     Export,
     Suggest,
+    Policy,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -108,6 +111,7 @@ fn parse(argv: &[String]) -> Result<Options, String> {
             "verify" => Action::Verify,
             "export" => Action::Export,
             "suggest" => Action::Suggest,
+            "policy" => Action::Policy,
             _ => return Err("unrecognized arguments".into()),
         };
         if options.action.replace(action).is_some() {
@@ -118,7 +122,7 @@ fn parse(argv: &[String]) -> Result<Options, String> {
         return Ok(options);
     }
     match options.action {
-        None => return Err("choose an action: summary, verify, export or suggest".into()),
+        None => return Err("choose an action: summary, verify, export, suggest or policy".into()),
         Some(Action::Summary) => {}
         Some(_) if options.session.is_some() => return Err("only summary takes --session".into()),
         Some(_) => {}
@@ -146,6 +150,15 @@ fn execute(options: &Options, out: &mut dyn Write) -> i32 {
                 writeln!(out, "{report}")
             } else {
                 out.write_all(effects_suggest::render(&report).as_bytes())
+            };
+            return 0;
+        }
+        Action::Policy => {
+            let view = effects_policy::view(home);
+            let _ = if options.json {
+                writeln!(out, "{view}")
+            } else {
+                out.write_all(effects_policy::render(&view).as_bytes())
             };
             return 0;
         }

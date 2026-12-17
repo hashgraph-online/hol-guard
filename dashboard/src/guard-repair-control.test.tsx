@@ -13,6 +13,7 @@ import {
   GuardHookRemovalPanel,
   remainingHooksMessage,
   removalOutcomeMessage,
+  RemovalResult,
 } from "./guard-hook-removal-panel";
 import { normalizeHookRemovalReport, normalizeRepairReport } from "./guard-repair-api";
 
@@ -136,6 +137,23 @@ assert.equal(
   }),
   "Still has Guard hooks: codex, cursor.",
 );
+const uncertain = normalizeHookRemovalReport({
+  ...removal,
+  status: "partial",
+  outcome_unconfirmed: true,
+  backup_dir: "/tmp/inert-removal-backups",
+  post_state: undefined,
+});
+const uncertainMarkup = renderToStaticMarkup(<RemovalResult report={uncertain} />);
+assert.match(uncertainMarkup, /could not confirm which hooks were removed/);
+assert.match(uncertainMarkup, /Apps in the removal plan/);
+assert.match(uncertainMarkup, /Backup copies may exist in:/);
+assert.doesNotMatch(uncertainMarkup, /Apps changed|Backups:|try again/);
+const confirmedMarkup = renderToStaticMarkup(<RemovalResult report={removal} />);
+assert.match(confirmedMarkup, /Apps changed/);
+assert.match(confirmedMarkup, /Backups:/);
+assert.doesNotMatch(confirmedMarkup, /Backup copies may exist in:/);
+assert.equal(normalizeHookRemovalReport({ ...removal, outcome_unconfirmed: "true" }).outcome_unconfirmed, false);
 assert.throws(() => normalizeHookRemovalReport(null));
 
 const idleRemoval = renderToStaticMarkup(<GuardHookRemovalPanel />);

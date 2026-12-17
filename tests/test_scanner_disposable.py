@@ -34,14 +34,12 @@ sys.stdin.read()
 """
 
 
-@pytest.mark.parametrize(
-    "image,enabled", [("sha256:" + "a" * 64, False), ("python:latest", True), ("sha256:" + "a" * 64, 1)]
-)
-def test_no_container_without_local_pin_and_explicit_permission(tmp_path, image, enabled, monkeypatch):
+@pytest.mark.parametrize("image", ["python:latest", "sha256:bad", ""])
+def test_no_container_without_local_pin(tmp_path, image, monkeypatch):
     monkeypatch.setattr(worker, "_docker", lambda *args: pytest.fail("unexpected container access"))
 
     async def run():
-        async with worker.isolated_write_session(None, _MANIFEST, tmp_path, image=image, enabled=enabled):
+        async with worker.isolated_write_session(None, _MANIFEST, tmp_path, image=image):
             pytest.fail("unexpected session")
 
     with pytest.raises(ValueError):
@@ -71,7 +69,7 @@ def test_creation_timeout_cleans_up_by_unique_name(tmp_path, monkeypatch):
     monkeypatch.setattr(worker, "_entrypoint", lambda *args: b"pass")
 
     async def run():
-        async with worker.isolated_write_session(None, _MANIFEST, tmp_path, image="sha256:" + "a" * 64, enabled=True):
+        async with worker.isolated_write_session(None, _MANIFEST, tmp_path, image="sha256:" + "a" * 64):
             pytest.fail("unexpected session")
 
     for _ in range(2):
@@ -156,8 +154,7 @@ def test_disposable_server(tmp_path, monkeypatch, body, expected):
             manifest=_MANIFEST,
             read_scan_source=lambda: source,
             read_launch_source=lambda: source,
-            open_isolated_session=partial(worker.isolated_write_session, image=_IMAGE, enabled=True),
-            enabled=True,
+            open_isolated_session=partial(worker.isolated_write_session, image=_IMAGE),
             allow_disposable_write=True,
             record_observation=records.append,
         )

@@ -1,56 +1,70 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
 from codex_plugin_scanner.guard import hook_removal, hook_removal_workflow
-from tests.hook_removal_native_support import _store
-from tests.test_guard_hook_removal import _context
+from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.store import GuardStore
 
 
-@pytest.mark.parametrize("recover_receipts", [True, False])
+@pytest.mark.parametrize("outcome", ["refused", "recovered", "lost"])
 def test_lost_controller_reply_reads_receipts_without_replaying_removal(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recover_receipts: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
-    context = _context(tmp_path)
+    context = cast("HarnessContext", SimpleNamespace(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path))
+    store = cast("GuardStore", SimpleNamespace(guard_source="default"))
     plans = [hook_removal.HarnessPlan(harness, hook_count=1) for harness in ("claude-code", "codex")]
     observed: list[str] = []
 
-    def run(request: str, *, target_count: int) -> dict[str, object]:
+    def run(request: str, *, target_count: int, on_dispatch: Callable[[], None]) -> dict[str, object]:
         assert '"op": "run-workflow"' in request
         assert target_count == 2
         observed.append("run")
+        if outcome == "refused":
+            raise RuntimeError("untrusted native detail")
+        on_dispatch()
         raise TimeoutError("controller reply lost")
 
     def recover(controller: dict[str, object]) -> dict[str, object]:
         assert "transport" not in controller
         observed.append("recover")
-        if not recover_receipts:
+        if outcome != "recovered":
             raise TimeoutError("receipt recovery reply lost")
         return {"report": {"status": "partial", "harnesses": [{"harness": "claude-code", "adapter_uninstall": "ok"}]}}
 
     monkeypatch.setattr(hook_removal_workflow, "supports_removal_controller", lambda: True)
     monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_a: {})
+    monkeypatch.setattr(hook_removal_workflow, "wire_context", lambda *_a: {})
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_context._resolve_digest_home", lambda *_a: tmp_path)
     monkeypatch.setattr(hook_removal_workflow, "run_removal_controller", run)
     monkeypatch.setattr(hook_removal_workflow, "recover_removal_controller", recover)
     monkeypatch.setattr(hook_removal_workflow, "retire_removal_workflow", lambda *_a: pytest.fail("receipts retired"))
 
     report = hook_removal_workflow.run_native_workflow(
         context,
-        _store("default"),
+        store,
         plans,
         stamp="20261217T000000Z",
         now="2026-12-17T00:00:00+00:00",
     )
     assert report["status"] == "partial"
-    if recover_receipts:
+    if outcome == "refused":
+        assert report["reason"] == "native_hook_removal_not_dispatched"
+        assert "outcome_unconfirmed" not in report
+        assert "untrusted native detail" not in repr(report)
+        assert observed == ["run"]
+        return
+
+    assert report["outcome_unconfirmed"] is True
+    for field in ("backup_dir", "remaining", "removed_hook_count", "affected_harness_count"):
+        assert report[field] is None
+    if outcome == "recovered":
         assert report["harnesses"] == [{"harness": "claude-code", "adapter_uninstall": "ok"}]
     else:
-        assert report["outcome_unconfirmed"] is True
-        assert report["backup_dir"] == str(context.guard_home / "backups" / "hook-removal-20261217T000000Z")
-        for row in report["harnesses"]:
-            assert row["adapter_uninstall"] == "error"
-            assert "backup copies may exist" in row["backup_error"]
         assert [row["harness"] for row in report["harnesses"]] == ["claude-code", "codex"]
     assert observed == ["run", "recover"]

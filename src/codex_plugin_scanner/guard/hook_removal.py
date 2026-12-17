@@ -184,6 +184,7 @@ def format_removal_summary(report: dict[str, object]) -> str:
         "reinstall_command",
         "affected_harness_count",
         "outcome_unconfirmed",
+        "reason",
     )
     display = {key: report[key] for key in fields if key in report}
     rows = report.get("harnesses")

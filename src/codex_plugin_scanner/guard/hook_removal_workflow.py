@@ -45,33 +45,64 @@ def _run_controller(
             },
         )
     except (OSError, RuntimeError, ValueError, TypeError):
-        return unavailable_report(plans, detail="native hook removal request could not be prepared")
-    if request is None:
-        return unavailable_report(plans, detail="native hook removal request exceeds the size limit")
-
-    try:
-        answer = run_removal_controller(request, target_count=len(plans))
-        report = _controller_report(answer)
-    except (OSError, RuntimeError, ValueError):
-        # A controller can have committed multiple targets before its answer
-        # was lost. Read receipts only, even when the runtime cannot answer.
-        try:
-            recovered = _controller_report(recover_removal_controller(controller))
-            if recovered["status"] == "partial":
-                return recovered
-        except (OSError, RuntimeError, ValueError):
-            pass
-        backup_dir = context.guard_home.absolute() / "backups" / f"hook-removal-{workflow['stamp']}"
         return unavailable_report(
             plans,
-            detail="native hook removal result could not be confirmed; backup copies may exist in the backup directory",
-            unconfirmed_backup_dir=str(backup_dir),
+            detail="native hook removal request could not be prepared",
+            reason="native_hook_removal_preparation_failed",
         )
+    if request is None:
+        return unavailable_report(
+            plans,
+            detail="native hook removal request exceeds the size limit",
+            reason="native_hook_removal_request_too_large",
+        )
+
+    dispatched = False
+
+    def on_dispatch() -> None:
+        nonlocal dispatched
+        dispatched = True
+
+    try:
+        answer = run_removal_controller(request, target_count=len(plans), on_dispatch=on_dispatch)
+        report = _controller_report(answer)
+    except (OSError, RuntimeError, ValueError):
+        if not dispatched:
+            return unavailable_report(
+                plans,
+                detail="native hook removal controller refused the request before launch",
+                reason="native_hook_removal_not_dispatched",
+            )
+        return _recover_unconfirmed(controller, plans)
     completed = answer.get("completed_workflow")
     if isinstance(completed, dict):
         with suppress(OSError, RuntimeError, ValueError):
             retire_removal_workflow(context, completed, receipt_id)
     return report
+
+
+def _recover_unconfirmed(
+    controller: dict[str, object],
+    plans: list[HarnessPlan],
+) -> dict[str, object]:
+    # The controller may have committed changes. Never send the write again.
+    report = unavailable_report(
+        plans, detail="native hook removal result could not be confirmed", outcome_unconfirmed=True
+    )
+    try:
+        recovered = _controller_report(recover_removal_controller(controller))
+        if recovered["status"] == "partial":
+            report = recovered
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return {
+        **report,
+        "outcome_unconfirmed": True,
+        "backup_dir": None,
+        "removed_hook_count": None,
+        "affected_harness_count": None,
+        "remaining": None,
+    }
 
 
 def _controller_report(answer: dict[str, object]) -> dict[str, object]:
@@ -87,7 +118,11 @@ def run_native_workflow(
     rows = [{"harness": plan.harness, "hook_count": plan.hook_count, "reasons": plan.reasons} for plan in plans]
     workflow: dict[str, object] = {"targets": rows, "stamp": stamp, "now": now, "source": store.guard_source}
     if not supports_removal_controller():
-        return unavailable_report(plans, detail="native hook removal controller unavailable; update Guard and retry")
+        return unavailable_report(
+            plans,
+            detail="native hook removal controller unavailable; update Guard and retry",
+            reason="native_hook_removal_controller_unavailable",
+        )
     return _run_controller(context, plans, workflow, uuid4().hex)
 
 

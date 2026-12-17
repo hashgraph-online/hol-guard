@@ -27,6 +27,7 @@ import {
 import { ApprovalCenterLayout, type BulkGateCredentials } from "./approval-center-layout";
 import { EffectReviewsPanel } from "./effect-review-card";
 import { EffectSessionsPanel } from "./effect-sessions-panel";
+import { EffectPolicyPanel } from "./effect-policy-panel";
 import { bulkApprovalProof, bulkApproveCooldownOpen } from "./queue-bulk-approval-credentials";
 import type { AppView } from "./approval-center-primitives";
 import { buildClearPayload } from "./clear-policy-payload";
@@ -1170,6 +1171,7 @@ export function App() {
         <Suspense fallback={<LazyFallback />}>
           <EffectReviewsPanel approvalGate={approvalGate} />
           <EffectSessionsPanel />
+          <EffectPolicyPanel />
           <HomeWorkspace
             onOpenCigar={() => navigate("/cigar")}
             requests={requests}
