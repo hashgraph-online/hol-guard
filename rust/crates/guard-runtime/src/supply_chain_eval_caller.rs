@@ -182,16 +182,30 @@ impl<'a> CallerEgressFulfilment<'a> {
     pub(crate) fn resolve_policy(
         managed: &ManagedPolicySource,
     ) -> Result<ManagedEgressPolicy, &'static str> {
-        let policy = caller_network_policy(managed)?;
         #[cfg(target_os = "linux")]
+        {
+            Self::linux_policy(
+                managed,
+                Path::new("/etc/ssl/certs/ca-certificates.crt"),
+                machine_bundle,
+            )
+        }
+        #[cfg(not(target_os = "linux"))]
+        ManagedEgressPolicy::resolve(&caller_network_policy(managed)?)
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    fn linux_policy(
+        managed: &ManagedPolicySource,
+        platform: &Path,
+        read_bundle: impl Fn(&Path, &ManagedPolicySource) -> Result<Vec<u8>, &'static str>,
+    ) -> Result<ManagedEgressPolicy, &'static str> {
+        let policy = caller_network_policy(managed)?;
         if let Some(path) = &policy.ca_bundle_path {
-            // Read only administrator-controlled files. Shell overrides and
-            // caller-supplied paths cannot provide machine trust.
-            let platform = Path::new("/etc/ssl/certs/ca-certificates.crt");
             return ManagedEgressPolicy::resolve_with_machine_roots(
                 &policy,
-                &machine_bundle(platform, managed)?,
-                &machine_bundle(path, managed)?,
+                &read_bundle(platform, managed)?,
+                &read_bundle(path, managed)?,
             );
         }
         ManagedEgressPolicy::resolve(&policy)

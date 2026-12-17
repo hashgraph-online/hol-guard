@@ -1929,6 +1929,7 @@ dependencies = [
  "pbkdf2",
  "pep440_rs",
  "percent-encoding",
+ "rcgen",
  "regex",
  "ring",
  "roxmltree 0.21.1",

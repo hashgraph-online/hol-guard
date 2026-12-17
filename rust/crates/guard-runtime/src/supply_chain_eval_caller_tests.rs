@@ -67,6 +67,47 @@ fn need(url: &str) -> EgressNeedV1 {
 }
 
 #[test]
+fn linux_policy_reads_both_bundles_from_the_configured_paths() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use guard_command::egress_caller::EgressTrust;
+
+    let root = TempDir::new().expect("tempdir");
+    let policy = root.path().join("policy.json");
+    let platform = root.path().join("platform.pem");
+    let admin = root.path().join("administrator.pem");
+    let document = json!({
+        "schemaVersion": POLICY_SCHEMA_VERSION,
+        "network": {"caBundlePath": admin},
+    });
+    fs::write(&policy, document.to_string()).expect("write policy");
+    let certificate = |path: &Path, host: &str| {
+        let cert = rcgen::generate_simple_self_signed(vec![host.to_owned()]).expect("certificate");
+        let der = cert.cert.der().to_vec();
+        let body = STANDARD.encode(&der);
+        fs::write(
+            path,
+            format!("-----BEGIN CERTIFICATE-----\n{body}\n-----END CERTIFICATE-----\n"),
+        )
+        .expect("write bundle");
+        der
+    };
+    let system = certificate(&platform, "system.test");
+    let managed = certificate(&admin, "admin.test");
+    let resolved =
+        CallerEgressFulfilment::linux_policy(&explicit(&policy), &platform, |path, _| {
+            assert!(path == platform || path == admin);
+            fs::read(path).map_err(|_| POLICY_UNHONOURED)
+        })
+        .expect("configured roots");
+    let EgressTrust::Roots(roots) = resolved.trust() else {
+        panic!("expected managed roots");
+    };
+    assert_eq!(roots.len(), 2);
+    assert_eq!(roots[0].der(), system.as_slice());
+    assert_eq!(roots[1].der(), managed.as_slice());
+}
+
+#[test]
 fn machine_bundle_rejects_a_user_controlled_file() {
     let root = TempDir::new().expect("temporary directory");
     let path = root.path().join("ca.pem");
