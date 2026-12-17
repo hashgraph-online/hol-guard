@@ -38,7 +38,8 @@ session the next time a run asks for one, as changing the broker gate does.
 ## Reading the stored policy
 
 `hol-guard effects policy --guard-home DIR` shows the stored rules, and the dashboard home shows the
-same view from `GET /v1/effects/policy`. Each rule lists the classes its selectors pick and how many
+same view from `GET /v1/effects/policy`. With no policy file stored, the command still prints each
+class's default and strict outcome, while the dashboard shows no policy panel at all. Each rule lists the classes its selectors pick and how many
 target digests it names, never the digests. A rule with no target list applies to every target; a
 rule with an empty list applies to none and is shown as such. Each class shows its tier's default,
 whether a rule may relax it, and the outcome an effect with no named target gets under the stored
