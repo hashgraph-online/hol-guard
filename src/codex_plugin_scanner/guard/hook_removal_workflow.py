@@ -17,10 +17,12 @@ from .hook_removal_sweep import (
     abandoned_removal_workflow,
     backup_entries,
     finish_removal_workflow,
+    interrupted_removal_report,
     next_removal_target,
     recover_removal_workflow,
     retained_backups,
     retire_removal_workflow,
+    supports_interrupted_report,
     supports_report_check,
 )
 from .native_failure import failure_from_answer
@@ -113,9 +115,15 @@ def run_native_workflow(
             error = _error_text(unavailable)
             break
 
+    interrupted = False
     if error is not None and receipt_id is not None:
         try:
-            recovered = recover_removal_workflow(context, workflow, receipt_id)
+            interrupted = supports_interrupted_report()
+            recovered = (
+                interrupted_removal_report(context, workflow, receipt_id, error)
+                if interrupted
+                else recover_removal_workflow(context, workflow, receipt_id)
+            )
             if recovered is not None and recovered.get("status") == "partial":
                 return _display_report(recovered)
         except (OSError, RuntimeError, ValueError):
@@ -138,19 +146,20 @@ def run_native_workflow(
             raise SweepUnavailableError("unconfirmed removal reported success")
         return _display_report(report)
 
-    try:
-        finished = finish(error)
-    except (OSError, RuntimeError, ValueError) as unavailable:
-        if error is None:
-            try:
-                return finish(_error_text(unavailable))
-            except (OSError, RuntimeError, ValueError):
-                pass
-    else:
-        if error is None and harness is None and receipt_id is not None:
-            with suppress(OSError, RuntimeError, ValueError):
-                retire_removal_workflow(context, workflow, receipt_id)
-        return finished
+    if not interrupted:
+        try:
+            finished = finish(error)
+        except (OSError, RuntimeError, ValueError) as unavailable:
+            if error is None:
+                try:
+                    return finish(_error_text(unavailable))
+                except (OSError, RuntimeError, ValueError):
+                    pass
+        else:
+            if error is None and harness is None and receipt_id is not None:
+                with suppress(OSError, RuntimeError, ValueError):
+                    retire_removal_workflow(context, workflow, receipt_id)
+            return finished
 
     try:
         recovered = abandoned_removal_workflow(context, workflow, harness=harness, error=error)

@@ -20,7 +20,7 @@ use super::read_paths::{
 pub(crate) use checkout_floor::protected_checkout_destination;
 pub(super) use copies::{new_temporary_tree_target, safe_copy_arguments, safe_copy_arguments_into};
 pub(crate) use plan_notes::plan_note_write_sources;
-pub(super) use plan_notes::plan_note_write_target;
+pub(super) use plan_notes::{plan_note_path, plan_note_write_target};
 pub(super) use screens::autostart_write_target;
 use screens::home_execution_control_target;
 pub(super) use screens::home_spelling_matches_target;

@@ -221,6 +221,43 @@ function guardPromptContext(stdout: string): string | null {
   return typeof context === "string" && context.trim() ? context : null;
 }
 
+/** The CIGAR note for a prompt, or null when Guard has none to add. */
+async function cigarPromptNote(directory: string, prompt: string, sessionId: string): Promise<string | null> {
+  if (fallbackInFlight || promptLookup !== null) {
+    return null;
+  }
+  const workspace = directory || process.cwd();
+  let result;
+  let lookup: Promise<Awaited<ReturnType<typeof runGuardHook>>> | undefined;
+  try {
+    lookup = runGuardHook(
+      workspace,
+      {
+        hook_event_name: "UserPromptSubmit",
+        event: "UserPromptSubmit",
+        prompt,
+        session_id: sessionId,
+        cwd: workspace,
+        workspace_root: workspace,
+        source_scope: directory?.trim() ? "project" : "global",
+        guard_prompt_context: true,
+      },
+      Date.now() + GUARD_HOOK_TIMEOUT_MS,
+    );
+    promptLookup = lookup;
+    result = await lookup;
+  } catch {
+    return null;
+  } finally {
+    if (promptLookup === lookup) {
+      promptLookup = null;
+    }
+  }
+  // Only the note is taken from this answer: OpenCode prompts have never
+  // gone through Guard's review, and this plugin keeps it that way.
+  return result.exitCode === 0 ? guardPromptContext(result.stdout) : null;
+}
+
 export const HolGuardPretoolPlugin = async ({
   directory,
 }: {
@@ -232,39 +269,10 @@ export const HolGuardPretoolPlugin = async ({
       output: { message: { id: string; sessionID: string }; parts: Array<Record<string, unknown>> },
     ) => {
       const prompt = typedPrompt(output.parts);
-      if (!prompt || fallbackInFlight || promptLookup !== null) {
+      if (!prompt) {
         return;
       }
-      const workspace = directory || process.cwd();
-      let result;
-      let lookup: Promise<Awaited<ReturnType<typeof runGuardHook>>> | undefined;
-      try {
-        lookup = runGuardHook(
-          workspace,
-          {
-            hook_event_name: "UserPromptSubmit",
-            event: "UserPromptSubmit",
-            prompt,
-            session_id: input.sessionID,
-            cwd: workspace,
-            workspace_root: workspace,
-            source_scope: directory?.trim() ? "project" : "global",
-            guard_prompt_context: true,
-          },
-          Date.now() + GUARD_HOOK_TIMEOUT_MS,
-        );
-        promptLookup = lookup;
-        result = await lookup;
-      } catch {
-        return;
-      } finally {
-        if (promptLookup === lookup) {
-          promptLookup = null;
-        }
-      }
-      // Only the note is taken from this answer: OpenCode prompts have never
-      // gone through Guard's review, and this plugin keeps it that way.
-      const context = result.exitCode === 0 ? guardPromptContext(result.stdout) : null;
+      const context = await cigarPromptNote(directory, prompt, input.sessionID);
       if (context === null) {
         return;
       }
@@ -338,12 +346,23 @@ type OpenCodeV2ToolEvent = {
   input: Record<string, unknown>;
 };
 
-// Keep the V1 server entrypoint while registering the V2 hook explicitly.
+type OpenCodeV2PromptEvent = {
+  sessionID?: string;
+  prompt?: { text?: unknown };
+};
+
+// Keep the V1 server entrypoint while registering the V2 hooks explicitly.
 export default {
   id: "hol-guard-pretool",
   server: HolGuardPretoolPlugin,
   async setup(ctx: {
     location: { directory: string };
+    session?: {
+      hook: (
+        name: "prompt",
+        handler: (event: OpenCodeV2PromptEvent) => Promise<void>,
+      ) => Promise<unknown>;
+    };
     tool: {
       hook: (
         name: "execute.before",
@@ -351,9 +370,26 @@ export default {
       ) => Promise<unknown>;
     };
   }) {
-    const hooks = await HolGuardPretoolPlugin({ directory: ctx.location.directory });
+    const directory = ctx.location.directory;
+    const hooks = await HolGuardPretoolPlugin({ directory });
     await ctx.tool.hook("execute.before", async (event) => {
       await hooks["tool.execute.before"]({ tool: event.tool }, { args: event.input });
     });
+    // OpenCode v2 never fires the V1 chat.message hook, so CIGAR's lookup
+    // registers here too. A context that cannot take the prompt hook keeps
+    // Guard's shell review rather than failing the whole plugin load.
+    if (ctx.session && typeof ctx.session.hook === "function") {
+      await ctx.session.hook("prompt", async (event) => {
+        const prompt = event?.prompt;
+        if (!prompt || typeof prompt.text !== "string" || !prompt.text.trim()) {
+          return;
+        }
+        const context = await cigarPromptNote(directory, prompt.text, event.sessionID ?? "");
+        if (context === null) {
+          return;
+        }
+        prompt.text = `${prompt.text}\n\n${context}`;
+      });
+    }
   },
 };
