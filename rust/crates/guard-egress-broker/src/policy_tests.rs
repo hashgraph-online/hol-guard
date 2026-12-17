@@ -18,6 +18,7 @@ fn context(profile: Profile) -> Context {
         exchanges: Default::default(),
         packs: Default::default(),
         release: None,
+        effect_policy: Default::default(),
         packages: None,
     }
 }
@@ -347,4 +348,40 @@ fn the_catalog_names_its_package_registries() {
         &Host::parse("files.pythonhosted.org").unwrap()
     ));
     assert!(!package_host(&Host::parse("github.com").unwrap()));
+}
+
+#[test]
+fn a_box_holding_a_leased_secret_gets_no_blind_tunnel() {
+    let mut context = context(Profile::Standard);
+    assert!(context
+        .credentials
+        .register_lease(b"synthetic-leased-value-0123456789"));
+    // A remote pinned host is read on 443, so the filter sees each request.
+    assert_eq!(
+        route(&context, &at("docs.example.test:443")),
+        Route::Screened(PinSource::ReadCatalog)
+    );
+    // Any other port is a channel the broker cannot read.
+    assert_eq!(
+        route(&context, &at("docs.example.test:8443")),
+        Route::Deny(Refusal::HeldEffect)
+    );
+    // A pinned loopback service stays a tunnel: nothing leaves the machine.
+    assert_eq!(
+        route(&context, &at("localhost:5173")),
+        Route::Tunnel(PinSource::DevelopmentService)
+    );
+}
+
+#[test]
+fn a_placeholder_alone_keeps_the_pinned_tunnel() {
+    let mut context = context(Profile::Standard);
+    assert!(context
+        .credentials
+        .register_known(b"synthetic-exchanged-value-0123456789"));
+    assert!(!context.credentials.holds_lease());
+    assert_eq!(
+        route(&context, &at("docs.example.test:443")),
+        Route::Tunnel(PinSource::ReadCatalog)
+    );
 }

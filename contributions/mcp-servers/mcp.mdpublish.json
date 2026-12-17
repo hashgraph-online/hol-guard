@@ -1,0 +1,55 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.mdpublish",
+  "version": "1.0.0",
+  "name": "mdpublish",
+  "description": "Local static content engine for Markdown and JSON. get_schema, list_items, get_item, and validate_content only read configured collections. create_item, update_item, publish_item, unpublish_item, delete_item, and sync_content write source files or generated output and require review. Unlisted tools require review. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.ismail-rt",
+    "displayName": "Muhammad Ismail",
+    "url": "https://github.com/ismail-rt/mdpublish"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniFolder",
+    "background": "#1E3A5F"
+  },
+  "homepage": "https://github.com/ismail-rt/mdpublish",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "@ismail-rt/mdpublish@0.3.0"
+  },
+  "riskClasses": [
+    "local-file-read",
+    "local-file-write",
+    "local-content-overwrite"
+  ],
+  "tools": [
+    { "name": "get_schema", "state": "inherit" },
+    { "name": "list_items", "state": "inherit" },
+    { "name": "get_item", "state": "inherit" },
+    { "name": "validate_content", "state": "inherit" },
+    { "name": "create_item", "state": "review" },
+    { "name": "update_item", "state": "review" },
+    { "name": "publish_item", "state": "review" },
+    { "name": "unpublish_item", "state": "review" },
+    { "name": "delete_item", "state": "review" },
+    { "name": "sync_content", "state": "review" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://github.com/ismail-rt/mdpublish",
+    "https://www.npmjs.com/package/@ismail-rt/mdpublish"
+  ],
+  "saferAlternatives": [
+    "get_schema, list_items, get_item, and validate_content read configured collections and do not write files.",
+    "create_item and update_item write a content file. overwrite replaces an existing slug, and sync rebuilds generated output. Both stay on review.",
+    "publish_item, unpublish_item, and delete_item change draft status or remove a source file even when sync is omitted, so they stay on review.",
+    "sync_content rewrites generated TypeScript, JSON, or static API files. A dryRun preview uses the same tool, so it stays on review.",
+    "The catalog matches tool names only, so a sync argument cannot lower publish_item, delete_item, or sync_content. Unlisted tools stay on review."
+  ]
+}

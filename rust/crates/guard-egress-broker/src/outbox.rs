@@ -17,10 +17,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use guard_contracts::EffectTier;
 use sha2::{Digest, Sha256};
 
 use crate::effect_release::Release;
-use crate::outbox_classify::{classify, pattern_matches, Facts, PushClass, Screen, Unscreened};
+use crate::outbox_classify::{
+    classify_all, pattern_matches, Facts, PushClass, Reached, Screen, Unscreened,
+};
 use crate::outbox_effect::{self, answered_since, effect};
 use crate::outbox_queue::{Entry, Held, Queue, State, Stored};
 use crate::outbox_remote::{Failed, PinnedRemote, Remote, Transport};
@@ -227,22 +230,27 @@ pub(crate) fn push(
         let _work = outbox.work.lock().unwrap_or_else(|e| e.into_inner());
         stage_and_classify(outbox, transport, remote, pinned, &parsed, &body)
     };
-    let Ok(class) = class else {
+    let Ok((class, reached)) = class else {
         return refused("refused by Guard: the push could not be screened whole");
     };
-    let Some((key, digest)) = effect(class, remote, &parsed, &payload) else {
+    let Some((key, digest, target)) = effect(class, remote, &parsed, &payload) else {
         return Answer::plain(500, "Guard could not name this push.\n");
     };
     let short = &digest[..12];
+    // The session's effect policy may hold a routine push or deny any push,
+    // and may let a relaxable class go on as a routine one does (GSB-T160).
+    let governed = reached.governed(&transport.session.context.effect_policy, class, &target);
+    let blocked = class.blocked() || governed == EffectTier::Denied;
+    let routine = !blocked && governed <= EffectTier::RoutineCrossing;
     // A held push a saved answer covers goes on as a routine one does. On an
     // unattended host one nothing covers is refused, not held (GSB-T125).
-    let decided = if class.blocked() || class == PushClass::Routine {
+    let decided = if blocked || routine {
         outbox_effect::Decided::ask()
     } else {
         outbox_effect::released(transport, class, remote, &parsed, &key, &digest)
     };
     let release = decided.release;
-    if class == PushClass::Routine || release.releases() {
+    if routine || release.releases() {
         let (stored, sent) = replay(transport, remote, body.clone());
         decided.settle(transport, sent);
         if !sent {
@@ -261,7 +269,7 @@ pub(crate) fn push(
         claim.settle(Some((digest.clone(), entry)));
         return Answer::stored(stored, class, &digest);
     }
-    let reason = if class.blocked() {
+    let reason = if blocked {
         format!("blocked by Guard ({}, effect {short})", class.id())
     } else if release == Release::Refuse {
         unattended_reason(class, &digest)
@@ -272,7 +280,7 @@ pub(crate) fn push(
         )
     };
     let report = refusal_report(&parsed, &reason);
-    if !class.blocked() && release != Release::Refuse {
+    if !blocked && release != Release::Refuse {
         // Written before the queue takes the body, which `parsed` borrows.
         // Nothing holds a refused push, so nothing may offer to approve it.
         let full = refused(&format!(
@@ -296,6 +304,9 @@ pub(crate) fn push(
     Answer::held(report, class, digest)
 }
 
+/// The tier `class` lands in once the session's effect policy has read it.
+/// A rule scoped to target digests applies when it names the push's target:
+/// the remote and the refs it updates.
 /// Why a held push is refused on a host where nobody approves (GSB-T125).
 fn unattended_reason(class: PushClass, digest: &str) -> String {
     format!(
@@ -382,10 +393,10 @@ fn stage_and_classify(
     pinned: bool,
     push: &Push<'_>,
     body: &[u8],
-) -> Result<PushClass, Unscreened> {
+) -> Result<(PushClass, Reached), Unscreened> {
     let known = transport.session.context.credentials.known();
     if known.found_in(body) {
-        return Ok(PushClass::KnownSecret);
+        return Ok((PushClass::KnownSecret, Reached::of(PushClass::KnownSecret)));
     }
     // Room for a fetch and for the pushed pack with its index.
     let need = MAX_PACK + 2 * body.len() as u64;
@@ -431,18 +442,18 @@ fn stage_and_classify(
         known,
         screen: outbox.screen.as_deref().map(|s| s as &Screen),
     };
-    let class = classify(push, &facts);
-    if !matches!(class, Ok(class) if !class.blocked()) {
+    let class = classify_all(push, &facts);
+    if !matches!(class, Ok((class, _)) if !class.blocked()) {
         if let Some(name) = pushed.as_ref().and_then(|p| p.pack.as_deref()) {
             staging.drop_pack(name);
         }
     }
-    let class = class?;
-    Ok(if class.blocked() || synced.is_some() {
-        class
-    } else {
-        class.max(PushClass::Unknown)
-    })
+    let (class, mut reached) = class?;
+    if class.blocked() || synced.is_some() {
+        return Ok((class, reached));
+    }
+    reached.add(PushClass::Unknown);
+    Ok((class.max(PushClass::Unknown), reached))
 }
 
 /// Send a push. The remote's answer, screened for lent values, and whether

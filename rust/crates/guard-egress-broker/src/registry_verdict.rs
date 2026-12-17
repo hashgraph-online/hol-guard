@@ -388,6 +388,15 @@ impl Packages {
         }
     }
 
+    /// When the version a clean verdict covers was published, in Unix
+    /// seconds, if the cache knows.
+    pub fn published(&self, artifact: &Artifact) -> Option<i64> {
+        match self.verdicts.get(artifact)? {
+            Verdict::Clean { published, .. } => *published,
+            Verdict::Bad { .. } => None,
+        }
+    }
+
     /// Record a hold. `false` when this artifact was already held in the
     /// session, whatever bytes were served the second time, so the person
     /// is asked once per artifact. The fetch is refused either way.
@@ -400,6 +409,26 @@ impl Packages {
         }
         holds.insert(hold.artifact.clone(), hold.integrity.clone());
         true
+    }
+
+    /// Reserve a review for these bytes: `true` when the artifact is already
+    /// held with them, or the session had room and now holds them. Other
+    /// bytes for a held artifact, or a full hold list, raise no new review,
+    /// so a session cannot raise reviews without end. The check and the
+    /// hold are one step, so two downloads at once cannot both take the
+    /// last slot or both claim one artifact with different bytes.
+    pub fn reserve_review(&self, artifact: &Artifact, integrity: &str) -> bool {
+        let Ok(mut holds) = self.holds.lock() else {
+            return false;
+        };
+        match holds.get(artifact) {
+            Some(held) => held == integrity,
+            None if holds.len() < MAX_HOLDS => {
+                holds.insert(artifact.clone(), integrity.to_owned());
+                true
+            }
+            None => false,
+        }
     }
 
     /// The holds recorded so far, for the resident to raise as reviews.

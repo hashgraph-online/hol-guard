@@ -61,12 +61,12 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [projectStatus, setProjectStatus] = useState<"loading" | "ready" | "unavailable">("loading");
-  const [loadedPreview, setPreview] = useState<Review & { networkId: string; epoch?: number | null; documents: { id: string; text: string }[]; work?: NetworkWorkPreview } | null>(null);
+  const [loadedPreview, setPreview] = useState<Review & { networkId: string; epoch?: number | null; documents: { id: string; text: string }[]; work?: NetworkWorkPreview; profile?: { name: string; profile_tag: string } | null } | null>(null);
   const preview = loadedPreview?.work && (epoch == null || loadedPreview.epoch !== epoch) ? null : loadedPreview;
   useEffect(() => {
     if (loadedPreview && !preview) {
       setPreview(null);
-      setError("Network keys changed. Review the request again before adding it to Work.");
+      setError("Cluster keys changed. Review the request again before adding it to Work.");
     }
   }, [loadedPreview, preview]);
   const previewRequest = useRef<AbortController | null>(null);
@@ -200,7 +200,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       onUpdate(packageId, action === "reject" ? "rejected" : "reported", digest);
       setPreview(null);
     } catch {
-      setError("Guard could not save the review. Refresh the Network and try again.");
+      setError("Guard could not save the review. Refresh the Cluster and try again.");
     } finally {
       setBusy(null);
     }
@@ -218,15 +218,15 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       if (!controller.signal.aborted && result.package_id === packageId) {
         const proposal = visible.find(item => item.package.package_id === packageId);
         if (!result.ciphertext_digest || result.ciphertext_digest !== proposal?.verified_source?.ciphertext_digest) {
-          setError("This package changed. Refresh the Network and review it again.");
+          setError("This package changed. Refresh the Cluster and review it again.");
           return;
         }
         if (proposal?.package.disclosure_class === "work-request-v1" && !currentWork(proposal, result.work)) {
-          setError("This work request changed or expired. Refresh the Network to check it again.");
+          setError("This work request changed or expired. Refresh the Cluster to check it again.");
           return;
         }
         setPreview({ networkId, epoch, packageId, sender: proposal.verified_source.sender_key_id,
-          digest: result.ciphertext_digest, documents: result.documents, work: result.work });
+          digest: result.ciphertext_digest, documents: result.documents, work: result.work, profile: result.sender });
       }
     } catch {
       if (!controller.signal.aborted) setError("This package is no longer available to preview.");
@@ -237,14 +237,14 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
 
   let projectHint = "Open a saved CIGAR project to admit a package.";
   if (workspaces.some((scope) => scope.network_context_workspace_id)) {
-    projectHint = "Update CIGAR and reopen the project to admit Network evidence.";
+    projectHint = "Update CIGAR and reopen the project to admit Cluster evidence.";
   }
   if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
   if (projectStatus === "unavailable") projectHint = "Saved CIGAR projects are unavailable.";
   return <div className="mt-5 space-y-3">
     <NetworkContextComposer epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
       workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate} />
-    {visible.length === 0 && <p className="text-sm text-slate-500">No context packages have arrived in this Network.</p>}
+    {visible.length === 0 && <p className="text-sm text-slate-500">No context packages have arrived in this Cluster.</p>}
     {hasQuarantine && scopes.length > 0 && <div>
       <label htmlFor={selectId} className="block text-sm font-medium text-brand-dark">CIGAR project</label>
       <select ref={projectPicker} id={selectId} value={selected?.scope_id ?? ""}
@@ -290,6 +290,10 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
           <div className="min-w-0">
             <p className="font-medium text-brand-dark">{isWork ? "Work request" : "Context note"}</p>
             {sender && <p className="mt-1 break-all text-sm font-medium text-brand-dark">From <bdi>{sender}</bdi></p>}
+            {shown && preview.profile && <div className="mt-1 break-words text-sm">
+              Sent as <bdi className="font-medium">{preview.profile.name}</bdi> · Name supplied by the sending device
+              <details><summary>Profile at send time</summary><code className="break-all">{preview.profile.profile_tag}</code></details>
+            </div>}
             {!isWork && <p className="mt-1 break-all text-sm text-slate-600">
               <bdi>{proposal.package.disclosure_class}</bdi> · revision {proposal.package.revision} · Package <bdi>{id}</bdi>
             </p>}
@@ -332,7 +336,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       </div>;
     })}
     <SettingsSaveProofModal open={confirm !== null} mode="verify-save" gate={gate} title="Confirm context admission"
-      detail={confirmProject && confirm ? `Import evidence from ${confirm.sender} into ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Network and the package is current.` : "Review the destination project before admitting evidence."}
+      detail={confirmProject && confirm ? `Import evidence from ${confirm.sender} into ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and the package is current.` : "Review the destination project before admitting evidence."}
       confirmLabel={confirmingWork ? "Add to Work for review" : "Admit to CIGAR"} pending={busy !== null || projectStatus !== "ready"} error={error}
       onCancel={() => { if (!busy) setConfirm(null); }}
       onConfirm={(proof) => {

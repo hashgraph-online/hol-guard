@@ -15,7 +15,8 @@ test("a note keeps its sending device through roster changes and invalidates a c
     approval_gate: { enabled: true, configured: true, fail_closed: false, cooldown_active: false },
   } } }));
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
-    enabled: true, networks: 1, local_networks: [{ network_id: "alpha", display_name: "Design",
+    enabled: true, networks: 1, desktop_apps: ["muse"], enrollment_auth: "cloud_dpop_v1",
+    local_networks: [{ network_id: "alpha", display_name: "Design",
       context_recipients: [{ key_id: sender, uaid: address }] }],
   } }));
   const note = { package_id: "note-1", revision: 1, disclosure_class: "summary", expires_at: "2099-01-01T00:00:00Z" };
@@ -27,6 +28,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   ] } }));
   await page.route("**/v1/agent-network/context/proposals/*/preview", route => route.fulfill({ json: {
     package_id: note.package_id, ciphertext_digest: digest, documents: [{ id: "doc", text: "Shared draft" }],
+    sender: { name: "River", profile_tag: "a".repeat(64) },
   } }));
   await page.route("**/v1/context-assistance/workspace*", route => {
     const { action } = route.request().postDataJSON().input;
@@ -39,14 +41,21 @@ test("a note keeps its sending device through roster changes and invalidates a c
       policy_revision: digest, sources: [], network_context_admission: true, network_context_workspace_id: "other",
     }] } } });
   });
-  await page.getByText("Browse Networks", { exact: true }).click();
-  await page.getByRole("list", { name: "Local Networks" }).getByRole("button", { name: "Design" }).click();
-  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  await page.getByRole("list", { name: "Local Clusters" }).getByRole("button", { name: "Design" }).click();
+  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Agents" }).click();
+  await page.getByRole("button", { name: "View in Guard" }).press("Enter");
+  await expect(page.getByText("Shared draft")).toHaveCount(0);
   await expect(page.getByText("Locally staged · Sender unverified")).toBeVisible();
   await expect(page.getByText(note.package_id, { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await expect(page.getByText("From " + sender, { exact: true })).toHaveCount(1);
+  await expect(page.getByText("River", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Preview evidence" }).press("Enter");
+  await expect(page.getByText("River", { exact: true })).toBeVisible();
+  await page.getByText("Profile at send time").click();
+  await expect(page.getByText("a".repeat(64), { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await expect(page.getByText("Shared draft")).toBeVisible();
   address = "uaid:aid:replacement";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -81,7 +90,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   expect(writes).toEqual([]);
 });
 
-test("alpha saves Network opt-in and updates the shell immediately", async ({ page }) => {
+test("alpha saves Cluster opt-in and updates the shell immediately", async ({ page }) => {
   const { toggle, save, networks, writes } = await settingsFixture(page, true);
   const swarm = page.locator('[data-navigation-item="swarm"]');
   await expect(swarm.first()).toBeAttached();
@@ -99,7 +108,7 @@ test("alpha saves Network opt-in and updates the shell immediately", async ({ pa
 });
 
 for (const eligible of [false, true]) {
-  test(`disabled direct entry skips Network scripts and requests (eligible=${eligible})`, async ({ page }) => {
+  test(`disabled direct entry skips Cluster scripts and requests (eligible=${eligible})`, async ({ page }) => {
     await settingsFixture(page, eligible);
     const requests: string[] = [];
     page.on("request", request => {
@@ -107,24 +116,24 @@ for (const eligible of [false, true]) {
       if (path.includes("/v1/agent-network/") || path.includes("network-workspace-")) requests.push(path);
     });
     const target = new URL(page.url());
-    target.pathname = "/networks/new";
+    target.pathname = "/clusters/new";
     target.searchParams.delete("section");
     await page.goto(target.href);
-    await expect(page.getByText(eligible ? "Enable Agent Networks in Settings" : "Networks are unavailable in this build")).toBeVisible();
+    await expect(page.getByText(eligible ? "Enable Agent Clusters in Settings" : "Clusters are unavailable in this build")).toBeVisible();
     expect(requests).toEqual([]);
   });
 }
 
-test("Network sections reflow at double text size on narrow screens", async ({ page }) => {
+test("Cluster sections reflow at double text size on narrow screens", async ({ page }) => {
   await openEnabledNetworks(page);
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, local_networks: [
       { network_id: "alpha", display_name: "Design", can_invite: false, mls_epoch: 3 },
     ],
   } }));
-  await page.getByText("Browse Networks", { exact: true }).click();
-  await page.addStyleTag({ content: 'nav[aria-label="Network sections"] button { font-size: 28px !important; }' });
-  const tabs = page.getByRole("navigation", { name: "Network sections" }).getByRole("button");
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  await page.addStyleTag({ content: 'nav[aria-label="Cluster sections"] button { font-size: 28px !important; }' });
+  const tabs = page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button");
   for (const count of [6, 4]) {
     if (count === 4) await page.getByRole("button", { name: "Design", exact: true }).click();
     await expect(tabs).toHaveCount(count);
@@ -138,7 +147,7 @@ test("Network sections reflow at double text size on narrow screens", async ({ p
 });
 
 for (const width of [375, 1280]) {
-  test(`Networks opens local Swarm first and preserves history at ${width}px`, async ({ page }) => {
+  test(`Clusters opens local Swarm first and preserves history at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 820 });
     const remote: string[] = [];
     page.on("request", request => {
@@ -154,7 +163,7 @@ for (const width of [375, 1280]) {
       // A keyboard shortcut may move focus as soon as the drawer mounts.
       await page.evaluate(() => {
         const observer = new MutationObserver(() => {
-          const target = document.querySelector<HTMLElement>('[data-navigation-item="networks"][data-navigation-variant="drawer"]');
+          const target = document.querySelector<HTMLElement>('[data-navigation-item="clusters"][data-navigation-variant="drawer"]');
           if (!target) return;
           observer.disconnect();
           target.focus();
@@ -164,7 +173,7 @@ for (const width of [375, 1280]) {
       await menu.click();
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     }
-    const entry = page.locator(`[data-navigation-item="networks"][data-navigation-variant="${mobile ? "drawer" : "sidebar"}"]`);
+    const entry = page.locator(`[data-navigation-item="clusters"][data-navigation-variant="${mobile ? "drawer" : "sidebar"}"]`);
     if (mobile) await expect(entry).toBeFocused();
     await entry.press("Enter");
     await expect(page).toHaveURL(/\/swarm(\?|$)/);
@@ -175,45 +184,45 @@ for (const width of [375, 1280]) {
     await expect(entry).toHaveAttribute("aria-current", "page");
     if (mobile) await page.keyboard.press("Escape");
     expect(remote).toEqual([]);
-    await scope.getByText("Browse Networks").press("Enter");
+    await scope.getByText("Browse Clusters").press("Enter");
     await expect(page.getByRole("heading", { name: "Who do you want to work with?" })).toBeVisible();
-    await expect(page).toHaveURL(/\/networks(\?|$)/);
-    await expect(scope.getByText("Browse Networks")).toHaveAttribute("aria-current", "location");
-    await expect(page.getByRole("button", { name: "Join a Network", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveURL(/\/clusters(\?|$)/);
+    await expect(scope.getByText("Browse Clusters")).toHaveAttribute("aria-current", "location");
+    await expect(page.getByRole("button", { name: "Join a Cluster", exact: true })).toBeInViewport({ ratio: 1 });
     await expect.poll(() => remote.map(url => new URL(url).pathname)).toEqual(["/v1/agent-network/status"]);
     await page.goBack();
     await expect(scope.getByText("This device")).toHaveAttribute("aria-current", "location");
     await expect(page.getByRole("heading", { name: /^Swarm/ })).toBeVisible();
     await page.goForward();
-    await expect(scope.getByText("Browse Networks")).toHaveAttribute("aria-current", "location");
+    await expect(scope.getByText("Browse Clusters")).toHaveAttribute("aria-current", "location");
     let release!: () => void;
     const hold = new Promise<void>(resolve => { release = resolve; });
     await page.route("**/v1/agent-network/networks", async route => {
       await hold;
       await route.fulfill({ json: { network_id: "late" } });
     });
-    const create = page.getByRole("button", { name: "Create a Network", exact: true });
+    const create = page.getByRole("button", { name: "Create a Cluster", exact: true });
     await expect(create).toBeInViewport({ ratio: 1 });
     await create.press("Enter");
-    await expect(page).toHaveURL(/\/networks\/new(\?|$)/);
-    await expect(page.getByRole("navigation", { name: "Network sections" })).toHaveCount(0);
-    const name = page.getByLabel("Network name", { exact: true });
+    await expect(page).toHaveURL(/\/clusters\/new(\?|$)/);
+    await expect(page.getByRole("navigation", { name: "Cluster sections" })).toHaveCount(0);
+    const name = page.getByLabel("Cluster name", { exact: true });
     await expect(name).toBeFocused();
     await expect(name).toHaveAccessibleDescription(/Only this device will be connected/);
     if (mobile) {
       // On a 375 × 667 screen the software keyboard and accessory bar start at y=363.
-      const submit = page.getByRole("button", { name: "Create Network", exact: true });
+      const submit = page.getByRole("button", { name: "Create Cluster", exact: true });
       await expect.poll(() => submit.evaluate(button => button.getBoundingClientRect().bottom)).toBeLessThanOrEqual(363);
     }
-    await expect(page.getByRole("button", { name: "Create Network", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Create Cluster", exact: true })).toBeDisabled();
     await name.fill("Research team");
-    await page.getByRole("button", { name: "Join a Network", exact: true }).click();
-    await expect(page).toHaveURL(/\/networks\/join(\?|$)/);
-    await expect(page.getByRole("navigation", { name: "Network sections" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Join a Cluster", exact: true }).click();
+    await expect(page).toHaveURL(/\/clusters\/join(\?|$)/);
+    await expect(page.getByRole("navigation", { name: "Cluster sections" })).toHaveCount(0);
     await page.goBack();
     await expect(name).toHaveValue("Research team");
     const creating = page.waitForRequest("**/v1/agent-network/networks");
-    await page.getByRole("button", { name: "Create Network", exact: true }).click();
+    await page.getByRole("button", { name: "Create Cluster", exact: true }).click();
     await creating;
     disableElsewhere();
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -231,7 +240,7 @@ for (const width of [375, 1280]) {
 
 test("a focus read cannot restore a revoked agent or report a failed read as empty", async ({ page }) => {
   await openEnabledNetworks(page);
-  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
   let releaseWrite!: () => void;
   const writing = new Promise<void>(resolve => { releaseWrite = resolve; });
   let releaseRead!: () => void;
@@ -248,7 +257,7 @@ test("a focus read cannot restore a revoked agent or report a failed read as emp
     if (++reads === 3) await reading;
     await route.fulfill({ json: { items: [{ agent_id: "agent-0", display_name: "Planner", state }] } });
   });
-  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Agents" }).click();
+  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Agents" }).click();
   const revoke = page.getByRole("button", { name: "Revoke" });
   await page.route("**/v1/agent-network/agents/agent-0/pause", route => route.abort());
   await page.getByRole("button", { name: "Pause" }).click();
@@ -309,10 +318,10 @@ for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old 
   page.on("request", request => {
     if (request.method() === "POST" && /\/v1\/(swarm|agent-network\/work)/.test(request.url())) writes.push(request.url());
   });
-  await page.getByText("Browse Networks", { exact: true }).click();
-  await page.getByRole("list", { name: "Local Networks" }).getByRole("button", { name: "Design" }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  await page.getByRole("list", { name: "Local Clusters" }).getByRole("button", { name: "Design" }).click();
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" }).click();
+  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" }).click();
   await page.getByLabel("CIGAR project", { exact: true }).selectOption("scope");
   const admit = page.getByRole("button", { name: "Add to Work for review" });
   await expect(admit).toBeDisabled();
@@ -344,14 +353,14 @@ for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old 
     work_id: "peer-" + network_id, state: "awaiting_approval", mode: "plan", budget_units: 20, deadline_at: deadline,
     origin: { network_id, sender_key_id: "sender-" + network_id, epoch: 3, package_id: id },
   })) } }));
-  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Work", exact: true }).click();
+  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Work", exact: true }).click();
   await expect(page.getByText("From sender-alpha")).toBeVisible();
   await expect(page.getByText("From sender-beta")).toHaveCount(0);
   await expect(page.getByText("Awaiting approval", { exact: true })).toBeVisible();
   expect(writes).toEqual([{ action: "admit_network_context", scope_id: "scope", package_id: id, ciphertext_digest }]);
 });
 
-test("Network Swarm isolates memberships and clears unavailable peers", async ({ page }) => {
+test("Cluster Swarm isolates memberships and clears unavailable peers", async ({ page }) => {
   await openEnabledNetworks(page);
   let offline = false;
   const writes: string[] = [];
@@ -371,28 +380,28 @@ test("Network Swarm isolates memberships and clears unavailable peers", async ({
       state: i === 2 ? "revoked" : "paired", capability_state: "verified",
     })),
   } }));
-  await page.getByText("Browse Networks", { exact: true }).click();
-  const choose = (id: string) => page.getByRole("list", { name: "Local Networks" }).getByRole("listitem")
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  const choose = (id: string) => page.getByRole("list", { name: "Local Clusters" }).getByRole("listitem")
     .filter({ hasText: id }).getByRole("button", { name: "Design" }).click();
-  const groups = page.getByRole("list", { name: "Local Networks" });
+  const groups = page.getByRole("list", { name: "Local Clusters" });
   await expect(groups.getByRole("listitem").filter({ hasText: "alpha" })).toContainText("Local key epoch 3");
   await expect(page.getByRole("heading", { name: "Who do you want to work with?" })).toHaveCount(0);
   await expect(groups.getByRole("listitem").filter({ hasText: "beta" })).toContainText("Keys need an update");
   membership = "offline";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByText("Guard could not refresh local Networks.")).toBeVisible();
+  await expect(page.getByText("Guard could not refresh local Clusters.")).toBeVisible();
   await expect(groups).toHaveCount(0);
   membership = "recover";
   await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(page.getByText("Recover the local keys before opening a Network.")).toBeVisible();
+  await expect(page.getByText("Recover the local keys before opening a Cluster.")).toBeVisible();
   await expect(groups).toHaveCount(0);
   membership = "online";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await choose("alpha");
-  const swarm = page.getByRole("region", { name: "Network Swarm" });
+  const swarm = page.getByRole("region", { name: "Cluster Swarm" });
   await expect(swarm).toContainText("agent-0");
   await expect(swarm).not.toContainText(/agent-[12]/);
-  await page.getByRole("button", { name: "All Networks" }).click();
+  await page.getByRole("button", { name: "All Clusters" }).click();
   await choose("beta");
   await expect(swarm).toContainText("agent-1");
   await expect(swarm).not.toContainText(/agent-[02]/);
@@ -406,22 +415,22 @@ test("Network Swarm isolates memberships and clears unavailable peers", async ({
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(swarm).toContainText("agent-1");
   expect(writes).toEqual([]);
-  await page.getByRole("button", { name: "All Networks" }).click();
-  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Agents" }).click();
+  await page.getByRole("button", { name: "All Clusters" }).click();
+  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Agents" }).click();
   await page.getByRole("button", { name: "Pair manually", exact: true }).click();
   for (const field of ["Agent id", "Display name", "Fingerprint sha256", "Capability digest", "Public key"]) {
     await page.getByRole("textbox", { name: field, exact: true }).first().fill("a".repeat(64));
   }
   const submit = page.getByRole("button", { name: "Register securely" });
   await expect(submit).toBeDisabled();
-  await page.getByRole("combobox", { name: "Destination Network" }).selectOption({ label: "Design · alpha" });
+  await page.getByRole("combobox", { name: "Destination Cluster" }).selectOption({ label: "Design · alpha" });
   const registration = page.waitForRequest(req => req.url().endsWith("/v1/agent-network/agents") && req.method() === "POST");
   await submit.click();
   expect((await registration).postDataJSON().network_id).toBe("alpha");
 });
 
 for (const viaDevice of [false, true]) {
-test(`a completed join refreshes All Networks after ${viaDevice ? "a visit to This device" : "leaving the form"}`, async ({ page }) => {
+test(`a completed join refreshes All Clusters after ${viaDevice ? "a visit to This device" : "leaving the form"}`, async ({ page }) => {
   await openEnabledNetworks(page);
   let joined = false;
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
@@ -435,8 +444,8 @@ test(`a completed join refreshes All Networks after ${viaDevice ? "a visit to Th
     joined = true;
     await route.fulfill({ json: { network_id: "team", state: "joined" } });
   });
-  await page.getByText("Browse Networks", { exact: true }).click();
-  await page.getByRole("button", { name: "Join a Network", exact: true }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  await page.getByRole("button", { name: "Join a Cluster", exact: true }).click();
   await page.getByRole("button", { name: "I already have an invite" }).click();
   await page.getByText("Paste text instead").click();
   await page.getByRole("textbox", { name: "Invite from the owner" }).fill(JSON.stringify({
@@ -449,28 +458,28 @@ test(`a completed join refreshes All Networks after ${viaDevice ? "a visit to Th
   if (!viaDevice) {
     await page.route("**/v1/agent-network/status", route => route.abort(), { times: 1 });
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect(page.getByText("Guard could not refresh local Networks.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Join verified Network", exact: true })).toHaveCount(0);
+    await expect(page.getByText("Guard could not refresh local Clusters.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Join verified Cluster", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await expect(page.getByLabel("The full owner fingerprint matches.")).toBeChecked();
   }
   const pending = page.waitForRequest("**/v1/agent-network/join");
-  await page.getByRole("button", { name: "Join verified Network", exact: true }).click();
+  await page.getByRole("button", { name: "Join verified Cluster", exact: true }).click();
   await pending;
   if (viaDevice) await page.getByText("This device", { exact: true }).first().click();
   const listed = page.waitForResponse("**/v1/agent-network/status");
-  if (viaDevice) await page.getByText("Browse Networks", { exact: true }).click();
-  else await page.getByRole("button", { name: "All Networks" }).click();
+  if (viaDevice) await page.getByText("Browse Clusters", { exact: true }).click();
+  else await page.getByRole("button", { name: "All Clusters" }).click();
   await listed;
   await expect(page.getByRole("button", { name: "New team" })).toHaveCount(0);
   release();
   await expect(page.getByRole("button", { name: "New team" })).toBeVisible();
-  await expect(page.getByText(/Network saved/)).toBeVisible();
-  await expect(page).toHaveURL(/\/networks(\?|$)/);
+  await expect(page.getByText(/Cluster saved/)).toBeVisible();
+  await expect(page).toHaveURL(/\/clusters(\?|$)/);
 });
 }
 
-test("a stale Settings response cannot restore Networks after a newer save", async ({ page }) => {
+test("a stale Settings response cannot restore Clusters after a newer save", async ({ page }) => {
   const { toggle, save, networks, release, readsAfterRelease, writes } = await settingsFixture(page, true, true);
   try {
     await toggle.click();
@@ -495,7 +504,7 @@ test("a stale Settings response cannot restore Networks after a newer save", asy
   }
 });
 
-test("stable Settings keeps Agent Networks disabled", async ({ page }) => {
+test("stable Settings keeps Agent Clusters disabled", async ({ page }) => {
   const { toggle, networks, writes } = await settingsFixture(page, false);
   await expect(toggle).toBeDisabled();
   await expect(toggle).not.toBeChecked();

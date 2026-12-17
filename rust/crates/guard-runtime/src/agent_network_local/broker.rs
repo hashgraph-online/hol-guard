@@ -10,7 +10,7 @@ pub(super) mod context_dispatch;
 mod enrollment;
 pub(super) mod intent;
 mod link;
-mod profiles;
+pub(super) mod profiles;
 pub(crate) use intent::broker_intent;
 use intent::Intent;
 use owner_access::{Action, Owner};

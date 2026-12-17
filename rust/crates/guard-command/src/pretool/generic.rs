@@ -922,44 +922,27 @@ fn evaluate_envelope(
     }
 
     // `diff <(sort a.txt) b.txt` hands `diff` a pipe to read. Prove the inner
-    // commands and the command around them separately, and keep the projected
-    // answer only when every one of them settles on its own.
-    if let Some(substitution) = signals
+    // commands and the command around them separately.
+    if let Some(proven) = signals
         .command
         .as_deref()
         .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
-        .and_then(process_substitution::project)
+        .and_then(|command| {
+            process_substitution::proven(command, payload, context, |payload| {
+                evaluate_envelope(
+                    harness,
+                    event,
+                    payload,
+                    controls,
+                    deadline,
+                    context,
+                    execution_environment,
+                    project_redirects,
+                )
+            })
+        })
     {
-        let raw_text = signals.command.as_deref().unwrap_or_default();
-        let inner_reads = substitution.inner.iter().all(|inner| {
-            let inner_payload = payload_with_command(payload, raw_text, inner);
-            process_substitution::reads_only(&evaluate_envelope(
-                harness,
-                event,
-                &inner_payload,
-                controls,
-                deadline,
-                context,
-                execution_environment,
-                project_redirects,
-            ))
-        });
-        if inner_reads {
-            let projected_payload = payload_with_command(payload, raw_text, &substitution.command);
-            let projected = evaluate_envelope(
-                harness,
-                event,
-                &projected_payload,
-                controls,
-                deadline,
-                context,
-                execution_environment,
-                project_redirects,
-            );
-            if process_substitution::reads_only(&projected) {
-                return projected;
-            }
-        }
+        return proven;
     }
 
     // `cmd | tee PATH` writes the same file `cmd > PATH` writes, but the
@@ -1345,7 +1328,9 @@ fn evaluate_envelope(
         if signals.destructive_intent {
             classes.push(NativePromptRiskClassV1::DestructiveIntent);
         }
-        if signals.subprocess_intent {
+        if signals.subprocess_intent
+            || (signals.transfer_tool_named && result.reason_code == "native_prompt_review")
+        {
             classes.push(NativePromptRiskClassV1::SubprocessIntent);
         }
         if signals.guard_bypass_intent {

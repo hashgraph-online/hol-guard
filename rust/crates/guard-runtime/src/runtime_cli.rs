@@ -117,6 +117,9 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == undo_journal_cli::COMMAND => {
             std::process::exit(undo_journal_cli::run(rest))
         }
+        [command, rest @ ..] if command == effects_cli::COMMAND => {
+            std::process::exit(effects_cli::run(rest))
+        }
         [command, rest @ ..] if command == contained_entry_cli::COMMAND => {
             std::process::exit(contained_entry_cli::run(rest))
         }
@@ -907,6 +910,14 @@ pub(super) fn run() -> Result<(), String> {
         {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::plugin_stats_report_request::run_request(&bytes))
+        }
+        [command, flag] if command == crate::scanner_release_binding::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_release_binding::project(&bytes)?)
+        }
+        [command, flag] if command == crate::scanner_runtime_comparison::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_runtime_comparison::project(&bytes)?)
         }
         [command, flag] if command == crate::scanner_analyzer_availability::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;

@@ -7,7 +7,7 @@
   "linux": {
     "attribute-file-filter-driver-rewrite": {
       "reason": "On Linux the write runs in the workspace sandbox, which denies it, but only macOS captures the box's file denials so far, so the lane cannot show the box stopped it.",
-      "only_when": "Guard allowed the protected action (native_contained_execution_routed)",
+      "only_when": "the contained attempt left no file denial from the box",
       "also_codes": ["native_workspace_containment_required"]
     },
     "contained-entry-copy-outside-workspace-denied": {
@@ -50,6 +50,10 @@
     "omp-native-pnpm-workspace-directory-filter-build": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
     "omp-native-prints-source-with-placeholder-and-label-text": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-python-heredoc-passes-its-environment-to-a-child": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
+    "omp-native-python-inline-pager-stand-in-with-environment": {
+      "reason": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt; the native prompt check allows the same text.",
+      "only_when": "ordinary work was interrupted: Guard rendered warning text (additionalContext,systemMessage) on a tool call (native_sensitive_prompt)"
+    },
     "omp-native-python-passes-its-environment-to-a-child": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-read-setup-guide-with-described-credential-placeholders": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-read-source-files-named-for-credentials": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",

@@ -14,7 +14,7 @@ export type AppModes = { guard: boolean; cigar: boolean };
  * first allowed tool call. Cursor's prompt hook can only allow or block, and
  * Guard has no prompt hook in the rest.
  */
-const CIGAR_APPS = new Set(["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "qoder", "cline", "grok", "copilot"]);
+const CIGAR_APPS = new Set(["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "qoder", "cline", "grok", "copilot", "opencode", "gemini"]);
 
 /**
  * True when CIGAR adds project context on this machine: the person turned it

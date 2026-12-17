@@ -421,9 +421,11 @@ fn connect(
                 ..through
             }
         }
-        Route::WebRead | Route::Credential(_) | Route::Outbox | Route::Registry(_) => {
-            terminate::tls(stream, shared, session, &destination, route, rest)
-        }
+        Route::WebRead
+        | Route::Credential(_)
+        | Route::Screened(_)
+        | Route::Outbox
+        | Route::Registry(_) => terminate::tls(stream, shared, session, &destination, route, rest),
     }
 }
 
@@ -439,6 +441,7 @@ pub(crate) fn open_upstream(
     // One deadline covers the lookup and every attempt: a name with many
     // unreachable addresses holds its places for one connect timeout, not
     // one per address.
+    audit::admit(shared.audit.as_ref(), &session.id, route, destination)?;
     let deadline = std::time::Instant::now() + shared.config.connect_timeout;
     let addresses: Vec<SocketAddr> = if destination.host.is_local() {
         destination

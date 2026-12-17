@@ -16,6 +16,11 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_hook_removal import GUARD_COMMAND, USER_COMMAND, _claude_settings, _context
 
 
+def _store(source: str) -> GuardStore:
+    stub = cast(object, SimpleNamespace(guard_source=source))
+    return cast("GuardStore", stub)
+
+
 @pytest.mark.parametrize("lost_on,finish_lost", [("claude-code", True), ("codex", True), ("codex", False)])
 def test_removal_workflow_reports_a_lost_reply_without_repeating_the_target(
     tmp_path, monkeypatch, lost_on, finish_lost
@@ -53,13 +58,15 @@ def test_removal_workflow_reports_a_lost_reply_without_repeating_the_target(
     monkeypatch.setattr(hook_removal_workflow, "finish_removal_workflow", finish)
     monkeypatch.setattr(hook_removal_workflow, "abandoned_removal_workflow", lambda *_a, **_k: None)
 
-    store = cast("GuardStore", SimpleNamespace(guard_source="default"))
+    store = _store("default")
     report = remove_all_guard_hooks(context=context, store=store)
     assert report["status"] == "partial"
     assert calls == (["claude-code"] if lost_on == "claude-code" else ["claude-code", "codex"])
     if finish_lost:
         expected = ["error", "skipped", "skipped"] if lost_on == "claude-code" else ["ok", "error", "skipped"]
-        assert [row["adapter_uninstall"] for row in report["harnesses"]] == expected
+        rows = report["harnesses"]
+        assert isinstance(rows, list)
+        assert [row["adapter_uninstall"] for row in rows] == expected
         assert report["affected_harness_count"] == expected.count("ok")
 
 
@@ -88,7 +95,9 @@ def test_native_abandoned_report_uses_only_the_acknowledged_prefix(
         following = plans[len(dispatches)].harness if len(dispatches) < len(plans) else None
         return {"workflow": acknowledged, "next_harness": following}
 
-    def finish(_context: HarnessContext, workflow: dict[str, object], *, transport_error: str | None) -> dict:
+    def finish(
+        _context: HarnessContext, workflow: dict[str, object], *, transport_error: str | None
+    ) -> dict[str, object]:
         assert workflow is acknowledged
         finishes.append(transport_error)
         raise TimeoutError("finish reply lost")
@@ -123,7 +132,7 @@ def test_native_abandoned_report_uses_only_the_acknowledged_prefix(
     )
     monkeypatch.setattr(hook_removal_workflow, "retained_backups", lambda *_args: pytest.fail("Python reconciled"))
 
-    store = cast("GuardStore", SimpleNamespace(guard_source="default"))
+    store = _store("default")
     assert remove_all_guard_hooks(context=context, store=store) is expected
     assert len(recoveries) == 1
     if target_reply_lost:
@@ -177,13 +186,14 @@ def test_removal_recovers_a_committed_reply_without_resuming(tmp_path: Path, mon
     monkeypatch.setattr(
         hook_removal_workflow, "finish_removal_workflow", lambda *_a, **_k: pytest.fail("finished after a lost reply")
     )
-    store = cast("GuardStore", SimpleNamespace(guard_source="default"))
+    store = _store("default")
     assert remove_all_guard_hooks(context=context, store=store) is expected
     assert [harness for harness, _ in calls] == ["claude-code", "codex"]
     assert len({receipt for _, receipt in calls}) == 1
 
 
-def test_no_launcher_progress_never_dispatches_or_claims_a_backup(tmp_path, monkeypatch):
+@pytest.mark.parametrize("verifier", [True, False])
+def test_no_launcher_progress_never_dispatches_or_claims_a_backup(tmp_path, monkeypatch, verifier):
     from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep, hook_removal_workflow
 
     plans = [hook_removal.HarnessPlan("codex", hook_count=1)]
@@ -191,8 +201,14 @@ def test_no_launcher_progress_never_dispatches_or_claims_a_backup(tmp_path, monk
     monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: False)
     monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
     monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: pytest.fail("unexpected write"))
-    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", lambda *_a, **_k: None)
-    store = cast("GuardStore", SimpleNamespace(guard_source="caller"))
+    monkeypatch.setattr(hook_removal_workflow, "supports_report_check", lambda: verifier)
+
+    def no_progress(*_args, **_kwargs):
+        assert verifier, "missing report verification must stop before advancement"
+        return None
+
+    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", no_progress)
+    store = _store("caller")
     report = remove_all_guard_hooks(context=_context(tmp_path), store=store)
     assert report["status"] == "partial"
     assert report["backup_dir"] is None
@@ -205,6 +221,8 @@ def progress_launcher():
 
     if not runtime_offers("native-hook-removal-next-target-v1"):
         pytest.skip("requires a launcher with hook removal progress support")
+    if not runtime_offers("native-hook-removal-report-check-v1"):
+        pytest.skip("requires a launcher with hook removal report verification")
 
 
 @pytest.mark.usefixtures("progress_launcher")
@@ -257,7 +275,7 @@ def test_older_resident_keeps_progress_without_replaying_a_target(tmp_path, monk
     monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
     monkeypatch.setattr(hook_removal, "_native_target", target)
     monkeypatch.setattr(hook_removal_sweep, "runtime_answer", answer)
-    store = cast("GuardStore", SimpleNamespace(guard_source="caller"))
+    store = _store("caller")
     result = remove_all_guard_hooks(context=context, store=store, now=now)
 
     assert result["status"] == "partial"
@@ -330,7 +348,7 @@ def test_native_finish_removal_does_not_run_a_second_backup_finalizer(tmp_path, 
     monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
     monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: ({"adapter_uninstall": "ok"}, entries))
     monkeypatch.setattr(hook_removal_workflow, "finish_removal_workflow", finish)
-    store = cast("GuardStore", SimpleNamespace(guard_source="caller"))
+    store = _store("caller")
     report = remove_all_guard_hooks(context=context, store=store, now=now)
     assert len(finalized) == 1
     assert report["status"] == ("partial" if reply_lost else "removed")
@@ -348,7 +366,7 @@ def test_native_target_preserves_managed_uninstall_fields_and_failure(
     from codex_plugin_scanner.guard import hook_removal, native_harness_client, native_install_facts, native_owned
 
     context = _context(tmp_path)
-    store = cast("GuardStore", SimpleNamespace(guard_source="caller"))
+    store = _store("caller")
     monkeypatch.setattr(native_owned, "owner_request", lambda *_a, **_k: {"client_pid": 17})
     monkeypatch.setattr(
         native_install_facts,

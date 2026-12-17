@@ -2733,7 +2733,10 @@ export async function fetchAgentNetworkContextProposals(): Promise<{ items: Agen
   });
 }
 
+export type NetworkSenderSelection = { scope: string; profile_id: string; name: string };
+
 export function prepareAgentNetworkContext(input: {
+  sender?: NetworkSenderSelection;
   disclosure?: "work-request-v1";
   networkId: string;
   recipientKeyId: string;
@@ -2747,6 +2750,7 @@ export function prepareAgentNetworkContext(input: {
     body: JSON.stringify({
       network_id: input.networkId,
       context_documents: {
+        sender: input.sender,
         recipient_key_id: input.recipientKeyId, package_id: input.packageId,
         disclosure_class: input.disclosure ?? "summary", expires_at: input.expiresAt,
         documents: [{ id: "context-note", text: input.text, start_line: 1 }],
@@ -2766,7 +2770,7 @@ export type NetworkWorkPreview = {
 };
 
 export function previewAgentNetworkContext(packageId: string, signal: AbortSignal) {
-  return readJson<{ package_id: string; ciphertext_digest: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview }>(
+  return readJson<{ package_id: string; ciphertext_digest: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview; sender?: { name: string; profile_tag: string } | null }>(
     `/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/preview`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal, cache: "no-store" },
   );
@@ -2914,7 +2918,7 @@ export async function fetchAgentNetworkAudit(): Promise<{ items: AgentNetworkAud
   const audit = await readJson<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }>("/v1/agent-network/audit");
   if (!Array.isArray(audit?.items) || !audit.items.every(event =>
     event && [event.event_id, event.action, event.target_digest, event.outcome, event.at].every(field => typeof field === "string")
-  )) throw new Error("Invalid Network audit response");
+  )) throw new Error("Invalid Cluster audit response");
   return audit;
 }
 

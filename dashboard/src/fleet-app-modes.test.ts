@@ -54,7 +54,7 @@ same(
 
 // CIGAR availability.
 assert(!cigarAvailable(settings(), "cursor"), "an app without a prompt context hook cannot use CIGAR");
-for (const app of ["devin", "muse", "zcode", "kimi", "cline", "grok", "copilot"]) {
+for (const app of ["devin", "muse", "zcode", "kimi", "cline", "grok", "copilot", "opencode", "gemini"]) {
   assert(cigarAvailable(settings(), app), `${app}'s prompt hook carries CIGAR's context`);
 }
 const clinePlugin = settings({ cigar_apps: ["claude-code", "codex", "kimi"] });

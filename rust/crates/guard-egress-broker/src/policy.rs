@@ -68,6 +68,9 @@ pub enum Refusal {
     /// A request to a mediated registry that is not a download: publish,
     /// login, token, owner or audit traffic.
     RegistryWrite,
+    /// The audit log could not keep the record of a connection, so the
+    /// broker does not make it (S6).
+    AuditUnavailable,
 }
 
 impl Refusal {
@@ -94,6 +97,7 @@ impl Refusal {
             Refusal::PackageHeld => "broker_package_held",
             Refusal::PackageBlocked => "broker_package_blocked",
             Refusal::RegistryWrite => "broker_registry_write",
+            Refusal::AuditUnavailable => "broker_audit_unavailable",
         }
     }
 }
@@ -108,6 +112,11 @@ pub enum Route {
     /// the host is a repository remote and a push to it must reach the
     /// outbox even when nothing is lent.
     Credential(PinSource),
+    /// A pinned host reached from a box that holds a leased secret value:
+    /// the broker terminates TLS, refuses a request that carries the value,
+    /// and sends any other on as the box wrote it, its headers included, as
+    /// the tunnel it replaces would have (GSB-T072).
+    Screened(PinSource),
     /// An unknown host under the web-read rule: the broker terminates TLS and
     /// admits only bounded `GET` and `HEAD` requests with no body.
     WebRead,
@@ -146,6 +155,9 @@ pub struct Context {
     pub release: Option<std::sync::Arc<dyn crate::effect_release::EffectRelease>>,
     /// Package knowledge, when this session's installs are mediated.
     pub packages: Option<std::sync::Arc<crate::registry_verdict::Packages>>,
+    /// The effect policy every class this session's requests take is read
+    /// against (GSB-T160). Empty leaves each class at its tier's default.
+    pub effect_policy: std::sync::Arc<guard_contracts::EffectPolicySet>,
 }
 
 /// The registry source a download from `host` is checked under, when the
@@ -183,6 +195,19 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
     if context.credentials.lends_cloud() && crate::cloud_lend::api_host(&destination.host) {
         return if destination.port == 443 {
             Route::Credential(PinSource::CloudConfiguration)
+        } else {
+            Route::Deny(Refusal::HeldEffect)
+        };
+    }
+    // The cluster credential goes only to its server, on the server's own
+    // port, where the broker reads each request (GSB-T221).
+    if let Some(cluster) = context
+        .credentials
+        .cluster()
+        .filter(|cluster| cluster.host() == &destination.host)
+    {
+        return if destination.port == cluster.port() {
+            Route::Credential(PinSource::ClusterConfiguration)
         } else {
             Route::Deny(Refusal::HeldEffect)
         };
@@ -227,6 +252,17 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
             // cannot read, so it is refused.
             return if destination.port == 443 {
                 Route::Credential(source)
+            } else {
+                Route::Deny(Refusal::HeldEffect)
+            };
+        }
+        // A box that holds a leased secret value gets no blind tunnel to a
+        // remote host: on 443 the broker reads each request and refuses one
+        // that carries the value, and any other port is refused (GSB-T072).
+        // A pinned loopback service is answered above and stays a tunnel.
+        if context.credentials.holds_lease() {
+            return if destination.port == 443 {
+                Route::Screened(source)
             } else {
                 Route::Deny(Refusal::HeldEffect)
             };
@@ -325,6 +361,7 @@ pub fn refusal_text(refusal: Refusal) -> &'static str {
         Refusal::RegistryWrite => {
             "HOL Guard's sandbox only downloads from package registries; publishing and account changes happen outside the box."
         }
+        Refusal::AuditUnavailable => "HOL Guard's sandbox could not record that connection.",
     }
 }
 

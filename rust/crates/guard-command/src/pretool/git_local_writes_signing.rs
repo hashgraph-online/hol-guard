@@ -42,6 +42,72 @@ pub(super) fn explain(
     }
 }
 
+/// Advice only. Never read a message file or treat it as an inline message.
+pub(super) fn explain_message_file(
+    result: &mut guard_contracts::PreToolResultV1,
+    model: &crate::CanonicalCommandV1,
+) {
+    if result.reason_code == "native_command_review_required"
+        && result.minimum_action == "review"
+        && file_message(model)
+    {
+        result.reason.insert_str(0, super::super::GIT_MESSAGE_FILE);
+    }
+}
+
+fn file_message(model: &crate::CanonicalCommandV1) -> bool {
+    if model.confidence != "exact" || model.path_overridden || !model.wrapper_chain.is_empty() {
+        return false;
+    }
+    let git = match model.segments.as_slice() {
+        [git] => git,
+        [cd, git]
+            if cd.executable.as_deref() == Some("cd")
+                && super::super::worktree_add::separator_between(model, 0, 1)
+                    .is_some_and(|sep| sep.trim() == "&&") =>
+        {
+            git
+        }
+        _ => return false,
+    };
+    if git.executable.as_deref() != Some("git") {
+        return false;
+    }
+    let mut args = git.arguments.iter().map(String::as_str);
+    loop {
+        match args.next() {
+            Some("commit") => break,
+            Some("-C") if args.next().is_some() => {}
+            Some("-c") if args.next().is_some_and(|setting| {
+                super::forms::names_the_author(setting)
+                    || setting == "gpg.format=openpgp"
+                    || matches!(setting.split_once('='), Some(("gpg.program" | "gpg.openpgp.program", path)) if GPG.contains(&path))
+            }) => {}
+            _ => return false,
+        }
+    }
+    let mut found = false;
+    while let Some(word) = args.next() {
+        if matches!(
+            word,
+            "-S" | "--gpg-sign" | "-s" | "--signoff" | "-q" | "--quiet"
+        ) {
+            continue;
+        }
+        let file = match word {
+            "-F" | "--file" => args.next(),
+            _ => word
+                .strip_prefix("-F")
+                .or_else(|| word.strip_prefix("--file=")),
+        };
+        if found || !file.is_some_and(|value| !value.is_empty() && value != "-") {
+            return false;
+        }
+        found = true;
+    }
+    found
+}
+
 /// A single commit can select the installed GnuPG directly instead of
 /// executing a checkout's signing wrapper. Git reads command scope last.
 /// Require both the format and the executable. Only the literal builtin

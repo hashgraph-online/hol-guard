@@ -36,26 +36,26 @@ assert(!completedWork.includes("<button") && completedWork.includes("a".repeat(6
 const stable = renderToStaticMarkup(
   <NetworkWorkspace alphaEligible={false} enabled={false} onNavigate={() => undefined} />,
 );
-assert(stable.includes("Networks are unavailable in this build"), "stable builds show the unavailable state");
+assert(stable.includes("Clusters are unavailable in this build"), "stable builds show the unavailable state");
 assert(!stable.includes("Start setup"), "stable builds do not expose setup actions");
 
 const disabled = renderToStaticMarkup(
   <NetworkWorkspace alphaEligible={true} enabled={false} onNavigate={() => undefined} />,
 );
-assert(disabled.includes("Enable Agent Networks in Settings"), "eligible builds explain the disabled toggle state");
+assert(disabled.includes("Enable Agent Clusters in Settings"), "eligible builds explain the disabled toggle state");
 assert(disabled.includes("Open Experimental features"), "eligible disabled builds link to Experimental features");
 
 const enabled = renderToStaticMarkup(
   <NetworkWorkspace alphaEligible={true} enabled onNavigate={() => undefined} />,
 );
-assert(enabled.includes("Your Networks"), "enabled alpha builds show the Network chooser");
+assert(enabled.includes("Your Clusters"), "enabled alpha builds show the Cluster chooser");
 assert(!enabled.includes("Who do you want to work with?"), "wait for membership before showing first-use guidance");
 assert(enabled.includes("Alpha"), "enabled alpha builds label the workspace as Alpha");
-assert(enabled.includes('aria-label="Network sections"'), "Network tabs expose a screen-reader label");
-assert(!enabled.includes("plaintext"), "the dashboard does not render plaintext Network content");
+assert(enabled.includes('aria-label="Cluster sections"'), "Cluster tabs expose a screen-reader label");
+assert(!enabled.includes("plaintext"), "the dashboard does not render plaintext Cluster content");
 
 const checking = renderToStaticMarkup(
-  <NetworkWorkspace alphaEligible enabled route="/networks/join" onNavigate={() => undefined} />,
+  <NetworkWorkspace alphaEligible enabled route="/clusters/join" onNavigate={() => undefined} />,
 );
 assert(checking.includes("Checking local access") && !checking.includes("Create join request"),
   "wait for local status before creating a join request");
@@ -69,7 +69,7 @@ assert(!stable.includes("One-time relay pairing code"), "stable never shows rela
 assert(!disabled.includes("One-time relay pairing code"), "alpha defaults to hidden relay pairing");
 
 const ownerRecovery = renderToStaticMarkup(<NetworkMembershipUpdateHistory networkId="fixture" rekeyEpoch={7} />);
-assert(ownerRecovery.includes("Refresh Network keys"), "owners can refresh keys if another member exhausts its send window");
+assert(ownerRecovery.includes("Refresh Cluster keys"), "owners can refresh keys if another member exhausts its send window");
 assert(!ownerRecovery.includes("to keep sending context"), "only an exhausted owner gets a send-window warning");
 
 const unpairedContext = renderToStaticMarkup(
@@ -85,7 +85,7 @@ const pendingContext = renderToStaticMarkup(
   <NetworkContextComposer networkId="fixture-network" recipients={[]} workspaces={[]} gate={null}
     pendingSends={[{ message_id: "fixture-message", state: "approved", recipient_uaid: "uaid:aid:fixture-peer",
       expires_at: "2030-04-02T09:00:00Z",
-      binding: { effect_digest: "a".repeat(64) } }]} />,
+      binding: { network_id: "fixture-network", recipient_key_id: "fixture-peer", effect_digest: "a".repeat(64) } }]} />,
 );
 assert(pendingContext.includes("Resume delivery"), "an already-approved send can resume when the composer remounts");
 assert(pendingContext.includes("2030-04-02T09:00:00Z"), "the saved send retains its original deadline");

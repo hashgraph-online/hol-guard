@@ -41,6 +41,13 @@ The result describes one test write. It grants no permission, changes no trust
 score and does not establish durability after a machine crash. Ordinary scans
 and `verify --behavior` never run this test.
 
+When using `compare_disposable_write`, Guard checks release identity and
+freshness before opening the session and again after shutdown. If the first
+check fails, Guard leaves the session closed. If the second check fails, the
+server may already have written the file. Guard returns the probe outcome
+even when it cannot compare that outcome with the release declarations.
+The caller must ensure the fixture launches the measured bytes.
+
 ## Check a server's dry-run promise
 
 For a trusted fixture whose `write_file` tool accepts a boolean `dry_run`, use
@@ -63,3 +70,110 @@ even if the reply was lost, the tool timed out or shutdown failed. A timestamp c
 Short-lived changes can escape detection on coarse clocks. This check cannot
 observe network activity or changes outside the directory. It never classifies
 other calls as safe based on the tool name, annotations or this result.
+
+## Compare the write with one scanned package
+
+### Check a pinned Git release
+
+Use this opt-in check when a trusted test host can read the exact source at
+scan time and again at launch. Pin the full commit ID independently of both
+reads. Each reader returns a `ReleaseSource` with the raw UTF-8 Git commit
+body and an immutable tuple of `(relative_path, text)` pairs for the entire
+tree. Include hidden files and preserve line endings. The native runtime
+rebuilds the Git blobs and trees and checks both commit IDs. It also compares
+the SHA-256 of the framed text with the measurement made by the host.
+
+```python
+from codex_plugin_scanner.release_binding import compare_release_write
+
+outcome, comparison = await compare_release_write(
+    revision=pinned_commit,
+    manifest="server/server.json",
+    read_scan_source=read_reviewed_source,
+    read_launch_source=read_isolated_source,
+    open_isolated_session=open_fixture,
+    enabled=True,
+    allow_disposable_write=True,
+)
+```
+
+The host can set `runtime_max_age_hours=2` to expire the observation two
+hours after the initial measurement. The default is 24 hours. Only whole
+hours from 1 through 24 are accepted. The probe checks the deadline again
+after shutdown. A write at or beyond the cutoff cannot produce a receipt.
+Check that the receiver accepts shorter windows before changing the default.
+
+The trusted `open_fixture(source, manifest, work)` factory receives the
+checked launch snapshot, the selected manifest path and a fresh directory.
+Use an isolated runner with a fixed test command and only the checked bytes.
+The comparison does not execute the manifest command, attest to the runner,
+check the interpreter or installed dependencies, or authorize a release.
+
+The first version supports complete non-executable Git text trees with up
+to 2,048 regular files, portable ASCII paths and a 4 MiB encoded request.
+It rejects partial trees, submodules, links, binary content containing NUL
+bytes, executable modes and ambiguous paths. It reads one stdio declaration
+under `mcpServers` with a command and optional arguments, tool list and
+boolean `write`. Omitting `write` gives `writes: unknown` even when a declared
+tool matches and the overall status is `compared`. The probe stops before
+launch if the manifest produces 512 or more capability labels.
+An explicit `false` and a confirmed write trigger review. A second server or
+an unsupported field prevents the probe. Missing native support, a changed
+file or a mismatched revision returns `unavailable` before a session opens.
+
+### Keep a private observation
+
+A trusted host can pass `record_observation` to receive a single canonical
+JSON byte string after readback. Keep that callback outside the server.
+The record includes the full revision, SHA-256 of the sorted source frames,
+SHA-256 of the manifest path, measurement and expiry times in Unix seconds,
+and the call, write and readback outcomes. Each frame is the UTF-8 path,
+a zero byte, the original UTF-8 file contents and another zero byte. Sort
+paths by byte value. Never substitute a locale-sorted archive hash.
+
+No callback runs on a dry run, an unconfirmed write, an unknown write
+declaration or expired evidence. A callback failure propagates after the
+probe. Do not retry the write to recover a failed export. Keep the bytes
+private. Authenticate the observer and check the source and manifest
+independently before relying on this record. A package can fabricate JSON.
+
+### Compare measurements from another trusted collector
+
+Use the local comparison only with a trusted test harness. Measure the immutable
+package at scan time and again when launching it. Use the full verified source
+revision at both points. A package name, receipt ID or digest supplied by the
+server cannot establish what ran. The harness must bind the session factory to
+the measured package and isolate the server.
+
+```python
+from codex_plugin_scanner.runtime_comparison import PackageMeasurement, compare_disposable_write
+
+scan = PackageMeasurement(scan_revision, scanned_bytes, scanned_at, scan_expires_at)
+outcome, comparison = await compare_disposable_write(
+    local_session_factory,
+    scanned_package,
+    scan,
+    launched_revision=launch_revision,
+    launched_bytes=launch_bytes,
+    complete=("calls", "writes"),
+    enabled=True,
+    allow_disposable_write=True,
+)
+```
+
+Use Unix seconds for timestamps and the individual `PackageSummary` from the
+scan. Mark a category complete only when the manifest fully specifies its
+allowed values and the scanner parsed them all. Omit any category with implicit,
+wildcard or ambiguous declarations. The default leaves all categories unknown
+when observed. Comparison expires at the earlier of the supplied expiry and
+24 hours after measurement.
+
+Check the write outcome first. A server can acknowledge a declared tool call
+and still lose the write. When readback confirms a write that the package
+explicitly disclaims, the report shows `calls: matched`, `writes: undeclared`
+and one `review` result. Untested effects stay `unobserved`. A missing or stale
+binding returns `unavailable`. A disabled comparison or unavailable native
+runtime returns no comparison. The write probe has its own permission switch.
+
+The local result contains no paths, arguments, destinations or score. It
+provides no permission to run another command and sends nothing to a service.

@@ -229,6 +229,7 @@ fn a_refusal_policy_could_permit_records_a_proposal_and_unknown_records_none() {
             "api.example.test",
             "POST",
             "/v1/items",
+            &[],
         ),
         None
     );
@@ -239,6 +240,7 @@ fn a_refusal_policy_could_permit_records_a_proposal_and_unknown_records_none() {
         "api.example.test",
         "DELETE",
         "/v1/items/7?token=synthetic",
+        &[],
     )
     .unwrap();
     assert_eq!(refused.kind, EffectReviewKindV1::Proposal);
@@ -254,4 +256,76 @@ fn a_refusal_policy_could_permit_records_a_proposal_and_unknown_records_none() {
         ..Fixed::default()
     };
     assert!(check(Some(&answered), &refused).releases());
+}
+
+#[test]
+fn a_proposal_binds_the_headers_the_request_forwards() {
+    let with = |value: &str| {
+        let headers = [("Cookie".to_owned(), value.to_owned())];
+        proposal(
+            "s1",
+            "web.read.bounded",
+            EffectTier::Denied,
+            "docs.example.test",
+            "GET",
+            "/guide",
+            &headers,
+        )
+        .unwrap()
+        .binding
+    };
+    // The same request keeps its binding; another cookie spends no answer
+    // given for the first.
+    assert_eq!(with("session=one"), with("session=one"));
+    assert_ne!(with("session=one").digest, with("session=two").digest);
+    assert_eq!(with("session=one").key, with("session=two").key);
+}
+
+#[test]
+fn a_header_the_connection_header_drops_is_not_bound() {
+    // `Content-Type` named in `Connection` never reaches the host, so it
+    // must not decide which answer the request spends; the type that is
+    // forwarded must.
+    let bound = |text: &str| {
+        let head = crate::request::parse_head(text.as_bytes()).unwrap();
+        http_binding(
+            "cloud.update.held",
+            None,
+            "api.example.test",
+            &head.method,
+            &head.target,
+            &head.forwarded_headers(),
+            b"{}",
+        )
+        .unwrap()
+        .digest
+    };
+    let dropped = bound(
+        "POST /v1/items HTTP/1.1\r\nHost: api.example.test\r\nContent-Type: application/json\r\nConnection: content-type\r\n\r\n",
+    );
+    let absent = bound("POST /v1/items HTTP/1.1\r\nHost: api.example.test\r\n\r\n");
+    let sent = bound(
+        "POST /v1/items HTTP/1.1\r\nHost: api.example.test\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n",
+    );
+    assert_eq!(dropped, absent);
+    assert_ne!(dropped, sent);
+}
+
+#[test]
+fn a_closed_review_gate_still_honors_a_saved_answer_and_records_nothing() {
+    let held = effect("cloud.delete.held");
+    let answered = Fixed {
+        answer: Some(Release::Always),
+        ..Fixed::default()
+    };
+    assert_eq!(
+        check_gated(Some(&answered), &held, || false),
+        Release::Always
+    );
+    let unanswered = Fixed::default();
+    assert_eq!(
+        check_gated(Some(&unanswered), &held, || false),
+        Release::Ask
+    );
+    assert!(unanswered.asked.lock().unwrap().is_empty());
 }
