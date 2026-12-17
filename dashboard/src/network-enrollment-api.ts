@@ -127,6 +127,6 @@ export function checkEarlierEnrollment(legacy_runtime_id: string): Promise<Agent
   return enrollmentRequest("registration", { legacy_runtime_id });
 }
 
-export function connectAgentNetworkEnrollment(intent_id: string, runtime_id: string, agent_ref?: string): Promise<{ relay_uaid: string; journal_pending?: boolean }> {
+export function connectAgentNetworkEnrollment(intent_id: string, runtime_id: string, agent_ref?: string): Promise<{ runtime_id: string; state: string; relay_uaid: string; journal_pending?: boolean }> {
   return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
 }

@@ -167,6 +167,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookPolicyAdmission(request) => {
                 crate::hook_policy_admission_op::evaluate(&request)
             }
+            ResidentOperationV1::HookProtectionAdmission(request) => {
+                crate::hook_protection_admission_op::evaluate(request, require_policy_store()?)
+            }
             ResidentOperationV1::HookReviewPause(request) => {
                 crate::hook_review_pause_op::evaluate(&request)
             }

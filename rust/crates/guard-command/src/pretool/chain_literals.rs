@@ -146,7 +146,11 @@ fn project(
     let git_floor = raw.minimum_action == "require-reapproval"
         && raw.reason_code == "native_git_execution_context_review"
         && worktree::literal_worktree_floor(&command);
-    if raw.minimum_action != "review" && !unevaluated && !git_floor {
+    // A contained pipeline is still unproven. A listing inside it can name
+    // one file the ordinary read rules allow, which is a narrower answer
+    // than running the pipeline in the sandbox.
+    let contained = raw.minimum_action == "sandbox-required" && raw.reason_code == CONTAINED;
+    if raw.minimum_action != "review" && !unevaluated && !git_floor && !contained {
         return raw;
     };
     // A value producer counts only when it would be allowed as a command of
@@ -164,7 +168,7 @@ fn project(
     // unrolls to: the substitutions there read the written words, which the
     // stand-ins judge one by one. A `~/` word unrolls only while the shell's
     // HOME is the declared home.
-    let opened = inert::project(&command, allowed).or_else(|| {
+    let opened = inert::listed_files::project_in(&command, context, allowed).or_else(|| {
         let home = context.home_dir.filter(|_| context.shell_home_matches);
         // A conditional or polling loop opens as the steps written inside it.
         let masked = crate::shell_comment_lines::mask_comments(&command);
@@ -219,7 +223,7 @@ fn project(
     // A substitution that reads `$PWD` or `$HOME` (`t=$(head -1 "$PWD/a")`)
     // opens once those name the literal directory they expand to.
     let reopened = (opened.is_none() && base != command)
-        .then(|| inert::project(base, allowed))
+        .then(|| inert::listed_files::project_in(base, context, allowed))
         .flatten();
     let base = reopened.as_deref().unwrap_or(base);
     let Some(substituted) = loop_settings_hold

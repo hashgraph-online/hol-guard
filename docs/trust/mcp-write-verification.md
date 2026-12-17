@@ -121,6 +121,58 @@ An explicit `false` and a confirmed write trigger review. A second server or
 an unsupported field prevents the probe. Missing native support, a changed
 file or a mismatched revision returns `unavailable` before a session opens.
 
+### Run one disposable Python server
+
+Use a trusted checkout of this repository and a matching installed scanner
+with the native release checks and MCP dependencies. Run this command on a
+dedicated test host with a trusted local Docker daemon. Never run a copy of
+the checker from the server under test. Keep access to Docker away from the
+server, and supply the image and commit pins independently of its manifest.
+
+The host needs two separate, complete snapshots with the same Git contents
+and the raw commit body outside both directories. Use the same text and path
+restrictions as the release scan. The check supports one server with
+`"command": "python"` and `"args": ["-I", "server.py"]`. Only that sibling
+script enters the container. No dependencies are installed. Use a reviewed
+Linux image with Python at `/usr/local/bin/python3`, no embedded credentials
+and no volumes. Supply its full local image ID. The runner never pulls an image.
+
+```sh
+python -I scripts/scanner_disposable.py \
+  --scan "$SCAN_COPY" --launch "$LAUNCH_COPY" --commit-body "$COMMIT_BODY" \
+  --revision "$REVISION" --manifest server/server.json --image "$IMAGE_ID" \
+  --allow-disposable-write
+```
+
+The probe negotiates MCP 2025-11-25 over newline-delimited stdio and accepts
+one correlated reply per request. It calls only `write_file` with a random
+challenge in a private temporary filesystem. After the server exits, a
+separate process checks for surviving tasks, unexpected entries and changes
+to the script. It reads at most 64 bytes from a single regular file. The
+host compares those bytes with the challenge. No host directory is mounted.
+
+Exit 0 means both call and write matched explicit declarations. Exit 1 means
+review the observed mismatch, false success or tool error. Exit 2 means
+insufficient evidence, including unsupported commands or missing declarations.
+The JSON result omits the request, answer, local paths and server diagnostics.
+It cannot establish what the server read, attempted to contact, or removed
+before exit. Never treat it as evidence of overall safety.
+
+The Linux worker requires cgroup v2, a read-only root, no external network,
+no capabilities, no new privileges and an active seccomp filter. Each run
+gets one CPU, 256 MiB memory, zero swap, 16 tasks and 16 MiB scratch. The
+server uses a different unprivileged user from the 30-second container timer.
+Startup, call and shutdown have separate deadlines. Incompatible hosts and
+failed teardown yield no verified write. A container shares its host kernel.
+Keep untrusted submissions off shared hosts and production workers.
+
+For a trusted host integration, pass
+`partial(isolated_write_session, image=image_id, enabled=True)` from
+`scripts.scanner_disposable` as the session factory in the example above.
+Dry runs are unsupported by this factory. To run the container tests, set
+`GUARD_TEST_DISPOSABLE_IMAGE` to the same pinned ID and run
+`python -m pytest tests/test_scanner_disposable.py`.
+
 ### Keep a private observation
 
 A trusted host can pass `record_observation` to receive a single canonical

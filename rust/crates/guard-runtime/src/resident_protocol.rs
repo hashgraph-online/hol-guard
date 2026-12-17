@@ -270,6 +270,7 @@ pub(crate) enum ResidentOperationV1 {
     HookReviewBinding(crate::hook_review_binding_op::HookReviewBindingRequestV1),
     HookReviewPauseEffect(crate::hook_review_pause_effect_op::Request),
     HookPolicyAdmission(crate::hook_policy_admission_op::HookPolicyAdmissionRequestV1),
+    HookProtectionAdmission(crate::hook_protection_admission_op::Request),
     HookReviewPause(crate::hook_review_pause_op::Request),
     HookConnectorFacts(crate::hook_connector_facts_op::HookConnectorFactsRequestV1),
     HookPolicyFenceWindow(crate::hook_policy_fence_window_op::HookPolicyFenceWindowRequestV1),
