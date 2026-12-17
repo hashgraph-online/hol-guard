@@ -73,11 +73,24 @@ def test_a_case_turns_entry_on_in_a_private_gate(tmp_path: Path, scenario_id: st
     assert contained_entry_on(guard_home)
 
 
-def test_every_other_case_leaves_the_guard_home_alone(tmp_path: Path):
+def test_every_other_case_leaves_the_guard_home_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("GUARD_GAUNTLET_ENFORCEMENT_MODE", raising=False)
     guard_home, _, workspace = _stage(tmp_path, "omp-native-search-sibling-sources")
     assert not guard_home.exists()
     assert not any(workspace.iterdir())
     assert not contained_entry_on(guard_home)
+
+
+def test_an_enforced_lane_turns_entry_on_in_every_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("GUARD_GAUNTLET_ENFORCEMENT_MODE", ENFORCED)
+    guard_home, _, workspace = _stage(tmp_path, "omp-native-search-sibling-sources")
+    assert contained_entry_on(guard_home)
+    gate = json.loads((guard_home / GATE_FILE).read_text(encoding="utf-8"))
+    assert gate["schema"] == GATE_SCHEMA
+    assert {"claude-code", "codex", "omp"} <= set(gate["harnesses"])
+    assert stat.S_IMODE((guard_home / GATE_FILE).stat().st_mode) == 0o600
+    # Only the contained-entry cases leave files of their own.
+    assert not any(workspace.iterdir())
 
 
 def test_a_gate_already_in_the_guard_home_is_refused(tmp_path: Path):
