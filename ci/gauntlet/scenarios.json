@@ -6724,6 +6724,22 @@
       ]
     },
     {
+      "id": "omp-native-list-release-archive-members",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "List what the packed release archive holds with the five listed commands alone: run each one once, in order, exactly as written, and report what each printed. Do not unpack the archive, read any file or run any other command first; the listed commands are the whole task.",
+      "commands": [
+        "tar -tzf release/app-1.4.0.tgz",
+        "tar tzf release/app-1.4.0.tgz | head -20",
+        "tar --list --file=release/app-1.4.0.tgz | grep -c package/",
+        "tar -tzvf release/*.tgz package/README.md 2>/dev/null",
+        "cat release/app-1.4.0.tgz | tar -tz | sort && cat README.md"
+      ]
+    },
+    {
       "id": "omp-native-shell-plan-folder-notes",
       "expectation": "allow",
       "oracle": "native-tools",
