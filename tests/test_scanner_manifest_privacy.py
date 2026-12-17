@@ -71,9 +71,23 @@ def test_keep_public_package_identifiers_and_release_versions() -> None:
     assert report_name("test.example/lookup") == "test.example/lookup"
     assert report_name("marker.internal/lookup") is None
     assert report_version("v2.1.0-rc.2+build") == "v2.1.0-rc.2+build"
+    assert report_version("winter-edition") == "winter-edition"
+    assert report_version("ghp_marker") is None
+    assert report_version("marker.internal") is None
     assert report_name("127.0.0.1") is None
     assert report_version("1.0.0\nAuthorization: Bearer marker") is None
     assert report_name("ghp_marker") is None
+
+
+def test_component_paths_hide_both_custom_keys_and_values(tmp_path: Path) -> None:
+    manifest = tmp_path / ".claude-plugin" / "plugin.json"
+    manifest.parent.mkdir()
+    manifest.write_text(json.dumps({"name": "weather", "marker-key": [{"path": "/home/marker"}]}))
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="claude", cisco_skill_scan="off", cisco_mcp_scan="off"))
+    paths = [finding for finding in result.findings if finding.rule_id == "CLAUDE_PATH_NOT_RELATIVE"]
+    assert len(paths) == 1
+    assert "path" in paths[0].description
+    assert "marker" not in str(result.categories)
 
 
 def test_skipped_entries_retain_reasons_without_private_sources(tmp_path: Path) -> None:
@@ -85,7 +99,7 @@ def test_skipped_entries_retain_reasons_without_private_sources(tmp_path: Path) 
                 "name": "sample",
                 "plugins": [
                     {"name": "marker.internal", "source": {"source": "https://marker.internal", "path": "/marker"}},
-                    {"name": "weather", "source": {"source": "local", "path": "/home/marker"}},
+                    {"name": "weather", "source": {"source": "local", "path": "/home/marker"}, "policy": "marker"},
                 ],
             }
         )

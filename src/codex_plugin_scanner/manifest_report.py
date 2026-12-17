@@ -8,7 +8,7 @@ from dataclasses import replace
 from .models import CheckResult
 
 _NAME = re.compile(r"(?:(?:@[\w-]+|[\w-]+(?:\.[\w-]+)+)/)?\w[\w.-]*")
-_VERSION = re.compile(r"[vV]?\d[0-9A-Za-z._+-]*")
+_VERSION = re.compile(r"[vV]?\d[0-9A-Za-z._+-]*|[A-Za-z][A-Za-z0-9_-]{0,31}")
 _PRIVATE = re.compile(
     r"(?:\Alocalhost|\.(?:localhost|local|internal|lan|corp|home|arpa|onion))\.?(?:/|\Z)"
     + r"|\A(?:\d+\.){3}\d+(?:/|\Z)|(?:\A|[./@+-])(?:gh[pousr]_|github_pat_|sk-|AKIA|xox[baprs]-)",
