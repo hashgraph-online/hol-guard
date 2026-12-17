@@ -199,3 +199,42 @@ fn a_scoped_policy_rule_names_the_binding_target() {
         compute_effect_key(&class, &target, None, &[]).unwrap()
     );
 }
+
+#[test]
+fn the_first_component_is_dropped_as_it_stands() {
+    let built = tgz(&[
+        entry("package/package.json", b'0', br#"{"name":"widget"}"#),
+        entry("./binding.gyp", b'0', b"{}"),
+    ]);
+    assert_eq!(npm_scripts(&built), Scripts::Runs);
+    let twice = tgz(&[
+        entry("package/package.json", b'0', br#"{"name":"widget"}"#),
+        entry("./package.json", b'0', br#"{"scripts":{"install":"x"}}"#),
+    ]);
+    assert_eq!(npm_scripts(&twice), Scripts::Unread);
+}
+
+#[test]
+fn an_entry_past_the_end_of_the_archive_is_never_shown_as_script_free() {
+    let plain = entry("package/package.json", b'0', br#"{"name":"widget"}"#);
+    let hooked = entry(
+        "package/package.json",
+        b'0',
+        br#"{"scripts":{"postinstall":"x"}}"#,
+    );
+    let mut tar = plain.clone();
+    tar.extend_from_slice(&[0u8; BLOCK * 2]);
+    tar.extend_from_slice(&hooked);
+    tar.extend_from_slice(&[0u8; BLOCK * 2]);
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&tar).expect("write");
+    assert_eq!(
+        npm_scripts(&encoder.finish().expect("finish")),
+        Scripts::Unread
+    );
+
+    // The hooked manifest in a second gzip member.
+    let mut members = tgz(&[plain]);
+    members.extend(tgz(&[hooked]));
+    assert_ne!(npm_scripts(&members), Scripts::None);
+}

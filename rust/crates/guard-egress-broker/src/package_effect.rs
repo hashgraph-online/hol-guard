@@ -16,7 +16,7 @@
 
 use std::io::Read;
 
-use flate2::read::GzDecoder;
+use flate2::read::MultiGzDecoder;
 use guard_contracts::{
     compute_effect_digest, compute_effect_key, EffectBindingV1, EffectClassId, EffectPreviewV1,
     EffectReviewKindV1, EffectTier, Sha256Hex,
@@ -181,9 +181,13 @@ fn ecosystem(ecosystem: Ecosystem) -> &'static str {
 /// hook. A root `binding.gyp` makes npm build native code at install, so it
 /// runs. A tarball the broker cannot walk whole, one carrying the manifest
 /// twice (extraction keeps the later copy), or one whose manifest it cannot
-/// read is [`Scripts::Unread`].
+/// read is [`Scripts::Unread`]. Every gzip member is read, so an entry in a
+/// later member counts, and a stream that does not end within the inflate
+/// limit is unread.
 fn npm_scripts(body: &[u8]) -> Scripts {
-    let Some(walked) = tar_manifest(GzDecoder::new(body).take(MAX_INFLATED)) else {
+    let mut inflated = MultiGzDecoder::new(body).take(MAX_INFLATED);
+    let walked = tar_manifest(&mut inflated);
+    let Some(walked) = walked.filter(|_| inflated.limit() > 0) else {
         return Scripts::Unread;
     };
     if walked.native_build {
@@ -220,7 +224,9 @@ struct Walked {
 /// Walk a tar stream to its end and keep the one `<top>/package.json`
 /// regular file and whether a root `binding.gyp` is present. Extended
 /// headers can rename an entry, and a second manifest would replace the
-/// first on extraction, so a stream with either is not read.
+/// first on extraction, so a stream with either is not read. An extractor
+/// may read past the end-of-archive block, so anything but zero padding
+/// after it is not read either.
 fn tar_manifest(mut tar: impl Read) -> Option<Walked> {
     let mut header = [0u8; BLOCK];
     let mut walked = Walked {
@@ -230,7 +236,7 @@ fn tar_manifest(mut tar: impl Read) -> Option<Walked> {
     loop {
         tar.read_exact(&mut header).ok()?;
         if header.iter().all(|byte| *byte == 0) {
-            return Some(walked);
+            return only_zeros(tar).then_some(walked);
         }
         let size = octal(&header[124..136])?;
         match header[156] {
@@ -265,17 +271,30 @@ fn tar_manifest(mut tar: impl Read) -> Option<Walked> {
     }
 }
 
-/// Whether `path` names `file` one level down. Empty and `.` components are
-/// dropped first, as extraction drops them, so `package/./package.json` is
-/// the root manifest too.
+/// Whether the rest of the stream is zero padding.
+fn only_zeros(mut tar: impl Read) -> bool {
+    let mut chunk = [0u8; BLOCK];
+    loop {
+        match tar.read(&mut chunk) {
+            Ok(0) => return true,
+            Ok(read) if chunk[..read].iter().all(|byte| *byte == 0) => {}
+            Ok(_) | Err(_) => return false,
+        }
+    }
+}
+
+/// Whether `path` names `file` at the package root. npm drops the first
+/// component as it stands, whatever it is, then empty and `.` components,
+/// so `package/./package.json` and `./package.json` are both the root
+/// manifest.
 fn is_root(path: &str, file: &str) -> bool {
-    let mut parts = path
+    let Some((_, rest)) = path.split_once('/') else {
+        return false;
+    };
+    let mut parts = rest
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".");
-    matches!(
-        (parts.next(), parts.next(), parts.next()),
-        (Some(top), Some(name), None) if name == file && !top.is_empty() && top != ".."
-    )
+    matches!((parts.next(), parts.next()), (Some(name), None) if name == file)
 }
 
 fn text(field: &[u8]) -> Option<&str> {
