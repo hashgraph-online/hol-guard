@@ -398,6 +398,9 @@ mod workspace_contained_credential_names_tests;
 #[path = "workspace_contained_effects_tests.rs"]
 mod workspace_contained_effects_tests;
 #[cfg(test)]
+#[path = "workspace_contained_find_sed_group_tests.rs"]
+mod workspace_contained_find_sed_group_tests;
+#[cfg(test)]
 #[path = "workspace_contained_git_tests.rs"]
 mod workspace_contained_git_tests;
 #[cfg(test)]

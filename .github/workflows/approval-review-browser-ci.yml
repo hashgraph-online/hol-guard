@@ -46,7 +46,7 @@ jobs:
 
       - name: Verify Agent Clusters alpha Settings and stable gating
         working-directory: dashboard
-        run: bunx playwright test e2e/network-settings.spec.ts --project chromium
+        run: bunx playwright test e2e/network-settings.spec.ts e2e/network-note-review.spec.ts --project chromium
 
       - name: Verify approval details and password/Authenticator Enter submission
         working-directory: dashboard

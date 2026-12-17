@@ -33,7 +33,13 @@ it last changed the lockfile.
 
 In order, first match wins:
 
-1. A **bad verdict** in the package verdict cache blocks the artifact.
+1. A **bad verdict** in the package verdict cache blocks the artifact, and so does a name and
+   version Guard's signed supply-chain bundle blocks. The broker asks the cached bundle the same
+   question the hook route asks, so a package the hook route blocks is blocked at fetch too, whether
+   or not the bundle is fresh, and no answer to the review releases it. An open session reads the
+   cached bundle again at most every two seconds, so a bundle cached while it is open refuses within
+   that time, and a read that fails keeps the refusals already read. The bundle only ever
+   refuses: a missing or unreadable bundle, or one with no entry for a package, changes nothing.
 2. A **lockfile pin** (`package-lock.json`, `bun.lock`, `uv.lock`) passes the artifact when its
    integrity matches and blocks it when it does not.
 3. **First-party packages** (Guard's own) pass, when the public npm or PyPI file host serves them. A mirror or private index could serve anything under the same name, so there they take the ordinary rules.
@@ -96,6 +102,8 @@ unpinned package.
 
 ## Open work
 
-- The verdict feed that fills `package-verdicts-v1.json`.
-- Showing the publisher on the review card, which waits on the verdict feed.
+- Clean verdicts. The supply-chain bundle names what to refuse, not the integrity or publish time of
+  what is safe, so `package-verdicts-v1.json` still holds only the person's approvals until a feed
+  that names both fills it.
+- Showing the publisher on the review card, which waits on that feed.
 - Mediating a registry that also takes a lent credential.

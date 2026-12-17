@@ -20,7 +20,7 @@ function currentWork(proposal: AgentNetworkContextProposal, work?: NetworkWorkPr
 }
 
 type Action = "admitted" | "rejected" | "reported";
-type Review = { packageId: string; digest: string; sender: string };
+type Review = { packageId: string; digest: string; sender: string; epoch?: number | null };
 
 function projectLabel(scope: ContextWorkspaceScope) {
   const app = scope.app === "dashboard" ? "Every app" : harnessDisplayName(scope.app);
@@ -56,12 +56,13 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [projectStatus, setProjectStatus] = useState<"loading" | "ready" | "unavailable">("loading");
-  const [loadedPreview, setPreview] = useState<Review & { networkId: string; epoch?: number | null; documents: { id: string; text: string }[]; work?: NetworkWorkPreview; profile?: { name: string; profile_tag: string } | null } | null>(null);
-  const preview = loadedPreview?.work && (epoch == null || loadedPreview.epoch !== epoch) ? null : loadedPreview;
+  const [loadedPreview, setPreview] = useState<Review & { networkId: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview; profile?: { name: string; profile_tag: string } | null } | null>(null);
+  const preview = loadedPreview?.epoch !== epoch || (loadedPreview?.work && epoch == null) ? null : loadedPreview;
   useEffect(() => {
     if (loadedPreview && !preview) {
       setPreview(null);
-      setError("Cluster keys changed. Review the request again before adding it to Work.");
+      setError(loadedPreview.work ? "Cluster keys changed. Review the request again before adding it to Work."
+        : "Cluster keys changed. Preview the note again to check access.");
     }
   }, [loadedPreview, preview]);
   const previewRequest = useRef<AbortController | null>(null);
@@ -80,10 +81,10 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
 
   const confirmationCurrent = useCallback(() => {
     return isReviewable(confirmProposal) && !!confirmProject
-      && !!confirm && matchesSource(confirm, confirmProposal)
+      && !!confirm && confirm.epoch === epoch && matchesSource(confirm, confirmProposal)
       && (!confirmingWork || (!!confirmProposal && confirm?.packageId === preview?.packageId && currentWork(confirmProposal, preview?.work)))
       && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
-  }, [confirmProposal, confirmProject, confirmingWork, confirm, preview]);
+  }, [confirmProposal, confirmProject, confirmingWork, confirm, preview, epoch]);
 
   useEffect(() => () => previewRequest.current?.abort(), [networkId]);
 
@@ -104,7 +105,8 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       if (confirm && !confirmationCurrent()) {
         restorePicker.current = !confirmProject;
         setConfirm(null);
-        setError("This package or project changed. Review it again before admitting.");
+        setError(confirm.epoch !== epoch ? "Cluster keys changed. Review the package again before admitting."
+          : "This package or project changed. Review it again before admitting.");
       }
     }
     checkReview();
@@ -121,7 +123,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       if (timer !== null) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", checkReview);
     };
-  }, [preview, confirm, previewProposal, confirmProposal, confirmProject, confirmationCurrent]);
+  }, [preview, confirm, previewProposal, confirmProposal, confirmProject, confirmationCurrent, epoch]);
 
   const refreshProjects = useCallback(() => {
     projectsRequest.current?.abort();
@@ -308,7 +310,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
           {digest && sender && <ActionButton disabled={busy !== null || !canAdmit || expired || (isWork && !work)}
             onClick={() => {
               if (!destination) return;
-              if (gate?.enabled) setConfirm({ packageId: id, project: destination, digest, sender });
+              if (gate?.enabled) setConfirm({ packageId: id, project: destination, digest, sender, epoch });
               else void admit(id, destination.scope_id, digest);
             }}>{admissionLabel}</ActionButton>}
           <ActionButton variant="quiet" disabled={busy !== null} onClick={() => void dismiss(id, digest, "reject")}>

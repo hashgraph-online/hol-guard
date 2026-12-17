@@ -41,7 +41,11 @@ first. The chain carries across the move.
 hol-guard effects summary [--session ID] [--json]
 hol-guard effects verify [--json]
 hol-guard effects export
+hol-guard effects suggest [--json]
 ```
+
+`suggest` proposes effect policy rules and host pins from what repeats in the log, and changes
+nothing; see [effect policy](effect-policy.md#suggestions).
 
 `summary` counts each session's connections, refusals and held changes. It also counts, for each
 session and each contained call, the paths the call changed, read from the undo journal: harness

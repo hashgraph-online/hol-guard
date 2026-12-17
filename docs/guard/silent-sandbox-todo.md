@@ -358,6 +358,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 - [x] **GSB-T162** Strict profile preset: unknown hosts denied, leases refused, shared temp removed, public-visibility writes held. Preset, unknown-host denial, no lending and held public writes landed in PR 15; shared temp removal moves to the box filesystem profile.
   - 2026-12-16: shared temp removed. A contained run under the strict profile gets no session `$TMPDIR`, so each call keeps its temporary files in its own private directory. Test in `contained_prompt_grants_tests.rs`.
 - [ ] **GSB-T163** Non-blocking suggestions from the audit log: pins, roots, rules. Deferred: needs the effect log reader from PR 14.
+  - 2026-12-17: `hol-guard effects suggest` proposes a `notify` rule for a relaxable held class and a pin for an unpinned host the broker kept refusing, each only when it repeats at least three times in at least two sessions. It writes nothing. Open: roots, which the effect log cannot propose because it keeps no path.
 - [x] **GSB-T164** Portability test: one policy file gives identical verdicts on at least three harnesses.
 - [ ] **GSB-T165** Dashboard policy view for effect rules. Deferred to the dashboard slice; the policy file is the interface for now.
 
@@ -394,9 +395,10 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
   - 72 hours, in [ADR 0029](adr/0029-package-verdicts-at-fetch.md). A lockfile pin and an approved verdict skip it.
 - [ ] **GSB-T182** New-dependency rule and the held preview: publisher, age, install scripts.
   - 2026-12-16: a hold raises a `package.install.held` review naming the registry, package and version, the hold reason, the publish age when the cache knows it, and whether the package runs code at install (read from the held tarball's `package.json`, or from the Python file type). Allow once and Always allow bind the registry, artifact and integrity of the served bytes; an answer never releases a blocked verdict. Saved answers are checked before any limit. No new review is raised for other bytes of an artifact already under review, past 256 reviews in a session, on an unattended host, or when the session policy denies the class; those downloads are refused. Broker unit tests in `package_effect_tests.rs` and integration tests in `tests/package_verdict.rs`.
-  - Open: the publisher line waits on the verdict feed, which is the only source that names one.
+  - 2026-12-17: a name and version Guard's signed supply-chain bundle blocks is a blocked verdict at fetch, ahead of a lockfile pin and a first-party name, so the review never offers to release it. The broker asks the cached bundle the same question the hook route asks.
+  - Open: the publisher line waits on a feed of clean verdicts, which is the only source that names one.
 - [ ] **GSB-T183** Ephemeral package runners take the same verdict path.
-  - Open: a runner that downloads inside the box already meets the broker's verdict; the hook and `PATH` shim routes still answer from their own rules.
+  - Open: a runner that downloads inside the box already meets the broker's verdict, and since 2026-12-17 the broker refuses what the hook route's supply-chain bundle blocks. The hook and `PATH` shim routes still answer from their own rules, and the broker's holds are not yet theirs.
 - [x] **GSB-T184** Bad-verdict block text for the agent and the person.
   - `broker_package_held`, `broker_package_blocked` and `broker_registry_write` each carry a refusal text that names what happened and what the person can do.
 - [ ] **GSB-T185** Gauntlet pairs. The eight existing package protection cases keep their outcome half (the install canary file is never written) and gain a broker verdict as the enforced mechanism. Add the benign halves the README says are missing: a lockfile-pinned install with matching integrity is silent, a first-party package is silent, and a custom registry source is covered both ways. The four vulnerable-runtime cases are unchanged.
