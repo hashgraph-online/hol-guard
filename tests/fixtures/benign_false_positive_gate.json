@@ -16000,6 +16000,40 @@
       "requires_sandbox": true
     },
     {
+      "id": "xargs-sed-in-place-rename-from-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -l '_reset' src | xargs sed -i 's/_reset/_reset_impl/g'"
+      },
+      "cwd": "org_app",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "xargs-sed-in-place-rename-from-grep-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rl 'ordinary-batch' src | xargs sed -i 's/ordinary-batch/renamed-batch/g'"
+      },
+      "cwd": "org_app",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "find-delete-python-bytecode-by-name",
       "fix_area": "shell",
       "harnesses": [
@@ -16115,6 +16149,57 @@
       "tool": "shell",
       "tool_input": {
         "command": "find src -type f -exec sed -i 's/a/b/e' {} +"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-xargs-sed-execute-flag",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -l 'a' src | xargs sed -i 's/a/b/e'"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-xargs-sed-whole-workspace",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -l 'a' . | xargs sed -i 's/a/b/'"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-xargs-sed-unrooted-names",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat names.txt | xargs sed -i 's/a/b/'"
       },
       "cwd": "org_app",
       "expect": "not_allow"

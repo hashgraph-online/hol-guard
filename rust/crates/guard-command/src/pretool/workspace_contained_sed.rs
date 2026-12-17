@@ -1,15 +1,45 @@
 //! Sed may edit workspace files, but must not execute its input as commands.
 use super::super::contained_wrapper::output_filters::sed_script::workspace_script;
 /// Whether a segment runs no `sed` script that executes a command: a `sed`
-/// itself, or the `sed` a `find ... -exec sed ... {} +` runs over each file it
-/// found. Every other program passes.
+/// itself, the `sed` a `find ... -exec sed ... {} +` runs over each file it
+/// found, or the `sed` an `xargs` runs over the names it reads. Every other
+/// program passes.
 pub(super) fn segment_without_execution(name: &str, arguments: &[String]) -> bool {
     match name {
         "sed" | "gsed" => arguments_without_execution(arguments),
         "find" => crate::find_exec_sed(arguments)
             .is_none_or(|edit| arguments_without_execution(&edit[1..])),
+        "xargs" => crate::xargs_sed_edit(Some(name), arguments)
+            .is_none_or(|edit| arguments_without_execution(&edit[1..])),
         _ => true,
     }
+}
+
+/// Whether segment `index` is an `xargs sed` edit whose names the screens
+/// cannot bound: no rooted listing search feeds it directly, or a root of
+/// that search reaches the whole workspace, which a `find` edit is refused
+/// for as well.
+pub(super) fn xargs_edit_unbounded(
+    segments: &[crate::CommandSegmentV1],
+    index: usize,
+    workspace: &std::path::Path,
+    below: usize,
+) -> bool {
+    let Some(segment) = segments.get(index) else {
+        return false;
+    };
+    let name = segment
+        .executable
+        .as_deref()
+        .map(super::super::executable_basename);
+    if crate::xargs_sed_edit(name, &segment.arguments).is_none() {
+        return false;
+    }
+    crate::parser_xargs_edit::edit_targets(segments, index).is_none_or(|roots| {
+        roots
+            .iter()
+            .any(|root| super::removal::broad_target(root, workspace, below))
+    })
 }
 
 /// Execution commands/flags are GNU sed extensions, so screen the GNU argv
