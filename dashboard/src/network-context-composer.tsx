@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { AgentNetworkContextApprovalStaleError, fetchWithGuardAuth, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
@@ -135,14 +135,16 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   const fits = size <= noteByteLimit && noteFitsRelay(text, sender);
   const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = useRef(epoch);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const changed = currentEpoch.current !== epoch;
     currentEpoch.current = epoch;
-    if (binding || busy || !envelope || envelope.epoch === epoch) return;
+    if (binding || busy || !chosen || !workspace) return;
+    if (envelope ? envelope.epoch === epoch : !confirm || (!changed && !rekeyRequired)) return;
     setEnvelope(null);
     setExpiresAt("");
     setConfirm(false);
     setError("Cluster keys changed. Your draft is saved here. Review it again before sending.");
-  }, [epoch, binding, busy, envelope]);
+  }, [epoch, binding, busy, chosen, workspace, envelope, confirm, rekeyRequired]);
 
   function finish(approved: AgentNetworkContextApproval) {
     setFinished((previous) => new Set([...previous, approved.effect_digest]));
@@ -243,7 +245,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
       });
-      if (!stillReviewed()) {
+      if (!stillReviewed() || currentEpoch.current !== epoch) {
         // The approval can outlive this form. Refresh without starting delivery.
         onOutboxChange?.();
         if (composer.current) setError("Access changed during approval. Check pending sends before retrying.");

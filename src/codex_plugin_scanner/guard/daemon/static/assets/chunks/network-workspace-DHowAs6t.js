@@ -636,14 +636,16 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   const fits = size <= noteByteLimit && noteFitsRelay(text, sender);
   const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = reactExports.useRef(epoch);
-  reactExports.useEffect(() => {
+  reactExports.useLayoutEffect(() => {
+    const changed = currentEpoch.current !== epoch;
     currentEpoch.current = epoch;
-    if (binding || busy || !envelope || envelope.epoch === epoch) return;
+    if (binding || busy || !chosen || !workspace) return;
+    if (envelope ? envelope.epoch === epoch : !confirm || !changed && !rekeyRequired) return;
     setEnvelope(null);
     setExpiresAt("");
     setConfirm(false);
     setError("Cluster keys changed. Your draft is saved here. Review it again before sending.");
-  }, [epoch, binding, busy, envelope]);
+  }, [epoch, binding, busy, chosen, workspace, envelope, confirm, rekeyRequired]);
   function finish(approved) {
     setFinished((previous) => /* @__PURE__ */ new Set([...previous, approved.effect_digest]));
   }
@@ -738,7 +740,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
       });
-      if (!stillReviewed()) {
+      if (!stillReviewed() || currentEpoch.current !== epoch) {
         onOutboxChange?.();
         if (composer.current) setError("Access changed during approval. Check pending sends before retrying.");
         return;
