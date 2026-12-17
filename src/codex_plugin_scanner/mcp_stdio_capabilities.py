@@ -9,7 +9,7 @@ _DISCOVERY_FIELDS = ("tools", "resources", "prompts")
 
 
 class _RoundedFraction(float):
-    """Preserve a JSON fraction that would otherwise look like a whole number."""
+    """Preserve a JSON number that would change on a float round trip."""
 
     def __new__(cls, exact: Decimal) -> "_RoundedFraction":
         return super().__new__(cls, float(exact))

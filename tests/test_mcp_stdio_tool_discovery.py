@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.integrations.scanner_subprocess import ScannerProcessResult
-from codex_plugin_scanner.mcp_stdio_protocol import _complete_list_result, _tool_inventory
+from codex_plugin_scanner.mcp_stdio_protocol import _complete_list_result, _parse_mcp_messages, _tool_inventory
 from codex_plugin_scanner.mcp_stdio_verification import probe_mcp_stdio_server
 from codex_plugin_scanner.mcp_tool_schema import valid_tool_schemas
 from codex_plugin_scanner.verification import _prefixed_traces
@@ -126,10 +126,15 @@ def test_complete_replies_cannot_override_process_failure(tmp_path, monkeypatch,
     stdout = '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}}}}\n'
     stdout += '{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}'
     process = ScannerProcessResult(exit_code, stdout, "", timed_out=timeout)
-    monkeypatch.setattr(
-        "codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process", lambda *a, **k: process
-    )
+    attempts = []
+
+    def launch(_command, **kwargs):
+        attempts.append(json.loads(kwargs["input_text"])["method"])
+        return process if len(attempts) == 1 else ScannerProcessResult(0, stdout, "", timed_out=False)
+
+    monkeypatch.setattr("codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process", launch)
     cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+    assert attempts == ["server/discover"]
     discovery = next(case for case in cases if case.name.startswith("stdio discovery"))
     assert not discovery.passed and discovery.classification == "runtime"
     assert trace is not None and not trace.discovery_complete
@@ -224,6 +229,29 @@ def test_contract_digest_ignores_order_and_page_boundaries_but_tracks_same_count
         {"annotations": {"destructiveHint": True}},
     ):
         assert inventory([first | change, second])[0] != baseline[0]
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("0.0", "1e-400"),
+        ("1.0", "1.00000000000000001"),
+        ("0.5", "0.50000000000000001"),
+        ("9007199254740992.0", "9007199254740993.0"),
+    ],
+)
+def test_inventory_preserves_numeric_schema_changes_lost_by_float_rounding(before, after):
+    def digest(left, right):
+        schema = {"type": "object", "properties": {"amount": {"minimum": "LEFT", "maximum": "RIGHT"}}}
+        result = {"tools": [{"name": "fixture", "inputSchema": schema}]}
+        raw = json.dumps({"jsonrpc": "2.0", "id": 2, "result": result})
+        (message,) = _parse_mcp_messages(raw.replace('"LEFT"', left).replace('"RIGHT"', right))
+        return _tool_inventory({2: message}, [2])[0]
+
+    assert digest(before, before) != digest(after, before)
+    assert digest(before, after) != digest(after, before)
+    equivalent = "10e-401" if after == "1e-400" else after + "0"
+    assert digest(after, before) == digest(equivalent, before)
 
 
 def test_hints_never_infer_read_only_from_missing_invalid_or_conflicting_metadata():
