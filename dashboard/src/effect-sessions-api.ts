@@ -10,6 +10,8 @@ export type EffectSessionChanges = {
   created: number;
   replaced: number;
   unsettled: number;
+  /** When the latest contained call began, in milliseconds, or null when unknown. */
+  lastMs: number | null;
 };
 
 /** One session in `GET /v1/effects/sessions`, the same summary `hol-guard effects summary` prints. */
@@ -48,6 +50,11 @@ function time(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
+function seconds(value: unknown): number | null {
+  const at = time(value);
+  return at == null ? null : at * 1000;
+}
+
 function readChanges(value: unknown): EffectSessionChanges | null {
   if (!isRecord(value)) return null;
   const paths: Record<string, EffectPathSplit> = {};
@@ -58,7 +65,7 @@ function readChanges(value: unknown): EffectSessionChanges | null {
   }
   return {
     calls: count(value.calls), paths, created: count(value.created), replaced: count(value.replaced),
-    unsettled: count(value.unsettled),
+    unsettled: count(value.unsettled), lastMs: seconds(value.last_at),
   };
 }
 
@@ -77,6 +84,11 @@ export function readEffectSession(value: unknown): EffectSession | null {
     received: count(value.received),
     changes: readChanges(value.changes),
   };
+}
+
+/** When a session last did something: its latest connection or its latest contained call. */
+export function lastActive(session: EffectSession): number {
+  return Math.max(session.lastMs ?? 0, session.changes?.lastMs ?? 0);
 }
 
 /** Each session's effects. An older daemon without the route has none. */

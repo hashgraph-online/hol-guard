@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import type { EffectSession, EffectSessionChanges } from "./effect-sessions-api";
-import { fetchEffectSessions } from "./effect-sessions-api";
+import { fetchEffectSessions, lastActive } from "./effect-sessions-api";
 
 /** How many sessions the panel shows, newest first. */
 const SHOWN_SESSIONS = 5;
 /** How many hosts a session names before the rest are only counted. */
 const NAMED_HOSTS = 3;
+/** How often the panel reads again while it is open. */
+const REFRESH_MS = 30_000;
 
 const PATH_CLASS: Record<string, string> = {
   workspace: "workspace files",
@@ -39,7 +41,9 @@ function hosts(session: EffectSession): string | null {
 
 function changed(changes: EffectSessionChanges | null): string | null {
   if (changes == null || changes.calls === 0) return null;
-  const parts = Object.entries(changes.paths).map(([name, split]) => {
+  const counted = Object.entries(changes.paths).filter(([, split]) => split.created + split.replaced > 0);
+  if (counted.length === 0) return null;
+  const parts = counted.map(([name, split]) => {
     const label = PATH_CLASS[name] ?? `${name} files`;
     return `${split.created + split.replaced} ${label} (${split.created} new, ${split.replaced} replaced or removed)`;
   });
@@ -47,18 +51,41 @@ function changed(changes: EffectSessionChanges | null): string | null {
 }
 
 function title(session: EffectSession): string {
-  if (session.firstMs == null) return "Session with no network use";
-  return `Session started ${new Date(session.firstMs).toLocaleString()}`;
+  if (session.firstMs != null) return `Session started ${new Date(session.firstMs).toLocaleString()}`;
+  const last = session.changes?.lastMs;
+  if (last != null) return `Session with no network use, last run ${new Date(last).toLocaleString()}`;
+  return "Session with no network use";
+}
+
+function recorded(session: EffectSession): string | null {
+  const classes = Object.entries(session.effects).filter(([, count]) => count > 0)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (classes.length === 0) return null;
+  const named = classes.slice(0, NAMED_HOSTS).map(([name, count]) => `${name} (${count})`).join(", ");
+  const more = classes.length > NAMED_HOSTS ? ` and ${classes.length - NAMED_HOSTS} more` : "";
+  const sum = classes.reduce((value, [, count]) => value + count, 0);
+  return `Recorded ${plural(sum, "effect", "effects")}: ${named}${more}.`;
+}
+
+type Every = (task: () => void, ms: number) => () => void;
+const intervals: Every = (task, ms) => {
+  const id = setInterval(task, ms);
+  return () => clearInterval(id);
+};
+
+/** Run `read` now and every `everyMs` after, until the returned stop is called. */
+export function keepReading(read: () => void, everyMs: number, every: Every = intervals): () => void {
+  read();
+  return every(read, everyMs);
 }
 
 function SessionRow(props: { session: EffectSession }) {
   const { session } = props;
   const refused = total(session.refusals);
-  const held = total(session.effects);
   const lines = [
     hosts(session),
     refused > 0 ? `Guard refused ${plural(refused, "connection", "connections")}.` : null,
-    held > 0 ? `Guard held ${plural(held, "effect", "effects")} for review.` : null,
+    recorded(session),
     session.sent + session.received > 0 ? `Sent ${bytes(session.sent)}, received ${bytes(session.received)}.` : null,
     changed(session.changes),
     session.changes != null && session.changes.unsettled > 0
@@ -80,7 +107,7 @@ function SessionRow(props: { session: EffectSession }) {
 }
 
 function newestFirst(sessions: EffectSession[]): EffectSession[] {
-  return [...sessions].sort((a, b) => (b.lastMs ?? 0) - (a.lastMs ?? 0));
+  return [...sessions].sort((a, b) => lastActive(b) - lastActive(a));
 }
 
 /** What recent agent sessions did through Guard's box. Renders nothing while there are none. */
@@ -91,15 +118,24 @@ export function EffectSessionsPanel(props: { load?: typeof fetchEffectSessions; 
   const load = props.load ?? fetchEffectSessions;
   useEffect(() => {
     let alive = true;
-    load().then((next) => {
-      if (!alive) return;
-      setSessions(next);
-      setError(null);
-    }, (failure: unknown) => {
-      if (alive) setError(failure instanceof Error ? failure.message : "Session effects could not be loaded.");
-    });
+    let reading = false;
+    const read = () => {
+      if (reading) return;
+      reading = true;
+      load().then((next) => {
+        if (!alive) return;
+        setSessions(next);
+        setError(null);
+      }, (failure: unknown) => {
+        if (alive) setError(failure instanceof Error ? failure.message : "Session effects could not be loaded.");
+      }).finally(() => {
+        reading = false;
+      });
+    };
+    const stop = keepReading(read, REFRESH_MS);
     return () => {
       alive = false;
+      stop();
     };
   }, [load, generation]);
   if (sessions.length === 0 && error == null) return null;

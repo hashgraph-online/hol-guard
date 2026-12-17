@@ -13788,10 +13788,10 @@ function providerCapabilityText(capability) {
   return CAPABILITY_TEXT[capability] ?? "Provider check";
 }
 function checkedAgo(observedAtMs, nowMs) {
-  const seconds = Math.max(0, Math.floor((nowMs - observedAtMs) / 1e3));
-  if (seconds < 5) return "checked just now";
-  if (seconds < 60) return `checked ${seconds} s ago`;
-  const minutes = Math.floor(seconds / 60);
+  const seconds2 = Math.max(0, Math.floor((nowMs - observedAtMs) / 1e3));
+  if (seconds2 < 5) return "checked just now";
+  if (seconds2 < 60) return `checked ${seconds2} s ago`;
+  const minutes = Math.floor(seconds2 / 60);
   if (minutes < 60) return `checked ${minutes} min ago`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `checked ${hours} h ago`;
@@ -24978,11 +24978,11 @@ function approvalGateIsLocked(gate, nowMs = Date.now()) {
 function approvalGateRequiredForResolution(gate, action, scope) {
   return gate?.enabled === true && (action === "allow" || scope === "global" || gate.strict_all_decisions === true);
 }
-function approvalGateCooldownLabel(seconds) {
-  if (seconds === 0) return "Every approval";
-  if (seconds === 900) return "15 minutes";
-  if (seconds === 3600) return "1 hour";
-  return `${seconds} seconds`;
+function approvalGateCooldownLabel(seconds2) {
+  if (seconds2 === 0) return "Every approval";
+  if (seconds2 === 900) return "15 minutes";
+  if (seconds2 === 3600) return "1 hour";
+  return `${seconds2} seconds`;
 }
 function requiresApprovalPasswordPrompt(cooldownActive, strictAllDecisions, selectedScope) {
   if (selectedScope === "global") {
@@ -31916,7 +31916,7 @@ function AppListCard({ harness, items, onSelect }) {
   const allowed = items.filter((r) => guardActionDisposition(r.policy_decision) === "allowed").length;
   const blocked = items.filter((r) => guardActionDisposition(r.policy_decision) === "blocked").length;
   const reviewed = items.filter((r) => guardActionDisposition(r.policy_decision) === "reviewed").length;
-  const lastActive = items[0]?.timestamp;
+  const lastActive2 = items[0]?.timestamp;
   const color = harnessColor(harness);
   const handleClick = reactExports.useCallback(() => onSelect(harness), [harness, onSelect]);
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -31945,9 +31945,9 @@ function AppListCard({ harness, items, onSelect }) {
             blocked,
             " stopped"
           ] }),
-          lastActive && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs text-slate-400", children: [
+          lastActive2 && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs text-slate-400", children: [
             "Last active ",
-            formatRelativeTime(lastActive)
+            formatRelativeTime(lastActive2)
           ] })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniChevronRight, { className: "h-4 w-4 text-slate-300 shrink-0", "aria-hidden": "true" })
@@ -46080,6 +46080,10 @@ function counts(value) {
 function time(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
 }
+function seconds(value) {
+  const at = time(value);
+  return at == null ? null : at * 1e3;
+}
 function readChanges(value) {
   if (!isRecord$2(value)) return null;
   const paths = {};
@@ -46093,7 +46097,8 @@ function readChanges(value) {
     paths,
     created: count(value.created),
     replaced: count(value.replaced),
-    unsettled: count(value.unsettled)
+    unsettled: count(value.unsettled),
+    lastMs: seconds(value.last_at)
   };
 }
 function readEffectSession(value) {
@@ -46112,6 +46117,9 @@ function readEffectSession(value) {
     changes: readChanges(value.changes)
   };
 }
+function lastActive(session) {
+  return Math.max(session.lastMs ?? 0, session.changes?.lastMs ?? 0);
+}
 async function fetchEffectSessions() {
   const response = await fetchGuardApi("/v1/effects/sessions");
   if (response.status === 404) return [];
@@ -46123,6 +46131,7 @@ async function fetchEffectSessions() {
 }
 const SHOWN_SESSIONS = 5;
 const NAMED_HOSTS = 3;
+const REFRESH_MS = 3e4;
 const PATH_CLASS = {
   workspace: "workspace files",
   repository_metadata: "Git metadata files",
@@ -46149,24 +46158,43 @@ function hosts(session) {
 }
 function changed(changes) {
   if (changes == null || changes.calls === 0) return null;
-  const parts = Object.entries(changes.paths).map(([name, split2]) => {
+  const counted = Object.entries(changes.paths).filter(([, split2]) => split2.created + split2.replaced > 0);
+  if (counted.length === 0) return null;
+  const parts = counted.map(([name, split2]) => {
     const label = PATH_CLASS[name] ?? `${name} files`;
     return `${split2.created + split2.replaced} ${label} (${split2.created} new, ${split2.replaced} replaced or removed)`;
   });
   return `Changed ${parts.join("; ")} in ${plural(changes.calls, "contained call", "contained calls")}.`;
 }
 function title(session) {
-  if (session.firstMs == null) return "Session with no network use";
-  return `Session started ${new Date(session.firstMs).toLocaleString()}`;
+  if (session.firstMs != null) return `Session started ${new Date(session.firstMs).toLocaleString()}`;
+  const last = session.changes?.lastMs;
+  if (last != null) return `Session with no network use, last run ${new Date(last).toLocaleString()}`;
+  return "Session with no network use";
+}
+function recorded(session) {
+  const classes = Object.entries(session.effects).filter(([, count2]) => count2 > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (classes.length === 0) return null;
+  const named = classes.slice(0, NAMED_HOSTS).map(([name, count2]) => `${name} (${count2})`).join(", ");
+  const more = classes.length > NAMED_HOSTS ? ` and ${classes.length - NAMED_HOSTS} more` : "";
+  const sum = classes.reduce((value, [, count2]) => value + count2, 0);
+  return `Recorded ${plural(sum, "effect", "effects")}: ${named}${more}.`;
+}
+const intervals = (task, ms) => {
+  const id2 = setInterval(task, ms);
+  return () => clearInterval(id2);
+};
+function keepReading(read, everyMs, every = intervals) {
+  read();
+  return every(read, everyMs);
 }
 function SessionRow(props) {
   const { session } = props;
   const refused = total(session.refusals);
-  const held = total(session.effects);
   const lines = [
     hosts(session),
     refused > 0 ? `Guard refused ${plural(refused, "connection", "connections")}.` : null,
-    held > 0 ? `Guard held ${plural(held, "effect", "effects")} for review.` : null,
+    recorded(session),
     session.sent + session.received > 0 ? `Sent ${bytes(session.sent)}, received ${bytes(session.received)}.` : null,
     changed(session.changes),
     session.changes != null && session.changes.unsettled > 0 ? `${plural(session.changes.unsettled, "path was", "paths were")} kept before a run and not yet narrowed to what it changed.` : null
@@ -46181,7 +46209,7 @@ function SessionRow(props) {
   ] });
 }
 function newestFirst(sessions) {
-  return [...sessions].sort((a, b) => (b.lastMs ?? 0) - (a.lastMs ?? 0));
+  return [...sessions].sort((a, b) => lastActive(b) - lastActive(a));
 }
 function EffectSessionsPanel(props) {
   const [sessions, setSessions] = reactExports.useState(props.initial ?? []);
@@ -46190,15 +46218,24 @@ function EffectSessionsPanel(props) {
   const load = props.load ?? fetchEffectSessions;
   reactExports.useEffect(() => {
     let alive = true;
-    load().then((next) => {
-      if (!alive) return;
-      setSessions(next);
-      setError(null);
-    }, (failure2) => {
-      if (alive) setError(failure2 instanceof Error ? failure2.message : "Session effects could not be loaded.");
-    });
+    let reading = false;
+    const read = () => {
+      if (reading) return;
+      reading = true;
+      load().then((next) => {
+        if (!alive) return;
+        setSessions(next);
+        setError(null);
+      }, (failure2) => {
+        if (alive) setError(failure2 instanceof Error ? failure2.message : "Session effects could not be loaded.");
+      }).finally(() => {
+        reading = false;
+      });
+    };
+    const stop = keepReading(read, REFRESH_MS);
     return () => {
       alive = false;
+      stop();
     };
   }, [load, generation]);
   if (sessions.length === 0 && error == null) return null;
