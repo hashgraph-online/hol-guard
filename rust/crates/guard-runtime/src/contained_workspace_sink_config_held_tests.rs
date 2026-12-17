@@ -48,6 +48,19 @@ impl Git for FakeGit {
                     (0, values.concat())
                 })
             }
+            ["check-ref-format", name] => Some((i32::from(name.contains('~')), String::new())),
+            ["remote", "add", name, url] => {
+                self.writes
+                    .borrow_mut()
+                    .push(arguments.iter().map(|word| (*word).to_owned()).collect());
+                let mut local = self.local.borrow_mut();
+                local.push((format!("remote.{name}.url"), (*url).to_owned()));
+                local.push((
+                    format!("remote.{name}.fetch"),
+                    format!("+refs/heads/*:refs/remotes/{name}/*"),
+                ));
+                Some((0, String::new()))
+            }
             ["config", "--local", key, value] => {
                 self.writes
                     .borrow_mut()
@@ -102,9 +115,16 @@ impl EffectRelease for Answers {
 }
 
 fn change(key: &str, value: &str) -> Change {
-    Change {
+    Change::Set {
         key: key.to_owned(),
         value: value.to_owned(),
+    }
+}
+
+fn remote(name: &str, url: &str) -> Change {
+    Change::AddRemote {
+        name: name.to_owned(),
+        url: url.to_owned(),
     }
 }
 
@@ -275,19 +295,83 @@ fn a_value_already_in_place_needs_no_review() {
 #[test]
 fn binds_always_allow_to_the_setting_and_allow_once_to_the_diff() {
     let wanted = change("core.hookspath", "tools/hooks");
-    let from_none = binding("/work/example/.git", &wanted, &[]).unwrap();
-    let from_old = binding("/work/example/.git", &wanted, &[".githooks".to_owned()]).unwrap();
-    let other_repo = binding("/work/other/.git", &wanted, &[]).unwrap();
+    let unset = [("core.hookspath".to_owned(), Vec::new())];
+    let set = [("core.hookspath".to_owned(), vec![".githooks".to_owned()])];
+    let from_none = binding("/work/example/.git", &wanted, &unset).unwrap();
+    let from_old = binding("/work/example/.git", &wanted, &set).unwrap();
+    let other_repo = binding("/work/other/.git", &wanted, &unset).unwrap();
     let other_value = binding(
         "/work/example/.git",
         &change("core.hookspath", "elsewhere"),
-        &[],
+        &unset,
     )
     .unwrap();
+    let as_remote = binding("/work/example/.git", &remote("core", "tools/hooks"), &unset).unwrap();
+    assert_ne!(from_none.key, as_remote.key);
     assert_eq!(from_none.key, from_old.key);
     assert_ne!(from_none.digest, from_old.digest);
     assert_ne!(from_none.key, other_repo.key);
     assert_ne!(from_none.key, other_value.key);
+}
+
+#[test]
+fn reads_one_plain_remote_add() {
+    assert_eq!(
+        request("git remote add upstream-org https://example.invalid/r.git"),
+        Some(remote("upstream-org", "https://example.invalid/r.git"))
+    );
+    for command in [
+        "git remote add -f upstream https://example.invalid/r.git",
+        "git remote add --mirror=fetch upstream https://example.invalid/r.git",
+        "git remote add upstream",
+        "git remote set-url origin https://example.invalid/r.git",
+        "git remote add -x https://example.invalid/r.git",
+        "git remote add .hidden https://example.invalid/r.git",
+        "git remote add a..b https://example.invalid/r.git",
+        "git remote add tokens https://example.invalid/r.git",
+        "git remote add upstream https://user:pass@example.invalid/r.git",
+    ] {
+        assert_eq!(request(command), None, "{command}");
+    }
+}
+
+#[test]
+fn holds_and_applies_a_new_remote() {
+    let wanted = remote("upstream", "https://example.invalid/r.git");
+    let git = FakeGit::with(&[]);
+    let releaser = Answers::default();
+    assert_eq!(settle(&git, &releaser, "session-a", &wanted), Outcome::Held);
+    let asked = releaser.asked.lock().unwrap();
+    assert_eq!(asked[0].preview.operation, "remote add");
+    assert_eq!(
+        asked[0].preview.items,
+        vec![
+            "+ remote.upstream.url = https://example.invalid/r.git".to_owned(),
+            "+ remote.upstream.fetch = +refs/heads/*:refs/remotes/upstream/*".to_owned()
+        ]
+    );
+    let releaser = Answers::answering(Release::Once);
+    assert_eq!(
+        settle(&git, &releaser, "session-a", &wanted),
+        Outcome::Applied
+    );
+    assert_eq!(
+        git.writes.borrow().as_slice(),
+        [["remote", "add", "upstream", "https://example.invalid/r.git"]]
+    );
+}
+
+#[test]
+fn leaves_an_existing_remote_to_git() {
+    let wanted = remote("upstream", "https://example.invalid/r.git");
+    let git = FakeGit::with(&[("remote.upstream.url", "https://example.invalid/old.git")]);
+    let releaser = Answers::answering(Release::Always);
+    assert_eq!(
+        settle(&git, &releaser, "session-a", &wanted),
+        Outcome::Refused
+    );
+    assert!(git.writes.borrow().is_empty());
+    assert!(releaser.asked.lock().unwrap().is_empty());
 }
 
 #[test]

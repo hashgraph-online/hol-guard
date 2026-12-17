@@ -116,16 +116,17 @@ because it cannot write `.git/config` or `.git/config.worktree`. A regression te
   agent sessions and the preview is a small diff.
 - The `git config` held crossing shipped with GSB-T142's second part. When git in the box prints
   "could not lock config file" and the command Guard reviewed is one plain `git config [--local]
-  <key> <value>` or `git config set [--local] <key> <value>` call, the sink binds the change to its
-  diff as class `host-trigger.write.held`. The key is the repository, the key and the new value, so
-  Always allow covers exactly that setting in that repository. The payload is the value it
+  <key> <value>` or `git config set [--local] <key> <value>` call, or one plain `git remote add
+  <name> <url>`, the sink binds the change to its diff as class `host-trigger.write.held`. The key is
+  the repository and the change, so Always allow covers exactly that setting in that repository. The payload is the value it
   replaces, so Allow once covers exactly that diff. A saved answer or a mission grant applies the
   change on the host with the trusted git, and the command then exits 0. Otherwise the sink records
   a review offering both choices, previewed as the key's old and new lines, and the identical
   command run again after it is allowed applies it. An unattended host records nothing. Keys that
   name a credential, values with a control character or a URL's user information, and keys that
-  already hold several values are never offered. `remote add`, hooks and attribute files are still
-  refused: the box lets none of their content through, so there is no diff to bind.
+  already hold several values are never offered, and a remote that already exists is left to git's
+  own error. Hooks and attribute files are still refused: the box lets none of their content
+  through, so there is no diff to bind.
 - The deny is the same mechanism the box already uses, so it adds no entry latency.
 
 ## Alternatives considered
