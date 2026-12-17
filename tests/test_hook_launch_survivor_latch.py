@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -69,15 +68,18 @@ def test_a_later_contained_launch_does_not_clear_an_unsettled_survivor(monkeypat
 
 @pytest.mark.skipif(os.name == "nt", reason="the stop probe is POSIX only")
 def test_the_latch_clears_once_the_survivor_is_confirmed_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
-    holder = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    unsettled = {**_ANSWER, "containment_failed": True, "quarantine_settled": False, "survivors": [holder.pid]}
+    pid = os.getpid()
+    unsettled = {**_ANSWER, "containment_failed": True, "quarantine_settled": False, "survivors": [pid]}
     _run(monkeypatch, unsettled)
+    replies = iter([None, {"stopped": [pid, pid + 1]}, {"stopped": [pid]}])
+
+    def check(operation: dict[str, object], **kwargs: object) -> dict[str, object] | None:
+        assert operation == {"op": "check_survivors", "pids": [pid]}
+        return next(replies)
+
+    monkeypatch.setattr(launch, "native_launcher_call", check)
     assert launch.hook_processes_contained() is False
-    holder.kill()
-    holder.wait()
-    deadline = time.monotonic() + 5
-    while not launch.hook_processes_contained() and time.monotonic() < deadline:
-        time.sleep(0.02)
+    assert launch.hook_processes_contained() is False
     assert launch.hook_processes_contained() is True
     assert _run(monkeypatch, dict(_ANSWER)).containment_failed is False
 

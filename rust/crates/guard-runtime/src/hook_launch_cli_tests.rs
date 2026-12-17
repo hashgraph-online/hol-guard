@@ -5,6 +5,25 @@ fn request(text: &str) -> Request {
 }
 
 #[cfg(unix)]
+#[test]
+fn survivor_check_confirms_only_reaped_processes() {
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", "exit 0"])
+        .spawn()
+        .unwrap();
+    let stopped = child.id();
+    assert!(child.wait().unwrap().success());
+    let result = answer(
+        request(
+            &json!({"op": "check_survivors", "pids": [stopped, std::process::id(), 0, u32::MAX]})
+                .to_string(),
+        ),
+        Arc::new(AtomicBool::new(false)),
+    );
+    assert_eq!(result, json!({"stopped": [stopped]}));
+}
+
+#[cfg(unix)]
 fn launch(command: &[&str], input: &str, timeout_millis: u64, extra: &str) -> Value {
     let dir = std::env::temp_dir();
     let body = json!({

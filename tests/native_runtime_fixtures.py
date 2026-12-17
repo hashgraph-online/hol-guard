@@ -716,8 +716,8 @@ def _hook_launcher_is_the_built_runtime(monkeypatch: pytest.MonkeyPatch) -> None
         return
     from codex_plugin_scanner.guard import codex_hook_launch_runtime, codex_hook_windows_job
 
-    def built_runtime(launcher: str | os.PathLike[str] | None = None) -> str | None:
-        del launcher
+    def built_runtime(launcher: str | os.PathLike[str] | None = None, *, deadline: float | None = None) -> str | None:
+        del launcher, deadline
         return _BUILT_RUNTIME
 
     monkeypatch.setattr(codex_hook_launch_runtime, "native_launcher_path", built_runtime)
