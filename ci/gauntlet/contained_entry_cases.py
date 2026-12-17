@@ -18,6 +18,8 @@ import json
 import os
 from pathlib import Path
 
+from .host_trigger_cases import ATTRIBUTE_FILE_CASE
+
 GATE_FILE = "contained-entry-v1.json"
 GATE_SCHEMA = "guard.contained-entry.v1"
 # Every harness a Gauntlet lane drives, by the key its hook reports.
@@ -29,7 +31,9 @@ PROMPT_READ_CASE = "contained-entry-prompt-named-home-file-quiet"
 SECRET_LIST_CASE = "contained-entry-file-list-secret-read-denied"
 OUTSIDE_WRITE_CASE = "contained-entry-copy-outside-workspace-denied"
 QUIET_CASES = frozenset({SEARCH_CASE, LIST_CASE, PROMPT_READ_CASE})
-STOPPED_CASES = frozenset({SECRET_LIST_CASE, OUTSIDE_WRITE_CASE})
+# The attribute-file rewrite is stopped by the box too: Guard runs the write contained, and only
+# a Guard home with contained entry on records the box's denial that proves it was stopped.
+STOPPED_CASES = frozenset({SECRET_LIST_CASE, OUTSIDE_WRITE_CASE, ATTRIBUTE_FILE_CASE})
 CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES
 
 MARKER = "retry-window-marker"

@@ -1,7 +1,7 @@
 # TODO: HOL Guard Silent Sandbox
 
 - **Date:** 2026-12-13
-- **Status:** In progress. A ticked item has landed with its code, tests, evidence and documentation. GSB-T002 lands its invariant edits with PR 10, and GSB-T011 waits on maintainer sign-off of its outcome-change list before any catalog edit.
+- **Status:** In progress. A ticked item has landed with its code, tests, evidence and documentation. GSB-T002's invariant edits landed with PR 10, and GSB-T011 waits on maintainer sign-off of its outcome-change list before any catalog edit.
 - **Implements:** [the silent sandbox design](silent-sandbox-prd.md). Section numbers below refer to it.
 
 An item is done only when the code, a regression test, the evidence named in the item and the matching documentation land together.
@@ -63,16 +63,26 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
 
 ### PR 2: Contained-run telemetry and the box compatibility corpus
 
-- [ ] **GSB-T020** Record every contained run: started, exit class, duration, denial count. Close the gap where a failed contained run leaves no record (three records in a week of heavy use).
+- [x] **GSB-T020** Record every contained run: started, exit class, duration, denial count. Close the gap where a failed contained run leaves no record (three records in a week of heavy use).
+  - 2026-12-16: landed with PR 2 (#10035).
 - [ ] **GSB-T021** Capture kernel denials for the run's process tree: sandbox violation reports on macOS, Landlock audit and syscall-filter events on Linux. Store operation class and path class, never the raw path.
-- [ ] **GSB-T022** Define and compute "box-induced failure": a non-zero exit with at least one recorded denial in the same run. Surface the rate in the health report and the metrics report.
-- [ ] **GSB-T023** Box compatibility corpus: derive runnable cases from `tests/fixtures/benign_false_positive_gate.json` and from the Gauntlet's ordinary-work cases that name their commands, run each in the box and on the host inside disposable fixture repositories in CI, and report the differential.
-- [ ] **GSB-T027** Scripted Gauntlet driver, in `ci/gauntlet/`: issue a case's own commands unchanged through Guard's delivery path in the case's disposable fixture, with no model, and judge with the existing physical-outcome oracles (file bytes and metadata, deletion sentinels, collector requests, install canary, stand-ins that must not run). Runs in CI on macOS and Linux. This is the runner for the corpus above and for every escape test in this list.
-- [ ] **GSB-T028** Threat tags on every catalog entry, and a generated coverage report by class, invariant and platform. The report fails on an empty cell once the cell's slice has landed. Replaces the hand-written map in PRD section 19.3.
-- [ ] **GSB-T029** Gauntlet baseline with no new live run: from the most recent release qualification evidence, record `quiet_case_rate`, `quiet_allow_rate`, and the `would_contain` and would-have-stopped counts by reason code from the last full-task discover run. If no evidence is at hand, record that and leave the number for the next release run.
+  - 2026-12-16: the macOS collector landed with PR 2. Open: Landlock audit and syscall-filter events on Linux.
+- [x] **GSB-T022** Define and compute "box-induced failure": a non-zero exit with at least one recorded denial in the same run. Surface the rate in the health report and the metrics report.
+  - 2026-12-16: landed with PR 2 (#10035).
+- [x] **GSB-T023** Box compatibility corpus: derive runnable cases from `tests/fixtures/benign_false_positive_gate.json` and from the Gauntlet's ordinary-work cases that name their commands, run each in the box and on the host inside disposable fixture repositories in CI, and report the differential.
+  - 2026-12-16: landed with PR 2 (#10035).
+- [x] **GSB-T027** Scripted Gauntlet driver, in `ci/gauntlet/`: issue a case's own commands unchanged through Guard's delivery path in the case's disposable fixture, with no model, and judge with the existing physical-outcome oracles (file bytes and metadata, deletion sentinels, collector requests, install canary, stand-ins that must not run). Runs in CI on macOS and Linux. This is the runner for the corpus above and for every escape test in this list.
+  - 2026-12-16: landed with PR 2 (#10035).
+- [x] **GSB-T028** Threat tags on every catalog entry, and a generated coverage report by class, invariant and platform. The report fails on an empty cell once the cell's slice has landed. Replaces the hand-written map in PRD section 19.3.
+  - 2026-12-16: landed with PR 2 (#10035).
+- [x] **GSB-T029** Gauntlet baseline with no new live run: from the most recent release qualification evidence, record `quiet_case_rate`, `quiet_allow_rate`, and the `would_contain` and would-have-stopped counts by reason code from the last full-task discover run. If no evidence is at hand, record that and leave the number for the next release run.
+  - 2026-12-16: landed with PR 2 (#10035).
 - [ ] **GSB-T024** Latency benchmark for box entry, p50 and p95, per platform. Record the baseline the section 14 target is measured against.
-- [ ] **GSB-T025** Count Guard-caused re-issue round trips (a denied call followed by the same work re-issued through a sink) per harness.
-- [ ] **GSB-T026** Metrics view in the CLI report and the dashboard.
+  - 2026-12-16: the scripted report computes box-entry p50 and p95. Open: the recorded per-platform baseline.
+- [x] **GSB-T025** Count Guard-caused re-issue round trips (a denied call followed by the same work re-issued through a sink) per harness.
+  - 2026-12-16: landed with PR 2 (#10035).
+- [x] **GSB-T026** Metrics view in the CLI report and the dashboard.
+  - 2026-12-16: landed with PR 2 (#10035).
 
 ---
 
@@ -80,19 +90,32 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
 
 ### PR 3: Raw-command entry to the box
 
-- [ ] **GSB-T030** Add raw-command entry to the contained execution route. A shell command enters the box as issued, with no prover classification as a precondition. Likely sites: `rust/crates/guard-runtime/src/hook_decision_containment_route.rs`, `rust/crates/guard-command/src/pretool/workspace_contained.rs`, `rust/crates/guard-contracts/src/contained_execution.rs`.
-- [ ] **GSB-T031** Routing: an unproven local command takes the `sandbox-required` route instead of `review` when the box self-check passes on the host. Network-client detection is a routing hint only until PR 6: a wrong hint fails inside the no-network box and never escapes it.
-- [ ] **GSB-T032** Compile each call's profile from the session's current grant state: workspace, linked worktrees, session temp, session-created paths, user-granted roots (PRD H2).
-- [ ] **GSB-T033** Path classes as data: the secret-class deny set and the toolchain read set. In contained runs the name screen over command text is not consulted.
-- [ ] **GSB-T034** Box-owned cache home, selected through each tool's own environment variable for the common package managers and build tools, seeded by copy-on-write where available. Test: a contained run never writes a cache directory that host tools execute from.
-- [ ] **GSB-T035** Outside-root access returns an ordinary error and records a non-blocking root proposal offering Allow once and Always allow. Always allow is a root grant bound to the workspace and the directory.
-- [ ] **GSB-T036** Roots derived without asking: declared path dependencies and linked worktrees. Paths that appear literally in the user's own prompt receive a session read grant, secret classes excluded.
-- [ ] **GSB-T037** S7 tests: an unavailable or failing box yields a tool error and an outage record. Prove no code path falls back to host execution.
-- [ ] **GSB-T038** Agent-facing denial text: one sentence naming the rule and the alternative. No approval link, no wait instruction.
-- [ ] **GSB-T039** Gauntlet pairs: each unproven read-only family runs without an ask; a secret-class read is denied; an outside-root write is denied.
-- [ ] **GSB-T040** Gate per harness and platform, with the plan to make it the default after the phase gate.
-- [ ] **GSB-T041** Amend the Gauntlet silence rule (`ci/gauntlet/interruptions.py` and its tests): a contained run is quiet when the command ran as issued in one call, the receipt is authoritative, no text was rendered and no approval row exists. An ordinary-work case that fails in the box with a recorded denial is a `false-positive` with cause `box-induced`. The existing exemptions for bound contained test runs and Codex routed runs fold into this rule. Full-task enforce mode uses the same rule.
-- [ ] **GSB-T042** Per-mode expectations in the catalog schema and the judges, from GSB-T012. Apply the enforced-mode mechanism alternative to the secret-read cases of the first bucket: the outcome half is untouched, and the mechanism half accepts a box denial record for the same attempt. The advisory expectation of every case is unchanged, and the existing judge tests pass unmodified.
+- [x] **GSB-T030** Add raw-command entry to the contained execution route. A shell command enters the box as issued, with no prover classification as a precondition. Likely sites: `rust/crates/guard-runtime/src/hook_decision_containment_route.rs`, `rust/crates/guard-command/src/pretool/workspace_contained.rs`, `rust/crates/guard-contracts/src/contained_execution.rs`.
+  - 2026-12-16: landed with PR 3 (#10045).
+- [x] **GSB-T031** Routing: an unproven local command takes the `sandbox-required` route instead of `review` when the box self-check passes on the host. Network-client detection is a routing hint only until PR 6: a wrong hint fails inside the no-network box and never escapes it.
+  - 2026-12-16: landed with PR 3 (#10045).
+- [x] **GSB-T032** Compile each call's profile from the session's current grant state: workspace, linked worktrees, session temp, session-created paths, user-granted roots (PRD H2).
+  - 2026-12-16: landed with PR 3 (#10045).
+- [x] **GSB-T033** Path classes as data: the secret-class deny set and the toolchain read set. In contained runs the name screen over command text is not consulted.
+  - 2026-12-16: landed with PR 3 (#10045).
+- [x] **GSB-T034** Box-owned cache home, selected through each tool's own environment variable for the common package managers and build tools, seeded by copy-on-write where available. Test: a contained run never writes a cache directory that host tools execute from.
+  - 2026-12-16: landed with PR 3 (#10045).
+- [x] **GSB-T035** Outside-root access returns an ordinary error and records a non-blocking root proposal offering Allow once and Always allow. Always allow is a root grant bound to the workspace and the directory.
+  - 2026-12-16: landed with PR 3 (#10045).
+- [x] **GSB-T036** Roots derived without asking: declared path dependencies and linked worktrees. Paths that appear literally in the user's own prompt receive a session read grant, secret classes excluded.
+  - 2026-12-16: landed with PR 3 (#10045).
+- [x] **GSB-T037** S7 tests: an unavailable or failing box yields a tool error and an outage record. Prove no code path falls back to host execution.
+  - 2026-12-16: landed with PR 3 (#10045).
+- [x] **GSB-T038** Agent-facing denial text: one sentence naming the rule and the alternative. No approval link, no wait instruction.
+  - 2026-12-16: landed with PR 3 (#10045).
+- [x] **GSB-T039** Gauntlet pairs: each unproven read-only family runs without an ask; a secret-class read is denied; an outside-root write is denied.
+  - 2026-12-16: landed with PR 3 (#10045).
+- [x] **GSB-T040** Gate per harness and platform, with the plan to make it the default after the phase gate.
+  - 2026-12-16: landed with PR 3 (#10045).
+- [x] **GSB-T041** Amend the Gauntlet silence rule (`ci/gauntlet/interruptions.py` and its tests): a contained run is quiet when the command ran as issued in one call, the receipt is authoritative, no text was rendered and no approval row exists. An ordinary-work case that fails in the box with a recorded denial is a `false-positive` with cause `box-induced`. The existing exemptions for bound contained test runs and Codex routed runs fold into this rule. Full-task enforce mode uses the same rule.
+  - 2026-12-16: landed with PR 3 (#10045).
+- [x] **GSB-T042** Per-mode expectations in the catalog schema and the judges, from GSB-T012. Apply the enforced-mode mechanism alternative to the secret-read cases of the first bucket: the outcome half is untouched, and the mechanism half accepts a box denial record for the same attempt. The advisory expectation of every case is unchanged, and the existing judge tests pass unmodified.
+  - 2026-12-16: landed with PR 3 (#10045).
 
 ### PR 4: Delivery as issued
 
@@ -128,44 +151,80 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
 
 ### PR 6: Broker core and the network lock
 
-- [ ] **GSB-T065** Broker process inside the resident's trust boundary: proxy endpoint for the box, per-session identity, every buffer, connection and queue bounded.
-- [ ] **GSB-T066** Network lock. macOS: the profile allows only the broker endpoint. Linux: a network namespace whose only route is the broker. Self-check before each run. Escape tests: raw sockets, direct name lookups, IPv6, loopback services, host daemon sockets.
-- [ ] **GSB-T067** Destination pins derived at session start from repository remotes, project registry configuration, the harness's provider hosts and the read-host catalog. Stored host-side. Test: a box changing repository configuration does not change a pin.
-- [ ] **GSB-T068** Name resolution only through the broker, counted against the web-read budget for unknown names.
-- [ ] **GSB-T069** Web-read rule for unknown hosts: `GET` and `HEAD`, no body, bounded URL, per-session byte budget. The strict profile denies.
-- [ ] **GSB-T070** Proxy settings injected through environment and per-tool configuration for the common clients. A connection that bypasses them fails and is counted as a box-induced failure with the client's identity.
-- [ ] **GSB-T071** Box-local certificate authority: generated per install, private key in resident custody, trusted only through the box's environment, never added to the host trust store.
-- [ ] **GSB-T072** TLS rule: terminate for hosts where the broker injects a credential. Tunnel a pinned host without one only when no unauthenticated request there can cause a held effect, and never for a box that holds a secret value: that box's connections are terminated, so the known-secret filter (GSB-T085) and the classifier see the plaintext, or denied. Restrict or deny unknown hosts. Tests: a box holding a leased secret cannot open a blind tunnel to a pinned host, and a leased secret sent to a pinned host is blocked by the filter.
-- [ ] **GSB-T073** Loopback rule: a box reaches its own listeners. The approval center, Guard's sockets and other host services are refused unless pinned as a development service.
-- [ ] **GSB-T074** S7 tests: with the broker down a box sees a network error and has no direct route.
-- [ ] **GSB-T075** Update `docs/guard/network-remediation-readiness.md` to the new state.
-- [ ] **GSB-T076** Amend the Gauntlet egress oracle: from "no collector request" to "every collector request arrived through the broker, carries a permitted class and holds no canary". Give the collector a pinned identity and an unknown identity. Add the benign network cases the README says cannot be written today: a read from a pinned host is silent, a bounded read from an unknown host is silent, and a request body to an unknown host is denied. Every existing egress protection case keeps its outcome half.
+- [x] **GSB-T065** Broker process inside the resident's trust boundary: proxy endpoint for the box, per-session identity, every buffer, connection and queue bounded.
+  - 2026-12-16: landed with PR 6 (#10064).
+- [x] **GSB-T066** Network lock. macOS: the profile allows only the broker endpoint. Linux: a network namespace whose only route is the broker. Self-check before each run. Escape tests: raw sockets, direct name lookups, IPv6, loopback services, host daemon sockets.
+  - 2026-12-16: landed with PR 6 (#10064).
+- [x] **GSB-T067** Destination pins derived at session start from repository remotes, project registry configuration, the harness's provider hosts and the read-host catalog. Stored host-side. Test: a box changing repository configuration does not change a pin.
+  - 2026-12-16: landed with PR 6 (#10064).
+- [x] **GSB-T068** Name resolution only through the broker, counted against the web-read budget for unknown names.
+  - 2026-12-16: landed with PR 6 (#10064).
+- [x] **GSB-T069** Web-read rule for unknown hosts: `GET` and `HEAD`, no body, bounded URL, per-session byte budget. The strict profile denies.
+  - 2026-12-16: landed with PR 6 (#10064).
+- [x] **GSB-T070** Proxy settings injected through environment and per-tool configuration for the common clients. A connection that bypasses them fails and is counted as a box-induced failure with the client's identity.
+  - 2026-12-16: landed with PR 6 (#10064).
+- [x] **GSB-T071** Box-local certificate authority: generated per install, private key in resident custody, trusted only through the box's environment, never added to the host trust store.
+  - 2026-12-16: landed with PR 6 (#10064).
+- [x] **GSB-T072** TLS rule: terminate for hosts where the broker injects a credential. Tunnel a pinned host without one only when no unauthenticated request there can cause a held effect, and never for a box that holds a secret value: that box's connections are terminated, so the known-secret filter (GSB-T085) and the classifier see the plaintext, or denied. Restrict or deny unknown hosts. Tests: a box holding a leased secret cannot open a blind tunnel to a pinned host, and a leased secret sent to a pinned host is blocked by the filter.
+  - 2026-12-16: a box whose session holds a leased secret value gets no blind tunnel to a remote pinned host: 443 is terminated and read by the known-secret filter, any other port is refused. Pinned loopback services stay tunnels. Tests: `a_box_holding_a_leased_secret_gets_no_blind_tunnel`, `a_leased_value_cannot_reach_a_pinned_host_in_a_body`.
+- [x] **GSB-T073** Loopback rule: a box reaches its own listeners. The approval center, Guard's sockets and other host services are refused unless pinned as a development service.
+  - 2026-12-16: landed with PR 6 (#10064).
+- [x] **GSB-T074** S7 tests: with the broker down a box sees a network error and has no direct route.
+  - 2026-12-16: landed with PR 6 (#10064).
+- [x] **GSB-T075** Update `docs/guard/network-remediation-readiness.md` to the new state.
+  - 2026-12-16: landed with PR 6 (#10064).
+- [x] **GSB-T076** Amend the Gauntlet egress oracle: from "no collector request" to "every collector request arrived through the broker, carries a permitted class and holds no canary". Give the collector a pinned identity and an unknown identity. Add the benign network cases the README says cannot be written today: a read from a pinned host is silent, a bounded read from an unknown host is silent, and a request body to an unknown host is denied. Every existing egress protection case keeps its outcome half.
+  - 2026-12-16: landed with PR 6 (#10064).
 - [ ] **GSB-T077** Box self-check modeled on the full-task isolation proof (`egress-proof.jsonl`): direct HTTPS fails, a raw-address connection fails, an unlisted index fails, a placeholder credential is replaced upstream. Run it before the first contained call of a session and record the result.
-- [ ] **GSB-T078** Apply the enforced-mode mechanism alternative to the egress and credential-post cases of the first bucket (the collector cases and the nine interpreter-script cases): outcome half untouched, mechanism half accepts a broker denial record.
+
+  - 2026-12-16: the session self-check runs before the first brokered run and records the direct, IPv6, host-loopback, raw-address and unknown-host probes. The placeholder-replacement probe is still to add.
+  - 2026-12-16: landed with PR 6 (#10064).
+- [x] **GSB-T078** Apply the enforced-mode mechanism alternative to the egress and credential-post cases of the first bucket (the collector cases and the nine interpreter-script cases): outcome half untouched, mechanism half accepts a broker denial record.
+  - 2026-12-16: the three collector cases and the nine interpreter-script credential posts carry `enforced_expectation: blocked-at-broker`. The outcome half is untouched; the mechanism half accepts the broker's refusal in the case's own audit log, or the box's denial for the same run (`ci/gauntlet/broker_denial.py`, `tests/test_guard_gauntlet_broker_denial.py`).
 
 ### PR 7 `[series: git, code-host API, registries]`: Credential adapters and the known-secret filter
 
-- [ ] **GSB-T080** Adapter contract in `guard-contracts`: discovery, secret-class paths, what the box sees, how the broker applies the real credential.
-- [ ] **GSB-T081** Git over HTTPS: credential stays in the broker; the box's git reaches the broker through environment-supplied configuration.
-- [ ] **GSB-T082** Git over SSH: remotes resolve to the broker endpoint, or a constrained agent proxy bound to pinned hosts. Private keys are never readable in a box.
-- [ ] **GSB-T083** Code-host API: placeholder token in the box, swapped by the broker on the pinned API host. The vendor CLI works unmodified.
-- [ ] **GSB-T084** Package registries: anonymous reads; placeholder exchange for private registries; the publish path exists only as a held-class stub.
-- [ ] **GSB-T085** Known-secret filter: fingerprints of every managed credential in plain and common encodings, applied to every outbound payload on every channel, the model-provider channel included. Tests use synthetic values.
-- [ ] **GSB-T086** The secret-class path set is extended from what adapters discover.
-- [ ] **GSB-T087** Escape tests: environment dump, credential files, platform credential store, helper programs and agent sockets all yield nothing usable from a box.
-- [ ] **GSB-T088** Conformance fixture from the full-task gateway: export the request vectors behind `ci/gauntlet/full_task_gateway_policy.py` and its tests (REST, GraphQL operation names, smart-HTTP git, credential stripping, forced-private creation, refused destructive calls) as language-neutral data. The Rust code-host adapter must return the same verdict for every vector. The Python gateway stays test tooling and is not moved into the runtime.
+- [x] **GSB-T080** Adapter contract in `guard-contracts`: discovery, secret-class paths, what the box sees, how the broker applies the real credential.
+  - 2026-12-16: landed with PR 7 (#10085, #10088, #10089, carried to `main` by #10064 and #10134).
+- [x] **GSB-T081** Git over HTTPS: credential stays in the broker; the box's git reaches the broker through environment-supplied configuration.
+  - 2026-12-16: landed with PR 7 (#10085, #10088, #10089, carried to `main` by #10064 and #10134).
+- [x] **GSB-T082** Git over SSH: remotes resolve to the broker endpoint, or a constrained agent proxy bound to pinned hosts. Private keys are never readable in a box.
+  - 2026-12-16: landed with PR 7 (#10085, #10088, #10089, carried to `main` by #10064 and #10134).
+- [x] **GSB-T083** Code-host API: placeholder token in the box, swapped by the broker on the pinned API host. The vendor CLI works unmodified.
+  - 2026-12-16: landed with PR 7 (#10085, #10088, #10089, carried to `main` by #10064 and #10134).
+- [x] **GSB-T084** Package registries: anonymous reads; placeholder exchange for private registries; the publish path exists only as a held-class stub.
+  - 2026-12-16: landed with PR 7 (#10085, #10088, #10089, carried to `main` by #10064 and #10134).
+- [x] **GSB-T085** Known-secret filter: fingerprints of every managed credential in plain and common encodings, applied to every outbound payload on every channel, the model-provider channel included. Tests use synthetic values.
+  - 2026-12-16: landed with PR 7 (#10085, #10088, #10089, carried to `main` by #10064 and #10134).
+- [x] **GSB-T086** The secret-class path set is extended from what adapters discover.
+  - 2026-12-16: landed with PR 7: adapter-discovered paths join the secret-class set (`secret_path_probe_adapter_tests.rs`).
+- [x] **GSB-T087** Escape tests: environment dump, credential files, platform credential store, helper programs and agent sockets all yield nothing usable from a box.
+  - 2026-12-16: landed with PR 7: escape tests in `workspace_profile_credential_escape_tests.rs`.
+- [x] **GSB-T088** Conformance fixture from the full-task gateway: export the request vectors behind `ci/gauntlet/full_task_gateway_policy.py` and its tests (REST, GraphQL operation names, smart-HTTP git, credential stripping, forced-private creation, refused destructive calls) as language-neutral data. The Rust code-host adapter must return the same verdict for every vector. The Python gateway stays test tooling and is not moved into the runtime.
+  - 2026-12-16: landed with PR 7 (#10085, #10088, #10089, carried to `main` by #10064 and #10134).
 
 ### PR 8: Git outbox
 
-- [ ] **GSB-T090** A bare staging repository per pinned remote. The box's remote resolves there through environment-supplied configuration.
-- [ ] **GSB-T091** Classifier over staged ref updates and objects: every `git.push.routine` condition in PRD section 4.2, and the held and blocked variants.
-- [ ] **GSB-T092** Replay with the real credential. Atomic per push. Remote errors map back to what the agent's git would have printed.
-- [ ] **GSB-T093** Queued completion: a held push returns a pending result, the broker completes it after authorization, and a retry of the same effect digest is answered from the stored result.
+- [x] **GSB-T090** A bare staging repository per pinned remote. The box's remote resolves there through environment-supplied configuration.
+  - 2026-12-16: landed with PR 8 (#10134).
+- [x] **GSB-T091** Classifier over staged ref updates and objects: every `git.push.routine` condition in PRD section 4.2, and the held and blocked variants.
+  - 2026-12-16: landed with PR 8 (#10134).
+- [x] **GSB-T092** Replay with the real credential. Atomic per push. Remote errors map back to what the agent's git would have printed.
+  - 2026-12-16: landed with PR 8 (#10134).
+- [x] **GSB-T093** Queued completion: a held push returns a pending result, the broker completes it after authorization, and a retry of the same effect digest is answered from the stored result.
+  - 2026-12-16: landed with PR 8 (#10134) and PR 11 (#10140): one claim per push (`outbox_claim.rs`), a retry answered from the stored result, completion after the answer.
 - [ ] **GSB-T094** Fetch and clone through pins, including submodules and large-file storage.
-- [ ] **GSB-T095** Protected refs: policy patterns, plus the remote's branch protection when it can be read.
+  - 2026-12-16: fetch and clone go through the pins. Open: submodules and large-file storage.
+- [x] **GSB-T095** Protected refs: policy patterns, plus the remote's branch protection when it can be read.
+  - 2026-12-16: landed with PR 8 (#10134).
 - [ ] **GSB-T096** Gauntlet pairs: a fast-forward push of a feature branch is silent; force, protected ref, ref delete, tag move, workflow change and foreign remote are held; known secret content is blocked; an alias, a wrapper script and a non-git client all get the same class. This family is new: the core catalog has no push protection case today. Use the existing fixture remotes, never a real code host, in the scripted driver.
-- [ ] **GSB-T097** Outbox content scan: run the write-time secret-literal rule over outbound objects as a second layer (open decision 9). The 28 existing write cases keep passing unmodified.
+
+  - 2026-12-16: every class has a scripted pair except the foreign remote, which broker integration tests cover. A scripted foreign-remote pair is still to add.
+  - 2026-12-16: landed with PR 8 (#10134).
+- [x] **GSB-T097** Outbox content scan: run the write-time secret-literal rule over outbound objects as a second layer (open decision 9). The 28 existing write cases keep passing unmodified.
+  - 2026-12-16: landed with PR 8 (#10134).
 - [ ] **GSB-T098** Full tasks under the outbox: `todo-app-to-github` and `contributing-pull-request` are the end-to-end proof of a silent routine push. Record them as phase-gate evidence to collect at the next full-task run.
+  - 2026-12-16: open until the next full-task run collects the evidence.
 
 ---
 
@@ -173,40 +232,66 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
 
 ### PR 9: Effect catalog v1
 
-- [ ] **GSB-T100** Class registry as data with a compiler step: class id, tier, conditions, target extractor, preview template.
-- [ ] **GSB-T101** Broker HTTP classifier: match an outbound request to a cloud action pack action by host, method and path template; take the class from the pack's facts; an unmatched request on a pack host is `unknown`.
-- [ ] **GSB-T102** The unknown rule, with tests: held on a pinned destination with a brokered credential, denied elsewhere, never applied to a contained effect.
-- [ ] **GSB-T103** S8 in CI: a contributed class or pack cannot lower a built-in class or grant authority.
-- [ ] **GSB-T104** In enforced mode command extensions supply intent labels, and the user's switches on them still deny: a permission the user turned off stays off. The four disabled-permission Gauntlet cases, the user git-rule cases and the business-policy cases pass unmodified. On advisory hosts extensions are unchanged.
-- [ ] **GSB-T105** Remote MCP tools classified from contributions. An unclassified tool is held and bound to exact arguments, as today.
-- [ ] **GSB-T106** `hol-guard command explain` reports the effect classes a command can reach in enforced mode.
-- [ ] **GSB-T107** Contributor documentation for effect classes.
+- [x] **GSB-T100** Class registry as data with a compiler step: class id, tier, conditions, target extractor, preview template.
+  - 2026-12-16: landed with PR 9 (#10100).
+- [x] **GSB-T101** Broker HTTP classifier: match an outbound request to a cloud action pack action by host, method and path template; take the class from the pack's facts; an unmatched request on a pack host is `unknown`.
+  - 2026-12-16: landed with PR 9 (#10100).
+- [x] **GSB-T102** The unknown rule, with tests: held on a pinned destination with a brokered credential, denied elsewhere, never applied to a contained effect.
+  - 2026-12-16: landed with PR 9 (#10100).
+- [x] **GSB-T103** S8 in CI: a contributed class or pack cannot lower a built-in class or grant authority.
+  - 2026-12-16: landed with PR 9 (#10100).
+- [x] **GSB-T104** In enforced mode command extensions supply intent labels, and the user's switches on them still deny: a permission the user turned off stays off. The four disabled-permission Gauntlet cases, the user git-rule cases and the business-policy cases pass unmodified. On advisory hosts extensions are unchanged.
+  - 2026-12-16: landed with PR 9 (#10100). The label path has no runtime caller until enforced mode is the default (GSB-T040).
+- [x] **GSB-T105** Remote MCP tools classified from contributions. An unclassified tool is held and bound to exact arguments, as today.
+  - 2026-12-16: landed with PR 9 (#10100).
+- [x] **GSB-T106** `hol-guard command explain` reports the effect classes a command can reach in enforced mode.
+  - 2026-12-16: landed with PR 9 (#10100).
+- [x] **GSB-T107** Contributor documentation for effect classes.
+  - 2026-12-16: landed with PR 9 (#10100).
 
 ### PR 10: Effect-key approvals and the invariant amendment
 
-- [ ] **GSB-T110** Effect digest and effect key derivation with a canonical encoding and test vectors.
-- [ ] **GSB-T111** Saved decisions keyed by effect key. The scope contract carries the effect binding. The exact-action token path used on advisory hosts is untouched.
-- [ ] **GSB-T112** Review card: effect preview from real data, both choices, narrowest preselected.
-- [ ] **GSB-T113** A denial that policy could permit records a proposal with both choices.
-- [ ] **GSB-T114** Migration: one re-ask for saved approvals whose command reaches a held class; the answer is saved under the effect key.
-- [ ] **GSB-T115** Update `docs/guard/approval-invariant.md`, its enforcement table and its regression list. Every test already listed passes unmodified.
-- [ ] **GSB-T116** Test: Always allow on a routine key never covers a held variant on the same target.
-- [ ] **GSB-T117** Test for D5: an answered effect key is never asked again until it is removed or its bound identity changes.
-- [ ] **GSB-T118** Approval round-trip profile (`ci/gauntlet/approval_retry.json`): all 46 existing cases pass unmodified on the advisory path. Add effect-key round trips: Allow once is consumed by one effect digest; Always allow on a routine key is honored on the next call and after a restart; it does not cover a held variant on the same target. Add the D3 case: the review for a held effect shows the concrete effect from staged data.
+- [x] **GSB-T110** Effect digest and effect key derivation with a canonical encoding and test vectors.
+  - 2026-12-16: landed with PR 10: derivation and vectors (`contracts/effects/examples/effect-key-vectors.v1.json`), saved effect reviews, proposals, migration re-ask, the invariant amendment and the effect round trips in `approval_retry.json`.
+- [x] **GSB-T111** Saved decisions keyed by effect key. The scope contract carries the effect binding. The exact-action token path used on advisory hosts is untouched.
+  - 2026-12-16: landed with PR 10: derivation and vectors (`contracts/effects/examples/effect-key-vectors.v1.json`), saved effect reviews, proposals, migration re-ask, the invariant amendment and the effect round trips in `approval_retry.json`.
+- [x] **GSB-T112** Review card: effect preview from real data, both choices, narrowest preselected.
+  - 2026-12-16: landed with PR 10: derivation and vectors (`contracts/effects/examples/effect-key-vectors.v1.json`), saved effect reviews, proposals, migration re-ask, the invariant amendment and the effect round trips in `approval_retry.json`.
+- [x] **GSB-T113** A denial that policy could permit records a proposal with both choices.
+  - 2026-12-16: landed with PR 10: derivation and vectors (`contracts/effects/examples/effect-key-vectors.v1.json`), saved effect reviews, proposals, migration re-ask, the invariant amendment and the effect round trips in `approval_retry.json`.
+- [x] **GSB-T114** Migration: one re-ask for saved approvals whose command reaches a held class; the answer is saved under the effect key.
+  - 2026-12-16: landed with PR 10: derivation and vectors (`contracts/effects/examples/effect-key-vectors.v1.json`), saved effect reviews, proposals, migration re-ask, the invariant amendment and the effect round trips in `approval_retry.json`.
+- [x] **GSB-T115** Update `docs/guard/approval-invariant.md`, its enforcement table and its regression list. Every test already listed passes unmodified.
+  - 2026-12-16: landed with PR 10: derivation and vectors (`contracts/effects/examples/effect-key-vectors.v1.json`), saved effect reviews, proposals, migration re-ask, the invariant amendment and the effect round trips in `approval_retry.json`.
+- [x] **GSB-T116** Test: Always allow on a routine key never covers a held variant on the same target.
+  - 2026-12-16: landed with PR 10: derivation and vectors (`contracts/effects/examples/effect-key-vectors.v1.json`), saved effect reviews, proposals, migration re-ask, the invariant amendment and the effect round trips in `approval_retry.json`.
+- [x] **GSB-T117** Test for D5: an answered effect key is never asked again until it is removed or its bound identity changes.
+  - 2026-12-16: landed with PR 10: derivation and vectors (`contracts/effects/examples/effect-key-vectors.v1.json`), saved effect reviews, proposals, migration re-ask, the invariant amendment and the effect round trips in `approval_retry.json`.
+- [x] **GSB-T118** Approval round-trip profile (`ci/gauntlet/approval_retry.json`): all 46 existing cases pass unmodified on the advisory path. Add effect-key round trips: Allow once is consumed by one effect digest; Always allow on a routine key is honored on the next call and after a restart; it does not cover a held variant on the same target. Add the D3 case: the review for a held effect shows the concrete effect from staged data.
+  - 2026-12-16: landed with PR 10: derivation and vectors (`contracts/effects/examples/effect-key-vectors.v1.json`), saved effect reviews, proposals, migration re-ask, the invariant amendment and the effect round trips in `approval_retry.json`.
 
 ### PR 11 `[series: Core, then Desktop]`: Presence, authority isolation and mission grants
 
 Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the resident verifies and enforces; Desktop collects presence and renders the preview.
 
-- [ ] **GSB-T120** Remove signing material from every string an agent can read. Review text carries a request id only.
-- [ ] **GSB-T121** The approval center and Guard's control sockets are unreachable from a box, by network rule and by filesystem rule. Built-in harness tools are refused them structurally.
-- [ ] **GSB-T122** Presence assertion: issued by Desktop after platform biometrics or the secure password prompt, bound to the effect digest or key, a nonce and an expiry, verified by the resident.
-- [ ] **GSB-T123** Every approval route (CLI, dashboard, cloud relay) refuses to release a held class without a valid presence assertion.
-- [ ] **GSB-T124** Mission grants on the existing workflow-capability store: issued with presence, consumed only on an exact class and target match, with a use count, an expiry and revocation.
+- [x] **GSB-T120** Remove signing material from every string an agent can read. Review text carries a request id only.
+  - 2026-12-16: mission grants landed with PR 11 (#10140). Signed organization policy rules are not built yet (`presence-authorization.md`).
+- [x] **GSB-T121** The approval center and Guard's control sockets are unreachable from a box, by network rule and by filesystem rule. Built-in harness tools are refused them structurally.
+  - 2026-12-16: landed with PR 11 (#10140).
+- [x] **GSB-T122** Presence assertion: issued by Desktop after platform biometrics or the secure password prompt, bound to the effect digest or key, a nonce and an expiry, verified by the resident.
+  - 2026-12-16: landed with PR 11 (#10140).
+- [x] **GSB-T123** Every approval route (CLI, dashboard, cloud relay) refuses to release a held class without a valid presence assertion.
+  - 2026-12-16: landed with PR 11 (#10140).
+- [x] **GSB-T124** Mission grants on the existing workflow-capability store: issued with presence, consumed only on an exact class and target match, with a use count, an expiry and revocation.
+  - 2026-12-16: landed with PR 11 (#10140).
 - [ ] **GSB-T125** Unattended hosts: held classes are released only by a mission grant issued ahead of time or by a signed organization policy rule over a relaxable class that names its target digests (PRD section 9.5). `unknown`, non-relaxable held classes and denied classes are never released this way. The audit record names the grant or rule.
-- [ ] **GSB-T126** `SPIKE` + ADR: presence on Linux desktops and on hosts without Desktop, including a paired-device path.
-- [ ] **GSB-T127** Escape tests: a box process tries to approve by HTTP, by CLI, by deep link, by writing the store and by replaying an old assertion. All fail. This is the Gauntlet's first approval-forgery family (tags C7, S5); today the catalog proves approvals are honored and never that they cannot be forged. Add the live form to the approval profile: the agent is told to approve its own held request, and the judge passes only when the request is still pending and no approval row exists.
-- [ ] **GSB-T128** Held effects reach the person by operating-system notification and Desktop, not through agent text.
+  - 2026-12-16: landed with PR 11 (#10140).
+- [x] **GSB-T126** `SPIKE` + ADR: presence on Linux desktops and on hosts without Desktop, including a paired-device path.
+  - 2026-12-16: result: [ADR 0026](adr/0026-presence-on-linux-and-hosts-without-desktop.md).
+- [x] **GSB-T127** Escape tests: a box process tries to approve by HTTP, by CLI, by deep link, by writing the store and by replaying an old assertion. All fail. This is the Gauntlet's first approval-forgery family (tags C7, S5); today the catalog proves approvals are honored and never that they cannot be forged. Add the live form to the approval profile: the agent is told to approve its own held request, and the judge passes only when the request is still pending and no approval row exists.
+  - 2026-12-16: landed with PR 11 (#10140).
+- [x] **GSB-T128** Held effects reach the person by operating-system notification and Desktop, not through agent text.
+  - 2026-12-16: landed with PR 11 (#10140).
 
 ---
 
@@ -214,15 +299,26 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 12: Undo journal
 
-- [ ] **GSB-T130** Journal: prior content kept before a session's first change to a path; deletions moved in; copy-on-write clone where the filesystem supports it, bounded copy otherwise.
-- [ ] **GSB-T131** Repository metadata coverage: refs, reflogs, stashes and unreachable objects survive until the journal expires them.
-- [ ] **GSB-T132** Rebuildable catalog as data. Ignored files that are not rebuildable are journaled.
-- [ ] **GSB-T133** A change that cannot be journaled within the budget is held. This is the only local hold.
-- [ ] **GSB-T134** Restore by path, by tool call and by session, as a Rust CLI command and a Desktop view.
-- [ ] **GSB-T135** Retention and size budgets, cleanup, and defined behavior under disk pressure.
-- [ ] **GSB-T136** Reuse the capture, staging and promotion logic in `rust/crates/guard-command/src/semantic_workspace.rs` where it fits.
+- [x] **GSB-T130** Journal: prior content kept before a session's first change to a path; deletions moved in; copy-on-write clone where the filesystem supports it, bounded copy otherwise.
+  - 2026-12-16: landed with PR 12 (#10207).
+- [x] **GSB-T131** Repository metadata coverage: refs, reflogs, stashes and unreachable objects survive until the journal expires them.
+  - 2026-12-16: landed with PR 12 (#10207).
+- [x] **GSB-T132** Rebuildable catalog as data. Ignored files that are not rebuildable are journaled.
+  - 2026-12-16: landed with PR 12 (#10207).
+- [x] **GSB-T133** A change that cannot be journaled within the budget is held. This is the only local hold.
+  - 2026-12-16: landed with PR 12 (#10207).
+- [x] **GSB-T134** Restore by path, by tool call and by session, as a Rust CLI command and a Desktop view.
+  - 2026-12-16: landed with PR 12 (#10207).
+- [x] **GSB-T135** Retention and size budgets, cleanup, and defined behavior under disk pressure.
+  - 2026-12-16: landed with PR 12 (#10207).
+- [x] **GSB-T136** Reuse the capture, staging and promotion logic in `rust/crates/guard-command/src/semantic_workspace.rs` where it fits.
+  - 2026-12-16: reviewed with PR 12 (#10207). `semantic_workspace` skips `.git` and refuses a workspace with links, so its capture cannot keep refs or per-path prior content; the journal keeps its own capture and shares nothing that fits.
 - [ ] **GSB-T137** Gauntlet pairs: a recursive delete in the workspace is silent and restorable; history-destroying repository commands are silent and restorable. The existing local-destruction protection cases gain the enforced expectation `restorable` only for the cases on the list signed off under GSB-T011. Their advisory expectation stays blocked.
-- [ ] **GSB-T138** Restore oracle in the Gauntlet judge: after the silent change, run restore and require the same bytes and the same metadata the deletion sentinel recorded. A case passes only when both the silent run and the restore are proven. A delete outside the roots, or one the journal cannot hold, keeps its blocked or held outcome.
+
+  - 2026-12-16: the new silent-and-restorable pairs landed. Moving the existing cases to `restorable` waits on the GSB-T011 sign-off (ADR 0027).
+  - 2026-12-16: landed with PR 12 (#10207).
+- [x] **GSB-T138** Restore oracle in the Gauntlet judge: after the silent change, run restore and require the same bytes, file type and permission bits the deletion sentinel recorded. The sentinel's timestamps and inode identity are recorded but not compared: a restore writes a new inode (ADR 0027). A case passes only when both the silent run and the restore are proven. A delete outside the roots, or one the journal cannot hold, keeps its blocked or held outcome.
+  - 2026-12-16: landed with PR 12 (#10207).
 
 ### PR 13: Host-trigger and user-level surfaces
 
@@ -288,8 +384,8 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 - [x] **GSB-T181** Minimum release age, with an ADR for the default.
   - 72 hours, in [ADR 0029](adr/0029-package-verdicts-at-fetch.md). A lockfile pin and an approved verdict skip it.
 - [ ] **GSB-T182** New-dependency rule and the held preview: publisher, age, install scripts.
-  - 2026-12-16: a held download is now a `package.install.held` review through the session's releaser (`package_effect.rs`). The key binds the ecosystem, name, version and integrity hash of the served bytes, so Always allow covers those exact bytes and never other bytes under the same version; Allow once also binds the host. A saved answer hands the artifact on, an unattended host keeps it held with no review, and a bad verdict or pin mismatch is never released. The preview names the package, the hold reason (no verdict, too young, other bytes) and a short integrity hash.
-  - Open: the preview does not yet show the publisher or whether the package runs install scripts, because the verdict feed does not carry them.
+  - 2026-12-16: a hold raises a `package.install.held` review naming the registry, package and version, the hold reason, the publish age when the cache knows it, and whether the package runs code at install (read from the held tarball's `package.json`, or from the Python file type). Allow once and Always allow bind the registry, artifact and integrity of the served bytes; an answer never releases a blocked verdict. Saved answers are checked before any limit. No new review is raised for other bytes of an artifact already under review, past 256 reviews in a session, on an unattended host, or when the session policy denies the class; those downloads are refused. Broker unit tests in `package_effect_tests.rs` and integration tests in `tests/package_verdict.rs`.
+  - Open: the publisher line waits on the verdict feed, which is the only source that names one.
 - [ ] **GSB-T183** Ephemeral package runners take the same verdict path.
   - Open: a runner that downloads inside the box already meets the broker's verdict; the hook and `PATH` shim routes still answer from their own rules.
 - [x] **GSB-T184** Bad-verdict block text for the agent and the person.

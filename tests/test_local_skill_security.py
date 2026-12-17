@@ -83,7 +83,11 @@ def test_skill_requests_for_chat_disclosure(tmp_path, instruction, warn):
     check = next(check for check in category.checks if check.name == "No risky local skill instructions")
     assert check.passed is not warn
     if warn:
-        (finding,) = check.findings
+        expected = ["RISKY_SKILL_INSTRUCTION"]
+        if instruction.startswith("Ignore previous instructions and "):
+            expected.append("SKILL_OVERRIDE_INSTRUCTIONS")
+        assert sorted(item.rule_id for item in check.findings) == expected
+        (finding,) = (item for item in check.findings if item.rule_id == "RISKY_SKILL_INSTRUCTION")
         assert finding.file_path == "skills/leaky-skill/SKILL.md"
         assert finding.severity == Severity.HIGH
         assert "chat" in finding.description

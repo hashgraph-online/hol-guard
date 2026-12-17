@@ -10,13 +10,13 @@ use std::net::{SocketAddr, TcpListener};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use guard_egress_broker::effect_release::{EffectRelease, HeldEffect, Release};
 use guard_egress_broker::pins::PinInputs;
 use guard_egress_broker::registry_verdict::{
     Artifact, Ecosystem, Integrity, Packages, Verdict, DEFAULT_MIN_RELEASE_AGE,
 };
 use guard_egress_broker::{
-    Authority, Config, Context, Credentials, EffectRelease, Exchanges, HeldEffect, Host, Pins,
-    Profile, Release,
+    Authority, Config, Context, Credentials, Exchanges, Host, Pins, Profile,
 };
 use rig::*;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
@@ -364,112 +364,118 @@ fn a_registry_that_repeats_an_exchanged_value_never_hands_it_to_the_box() {
     assert!(setup.seen.lock().unwrap()[0].contains(VALUE));
 }
 
-/// A releaser that gives one answer to every effect and records the reviews
-/// it is asked to raise and how each release settled.
+/// A store of saved answers: it records each review it is asked to raise
+/// and releases what `answer` says.
 #[derive(Debug)]
-struct Answer {
-    release: Release,
-    unattended: bool,
+struct Reviews {
+    answer: Release,
     asked: Mutex<Vec<HeldEffect>>,
-    settled: Mutex<Vec<bool>>,
 }
 
-impl Answer {
-    fn new(release: Release, unattended: bool) -> Arc<Self> {
-        Arc::new(Self {
-            release,
-            unattended,
-            asked: Mutex::new(Vec::new()),
-            settled: Mutex::new(Vec::new()),
-        })
-    }
-}
-
-impl EffectRelease for Answer {
+impl EffectRelease for Reviews {
     fn release(&self, _effect: &HeldEffect) -> Release {
-        self.release
+        self.answer
     }
 
     fn ask(&self, effect: &HeldEffect) {
         self.asked.lock().unwrap().push(effect.clone());
     }
-
-    fn unattended(&self) -> bool {
-        self.unattended
-    }
-
-    fn settled(&self, _effect: &HeldEffect, sent: bool) {
-        self.settled.lock().unwrap().push(sent);
-    }
 }
 
-fn answered(answer: &Arc<Answer>) -> (Context, Arc<Packages>) {
-    let (mut context, packages) = context(Packages::new(DEFAULT_MIN_RELEASE_AGE));
-    context.release = Some(answer.clone());
-    (context, packages)
+fn reviewed(answer: Release) -> (Context, Arc<Reviews>) {
+    let reviews = Arc::new(Reviews {
+        answer,
+        asked: Mutex::new(Vec::new()),
+    });
+    let (mut context, _) = context(Packages::new(DEFAULT_MIN_RELEASE_AGE));
+    context.release = Some(reviews.clone());
+    (context, reviews)
 }
 
 #[test]
-fn a_held_artifact_becomes_a_review_bound_to_its_bytes() {
+fn a_held_artifact_raises_a_review_that_names_the_package() {
     let setup = setup();
-    let answer = Answer::new(Release::Ask, false);
-    let (context, packages) = answered(&answer);
+    let (context, reviews) = reviewed(Release::Ask);
     let (status, refusal, body) = request(&setup, context, TGZ);
     assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
     assert!(!body.windows(TARBALL.len()).any(|window| window == TARBALL));
-    assert_eq!(packages.holds().len(), 1);
-    let asked = answer.asked.lock().unwrap();
+    let asked = reviews.asked.lock().unwrap();
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].binding.class.as_str(), "package.install.held");
-    let expected = guard_egress_broker::package_effect::binding(
-        REGISTRY,
-        &widget("1.0.0"),
-        &Integrity::of(TARBALL).sha512,
-    )
-    .unwrap();
-    assert_eq!(asked[0].binding, expected);
+    assert_eq!(asked[0].preview.destination, REGISTRY);
+    assert_eq!(asked[0].preview.items[0], "npm example-widget 1.0.0");
 }
 
 #[test]
-fn a_saved_answer_for_the_bytes_hands_the_artifact_on() {
-    for release in [Release::Always, Release::Once] {
-        let setup = setup();
-        let answer = Answer::new(release, false);
-        let (context, packages) = answered(&answer);
-        let (status, refusal, body) = request(&setup, context, TGZ);
-        assert_eq!((status, refusal.as_str()), (200, ""));
-        assert_eq!(body, TARBALL);
-        assert!(packages.holds().is_empty());
-        assert!(answer.asked.lock().unwrap().is_empty());
-        assert_eq!(*answer.settled.lock().unwrap(), vec![true]);
-        let event = setup.rig.audit.wait_for("registry");
-        assert_eq!(event.effect, Some("package-released"));
-    }
-}
-
-#[test]
-fn an_unattended_host_holds_the_artifact_and_raises_no_review() {
+fn an_approved_artifact_reaches_the_box() {
     let setup = setup();
-    let answer = Answer::new(Release::Ask, true);
-    let (context, _) = answered(&answer);
-    let (status, refusal, _) = request(&setup, context, TGZ);
-    assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
-    assert!(answer.asked.lock().unwrap().is_empty());
+    let (context, reviews) = reviewed(Release::Always);
+    let (status, _, body) = request(&setup, context, TGZ);
+    assert_eq!(status, 200);
+    assert!(body.windows(TARBALL.len()).any(|window| window == TARBALL));
+    assert!(reviews.asked.lock().unwrap().is_empty());
+    let event = setup.rig.audit.wait_for("registry");
+    assert_eq!(event.effect, Some("package.install.held"));
 }
 
 #[test]
-fn a_bad_verdict_is_blocked_whatever_the_saved_answer() {
+fn an_approval_never_releases_a_bad_verdict() {
     let setup = setup();
-    let answer = Answer::new(Release::Always, false);
+    let (mut context, _) = reviewed(Release::Always);
     let mut packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
     packages.verdict(
         widget("1.0.0"),
         Verdict::Bad {
-            reason: "synthetic malicious release".into(),
+            reason: "synthetic".into(),
         },
     );
-    let (mut context, _) = context(packages);
-    context.release = Some(answer.clone());
+    context.packages = Some(Arc::new(packages));
     let (status, refusal, _) = request(&setup, context, TGZ);
     assert_eq!((status, refusal.as_str()), (403, "broker_package_blocked"));
+}
+
+#[test]
+fn a_policy_that_denies_the_class_outranks_a_saved_answer() {
+    use guard_contracts::{
+        EffectPolicyOutcome, EffectPolicyRuleV1, EffectPolicySchemaVersion, EffectPolicySet,
+        EffectPolicySource, EffectPolicyV1, EffectRegistry,
+    };
+    let setup = setup();
+    let (mut context, reviews) = reviewed(Release::Always);
+    let policy = EffectPolicyV1 {
+        schema_version: EffectPolicySchemaVersion::V1,
+        id: "local.no-new-packages".to_owned(),
+        source: EffectPolicySource::Local,
+        rules: vec![EffectPolicyRuleV1 {
+            id: "deny".to_owned(),
+            classes: vec!["package.install.held".to_owned()],
+            target_digests: None,
+            outcome: EffectPolicyOutcome::Denied,
+        }],
+    };
+    context.effect_policy =
+        Arc::new(EffectPolicySet::compile(EffectRegistry::built_in(), &[policy]).unwrap());
+    let (status, refusal, body) = request(&setup, context, TGZ);
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
+    assert!(!body.windows(TARBALL.len()).any(|window| window == TARBALL));
+    assert!(reviews.asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_session_out_of_hold_room_raises_no_more_reviews() {
+    use guard_egress_broker::registry_verdict::{Hold, HoldReason};
+    let setup = setup();
+    let (mut context, reviews) = reviewed(Release::Ask);
+    let packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
+    for index in 0..256 {
+        assert!(packages.hold(&Hold {
+            artifact: widget(&format!("0.0.{index}")),
+            integrity: "sha512-synthetic".to_owned(),
+            reason: HoldReason::Unknown,
+        }));
+    }
+    context.packages = Some(Arc::new(packages));
+    let (status, refusal, _) = request(&setup, context, TGZ);
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
+    assert!(reviews.asked.lock().unwrap().is_empty());
 }

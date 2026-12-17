@@ -4,6 +4,37 @@ MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
 _DISCOVERY_FIELDS = ("tools", "resources", "prompts")
 
 
+def _named_entry(value: object) -> bool:
+    return (
+        isinstance(value, dict)
+        and isinstance(value.get("name"), str)
+        and bool(value["name"].strip())
+        and all(isinstance(value.get(key, ""), str) for key in ("title", "description"))
+    )
+
+
+def valid_list_metadata(field: str, items: list[object]) -> bool:
+    """Validate advertised prompt and resource metadata without reading their content."""
+    for item in items:
+        if not isinstance(item, dict) or not _named_entry(item) or not isinstance(item.get("_meta", {}), dict):
+            return False
+        if field == "resources":
+            uri = item.get("uri")
+            size = item.get("size", 0)
+            if not isinstance(uri, str) or not uri.strip() or not isinstance(item.get("mimeType", ""), str):
+                return False
+            if type(size) not in (int, float) or size < 0 or not isinstance(item.get("annotations", {}), dict):
+                return False
+        else:
+            arguments = item.get("arguments", [])
+            if not isinstance(arguments, list) or not all(
+                isinstance(arg, dict) and _named_entry(arg) and isinstance(arg.get("required", False), bool)
+                for arg in arguments
+            ):
+                return False
+    return True
+
+
 def _valid_server_capabilities(capabilities: object, *, modern: bool) -> bool:
     """Check known declarations without closing the map to custom capabilities."""
     if not isinstance(capabilities, dict):

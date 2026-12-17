@@ -5,6 +5,8 @@
 //! digest so the audit log does not collect the hosts an agent browsed. No
 //! path, query, header or body is ever recorded.
 
+use std::net::{IpAddr, Ipv4Addr};
+
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -123,6 +125,7 @@ pub fn route_name(route: &Route) -> &'static str {
     match route {
         Route::Tunnel(_) => "tunnel",
         Route::Credential(_) => "credential",
+        Route::Screened(_) => "screened",
         Route::WebRead => "web-read",
         Route::Outbox => "outbox",
         Route::Registry(_) => "registry",
@@ -132,17 +135,29 @@ pub fn route_name(route: &Route) -> &'static str {
 
 pub fn route_source(route: &Route) -> Option<PinSource> {
     match route {
-        Route::Tunnel(source) | Route::Credential(source) | Route::Registry(source) => {
-            Some(*source)
-        }
+        Route::Tunnel(source)
+        | Route::Credential(source)
+        | Route::Screened(source)
+        | Route::Registry(source) => Some(*source),
         Route::WebRead | Route::Outbox | Route::Deny(_) => None,
     }
 }
+
+/// The documentation address a session's egress self-check asks the
+/// broker for. Nothing on the internet answers on it.
+pub const SELF_CHECK_V4: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 1);
+/// What the audit log names that address, so a reader can tell the
+/// self-check's refusal from one a run earned.
+pub const SELF_CHECK_HOST: &str = "self-check";
 
 /// The host as the audit log names it.
 pub fn audit_host(destination: Option<&Destination>, pinned: bool) -> String {
     match destination {
         None => "unparsed".to_owned(),
+        Some(Destination {
+            host: Host::Address(IpAddr::V4(address)),
+            ..
+        }) if *address == SELF_CHECK_V4 => SELF_CHECK_HOST.to_owned(),
         Some(destination) if pinned || destination.host.is_local() => destination.host.to_string(),
         Some(Destination {
             host: Host::Address(_),
@@ -197,6 +212,19 @@ pub fn held_unknown_event(session: &str, destination: Option<&Destination>) -> E
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_self_check_address_is_named_apart_from_other_addresses() {
+        let at = |address: Ipv4Addr| Destination {
+            host: Host::Address(IpAddr::V4(address)),
+            port: 443,
+        };
+        assert_eq!(audit_host(Some(&at(SELF_CHECK_V4)), false), SELF_CHECK_HOST);
+        assert_eq!(
+            audit_host(Some(&at(Ipv4Addr::new(192, 0, 2, 2))), false),
+            "address"
+        );
+    }
 
     #[test]
     fn unknown_hosts_are_recorded_as_a_digest() {
