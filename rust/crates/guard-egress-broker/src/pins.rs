@@ -18,6 +18,11 @@ use crate::host::Host;
 #[serde(rename_all = "kebab-case")]
 pub enum PinSource {
     RepositoryRemote,
+    /// The URL of a submodule someone initialized in the repository.
+    /// `git submodule init` copies it from `.gitmodules`, a file the
+    /// repository carries, so the host is read under the git rule on 443
+    /// alone: nothing is lent to it and a push to it is held.
+    RepositorySubmodule,
     /// A registry the user's own package-manager configuration names.
     UserRegistry,
     /// A registry a file in the workspace names. A repository can carry
@@ -62,6 +67,8 @@ pub const MAX_PINS: usize = 256;
 #[derive(Clone, Debug, Default)]
 pub struct PinInputs {
     pub remotes: Vec<String>,
+    /// URLs of the submodules someone initialized.
+    pub submodules: Vec<String>,
     pub user_registries: Vec<String>,
     pub project_registries: Vec<String>,
     pub provider_hosts: Vec<String>,
@@ -93,6 +100,13 @@ impl Pins {
         for name in &inputs.catalog_hosts {
             if let Some(host) = Host::parse(name) {
                 pins.add(host, PinSource::ReadCatalog);
+            }
+        }
+        // After every source the person chose, so a host they named keeps
+        // its own source.
+        for submodule in &inputs.submodules {
+            if let Some(host) = remote_host(submodule) {
+                pins.add(host, PinSource::RepositorySubmodule);
             }
         }
         // Last, so a host any other source names keeps that source.
