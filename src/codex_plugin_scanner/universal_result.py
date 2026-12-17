@@ -12,6 +12,7 @@ from typing import Any, NamedTuple
 from .artifact_graph import project_artifact_graph
 from .capabilities import observed_capability_drift, public_observation
 from .checks.operational_security import DEPENDENCY_LOCKFILE_CHECK
+from .dependency_declarations import dependency_source_counts
 from .evidence_lifetime import evidence_expiry, evidence_freshness, parse_timestamp, resolve_evidence_max_age_hours
 from .models import ScanResult
 from .scanner_analyzer_availability import analyzer_availability
@@ -31,7 +32,7 @@ def _coverage(result: ScanResult, profile: str) -> ScoreCoverage:
     checks = [check for category in result.categories for check in category.checks if check.applicable]
     completed_checks = sum(check.completed for check in checks)
     total_points = sum(check.max_points for check in checks)
-    covered_points = sum(min(check.max_points, max(0, check.points)) for check in checks)
+    covered_points = sum(min(check.max_points, max(0, check.points)) for check in checks if check.completed)
     incomplete_count, analyzer_gaps, analyzer_basis = analyzer_availability(result)
     comparison_basis = {
         "version": "coverage-basis.v1",
@@ -311,8 +312,16 @@ def build_universal_result(
         "surfaces": list(result.ecosystems),
         **surface_binding,
     }
+    edges = artifact_graph["edges"]
+    declared = sum(edge["type"] == "declaresDependency" for edge in edges) if isinstance(edges, list) else 0
+    source_counts = dependency_source_counts(result)
     evidence_core = {
         "type": "static",
+        **(
+            {"dependencySources": source_counts}
+            if not artifact_graph["truncated"] and source_counts and declared == sum(source_counts.values())
+            else {}
+        ),
         **surface_binding,
         "producer": "plugin-scanner",
         "scannerVersion": __version__,
@@ -371,12 +380,15 @@ def build_universal_result(
                 remote_receipts.append(receipt)
             else:
                 trace_complete = trace.get("discoveryComplete")
+                code = trace.get("returncode")
+                if type(code) is int and -127 <= code <= 255:
+                    receipt["exitCode"] = code
                 for key, limit in (("capturedStdoutBytes", 256 * 1024), ("capturedStderrBytes", 8 * 1024 * 1024)):
                     size = trace.get(key)
                     if type(size) is int and 0 <= size <= limit:
                         receipt[key] = size
                 if type(trace_complete) is bool:
-                    receipt["discoveryComplete"] = trace_complete
+                    receipt["discoveryComplete"] = successful_stdio_trace(trace)
                 inventory = trace.get("toolInventorySha256")
                 if (
                     successful_stdio_trace(trace)

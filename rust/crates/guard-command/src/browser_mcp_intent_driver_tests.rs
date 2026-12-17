@@ -177,3 +177,54 @@ fn a_profiles_name_claims_only_the_whole_server_name() {
         assert!(!is_browser_server(&artifact), "{server}");
     }
 }
+
+#[test]
+fn a_read_only_delegated_tool_reads_on_an_isolated_browser_and_asks_on_a_shared_one() {
+    let facts = |server: &str, tool: &str, args: Value| {
+        let artifact = BrowserMcpArtifactV1 {
+            name: tool.to_owned(),
+            command: Some(tool.to_owned()),
+            metadata: json!({"server_name": server, "args": args})
+                .as_object()
+                .cloned()
+                .unwrap(),
+        };
+        browser_risk_facts(&artifact, &json!({"query": "list the headings"}))
+            .expect("browser")
+            .intent
+    };
+    // browser-use names no profile mode, so a launch without a flag stays a page read.
+    assert_eq!(
+        facts("browser-use", "browser_extract_content", json!([])),
+        BrowserIntentV1::Inspect
+    );
+    // Browserbase always attaches to a remote browser, so its read-only tools ask every time.
+    for tool in [
+        "extract",
+        "observe",
+        "browserbase_stagehand_extract",
+        "browserbase_stagehand_observe",
+    ] {
+        assert_eq!(
+            facts("browserbase", tool, json!([])),
+            BrowserIntentV1::Privileged,
+            "{tool}"
+        );
+        // `--isolated` is the host's value here, not a Browserbase option.
+        assert_eq!(
+            facts("browserbase", tool, json!(["--host", "--isolated"])),
+            BrowserIntentV1::Privileged,
+            "{tool} with another driver's flag"
+        );
+    }
+    // An acting delegated tool stays privileged everywhere.
+    assert_eq!(
+        facts("browser-use", "retry_with_browser_use_agent", json!([])),
+        BrowserIntentV1::Privileged
+    );
+    // A routine read on the same remote browser is unchanged.
+    assert_eq!(
+        facts("browserbase", "browserbase_screenshot", json!([])),
+        BrowserIntentV1::Inspect
+    );
+}

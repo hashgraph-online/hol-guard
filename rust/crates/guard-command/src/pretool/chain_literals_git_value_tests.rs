@@ -20,6 +20,9 @@ fn hash_lookups_print_a_commit() {
         "git log -1 --format=%h -- README.md",
         "git log -1 --pretty=format:%H main -- docs/PRD.md",
         "git log -n1 --format=%h --first-parent",
+        "git log -1 --format=%h HEAD..main",
+        "git log --format=%h --grep='two words' | tail -1",
+        "git rev-list -n1 --before=2026-01-01 HEAD",
         "git merge-base HEAD origin/main",
     ] {
         assert_eq!(stand_in(body), Some(COMMIT_VALUE), "{body}");
@@ -52,12 +55,12 @@ fn lookups_that_can_print_other_text_stay_opaque() {
         "git rev-parse --verify HEAD main",
         // Without -1 a log prints many hashes; other formats print text.
         "git log --format=%h",
+        "git rev-list HEAD",
         "git log -1 --format=%s",
         "git log -1 --format=%h%n%s",
         "git log -1 --oneline",
         "git log -1 --format=%h --output=x",
         "git log -1 --format=%h -- -x",
-        "git log -1 --format=%h HEAD..main",
         "git merge-base --all HEAD main",
         "git merge-base HEAD",
         "git -C .. rev-parse HEAD",

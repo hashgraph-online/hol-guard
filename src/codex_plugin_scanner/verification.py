@@ -23,6 +23,7 @@ from .marketplace_support import (
     marketplace_label,
     validate_marketplace_path_requirements,
 )
+from .mcp_oauth_fields import https_metadata_url
 from .mcp_oauth_metadata import probe_remote_authorization_metadata
 from .mcp_registry_verification import verify_registry_manifest
 from .mcp_remote_verification import check_mcp_http
@@ -86,6 +87,7 @@ def build_verification_payload(result: VerificationResult) -> dict[str, object]:
                 "capabilities": list(trace.capabilities),
                 "evidenceHash": trace.evidence_hash,
                 **({"skillManifestSha256": trace.skill_manifest_sha256} if trace.skill_manifest_sha256 else {}),
+                **({"skillSnapshot": trace.skill_snapshot.to_payload()} if trace.skill_snapshot else {}),
                 **({"toolInventorySha256": trace.tool_inventory_sha256} if trace.tool_inventory_sha256 else {}),
                 "redacted": trace.redacted,
                 "evidenceType": trace.evidence_type,
@@ -387,7 +389,10 @@ def _check_marketplace(plugin_dir: Path) -> list[VerificationCase]:
 
 def _is_public_address(value: str) -> bool:
     try:
-        return ipaddress.ip_address(value).is_global
+        address = ipaddress.ip_address(value)
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+            address = address.ipv4_mapped
+        return address.is_global and not address.is_multicast
     except ValueError:
         return False
 
@@ -414,6 +419,8 @@ def _validate_remote_url(
     except ValueError:
         return parsed, "Remote MCP URL contains an invalid port", ()
 
+    if https_metadata_url(url.partition("#")[0]) is None:
+        return parsed, "Remote MCP URL is malformed", ()
     normalized_host = hostname.rstrip(".").lower()
     if normalized_host == "localhost" or normalized_host.endswith((".localhost", ".local")):
         return parsed, "Remote MCP URL targets a local hostname", ()
@@ -422,7 +429,7 @@ def _validate_remote_url(
     except ValueError:
         literal_address = None
     if literal_address is not None:
-        if not literal_address.is_global:
+        if not _is_public_address(normalized_host):
             return parsed, "Remote MCP URL targets a non-public address", ()
         return parsed, None, (str(literal_address),)
     if not resolve_dns:
@@ -842,11 +849,16 @@ def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> Veri
 
 
 def verify_mcp_skill(
-    plugin_dir: Path, server_name: str, skill_uri: str, *, expected_manifest: str | None = None
+    plugin_dir: Path,
+    server_name: str,
+    skill_uri: str,
+    *,
+    expected_manifest: str | None = None,
+    expected_origin: str | None = None,
 ) -> VerificationResult:
     """Check one explicitly selected skill without contacting other configured servers."""
     payload = _read_json(plugin_dir, plugin_dir / ".mcp.json")
-    return verify_selected_skill(plugin_dir, payload, server_name, skill_uri, expected_manifest)
+    return verify_selected_skill(plugin_dir, payload, server_name, skill_uri, expected_manifest, expected_origin)
 
 
 def verify_plugin(plugin_dir: str | Path, *, online: bool = False, behavior: bool = False) -> VerificationResult:

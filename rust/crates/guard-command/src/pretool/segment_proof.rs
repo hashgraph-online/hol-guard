@@ -194,10 +194,6 @@ fn segment_proofs(
             let path_free = matches!(
                 basename,
                 "pwd"
-                    | "true"
-                    | "exit"
-                    | "break"
-                    | "continue"
                     | "echo"
                     | "printf"
                     | "which"
@@ -211,7 +207,8 @@ fn segment_proofs(
                     | "lsof"
                     | "pg_isready"
                     | "psql"
-            ) || segment.arguments.is_empty()
+            ) || super::shell_flow::flow_word(basename)
+                || segment.arguments.is_empty()
                 || stdin_filter
                 // `date -r FILE` prints a file's modification time, so that
                 // form takes the path context a file read takes.
@@ -338,19 +335,10 @@ fn segment_proofs(
             // list is not enough: a build tool with no arguments still acts
             // on whichever directory it runs in.
             let cwd_independent = stdin_filter
+                || super::shell_flow::flow_word(basename)
                 || matches!(
                     basename,
-                    "pwd"
-                        | "true"
-                        | "exit"
-                        | "break"
-                        | "continue"
-                        | "echo"
-                        | "printf"
-                        | "whoami"
-                        | "uname"
-                        | "sleep"
-                        | "uptime"
+                    "pwd" | "echo" | "printf" | "whoami" | "uname" | "sleep" | "uptime"
                 )
                 || (basename == "date" && !safe_reads::date_reads_file(&segment.arguments));
             let covered = benign
@@ -631,11 +619,13 @@ pub(super) fn exact_safe_segment_with_context(
                 && super::directory_targets::drive_targets_quoted(segment)
         }
         // `printf -v NAME` and `%n` assign a shell variable rather than print.
-        "pwd" | "true" | "echo" | "printf" | "whoami" | "uname" => {
+        "pwd" | "true" | "false" | "echo" | "printf" | "whoami" | "uname" => {
             !super::printf_words::printf_sets_variable(segment)
+                && !super::shell_flow::expansion_assigns(&segment.text)
                 && !super::control_flow_flatten::command_word_changes_shell_state(&segment.text)
                 && super::glob_words::printed_globs_listable(model, segment, context)
         }
+        ":" => super::shell_flow::safe_null_command(segment),
         "exit" => super::shell_flow::safe_exit_arguments(&segment.arguments),
         "break" | "continue" => super::shell_flow::safe_loop_control_arguments(&segment.arguments),
         "unset" | "set" => super::inert_environment::safe_shell_setting(basename, segment),
@@ -719,11 +709,7 @@ pub(super) fn exact_safe_segment_with_context(
             super::find_reads::safe_find_listing_arguments(&segment.arguments, quoted)
                 || super::fanout_reads::safe_find_exec(model, segment, context)
         }
-        "xargs" => {
-            super::fanout_reads::safe_xargs(model, segment, context)
-                || super::fanout_reads::safe_listing_xargs(model, segment, context)
-                || super::fanout_reads::safe_git_xargs(model, segment, context)
-        }
+        "xargs" => super::safe_scalar::process_ids::safe_xargs(model, segment, context),
         // Operand-free `cat` after a pipe only copies the proven producer's output.
         // A quoted or escaped route file such as `'app/[[...slug]]/page.tsx'`
         // is read by its literal name, so the read screens learn which
@@ -749,9 +735,9 @@ pub(super) fn exact_safe_segment_with_context(
         "cmp" => super::metadata_reads::safe_cmp_arguments(segment, context),
         "file" => super::metadata_reads::safe_file_arguments(&segment.arguments, context),
         "stat" => super::metadata_reads::safe_stat_arguments(&segment.arguments, context),
-        "unzip" => super::archive_listing::safe_unzip_arguments(&segment.arguments, context),
-        "zipinfo" => super::archive_listing::safe_zipinfo_arguments(&segment.arguments, context),
-        "xattr" => super::archive_listing::safe_xattr_arguments(&segment.arguments, context),
+        "unzip" | "zipinfo" | "xattr" | "tar" | "gtar" | "bsdtar" => {
+            super::archive_listing::safe_listing(basename, segment, context)
+        }
         "dirname" | "basename" => {
             super::path_word_reads::safe_path_word_arguments(basename, &segment.arguments)
                 && super::glob_words::printed_globs_listable(model, segment, context)

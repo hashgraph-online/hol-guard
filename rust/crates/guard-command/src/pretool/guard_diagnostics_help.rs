@@ -109,6 +109,7 @@ const HELP_SUBCOMMANDS: &[&str] = &[
     "diff",
     "disconnect",
     "doctor",
+    "effects",
     "events",
     "exceptions",
     "execute-bound-bash",

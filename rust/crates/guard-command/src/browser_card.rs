@@ -124,6 +124,7 @@ fn verb_phrase(verb: BrowserVerbV1) -> &'static str {
         Record => "record the browser",
         Emulate => "pretend to be another device or place",
         Delegate => "hand browser work to another agent",
+        DelegateRead => "ask another agent to read the page",
         Other => "control the browser",
     }
 }

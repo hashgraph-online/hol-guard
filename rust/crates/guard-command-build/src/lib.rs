@@ -15,6 +15,8 @@ pub mod action_lattice;
 pub mod approval_reuse;
 #[path = "../../guard-command/src/audit_receipt.rs"]
 pub mod audit_receipt;
+#[path = "../../guard-command/src/browser_guard_origin.rs"]
+pub mod browser_guard_origin;
 #[path = "../../guard-command/src/bundle_metadata.rs"]
 mod bundle_metadata;
 #[path = "../../guard-command/src/canonical_command.rs"]
@@ -248,6 +250,8 @@ mod parser_find_removal;
 mod parser_segments;
 #[path = "../../guard-command/src/parser_wrappers.rs"]
 mod parser_wrappers;
+#[path = "../../guard-command/src/parser_xargs_edit.rs"]
+mod parser_xargs_edit;
 #[path = "../../guard-command/src/parser_xargs_signal.rs"]
 mod parser_xargs_signal;
 #[path = "../../guard-command/src/passthrough_launcher.rs"]
@@ -422,6 +426,8 @@ pub use guard_hook_payload::{
 mod command_parse_surface;
 #[path = "../../guard-command/src/harness_delivery.rs"]
 pub mod harness_delivery;
+#[path = "../../guard-command/src/harness_profile_set.rs"]
+pub mod harness_profile_set;
 #[path = "../../guard-command/src/adapters/hook/hook_adapter_envelope_tables.rs"]
 mod hook_adapter_envelope_tables;
 #[path = "../../guard-command/src/adapters/hook/hook_adapter_envelope_text.rs"]
@@ -475,3 +481,4 @@ pub use command_parse_surface::{
 use parser_executables::*;
 use parser_find_removal::find_regenerated_removal;
 use parser_segments::*;
+use parser_xargs_edit::xargs_sed_edit;

@@ -25,6 +25,8 @@ import {
   ensureGuardDashboardSession,
 } from "./guard-api";
 import { ApprovalCenterLayout, type BulkGateCredentials } from "./approval-center-layout";
+import { EffectReviewsPanel } from "./effect-review-card";
+import { EffectSessionsPanel } from "./effect-sessions-panel";
 import { bulkApprovalProof, bulkApproveCooldownOpen } from "./queue-bulk-approval-credentials";
 import type { AppView } from "./approval-center-primitives";
 import { buildClearPayload } from "./clear-policy-payload";
@@ -174,7 +176,7 @@ export const TODAY_EVIDENCE_ROUTE = "/evidence?time=today";
 
 export function viewTitle(view: AppView): string {
   if (view === "swarm") return "Swarm";
-  if (view === "networks") return "Networks";
+  if (view === "clusters") return "Clusters";
   if (view === "home") return "Home";
   if (view === "inbox") return "Inbox";
   if (view === "fleet") return "Protect";
@@ -206,9 +208,14 @@ export function parseAppDetail(pathname: string): string | null {
   }
 }
 
+// Older bookmarks and Desktop invite links still use the original route.
+function clusterPath(pathname: string): string {
+  return pathname.replace(/^\/networks(?=\/|$)/, "/clusters");
+}
+
 export function resolveView(pathname: string): AppView {
   if (pathname === "/swarm") return "swarm";
-  if (pathname === "/networks" || pathname.startsWith("/networks/")) return "networks";
+  if (/^\/clusters(?:\/|$)/.test(clusterPath(pathname))) return "clusters";
   if (pathname === "/cigar") return "cigar";
   if (parseAppDetail(pathname) !== null) {
     return "app-detail";
@@ -323,7 +330,7 @@ export function shouldFetchArtifactDiff(artifactType: string): boolean {
 }
 
 export function App() {
-  const pathname = useDashboardPathname();
+  const pathname = clusterPath(useDashboardPathname());
   const view = resolveView(pathname);
   useRouteFocus(view);
   const requestId = parseRequestId(pathname);
@@ -346,12 +353,12 @@ export function App() {
   const networkAvailable = !!networkAccess?.alphaEligible && networkAccess.enabled;
   const [enrollmentAgent, setEnrollmentAgent] = useState<string>();
   useEffect(() => {
-    if (!networkAvailable || pathname !== "/networks") setEnrollmentAgent(undefined);
+    if (!networkAvailable || pathname !== "/clusters") setEnrollmentAgent(undefined);
   }, [networkAvailable, pathname]);
   const wasAvailable = useRef(false);
   const [returnedToDevice, setReturnedToDevice] = useState(false);
   useEffect(() => {
-    if (wasAvailable.current && !networkAvailable && view === "networks") {
+    if (wasAvailable.current && !networkAvailable && view === "clusters") {
       setReturnedToDevice(true);
       navigate("/swarm");
     } else if (networkAvailable || view !== "swarm") {
@@ -579,7 +586,7 @@ export function App() {
       });
     }
     refreshSettings();
-    const checkScope = view === "networks" || view === "swarm";
+    const checkScope = view === "clusters" || view === "swarm";
     if (checkScope) window.addEventListener("focus", refreshSettings);
     if (view === "about" || view === "releases") {
       fetchGuardUpdateStatus()
@@ -1153,14 +1160,16 @@ export function App() {
       approvalGate={approvalGate}
       onRetryResume={handleRetryResume}
       swarmContent={<>
-        {returnedToDevice && <p role="status">Networks is off. Local Swarm agents are still available.</p>}
+        {returnedToDevice && <p role="status">Clusters are off. Local Swarm agents are still available.</p>}
         <Suspense fallback={<LazyFallback />}><SwarmWorkspace onEnroll={networkAvailable ? ref => {
           setEnrollmentAgent(ref);
-          navigate("/networks");
+          navigate("/clusters");
         } : undefined} onNavigate={navigate} onOpenRequest={handleOpenRequest} reviews={requests.kind === "ready" ? requests.items : null} /></Suspense>
       </>}
       homeContent={
         <Suspense fallback={<LazyFallback />}>
+          <EffectReviewsPanel approvalGate={approvalGate} />
+          <EffectSessionsPanel />
           <HomeWorkspace
             onOpenCigar={() => navigate("/cigar")}
             requests={requests}
@@ -1252,7 +1261,7 @@ export function App() {
       networkContent={
         networkAvailable ? <Suspense fallback={<LazyFallback />}>
           <NetworkWorkspace enrollmentAgent={enrollmentAgent} route={pathname} alphaEligible enabled onNavigate={navigate}
-            localApps={view === "networks" && runtime.kind === "ready" ? localAppStatus(runtime.snapshot) : undefined}
+            localApps={view === "clusters" && runtime.kind === "ready" ? localAppStatus(runtime.snapshot) : undefined}
             onCheckApp={handleTestHarness}
             cloudWorkspace={runtime.kind === "ready" ? runtime.snapshot.cloud_workspace_id : undefined}
             cloudProfile={networkProfile(runtime)} />

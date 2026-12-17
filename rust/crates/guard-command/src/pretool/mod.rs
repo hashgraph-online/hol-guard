@@ -215,6 +215,8 @@ pub(crate) mod git_history_reads;
 mod git_hook_files;
 pub(crate) mod git_listing_reads;
 mod git_local_writes;
+pub const GIT_MESSAGE_FILE: &str = "Git reads the commit message from a file. ";
+pub const GIT_COMMIT_HOOKS: &str = "Guard could not rule out Git commit hooks. Changing the message or signer does not prevent hooks from running.";
 mod git_ls_remote;
 mod git_output_target;
 mod git_probe;
@@ -248,6 +250,7 @@ mod hook_neutering;
 mod host_facts;
 mod installed_program_path;
 mod list_wrapper;
+mod listed_commits;
 mod listing_reads;
 mod listing_temporary;
 mod liveness_probes;
@@ -396,6 +399,9 @@ mod workspace_contained_credential_names_tests;
 #[path = "workspace_contained_effects_tests.rs"]
 mod workspace_contained_effects_tests;
 #[cfg(test)]
+#[path = "workspace_contained_find_sed_group_tests.rs"]
+mod workspace_contained_find_sed_group_tests;
+#[cfg(test)]
 #[path = "workspace_contained_git_tests.rs"]
 mod workspace_contained_git_tests;
 #[cfg(test)]
@@ -422,6 +428,9 @@ mod workspace_contained_sibling_tests;
 #[cfg(test)]
 #[path = "workspace_contained_tests.rs"]
 mod workspace_contained_tests;
+#[cfg(test)]
+#[path = "workspace_contained_xargs_sed_tests.rs"]
+mod workspace_contained_xargs_sed_tests;
 mod worktree_add;
 mod worktree_maintenance;
 mod worktree_writes;
@@ -1346,12 +1355,10 @@ pub(super) fn evaluate_pre_tool_with_reported_guard_home(
 }
 
 /// How many rewrites one submission may go through. A wrapper around a loop
-/// needs two (the wrapper comes off, then the loop unrolls); the bound stops
-/// recognizers that read each other's output from running without end.
+/// needs two (the wrapper comes off, then the loop unrolls); the bound ends it.
 const MAX_REWRITE_ROUNDS: usize = 3;
 
-/// The command list a rewrite reads this text as, in the order the
-/// recognizers are tried.
+/// The command list a rewrite reads this text as, in recognizer order.
 fn rewritten_command_list(command: &str) -> Option<String> {
     rewritten_command_list_at(command, None)
 }
@@ -1360,7 +1367,8 @@ fn rewritten_command_list(command: &str) -> Option<String> {
 /// read without its comments, as the parser reads every step.
 fn rewritten_command_list_at(command: &str, home_dir: Option<&str>) -> Option<String> {
     let command = &crate::shell_comment_lines::mask_comments(command);
-    for_loop_unroll::unroll_at(command, home_dir)
+    listed_commits::rewritten(command, home_dir)
+        .or_else(|| for_loop_unroll::unroll_at(command, home_dir))
         .or_else(|| control_flow_flatten::flatten(command))
         .or_else(|| control_flow_chain::spliced(command, home_dir))
         .or_else(|| list_wrapper::unwrapped(command))

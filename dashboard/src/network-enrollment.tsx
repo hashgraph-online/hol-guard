@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { Suspense, useEffect, useId, useRef, useState } from "react";
+import { lazyWorkspace } from "./lazy-workspace";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
-import { DesktopAppHints, NetworkAppChecks, type AppChecks } from "./network-app-checks";
+import { NetworkAppChecks, type AppChecks } from "./network-app-checks";
 import { field, label, managedAgents, useAgentPicker } from "./network-agent-picker";
 import type { AgentNetworkLocalStatus } from "./guard-api";
 import { NetworkAlphaAccessRequired, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
@@ -13,19 +14,17 @@ import { EarlierReceipt, loadConfirmation, receiptSlot, runtimeIdPattern, saveCo
 // The panel can unmount while an enrollment request is still in flight.
 let enrollmentVersion = 0;
 
-type EnrollmentProps = { scope?: string; initialAgent?: string; openSwarm?: () => void; checks?: AppChecks };
+const LocalTask = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-workspace").then(m => ({ default: m.LocalTask })));
+type EnrollmentProps = { scope?: string; initialAgent?: string; onNavigate?: (path: string) => void; checks?: AppChecks };
 export function NetworkEnrollmentPanel({ status, ...props }: EnrollmentProps & { status?: AgentNetworkLocalStatus }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status">Update Guard to register agents with Guard Cloud.</p>;
-  return <>
-    <DesktopAppHints apps={status.desktop_apps} />
-    <Enrollment key={props.scope} {...props} networks={status.local_networks ?? []} />
-  </>;
+  return <Enrollment key={props.scope} {...props} networks={status.local_networks ?? []} />;
 }
 
-function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: EnrollmentProps & { networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {
+function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: EnrollmentProps & { networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {
   const id = useId();
   useEffect(() => {
-    if (initialAgent) document.getElementById(id)?.focus();
+    if (initialAgent !== undefined) document.getElementById(id)?.focus();
   }, [id, initialAgent]);
   const [local, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>> | null>();
   const sessions = local?.sessions;
@@ -38,6 +37,8 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
     return list;
   }
   const agents = sessions ?? [];
+  const [requireChoice, setRequireChoice] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [agent, setAgent] = useState(initialAgent ?? "");
   const [network, setNetwork] = useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
   const { name, setName, picker: workName, loading, profileScope, clearLookup, recheckWorkName } = useRegistrationName();
@@ -55,7 +56,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
-  const pairing = useRef<"idle" | "sending" | "recheck">("idle");
+  const pairing = useRef<"idle" | "linking" | "sending" | "recheck">("idle");
   const needsPairCheck = () => pairing.current === "recheck";
   const [checking, setChecking] = useState(true);
   const [needsConsent, setNeedsConsent] = useState(false);
@@ -79,9 +80,9 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
   function failure(reason: unknown, uncertain = false) {
     if (reason instanceof NetworkConsentRequired) {
       setNeedsConsent(true);
-      setError("Choose Networks when you connect Guard Cloud. You’ll confirm any fee separately.");
+      setError("Choose Clusters when you connect Guard Cloud. You’ll confirm any fee separately.");
     } else if (reason instanceof NetworkAlphaAccessRequired) {
-      setError("This device needs current Networks alpha access. Ask your alpha administrator to renew access for this build, then retry here.");
+      setError(reason.message);
     } else if (reason instanceof NetworkSelectionChanged) {
       setError("Check your Cloud workspace and the selected agent. Guard could not verify this registration.");
     } else if (reason instanceof AgentNetworkEnrollmentConflictError) {
@@ -125,7 +126,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
         if (!verified.confirmed && verified.runtime_id === null && (verified.expired || verified.cancelled)) {
           if (loadConfirmation()?.intent_id !== previous.intent_id || !saveConfirmation()) throw new NetworkSelectionChanged();
           setError(previous.quote_id === null ? "The link preview ended. Review the existing identity again to check ownership for free."
-            : verified.cancelled ? "The selected run or Network is unavailable. Choose another before requesting a quote."
+            : verified.cancelled ? "The selected run or Cluster is unavailable. Choose another before requesting a quote."
             : "That quote expired before Guard confirmed it. Request a fresh quote.");
         } else {
           const receipt = verified.runtime_id ? { ...previous, runtime_id: verified.runtime_id } : previous;
@@ -139,7 +140,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
       const list = await roster;
       if (current()) {
         if (!list) return setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
-        if (list.sessions.length === 1) setAgent(previous => previous || list.sessions[0].ref);
+        if (!requireChoice && list.sessions.length === 1) setAgent(previous => previous || list.sessions[0].ref);
       }
     }
     void load().catch(reason => {
@@ -149,8 +150,9 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
   }, [refresh]);
 
   useEffect(() => {
-    if (saved) return;
     const invalidate = () => {
+      if (pairing.current !== "idle") pairing.current = "recheck";
+      if (saved) return;
       previewEpoch.current++;
       setQuote(undefined);
     };
@@ -194,6 +196,27 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
     else if (!list.sessions.length) setError(list.guidance + " Refresh agents when a session is running to connect without paying again.");
     else setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
   }
+  async function connect(version: number, receipt: SavedConfirmation, target: AgentNetworkEnrollment) {
+    if (needsPairCheck()) return;
+    pairing.current = "sending";
+    const verified = await recoverNetworkIntent(receipt.intent_id, receipt.quote_id);
+    if (version !== enrollmentVersion || needsPairCheck()) return;
+    if (verified.confirmed !== true || verified.cancelled || verified.runtime_id !== target.runtime_id || !target.uaid ||
+      (verified.connected !== undefined && typeof verified.connected !== "boolean"))
+      throw new NetworkSelectionChanged();
+    if (!verified.connected) {
+      const paired = await connectAgentNetworkEnrollment(receipt.intent_id, target.runtime_id, replacement);
+      if (version !== enrollmentVersion || needsPairCheck()) return;
+      if (paired.state !== "paired" || paired.runtime_id !== target.runtime_id || paired.relay_uaid !== target.uaid)
+        throw new NetworkSelectionChanged();
+      if (paired.journal_pending) { reload(); return; }
+    }
+    if (!remember()) setError("Connected. Guard could not remove the receipt from this tab.");
+    setRuntime(undefined);
+    setSaved(undefined);
+    setReplacement(undefined);
+    setConnected(true);
+  }
   async function submit() {
     if (submitting.current || needsConsent || loading) return;
     submitting.current = true;
@@ -206,21 +229,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
           if (!agents.length) await findReplacement(version);
           return;
         }
-        pairing.current = "sending";
-        const verified = await recoverNetworkIntent(saved.intent_id, saved.quote_id);
-        if (version !== enrollmentVersion || needsPairCheck()) return;
-        if (!verified.confirmed || verified.runtime_id !== runtime.runtime_id) throw new NetworkSelectionChanged();
-        if (!verified.connected) {
-          const paired = await connectAgentNetworkEnrollment(saved.intent_id, runtime.runtime_id, replacement);
-          if (version !== enrollmentVersion || needsPairCheck()) return;
-          if (!runtime.uaid || paired.relay_uaid !== runtime.uaid) throw new NetworkSelectionChanged();
-          if (paired.journal_pending) { reload(); return; }
-        }
-        if (!remember()) setError("Connected. Guard could not remove the receipt from this tab.");
-        setRuntime(undefined);
-        setSaved(undefined);
-        setReplacement(undefined);
-        setConnected(true);
+        await connect(version, saved, runtime);
         return;
       }
       if (!saved && !quote) {
@@ -274,14 +283,16 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
         setSaved(receipt);
         setQuote(undefined);
         setOwned(undefined);
+        pairing.current = "linking";
         const result = await linkNetworkIdentity(receipt.intent_id, link);
         if (version !== enrollmentVersion) return;
         if (result.intent_id !== receipt.intent_id || result.registration !== "linked"
           || result.uaid !== link.link_existing_uaid || !runtimeIdPattern.test(result.runtime_id)) throw new NetworkSelectionChanged();
         const linked = { ...receipt, runtime_id: result.runtime_id };
-        if (!remember(linked)) setError("Linked. Keep this tab open to finish connecting.");
+        const target: AgentNetworkEnrollment = { ...result, registration: "registered", awaiting_credits: false };
         setSaved(linked);
-        setRuntime({ ...result, registration: "registered", awaiting_credits: false });
+        setRuntime(target);
+        if (remember(linked)) await connect(version, linked, target);
         return;
       }
       let known = receipt.runtime_id ?? latest?.runtime_id;
@@ -323,7 +334,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
         reload();
         return;
       }
-      if (reason instanceof NetworkRunEnded && runtime?.registration === "registered") {
+      if (reason instanceof NetworkRunEnded && pairing.current === "sending") {
         await findReplacement(version);
         return;
       }
@@ -334,7 +345,10 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
         // Keep a rejected draft visible, but hide unverified receipts.
         setLocked(reason instanceof NetworkSelectionChanged || !!saved || !!quote);
       }
-      if (quote?.quote_id === null && !locked && !accessChanged) {
+      if (pairing.current === "sending" && quote?.quote_id === null && !accessChanged) {
+        setError("Connection unconfirmed. Check the saved registration before trying again.");
+        setRuntime(undefined);
+      } else if (quote?.quote_id === null && !locked && !accessChanged) {
         setError("Guard could not verify the link. Check its status before continuing.");
       } else failure(reason, !!(saved || quote) && !saved?.runtime_id);
     } finally {
@@ -356,7 +370,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
     if (saved?.runtime_id) return "Check registration";
     if (saved?.quote_id === null) return "Check link status";
     if (saved) return "Retry saved registration";
-    if (link) return quote ? "Link agent for free" : "Review existing identity";
+    if (link) return quote ? "Link and connect for free" : "Review existing identity";
     if (fee != null) return `Register for ${fee} ${fee === 1 ? "credit" : "credits"}`;
     return "Get registration quote";
   }
@@ -376,25 +390,41 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
     return "Refresh agents";
   }
   return <>
+    {starting && onNavigate && <Suspense fallback={<p role="status">Opening local task…</p>}>
+      <LocalTask onNavigate={onNavigate} close={() => setStarting(false)} started={ref => {
+        setStarting(false);
+        setRequireChoice(!ref);
+        setAgent(ref ?? "");
+        reload();
+        document.getElementById(id)?.focus();
+      }} />
+    </Suspense>}
     {checks && <NetworkAppChecks {...checks} sessions={sessions} />}
     <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
-    <h3 data-enrollment-title tabIndex={-1} id={id} className="font-semibold text-brand-dark">Register an agent with Broker</h3>
+    <h3 data-enrollment-title tabIndex={-1} id={id} className="font-semibold text-brand-dark">Add an agent to a Cluster</h3>
     <EarlierReceipt />
     {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
       {sessions && !saved && !locked && !connected && <>
-        {agents.length ? <p>Choose a session you started in Swarm. You’ll review the agent and Network before registering.</p> : <div className="space-y-2">
+        {requireChoice && !agent && <p role="status">The task started but isn’t ready to connect. Refresh agents and choose the right session.</p>}
+        {agents.length ? <p>Choose a running agent. You’ll review the connection before anything is shared.</p> : <div className="space-y-2">
           <p role="status">No local agent is ready to link. {local?.guidance}</p>
-          {openSwarm && <ActionButton type="button" variant="quiet" onClick={openSwarm}>Open Swarm</ActionButton>}
+          {onNavigate && !local?.canStart && <ActionButton type="button" variant="quiet" onClick={() => onNavigate("/swarm")}>Open Swarm</ActionButton>}
         </div>}
-        {!networks.length && <p role="status">Create or join a Network to continue.</p>}
+        {!networks.length && <div className="space-y-2"><p role="status">Create or join a Cluster to continue.</p>
+          {onNavigate && <div className="flex flex-wrap gap-2">
+            <ActionButton type="button" onClick={() => onNavigate("/clusters/new")}>Create a Cluster</ActionButton>
+            <ActionButton type="button" variant="outline" onClick={() => onNavigate("/clusters/join")}>Join a Cluster</ActionButton>
+          </div>}</div>}
+        {onNavigate && local?.canStart && networks.length > 0 && !quote && !needsConsent &&
+          <ActionButton type="button" disabled={busy} variant="outline" onClick={() => setStarting(true)}>Start a local task</ActionButton>}
         {agents.length > 0 && <fieldset disabled={busy || loading || !!quote || needsConsent} className="grid min-w-0 gap-3 sm:grid-cols-2">
           {agent && !agents.some(a => a.ref === agent) && <p role="status">That run is no longer available. Choose another managed agent.</p>}
           <label className={label}>Managed agent<select className={field} value={agents.some(a => a.ref === agent) ? agent : ""} onChange={e => setAgent(e.target.value)}>
             <option value="">Choose an agent</option>{agents.map(a => <option key={a.ref} value={a.ref}>{a.label}</option>)}
           </select></label>
-          <label className={label}>Network for registration<select disabled={!!scope} className={field} value={destination ? network : ""} onChange={e => setNetwork(e.target.value)}>
-            <option value="">Choose a Network</option>{networks.map(n => <option key={n.network_id} value={n.network_id}>{networkLabel(n)}</option>)}
+          <label className={label}>Cluster for registration<select disabled={!!scope} className={field} value={destination ? network : ""} onChange={e => setNetwork(e.target.value)}>
+            <option value="">Choose a Cluster</option>{networks.map(n => <option key={n.network_id} value={n.network_id}>{networkLabel(n)}</option>)}
           </select></label>
           {picker}
           {owned === undefined && workName}
@@ -408,13 +438,14 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
           <p>{fee} {fee === 1 ? "credit" : "credits"} · {link ? "Preview" : "Quote"} expires <time dateTime={quote.expires_at}>{new Date(quote.expires_at).toLocaleString()}</time></p>
           <p>{link ? "Broker will verify ownership of the selected agent and receive" : "Broker will publish"} “{name.trim()}” with provider “{selected.provider}”. Task text, local paths and run history stay on this device.</p>
           {choice && <details><summary>Registration details</summary>{choice.uaid}</details>}
+          {link && <p>Guard will connect this session to the relay using your existing identity. No credits will be spent.</p>}
           <p>Joining {networkLabel(destination)} requires a separate confirmation. The agent’s provider may see messages you send to that agent.</p>
         </div>}
       </>}
       {saved && !connected && <p><strong>{saved.display_name}</strong> · {saved.accepted_fee_credits} credits</p>}
       {saved?.runtime_id && !registered && <label className={label}>Registration ID<input className={field} readOnly value={saved.runtime_id} /></label>}
       {runtime?.registration === "pending" && <p role="status">{runtime.awaiting_credits ? "Add credits to your Broker account. Registration will resume when the balance covers the quote." : "Registration is pending."}</p>}
-      {(registered || connected) && <div role="status"><p>{connected ? "Agent connected. It can use the relay when it joins a Network." : "Agent registered. Connect it to Guard to use the relay."}</p>
+      {(registered || connected) && <div role="status"><p>{connected ? "Agent connected. It can use the relay when it joins a Cluster." : "Agent registered. Connect it to Guard to use the relay."}</p>
         {runtime?.uaid && <p className="break-all select-all font-mono">{runtime.uaid}</p>}</div>}
       {replacement !== undefined && agents.length > 0 && !connected && <label className={label}>Replacement agent
         <select className={field} disabled={busy} value={replacement} onChange={e => setReplacement(e.target.value)}>

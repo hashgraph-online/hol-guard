@@ -114,8 +114,10 @@ pub enum BrowserVerbV1 {
     Record,
     /// Pretending to be another device, place or network.
     Emulate,
-    /// Handing browser work to another agent or tool.
+    /// Handing browser work to another agent or tool that may act on the page.
     Delegate,
+    /// Handing a read-only task, such as extracting or observing, to another agent or tool.
+    DelegateRead,
     Other,
 }
 
@@ -186,6 +188,8 @@ pub enum BrowserInputKindV1 {
     Key,
     File,
     Script,
+    /// A plain-language instruction handed to a tool that drives the browser on its own.
+    Instruction,
 }
 
 /// How the card may preview input. Typed text is never stored; the card reads the live request.

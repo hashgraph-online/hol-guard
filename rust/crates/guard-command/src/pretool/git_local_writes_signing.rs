@@ -42,6 +42,72 @@ pub(super) fn explain(
     }
 }
 
+/// Advice only. Never read a message file or treat it as an inline message.
+pub(super) fn explain_message_file(
+    result: &mut guard_contracts::PreToolResultV1,
+    model: &crate::CanonicalCommandV1,
+) {
+    if result.reason_code == "native_command_review_required"
+        && result.minimum_action == "review"
+        && file_message(model)
+    {
+        result.reason.insert_str(0, super::super::GIT_MESSAGE_FILE);
+    }
+}
+
+fn file_message(model: &crate::CanonicalCommandV1) -> bool {
+    if model.confidence != "exact" || model.path_overridden || !model.wrapper_chain.is_empty() {
+        return false;
+    }
+    let git = match model.segments.as_slice() {
+        [git] => git,
+        [cd, git]
+            if cd.executable.as_deref() == Some("cd")
+                && super::super::worktree_add::separator_between(model, 0, 1)
+                    .is_some_and(|sep| sep.trim() == "&&") =>
+        {
+            git
+        }
+        _ => return false,
+    };
+    if git.executable.as_deref() != Some("git") {
+        return false;
+    }
+    let mut args = git.arguments.iter().map(String::as_str);
+    loop {
+        match args.next() {
+            Some("commit") => break,
+            Some("-C") if args.next().is_some() => {}
+            Some("-c") if args.next().is_some_and(|setting| {
+                super::forms::names_the_author(setting)
+                    || setting == "gpg.format=openpgp"
+                    || matches!(setting.split_once('='), Some(("gpg.program" | "gpg.openpgp.program", path)) if GPG.contains(&path))
+            }) => {}
+            _ => return false,
+        }
+    }
+    let mut found = false;
+    while let Some(word) = args.next() {
+        if matches!(
+            word,
+            "-S" | "--gpg-sign" | "-s" | "--signoff" | "-q" | "--quiet"
+        ) {
+            continue;
+        }
+        let file = match word {
+            "-F" | "--file" => args.next(),
+            _ => word
+                .strip_prefix("-F")
+                .or_else(|| word.strip_prefix("--file=")),
+        };
+        if found || !file.is_some_and(|value| !value.is_empty() && value != "-") {
+            return false;
+        }
+        found = true;
+    }
+    found
+}
+
 /// A single commit can select the installed GnuPG directly instead of
 /// executing a checkout's signing wrapper. Git reads command scope last.
 /// Require both the format and the executable. Only the literal builtin
@@ -52,20 +118,34 @@ pub(super) fn pinned_commit(
 ) -> Option<(crate::CanonicalCommandV1, &str)> {
     // Preserve the cd and its spans so route() still has to prove the target
     // directory before checking the repository's hooks and configuration.
-    let (index, segment) = match model.segments.as_slice() {
-        [git] => (0, git),
-        [cd, git]
+    let (index, original, filters) = match model.segments.as_slice() {
+        [cd, git, filters @ ..]
             if cd.executable.as_deref() == Some("cd")
                 && super::super::worktree_add::separator_between(model, 0, 1)?.trim() == "&&" =>
         {
-            (1, git)
+            (1, git, filters)
         }
+        [git, filters @ ..] => (0, git, filters),
         _ => return None,
     };
-    if !cfg!(unix) || segment.executable.as_deref() != Some("git") {
+    if !cfg!(unix) || original.executable.as_deref() != Some("git") {
         return None;
     }
-    let args = &segment.arguments;
+    // The signer applies to exactly one commit. Keep every output filter in
+    // the model for the ordinary segment, extension and environment checks.
+    for (offset, filter) in filters.iter().enumerate() {
+        let previous = index + offset;
+        if super::super::worktree_add::separator_between(model, previous, previous + 1)?.trim()
+            != "|"
+            || !matches!(filter.executable.as_deref(), Some("head" | "tail"))
+            || !super::super::segment_proof::stdin_filter_segment(filter)
+        {
+            return None;
+        }
+    }
+    let stripped = super::super::segment_proof::without_quiet_stderr(original);
+    let segment = stripped.as_ref().unwrap_or(original);
+    let args = &original.arguments[..segment.arguments.len()];
     let offset = segment.tokens.len().checked_sub(args.len())?;
     if segment.tokens[offset..] != args[..] {
         return None;
@@ -116,6 +196,9 @@ pub(super) fn pinned_commit(
     }
     let mut projected = model.clone();
     let step = &mut projected.segments[index];
+    if let Some(stripped) = stripped {
+        *step = stripped;
+    }
     let route = directory
         .into_iter()
         .flat_map(|dir| ["-C".to_owned(), dir.clone()]);

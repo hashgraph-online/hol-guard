@@ -50,6 +50,47 @@ def test_per_skill_failures_do_not_pass_as_clean(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
+    ("level", "fields"),
+    [
+        ("report", {"status": "timed_out"}),
+        ("report", {"failed_analyzers": ["private-marker"]}),
+        ("summary", {"status": "partial"}),
+        ("summary", {"skills_skipped": [None]}),
+        ("summary", {"findings_by_severity": {"critical": 1}}),
+        ("summary", {"findings_by_severity": {"high": False}}),
+        ("skill", {"status": "private-marker"}),
+        ("skill", {"status": "completed", "completed": False}),
+    ],
+)
+def test_matching_totals_cannot_clear_analyzer_gaps(tmp_path, monkeypatch, level, fields):
+    summary = {"total_skills_scanned": 1, "total_findings": 0}
+    skill = {"findings": []}
+    report = {"summary": summary, "results": [skill]}
+    {"report": report, "summary": summary, "skill": skill}[level].update(fields)
+    install_report(monkeypatch, report)
+    (tmp_path / "SKILL.md").write_text("---\nname: demo\ndescription: Example\n---\nGuide", encoding="utf-8")
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="on", cisco_mcp_scan="off"))
+    checks = next(category.checks for category in result.categories if category.name == "Skill Security")
+    for name in ("Skills analyzable", "No elevated Cisco skill findings"):
+        check = next(item for item in checks if item.name == name)
+        assert not check.completed and not check.passed and check.points == 0
+    assert "private-marker" not in repr(result)
+
+
+def test_severity_conflict_keeps_observed_counts_and_finding(tmp_path, monkeypatch):
+    report = {
+        "summary": {"total_skills_scanned": 1, "total_findings": 1, "findings_by_severity": {"low": 1}},
+        "results": [{"findings": [{"severity": "HIGH", "line_number": -1}]}],
+    }
+    install_report(monkeypatch, report)
+    summary = run_cisco_skill_scan(tmp_path, mode="on")
+    assert summary.analyzer_gaps == ("invalid-report-counts",)
+    assert summary.findings_by_severity["high"] == 1
+    assert summary.findings_by_severity["low"] == 0
+    assert summary.findings[0].line_number is None
+
+
+@pytest.mark.parametrize(
     "overrides",
     [
         {"results": []},

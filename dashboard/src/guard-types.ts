@@ -1366,6 +1366,7 @@ export type GuardBrowserVerbV1 =
   | "record"
   | "emulate"
   | "delegate"
+  | "delegate_read"
   | "other";
 
 /** `BrowserStepKindV1`: a high-stakes step that gets its own card even on a granted site. */
@@ -1452,7 +1453,7 @@ export type GuardBrowserCardV1 = {
   profile_line: GuardBrowserProfileLineV1;
   detail: {
     element_preview: string | null;
-    input_kind: "text" | "key" | "file" | "script" | null;
+    input_kind: "text" | "key" | "file" | "script" | "instruction" | null;
     input_length: number | null;
     input_masked: boolean;
   };

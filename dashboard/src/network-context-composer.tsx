@@ -1,12 +1,29 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { AgentNetworkContextApprovalStaleError, fetchWithGuardAuth, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { initialWork, validWork, workDocument, WorkFields } from "./network-work-draft";
+import { deviceProfiles, type DeviceProfilePage } from "./network-enrollment-api";
+import { profileLabels } from "./network-choice-labels";
+import { noteByteLimit, noteSize } from "./network-note-draft";
+import type { NetworkSenderSelection } from "./guard-api";
 
 type DeliveryState = import("./guard-api").AgentNetworkDeliveryState;
+type Delivery = Pick<AgentNetworkPendingContextSend, "binding" | "recipient_uaid" | "message_id">;
+
+export function sameProject(scope: ContextWorkspaceScope, prior?: ContextWorkspaceScope) {
+  return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app
+    && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
+}
+
+function matchesNetwork(binding: unknown, networkId: string): binding is AgentNetworkContextApproval {
+  const value = binding as Partial<AgentNetworkContextApproval> | null;
+  return value?.network_id === networkId && typeof value.recipient_key_id === "string" &&
+    !!value.recipient_key_id && typeof value.effect_digest === "string" && /^[a-f0-9]{64}$/.test(value.effect_digest);
+}
+
 class DraftError extends Error {}
 const deliveryLabels: Record<DeliveryState, string> = {
   accepted: "Accepted by the relay",
@@ -14,9 +31,6 @@ const deliveryLabels: Record<DeliveryState, string> = {
   peer_verified: "Delivery verified",
   expired: "Expired",
 };
-const noteByteLimit = 32 * 1024;
-const relayContextByteLimit = 60 * 1024;
-const encoder = new TextEncoder();
 
 function DeliveryDeadline({ value }: { value?: string }) {
   if (!value || !Number.isFinite(Date.parse(value))) return null;
@@ -25,15 +39,8 @@ function DeliveryDeadline({ value }: { value?: string }) {
   </p>;
 }
 
-function noteFitsRelay(text: string): boolean {
-  // The runtime seals a JSON document list with rewritten source IDs, then
-  // base64-encodes the nonce and ciphertext. Reserve space for package fields.
-  const document = { id: "x".repeat(105), text, start_line: 1 };
-  const sealedBytes = encoder.encode(JSON.stringify([document])).length + 12 + 16;
-  return Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit;
-}
-
-export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }: {
+export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }: {
+  replyRef?: Ref<(target: AgentNetworkContextRecipient) => boolean>;
   epoch?: number | null;
   rekeyRequired?: boolean;
   networkId: string;
@@ -44,23 +51,54 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   onOutboxChange?: () => void;
 }) {
   const id = useId();
-  // The panel is remounted on Network, account or workspace changes. A late
+  // The panel is remounted on Cluster, account or workspace changes. A late
   // reply from the old draft must never start another request.
   const composer = useRef<HTMLDivElement>(null);
   const [recipient, setRecipient] = useState<AgentNetworkContextRecipient>();
-  const [scopeId, setScope] = useState("");
+  const [sender, setSender] = useState<NetworkSenderSelection>();
+  const [profiles, setProfiles] = useState<DeviceProfilePage>();
+  const [loadingNames, setLoadingNames] = useState(false);
+  const label = profileLabels(profiles?.profiles);
+  async function loadNames() {
+    setLoadingNames(true);
+    setError(null);
+    try {
+      const page = await deviceProfiles({ action: "list" });
+      const local = page.profiles.filter(p => p.thisDevice);
+      if (!local.length) setError("Set up a work name on this device in Profiles first.");
+      else if (sender) setError("Names refreshed. Choose a work name again or send with your device only.");
+      setProfiles({ ...page, profiles: local });
+      setSender(undefined);
+    } catch {
+      setError("Guard couldn’t refresh work names. Check your Cloud connection and try again.");
+    } finally {
+      setLoadingNames(false);
+    }
+  }
+  const [project, setProject] = useState<ContextWorkspaceScope>();
   const [text, setText] = useState("");
   const [work, setWork] = useState<typeof initialWork | null>(null);
   const [envelope, setEnvelope] = useState<Record<string, unknown> | null>(null);
   const [expiresAt, setExpiresAt] = useState("");
-  const [receipt, setReceipt] = useState<Pick<AgentNetworkPendingContextSend, "binding" | "recipient_uaid">>();
+  const [receipt, setReceipt] = useState<Delivery>();
   const binding = receipt?.binding;
   const [finished, setFinished] = useState<ReadonlySet<string>>(() => new Set());
   const [canceled, setCanceled] = useState(false);
   const [state, setState] = useState<DeliveryState | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState(false);
+  const [review, setReview] = useState<{ epoch: typeof epoch } | null>(null);
+  const confirm = review !== null;
   const [busy, setBusy] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  const previousReceipt = useRef(receipt);
+  useLayoutEffect(() => {
+    // A pending send replaces its trigger. Keep the keyboard near the result
+    // unless the user has moved to another control while waiting.
+    if ((receipt || previousReceipt.current) && document.activeElement === document.body) {
+      title.current?.focus();
+    }
+    previousReceipt.current = receipt;
+  }, [receipt, busy]);
   const chosen = recipients.find(r => r.key_id === recipient?.key_id && r.uaid === recipient.uaid);
   const recipientKeyId = chosen?.key_id ?? "";
   const currentRecipient = useRef(chosen);
@@ -68,23 +106,44 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
     currentRecipient.current = chosen;
     if (!recipient || chosen || binding || busy) return;
     setRecipient(undefined);
+    setSender(undefined);
     resetSend();
-    setConfirm(false);
+    setReview(null);
     setError("Recipient changed. Choose who should receive your draft again.");
   }, [recipient, chosen, binding, busy]);
-  const workspace = workspaces.find((scope) => scope.scope_id === scopeId);
-  const size = encoder.encode(text).length;
-  const fits = size <= noteByteLimit && noteFitsRelay(text);
+  const workspace = workspaces.find((scope) => sameProject(scope, project));
+  const currentProject = useRef(workspace);
+  useLayoutEffect(() => {
+    currentProject.current = workspace;
+    if (!project || workspace) return;
+    setProject(undefined);
+    if (binding) return;
+    resetSend();
+    setReview(null);
+    setError("Project access changed. Choose a project again to review your draft.");
+  }, [project, workspace, binding]);
+  useImperativeHandle(replyRef, () => target => {
+    if (busy || confirm || binding || envelope || text || work || loadingNames) return false;
+    setRecipient(target);
+    setSender(undefined);
+    setError(null);
+    setCanceled(false);
+    document.getElementById(id + (workspace ? "-note" : "-project"))?.focus();
+    return true;
+  });
+  const { size, fits } = noteSize(text, sender);
   const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = useRef(epoch);
-  useEffect(() => {
+  useLayoutEffect(() => {
     currentEpoch.current = epoch;
-    if (binding || busy || !envelope || envelope.epoch === epoch) return;
+    if (binding || busy || !chosen || !workspace) return;
+    const stale = envelope ? envelope.epoch !== epoch : review && (review.epoch !== epoch || rekeyRequired);
+    if (!stale) return;
     setEnvelope(null);
     setExpiresAt("");
-    setConfirm(false);
-    setError("Network keys changed. Your draft is saved here. Review it again before sending.");
-  }, [epoch, binding, busy, envelope]);
+    setReview(null);
+    setError("Cluster keys changed. Your draft is saved here. Review it again before sending.");
+  }, [epoch, binding, busy, chosen, workspace, envelope, review, rekeyRequired]);
 
   function finish(approved: AgentNetworkContextApproval) {
     setFinished((previous) => new Set([...previous, approved.effect_digest]));
@@ -97,11 +156,14 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
     setState(null);
   }
 
-  async function deliver(approved: AgentNetworkContextApproval, clearDraft: boolean) {
+  async function deliver({ binding: approved, message_id }: Delivery, clearDraft: boolean) {
     const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding: approved });
     if (!result?.dispatch || result.review?.decision !== "allow" ||
         typeof result.dispatch.state !== "string" || !Object.hasOwn(deliveryLabels, result.dispatch.state)) {
       throw new DraftError("Guard is waiting for relay confirmation.");
+    }
+    if (result.dispatch.message_id !== message_id) {
+      throw new DraftError("Guard couldn’t match the receipt to this message. Check delivery again.");
     }
     if (result.dispatch.state === "expired" && clearDraft && (work || text)) {
       finish(approved);
@@ -126,12 +188,14 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       setError(failure.message);
     } else {
       setError(approved ? "Guard couldn’t confirm the send. Resuming delivery checks the relay and retries the same message if needed."
-        : "Guard couldn’t prepare this message. Check your project and Network keys before trying again.");
+        : "Guard couldn’t prepare this message. Check your project and Cluster keys before trying again.");
     }
   }
 
   async function send(proof?: ContextProof) {
-    if (!canPrepare || !chosen) return;
+    if (!canPrepare || !chosen || !workspace) return;
+    const stillReviewed = () => composer.current && sameProject(workspace, currentProject.current)
+      && currentRecipient.current?.uaid === chosen.uaid && currentRecipient.current.key_id === recipientKeyId;
     setCanceled(false);
     setBusy(true);
     setError(null);
@@ -147,16 +211,19 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
           packageId: crypto.randomUUID(),
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), text,
         };
-        if (!composer.current) return;
-        const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
-        if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid) {
+        if (!stillReviewed()) return;
+        const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, sender, ...content }).catch(error => {
+          if (sender) throw new DraftError("Guard couldn’t prepare this message. Check your work name, project and Cluster keys. Refresh names if your profile changed.");
+          throw error;
+        });
+        if (!stillReviewed()) {
           // Encryption can consume the last send before a key update.
           onOutboxChange?.();
           return;
         }
         packet = draft.envelope;
         if (currentEpoch.current !== epoch || (epoch != null && packet.epoch !== epoch) || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
-          throw new DraftError("Network keys changed. Refresh the Network before sending.");
+          throw new DraftError("Cluster keys changed. Refresh the Cluster before sending.");
         }
         const relayExpiry = typeof packet.expires_at === "string" ? packet.expires_at : "";
         if (work && !(Date.parse(relayExpiry) > Date.now() && Date.parse(relayExpiry) <= Date.parse(content.expiresAt))) {
@@ -165,35 +232,43 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         setEnvelope(packet);
         setExpiresAt(relayExpiry || content.expiresAt);
       }
+      if (typeof packet.message_id !== "string" || !packet.message_id.trim()) {
+        resetSend();
+        throw new DraftError("Guard couldn’t identify this message. Prepare it again.");
+      }
       const approved = await requestContextWorkspace("workspace-grant", {
-        action: "approve_network_context_send", scope_id: scopeId, recipient_uaid: chosen.uaid, envelope: packet,
+        action: "approve_network_context_send", scope_id: workspace.scope_id, recipient_uaid: chosen.uaid, envelope: packet,
       }, proof).catch((failure: unknown) => {
         if (failure instanceof Error && "code" in failure && failure.code === "approval_gate_required") {
           throw new DraftError("Enter your current approval credentials and try again.");
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
       });
-      if (!composer.current) {
+      if (!stillReviewed() || currentEpoch.current !== epoch) {
         // The approval can outlive this form. Refresh without starting delivery.
         onOutboxChange?.();
+        if (composer.current) setError("Access changed during approval. Check pending sends before retrying.");
         return;
       }
-      const candidate = approved.binding as Partial<AgentNetworkContextApproval> | undefined;
-      if (typeof candidate?.effect_digest !== "string") {
-        throw new DraftError("Guard did not confirm the approval. Try again with this draft.");
+      const status = approved.status as { message_id?: unknown } | undefined;
+      if (!matchesNetwork(approved.binding, networkId) || approved.binding.recipient_key_id !== recipientKeyId ||
+          status?.message_id !== packet.message_id) {
+        onOutboxChange?.();
+        throw new DraftError("Guard couldn’t match the approval to this draft. Check pending sends before retrying.");
       }
-      exact = candidate as AgentNetworkContextApproval;
+      exact = approved.binding;
       if (work && Date.parse(String(packet.expires_at)) <= Date.now()) {
         finish(exact);
         resetSend();
-        setConfirm(false);
+        setReview(null);
         onOutboxChange?.();
         throw new DraftError("This request expired during approval. Review the deadline before sending again.");
       }
-      setReceipt({ binding: exact, recipient_uaid: chosen.uaid });
-      setConfirm(false);
+      const delivery = { binding: exact, recipient_uaid: chosen.uaid, message_id: packet.message_id };
+      setReceipt(delivery);
+      setReview(null);
       onOutboxChange?.();
-      await deliver(exact, true);
+      await deliver(delivery, true);
     } catch (failure) {
       showSendError(failure, exact);
     } finally {
@@ -201,14 +276,14 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
     }
   }
 
-  async function checkDelivery(approved: AgentNetworkContextApproval, clearDraft: boolean) {
+  async function checkDelivery(delivery: Delivery, clearDraft: boolean) {
     setCanceled(false);
     setBusy(true);
     setError(null);
     try {
-      await deliver(approved, clearDraft);
+      await deliver(delivery, clearDraft);
     } catch (failure) {
-      showSendError(failure, approved);
+      showSendError(failure, delivery.binding);
     } finally {
       setBusy(false);
     }
@@ -237,10 +312,15 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
     }
   }
 
-  const recoverable = pendingSends.filter((send) => !finished.has(send.binding.effect_digest));
-  const pending = recoverable.find(send => send.binding.effect_digest === binding?.effect_digest);
+  const validSends = pendingSends.filter(send => matchesNetwork(send?.binding, networkId) &&
+    typeof send.message_id === "string" && send.message_id.trim() &&
+    typeof send.recipient_uaid === "string" && send.recipient_uaid.trim());
+  const incomplete = validSends.length !== pendingSends.length;
+  const recoverable = validSends.filter(send => !finished.has(send.binding.effect_digest));
+  const pending = recoverable.find(send => send.binding.effect_digest === binding?.effect_digest &&
+    send.message_id === receipt?.message_id && send.recipient_uaid === receipt.recipient_uaid);
   const unavailable = binding && !envelope && !pending && (state === null || state === "accepted");
-  if (recipients.length === 0 && !binding && recoverable.length === 0 && !error && !canceled) return null;
+  if (recipients.length === 0 && !binding && recoverable.length === 0 && !incomplete && !error && !canceled) return null;
   function cancelButton(send?: AgentNetworkPendingContextSend) {
     return send?.can_cancel === true && send.state === "approved" &&
       <ActionButton variant="quiet" disabled={busy || confirm || (!binding && !!envelope)}
@@ -260,27 +340,29 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   if (receipt) heading = "Delivery details";
   else if (work) heading = "Request work";
   return <div ref={composer} className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
-    <h3 className="font-medium text-brand-dark">{heading}</h3>
+    <h3 ref={title} tabIndex={-1} className="font-medium text-brand-dark">{heading}</h3>
+    {incomplete && <p role="alert">Guard couldn’t match some pending sends to this Cluster. Refresh to check again.</p>}
     {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
         <span className="break-all">{send.recipient_uaid}</span>
         <Badge tone="info">{send.state === "accepted" ? deliveryLabels.accepted : "Awaiting relay confirmation"}</Badge>
         <DeliveryDeadline value={send.expires_at} />
         <ActionButton variant="quiet" disabled={busy || confirm || envelope !== null} onClick={() => {
-          setReceipt({ binding: send.binding, recipient_uaid: send.recipient_uaid });
+          setReceipt(send);
           setExpiresAt(send.expires_at ?? "");
           setState(send.state === "accepted" ? "accepted" : null);
-          void checkDelivery(send.binding, false);
+          void checkDelivery(send, false);
         }}>{send.state === "accepted" ? "Check delivery" : "Resume delivery"}</ActionButton>
         {cancelButton(send)}
       </li>)}
     </ul>}
     {!binding && recipients.length > 0 && workspaces.length === 0 && <p className="text-sm text-slate-600">Open a CIGAR project to approve a send.</p>}
-    {!binding && recipients.length > 0 && <fieldset disabled={busy || confirm || envelope !== null} className="grid gap-3 sm:grid-cols-2">
+    {!binding && recipients.length > 0 && <fieldset disabled={busy || confirm || envelope !== null} className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 [&_select]:min-w-0 [&_select]:w-full [&_textarea]:min-w-0">
       <label className="grid min-w-0 gap-1 text-sm font-medium text-brand-dark" htmlFor={`${id}-recipient`}>
         Recipient
         <select id={`${id}-recipient`} aria-describedby={`${id}-privacy`} value={recipientKeyId} onChange={(event) => {
           setRecipient(recipients.find(r => r.key_id === event.target.value));
+          setSender(undefined);
           setError(null);
         }}
           className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm">
@@ -290,14 +372,41 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       </label>
       <label className="grid min-w-0 gap-1 text-sm font-medium text-brand-dark" htmlFor={`${id}-project`}>
         CIGAR project
-        <select id={`${id}-project`} value={scopeId} onChange={(event) => setScope(event.target.value)}
+        <select id={`${id}-project`} value={workspace?.scope_id ?? ""} onChange={(event) => {
+          setProject(workspaces.find(scope => scope.scope_id === event.target.value));
+          setError(null);
+        }}
           className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm">
           <option value="">Choose a project</option>
           {workspaces.map((scope) => <option key={scope.scope_id} value={scope.scope_id}>{scope.workspace}</option>)}
         </select>
       </label>
+      <div className="flex min-w-0 flex-wrap items-end gap-2 text-sm sm:col-span-2">
+        {profiles && profiles.profiles.length > 0 && <label className="grid min-w-0 flex-auto basis-48 gap-1 font-medium">
+          Work name
+          <select className="min-h-11 min-w-0 rounded-lg border border-slate-300 bg-white px-3"
+            value={sender?.profile_id ?? ""} disabled={loadingNames} onChange={event => {
+              const choice = profiles.profiles.find(p => p.id === event.target.value);
+              setSender(choice && { scope: profiles.scope, profile_id: choice.id, name: choice.name });
+              setError(null);
+            }}>
+            <option value="">Device only</option>
+            {profiles.profiles.map(p => <option key={p.id} value={p.id}>{label(p)}</option>)}
+          </select>
+        </label>}
+        <ActionButton variant="quiet" disabled={loadingNames} onClick={() => void loadNames()}>
+          {loadingNames ? "Checking names…" : profiles ? "Refresh names" : "Include a work name"}
+        </ActionButton>
+        {sender && <p role="status" className="w-full min-w-0 [overflow-wrap:anywhere]">
+          {label({ id: sender.profile_id, name: sender.name }) !== sender.name &&
+            <span className="block">Selected profile · <bdi>{sender.profile_id}</bdi></span>}
+          This message will show <bdi className="font-medium">{sender.name}</bdi> even if you rename the profile later.
+          Only share your name with members using an updated alpha.
+        </p>}
+      </div>
       <p id={`${id}-privacy`} className="text-sm text-slate-600 sm:col-span-2">
-        Guard sends to the selected recipient. Other members have the group keys and could read a copy. For privacy, use a Network with just the two of you.
+        {chosen ? <>Sending to <bdi className="break-all font-medium">{chosen.uaid}</bdi>. </> : "Guard sends to the selected recipient. "}
+        Other members have the group keys and could read a copy. For privacy, use a Cluster with just the two of you.
       </p>
       {(epoch != null || work) && <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2">Send
         <select className="min-h-11 rounded-lg border border-slate-300 bg-white px-3" value={work?.mode ?? "note"}
@@ -313,7 +422,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       : <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2" htmlFor={`${id}-note`}>
         Context
         <textarea id={`${id}-note`} value={text} rows={5} maxLength={noteByteLimit} aria-invalid={!fits}
-          aria-describedby={`${id}-limit`} onChange={(event) => setText(event.target.value)}
+          aria-describedby={`${id}-privacy ${id}-limit`} onChange={(event) => setText(event.target.value)}
           className="resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm" />
         <span id={`${id}-limit`} className="text-xs font-normal text-slate-600">
           {fits ? `Expires in 24 hours · ${size.toLocaleString()} of 32,768 bytes` : "This note is too large after encoding. Shorten it or split it into notes."}
@@ -354,29 +463,29 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       {!unavailable && (state === null || state === "accepted") && <DeliveryDeadline value={expiresAt} />}
     </div>}
     <div className="flex flex-wrap items-center gap-3">
-      {!binding && rekeyRequired && !envelope && <p role="status">Update Network keys before preparing another send.</p>}
-      {!binding && recipients.length > 0 && <ActionButton disabled={busy || !canPrepare} onClick={() => {
-        if (gate?.enabled) setConfirm(true);
+      {!binding && rekeyRequired && !envelope && <p role="status">Update Cluster keys before preparing another send.</p>}
+      {!binding && recipients.length > 0 && <ActionButton disabled={busy || loadingNames || !canPrepare} onClick={() => {
+        if (gate?.enabled) setReview({ epoch });
         else void send();
       }}>{sendLabel}</ActionButton>}
       {!binding && envelope &&
         <ActionButton variant="quiet" disabled={busy || confirm} onClick={() => {
           resetSend(); setError(null);
         }}>Start over</ActionButton>}
-      {binding && !unavailable && (state === null || state === "accepted") &&
-        <ActionButton variant="quiet" disabled={busy} onClick={() => void checkDelivery(binding, envelope !== null)}>
+      {receipt && !unavailable && (state === null || state === "accepted") &&
+        <ActionButton variant="quiet" disabled={busy} onClick={() => void checkDelivery(receipt, envelope !== null)}>
           {state === "accepted" ? "Check delivery" : "Resume delivery"}
         </ActionButton>}
       {binding && state === null && cancelButton(pending)}
       {binding && (state !== null || !envelope) &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => {
-          if (envelope) { setText(""); setWork(null); }
+          if (envelope) { setText(""); setWork(null); setSender(undefined); }
           resetSend(); setError(null);
         }}>{returnLabel}</ActionButton>}
     </div>
     <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title="Approve encrypted context"
-      detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : "this note"} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
-      confirmLabel="Approve and send" error={error} pending={busy} onCancel={() => { if (!busy) setConfirm(false); }}
+      detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : "this note"}${sender ? " as " + sender.name : ""} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
+      confirmLabel="Approve and send" error={error} pending={busy} onCancel={() => { if (!busy) setReview(null); }}
       onConfirm={(proof) => { void send(proof); }} />
   </div>;
 }

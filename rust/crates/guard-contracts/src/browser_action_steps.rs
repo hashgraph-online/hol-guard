@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 /// sends a policy rule naming a verb the runtime cannot read (ADR 0026 section 3). Revision 1 is
 /// the verb set before BPN-T032 and is what a runtime that reports nothing reads. Revision 2 adds
 /// `extension_manage`, `profile_manage`, `authenticator_manage`, `app_install`, `record`,
-/// `emulate` and `delegate`. Raise it with every new verb.
-pub const BROWSER_CONTRACT_REVISION: u32 = 2;
+/// `emulate` and `delegate`. Revision 3 adds `delegate_read`. Raise it with every new verb.
+pub const BROWSER_CONTRACT_REVISION: u32 = 3;
 
 /// Most sites one session list may hold.
 pub const BROWSER_SESSION_SITE_LIST_MAX: usize = 64;

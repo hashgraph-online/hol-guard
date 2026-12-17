@@ -126,11 +126,22 @@ fn render(
             .get("event_name")
             .and_then(Value::as_str)
             .ok_or("native_hook_render_invalid")?;
+        let workspace = params
+            .get("workspace")
+            .map(|value| {
+                value
+                    .as_str()
+                    .map(std::path::Path::new)
+                    .filter(|path| path.is_absolute())
+                    .ok_or("native_hook_render_invalid")
+            })
+            .transpose()?;
         return Ok(structured_outage::render(
             harness,
             event,
             params.get("view").cloned(),
             store,
+            workspace,
         ));
     }
     if request.kind == "availability" {

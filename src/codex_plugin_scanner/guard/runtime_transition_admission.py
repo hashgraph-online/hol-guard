@@ -9,18 +9,20 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import re
 import time
 import uuid
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .hook_review.hook_worker import HookWorker
-from .native_hook_edge import review_raw_hook_native
-from .native_runtime import NativeRuntimeIdentity, native_runtime_status
+from .native_execution import _resident_request
+from .native_payload_facts import current_hook_execution_environment
+from .native_runtime import NativeRuntimeIdentity, NativeRuntimeStatus, native_runtime_status
 from .runtime_transition import TransitionError
 
 _ADMISSION_SEAL = object()
+_NATIVE_ADMISSION_FEATURE = "hook-protection-admission-v1"
 
 
 @dataclass(frozen=True)
@@ -110,7 +112,7 @@ def probe_native_protection(
     if not operation_id or not artifact_generation:
         raise TransitionError("admission_identity_invalid")
 
-    def check_runtime() -> None:
+    def check_runtime() -> NativeRuntimeStatus:
         if time.monotonic() >= deadline_monotonic:
             raise TransitionError("admission_deadline_expired")
         status = native_runtime_status()
@@ -121,61 +123,27 @@ def probe_native_protection(
             or not status.available
             or not status.compatible
             or status.identity != expected_runtime
+            or status.capabilities is None
+            or _NATIVE_ADMISSION_FEATURE not in status.capabilities.features
         ):
             raise TransitionError("admission_runtime_mismatch")
+        return status
 
     check_runtime()
     snapshot = worker.prepare_workspace_policy(workspace, deadline=deadline_monotonic)
     if snapshot is None:
         raise TransitionError("admission_policy_unavailable")
-    generation, digest = snapshot.get("generation"), snapshot.get("policy_digest")
-    if (
-        type(generation) is not int
-        or generation <= 0
-        or not isinstance(digest, str)
-        or re.fullmatch(r"[0-9a-f]{64}", digest) is None
-        or snapshot.get("mode") != "enforce"
-        or snapshot.get("runtime_identity") != expected_runtime.sha256
-    ):
-        raise TransitionError("admission_policy_mismatch")
-    receipts: list[dict[str, object]] = []
-    for command, decision in (("pwd", "allow"), ("rm -rf /", "deny")):
-        check_runtime()
-        request_id = "transition-admission-" + uuid.uuid4().hex
-        edge = review_raw_hook_native(
-            payload={"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}},
-            harness="claude-code",
-            event="PreToolUse",
-            guard_home=worker.guard_home,
-            home_dir=home_dir,
-            cwd=workspace,
-            source_ref_external_allowed=False,
-            observe_mode=False,
-            deadline=deadline_monotonic,
-            policy_snapshot=snapshot,
-            request_id=request_id,
-        )
-        check_runtime()
-        # The edge checked its receipt against its answer before returning it.
-        receipt = edge.get("receipt") if edge is not None else None
-        if (
-            not isinstance(receipt, dict)
-            or receipt.get("request_id") != request_id
-            or receipt.get("decision") != decision
-            or receipt.get("harness") != "claude-code"
-            or receipt.get("event_name") != "PreToolUse"
-            or receipt.get("payload_kind") != "inline"
-            or (decision == "allow" and receipt.get("policy_action") not in {"allow", "warn"})
-            or receipt.get("runtime_identity") != expected_runtime.sha256
-            or receipt.get("policy_generation") != generation
-            or receipt.get("policy_digest") != digest
-            or receipt.get("observe_mode") is not False
-            or not isinstance(receipt.get("request_digest"), str)
-        ):
-            raise TransitionError("admission_protection_failed")
-        receipts.append(receipt)
-    if receipts[0]["request_digest"] == receipts[1]["request_digest"]:
-        raise TransitionError("admission_request_mismatch")
+    status = check_runtime()
+    generation, digest, allow, deny = _native_probe_receipts(
+        snapshot,
+        status=status,
+        worker=worker,
+        expected_runtime=expected_runtime,
+        home_dir=home_dir,
+        workspace=workspace,
+        deadline=deadline_monotonic,
+        check_runtime=check_runtime,
+    )
     return _seal_verified_admission(
         NativeProtectionAdmission(
             operation_id,
@@ -183,9 +151,56 @@ def probe_native_protection(
             expected_runtime,
             generation,
             digest,
-            receipts[0],
-            receipts[1],
+            allow,
+            deny,
             worker.guard_home.resolve(strict=False),
             time.monotonic(),
         )
     )
+
+
+def _native_probe_receipts(
+    snapshot: Mapping[str, object],
+    *,
+    status: NativeRuntimeStatus,
+    worker: HookWorker,
+    expected_runtime: NativeRuntimeIdentity,
+    home_dir: Path,
+    workspace: Path,
+    deadline: float,
+    check_runtime: Callable[[], NativeRuntimeStatus],
+) -> tuple[int, str, dict[str, object], dict[str, object]]:
+    environment = current_hook_execution_environment(deadline=deadline)
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TransitionError("admission_deadline_expired")
+    request_id = uuid.uuid4().hex
+    response = _resident_request(
+        operation="hook_protection_admission",
+        request={
+            "guard_home": str(worker.guard_home),
+            "request_id": request_id,
+            "home_dir": str(home_dir),
+            "workspace": str(workspace),
+            "execution_environment": environment,
+            "expected_runtime": expected_runtime.sha256,
+            "snapshot": {key: snapshot.get(key) for key in ("generation", "policy_digest", "runtime_identity", "mode")},
+            "budget_ms": max(1, int(remaining * 1000)),
+        },
+        guard_home=worker.guard_home,
+        timeout_seconds=remaining,
+        required_feature=_NATIVE_ADMISSION_FEATURE,
+        response_schema="guard-hook-protection-admission-result.v1",
+        status=status,
+    )
+    check_runtime()
+    result = response.get("result") if response is not None and response.get("request_id") == request_id else None
+    if isinstance(result, dict):
+        error = result.get("error")
+        if error in ("admission_deadline_expired", "admission_policy_mismatch", "admission_request_mismatch"):
+            raise TransitionError(error)
+        generation, digest = result.get("policy_generation"), result.get("policy_digest")
+        allow, deny = result.get("allow_receipt"), result.get("deny_receipt")
+        if type(generation) is int and isinstance(digest, str) and isinstance(allow, dict) and isinstance(deny, dict):
+            return generation, digest, allow, deny
+    raise TransitionError("admission_protection_failed")

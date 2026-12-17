@@ -357,6 +357,57 @@ def test_scans_portable_components_and_reuses_spec_check(tmp_path, monkeypatch):
     assert not any(finding.rule_id == "PLUGIN_JSON_MISSING" for finding in result.findings)
 
 
+@pytest.mark.parametrize(
+    ("field", "invalid"),
+    [
+        ("metadata", "{unreported-value: 12}"),
+        ("license", "[unreported-value]"),
+        ("allowed-tools", "[Read, 'Bearer unreported-value']"),
+        ("compatibility", "x" * 501),
+        ("compatibility", "''"),
+    ],
+)
+def test_bundled_optional_fields_are_private_advisories(tmp_path, monkeypatch, field, invalid):
+    root = tmp_path / "trail-guide"
+    _write_plugin(root)
+    skill = root / "skills" / "map-reader"
+    skill.mkdir(parents=True)
+    monkeypatch.setattr(plugin_kit, "kit_request", lambda _: {"passed": True, "diagnostics": []})
+
+    def scan(fields):
+        (skill / "SKILL.md").write_text(
+            f"---\nname: map-reader\ndescription: Read trail maps.\n{fields}\n---\nRead the map.\n",
+            encoding="utf-8",
+        )
+        return scan_plugin(tmp_path, OPTIONS)
+
+    valid = scan("license: MIT\nmetadata: {version: '12'}\nallowed-tools: Read\ncompatibility: " + "x" * 500)
+    rule = "SKILL_OPTIONAL_FIELD_INVALID"
+    assert not any(f.rule_id == rule for f in valid.findings)
+    result = scan(f"{field}: {invalid}")
+    (finding,) = [f for f in result.findings if f.rule_id == rule]
+    assert field in finding.description
+    assert finding.file_path == "trail-guide/skills/map-reader/SKILL.md"
+    assert "unreported-value" not in repr(finding)
+    if field == "allowed-tools":
+        assert "tools:Read" in result.declared_capabilities
+    assert result.score == valid.score
+
+    def decision(scan_result):
+        report = build_universal_result(
+            scan_result,
+            profile="default",
+            policy_pass=True,
+            verify_pass=True,
+            raw_score=scan_result.score,
+            effective_score=scan_result.score,
+        )
+        assert "unreported-value" not in json.dumps(report)
+        return report["decision"]
+
+    assert decision(result) == decision(valid)
+
+
 def test_portable_skill_local_references_keep_repository_relative_paths(tmp_path, monkeypatch):
     root = tmp_path / "trail-guide"
     _write_plugin(root)
@@ -365,7 +416,8 @@ def test_portable_skill_local_references_keep_repository_relative_paths(tmp_path
     (skill / "references" / "overview.md").write_text("Read the trail map.", encoding="utf-8")
     (skill / "SKILL.md").write_text(
         "---\nname: trail-guide\ndescription: Read trail maps.\n---\n"
-        "[Overview](references/overview.md)\n\n[Schedule](references/nonexistent-schedule.md)\n",
+        "[Overview](references/overview.md)\n\n[Schedule](references/nonexistent-schedule.md)\n\n"
+        "![Map](references/)\n",
         encoding="utf-8",
     )
     long_skill = root / "skills" / "long-guide"
@@ -379,9 +431,9 @@ def test_portable_skill_local_references_keep_repository_relative_paths(tmp_path
     result = scan_plugin(tmp_path, OPTIONS)
 
     findings = [finding for finding in result.findings if finding.rule_id == "SKILL_LOCAL_REFERENCE_UNAVAILABLE"]
-    assert len(findings) == 1
-    assert findings[0].file_path == "trail-guide/skills/trail-guide/SKILL.md"
-    assert findings[0].line_number == 7
+    assert [finding.line_number for finding in findings] == [7, 9]
+    assert all(finding.file_path == "trail-guide/skills/trail-guide/SKILL.md" for finding in findings)
+    assert "image" in findings[1].description
     assert "nonexistent-schedule.md" not in findings[0].description
     report = build_universal_result(
         result,
@@ -394,6 +446,55 @@ def test_portable_skill_local_references_keep_repository_relative_paths(tmp_path
     assert [
         gap["status"] for gap in report["coverage"]["analyzerGaps"] if gap["name"].startswith("skill-file-references:")
     ] == ["partial"]
+
+
+def test_portable_diagnostic_locations_drop_private_selectors(tmp_path, monkeypatch):
+    _write_plugin(tmp_path / "nested")
+    diagnostics = [
+        {"level": "error", "code": "mcp_url_invalid", "path": "mcp.json#/mcpServers/private-name"},
+        {"level": "error", "code": "skill_name_invalid", "path": "skills/private-name/SKILL.md"},
+    ]
+    monkeypatch.setattr(plugin_kit, "kit_request", lambda _: {"passed": False, "diagnostics": diagnostics})
+    result = scan_plugin(tmp_path, OPTIONS)
+    locations = {item.rule_id: item.file_path for item in result.findings if item.source == "agent-plugins-conformance"}
+    assert locations == {
+        "AGENT_PLUGINS_MCP_URL_INVALID": "nested/mcp.json",
+        "AGENT_PLUGINS_SKILL_NAME_INVALID": "nested/skills",
+    }
+    assert "private-name" not in repr(result.findings)
+
+
+@pytest.mark.parametrize(
+    ("passed", "extra"),
+    [
+        (True, [None]),
+        (True, [{"code": "invalid code", "level": "warning"}]),
+        (True, [{"code": "mcp_url_invalid", "level": "error"}]),
+        (True, [{"code": "mcp_url_invalid", "level": "unknown"}]),
+        (False, []),
+    ],
+)
+def test_inconsistent_portable_report_is_partial_and_keeps_valid_diagnostics(tmp_path, monkeypatch, passed, extra):
+    _write_plugin(tmp_path)
+    warning = {"level": "warning", "code": "version_not_semver", "path": "plugin.json"}
+    report = {"passed": passed, "diagnostics": [warning, *extra]}
+    monkeypatch.setattr(plugin_kit, "kit_request", lambda _: report)
+    result = scan_plugin(tmp_path, OPTIONS)
+    integration = next(item for item in result.integrations if item.name.startswith("agent-plugins-conformance:"))
+    assert integration.status == "partial" and "conformant" not in integration.metadata
+    check = next(c for group in result.categories for c in group.checks if c.name == "Agent Plugins 1.0 conformance")
+    assert not check.completed and not check.passed
+    assert check.findings[0].rule_id == "AGENT_PLUGINS_VERSION_NOT_SEMVER"
+
+
+@pytest.mark.parametrize("errors", [0, False, 1, None])
+def test_portable_summary_requires_matching_integer_counts(tmp_path, monkeypatch, errors):
+    _write_plugin(tmp_path)
+    report = {"passed": True, "diagnostics": [], "summary": {"errors": errors, "warnings": 0}}
+    monkeypatch.setattr(plugin_kit, "kit_request", lambda _: report)
+    result = scan_plugin(tmp_path, OPTIONS)
+    integration = next(item for item in result.integrations if item.name.startswith("agent-plugins-conformance:"))
+    assert integration.status == ("completed" if type(errors) is int and errors == 0 else "partial")
 
 
 def test_wrong_plugin_spec_has_a_redacted_conformance_finding(tmp_path, monkeypatch):

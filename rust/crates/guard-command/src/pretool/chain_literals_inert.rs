@@ -150,10 +150,12 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
             _ => ("`", "`"),
         };
         // A `gh api` endpoint slot is one double-quoted word, where `?` and
-        // `&` in a query are literal and match nothing.
+        // `&` in a query are literal and match nothing. The same holds for a
+        // whole quoted word a print shows.
         if substitution.start < cursor
             || (patterned_word(&patterned, substitution)
-                && !display::gh_endpoint::endpoint_slot(&masked, &substitutions, substitution))
+                && !display::gh_endpoint::endpoint_slot(&masked, &substitutions, substitution)
+                && !display::printed_word(&masked, &substitutions, substitution))
         {
             return None;
         }
@@ -188,24 +190,7 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                             // A lookup can print nothing; only a Git command reads
                             // a missing revision as the same kind of operation.
                             Some(value)
-                                if (value != git_value::COMMIT_VALUE
-                                    || (git_value::in_git_command(
-                                        &masked,
-                                        &substitutions,
-                                        substitution.start,
-                                    ) && git_value::standalone(&masked, substitution)))
-                                    && (value != line_number::LINE_VALUE
-                                        || line_number::opens_sed_range(
-                                            &masked,
-                                            &substitutions,
-                                            substitution,
-                                        ))
-                                    && (value != gh_id::ID_VALUE
-                                        || gh_id::id_slot(
-                                            &masked,
-                                            &substitutions,
-                                            substitution,
-                                        )) =>
+                                if slot_reads(value, &masked, &substitutions, substitution) =>
                             {
                                 value
                             }
@@ -234,27 +219,10 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                     }
                 },
             };
-        // A lookup can print nothing; only a Git command reads a missing
-        // revision as the same kind of operation.
-        if value == git_value::COMMIT_VALUE
-            && !(git_value::in_git_command(&masked, &substitutions, substitution.start)
-                && git_value::standalone(&masked, substitution))
-        {
-            return None;
-        }
-        // A heredoc that holds `1` prints exactly that; only the lookup's
+        // A heredoc that holds `1` prints exactly that; only a lookup's
         // stand-in depends on the place it fills.
-        if !heredoc
-            && value == line_number::LINE_VALUE
-            && !line_number::opens_sed_range(&masked, &substitutions, substitution)
-        {
-            return None;
-        }
-        // Only the first operand of `gh <noun> <verb>` reads every value the
-        // id lookup can print as an id (`gh_id`).
-        if !heredoc
-            && value == gh_id::ID_VALUE
-            && !gh_id::id_slot(&masked, &substitutions, substitution)
+        if (!heredoc || value == git_value::COMMIT_VALUE)
+            && !slot_reads(&value, &masked, &substitutions, substitution)
         {
             return None;
         }
@@ -378,12 +346,33 @@ fn patterned_word(chars: &[char], substitution: &ShellCommandSubstitution) -> bo
         .any(|c| matches!(c, '*' | '?' | '[' | '{'))
 }
 
+/// Whether the place `substitution` fills reads every value its lookup can
+/// print, nothing included, as it reads the stand-in `value`.
+fn slot_reads(
+    value: &str,
+    chars: &[char],
+    spans: &[ShellCommandSubstitution],
+    substitution: &ShellCommandSubstitution,
+) -> bool {
+    match value {
+        git_value::COMMIT_VALUE => {
+            git_value::in_git_command(chars, spans, substitution.start)
+                && git_value::standalone(chars, substitution)
+        }
+        line_number::LINE_VALUE => line_number::opens_sed_range(chars, spans, substitution),
+        gh_id::ID_VALUE => gh_id::id_slot(chars, spans, substitution),
+        process_id::ID_VALUE => process_id::id_slot(chars, spans, substitution),
+        _ => true,
+    }
+}
+
 /// The stand-in for a substitution body that is one simple value-producing
 /// command with literal arguments.
 fn stand_in(body: &str) -> Option<&'static str> {
     if let Some(value) = git_value::stand_in(body)
         .or_else(|| line_number::stand_in(body))
         .or_else(|| gh_id::stand_in(body))
+        .or_else(|| process_id::stand_in(body))
     {
         return Some(value);
     }
@@ -469,12 +458,18 @@ mod display;
 
 #[path = "chain_literals_git_value.rs"]
 mod git_value;
+pub(crate) use git_value::listing::{commit_listing, line_filter, stages as listing_stages};
 
 #[path = "chain_literals_line_number.rs"]
 mod line_number;
 
 #[path = "chain_literals_gh_id.rs"]
 mod gh_id;
+#[path = "chain_literals_listed_files.rs"]
+pub(super) mod listed_files;
+
+#[path = "chain_literals_process_id.rs"]
+mod process_id;
 
 #[path = "chain_literals_temp_cd.rs"]
 pub(crate) mod temp_cd;

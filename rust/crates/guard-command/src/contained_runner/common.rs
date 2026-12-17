@@ -178,17 +178,27 @@ pub(crate) fn content_identity(metadata: &fs::Metadata) -> ContentIdentity {
 /// `file_sha256`: hash one bounded, non-symlinked regular file and prove its
 /// identity did not change while hashing.
 pub(crate) fn file_sha256(path: &Path) -> Result<String, String> {
-    let mut file = open_nofollow(path).map_err(|error| {
+    let file = open_nofollow(path).map_err(|error| {
         if error.raw_os_error() == Some(libc::ELOOP) {
             "executable must not be a symlink".to_owned()
         } else {
             error.to_string()
         }
     })?;
+    hash_open_executable(path, file, |_| Ok(()))
+}
+
+/// Apply any additional trust checks to the same file we hash and revalidate.
+pub(super) fn hash_open_executable(
+    path: &Path,
+    mut file: File,
+    validate: impl FnOnce(&fs::Metadata) -> Result<(), String>,
+) -> Result<String, String> {
     let before = file.metadata().map_err(|error| error.to_string())?;
     if !before.is_file() || before.size() > MAX_EXECUTABLE_BYTES {
         return Err("executable must be a bounded regular file".to_owned());
     }
+    validate(&before)?;
     let before_identity = content_identity(&before);
     let mut digest = Sha256::new();
     let mut buffer = vec![0u8; 1024 * 1024];

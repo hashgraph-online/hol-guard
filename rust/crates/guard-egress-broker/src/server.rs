@@ -20,6 +20,7 @@ use crate::audit::{self, Audit};
 use crate::authority::Authority;
 use crate::host::{Destination, Host};
 use crate::limits::{Deadline, Slot};
+pub use crate::policy::refusal_text;
 use crate::policy::{self, Refusal, Route};
 use crate::request::{read_head, Head};
 use crate::resolve::Resolve;
@@ -166,21 +167,51 @@ impl Broker {
         self.shared.unidentified.load(Ordering::SeqCst)
     }
 
-    /// Replay a push the session's outbox holds, now that it is
-    /// authorized, and keep the remote's answer for the box's retry. The
-    /// remote's HTTP status, or `None` when nothing is held under `digest`.
-    pub fn complete(&self, session: &Session, digest: &str) -> Option<u16> {
+    /// Replay a push the session's outbox holds, when a saved answer or
+    /// grant covers it, and keep the remote's answer for the box's retry.
+    /// `None` when nothing is held under `digest`, or nothing covers it.
+    pub fn complete(&self, session: &Session, digest: &str) -> Option<crate::outbox::Replayed> {
+        self.completer().complete(session, digest)
+    }
+
+    /// What replays held pushes, kept apart from the broker so a replay
+    /// runs without the lock its owner keeps the broker under.
+    pub fn completer(&self) -> Completer {
+        Completer {
+            shared: self.shared.clone(),
+        }
+    }
+}
+
+/// Replays the pushes a session's outbox holds. See [`Broker::complete`].
+#[derive(Clone)]
+pub struct Completer {
+    shared: Arc<Shared>,
+}
+
+impl Completer {
+    pub fn complete(&self, session: &Session, digest: &str) -> Option<crate::outbox::Replayed> {
         let outbox = session.context.outbox.as_deref()?;
         let transport = crate::outbox_remote::Transport {
             shared: &self.shared,
             session,
             program: outbox.git(),
         };
-        let (class, stored) = crate::outbox::complete(outbox, &transport, digest)?;
+        let crate::outbox::Completed::Replayed {
+            class,
+            stored,
+            sent,
+        } = crate::outbox::complete(outbox, &transport, digest, true)
+        else {
+            return None;
+        };
         let mut event = audit::event(&session.id, &Route::Outbox, None, 0, 0);
         event.effect = Some(class.id());
-        self.shared.audit.record(&event);
-        Some(stored.status)
+        self.shared.audit.record(&session.stamped(event));
+        Some(crate::outbox::Replayed {
+            status: stored.status,
+            sent,
+        })
     }
 }
 
@@ -259,11 +290,27 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
         busy(&mut stream, shared, "");
         return;
     };
-    let read = read_head(&mut Deadline::new(
-        &stream,
-        shared.config.head_deadline,
-        shared.config.idle,
-    ));
+    // One admission deadline from the moment the slot is held: waiting for
+    // the first byte spends it, and the sign-in or head that follows has
+    // only what is left.
+    let admitted = std::time::Instant::now() + shared.config.head_deadline;
+    let left = || admitted.saturating_duration_since(std::time::Instant::now());
+    // The first byte must come within the idle limit as well as the
+    // admission deadline, as it must for any other read.
+    match crate::database_lend::opens(&stream, left().min(shared.config.idle)) {
+        Some(true) => {
+            let outcome = crate::database_lend::serve(stream, shared, unidentified, left());
+            shared.audit.record(&outcome);
+            return;
+        }
+        Some(false) => {}
+        None => {
+            let _ = respond(&mut stream, 400, Refusal::BadRequest);
+            anonymous(Refusal::BadRequest);
+            return;
+        }
+    }
+    let read = read_head(&mut Deadline::new(&stream, left(), shared.config.idle));
     drop(unidentified);
     if stream.set_read_timeout(idle).is_err() {
         anonymous(Refusal::Busy);
@@ -290,19 +337,22 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     // a `CONNECT` authority, a plain request's target or any header.
     if session.context.credentials.known().found_in_head(&head) {
         let _ = respond(&mut stream, 403, Refusal::KnownSecret);
-        shared.audit.record(&audit::refusal_event(
+        shared.audit.record(&session.stamped(audit::refusal_event(
             &session.id,
             Refusal::KnownSecret,
             None,
-        ));
+        )));
         return;
     }
     let outcome = if head.method == "CONNECT" {
         connect(stream, shared, &session, &head, rest)
+    } else if head.target.starts_with('/') {
+        // Origin form: the box's container client, sent here as its engine.
+        crate::container_lend::serve(stream, shared, &session, &head, rest)
     } else {
         terminate::plain(stream, shared, &session, &head, rest)
     };
-    shared.audit.record(&outcome);
+    shared.audit.record(&session.stamped(outcome));
 }
 
 /// Answer `503` and close: the broker, the unidentified pool or the
@@ -314,6 +364,15 @@ fn busy(stream: &mut TcpStream, shared: &Shared, session: &str) {
     shared
         .audit
         .record(&audit::refusal_event(session, Refusal::Busy, None));
+}
+
+/// The session whose token a database client presented as its password.
+pub(crate) fn session_by_token(shared: &Shared, token: &[u8]) -> Option<Arc<Session>> {
+    if token.len() != 64 {
+        return None;
+    }
+    let key = crate::session::token_key(token);
+    shared.sessions.read().ok()?.get(&key).cloned()
 }
 
 fn identify(shared: &Shared, head: &Head) -> Option<Arc<Session>> {
@@ -357,18 +416,16 @@ fn connect(
             let _ = respond(&mut stream, 403, refusal);
             audit::event(&session.id, &route, Some(&destination), 0, 0)
         }
+        Route::SelfCheck => {
+            let _ = respond(&mut stream, 403, Refusal::UnknownHost);
+            audit::refusal_event(&session.id, Refusal::UnknownHost, Some(&destination))
+        }
         Route::Tunnel(_) => {
             let upstream = match open_upstream(shared, session, &destination, &route) {
                 Ok(upstream) => upstream,
                 Err(refusal) => {
                     let _ = respond(&mut stream, 502, refusal);
-                    return audit::event(
-                        &session.id,
-                        &Route::Deny(refusal),
-                        Some(&destination),
-                        0,
-                        0,
-                    );
+                    return audit::refusal_event(&session.id, refusal, Some(&destination));
                 }
             };
             if stream
@@ -390,9 +447,11 @@ fn connect(
                 ..through
             }
         }
-        Route::WebRead | Route::Credential(_) | Route::Outbox => {
-            terminate::tls(stream, shared, session, &destination, route, rest)
-        }
+        Route::WebRead
+        | Route::Credential(_)
+        | Route::Screened(_)
+        | Route::Outbox
+        | Route::Registry(_) => terminate::tls(stream, shared, session, &destination, route, rest),
     }
 }
 
@@ -408,6 +467,7 @@ pub(crate) fn open_upstream(
     // One deadline covers the lookup and every attempt: a name with many
     // unreachable addresses holds its places for one connect timeout, not
     // one per address.
+    audit::admit(shared.audit.as_ref(), &session.id, route, destination)?;
     let deadline = std::time::Instant::now() + shared.config.connect_timeout;
     let addresses: Vec<SocketAddr> = if destination.host.is_local() {
         destination
@@ -417,9 +477,13 @@ pub(crate) fn open_upstream(
             .map(|address| SocketAddr::new(address, destination.port))
             .collect()
     } else {
-        if matches!(route, Route::WebRead) {
+        if matches!(
+            route,
+            Route::WebRead | Route::Registry(crate::pins::PinSource::ProjectRegistry)
+        ) {
             // Each lookup of an unknown name spends budget: the name itself
-            // is data leaving the box.
+            // is data leaving the box. A registry only the project's files
+            // name is held to the same rule.
             let Host::Name(name) = &destination.host else {
                 return Err(Refusal::RawAddress);
             };
@@ -444,41 +508,6 @@ pub(crate) fn open_upstream(
         }
     }
     Err(Refusal::Upstream)
-}
-
-/// The one-sentence answer a box client sees for a refusal. No link, no
-/// approval, no wait (the same rule as every in-box denial note).
-pub fn refusal_text(refusal: Refusal) -> &'static str {
-    match refusal {
-        Refusal::GuardService | Refusal::LocalService => {
-            "HOL Guard's sandbox does not reach local services the project has not declared."
-        }
-        Refusal::RawAddress => "HOL Guard's sandbox reaches the network by host name only.",
-        Refusal::UnknownHost => {
-            "HOL Guard's strict sandbox reaches only hosts this project uses."
-        }
-        Refusal::WebReadMethod | Refusal::WebReadBody | Refusal::WebReadTarget => {
-            "HOL Guard's sandbox sends only short GET and HEAD requests to hosts this project does not use."
-        }
-        Refusal::WebReadBudget => {
-            "HOL Guard's sandbox has used this session's allowance for hosts this project does not use."
-        }
-        Refusal::InternalAddress => {
-            "HOL Guard's sandbox does not reach private network addresses."
-        }
-        Refusal::Unresolved => "HOL Guard's sandbox could not resolve that host name.",
-        Refusal::BadRequest => "HOL Guard's sandbox could not read that request.",
-        Refusal::ProxyIdentity => "HOL Guard's sandbox proxy did not recognize this session.",
-        Refusal::Busy => "HOL Guard's sandbox proxy is busy; try again shortly.",
-        Refusal::Upstream => "HOL Guard's sandbox could not reach that host.",
-        Refusal::KnownSecret => {
-            "HOL Guard's sandbox does not send a credential it holds for this run anywhere but where it lends it."
-        }
-        Refusal::HeldEffect => {
-            "HOL Guard's sandbox does not push to a remote from inside a contained run."
-        }
-        Refusal::RequestBody => "HOL Guard's sandbox could not check that request body.",
-    }
 }
 
 pub(crate) fn respond(stream: &mut impl Write, status: u16, refusal: Refusal) -> io::Result<()> {

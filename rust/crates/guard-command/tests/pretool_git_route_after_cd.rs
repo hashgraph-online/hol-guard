@@ -119,6 +119,53 @@ fn a_route_is_read_from_the_directory_the_cd_entered() {
 }
 
 #[test]
+fn a_route_that_names_nothing_when_the_cd_failed_is_read_where_it_lands() {
+    let (home, app, _cleanup) = checkouts("absent");
+    for harness in ["omp", "zcode", "codex", "claude-code"] {
+        for command in [
+            "cd docs; git -C ../src log --oneline -1",
+            "cd docs && git -C ../src log --oneline -1; git -C ../src status --short",
+            "cd docs && echo history; git -C ../src log --oneline -2",
+            "cd docs; git -C ../src diff --stat",
+            "cd docs; git -C ../src diff --cached main.txt",
+            "cd docs && for f in main.txt; do git -C ../src log --oneline -1 -- \"$f\"; done",
+        ] {
+            let result = decide(&home, &app, harness, command);
+            assert_eq!(
+                result.decision, "allow",
+                "{harness}: {command}: {}",
+                result.reason_code
+            );
+        }
+    }
+    // The same route read where the failed `cd` left the shell reaches a
+    // folder that does exist, so that repository has to prove itself too.
+    let beside = app.parent().unwrap().join("src");
+    std::fs::create_dir_all(&beside).unwrap();
+    git(&beside, &home, &["init", "--quiet"]);
+    git(
+        &beside,
+        &home,
+        &["config", "core.fsmonitor", "./synthetic-never-execute"],
+    );
+    let result = decide(&home, &app, "omp", "cd docs; git -C ../src status --short");
+    assert_ne!(result.decision, "allow");
+}
+
+#[test]
+fn an_absent_route_does_not_cover_a_step_that_fills_it() {
+    let (home, app, _cleanup) = checkouts("filled");
+    for command in [
+        "cd docs; cp -R ../../api ../src2; git -C ../src2 status --short",
+        "cd docs; git clone ../../api ../src2; git -C ../src2 status --short",
+        "cd docs; git -C ../src reset --hard HEAD~1",
+    ] {
+        let result = decide(&home, &app, "omp", command);
+        assert_ne!(result.decision, "allow", "{command}");
+    }
+}
+
+#[test]
 fn a_staged_file_is_looked_up_where_the_diff_runs() {
     let (home, app, _cleanup) = checkouts("staged");
     let api = app.parent().unwrap().join("api");

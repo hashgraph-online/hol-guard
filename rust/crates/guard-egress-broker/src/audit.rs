@@ -5,6 +5,8 @@
 //! digest so the audit log does not collect the hosts an agent browsed. No
 //! path, query, header or body is ever recorded.
 
+use std::net::{IpAddr, Ipv4Addr};
+
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -32,6 +34,16 @@ pub struct Event {
     /// The class the git outbox gave a push.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effect: Option<&'static str>,
+    /// `open` on the record the broker writes before it reaches a
+    /// destination (GSB-T152). The record written when the connection ends
+    /// carries no phase.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase: Option<&'static str>,
+    /// The undo-journal session the broker session serves: the journal's
+    /// own digest, never the harness session id. The effect summary joins a
+    /// call's connections with the files it changed through it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
 }
 
 impl Event {
@@ -43,37 +55,115 @@ impl Event {
 }
 
 pub trait Audit: Send + Sync {
+    /// Record what happened. A record of something that did not cross, or
+    /// that already ended, is evidence only: a failed write is dropped.
     fn record(&self, event: &Event);
+
+    /// Record that the broker is about to reach `event`'s destination, and
+    /// say whether the record was kept. The broker reaches nothing it could
+    /// not record first (S6). A log that keeps nothing admits everything,
+    /// so the default suits a test recorder.
+    fn admit(&self, _event: &Event) -> bool {
+        true
+    }
 }
 
-/// Records nothing. For tests and for a broker started without a log.
+/// Records nothing. For tests.
 pub struct NoAudit;
 
 impl Audit for NoAudit {
     fn record(&self, _event: &Event) {}
 }
 
+/// The audit of a broker whose log could not open: it records nothing and
+/// admits nothing, so no connection crosses unrecorded (S6).
+pub struct Unwritable;
+
+impl Audit for Unwritable {
+    fn record(&self, _event: &Event) {}
+
+    fn admit(&self, _event: &Event) -> bool {
+        false
+    }
+}
+
+/// Write the opening record for a connection to `destination`, or refuse it
+/// when the record cannot be kept. Called before the name is looked up,
+/// since the lookup itself sends the name out.
+pub fn admit(
+    audit: &dyn Audit,
+    session: &str,
+    route: &Route,
+    destination: &Destination,
+) -> Result<(), Refusal> {
+    opening(audit, session, route, Some(destination))
+}
+
+/// Write the opening record for a push to a pinned local repository, or
+/// refuse it when the record cannot be kept. Called before `git` starts, so
+/// no local repository changes without a record.
+pub fn admit_local(audit: &dyn Audit, session: &str) -> Result<(), Refusal> {
+    opening(audit, session, &Route::Outbox, None)
+}
+
+fn opening(
+    audit: &dyn Audit,
+    session: &str,
+    route: &Route,
+    destination: Option<&Destination>,
+) -> Result<(), Refusal> {
+    let opening = Event {
+        phase: Some(OPEN),
+        ..event(session, route, destination, 0, 0)
+    };
+    if audit.admit(&opening) {
+        Ok(())
+    } else {
+        Err(Refusal::AuditUnavailable)
+    }
+}
+
+/// The phase of an opening record.
+pub const OPEN: &str = "open";
+
 pub fn route_name(route: &Route) -> &'static str {
     match route {
         Route::Tunnel(_) => "tunnel",
         Route::Credential(_) => "credential",
+        Route::Screened(_) => "screened",
         Route::WebRead => "web-read",
         Route::Outbox => "outbox",
+        Route::Registry(_) => "registry",
+        Route::SelfCheck => "self-check",
         Route::Deny(_) => "deny",
     }
 }
 
 pub fn route_source(route: &Route) -> Option<PinSource> {
     match route {
-        Route::Tunnel(source) | Route::Credential(source) => Some(*source),
-        Route::WebRead | Route::Outbox | Route::Deny(_) => None,
+        Route::Tunnel(source)
+        | Route::Credential(source)
+        | Route::Screened(source)
+        | Route::Registry(source) => Some(*source),
+        Route::WebRead | Route::Outbox | Route::SelfCheck | Route::Deny(_) => None,
     }
 }
+
+/// The documentation address a session's egress self-check asks the
+/// broker for. Nothing on the internet answers on it.
+pub const SELF_CHECK_V4: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 1);
+/// What the audit log names that address, so a reader can tell the
+/// self-check's refusal from one a run earned.
+pub const SELF_CHECK_HOST: &str = "self-check";
 
 /// The host as the audit log names it.
 pub fn audit_host(destination: Option<&Destination>, pinned: bool) -> String {
     match destination {
         None => "unparsed".to_owned(),
+        Some(Destination {
+            host: Host::Address(IpAddr::V4(address)),
+            ..
+        }) if *address == SELF_CHECK_V4 => SELF_CHECK_HOST.to_owned(),
         Some(destination) if pinned || destination.host.is_local() => destination.host.to_string(),
         Some(Destination {
             host: Host::Address(_),
@@ -102,12 +192,17 @@ pub fn event(
             _ => None,
         },
         source,
-        host: audit_host(destination, source.is_some() || *route == Route::Outbox),
+        host: audit_host(
+            destination,
+            source.is_some() || matches!(route, Route::Outbox | Route::SelfCheck),
+        ),
         port: destination.map_or(0, |destination| destination.port),
         sent,
         received,
         upstream_port: None,
         effect: None,
+        phase: None,
+        journal: None,
     }
 }
 
@@ -115,9 +210,31 @@ pub fn refusal_event(session: &str, refusal: Refusal, destination: Option<&Desti
     event(session, &Route::Deny(refusal), destination, 0, 0)
 }
 
+/// The event for a push the outbox holds without reading its effect: it
+/// carries the unknown class, like a held request the broker cannot classify.
+pub fn held_unknown_event(session: &str, destination: Option<&Destination>) -> Event {
+    Event {
+        effect: Some(crate::http_effect::UNKNOWN),
+        ..refusal_event(session, Refusal::HeldEffect, destination)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_self_check_address_is_named_apart_from_other_addresses() {
+        let at = |address: Ipv4Addr| Destination {
+            host: Host::Address(IpAddr::V4(address)),
+            port: 443,
+        };
+        assert_eq!(audit_host(Some(&at(SELF_CHECK_V4)), false), SELF_CHECK_HOST);
+        assert_eq!(
+            audit_host(Some(&at(Ipv4Addr::new(192, 0, 2, 2))), false),
+            "address"
+        );
+    }
 
     #[test]
     fn unknown_hosts_are_recorded_as_a_digest() {

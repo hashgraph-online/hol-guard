@@ -27,8 +27,10 @@ fn the_shim_is_known_by_its_installed_path_only() {
 
 #[test]
 fn only_a_single_dash_c_call_is_a_call() {
-    let cases: [(&[&str], Invocation<'_>); 9] = [
+    let cases: [(&[&str], Invocation<'_>); 11] = [
         (&["-c", "ls"], Invocation::Call("ls")),
+        (&["-lc", "ls"], Invocation::Call("ls")),
+        (&["-lx", "ls"], Invocation::Other),
         (&["-l", "-c", "ls"], Invocation::Call("ls")),
         (&["--login", "-i", "-c", "ls"], Invocation::Call("ls")),
         (&["-c", "ls", "name", "argument"], Invocation::Other),
@@ -64,7 +66,7 @@ fn a_call_without_a_receipt_goes_to_the_sink_with_its_text_unchanged() {
         shell: "/bin/bash",
     };
     let text = "printf '%s\\n' \"$PWD\" | wc -c";
-    let arguments = sink_arguments(&layout, &work, text, &temp).unwrap();
+    let arguments = sink_arguments(&layout, "session-1", &work, text, &temp).unwrap();
     let value = |name: &str| {
         let at = arguments.iter().position(|word| word == name).unwrap();
         arguments[at + 1].clone()
@@ -82,6 +84,7 @@ fn a_call_without_a_receipt_goes_to_the_sink_with_its_text_unchanged() {
     let snapshot: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(snapshot["payload"]["tool_input"]["command"], text);
     assert_eq!(snapshot["payload"]["cwd"], workspace.to_str().unwrap());
+    assert_eq!(snapshot["payload"]["session_id"], "session-1");
 }
 
 #[test]

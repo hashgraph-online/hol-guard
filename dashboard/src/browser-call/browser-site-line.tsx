@@ -20,9 +20,11 @@ const HOST_SHOWN_MAX = 32;
  * The owner's domain is always kept whole, however long it is.
  */
 export function cutHostLeft(host: string, keep: string | null): string {
-  if (host.length <= HOST_SHOWN_MAX) return host;
+  if (host.length <= HOST_SHOWN_MAX || keep === null || !host.toLowerCase().endsWith(`.${keep.toLowerCase()}`)) {
+    return host;
+  }
   const labels = host.split(".");
-  let tail = keep !== null && host.endsWith(`.${keep}`) ? keep : (labels.at(-1) ?? host);
+  let tail = host.slice(-keep.length);
   for (let index = labels.length - tail.split(".").length - 1; index >= 0; index -= 1) {
     const next = `${labels[index]}.${tail}`;
     if (next.length + 2 > HOST_SHOWN_MAX) break;

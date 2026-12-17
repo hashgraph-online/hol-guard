@@ -12,7 +12,8 @@ import { THOUGHT_CAPTION } from "./composio-calls";
 import type { McpConsequence, McpFact } from "./mcp-call-types";
 import type { McpEffectKind } from "./mcp-effects";
 import { codeOf, textOf } from "./mcp-input";
-import { MASKED_VALUE, maskScriptSecrets } from "./script-mask";
+import { driverArguments } from "../browser-call/browser-files";
+import { MASKED_VALUE, maskProseSecrets, maskScriptSecrets } from "./script-mask";
 import { cookieFacts } from "./browser-cookie-scope";
 import { browserStepConsequence, parseBrowserStep } from "./browser-step";
 import { localTargetFacts } from "./browser-local-target";
@@ -52,6 +53,7 @@ const VERBS: Record<GuardBrowserVerbV1, { title: string; effect: McpEffectKind }
   record: { title: "Record the screen", effect: "read" },
   emulate: { title: "Pretend to be another device or place", effect: "act-as-you" },
   delegate: { title: "Hand browser work to another agent", effect: "unknown" },
+  delegate_read: { title: "Ask another agent to read the page", effect: "read" },
   other: { title: "Control the browser", effect: "unknown" },
 };
 
@@ -105,8 +107,17 @@ export function browserAddressFlagLabel(flag: GuardBrowserSiteAddressFlagV1): st
   return ADDRESS_FLAGS[flag];
 }
 
-const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code" } as const;
-const INPUT_FACT_LABELS = { text: "What it types", key: "What it types", file: "File", script: "Code" } as const;
+const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code", instruction: "instruction" } as const;
+const INPUT_FACT_LABELS = {
+  text: "What it types",
+  key: "What it types",
+  file: "File",
+  script: "Code",
+  instruction: "Instruction",
+} as const;
+/** Argument names the shipped driver profiles read a delegated instruction from. */
+export const INSTRUCTION_KEYS = ["action", "task", "prompt", "instruction", "query"] as const;
+const INSTRUCTION_CHARS = 240;
 const CODE_KEYS = ["function", "script", "expression", "code", "text"];
 const BASIS = "Read from Guard's browser driver profile for this tool.";
 
@@ -199,6 +210,38 @@ export function browserInputSummary(card: GuardBrowserCardV1): string | null {
   if (masked && kind === "script") return size === null ? "Code · secret values hidden" : `${size} of code · secret values hidden`;
   if (masked) return size === null ? "Hidden" : `Hidden · ${size}`;
   return size === null ? INPUT_NOUNS[kind] : `${size} of ${INPUT_NOUNS[kind]}`;
+}
+
+/**
+ * The plain-language instruction a delegated tool hands to its own agent.
+ * Key-shaped values are hidden before the text is shortened, so a cut never
+ * leaves part of a key on the card. Core read the instruction from the field
+ * the driver's profile names and reports its length, not the field. So the card
+ * shows text only when a known field has exactly that length and no other
+ * field does; otherwise only the length is shown.
+ * When a call fills more than one known field, each is shown on its own line
+ * under its field name, so none can stand in for another.
+ */
+function instructionText(input: Record<string, unknown> | null, length: number | null): string | null {
+  if (input === null) return null;
+  const filled = INSTRUCTION_KEYS.flatMap((key) => {
+    const value = input[key];
+    return typeof value === "string" ? [{ key, value }] : [];
+  });
+  if (length !== null) {
+    const matches = Object.keys(input).filter((key) => {
+      const value = input[key];
+      return typeof value === "string" && Array.from(value).length === length;
+    });
+    if (matches.length === 0 || matches.some((key) => !filled.some((field) => field.key === key))) return null;
+  }
+  const fields = filled.flatMap(({ key, value }) => {
+    const text = textOf(maskProseSecrets(value), INSTRUCTION_CHARS);
+    return text === null ? [] : [{ key, text }];
+  });
+  if (fields.length === 0) return null;
+  if (fields.length === 1) return fields[0].text;
+  return fields.map(({ key, text }) => `${key}: ${text}`).join("\n");
 }
 
 /**
@@ -343,7 +386,15 @@ export function browserConsequence(
     case "emulate":
       return { tone: "care", text: `Makes the browser pretend to be another device or place, so ${site ?? "the site"} may treat you differently.` };
     case "delegate":
-      return { tone: "care", text: "Hands browser work to another agent. Guard cannot see what that agent will do next." };
+      return {
+        tone: "care",
+        text: `Hands browser work to another agent${site === null ? "" : ` on ${site}`}. Guard cannot see each step this tool will take.`,
+      };
+    case "delegate_read":
+      return {
+        tone: "care",
+        text: `Asks another agent to read ${on} and report back. It can see anything private on the page, and Guard cannot see each step it takes.`,
+      };
     case "other":
       return { tone: "care", text: "Guard knows this step controls the browser but not exactly how. Check the details below." };
     default:
@@ -372,12 +423,17 @@ export function explainBrowserCard(
   const { input } = context;
   const harness = context.harness ?? null;
   const mcpServer = context.mcpServer ?? null;
+  const instruction = (card.verb === "delegate" || card.verb === "delegate_read") && !card.detail.input_masked
+    ? instructionText(driverArguments(input, harness, mcpServer), card.detail.input_length)
+    : null;
   const facts = [
     ...fact("Web page", card.site.origin, "browser_site", "url"),
     ...localTargetFacts(card.verb, input, card.site.origin, harness, mcpServer),
     ...fact(card.step ? "The agent calls it" : "On", card.detail.element_preview, "browser_element"),
     ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true, harness, mcpServer),
-    ...fact(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
+    ...(instruction !== null
+      ? fact(INPUT_FACT_LABELS.instruction, instruction, "browser_instruction")
+      : fact(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input")),
     ...fact("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces"),
   ];

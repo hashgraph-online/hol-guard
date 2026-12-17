@@ -80,7 +80,7 @@ fn networks_can_request_optional_consent_on_an_existing_connection() {
     connected["cloud_state"]["state"] = json!("failed");
     connected["package_state"] = json!({"state":"running","browser_opened":true});
     let displayed = resolve_flow(connected.as_object().unwrap());
-    assert!(!displayed["detail"].as_str().unwrap().contains("Networks"));
+    assert!(!displayed["detail"].as_str().unwrap().contains("Clusters"));
     connected["package_state"] = Value::Null;
     connected["cloud_state"] = Value::Null;
     assert!(resolve_flow(connected.as_object().unwrap()).is_null());

@@ -12,8 +12,9 @@ use std::collections::BTreeSet;
 
 use guard_contracts::BrowserIntentV1;
 use guard_contracts::BrowserVerbV1::{
-    self, AppInstall, AuthenticatorManage, Click, CookieRead, Delegate, Download, Emulate,
-    Evaluate, ExtensionManage, Intercept, Other, Permission, ProfileManage, Record, TabControl,
+    self, AppInstall, AuthenticatorManage, Click, CookieRead, Delegate, DelegateRead, Download,
+    Emulate, Evaluate, ExtensionManage, Intercept, Other, Permission, ProfileManage, Record,
+    TabControl,
 };
 
 use crate::browser_cdp_methods::cdp_method_verb;
@@ -99,16 +100,16 @@ const TYPED_TOOLS: &[(&str, BrowserVerbV1)] = &[
     ("chrome-devtools-mcp uninstall_extension", ExtensionManage),
     ("chrome-devtools-mcp uninstall_pwa", AppInstall),
     ("browser-use browser_exec", Evaluate),
-    ("browser-use browser_extract_content", Delegate),
+    ("browser-use browser_extract_content", DelegateRead),
     ("browser-use browser_login", ProfileManage),
     ("browser-use retry_with_browser_use_agent", Delegate),
     ("browserbase act", Delegate),
     ("browserbase browserbase_stagehand_act", Delegate),
     ("browserbase browserbase_stagehand_agent", Delegate),
-    ("browserbase browserbase_stagehand_extract", Delegate),
-    ("browserbase browserbase_stagehand_observe", Delegate),
-    ("browserbase extract", Delegate),
-    ("browserbase observe", Delegate),
+    ("browserbase browserbase_stagehand_extract", DelegateRead),
+    ("browserbase browserbase_stagehand_observe", DelegateRead),
+    ("browserbase extract", DelegateRead),
+    ("browserbase observe", DelegateRead),
     ("browsermcp browser", Evaluate),
     ("harness-builtins browser#act", Delegate),
     ("harness-builtins browser#dialog", Click),
@@ -217,11 +218,12 @@ fn every_typed_tool_ships_its_verb_and_intent() {
         };
         assert_eq!(found, verb, "{tool}");
         assert_eq!(*intent, browser_verb_intent(*verb), "{tool}");
-        let routine = matches!(verb, Emulate | Click);
+        // A read-only delegated tool reads like a page read and asks on a shared browser (PRD B2).
+        let routine = matches!(verb, Emulate | Click | DelegateRead);
         assert_eq!(
             *intent == BrowserIntentV1::Privileged,
             !routine,
-            "{tool}: only emulation and dialog answers are routine among the typed verbs"
+            "{tool}: only emulation, dialog answers and read-only delegation are routine among the typed verbs"
         );
     }
 }
