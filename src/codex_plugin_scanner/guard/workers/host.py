@@ -186,37 +186,9 @@ class WorkerHost:
             self._loop("installed-authority", self._admit_installed_release, _INSTALLED_AUTHORITY_RETRY_SECONDS)
 
     def _start_policy_watcher(self) -> None:
-        """Run the existing locked, signed receipt sync off the lease thread."""
-        from ..runtime.cloud_policy_revision import cloud_policy_store_key, register_cloud_policy_wake
-        from ..runtime.runner import sync_local_guard_cloud_proof
+        from ..runtime.cloud_policy_revision import start_policy_watcher
 
-        wake = self._policy_wake
-        unregister = register_cloud_policy_wake(cloud_policy_store_key(self.store), wake.set)
-
-        def run() -> None:
-            try:
-                while wake.wait():
-                    if self.stop.is_set():
-                        return
-                    # Coalesce hints, retaining any change during the fetch.
-                    wake.clear()
-                    try:
-                        sync_local_guard_cloud_proof(self.store)
-                    except Exception:
-                        # Periodic sync remains responsible for retries.
-                        self._record("policy_refresh_failed")
-                    if self.stop.wait(1.0):
-                        return
-            finally:
-                unregister()
-
-        thread = threading.Thread(target=run, daemon=True, name="guard-worker-policy-wake")
-        try:
-            thread.start()
-        except RuntimeError:
-            unregister()
-            raise
-        self._threads.append(thread)
+        self._threads.append(start_policy_watcher(self.store, self._policy_wake, self.stop, self._record))
 
     def start_background_workers(self) -> None:
         """Starts the workers no hook waits on.
