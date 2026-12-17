@@ -162,6 +162,7 @@ fn sensitive_basename_labels() -> &'static BTreeMap<&'static str, &'static str> 
             ("credentials.tfrc.json", "Terraform CLI credentials"),
             (".vault-token", "Vault token"),
             (".pgpass", "PostgreSQL password file"),
+            (".pg_service.conf", "PostgreSQL service file"),
             (".my.cnf", "MySQL client credentials"),
             (".htpasswd", "htpasswd credential file"),
             ("rclone.conf", "rclone remote credentials"),
@@ -228,8 +229,11 @@ fn sensitive_directory_sequences() -> &'static [(&'static [&'static str], &'stat
     const AWS_SSO: &[&str] = &[".aws", "sso"];
     const GCLOUD_LEGACY: &[&str] = &["gcloud", "legacy_credentials"];
     const GIT_CACHE: &[&str] = &[".cache", "git", "credential"];
+    // A context names another engine and keeps the TLS key that reaches it.
+    const DOCKER_CONTEXTS: &[&str] = &[".docker", "contexts"];
     &[
         (AWS_SSO, "AWS SSO cached credentials"),
+        (DOCKER_CONTEXTS, "Docker engine contexts"),
         (GCLOUD_LEGACY, "Google Cloud credentials"),
         (GIT_CACHE, "Git credential cache"),
     ]

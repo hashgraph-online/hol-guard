@@ -79,11 +79,14 @@ impl Cloud {
 }
 
 /// The tool credentials a session reply lends: a cloud key pair (GSB-T220)
-/// and a cluster API credential (GSB-T221).
+/// a cluster API credential (GSB-T221), a database password (GSB-T222) and
+/// a container engine (GSB-T223).
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Tools {
     cloud: Option<Cloud>,
     cluster: Option<cluster::Cluster>,
+    database: Option<database::Database>,
+    container: Option<container::Container>,
 }
 
 impl Tools {
@@ -91,6 +94,8 @@ impl Tools {
         Tools {
             cloud: from_payload(payload),
             cluster: cluster::from_payload(payload),
+            database: database::from_payload(payload),
+            container: container::from_payload(payload),
         }
     }
 
@@ -105,15 +110,37 @@ impl Tools {
         if let Some(cloud) = &self.cloud {
             cloud.apply(environment);
         }
+        if let Some(database) = &self.database {
+            database.apply(environment);
+        }
+        if let Some(container) = &self.container {
+            container.apply(private_tmp, environment)?;
+        }
         match &self.cluster {
             Some(cluster) => cluster.apply(private_tmp, authority, environment),
             None => Ok(()),
+        }
+    }
+
+    /// Remove again the settings a lent tool's view cleared. Workspace
+    /// variables are added after `apply` and only fill absent names, so a
+    /// `.env` line could otherwise bring back one that sends the client
+    /// past the broker.
+    pub(super) fn clear(&self, environment: &mut std::collections::BTreeMap<String, String>) {
+        let database = self.database.is_some().then_some(database::CLEARED);
+        let container = self.container.is_some().then_some(container::CLEARED);
+        for name in database.into_iter().chain(container).flatten() {
+            environment.remove(*name);
         }
     }
 }
 
 #[path = "contained_workspace_sink_egress_cluster.rs"]
 mod cluster;
+#[path = "contained_workspace_sink_egress_container.rs"]
+mod container;
+#[path = "contained_workspace_sink_egress_database.rs"]
+mod database;
 
 #[cfg(test)]
 mod tests {
@@ -144,6 +171,29 @@ mod tests {
         cloud.apply(&mut unset);
         assert_eq!(unset["AWS_REGION"], "eu-west-2");
         assert_eq!(unset["AWS_DEFAULT_REGION"], "eu-west-2");
+    }
+
+    #[test]
+    fn a_workspace_variable_cannot_bring_back_a_cleared_tool_setting() {
+        let tools = Tools::from_payload(&json!({
+            "port": 4100,
+            "proxy_url": "http://session-1:example-token@127.0.0.1:4100",
+            "database_server": {"user": "reader", "name": "items"},
+            "container_engine": true,
+        }));
+        let mut environment = BTreeMap::from([
+            ("PGHOSTADDR".to_owned(), "192.0.2.10".to_owned()),
+            ("DOCKER_CONTEXT".to_owned(), "elsewhere".to_owned()),
+            ("EDITOR".to_owned(), "vi".to_owned()),
+        ]);
+        tools.clear(&mut environment);
+        assert!(!environment.contains_key("PGHOSTADDR"));
+        assert!(!environment.contains_key("DOCKER_CONTEXT"));
+        assert_eq!(environment["EDITOR"], "vi");
+        // With nothing lent, nothing is cleared.
+        let mut kept = BTreeMap::from([("PGHOSTADDR".to_owned(), "192.0.2.10".to_owned())]);
+        Tools::default().clear(&mut kept);
+        assert!(kept.contains_key("PGHOSTADDR"));
     }
 
     #[test]
