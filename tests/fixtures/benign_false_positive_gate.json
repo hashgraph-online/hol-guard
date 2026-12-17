@@ -38127,6 +38127,18 @@
       },
       "cwd": "org_app",
       "expect": "allow",
+      "requires_direct": true
+    },
+    {
+      "id": "session-git-worktree-add-then-list-and-test-checkout",
+      "fix_area": "git",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git worktree add ../app-portal-test-lane -b test-lane HEAD && cd ../app-portal-test-lane && ls src && npx vitest run"
+      },
+      "cwd": "org_app",
+      "expect": "allow",
       "requires_sandbox": true
     },
     {
@@ -69417,6 +69429,18 @@
       "tool": "shell",
       "tool_input": {
         "command": "for d in dashboard src; do (cd \"$d\" && ls); done"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_direct": true
+    },
+    {
+      "id": "control-flow-for-loop-subshell-list-then-test",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for d in dashboard src; do (cd \"$d\" && ls); done && npx vitest run"
       },
       "cwd": "worktree",
       "expect": "allow",
