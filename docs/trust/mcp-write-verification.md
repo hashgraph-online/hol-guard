@@ -168,7 +168,9 @@ compare files. An empty list declares no targets. Omitted or ambiguous
 lists leave observed activity unknown. A write match alone establishes
 only that writes were declared. Check the files result for the target.
 
-The callback runs only after identity and freshness checks pass. Older
+The callback runs only after identity and freshness checks pass. The
+encoded preflight must fit in 384 KiB. The runtime reserves a further
+128 KiB for observations and never truncates a list to fit. Older
 runtimes that reject the target lists return no result and skip the callback.
 The comparison checks freshness again after collection. The result contains
 category states only. No targets are published and no trust score changes.

@@ -294,10 +294,25 @@ fn compare(mut request: Request, now: i64) -> Result<Value, String> {
 }
 
 pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
-    if bytes.len() > 128 * 1024 {
+    const MAX_FRAME: usize = 512 * 1024;
+    // Each of 256 observations can add 128 + 180 + 64 + 64 ASCII bytes
+    // plus JSON delimiters. Reserve space before invoking the collector.
+    const OBSERVATION_SPACE: usize = 128 * 1024;
+    if bytes.len() > MAX_FRAME {
         return Err(INVALID.into());
     }
-    let request = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
+    let request: Request = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
+    if request.release_targets.is_some() {
+        let empty = request.tool_responses.is_empty()
+            && request.connections.is_empty()
+            && request.file_reads.is_empty()
+            && request.file_writes.is_empty();
+        if empty && bytes.len() > MAX_FRAME - OBSERVATION_SPACE {
+            return Err(INVALID.into());
+        }
+    } else if bytes.len() > 128 * 1024 {
+        return Err(INVALID.into());
+    }
     compare(request, chrono::Utc::now().timestamp())
 }
 

@@ -224,6 +224,37 @@ def test_expiry_at_either_boundary_prevents_a_finding(tmp_path, monkeypatch, sta
         assert result["status"] == "unavailable" and result["reason"] == "staleEvidence"
 
 
+def test_full_observation_keeps_the_last_undeclared_call(tmp_path):
+    names = [f"render_{i:03}_" + "x" * 116 for i in range(200)]
+    origin = "tcp://" + ("a" * 50 + ".") * 3 + "invalid:443"
+    revision, source = _source(tmp_path, {"tools": names, "endpoints": [origin], "read": [], "write": []})
+
+    async def collect(*args):
+        return binding.ObservedEffects(
+            tool_responses=(*names, *names[:55], "unexpected"),
+            connections=(origin,) * 256,
+            file_reads=("a" * 64,) * 256,
+            file_writes=("b" * 64,) * 256,
+        )
+
+    result = asyncio.run(
+        binding.compare_release_effects(
+            revision=revision,
+            manifest=_MANIFEST,
+            read_scan_source=lambda: source,
+            read_launch_source=lambda: replace(source),
+            observe=collect,
+            enabled=True,
+        )
+    )
+    assert result["effects"] == {
+        "calls": "undeclared",
+        "egress": "matched",
+        "files": "undeclared",
+        "writes": "undeclared",
+    }
+
+
 def test_wrong_release_never_opens_collector(tmp_path):
     revision, source = _source(tmp_path, {"read": [], "write": []})
     changed = replace(source, files=(*source.files, ("extra", "different")))
