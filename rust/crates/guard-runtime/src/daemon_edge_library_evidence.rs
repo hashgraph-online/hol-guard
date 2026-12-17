@@ -64,22 +64,15 @@ impl Dispatch {
             return false;
         };
         if let Some(effect) = effect.strip_suffix(b"}\n") {
-            // A settled edge must never displace pending evidence in the
-            // bounded queue. Bound the input before decoding and the
-            // normalized submission again before reserving queue bytes.
-            // Raw ownership flags share the host frame allowance. Only the
-            // normalized bytes count against the original call limit.
-            if line.len() <= MAX_CALL_BYTES + 4096 {
-                if let Some(submission) = pending::submission(effect) {
-                    self.queue_call(&submission);
-                }
+            if let Some((method, fields)) = pending::submission(effect) {
+                self.queue_call(method, fields);
             }
         }
         true
     }
 
-    fn queue_call(&self, effect: &[u8]) {
-        let size = CALL_PREFIX.len() + effect.len() + 2;
+    fn queue_call(&self, method: &[u8], effect: &[u8]) {
+        let size = CALL_PREFIX.len() + method.len() + effect.len() + 2;
         // Reserve space before copying a frame. A full queue never stalls
         // the answer reader or falls back inline and overtakes other work.
         if size > MAX_CALL_BYTES {
@@ -93,6 +86,7 @@ impl Dispatch {
         if room {
             let mut call = Vec::with_capacity(size);
             call.extend_from_slice(CALL_PREFIX);
+            call.extend_from_slice(method);
             call.extend_from_slice(effect);
             call.extend_from_slice(b"}\n");
             if self.queue.try_send(call).is_ok() {
@@ -213,13 +207,13 @@ mod tests {
             bytes: Arc::default(),
         };
         for line in [
-            r#"{"hook_evidence":{"edge":"pre","receipt":{},"receipt_recorded":true,"activity_recorded":false}}"#,
-            r#"{"hook_evidence":{"edge":"post","harness":"codex","receipt_recorded":false,"activity_recorded":true,"discovery_recorded":true}}"#,
+            r#"{"hook_evidence":{"edge":{"kind":"pre","has_receipt":true,"receipt_recorded":true,"has_activity":false,"activity_recorded":false},"fields":{}}}"#,
+            r#"{"hook_evidence":{"edge":{"kind":"post","has_receipt":false,"receipt_recorded":false,"has_activity":true,"activity_recorded":true},"fields":{}}}"#,
         ] {
             assert!(dispatch.take_frame(format!("{line}\n").as_bytes()));
             assert_eq!(dispatch.bytes.load(Ordering::SeqCst), 0);
         }
-        let pending = r#"{"hook_evidence":{"edge":"pre","receipt":{"decision_id":"pending"},"receipt_recorded":false,"activity_recorded":true}}"#;
+        let pending = r#"{"hook_evidence":{"edge":{"kind":"pre","has_receipt":true,"receipt_recorded":false,"has_activity":false,"activity_recorded":true},"fields":{"receipt":{"decision_id":"pending"},"activity_recorded":true,"receipt_recorded":false}}}"#;
         assert!(dispatch.take_frame(format!("{pending}\n").as_bytes()));
         let call = calls.try_recv().unwrap();
         assert_eq!(dispatch.bytes.load(Ordering::SeqCst), call.len());

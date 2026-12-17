@@ -56,7 +56,12 @@ def _handoff(
         "activity": activity,
         "activity_recorded": activity_recorded,
     }
-    if frame_edge_facts("pre", fields, activity=None if activity_recorded else activity):
+    if frame_edge_facts(
+        "pre",
+        {**fields, "activity": None if activity_recorded else activity},
+        receipt_recorded=receipt_recorded,
+        activity_recorded=activity_recorded,
+    ):
         return
     submit = getattr(host.activity_writer, "submit_hook_edge_evidence", None)
     if callable(submit) and (
@@ -85,12 +90,13 @@ def submit_post_tool_edge(
         "payload": None if activity_recorded else payload,
         "receipt": None if receipt_recorded else receipt,
     }
+    if discovery_recorded:
+        fields["discovery_recorded"] = True
     if frame_edge_facts(
         "post",
         fields,
         receipt_recorded=receipt_recorded,
         activity_recorded=activity_recorded,
-        discovery_recorded=discovery_recorded,
     ):
         return
     submit = getattr(host.activity_writer, "submit_post_tool_edge_evidence", None)
@@ -100,8 +106,6 @@ def submit_post_tool_edge(
             host._record_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
         return
     if fields["receipt"] is not None or fields["payload"] is not None:
-        if discovery_recorded:
-            fields["discovery_recorded"] = True
         dispatch_hook_evidence(host, "submit_post_tool_edge_evidence", fields, submit)
 
 

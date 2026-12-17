@@ -67,12 +67,23 @@ HOOK_EVIDENCE_EFFECTS: ContextVar[tuple[list[dict[str, object]], bool] | None] =
 )
 
 
-def frame_edge_facts(edge: str, fields: Mapping[str, object], **facts: object) -> bool:
+def frame_edge_facts(
+    edge: str, fields: Mapping[str, object], *, receipt_recorded: bool, activity_recorded: bool
+) -> bool:
     """Only a daemon that advertised edge ownership can receive raw facts."""
     context = HOOK_EVIDENCE_EFFECTS.get()
     if context is None or not context[1]:
         return False
-    context[0].append({"edge": edge, **fields, **facts})
+    # Keep this fixed header first so the daemon can admit an edge without
+    # decoding the payload on the answer reader.
+    header = {
+        "kind": edge,
+        "has_receipt": fields["receipt"] is not None,
+        "receipt_recorded": receipt_recorded,
+        "has_activity": fields.get("activity") is not None or fields.get("payload") is not None,
+        "activity_recorded": activity_recorded,
+    }
+    context[0].append({"edge": header, "fields": fields})
     return True
 
 
