@@ -56,6 +56,9 @@ from codex_plugin_scanner.guard.store_sessions import _guard_attachment_row, _gu
 from tests.python_oracles.composio_discovery import ComposioActionSchema
 from tests.python_oracles.composio_workflows import ComposioWorkflowProposal
 from tests.python_oracles.observed_mcp_tools import observed_mcp_tool
+from tests.support.native_cloud_read_shims import (
+    list_receipts_for_command_detail_backfill as list_receipts_for_command_detail_backfill,
+)
 
 
 def record_command_activity(
