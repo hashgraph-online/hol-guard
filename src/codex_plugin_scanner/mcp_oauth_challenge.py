@@ -1,8 +1,12 @@
 """Extract one unambiguous Bearer metadata URL without retaining challenge text."""
 
+import re
 from collections.abc import Iterator
 
 from .mcp_oauth_fields import advertised_scope_count
+
+# RFC 9110 section 5.6.2. Values outside this alphabet require a quoted string.
+_HTTP_TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 
 
 def _fields(value: str) -> Iterator[str]:
@@ -41,7 +45,7 @@ def _parameter_value(value: str) -> str:
             else:
                 result.append(char)
         raise ValueError("Incomplete authentication parameter")
-    if '"' in value:
+    if not _HTTP_TOKEN.fullmatch(value):
         raise ValueError("Invalid authentication parameter")
     return value
 

@@ -64,6 +64,11 @@ def _probe(*challenges, resource_extra="", issuer_extra="", first_response=None)
         ('Bearer scope="private-read"', f'Bearer resource_metadata="{META}"'),
         (f'Bearer scope="private-read", Bearer resource_metadata="{META}"',),
         ('Bearer realm="example", resource_metadata',),
+        (f"Bearer resource_metadata={META}",),
+        ("Bearer scope=read write",),
+        ("Bearer scope=read:all",),
+        ("Bearer scope=read/write",),
+        ("Bearer scope=read=write",),
     ],
 )
 def test_conflicting_or_broken_challenge_stops_before_any_fetch(challenges):
@@ -107,6 +112,14 @@ def test_malformed_scope_does_not_select_metadata(parameter):
     cases, evidence, paths = _probe(f'Bearer {parameter}, resource_metadata="{META}"')
     assert paths == []
     assert not cases[0].passed and evidence["metadataStatus"] == "invalid"
+
+
+@pytest.mark.parametrize("scope", ["read-only", '"read:all"', '"read/write"', "read+write"])
+def test_quoted_scope_or_unquoted_http_token(scope):
+    cases, evidence, paths = _probe(f'Bearer scope={scope}, resource_metadata="{META}"')
+    assert all(case.passed for case in cases)
+    assert paths == ["/private-metadata", ISSUER]
+    assert evidence["challengeScopeCount"] == 1
 
 
 def test_only_bearer_parameters_choose_the_endpoint():
