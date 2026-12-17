@@ -82,7 +82,7 @@ def exchange_launch(
     # For bounded writes, an incomplete JSON object is harmless even if
     # stdin closes: the launcher treats EOF as an end-of-frame marker.
     prefix = (json.dumps(dict(launch))[:-1]).encode("utf-8") if bounded_input else b""
-    if bounded_input and (time.monotonic() >= deadline or (stop_event is not None and stop_event.is_set())):
+    if (stop_event is not None and stop_event.is_set()) or (bounded_input and time.monotonic() >= deadline):
         return None, False
     try:
         process = subprocess.Popen(

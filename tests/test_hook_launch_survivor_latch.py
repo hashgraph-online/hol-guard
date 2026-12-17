@@ -5,11 +5,15 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
 
 from codex_plugin_scanner.guard import codex_hook_launch_runtime as launch
+from codex_plugin_scanner.guard import native_runtime
+from codex_plugin_scanner.guard.hook_launcher_transport import exchange_launch
 
 _ANSWER = {
     "returncode": 0,
@@ -105,7 +109,8 @@ def test_cold_launcher_resolution_can_check_the_latch(monkeypatch: pytest.Monkey
         calls.append(operation)
         return {"stopped": [pid]}
 
-    def resolve(*, deadline):
+    def resolve(*, deadline, cached_only):
+        assert cached_only
         assert not launch._HOOK_PROCESS_SURVIVORS_LOCK.locked()
         assert not launch._containment_failed(deadline=deadline, launcher="validated-runtime")
         return "validated-runtime"
@@ -120,7 +125,8 @@ def test_cold_launcher_resolution_can_check_the_latch(monkeypatch: pytest.Monkey
 def test_resolution_rechecks_the_live_latch(monkeypatch: pytest.MonkeyPatch) -> None:
     launch._track_survivors({"survivors": [731]})
 
-    def resolve(*, deadline):
+    def resolve(*, deadline, cached_only):
+        assert cached_only
         assert not launch._HOOK_PROCESS_SURVIVORS_LOCK.locked()
         launch._track_survivors(None)
         return "validated-runtime"
@@ -132,3 +138,55 @@ def test_resolution_rechecks_the_live_latch(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(launch, "native_launcher_path", resolve)
     assert not launch.hook_processes_contained()
     assert set(launch._HOOK_PROCESS_SURVIVORS) == {launch._UNKNOWN_SURVIVOR, 731}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stop probe is POSIX only")
+def test_survivor_check_on_cold_cache_does_not_probe_capabilities(monkeypatch: pytest.MonkeyPatch) -> None:
+    launch._track_survivors({"survivors": [731]})
+    monkeypatch.setattr(native_runtime, "native_mode", lambda: "auto")
+    monkeypatch.setattr(native_runtime, "_runtime_candidates", tuple)
+    monkeypatch.setattr(native_runtime, "scoped_status", lambda _: None)
+    monkeypatch.setattr(native_runtime, "process_status", lambda *_: None)
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("a shutdown check cannot wait for an uncached capability probe")
+
+    monkeypatch.setattr(native_runtime, "_compute_runtime_status", unexpected)
+    assert not launch.hook_processes_contained(deadline_monotonic=time.monotonic() + 0.1)
+    assert {731} == launch._HOOK_PROCESS_SURVIVORS
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stop probe is POSIX only")
+def test_resolution_miss_rechecks_a_latch_cleared_by_a_concurrent_probe(monkeypatch: pytest.MonkeyPatch) -> None:
+    launch._track_survivors({"survivors": [731]})
+
+    def resolve(*, deadline, cached_only):
+        assert cached_only
+        monkeypatch.setattr(launch, "native_launcher_call", lambda *args, **kwargs: {"stopped": [731]})
+        assert not launch._containment_failed(deadline=deadline, launcher="validated-runtime")
+        return None
+
+    monkeypatch.setattr(launch, "native_launcher_path", resolve)
+    assert launch.hook_processes_contained()
+
+
+@pytest.mark.parametrize("bounded_input", [False, True])
+def test_launcher_transport_does_not_spawn_after_cancellation(monkeypatch: pytest.MonkeyPatch, bounded_input: bool):
+    stop = threading.Event()
+    stop.set()
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("the launcher must not spawn after cancellation")
+
+    monkeypatch.setattr(subprocess, "Popen", unexpected)
+    assert exchange_launch(
+        "validated-runtime",
+        {},
+        cwd=Path.cwd(),
+        environment={},
+        deadline=time.monotonic() + 5,
+        stop_event=stop,
+        popen_options=dict,
+        note_unknown_survivor=unexpected,
+        bounded_input=bounded_input,
+    ) == (None, False)

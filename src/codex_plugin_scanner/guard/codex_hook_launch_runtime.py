@@ -67,6 +67,7 @@ def _containment_failed(*, deadline: float | None = None, launcher: str | os.Pat
     check_deadline = time.monotonic() + _SURVIVOR_CHECK_TIMEOUT_SECONDS
     if deadline is not None:
         check_deadline = min(check_deadline, deadline)
+    lookup_done = launcher is not None
     while _HOOK_PROCESS_SURVIVORS_LOCK.acquire(timeout=max(0.0, check_deadline - time.monotonic())):
         try:
             if not _HOOK_PROCESS_SURVIVORS:
@@ -75,13 +76,15 @@ def _containment_failed(*, deadline: float | None = None, launcher: str | os.Pat
                 return True
             if launcher is not None:
                 return _check_survivors(launcher, check_deadline)
+            if lookup_done or time.monotonic() >= check_deadline:
+                return True
         finally:
             _HOOK_PROCESS_SURVIVORS_LOCK.release()
-        # An uncached status check runs through this same launcher. Validate
-        # outside the lock, then recheck the live latch before using its answer.
-        launcher = native_launcher_path(deadline=check_deadline)
-        if launcher is None:
-            return True
+        # Capability discovery can spend its launcher cleanup grace after the
+        # caller's deadline. Reuse a validated status here and recheck the
+        # live latch even if there was no cache entry.
+        launcher = native_launcher_path(deadline=check_deadline, cached_only=True)
+        lookup_done = True
     return True
 
 
@@ -110,14 +113,17 @@ def _track_survivors(answer: Mapping[str, object] | None) -> None:
 
 
 def native_launcher_path(
-    launcher: str | os.PathLike[str] | None = None, *, deadline: float | None = None
+    launcher: str | os.PathLike[str] | None = None, *, deadline: float | None = None, cached_only: bool = False
 ) -> str | None:
     """The validated native runtime that serves ``hook-launch``, or ``None``."""
     if launcher is not None:
         return os.fspath(launcher)
     from .native_runtime import native_runtime_status
 
-    status = native_runtime_status(deadline_monotonic=deadline) if deadline is not None else native_runtime_status()
+    if cached_only:
+        status = native_runtime_status(deadline_monotonic=deadline, cached_only=True)
+    else:
+        status = native_runtime_status(deadline_monotonic=deadline) if deadline is not None else native_runtime_status()
     if not status.available or not status.compatible or status.identity is None:
         return None
     return os.fspath(status.identity.path)
@@ -363,10 +369,10 @@ def run_isolated_hook_process(
         return BoundedHookProcessResult(
             None, "", False, True, containment_failed=_containment_failed(deadline=deadline)
         )
-    if _containment_failed(deadline=deadline, launcher=launcher):
+    path = native_launcher_path(launcher)
+    if _containment_failed(deadline=deadline, launcher=path):
         # An earlier survivor is not confirmed stopped: refuse the launch, as the in-process quarantine did.
         return BoundedHookProcessResult(None, "", False, False, containment_failed=True)
-    path = native_launcher_path(launcher)
     if path is None:
         return BoundedHookProcessResult(None, "", False, False)
     exchange_options: _ExchangeOptions = {"bounded_input": True} if bounded_input else {}
