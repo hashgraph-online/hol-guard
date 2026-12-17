@@ -72,6 +72,8 @@ mod self_check;
 mod snapshot;
 #[path = "contained_workspace_sink_split.rs"]
 mod split;
+#[path = "contained_workspace_sink_upstream.rs"]
+mod upstream;
 #[path = "contained_vitest_sink.rs"]
 mod vitest;
 #[path = "contained_workspace_sink_worktree.rs"]
@@ -480,6 +482,7 @@ fn run_workspace_contained(
         egress: egress.as_ref(),
         run_id: authority.run_id.as_deref(),
         journal: &journal,
+        upstream_refused: std::cell::Cell::new(false),
     };
     self_check::gate(&mut launch, authority.arguments, session, &root)?;
     if let Some(prefix) = &plan.prefix {
@@ -496,6 +499,9 @@ fn run_workspace_contained(
         }
     }
     let exit_code = launch.contained(&plan.argv)?;
+    if launch.upstream_refused.get() {
+        upstream::record_refused(command, workspace, &private.path, &signals.output);
+    }
     if entry && exit_code != 0 {
         roots::propose(authority.arguments, authorized, command, &granted_roots);
     }

@@ -51,9 +51,18 @@ pub(super) struct Launch<'a> {
     pub(super) run_id: Option<&'a str>,
     /// Keeps each change the run makes in the workspace before it lands.
     pub(super) journal: &'a super::journal::Keeper,
+    /// Set when git in the box could not record an upstream (GSB-T142).
+    pub(super) upstream_refused: std::cell::Cell<bool>,
 }
 
 impl Launch<'_> {
+    fn heard(&self, seen: process::Seen) {
+        match seen {
+            process::Seen::LoopbackDenied => self.loopback.keep(),
+            process::Seen::UpstreamRefused => self.upstream_refused.set(true),
+        }
+    }
+
     pub(super) fn contained(&self, argv: &[String]) -> Outcome<i32> {
         self.contained_with(argv, self.exec_roots, Some(self.journal))
     }
@@ -173,7 +182,7 @@ impl Launch<'_> {
                 &self.private.path,
                 self.signals,
                 RUN_TIMEOUT_SECONDS,
-                process::Notes::Workspace(&|| self.loopback.keep()),
+                process::Notes::Workspace(&|seen| self.heard(seen)),
                 self.run_id.is_some(),
             );
             // Before the journal closes, so nothing left running writes after.
@@ -263,7 +272,7 @@ impl Launch<'_> {
             &self.private.path,
             self.signals,
             RUN_TIMEOUT_SECONDS,
-            process::Notes::Workspace(&|| self.loopback.keep()),
+            process::Notes::Workspace(&|seen| self.heard(seen)),
             // Linux keeps no denial log to tag.
             false,
         );
@@ -418,7 +427,7 @@ fn identity(workspace: &Path, git: &Path, private: &PrivateRoot) -> BTreeMap<Str
 }
 
 /// The Git a host command in `cwd` would run, when it is a trusted binary.
-fn trusted_git(cwd: &Path) -> Option<PathBuf> {
+pub(super) fn trusted_git(cwd: &Path) -> Option<PathBuf> {
     let snapshot: BTreeMap<String, String> = environment()
         .into_iter()
         .filter(|(name, _)| name.starts_with("GIT_") || GIT_SNAPSHOT_NAMES.contains(&name.as_str()))

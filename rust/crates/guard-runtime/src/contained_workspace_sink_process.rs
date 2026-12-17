@@ -207,12 +207,18 @@ fn forward(running: &Mutex<Running>, signal: Signal) {
 /// The note a failed run's output earns.
 pub(super) enum Notes<'a> {
     /// The workspace sandbox's notes, read from the output; the callback
-    /// hears of a blocked connection to this machine.
-    Workspace(&'a dyn Fn()),
+    /// hears of a blocked connection to this machine or a refused upstream.
+    Workspace(&'a dyn Fn(Seen)),
     /// A fixed note for output that names a denied write.
     ReadOnly(&'static str),
     /// No note.
     Silent,
+}
+
+/// What a workspace run's output showed.
+pub(super) enum Seen {
+    LoopbackDenied,
+    UpstreamRefused,
 }
 
 /// Run `backend` (the `sandbox-exec` argv) in its own session under the
@@ -270,11 +276,16 @@ pub(super) fn run_backend(
     }
     let outputs = [stdout_text.as_slice(), stderr_text.as_slice()];
     let note = match notes {
+        // The sink records the upstream itself and says so.
+        Notes::Workspace(seen) if super::upstream::refused(&outputs) => {
+            seen(Seen::UpstreamRefused);
+            None
+        }
         _ if code == 0 => None,
-        Notes::Workspace(on_loopback_denied) => {
+        Notes::Workspace(seen) => {
             let note = denial_note(&outputs);
             if note.is_some() && loopback_denied(&outputs) {
-                on_loopback_denied();
+                seen(Seen::LoopbackDenied);
             }
             note
         }

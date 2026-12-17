@@ -103,6 +103,15 @@ because it cannot write `.git/config` or `.git/config.worktree`. A regression te
   (pull request 2 of the program). If the broker path does not bring it under the box-induced
   failure target, the fallback is a narrow allow for exactly those two keys through a staged
   configuration fragment.
+- The write path shipped with GSB-T142's first part. When git in the box prints "unable to write
+  upstream branch configuration", the workspace sink reads the upstream from the command Guard
+  reviewed, never from the run's output: `branch -u` and `--set-upstream-to`, `checkout -b` and
+  `switch -c` with a remote-tracking start point, `checkout --track`, and `push -u`. It records the
+  two keys on the host with the trusted git and no system or global configuration. It does this
+  only when the branch exists, the remote is already configured, and a tracked start point is that
+  remote's remote-tracking branch. The run's exit code is unchanged, and the agent sees one line
+  saying the upstream was recorded. A command that changes directory, uses a global option such as
+  `-C`, or sets a variable gets no write.
 - `remote add` and arbitrary `git config` from the box become held crossings. They are rare in
   agent sessions and the preview is a small diff.
 - The deny is the same mechanism the box already uses, so it adds no entry latency.
