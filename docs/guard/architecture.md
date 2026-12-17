@@ -39,10 +39,28 @@ analyzers ran. Static evidence expires 30 days after collection. A future or
 unreadable collection time yields unknown freshness. Recheck `expires_at`
 before displaying a saved result.
 
-The source binding is `local-only`. The revision and package digest stay null
-because the local snapshot hash includes the path and score. It cannot identify
-the bytes of a published release. Never use this context to approve a call or
-match a remote receipt.
+By default the source binding is `local-only`. The revision and package digest
+stay null because the local snapshot hash includes the path and score.
+
+To check a specific commit on POSIX, start in a trusted, clean checkout.
+Keep the commit object outside the directory being scanned.
+
+```sh
+revision=$(git rev-parse --verify HEAD) &&
+object=$(mktemp) &&
+git cat-file commit "$revision" > "$object" &&
+hol-guard scan . --source-revision "$revision" --commit-object "$object"
+```
+
+The scanner verifies the full Git tree against the supplied revision and scans
+a private copy. Only the top-level `.git` is skipped. Extra files, including
+ignored files, can prevent verification. Use at most 2,048 regular UTF-8 files
+with ASCII paths and a 4 MiB total budget including paths. Executable files,
+links and deep scans are unsupported in this mode.
+
+`git-snapshot` identifies the checked source. Its package digest covers the
+measured files. It does not establish publisher identity, release freshness
+or what was installed. Neither binding authorizes calls or proves a remote run.
 
 The local product loop is:
 

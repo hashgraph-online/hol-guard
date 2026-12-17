@@ -451,3 +451,33 @@ fn with_no_lease_or_a_refused_reply_the_box_has_no_network() {
     assert!(connect(Some(lease), || None, |_| Some(refused)).is_none());
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn only_a_well_formed_self_check_placeholder_is_taken() {
+    let mut payload = session(48123);
+    assert_eq!(
+        Egress::from_reply(&reply(payload.clone()))
+            .unwrap()
+            .self_check_placeholder(),
+        None
+    );
+    payload["self_check_placeholder"] = json!("hol-guard-placeholder-00ff");
+    assert_eq!(
+        Egress::from_reply(&reply(payload.clone()))
+            .unwrap()
+            .self_check_placeholder(),
+        Some("hol-guard-placeholder-00ff")
+    );
+    for bad in [
+        json!("hol-guard-placeholder-"),
+        json!("hol-guard-placeholder-00FF"),
+        json!("hol-guard-placeholder-00\r\nX: y"),
+        json!(format!("hol-guard-placeholder-{}", "0".repeat(65))),
+        json!("other-00ff"),
+        json!(7),
+    ] {
+        payload["self_check_placeholder"] = bad.clone();
+        let egress = Egress::from_reply(&reply(payload.clone())).unwrap();
+        assert_eq!(egress.self_check_placeholder(), None, "{bad}");
+    }
+}

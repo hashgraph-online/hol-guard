@@ -40,6 +40,7 @@ from codex_plugin_scanner.guard.models import (
 from codex_plugin_scanner.guard.package_execution_context import build_package_execution_context
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.policy_store_support import replace_remote_policies, resolve_policy
+from tests.support.native_cloud_read_shims import list_events_after
 
 _AGENT_CONTEXT_ENV_MARKERS = (
     "HOL_GUARD_HOOK_ARGV",
@@ -984,7 +985,7 @@ class TestGuardApprovals:
             approval_center_url="http://127.0.0.1:4455",
             now="2026-04-17T00:01:00+00:00",
         )
-        events = store.list_events_after(0, limit=10, event_names=("approval.created",))
+        events = list_events_after(store, 0, limit=10, event_names=("approval.created",))
         payload = events[0]["payload"]
 
         assert first[0]["request_id"] == second[0]["request_id"]

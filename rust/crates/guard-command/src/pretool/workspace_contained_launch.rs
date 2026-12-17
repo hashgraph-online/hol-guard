@@ -86,10 +86,16 @@ fn launches<'a>(model: &'a CanonicalCommandV1, cwd: &Path, cdpath_unset: bool) -
 }
 
 /// The program a modeled `find -exec` starts over what it found (`rm` or
-/// `sed`). `find` looks it up on the same `PATH` the shell gave it, so the
-/// sandbox must be able to run that program too.
+/// `sed`), or the `sed` a modeled `xargs` starts. Both look it up on the
+/// same `PATH` the shell gave them, so the sandbox must be able to run that
+/// program too.
 #[cfg(unix)]
 fn found_program<'a>(executable: &str, arguments: &'a [String]) -> Option<&'a str> {
+    if crate::executable_basename(executable) == "xargs" {
+        return crate::xargs_sed_edit(Some(executable), arguments)
+            .and_then(|child| child.first())
+            .map(String::as_str);
+    }
     if executable != "find" {
         return None;
     }

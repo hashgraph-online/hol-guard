@@ -207,7 +207,7 @@ impl Completer {
         };
         let mut event = audit::event(&session.id, &Route::Outbox, None, 0, 0);
         event.effect = Some(class.id());
-        self.shared.audit.record(&event);
+        self.shared.audit.record(&session.stamped(event));
         Some(crate::outbox::Replayed {
             status: stored.status,
             sent,
@@ -290,11 +290,27 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
         busy(&mut stream, shared, "");
         return;
     };
-    let read = read_head(&mut Deadline::new(
-        &stream,
-        shared.config.head_deadline,
-        shared.config.idle,
-    ));
+    // One admission deadline from the moment the slot is held: waiting for
+    // the first byte spends it, and the sign-in or head that follows has
+    // only what is left.
+    let admitted = std::time::Instant::now() + shared.config.head_deadline;
+    let left = || admitted.saturating_duration_since(std::time::Instant::now());
+    // The first byte must come within the idle limit as well as the
+    // admission deadline, as it must for any other read.
+    match crate::database_lend::opens(&stream, left().min(shared.config.idle)) {
+        Some(true) => {
+            let outcome = crate::database_lend::serve(stream, shared, unidentified, left());
+            shared.audit.record(&outcome);
+            return;
+        }
+        Some(false) => {}
+        None => {
+            let _ = respond(&mut stream, 400, Refusal::BadRequest);
+            anonymous(Refusal::BadRequest);
+            return;
+        }
+    }
+    let read = read_head(&mut Deadline::new(&stream, left(), shared.config.idle));
     drop(unidentified);
     if stream.set_read_timeout(idle).is_err() {
         anonymous(Refusal::Busy);
@@ -321,19 +337,22 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     // a `CONNECT` authority, a plain request's target or any header.
     if session.context.credentials.known().found_in_head(&head) {
         let _ = respond(&mut stream, 403, Refusal::KnownSecret);
-        shared.audit.record(&audit::refusal_event(
+        shared.audit.record(&session.stamped(audit::refusal_event(
             &session.id,
             Refusal::KnownSecret,
             None,
-        ));
+        )));
         return;
     }
     let outcome = if head.method == "CONNECT" {
         connect(stream, shared, &session, &head, rest)
+    } else if head.target.starts_with('/') {
+        // Origin form: the box's container client, sent here as its engine.
+        crate::container_lend::serve(stream, shared, &session, &head, rest)
     } else {
         terminate::plain(stream, shared, &session, &head, rest)
     };
-    shared.audit.record(&outcome);
+    shared.audit.record(&session.stamped(outcome));
 }
 
 /// Answer `503` and close: the broker, the unidentified pool or the
@@ -345,6 +364,15 @@ fn busy(stream: &mut TcpStream, shared: &Shared, session: &str) {
     shared
         .audit
         .record(&audit::refusal_event(session, Refusal::Busy, None));
+}
+
+/// The session whose token a database client presented as its password.
+pub(crate) fn session_by_token(shared: &Shared, token: &[u8]) -> Option<Arc<Session>> {
+    if token.len() != 64 {
+        return None;
+    }
+    let key = crate::session::token_key(token);
+    shared.sessions.read().ok()?.get(&key).cloned()
 }
 
 fn identify(shared: &Shared, head: &Head) -> Option<Arc<Session>> {
@@ -388,18 +416,16 @@ fn connect(
             let _ = respond(&mut stream, 403, refusal);
             audit::event(&session.id, &route, Some(&destination), 0, 0)
         }
+        Route::SelfCheck => {
+            let _ = respond(&mut stream, 403, Refusal::UnknownHost);
+            audit::refusal_event(&session.id, Refusal::UnknownHost, Some(&destination))
+        }
         Route::Tunnel(_) => {
             let upstream = match open_upstream(shared, session, &destination, &route) {
                 Ok(upstream) => upstream,
                 Err(refusal) => {
                     let _ = respond(&mut stream, 502, refusal);
-                    return audit::event(
-                        &session.id,
-                        &Route::Deny(refusal),
-                        Some(&destination),
-                        0,
-                        0,
-                    );
+                    return audit::refusal_event(&session.id, refusal, Some(&destination));
                 }
             };
             if stream
@@ -421,9 +447,11 @@ fn connect(
                 ..through
             }
         }
-        Route::WebRead | Route::Credential(_) | Route::Outbox | Route::Registry(_) => {
-            terminate::tls(stream, shared, session, &destination, route, rest)
-        }
+        Route::WebRead
+        | Route::Credential(_)
+        | Route::Screened(_)
+        | Route::Outbox
+        | Route::Registry(_) => terminate::tls(stream, shared, session, &destination, route, rest),
     }
 }
 

@@ -5,6 +5,8 @@
 //! digest so the audit log does not collect the hosts an agent browsed. No
 //! path, query, header or body is ever recorded.
 
+use std::net::{IpAddr, Ipv4Addr};
+
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -37,6 +39,11 @@ pub struct Event {
     /// carries no phase.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phase: Option<&'static str>,
+    /// The undo-journal session the broker session serves: the journal's
+    /// own digest, never the harness session id. The effect summary joins a
+    /// call's connections with the files it changed through it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
 }
 
 impl Event {
@@ -123,26 +130,40 @@ pub fn route_name(route: &Route) -> &'static str {
     match route {
         Route::Tunnel(_) => "tunnel",
         Route::Credential(_) => "credential",
+        Route::Screened(_) => "screened",
         Route::WebRead => "web-read",
         Route::Outbox => "outbox",
         Route::Registry(_) => "registry",
+        Route::SelfCheck => "self-check",
         Route::Deny(_) => "deny",
     }
 }
 
 pub fn route_source(route: &Route) -> Option<PinSource> {
     match route {
-        Route::Tunnel(source) | Route::Credential(source) | Route::Registry(source) => {
-            Some(*source)
-        }
-        Route::WebRead | Route::Outbox | Route::Deny(_) => None,
+        Route::Tunnel(source)
+        | Route::Credential(source)
+        | Route::Screened(source)
+        | Route::Registry(source) => Some(*source),
+        Route::WebRead | Route::Outbox | Route::SelfCheck | Route::Deny(_) => None,
     }
 }
+
+/// The documentation address a session's egress self-check asks the
+/// broker for. Nothing on the internet answers on it.
+pub const SELF_CHECK_V4: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 1);
+/// What the audit log names that address, so a reader can tell the
+/// self-check's refusal from one a run earned.
+pub const SELF_CHECK_HOST: &str = "self-check";
 
 /// The host as the audit log names it.
 pub fn audit_host(destination: Option<&Destination>, pinned: bool) -> String {
     match destination {
         None => "unparsed".to_owned(),
+        Some(Destination {
+            host: Host::Address(IpAddr::V4(address)),
+            ..
+        }) if *address == SELF_CHECK_V4 => SELF_CHECK_HOST.to_owned(),
         Some(destination) if pinned || destination.host.is_local() => destination.host.to_string(),
         Some(Destination {
             host: Host::Address(_),
@@ -171,13 +192,17 @@ pub fn event(
             _ => None,
         },
         source,
-        host: audit_host(destination, source.is_some() || *route == Route::Outbox),
+        host: audit_host(
+            destination,
+            source.is_some() || matches!(route, Route::Outbox | Route::SelfCheck),
+        ),
         port: destination.map_or(0, |destination| destination.port),
         sent,
         received,
         upstream_port: None,
         effect: None,
         phase: None,
+        journal: None,
     }
 }
 
@@ -197,6 +222,19 @@ pub fn held_unknown_event(session: &str, destination: Option<&Destination>) -> E
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_self_check_address_is_named_apart_from_other_addresses() {
+        let at = |address: Ipv4Addr| Destination {
+            host: Host::Address(IpAddr::V4(address)),
+            port: 443,
+        };
+        assert_eq!(audit_host(Some(&at(SELF_CHECK_V4)), false), SELF_CHECK_HOST);
+        assert_eq!(
+            audit_host(Some(&at(Ipv4Addr::new(192, 0, 2, 2))), false),
+            "address"
+        );
+    }
 
     #[test]
     fn unknown_hosts_are_recorded_as_a_digest() {

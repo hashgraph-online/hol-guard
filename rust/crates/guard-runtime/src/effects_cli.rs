@@ -4,28 +4,32 @@
 //! `summary` counts each session's connections. `verify` checks the chain
 //! that ties every record to the one before it. `export` prints one JSON
 //! line per record for an organization's log sink, with sessions and named
-//! hosts reduced to digests. Nothing here prints a path, a command or a
-//! request.
+//! hosts reduced to digests. `suggest` proposes rules and pins from what
+//! keeps repeating, and changes nothing (GSB-T163). Nothing here prints a
+//! path, a command or a request.
 
 use std::io::Write;
 use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::effects_report;
+use crate::{effects_report, effects_suggest};
 
 pub(crate) const COMMAND: &str = "effects";
 
-const USAGE: &str = "usage: hol-guard effects {summary,verify,export} [-h] \
+const USAGE: &str = "usage: hol-guard effects {summary,verify,export,suggest} [-h] \
 [--guard-home GUARD_HOME] [--session ID] [--json]";
 
 const HELP: &str = "\n\nShow what sandboxed sessions reached outside the sandbox.\n\
 Guard keeps one record for each connection a sandboxed command makes, in two \
 logs of 4 MiB each; the oldest records go first.\n\n\
 actions:\n\
-  summary   count each session's connections, refusals and held changes\n\
+  summary   count each session's connections, refusals, held changes and \
+the files its contained calls changed, by class\n\
   verify    check that no record was edited, removed or reordered\n\
-  export    print one JSON line per record for an organization's log sink\n\n\
+  export    print one JSON line per record for an organization's log sink\n\
+  suggest   propose rules and pins from what repeats across sessions; \
+changes nothing\n\n\
 options:\n\
   --guard-home DIR   Guard home that holds the log\n\
   --session ID       summarize only this session\n\
@@ -36,6 +40,7 @@ enum Action {
     Summary,
     Verify,
     Export,
+    Suggest,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -102,6 +107,7 @@ fn parse(argv: &[String]) -> Result<Options, String> {
             "summary" => Action::Summary,
             "verify" => Action::Verify,
             "export" => Action::Export,
+            "suggest" => Action::Suggest,
             _ => return Err("unrecognized arguments".into()),
         };
         if options.action.replace(action).is_some() {
@@ -112,7 +118,7 @@ fn parse(argv: &[String]) -> Result<Options, String> {
         return Ok(options);
     }
     match options.action {
-        None => return Err("choose an action: summary, verify or export".into()),
+        None => return Err("choose an action: summary, verify, export or suggest".into()),
         Some(Action::Summary) => {}
         Some(_) if options.session.is_some() => return Err("only summary takes --session".into()),
         Some(_) => {}
@@ -133,6 +139,15 @@ fn execute(options: &Options, out: &mut dyn Write) -> i32 {
         Action::Verify => {
             let (report, held) = effects_report::verify(home);
             (report, if held { 0 } else { 1 })
+        }
+        Action::Suggest => {
+            let report = effects_suggest::suggest(home);
+            let _ = if options.json {
+                writeln!(out, "{report}")
+            } else {
+                out.write_all(effects_suggest::render(&report).as_bytes())
+            };
+            return 0;
         }
         Action::Export => {
             for line in effects_report::export(home) {
@@ -159,18 +174,81 @@ fn counts(value: &Value) -> String {
         .join(", ")
 }
 
+/// Paths by class, each split into created and replaced or removed.
+fn classes(paths: &Value) -> String {
+    let Some(map) = paths.as_object().filter(|map| !map.is_empty()) else {
+        return "none".to_owned();
+    };
+    let number = |split: &Value, name: &str| split.get(name).and_then(Value::as_u64).unwrap_or(0);
+    map.iter()
+        .map(|(name, split)| {
+            format!(
+                "{name} {} created, {} replaced or removed",
+                number(split, "created"),
+                number(split, "replaced")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn unsettled(indent: &str, count: u64) -> String {
+    if count == 0 {
+        return String::new();
+    }
+    format!(
+        "{indent}unsettled: {count} paths kept before a run, not yet narrowed to what it changed\n"
+    )
+}
+
+/// The lines naming what a session's contained calls changed on disk: the
+/// session's totals, then each listed call.
+fn changes(changes: &Value) -> String {
+    let calls = changes.get("calls").and_then(Value::as_u64).unwrap_or(0);
+    if calls == 0 {
+        return "  changed: nothing journaled\n".to_owned();
+    }
+    let number = |value: &Value, name: &str| value.get(name).and_then(Value::as_u64).unwrap_or(0);
+    let mut text = format!(
+        "  changed in {calls} contained call{}: {}\n",
+        if calls == 1 { "" } else { "s" },
+        classes(&changes["paths"]),
+    );
+    text.push_str(&unsettled("  ", number(changes, "unsettled")));
+    let listed = changes.get("listed").and_then(Value::as_array);
+    for (index, call) in listed.into_iter().flatten().enumerate() {
+        text.push_str(&format!(
+            "    call {}: {}\n",
+            index + 1,
+            classes(&call["paths"])
+        ));
+        text.push_str(&unsettled("      ", number(call, "unsettled")));
+    }
+    let unlisted = number(changes, "unlisted");
+    if unlisted > 0 {
+        text.push_str(&format!("    {unlisted} more calls not listed\n"));
+    }
+    text
+}
+
 fn render(report: &Value) -> String {
     if let Some(sessions) = report.get("sessions").and_then(Value::as_array) {
         if sessions.is_empty() {
-            return "No sandboxed session has reached outside the sandbox.\n".to_owned();
+            return "No sandboxed session has reached outside the sandbox or changed a file.\n"
+                .to_owned();
         }
         let mut text = String::new();
         for session in sessions {
             let id = session.get("session").and_then(Value::as_str).unwrap_or("");
+            let journal = session.get("journal").and_then(Value::as_str);
             let number = |name: &str| session.get(name).and_then(Value::as_u64).unwrap_or(0);
+            let name = match (id.is_empty(), journal) {
+                (false, _) => id.to_owned(),
+                (true, Some(journal)) => format!("(journal {journal})"),
+                (true, None) => "(unidentified)".to_owned(),
+            };
             text.push_str(&format!(
-                "session {}\n  reached: {}\n  refused: {}\n  held: {}\n  hosts: {}\n  {} bytes sent, {} received\n",
-                if id.is_empty() { "(unidentified)" } else { id },
+                "session {name}\n  reached: {}\n  refused: {}\n  held: {}\n  hosts: {}\n  {} bytes sent, {} received\n",
                 counts(&session["crossings"]),
                 counts(&session["refusals"]),
                 counts(&session["effects"]),
@@ -178,6 +256,7 @@ fn render(report: &Value) -> String {
                 number("sent"),
                 number("received"),
             ));
+            text.push_str(&changes(&session["changes"]));
         }
         return text;
     }

@@ -196,7 +196,12 @@ def publication(op: str, home: Path, *, timeout_seconds: float = _TIMEOUT_SECOND
     import os
 
     request: dict[str, object] = {"op": f"publication_{op}", "home": os.path.abspath(home), **fields}
-    return _ask(request, timeout_seconds=timeout_seconds).get("value")
+    answer = _ask(request, timeout_seconds=timeout_seconds)
+    if op == "repair_publish" and "value" not in answer:
+        from .runtime_transition import TransitionError
+
+        raise TransitionError(_INVALID)
+    return answer.get("value")
 
 
 def require_deadline(deadline: float) -> None:

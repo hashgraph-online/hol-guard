@@ -1,5 +1,5 @@
 //! Native worker boundary. None of the context, review, or pack handles are
-//! wire types. A Network message can only select a pending proposal.
+//! wire types. A Cluster message can only select a pending proposal.
 use super::*;
 use guard_context_assistance::{
     BrokerExecutionReview, BrokerSubmission, ContextFence, RetainedBrokerContext, RuntimeActor,
@@ -241,7 +241,7 @@ pub(crate) fn launch_reviewed(
         },
     )?;
     // Until launch is called we know nothing started. Close this exact
-    // reservation even if the operator just disabled Networks.
+    // reservation even if the operator just disabled Clusters.
     if let Err(denial) = gate(home) {
         refused_before_start(home, id, &key)?;
         return Err(denial);

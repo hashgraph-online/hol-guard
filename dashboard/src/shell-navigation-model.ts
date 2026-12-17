@@ -99,11 +99,11 @@ export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [
     badge: "Alpha",
   },
   {
-    href: "/networks",
-    label: "Networks",
-    shortLabel: "Networks",
-    description: "Manage local Swarm agents and encrypted Networks",
-    view: "networks",
+    href: "/clusters",
+    label: "Clusters",
+    shortLabel: "Clusters",
+    description: "Manage local Swarm agents and encrypted Clusters",
+    view: "clusters",
     group: "primary",
     icon: HiMiniGlobeAlt,
     badge: "Alpha",
@@ -216,10 +216,10 @@ export function isNavigationItemActive(item: ShellNavigationItem, view: AppView)
   return item.view === canonicalNavigationView(view);
 }
 
-const standaloneItems = SHELL_NAV_ITEMS.filter(item => item.view !== "networks");
+const standaloneItems = SHELL_NAV_ITEMS.filter(item => item.view !== "clusters");
 const nestedItems = SHELL_NAV_ITEMS
   .filter(item => item.view !== "swarm")
-  .map(item => item.view === "networks" ? { ...item, href: "/swarm" } : item);
+  .map(item => item.view === "clusters" ? { ...item, href: "/swarm" } : item);
 
 export function visibleNavigationItems(networkAvailable = false): readonly ShellNavigationItem[] {
   return networkAvailable ? nestedItems : standaloneItems;
