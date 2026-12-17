@@ -54,6 +54,9 @@ pub(super) struct Launch<'a> {
     /// Set when git in the box could not record an upstream (GSB-T142),
     /// with the denial note held back until the host tries to record it.
     pub(super) upstream_refused: std::cell::Cell<Option<Option<&'static str>>>,
+    /// Set when git in the box could not write repository configuration
+    /// (GSB-T142), with the denial note held back until the host settles it.
+    pub(super) config_refused: std::cell::Cell<Option<Option<&'static str>>>,
 }
 
 impl Launch<'_> {
@@ -61,6 +64,7 @@ impl Launch<'_> {
         match seen {
             process::Seen::LoopbackDenied => self.loopback.keep(),
             process::Seen::UpstreamRefused(note) => self.upstream_refused.set(Some(note)),
+            process::Seen::ConfigRefused(note) => self.config_refused.set(Some(note)),
         }
     }
 

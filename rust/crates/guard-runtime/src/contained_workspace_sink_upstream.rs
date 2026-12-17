@@ -66,6 +66,12 @@ pub(super) enum Request {
 /// compound command asks for none: which of its calls ran, and on which
 /// branch, is not known from its text.
 pub(super) fn request(command: &str) -> Option<Request> {
+    git_request(&plain_git(command)?)
+}
+
+/// The arguments of `command` when it is one plain `git` call: no other
+/// command, no wrapper, no environment assignment and nothing embedded.
+pub(super) fn plain_git(command: &str) -> Option<Vec<String>> {
     if command.trim().is_empty() {
         return None;
     }
@@ -90,7 +96,7 @@ pub(super) fn request(command: &str) -> Option<Request> {
     if !plain || program.rsplit('/').next() != Some("git") {
         return None;
     }
-    git_request(&segment.arguments)
+    Some(segment.arguments.clone())
 }
 
 fn git_request(arguments: &[String]) -> Option<Request> {
@@ -323,7 +329,7 @@ pub(super) fn record(git: &dyn Git, upstream: &Upstream) -> bool {
 }
 
 /// The local values of `key`; `None` when git could not read them.
-fn values(git: &dyn Git, key: &str) -> Option<Vec<String>> {
+pub(super) fn values(git: &dyn Git, key: &str) -> Option<Vec<String>> {
     match git.run(&["config", "--local", "--get-all", key])? {
         (0, text) => Some(text.lines().map(str::to_owned).collect()),
         (1, _) => Some(Vec::new()),
@@ -367,10 +373,21 @@ fn valid_ref(git: &dyn Git, name: &str) -> bool {
 }
 
 /// The host's trusted git, with no system or global configuration.
-struct HostGit<'a> {
+pub(super) struct HostGit<'a> {
     git: PathBuf,
     workspace: &'a Path,
     scratch: &'a Path,
+}
+
+impl<'a> HostGit<'a> {
+    /// The trusted git for `workspace`, with `scratch` as its home.
+    pub(super) fn new(workspace: &'a Path, scratch: &'a Path) -> Option<Self> {
+        Some(Self {
+            git: super::runner::trusted_git(workspace)?,
+            workspace,
+            scratch,
+        })
+    }
 }
 
 impl Git for HostGit<'_> {
@@ -411,11 +428,7 @@ pub(super) fn record_refused(
     held: Option<&str>,
 ) {
     let recorded = request(command).and_then(|request| {
-        let git = HostGit {
-            git: super::runner::trusted_git(workspace)?,
-            workspace,
-            scratch,
-        };
+        let git = HostGit::new(workspace, scratch)?;
         let upstream = resolve(&git, &request)?;
         record(&git, &upstream).then_some(upstream)
     });

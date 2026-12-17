@@ -220,6 +220,9 @@ pub(super) enum Seen {
     LoopbackDenied,
     /// Git could not record an upstream; the denial note it would get.
     UpstreamRefused(Option<&'static str>),
+    /// Git could not write repository configuration; the denial note it
+    /// would get.
+    ConfigRefused(Option<&'static str>),
 }
 
 /// Run `backend` (the `sandbox-exec` argv) in its own session under the
@@ -285,6 +288,11 @@ pub(super) fn run_backend(
             // The sink prints the held note only if it records no upstream.
             if super::upstream::refused(&outputs) {
                 seen(Seen::UpstreamRefused(note));
+                return Ok(code);
+            }
+            // The sink prints the held note only if no review settles it.
+            if super::config_held::refused(&outputs) {
+                seen(Seen::ConfigRefused(note));
                 return Ok(code);
             }
             note

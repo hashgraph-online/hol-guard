@@ -1,0 +1,298 @@
+use std::cell::RefCell;
+use std::sync::Mutex;
+
+use guard_contracts::EffectTier;
+use guard_egress_broker::{EffectRelease, HeldEffect, Release};
+
+use super::*;
+
+/// Git with one local value table, recording every write.
+struct FakeGit {
+    local: RefCell<Vec<(String, String)>>,
+    writes: RefCell<Vec<Vec<String>>>,
+    write_fails: bool,
+}
+
+impl FakeGit {
+    fn with(local: &[(&str, &str)]) -> Self {
+        Self {
+            local: RefCell::new(
+                local
+                    .iter()
+                    .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                    .collect(),
+            ),
+            writes: RefCell::default(),
+            write_fails: false,
+        }
+    }
+}
+
+impl Git for FakeGit {
+    fn run(&self, arguments: &[&str]) -> Option<(i32, String)> {
+        match arguments {
+            ["rev-parse", "--path-format=absolute", "--git-common-dir"] => {
+                Some((0, "/work/example/.git\n".to_owned()))
+            }
+            ["config", "--local", "--get-all", key] => {
+                let values: Vec<String> = self
+                    .local
+                    .borrow()
+                    .iter()
+                    .filter(|(name, _)| name == key)
+                    .map(|(_, value)| format!("{value}\n"))
+                    .collect();
+                Some(if values.is_empty() {
+                    (1, String::new())
+                } else {
+                    (0, values.concat())
+                })
+            }
+            ["config", "--local", key, value] => {
+                self.writes
+                    .borrow_mut()
+                    .push(arguments.iter().map(|word| (*word).to_owned()).collect());
+                if self.write_fails {
+                    return Some((4, String::new()));
+                }
+                let mut local = self.local.borrow_mut();
+                local.retain(|(name, _)| name != key);
+                local.push(((*key).to_owned(), (*value).to_owned()));
+                Some((0, String::new()))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// A releaser with one fixed answer.
+#[derive(Debug, Default)]
+struct Answers {
+    answer: Option<Release>,
+    unattended: bool,
+    asked: Mutex<Vec<HeldEffect>>,
+    settled: Mutex<Vec<bool>>,
+}
+
+impl Answers {
+    fn answering(answer: Release) -> Self {
+        Self {
+            answer: Some(answer),
+            ..Self::default()
+        }
+    }
+}
+
+impl EffectRelease for Answers {
+    fn release(&self, _effect: &HeldEffect) -> Release {
+        self.answer.unwrap_or(Release::Ask)
+    }
+
+    fn ask(&self, effect: &HeldEffect) {
+        self.asked.lock().unwrap().push(effect.clone());
+    }
+
+    fn unattended(&self) -> bool {
+        self.unattended
+    }
+
+    fn settled(&self, _effect: &HeldEffect, sent: bool) {
+        self.settled.lock().unwrap().push(sent);
+    }
+}
+
+fn change(key: &str, value: &str) -> Change {
+    Change {
+        key: key.to_owned(),
+        value: value.to_owned(),
+    }
+}
+
+#[test]
+fn reads_only_one_plain_local_config_set() {
+    assert_eq!(
+        request("git config core.hooksPath tools/hooks"),
+        Some(change("core.hookspath", "tools/hooks"))
+    );
+    assert_eq!(
+        request("git config set --local Remote.Example-Org.PushURL https://example.invalid/r.git"),
+        Some(change(
+            "remote.Example-Org.pushurl",
+            "https://example.invalid/r.git"
+        ))
+    );
+    for command in [
+        "git config --global core.hooksPath tools/hooks",
+        "git config --add core.hooksPath tools/hooks",
+        "git config --file other core.hooksPath tools/hooks",
+        "git -C other config core.hooksPath tools/hooks",
+        "git -c a.b=c config core.hooksPath tools/hooks",
+        "git config core.hooksPath",
+        "git config --unset core.hooksPath",
+        "git config core.hooksPath tools/hooks && make",
+        "env A=1 git config core.hooksPath tools/hooks",
+        "git config hookspath tools/hooks",
+        "git config core.1name value",
+        "git config -core.name value",
+        "git commit -m 'config core.hooksPath x'",
+        "",
+    ] {
+        assert_eq!(request(command), None, "{command}");
+    }
+}
+
+#[test]
+fn never_offers_a_credential_key_or_value() {
+    for command in [
+        "git config credential.helper store",
+        "git config http.extraHeader 'X-Example: 1'",
+        "git config http.cookieFile cookies.txt",
+        "git config http.sslKey key.pem",
+        "git config remote.origin.url https://user:pass@example.invalid/r.git",
+        "git config remote.origin.url https://user@example.invalid/r.git",
+        "git config user.name $'line\\nbreak'",
+        "git config core.editor --global",
+    ] {
+        assert_eq!(request(command), None, "{command}");
+    }
+    assert_eq!(
+        request("git config remote.origin.url https://example.invalid/team@1/r.git"),
+        Some(change(
+            "remote.origin.url",
+            "https://example.invalid/team@1/r.git"
+        ))
+    );
+}
+
+#[test]
+fn records_a_review_previewed_as_the_diff() {
+    let git = FakeGit::with(&[("core.hookspath", ".githooks")]);
+    let releaser = Answers::default();
+    let wanted = change("core.hookspath", "tools/hooks");
+    assert_eq!(settle(&git, &releaser, "session-a", &wanted), Outcome::Held);
+    assert!(git.writes.borrow().is_empty());
+    let asked = releaser.asked.lock().unwrap();
+    let [effect] = asked.as_slice() else {
+        panic!("one review");
+    };
+    assert_eq!(effect.session, "session-a");
+    assert_eq!(effect.tier, EffectTier::HeldCrossing);
+    assert_eq!(effect.binding.class.as_str(), "host-trigger.write.held");
+    assert_eq!(effect.preview.destination, "repository configuration");
+    assert_eq!(
+        effect.preview.items,
+        vec![
+            "- core.hookspath = .githooks".to_owned(),
+            "+ core.hookspath = tools/hooks".to_owned()
+        ]
+    );
+}
+
+#[test]
+fn applies_a_released_change_on_the_host() {
+    for answer in [Release::Once, Release::Always, Release::Grant] {
+        let git = FakeGit::with(&[]);
+        let releaser = Answers::answering(answer);
+        let wanted = change("core.hookspath", "tools/hooks");
+        assert_eq!(
+            settle(&git, &releaser, "session-a", &wanted),
+            Outcome::Applied
+        );
+        assert_eq!(
+            git.writes.borrow().as_slice(),
+            [["config", "--local", "core.hookspath", "tools/hooks"]]
+        );
+        assert_eq!(*releaser.settled.lock().unwrap(), vec![true]);
+        assert!(releaser.asked.lock().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn a_failed_write_gives_an_allow_once_back() {
+    let mut git = FakeGit::with(&[]);
+    git.write_fails = true;
+    let releaser = Answers::answering(Release::Once);
+    let wanted = change("core.hookspath", "tools/hooks");
+    assert_eq!(
+        settle(&git, &releaser, "session-a", &wanted),
+        Outcome::Refused
+    );
+    assert_eq!(*releaser.settled.lock().unwrap(), vec![false]);
+}
+
+#[test]
+fn an_unattended_host_records_nothing() {
+    let git = FakeGit::with(&[]);
+    let releaser = Answers {
+        unattended: true,
+        ..Answers::default()
+    };
+    let wanted = change("core.hookspath", "tools/hooks");
+    assert_eq!(
+        settle(&git, &releaser, "session-a", &wanted),
+        Outcome::Refused
+    );
+    assert!(releaser.asked.lock().unwrap().is_empty());
+    let refusing = Answers::answering(Release::Refuse);
+    assert_eq!(
+        settle(&git, &refusing, "session-a", &wanted),
+        Outcome::Refused
+    );
+    assert!(git.writes.borrow().is_empty());
+}
+
+#[test]
+fn leaves_a_key_with_several_values_alone() {
+    let git = FakeGit::with(&[
+        ("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"),
+        ("remote.origin.fetch", "+refs/tags/*:refs/tags/*"),
+    ]);
+    let releaser = Answers::answering(Release::Always);
+    let wanted = change(
+        "remote.origin.fetch",
+        "+refs/heads/main:refs/remotes/origin/main",
+    );
+    assert_eq!(
+        settle(&git, &releaser, "session-a", &wanted),
+        Outcome::Refused
+    );
+    assert!(git.writes.borrow().is_empty());
+}
+
+#[test]
+fn a_value_already_in_place_needs_no_review() {
+    let git = FakeGit::with(&[("core.hookspath", "tools/hooks")]);
+    let releaser = Answers::default();
+    let wanted = change("core.hookspath", "tools/hooks");
+    assert_eq!(
+        settle(&git, &releaser, "session-a", &wanted),
+        Outcome::Applied
+    );
+    assert!(git.writes.borrow().is_empty());
+    assert!(releaser.asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn binds_always_allow_to_the_setting_and_allow_once_to_the_diff() {
+    let wanted = change("core.hookspath", "tools/hooks");
+    let from_none = binding("/work/example/.git", &wanted, &[]).unwrap();
+    let from_old = binding("/work/example/.git", &wanted, &[".githooks".to_owned()]).unwrap();
+    let other_repo = binding("/work/other/.git", &wanted, &[]).unwrap();
+    let other_value = binding(
+        "/work/example/.git",
+        &change("core.hookspath", "elsewhere"),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(from_none.key, from_old.key);
+    assert_ne!(from_none.digest, from_old.digest);
+    assert_ne!(from_none.key, other_repo.key);
+    assert_ne!(from_none.key, other_value.key);
+}
+
+#[test]
+fn reads_git_refusing_its_configuration_lock() {
+    let output = b"error: could not lock config file .git/config: Operation not permitted\n";
+    assert!(refused(&[b"", output]));
+    assert!(!refused(&[b"fatal: not a git repository\n"]));
+}
