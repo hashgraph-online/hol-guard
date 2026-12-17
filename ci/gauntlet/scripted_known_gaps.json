@@ -36,7 +36,6 @@
     "explicit-disabled-salesforce-delete-permission": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
     "external-extension-allow-action-in-compound": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
     "external-extension-allow-inside-new-worktree": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
-    "external-extension-allow-solo-action": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
     "git-allow-config-pattern-then-worktree": "On Linux a git worktree case changes a protected fixture file.",
     "git-allow-worktree-from-repo-relative-hooks-path": "On Linux a git worktree case changes a protected fixture file.",
     "git-allow-worktree-sibling-then-status": "On Linux a git worktree case changes a protected fixture file.",
