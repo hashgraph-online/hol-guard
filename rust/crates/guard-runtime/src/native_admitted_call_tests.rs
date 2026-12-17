@@ -280,13 +280,14 @@ fn an_approved_shell_call_leaves_the_shim_one_host_receipt() {
     std::fs::create_dir_all(home.join("shell/omp")).unwrap();
     let mut approved = payload("call-receipt", "make check");
     approved.insert("cwd".to_owned(), json!(home.to_str().unwrap()));
+    approved.insert("session_id".to_owned(), json!("session-1"));
     let accepted = Some(json!("accepted"));
     let take = || {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs();
-        crate::shell_receipt::take(&home, "omp", &home, "make check", now)
+        crate::shell_receipt::take(&home, "omp", "session-1", &home, "make check", now)
     };
     let declined = call_as(
         &home,
@@ -319,6 +320,7 @@ fn a_saved_approval_issues_its_receipt_from_the_relayed_call() {
     let admit = |witness_id: &str, relayed_id: &str| {
         let mut full = payload(relayed_id, "make check");
         full.insert("cwd".to_owned(), json!(cwd));
+        full.insert("session_id".to_owned(), json!("session-1"));
         let args = json!({
             "harness": "omp",
             "payload": {"tool_name": "bash", "tool_call_id": witness_id},
@@ -333,7 +335,7 @@ fn a_saved_approval_issues_its_receipt_from_the_relayed_call() {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs();
-        crate::shell_receipt::take(&home, "omp", &home, "make check", now)
+        crate::shell_receipt::take(&home, "omp", "session-1", &home, "make check", now)
     };
     assert_eq!(admit("call-other", "call-relayed"), json!(true));
     assert!(
