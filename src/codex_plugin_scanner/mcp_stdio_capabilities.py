@@ -1,5 +1,7 @@
 """Protocol-specific capability validation for MCP stdio discovery."""
 
+from datetime import datetime
+
 MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
 _DISCOVERY_FIELDS = ("tools", "resources", "prompts")
 
@@ -65,7 +67,7 @@ def inconsistent_list(
     field: str, pages: list[dict[str, object]], messages: list[dict[str, object]], *, modern: bool
 ) -> bool:
     """Check identities within one server. No private name, URI or cursor leaves this function."""
-    identity = "uri" if field in ("resources", "skills") else "name"
+    identity = {"resources": "uri", "skills": "uri", "tasks": "taskId"}.get(field, "name")
     seen: set[str] = set()
     for page in pages:
         if modern and page.get("cacheScope") != pages[0].get("cacheScope"):
@@ -78,6 +80,41 @@ def inconsistent_list(
                 return True
             seen.add(key)
     return any(message.get("method") == f"notifications/{field}/list_changed" for message in messages)
+
+
+def advertises_task_listing(handshake: dict[str, object] | None) -> bool:
+    capabilities = handshake.get("capabilities") if handshake else None
+    tasks = capabilities.get("tasks") if isinstance(capabilities, dict) else None
+    return isinstance(tasks, dict) and isinstance(tasks.get("list"), dict)
+
+
+def _task_timestamp(value: object) -> bool:
+    if not isinstance(value, str) or "T" not in value:
+        return False
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).tzinfo is not None
+    except ValueError:
+        return False
+
+
+def valid_task(value: object) -> bool:
+    """Check legacy metadata in memory. Never request a task result."""
+    if not isinstance(value, dict):
+        return False
+    task_id = value.get("taskId")
+    ttl = value.get("ttl")
+    interval = value.get("pollInterval", 0)
+    return (
+        isinstance(task_id, str)
+        and bool(task_id.strip())
+        and value.get("status") in ("working", "input_required", "completed", "failed", "cancelled")
+        and isinstance(value.get("statusMessage", ""), str)
+        and all(_task_timestamp(value.get(key)) for key in ("createdAt", "lastUpdatedAt"))
+        and "ttl" in value
+        and (ttl is None or (type(ttl) in (float, int) and ttl >= 0))
+        and type(interval) in (float, int)
+        and interval >= 0
+    )
 
 
 def _valid_server_capabilities(capabilities: object, *, modern: bool) -> bool:
