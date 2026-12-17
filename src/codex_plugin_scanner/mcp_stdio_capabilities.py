@@ -1,5 +1,7 @@
 """Protocol-specific capability validation for MCP stdio discovery."""
 
+import math
+import re
 from datetime import datetime
 
 MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
@@ -89,7 +91,10 @@ def advertises_task_listing(handshake: dict[str, object] | None) -> bool:
 
 
 def _task_timestamp(value: object) -> bool:
-    if not isinstance(value, str) or "T" not in value:
+    # fromisoformat normalizes invalid offset minutes and accepts offset seconds.
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[^T]+T[0-9:.,]+(?:Z|[+-](?:[01][0-9]|2[0-3])(?::?[0-5][0-9])?)", value
+    ):
         return False
     try:
         return datetime.fromisoformat(value.replace("Z", "+00:00")).tzinfo is not None
@@ -97,8 +102,12 @@ def _task_timestamp(value: object) -> bool:
         return False
 
 
+def _duration(value: object) -> bool:
+    return (type(value) is int or (type(value) is float and math.isfinite(value))) and value >= 0
+
+
 def valid_task(value: object) -> bool:
-    """Check legacy metadata in memory. Never request a task result."""
+    """Check task metadata in memory. Never request a task result."""
     if not isinstance(value, dict):
         return False
     task_id = value.get("taskId")
@@ -111,9 +120,8 @@ def valid_task(value: object) -> bool:
         and isinstance(value.get("statusMessage", ""), str)
         and all(_task_timestamp(value.get(key)) for key in ("createdAt", "lastUpdatedAt"))
         and "ttl" in value
-        and (ttl is None or (type(ttl) in (float, int) and ttl >= 0))
-        and type(interval) in (float, int)
-        and interval >= 0
+        and (ttl is None or _duration(ttl))
+        and _duration(interval)
     )
 
 

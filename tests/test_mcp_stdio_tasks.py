@@ -19,6 +19,8 @@ advertised = sys.argv[2] == "yes"
 caps = {"tools": {}, "resources": {}, "prompts": {}}
 if modern:
     caps["extensions"] = {"io.modelcontextprotocol/tasks": {}, "private-extension": {}} if advertised else {}
+    if mode == "mixed":
+        caps["tasks"] = {"list": {}}
 elif advertised:
     if mode == "tasks-only":
         caps.clear()
@@ -69,6 +71,8 @@ for line in sys.stdin:
     [
         ("modern", "yes", "normal", True),
         ("modern", "no", "normal", True),
+        ("modern", "yes", "mixed", True),
+        ("modern", "no", "mixed", True),
         ("legacy", "no", "normal", True),
         ("legacy", "yes", "normal", True),
         ("legacy", "yes", "tasks-only", True),
@@ -110,6 +114,10 @@ def test_task_discovery(tmp_path, version, advertised, mode, complete):
         {"ttl": -1},
         {"statusMessage": []},
         {"createdAt": "yesterday"},
+        {"createdAt": "2026-01-01T12:15:16+01:99"},
+        {"createdAt": "2026-01-01T12:15:16+00:00:01"},
+        {"ttl": float("inf")},
+        {"pollInterval": float("inf")},
         {"lastUpdatedAt": None},
         {"pollInterval": -1},
     ],
