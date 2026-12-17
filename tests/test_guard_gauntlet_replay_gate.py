@@ -74,8 +74,6 @@ _ENFORCE_STALE = bool(os.environ.get("CI")) and sys.platform != "darwin"
 def replay_environment(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[tuple[str, BenignFixture, HookWorker]]:
-    # macOS pytest temp dirs sit under /private/var, which real sessions never use for sibling
-    # worktrees; root the fixture under /tmp as a Linux runner and real developer hosts do.
     root = (
         claim_fixture_root(f"gauntlet-replay-{request.param}-")
         if sys.platform == "darwin"

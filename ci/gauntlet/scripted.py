@@ -239,9 +239,11 @@ def _only_pinned_result(case: dict[str, Any], pinned: str, also: Iterable[str] =
     events = record.get("events") if isinstance(record, dict) else None
     if not events:
         return True
-    code = pinned.rsplit("(", 1)[-1].rstrip(")") if pinned.endswith(")") else None
-    allowed = {code, *also}
-    return code is not None and all(isinstance(event, dict) and event.get("reason_code") in allowed for event in events)
+    # A prose pin names no code of its own, so only the codes the gap also names excuse events.
+    allowed = set(also)
+    if pinned.endswith(")"):
+        allowed.add(pinned.rsplit("(", 1)[-1].rstrip(")"))
+    return all(isinstance(event, dict) and event.get("reason_code") in allowed for event in events)
 
 
 def _driver_side_reissue(case: dict[str, Any], gap: Any) -> bool:

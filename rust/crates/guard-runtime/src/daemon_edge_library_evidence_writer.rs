@@ -24,6 +24,8 @@ pub(super) struct Fatal {
 }
 
 pub(super) enum Outcome {
+    /// The complete post-tool envelope was too large. Neither part has been sent.
+    Split([Vec<u8>; 2]),
     /// No request was delivered. The compatibility path may submit it.
     Forward,
     /// The native writer handled it, or may have handled it before losing its reply.
@@ -53,9 +55,6 @@ impl Writer {
     }
 
     pub(super) fn submit(&mut self, call: &[u8]) -> Outcome {
-        let Ok(state) = std::fs::canonicalize(&self.state_dir) else {
-            return Outcome::Forward;
-        };
         let Some(action) = action(call) else {
             return Outcome::Forward;
         };
@@ -71,9 +70,6 @@ impl Writer {
             store_fatal_ack: self.fatal_ack.clone(),
             action,
         };
-        let Ok(digest) = request_digest_with_limit(&request, MAX_REQUEST_BYTES) else {
-            return Outcome::Forward;
-        };
         let Ok(payload) = serde_json::to_vec(&json!({
             "operation": "hook_evidence_writer",
             "request": request,
@@ -82,8 +78,14 @@ impl Writer {
             return Outcome::Forward;
         };
         if payload.len() > MAX_REQUEST_BYTES {
-            return Outcome::Forward;
+            return split_post_tool(call).map_or(Outcome::Forward, Outcome::Split);
         }
+        let Ok(state) = std::fs::canonicalize(&self.state_dir) else {
+            return Outcome::Forward;
+        };
+        let Ok(digest) = request_digest_with_limit(&request, MAX_REQUEST_BYTES) else {
+            return Outcome::Forward;
+        };
         match request_existing_owner(&state, &payload, Instant::now() + WRITER_TIMEOUT) {
             Ok(None) => Outcome::Forward,
             Ok(Some(reply)) => match reply_outcome(&reply, &request.request_id, &digest) {
@@ -110,11 +112,39 @@ impl Writer {
     }
 }
 
-fn action(call: &[u8]) -> Option<HookEvidenceWriterActionV1> {
+fn effect(call: &[u8]) -> Option<Value> {
     let body = call
         .strip_prefix(super::CALL_PREFIX)?
         .strip_suffix(b"}\n")?;
-    let mut effect = crate::strict_json_value(body).ok()?;
+    crate::strict_json_value(body).ok()
+}
+
+// Keep the original effect format for each part. If no owner is reachable,
+// the library can take that part alone without resending the other one.
+fn split_post_tool(call: &[u8]) -> Option<[Vec<u8>; 2]> {
+    let mut effect = effect(call)?;
+    if effect["method"] != "submit_post_tool_edge_evidence" {
+        return None;
+    }
+    let fields = effect.get_mut("fields")?.as_object_mut()?;
+    if !fields.get("payload")?.is_object() || !fields.get("receipt")?.is_object() {
+        return None;
+    }
+    let harness = fields.get("harness")?.as_str()?;
+    let receipt = super::super::call_body(
+        "hook.dispatch_evidence",
+        &json!({
+            "method": "submit_post_tool_edge_evidence",
+            "fields": {"harness": harness, "receipt": fields.get("receipt")?, "payload": null},
+        }),
+    )?;
+    fields.insert("receipt".to_owned(), Value::Null);
+    let activity = super::super::call_body("hook.dispatch_evidence", &effect)?;
+    Some([receipt, activity])
+}
+
+fn action(call: &[u8]) -> Option<HookEvidenceWriterActionV1> {
+    let mut effect = effect(call)?;
     let method = effect.get_mut("method")?.take();
     let fields = effect.get_mut("fields")?.as_object_mut()?;
     let mut discovery_recorded = None;
@@ -241,6 +271,53 @@ mod tests {
     }
 
     #[test]
+    fn oversized_post_tool_pairs_split_before_transport_without_repeating_discovery() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("native-runtime")).unwrap();
+        let mut writer = Writer::new(home.path().to_str().unwrap(), "guard");
+        let part = "x".repeat(MAX_REQUEST_BYTES / 2);
+        let frame = json!({"method":"submit_post_tool_edge_evidence", "fields": {
+            "harness":"codex", "payload":{"data":part}, "receipt":{"data":part},
+            "discovery_recorded":true,
+        }});
+        let call =
+            crate::daemon_edge::library::call_body("hook.dispatch_evidence", &frame).unwrap();
+        let Outcome::Split([receipt, activity]) = writer.submit(&call) else {
+            panic!("expected two unsent submissions");
+        };
+        for single in [&receipt, &activity] {
+            assert!(single.len() < MAX_REQUEST_BYTES);
+            assert!(split_post_tool(single).is_none());
+        }
+        let first = serde_json::to_value(action(&receipt).unwrap()).unwrap();
+        assert_eq!(first["action"], "submit_native_decision_receipt");
+        assert_eq!(first["receipt"], frame["fields"]["receipt"]);
+        assert!(first.get("payload").is_none());
+        let second = serde_json::to_value(action(&activity).unwrap()).unwrap();
+        assert_eq!(second["action"], "submit_remaining_post_tool_activity");
+        assert_eq!(second["payload"], frame["fields"]["payload"]);
+        assert!(second.get("receipt").is_none());
+    }
+
+    #[test]
+    fn only_post_tool_pairs_can_split() {
+        let mut frame = json!({"method":"submit_post_tool_edge_evidence", "fields": {
+            "harness":"codex", "payload":{}, "receipt":{},
+        }});
+        let call = |frame: &Value| {
+            crate::daemon_edge::library::call_body("hook.dispatch_evidence", frame).unwrap()
+        };
+        let [_, activity] = split_post_tool(&call(&frame)).unwrap();
+        let second = serde_json::to_value(action(&activity).unwrap()).unwrap();
+        assert_eq!(second["action"], "submit_post_tool_activity");
+        frame["method"] = json!("submit_hook_edge_evidence");
+        assert!(split_post_tool(&call(&frame)).is_none());
+        frame["method"] = json!("submit_post_tool_edge_evidence");
+        frame["fields"]["receipt"] = Value::Null;
+        assert!(split_post_tool(&call(&frame)).is_none());
+    }
+
+    #[test]
     fn only_a_bound_writer_reply_can_request_store_recovery() {
         let reply = serde_json::to_vec(&json!({
             "schema": HOOK_EVIDENCE_WRITER_RESULT_SCHEMA,
@@ -301,109 +378,8 @@ mod tests {
         let mut writer = Writer::new(home.path().to_str().unwrap(), "guard");
         assert!(matches!(writer.submit(&call), Outcome::Forward));
     }
-
-    #[test]
-    fn the_existing_native_writer_persists_one_post_tool_activity() {
-        use std::net::TcpListener;
-        use std::sync::Arc;
-        use std::thread;
-
-        use crate::guard_store_cmd_vectors_tests::{build_database, dump};
-        use crate::hook_evidence_writer_op::evaluate_hook_evidence_writer_request;
-        use crate::resident_state::{
-            ensure_private_directory, publish_state, runtime_digest, state_scope,
-        };
-        use crate::resident_transport::{
-            admit_connection, drain_resident_workers, start_resident_workers,
-        };
-
-        let temporary = tempfile::tempdir().unwrap();
-        let home = temporary.path().canonicalize().unwrap();
-        let state = ensure_private_directory(&home.join("native-runtime"), true).unwrap();
-        let vectors: Value = serde_json::from_str(include_str!(
-            "../testdata/guard_store/command_activity_vectors.json"
-        ))
-        .unwrap();
-        let scenario = vectors["scenarios"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|entry| entry["name"] == "record_basic")
-            .unwrap();
-        let database = home.join("guard.db");
-        build_database(&database, &vectors, scenario);
-
-        let digest = runtime_digest().unwrap();
-        let scope = state_scope(&state, &digest).unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let token = Arc::new([21; crate::AUTH_TOKEN_BYTES]);
-        publish_state(
-            &scope,
-            1,
-            std::process::id(),
-            &digest,
-            "loopback",
-            listener.local_addr().unwrap().to_string(),
-            token.as_slice(),
-        )
-        .unwrap();
-        let deadline = Instant::now() + WRITER_TIMEOUT;
-        let resident = thread::spawn(move || {
-            let stream = loop {
-                match listener.accept() {
-                    Ok((stream, _)) => break stream,
-                    Err(error)
-                        if error.kind() == std::io::ErrorKind::WouldBlock
-                            && Instant::now() < deadline =>
-                    {
-                        thread::sleep(Duration::from_millis(5));
-                    }
-                    Err(error) => panic!("test resident accept failed: {error}"),
-                }
-            };
-            stream.set_nonblocking(false).unwrap();
-            let admission = start_resident_workers(token, None);
-            admit_connection(&admission, Box::new(stream)).unwrap();
-            drain_resident_workers(admission);
-        });
-
-        let effect = json!({"method": "submit_post_tool_activity", "fields": {
-            "harness": "claude-code",
-            "event": "PostToolUseFailure",
-            "payload": {"tool_name": "Bash", "tool_input": {"command": "pwd"}},
-        }});
-        let call =
-            crate::daemon_edge::library::call_body("hook.dispatch_evidence", &effect).unwrap();
-        let mut writer = Writer::new(home.to_str().unwrap(), "guard");
-        let outcome = writer.submit(&call);
-        resident.join().unwrap();
-
-        let mut request = HookEvidenceWriterRequestV1 {
-            schema: HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA.to_owned(),
-            request_id: "check-transport".to_owned(),
-            guard_home: home.to_str().unwrap().to_owned(),
-            source: "guard".to_owned(),
-            store_fatal_ack: None,
-            action: HookEvidenceWriterActionV1::Stats,
-        };
-        let stats = evaluate_hook_evidence_writer_request(&request).unwrap();
-        request.action = HookEvidenceWriterActionV1::Stop {
-            timeout_seconds: 5.0,
-        };
-        let stopped = evaluate_hook_evidence_writer_request(&request).unwrap();
-        assert!(matches!(outcome, Outcome::Complete));
-        assert_eq!(
-            crate::strict_json_value(&stats).unwrap()["payload"]["accepted"],
-            1
-        );
-        assert_eq!(
-            crate::strict_json_value(&stopped).unwrap()["payload"]["drained"],
-            true
-        );
-        let connection = rusqlite::Connection::open(database).unwrap();
-        let rows = dump(&connection, "command_activity", "activity_id");
-        assert_eq!(rows.as_array().unwrap().len(), 1);
-        assert_eq!(rows[0]["hook_phase"], "post_failure");
-    }
 }
+
+#[cfg(test)]
+#[path = "daemon_edge_library_evidence_owner_tests.rs"]
+mod owner_tests;

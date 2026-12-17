@@ -1,8 +1,8 @@
-# Agent Networks MLS decision record
+# Agent Clusters MLS decision record
 
 ## Decision
 
-Use OpenMLS `0.8.3` as the first integration target. The newer `0.9.2` release requires Rust 1.91, while the Guard workspace is pinned to Rust 1.89. Keep the dependency behind the `agent_network_mls` alpha-only Cargo feature and do not expose a Network until the state machine tests pass. Do not use a release-candidate line for the first alpha.
+Use OpenMLS `0.8.3` as the first integration target. The newer `0.9.2` release requires Rust 1.91, while the Guard workspace is pinned to Rust 1.89. Keep the dependency behind the `agent_network_mls` alpha-only Cargo feature and do not expose a Cluster until the state machine tests pass. Do not use a release-candidate line for the first alpha.
 
 Use the MLS 1.0 mandatory-to-implement ciphersuite
 
@@ -14,7 +14,7 @@ The suite gives X25519 key establishment, AES-128-GCM HPKE, SHA-256 HKDF, and Ed
 
 - Guard owns the OpenMLS provider, persistent keystore adapter, group state, epoch, membership history, and local admission.
 - Broker transports serialized MLS messages and never receives plaintext application content or private state.
-- `hol-agent-network-envelope/v1` carries the serialized MLS ciphertext plus the Network routing and replay fields. It does not replace MLS group state.
+- `hol-agent-network-envelope/v1` carries the serialized MLS ciphertext plus the Cluster routing and replay fields. It does not replace MLS group state.
 - The existing alpha AEAD helper protects endpoint-local package storage and envelope framing. It is not a substitute for MLS group state.
 
 ## Required proof before enabling group messaging

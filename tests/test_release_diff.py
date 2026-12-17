@@ -334,6 +334,9 @@ def test_release_diff_tracks_tool_contract_changes_when_source_and_tool_count_ma
         report(None),
         report("invalid"),
         report("c" * 64, timedOut=True),
+        report("c" * 64, exitCode=-9),
+        report("c" * 64, exitCode=False),
+        report("c" * 64, exitCode=1),
         report("d" * 64, discoveryComplete=False),
         report("e" * 64, redacted=False),
     ):

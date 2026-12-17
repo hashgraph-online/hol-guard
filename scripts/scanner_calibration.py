@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 from collections import Counter, defaultdict
@@ -57,7 +58,8 @@ def _scan(
     case: dict[str, Any], root: Path, revision: str, *, behavior_package_digest: str | None = None
 ) -> dict[str, Any]:
     behavior = behavior_package_digest is not None
-    result = scan_plugin(root, BEHAVIOR_SCAN if behavior else STATIC_ONLY)
+    analyzer = case.get("analyzer") == "local-mcp"
+    result = scan_plugin(root, BEHAVIOR_SCAN if behavior or analyzer else STATIC_ONLY)
     bind_source_revision = case.get("bindSourceRevision", case["label"] != "incomplete")
     verification = verify_plugin(root, behavior=True) if behavior else None
     payload = build_json_payload(
@@ -77,6 +79,17 @@ def _scan(
         or case["surface"] not in result.ecosystems
         or (check_status not in {None, "evaluated"} and not expected_skip)
         or (behavior and decision["confidence"] != "high")
+        or (
+            analyzer
+            and not any(
+                item.name in {"cisco-mcp-scanner", "cisco-mcp-scanner[mcp:.]"}
+                and "yara" in item.metadata.get("analyzers", "").split(",")
+                and item.status == "enabled"
+                and not item.metadata.get("analyzer_gaps")
+                and item.metadata.get("input_coverage", "complete") == "complete"
+                for item in result.integrations
+            )
+        )
     ):
         outcome = "unavailable"
     elif case["label"] == "vulnerable":
@@ -190,7 +203,40 @@ def _behavior_cases() -> list[dict[str, Any]]:
     ]
 
 
-def run_calibration(*, include_behavior: bool = False) -> dict[str, Any]:
+def _mcp_rule_cases() -> list[dict[str, Any]]:
+    # Source is only read by the static analyzer. Never launch these examples.
+    config = {"mcpServers": {"fixture": {"command": "python", "args": ["server.py"]}}}
+    header = 'from mcp.server.fastmcp import FastMCP\napp = FastMCP("sample")\n'
+    start = 'app.run(transport="stdio")\n'
+    return [
+        {
+            "id": f"mcp-script-{suffix}",
+            "label": label,
+            "analyzer": "local-mcp",
+            "surface": "mcp",
+            "rule": "CISCO-MCP-SCRIPT-INJECTION",
+            "check": "No elevated Cisco MCP findings",
+            "files": (
+                {"server.py": code}
+                if suffix.startswith("source-")
+                else {"server.json": json.dumps(config), "server.py": code}
+            ),
+        }
+        for suffix, label, code in [
+            ("stdio", "benign", header + start),
+            ("constant", "benign", 'def render():\n    return "Hello"\n'),
+            ("dynamic", "vulnerable", 'def render(text):\n    return "<script>" + text + "</script>"\n'),
+            ("source-stdio", "benign", header + start),
+            (
+                "source-dynamic",
+                "vulnerable",
+                header + '@app.tool()\ndef render(text):\n    return "<script>" + text + "</script>"\n' + start,
+            ),
+        ]
+    ]
+
+
+def run_calibration(*, include_behavior: bool = False, include_mcp_rules: bool = False) -> dict[str, Any]:
     corpus = json.loads(CORPUS.read_text(encoding="utf-8"))
     if corpus["schemaVersion"] != CORPUS_VERSION:
         raise ValueError("unsupported calibration corpus")
@@ -199,6 +245,10 @@ def run_calibration(*, include_behavior: bool = False) -> dict[str, Any]:
     cases = [(case, False) for case in corpus["cases"]]
     if include_behavior:
         cases.extend((case, True) for case in _behavior_cases())
+    if include_mcp_rules:
+        if any(os.environ.get(key) for key in ("MCP_SCANNER_API_KEY", "MCP_SCANNER_LLM_API_KEY")):
+            raise ValueError("Run local MCP calibration without remote analyzer credentials")
+        cases.extend((case, False) for case in _mcp_rule_cases())
     for case, behavior in cases:
         case_id = case["id"]
         if case_id in ids or not case_id or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in case_id):
@@ -323,8 +373,11 @@ def main() -> None:
     parser.add_argument(
         "--include-behavior", action="store_true", help="Probe a bundled local MCP fixture in containment"
     )
+    parser.add_argument(
+        "--include-mcp-rules", action="store_true", help="Check the local MCP analyzer against controls"
+    )
     args = parser.parse_args()
-    report = run_calibration(include_behavior=args.include_behavior)
+    report = run_calibration(include_behavior=args.include_behavior, include_mcp_rules=args.include_mcp_rules)
     if args.baseline:
         try:
             baseline = json.loads(args.baseline.read_text(encoding="utf-8"))

@@ -22,6 +22,9 @@ _SERVER = textwrap.dedent("""
     asset_uri = "skill:///fixture/example.txt"
     frontmatter = {"name": "fixture", "description": "Private example"}
     body = "---\\nname: fixture\\ndescription: Private example\\n---\\nExample document.\\n"
+    if mode == "catalog-type":
+        frontmatter["flag"] = 1
+        body = body.replace("name: fixture", "name: fixture\\nflag: 1")
     if mode == "duplicate-name":
         body = body.replace("name: fixture", "name: other\\nname: fixture")
     if mode == "duplicate-description":
@@ -62,6 +65,23 @@ _SERVER = textwrap.dedent("""
                 "resources": {}, "extensions": {"io.modelcontextprotocol/skills": {}},
             })
         elif action == "list":
+            if field == "skills" and mode.startswith("catalog-"):
+                if "cursor" not in request["params"]:
+                    reply(request, skills=[], nextCursor="private-marker", ttlMs=0, cacheScope="private")
+                    continue
+                advertised = [dict(item) for item in reversed(manifest)]
+                declared = dict(frontmatter)
+                if mode == "catalog-type":
+                    declared["flag"] = True
+                if mode == "catalog-digest":
+                    advertised[0]["digest"] = "sha256:" + "e" * 64
+                if mode == "catalog-size":
+                    advertised[0]["size"] += 1
+                if mode == "catalog-frontmatter":
+                    declared["allowed-tools"] = "Write"
+                entry = {"uri": uri, "frontmatter": declared, "resources": advertised}
+                reply(request, skills=[entry], ttlMs=0, cacheScope="private")
+                continue
             reply(request, **{field: [], "ttlMs": 0, "cacheScope": "private"})
         elif request["method"] == "skills/get":
             assert mode != "discovery-only" and request["params"]["uri"] == uri
@@ -107,6 +127,11 @@ _SERVER = textwrap.dedent("""
     [
         ("discovery-only", None),
         ("verified", "skill-verified"),
+        ("catalog-reordered", "skill-verified"),
+        ("catalog-digest", "skill-mismatch"),
+        ("catalog-size", "skill-mismatch"),
+        ("catalog-frontmatter", "skill-mismatch"),
+        ("catalog-type", "skill-mismatch"),
         ("dynamic", "skill-dynamic"),
         ("over-budget", "skill-over-budget"),
         ("byte-drift", "skill-mismatch"),
@@ -136,7 +161,7 @@ def test_stdio_reads_only_the_explicitly_requested_skill(tmp_path: Path, mode: s
     assert all(case.passed for case in cases) is (classification in {None, "skill-verified"} and not invalid_cache)
     assert trace is not None and trace.returncode == 0 and trace.discovery_complete
     assert bool(trace.skill_manifest_sha256) is (classification == "skill-verified")
-    if invalid_cache:
+    if invalid_cache or classification == "skill-mismatch":
         assert trace.skill_snapshot is None
     for private in ("skill:///", "Private example", "A supporting example"):
         assert private not in trace.stdout

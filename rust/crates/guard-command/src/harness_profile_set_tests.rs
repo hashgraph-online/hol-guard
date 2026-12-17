@@ -13,7 +13,20 @@ fn every_built_in_profile_parses_passes_its_bounds_and_names_its_harness() {
             "{harness}"
         );
     }
-    assert_eq!(harnesses(), vec!["claude-code", "codex", "cursor", "omp"]);
+    assert_eq!(
+        harnesses(),
+        vec![
+            "claude-code",
+            "codex",
+            "cursor",
+            "devin",
+            "grok",
+            "omp",
+            "opencode",
+            "qoder",
+            "zcode"
+        ]
+    );
 }
 
 #[test]

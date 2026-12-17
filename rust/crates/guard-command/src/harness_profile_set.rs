@@ -13,14 +13,22 @@ use std::sync::OnceLock;
 use guard_contracts::HarnessProfileV1;
 
 /// Each built-in profile with the harness it must name.
-const SOURCES: [(&str, &str); 4] = [
+const SOURCES: [(&str, &str); 9] = [
     (
         "claude-code",
         include_str!("harness_profiles/claude-code.v1.json"),
     ),
     ("codex", include_str!("harness_profiles/codex.v1.json")),
     ("cursor", include_str!("harness_profiles/cursor.v1.json")),
+    ("devin", include_str!("harness_profiles/devin.v1.json")),
+    ("grok", include_str!("harness_profiles/grok.v1.json")),
     ("omp", include_str!("harness_profiles/omp.v1.json")),
+    (
+        "opencode",
+        include_str!("harness_profiles/opencode.v1.json"),
+    ),
+    ("qoder", include_str!("harness_profiles/qoder.v1.json")),
+    ("zcode", include_str!("harness_profiles/zcode.v1.json")),
 ];
 
 /// The profile in `text` when it parses, passes its bounds and names

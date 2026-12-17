@@ -15,6 +15,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 from ..models import CheckResult, Finding, Severity
 from ..path_support import DEFAULT_SAFE_READ_LIMIT_BYTES, path_entry_exists, read_text_file_within_root
 from .npm_dependency_scripts import NPM_LOCKFILES, check_npm_dependency_scripts
+from .sbom_inventory import check_sbom_inventory
 
 USES_RE = re.compile(r"^\s*(?:-\s*)?(?P<key>uses):\s*(?P<reference>[^\s#]+)", re.MULTILINE)
 WRITE_ALL_RE = re.compile(r"^\s*(?P<permissions>permissions):\s*write-all\b", re.MULTILINE)
@@ -507,4 +508,5 @@ def run_operational_security_checks(plugin_dir: Path) -> tuple[CheckResult, ...]
         check_dependency_lockfiles(plugin_dir),
         check_npm_install_scripts(plugin_dir),
         check_npm_dependency_scripts(plugin_dir),
+        *check_sbom_inventory(plugin_dir),
     )
