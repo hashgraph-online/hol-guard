@@ -84,15 +84,16 @@ pub(in crate::pretool) fn gh_read(segment: &crate::CommandSegmentV1) -> bool {
     }
 }
 
-/// Plain peers beside Git object reads, GitHub CLI reads or a `base64`
-/// decode. This is the
-/// guard for a temporary file a chain writes or reads; [`peers_only`] stays
-/// the guard for copies and workspace writes, so `cat a | base64 -d > run.sh`
-/// keeps its review. `base64` is held to `base64_reads.rs`, which never admits
-/// its output-file option.
+/// Plain peers beside Git object reads, GitHub CLI reads, a `tar` listing or
+/// a `base64` decode. This is the guard for a temporary file a chain writes or
+/// reads; [`peers_only`] stays the guard for copies and workspace writes, so
+/// `cat a | base64 -d > run.sh` keeps its review. `base64` is held to
+/// `base64_reads.rs`, which never admits its output-file option.
 pub(super) fn temporary_peers(model: &CanonicalCommandV1) -> bool {
     peers_only(model)
         || plain_chain(model, &["base64"])
+        || (plain_chain(model, super::archive_listing::tar_listing::NAMES)
+            && super::archive_listing::tar_listing::only_lists(model))
         || (plain_chain(model, &["git"])
             && model.segments.iter().all(|segment| {
                 segment.executable.as_deref() != Some("git")

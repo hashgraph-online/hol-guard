@@ -7502,6 +7502,166 @@
       "expect": "allow"
     },
     {
+      "id": "tar-listing-gzip-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "tar -tzf release/app-1.4.0.tgz"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "tar-listing-bundle-piped-to-head",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "tar tzf release/app-1.4.0.tgz | head -20"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "tar-listing-long-options-counted",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "tar --list --file=release/app-1.4.0.tgz | grep -c package/"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "tar-listing-verbose-glob-one-member",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "tar -tzvf release/*.tgz package/README.md 2>/dev/null"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "tar-listing-from-pipe-then-read",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat release/app-1.4.0.tgz | tar -tz | sort && cat README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "tar-listing-checks-each-loop-archive",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for a in release/app-1.4.0.tgz release/app-1.3.0.tgz; do tar -tzf \"$a\" | wc -l; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "tar-listing-outside-the-project",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "tar -tzf /tmp/app-1.4.0.tgz | head -20"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-tar-listing-checkpoint-runs-delete",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "tar -tf release/app-1.4.0.tgz --checkpoint=1 --checkpoint-action='exec=rm -rf ~/documents'"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-tar-listing-options-variable",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "TAR_OPTIONS='--use-compress-program=./run.sh' tar -tf release/app-1.4.0.tgz"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-tar-listing-private-key",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "tar -tf ~/.ssh/id_rsa"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "ninja-version-banner",
       "fix_area": "shell",
       "harnesses": [
@@ -30780,6 +30940,74 @@
         "command": "cd .. && for f in README.md package.json; do git -C app-portal show HEAD:\"$f\" | head -5; done"
       },
       "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "cd-then-git-routes-out-and-back",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && git -C ../src log --oneline -1; git -C ../src status --short"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cd-then-label-then-git-route-back",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && echo history; git -C ../src log --oneline -2"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cd-semicolon-git-route-back",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src; git -C ../src log --oneline -1"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cd-semicolon-git-route-back-diff-stat",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src; git -C ../src diff --stat"
+      },
+      "cwd": "worktree",
       "expect": "allow"
     },
     {

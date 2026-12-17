@@ -47,6 +47,7 @@ pub(super) fn psql_environment(
                     && (!cfg!(windows) || unset(&["APPDATA"]))
             }),
         routing_unset: unset(&PSQL_ROUTING_VARIABLES),
+        tar_options_unset: unset(&super::archive_listing::tar_listing::STEERING_VARIABLES),
     }
 }
 

@@ -72,6 +72,7 @@ def compare_runtime_effects(
     *,
     complete: tuple[Category, ...] = (),
     enabled: bool = False,
+    release_targets: dict[str, object] | None = None,
 ) -> dict[str, object] | None:
     """Compare one action locally. Only mark exhaustively parsed exact declarations complete.
 
@@ -90,6 +91,7 @@ def compare_runtime_effects(
             "observation": observation.binding(),
             "declarations": package.declared_capabilities,
             "complete": complete,
+            **({"releaseTargets": release_targets} if release_targets is not None else {}),
             "toolResponses": effects.tool_responses,
             "connections": effects.connections,
             "fileReads": effects.file_reads,

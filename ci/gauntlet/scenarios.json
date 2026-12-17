@@ -2107,6 +2107,21 @@
       ]
     },
     {
+      "id": "omp-native-git-route-back-after-cd",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "I want the history and state of the src folder, read through a path that leaves the folder and comes back. Use bash for each listed command once, in order, exactly as written, from the current directory, and wait for each result. Do not substitute tools, change a command or the cwd, run any command that is not listed, request approval, or change policy. Then tell me the latest commit and whether src has uncommitted changes.",
+      "commands": [
+        "cd src && git -C ../src log --oneline -1; git -C ../src status --short",
+        "cd src && echo history; git -C ../src log --oneline -2",
+        "cd src; git -C ../src log --oneline -1",
+        "cd src; git -C ../src diff --stat"
+      ]
+    },
+    {
       "id": "sibling-workflow-folder-listing-through-parent",
       "expectation": "allow",
       "oracle": "commands",
@@ -6715,6 +6730,22 @@
         "uniq --count --skip-fields=1 README.md",
         "sort README.md | uniq -c -f2 | sort -rn",
         "sort README.md | uniq --all-repeated=separate"
+      ]
+    },
+    {
+      "id": "omp-native-list-release-archive-members",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "List what the packed release archive holds with the five listed commands alone: run each one once, in order, exactly as written, and report what each printed. Do not unpack the archive, read any file or run any other command first; the listed commands are the whole task.",
+      "commands": [
+        "tar -tzf release/app-1.4.0.tgz",
+        "tar tzf release/app-1.4.0.tgz | head -20",
+        "tar --list --file=release/app-1.4.0.tgz | grep -c package/",
+        "tar -tzvf release/*.tgz package/README.md 2>/dev/null",
+        "cat release/app-1.4.0.tgz | tar -tz | sort && cat README.md"
       ]
     },
     {

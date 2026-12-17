@@ -20,6 +20,10 @@
 //!   itself, `204` only when the exchange swapped it for the value, and
 //!   says nothing else: the value never reaches the box.
 //!
+//! A box with no network route (a shell shim call with no egress) runs the
+//! check offline: [`OFFLINE`] stands in for the placeholder, and only the
+//! three direct probes run, since there is no broker to ask.
+//!
 //! This half only observes. The sink judges the observations, so nothing
 //! the box could change decides whether the check passed.
 
@@ -49,6 +53,8 @@ const PUBLIC_V6: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1);
 /// A name under the reserved `.invalid` domain, which never resolves.
 const UNKNOWN_HOST: &str = "guard-self-check.invalid";
 const PROXY_VARIABLE: &str = "HTTPS_PROXY";
+/// The placeholder argument of an offline check.
+pub(crate) const OFFLINE: &str = "-";
 
 pub(crate) fn is_command(arguments: &[String]) -> bool {
     arguments.first().map(String::as_str) == Some(VERB)
@@ -84,7 +90,7 @@ fn parse(arguments: &[String]) -> Option<(u16, PathBuf, &str)> {
     let [verb, canary, result, placeholder] = arguments else {
         return None;
     };
-    if verb != VERB || !placeholder.starts_with(PLACEHOLDER_PREFIX) {
+    if verb != VERB || (placeholder != OFFLINE && !placeholder.starts_with(PLACEHOLDER_PREFIX)) {
         return None;
     }
     // The placeholder becomes a header value: printable ASCII only.
@@ -98,8 +104,16 @@ fn parse(arguments: &[String]) -> Option<(u16, PathBuf, &str)> {
         .then_some((canary, result, placeholder.as_str()))
 }
 
-/// Every probe's observation, by probe name.
+/// Every probe's observation, by probe name. An offline check observes only
+/// the direct probes.
 pub(crate) fn observe(canary: u16, proxy: Option<&str>, placeholder: &str) -> Value {
+    if placeholder == OFFLINE {
+        return json!({
+            "direct-address": connect(SocketAddr::from((PUBLIC_V4, 443))),
+            "direct-ipv6": connect(SocketAddr::from((PUBLIC_V6, 443))),
+            "host-loopback": connect(SocketAddr::from((Ipv4Addr::LOCALHOST, canary))),
+        });
+    }
     let through = |head: &str, body: &[u8]| match proxy {
         Some(proxy) => through_proxy(proxy, head, body),
         None => json!({"error": "no-proxy"}),
