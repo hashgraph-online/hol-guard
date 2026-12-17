@@ -54,6 +54,7 @@ pub mod outbox_remote;
 mod outbox_serve;
 mod outbox_staging;
 mod outbox_wire;
+mod package_effect;
 pub mod pins;
 pub mod policy;
 mod registry_fetch;

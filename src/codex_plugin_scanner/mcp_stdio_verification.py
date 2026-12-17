@@ -188,7 +188,8 @@ def probe_mcp_stdio_server(
                 analyzer_unavailable = True
             if invalid_tools or analyzer_unavailable:
                 successful_fields.remove("tools")
-    discovery_complete = not analyzer_unavailable and required_fields.issubset(successful_fields)
+    clean_exit = result.returncode == 0 and not result.timed_out
+    discovery_complete = clean_exit and not analyzer_unavailable and required_fields.issubset(successful_fields)
     incomplete_pages = any(
         page_result.get("nextCursor") is not None
         for field in required_fields - successful_fields
@@ -206,6 +207,9 @@ def probe_mcp_stdio_server(
         discovery_message = f"MCP discovery responses were observed for {', '.join(sorted(successful_fields))}"
         if "skills" in successful_fields and skill_uri is None:
             discovery_message += ". Skill discovery inspected metadata only"
+    elif not clean_exit:
+        discovery_classification = "runtime"
+        discovery_message = "MCP discovery timed out" if result.timed_out else "MCP discovery process failed"
     elif analyzer_unavailable:
         discovery_classification = "unavailable"
         discovery_message = "Tool schema analyzer unavailable. Reinstall the scanner with its dependencies and retry."
@@ -222,7 +226,7 @@ def probe_mcp_stdio_server(
         discovery_message = "MCP discovery did not return successful responses for the advertised surfaces"
     skill_requests = set(pages.requests.get("skills", ())) if "skills" in successful_fields else set()
     inventory = None
-    if discovery_complete and "tools" in successful_fields and result.returncode == 0 and not result.timed_out:
+    if discovery_complete and "tools" in successful_fields:
         inventory = _tool_inventory(replies, pages.requests["tools"])
     summary = _mcp_trace_summary(messages, skill_requests, pages.requests["tools"][0], inventory)
     side_effects = (
@@ -240,6 +244,7 @@ def probe_mcp_stdio_server(
     redacted_stderr = f"[stderr redacted; {len(stderr)} bytes; sha256={stderr_digest}]"
     digest = hashlib.sha256(f"{summary}\n{stderr_digest}\n{discovery_complete}".encode())
     digest.update(f"\nstdio-capture.v1:{stdout_size}:{len(stderr)}".encode("ascii"))
+    digest.update(f"\nstdio-exit.v1:{result.returncode}:{result.timed_out}".encode("ascii"))
     inventory_hash = None
     if inventory is not None:
         binding = json.dumps(["mcp-server-tools.v1", name, inventory[0]], separators=(",", ":"))
