@@ -243,6 +243,46 @@ def test_structured_outage_overlay_passes_workspace_to_native(monkeypatch: pytes
     ]
 
 
+@pytest.mark.parametrize("has_workspace", [False, True])
+def test_structured_outage_withholds_unverified_legacy_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, has_workspace: bool
+) -> None:
+    monkeypatch.setattr(
+        hook_worker_unavailable,
+        "native_render_cli",
+        lambda *_args, **_kwargs: ("document", {}, "absent"),
+    )
+    overlay = hook_worker_unavailable.structured_outage_overlay(
+        harness="pi",
+        event_name="PostToolUse",
+        guard_home=tmp_path,
+        deadline=None,
+        workspace=tmp_path if has_workspace else None,
+    )
+    assert overlay["structured_content_mediation"]["action"] == "withhold"
+
+
+def test_structured_outage_keeps_the_deadline_on_a_late_checked_reply(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    clock = iter([0.0, 1.0])
+    monkeypatch.setattr(hook_worker_unavailable, "monotonic", lambda: next(clock))
+
+    def render(_kind, _harness, _params, *, deadline, **_kwargs):
+        assert deadline == 1.0
+        return "document", {}, "absent_config_checked"
+
+    monkeypatch.setattr(hook_worker_unavailable, "native_render_cli", render)
+    overlay = hook_worker_unavailable.structured_outage_overlay(
+        harness="pi",
+        event_name="PostToolUse",
+        guard_home=tmp_path,
+        deadline=1.0,
+        workspace=tmp_path,
+    )
+    assert overlay["structured_content_mediation"]["action"] == "withhold"
+
+
 @pytest.mark.parametrize("required", [False, True])
 @pytest.mark.parametrize("route", ["unknown", "known", "different_event", "older_peer"])
 def test_unavailable_event_reuses_resident_structured_outage(

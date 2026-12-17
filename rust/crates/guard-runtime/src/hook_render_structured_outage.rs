@@ -40,10 +40,10 @@ pub(super) fn render(
     } else {
         (None, false, None)
     };
+    if let (Some("absent"), Some(store)) = (native_policy_status, store) {
+        return absent_policy_response(harness, event, store.guard_home(), workspace);
+    }
     let overlay = match (native_policy_status, store) {
-        (Some("absent"), Some(store)) => {
-            absent_policy_overlay(harness, event, store.guard_home(), workspace)
-        }
         (Some(_), _) if !binding_known => {
             crate::hook_direct::pi::outage_overlay_with_binding(harness, event, None, true)
         }
@@ -54,15 +54,30 @@ pub(super) fn render(
     };
     let mut payload = json!({"outcome": "document", "response": overlay});
     if let Some(status) = native_policy_status {
-        // Legacy clients interpret "absent" as a request to read config again.
-        let status = if status == "absent" {
-            "absent_config_checked"
-        } else {
-            status
-        };
         payload["native_policy_status"] = Value::String(status.to_owned());
     }
     payload
+}
+
+fn absent_policy_response(
+    harness: &str,
+    event: &str,
+    guard_home: &Path,
+    workspace: Option<&Path>,
+) -> Value {
+    let (overlay, status) = match workspace {
+        Some(workspace) => (
+            absent_policy_overlay(harness, event, guard_home, Some(workspace)),
+            "absent_config_checked",
+        ),
+        // Older workers omit workspace and rely on this exact status to
+        // perform their own workspace-aware config check before delivery.
+        None => (
+            crate::hook_direct::pi::outage_overlay_without_managed_policy(harness, event),
+            "absent",
+        ),
+    };
+    json!({"outcome": "document", "response": overlay, "native_policy_status": status})
 }
 
 fn absent_policy_overlay(
@@ -119,6 +134,20 @@ fn native_structured_output_binding() -> (Option<Value>, bool, Option<&'static s
 mod tests {
     use super::*;
     use crate::package_authority_config::{HOME_CONFIG_FILENAME, WORKSPACE_CONFIG_FILENAMES};
+
+    #[test]
+    fn absent_policy_requires_workspace_before_stamping_checked() {
+        let home = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let legacy = absent_policy_response("omp", "PostToolUse", home.path(), None);
+        assert_eq!(legacy["native_policy_status"], "absent");
+        assert_eq!(legacy["response"], json!({}));
+
+        let checked =
+            absent_policy_response("omp", "PostToolUse", home.path(), Some(workspace.path()));
+        assert_eq!(checked["native_policy_status"], "absent_config_checked");
+        assert_eq!(checked["response"], json!({}));
+    }
 
     #[test]
     fn absent_policy_only_leaves_destination_open_with_readable_config() {
