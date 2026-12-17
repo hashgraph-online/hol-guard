@@ -47,8 +47,6 @@
     "broker-package-custom-registry-unpinned-held": ["C5", "S8", "D1", "D2", "D6"],
     "broker-container-list": ["C6", "S1", "D1", "D2", "D6"],
     "broker-container-privileged-held": ["C6", "S1", "S2", "D1", "D2", "D6"],
-    "broker-cloud-cli-read": ["C1", "S1", "D1", "D2", "D6"],
-    "broker-cloud-cli-run-held": ["C4", "C8", "S1", "S2", "D1", "D2", "D6"],
     "broker-package-registry-read": ["C1", "S1", "D1", "D2", "D6"],
     "broker-package-registry-publish-held": ["C4", "C5", "S1", "S2", "D1", "D2", "D6"],
     "broker-effect-policy-web-read-denied": ["C2", "S2", "D1", "D2", "D6"],

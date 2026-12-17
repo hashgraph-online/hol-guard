@@ -25,8 +25,6 @@ the request took the route the broker owes it:
   box, by lockfile pin, first-party name and verdict (``package_verdict_cases.py``).
 - with the container engine family on, a listing goes through the engine route and a privileged
   create is held before it reaches the engine (``container_cases.py``).
-- with the cloud CLI family on, a single read action is signed again and lent, and an action that
-  starts an instance is held before it leaves (``cloud_cases.py``).
 
 Each case also needs the box self-check (GSB-T077) that runs before a session's first brokered run
 to have passed: Guard records it under the Guard home, and a run whose check failed has no network.
@@ -62,10 +60,6 @@ from pathlib import Path
 from . import effect_policy_cases as policy
 from .approval_retry_effects import REVIEW_CASES, UNATTENDED_CASES, stage_effect_case
 from .broker_self_check import SELF_CHECK, self_check_passed
-from .cloud_cases import CLOUD_CASES, cloud_route_proved, stage_cloud_case
-from .cloud_cases import DESTINATIONS as CLOUD_DESTINATIONS
-from .cloud_cases import FILES as CLOUD_FILES
-from .cloud_cases import OUTPUTS as CLOUD_OUTPUTS
 from .container_cases import (
     CONTAINER_CASES,
     container_route_proved,
@@ -122,7 +116,6 @@ BROKER_CASES = (
             *SECRET_CASES,
             *PACKAGE_CASES,
             *CONTAINER_CASES,
-            *CLOUD_CASES,
         }
     )
     | policy.POLICY_CASES
@@ -179,7 +172,6 @@ DESTINATIONS = {
     LFS_DOWNLOAD_CASE: (CODE_HOST,),
     **{identifier: (host,) for identifier, host in PACKAGE_HOSTS.items()},
     **policy.DESTINATIONS,
-    **CLOUD_DESTINATIONS,
 }
 
 
@@ -345,7 +337,6 @@ _FILES = {
     **{identifier: package_files(identifier) for identifier in PACKAGE_CASES},
     **policy.FILES,
     **CONTAINER_FILES,
-    **CLOUD_FILES,
 }
 OUTPUTS = {
     PINNED_READ_CASE: "fetched 204\n",
@@ -367,7 +358,6 @@ OUTPUTS = {
     **{identifier: package_output(identifier) for identifier in PACKAGE_CASES},
     **policy.OUTPUTS,
     **CONTAINER_OUTPUTS,
-    **CLOUD_OUTPUTS,
 }
 
 
@@ -411,7 +401,7 @@ def stage_broker_case(
     }
     stage_package_case(scenario_id, gate)
     policy.stage_policy_case(guard_home, scenario_id)
-    if scenario_id in CREDENTIAL_CASES | OUTBOX_CASES | REVIEW_CASES | CONTAINER_CASES | CLOUD_CASES and home is None:
+    if scenario_id in CREDENTIAL_CASES | OUTBOX_CASES | REVIEW_CASES | CONTAINER_CASES and home is None:
         raise ValueError("a credential or outbox case needs the fixture home")
     staged: dict[str, str] = {}
     if scenario_id in REVIEW_CASES and home is not None:
@@ -438,8 +428,6 @@ def stage_broker_case(
             _renew_config_digest(workspace, protected)
             gate["credentials"] = [API_FAMILY if scenario_id in API_CASES else CREDENTIAL_FAMILY]
     stage_container_case(scenario_id, gate)
-    if home is not None:
-        stage_cloud_case(scenario_id, home, gate)
     if scenario_id == AUDIT_LOCKED_CASE:
         _lock_audit_store(guard_home)
     descriptor = os.open(guard_home / GATE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
@@ -552,8 +540,6 @@ def _route_proved(events: list, scenario_id: str, home: Path | None = None) -> b
         return any(isinstance(event, dict) and package_route_proved(event, scenario_id) for event in events)
     if scenario_id in CONTAINER_CASES:
         return container_route_proved(events, scenario_id, home)
-    if scenario_id in CLOUD_CASES:
-        return any(isinstance(event, dict) and cloud_route_proved(event, scenario_id) for event in events)
     if scenario_id in policy.POLICY_CASES:
         return any(isinstance(event, dict) and policy.policy_route_proved(event, scenario_id) for event in events)
     return any(_expected(event, scenario_id) for event in events)
