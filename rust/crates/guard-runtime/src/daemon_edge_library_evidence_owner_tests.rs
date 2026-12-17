@@ -1,0 +1,144 @@
+use super::*;
+
+#[test]
+fn the_existing_native_writer_persists_one_post_tool_activity() {
+    exercise_owner(false);
+}
+
+#[test]
+fn a_native_owner_receives_receipt_then_activity_even_if_the_library_retires() {
+    exercise_owner(true);
+}
+
+fn exercise_owner(split: bool) {
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::thread;
+
+    use crate::guard_store_cmd_vectors_tests::{build_database, dump};
+    use crate::hook_evidence_writer_op::evaluate_hook_evidence_writer_request;
+    use crate::resident_state::{
+        ensure_private_directory, publish_state, runtime_digest, state_scope,
+    };
+    use crate::resident_transport::{
+        admit_connection, drain_resident_workers, start_resident_workers,
+    };
+
+    let temporary = tempfile::tempdir().unwrap();
+    let home = temporary.path().canonicalize().unwrap();
+    let state = ensure_private_directory(&home.join("native-runtime"), true).unwrap();
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../testdata/guard_store/command_activity_vectors.json"
+    ))
+    .unwrap();
+    let scenario = vectors["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"] == "record_basic")
+        .unwrap();
+    let database = home.join("guard.db");
+    build_database(&database, &vectors, scenario);
+
+    let digest = runtime_digest().unwrap();
+    let scope = state_scope(&state, &digest).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let token = Arc::new([21; crate::AUTH_TOKEN_BYTES]);
+    publish_state(
+        &scope,
+        1,
+        std::process::id(),
+        &digest,
+        "loopback",
+        listener.local_addr().unwrap().to_string(),
+        token.as_slice(),
+    )
+    .unwrap();
+    let (library, _requests) = super::super::tests::library();
+    let closing = Arc::clone(&library);
+    let owner_home = home.clone();
+    let resident = thread::spawn(move || {
+        for index in 0..if split { 2 } else { 1 } {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            let stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::WouldBlock
+                            && Instant::now() < deadline =>
+                    {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("test resident accept {index} failed: {error}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            let admission = start_resident_workers(Arc::clone(&token), None);
+            if split && index == 0 {
+                closing.pending.lock().unwrap().take();
+            }
+            admit_connection(&admission, Box::new(stream)).unwrap();
+            drain_resident_workers(admission);
+            if split {
+                let stats = crate::hook_evidence_writer_op::health_stats(&owner_home);
+                assert_eq!(stats["receipt_accepted"], 1, "{stats}");
+                assert_eq!(stats["accepted"], index + 1, "{stats}");
+            }
+        }
+    });
+
+    let effect = if split {
+        json!({"method":"submit_post_tool_edge_evidence", "fields":{
+            "receipt":crate::hook_evidence_writer_op::tests::valid_receipt(),
+            "harness":"claude-code", "discovery_recorded":true,
+            "payload":{"tool_name":"Bash","tool_input":{"command":"pwd"},
+                "padding":["x".repeat(MAX_REQUEST_BYTES / 2), "x".repeat(MAX_REQUEST_BYTES / 2 - 850)]},
+        }})
+    } else {
+        json!({"method": "submit_post_tool_activity", "fields": {
+            "harness": "claude-code",
+            "event": "PostToolUseFailure",
+            "payload": {"tool_name": "Bash", "tool_input": {"command": "pwd"}},
+        }})
+    };
+    let call = crate::daemon_edge::library::call_body("hook.dispatch_evidence", &effect).unwrap();
+    let mut writer = Writer::new(home.to_str().unwrap(), "guard");
+    super::super::dispatch_call(
+        &library,
+        home.to_str().unwrap(),
+        &mut writer,
+        call,
+        WRITER_TIMEOUT,
+    );
+    resident.join().unwrap();
+
+    let mut request = HookEvidenceWriterRequestV1 {
+        schema: HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA.to_owned(),
+        request_id: "check-transport".to_owned(),
+        guard_home: home.to_str().unwrap().to_owned(),
+        source: "guard".to_owned(),
+        store_fatal_ack: None,
+        action: HookEvidenceWriterActionV1::Stats,
+    };
+    let stats = evaluate_hook_evidence_writer_request(&request).unwrap();
+    request.action = HookEvidenceWriterActionV1::Stop {
+        timeout_seconds: 5.0,
+    };
+    let stopped = evaluate_hook_evidence_writer_request(&request).unwrap();
+    assert_eq!(library.next_id.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        crate::strict_json_value(&stats).unwrap()["payload"]["accepted"],
+        if split { 2 } else { 1 }
+    );
+    assert_eq!(
+        crate::strict_json_value(&stopped).unwrap()["payload"]["drained"],
+        true
+    );
+    let connection = rusqlite::Connection::open(database).unwrap();
+    let rows = dump(&connection, "command_activity", "activity_id");
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    if !split {
+        assert_eq!(rows[0]["hook_phase"], "post_failure");
+    }
+}

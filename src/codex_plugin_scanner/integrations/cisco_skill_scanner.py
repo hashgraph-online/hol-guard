@@ -348,9 +348,9 @@ def _to_local_finding(
         severity=severity_from_value(str(finding.get("severity") or "info")),
         category="skill-security",
         title="Cisco Skill Scanner finding",
-        description="Review the reported rule and the skill file at the listed location.",
+        description=ANALYZER_GUIDANCE[rule_id].summary,
         file_path=relative_location,
-        line_number=int(line_number) if isinstance(line_number, int) else None,
+        line_number=line_number if type(line_number) is int and line_number > 0 else None,
         source="cisco-skill-scanner",
     )
 
@@ -360,7 +360,13 @@ def _extract_skipped_skills(summary: object, results: object, report_root: Path)
 
     if isinstance(summary, dict):
         for key in ("skills_skipped", "skipped_skills", "skipped_skill_paths"):
-            skipped.extend(_normalize_string_items(summary.get(key)))
+            if key not in summary:
+                continue
+            raw = summary[key]
+            entries = _normalize_string_items(raw)
+            skipped.extend(entries)
+            if not isinstance(raw, list | tuple) or len(entries) != len(raw):
+                skipped.append("Unknown skill")
 
     if isinstance(results, list):
         for result in results:
@@ -444,19 +450,23 @@ def run_cisco_skill_scan(
     if not isinstance(summary, dict):
         summary = {}
     counts = _empty_counts()
-    findings_by_severity = summary.get("findings_by_severity", {})
-    if isinstance(findings_by_severity, dict):
-        for key, value in findings_by_severity.items():
-            if key in counts and isinstance(value, int):
-                counts[key] = value
+    for finding in findings:
+        counts[finding.severity.value] += 1
+    reported_counts = summary.get("findings_by_severity", counts)
+    valid_histogram = (
+        isinstance(reported_counts, dict)
+        and all(key in counts and type(value) is int for key, value in reported_counts.items())
+        and all(reported_counts.get(key, 0) == count for key, count in counts.items())
+    )
 
     analyzers_used = extract_analyzers_used(results)
     skills_skipped = _extract_skipped_skills(summary, results, plugin_dir)
-    analyzer_gaps = extract_analyzer_gaps(summary, results)
+    analyzer_gaps = extract_analyzer_gaps(summary, results, report=payload)
     skills_scanned = summary.get("total_skills_scanned", 0)
     total_findings = summary.get("total_findings", len(findings))
     valid_counts = (
         valid_rows
+        and valid_histogram
         and type(skills_scanned) is int
         and skills_scanned == scanned
         and type(total_findings) is int
@@ -471,8 +481,8 @@ def run_cisco_skill_scan(
         status=CiscoIntegrationStatus.ENABLED,
         message=(
             f"Cisco skill scanner completed using the {policy_name} policy preset."
-            if valid_counts
-            else "Cisco skill scanner reported findings without valid coverage counts."
+            if valid_counts and not analyzer_gaps and not skills_skipped and skills_scanned
+            else "Cisco skill scanner returned incomplete coverage."
         ),
         findings=tuple(findings),
         skills_scanned=skills_scanned,

@@ -23,14 +23,17 @@ from .checks.mcp_security import resolve_mcp_security_context, run_mcp_security_
 from .checks.npm_dependency_scripts import NPM_DEPENDENCY_SCRIPT_CHECK
 from .checks.opencode import run_opencode_checks
 from .checks.operational_security import NPM_INSTALL_SCRIPT_CHECK, run_operational_security_checks
+from .checks.sbom_inventory import SBOM_CHECK
 from .checks.security import run_mcp_static_checks, run_security_checks
 from .checks.skill_file_references import check_bundled_skill_references, check_skill_file_references
+from .checks.skill_resources import check_skill_resources
 from .checks.skill_security import resolve_skill_security_context, run_skill_security_checks
-from .dependency_declarations import read_dependency_declarations
+from .dependency_declarations import dependency_evidence
 from .ecosystems.base import EcosystemAdapter
 from .ecosystems.detect import detect_packages
 from .ecosystems.registry import get_default_adapters, resolve_ecosystem
 from .ecosystems.types import Ecosystem, NormalizedPackage, PackageCandidate
+from .host_formats import host_format
 from .models import (
     CategoryResult,
     CheckResult,
@@ -135,7 +138,7 @@ def _is_path_within(path: Path, root: Path) -> bool:
 
 
 def _summarize_package(package: NormalizedPackage) -> PackageSummary:
-    dependencies, dependencies_incomplete = read_dependency_declarations(package.root_path)
+    dependencies, dependencies_incomplete, sources = dependency_evidence(package.root_path)
     return PackageSummary(
         ecosystem=package.ecosystem.value,
         package_kind=package.package_kind,
@@ -151,6 +154,8 @@ def _summarize_package(package: NormalizedPackage) -> PackageSummary:
         marketplace_entry_name=package.marketplace_entry_name,
         dependencies=dependencies,
         dependencies_incomplete=dependencies_incomplete,
+        dependency_sources=sources,
+        host_format=host_format(package),
     )
 
 
@@ -301,7 +306,8 @@ def _build_repository_categories(
                 checks = tuple(
                     check
                     for check in checks
-                    if check.applicable and check.name in (NPM_INSTALL_SCRIPT_CHECK, NPM_DEPENDENCY_SCRIPT_CHECK)
+                    if check.applicable
+                    and check.name in (NPM_INSTALL_SCRIPT_CHECK, NPM_DEPENDENCY_SCRIPT_CHECK, SBOM_CHECK)
                 )
                 if not checks:
                     continue
@@ -698,7 +704,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             skill_context = resolve_skill_security_context(
                 package_root, options, skills_path="skills" if portable else None
             )
-            mcp_context = resolve_mcp_security_context(package_root, options, config_path=mcp_config_path)
+            sources = package.components.get("mcp_source", ())
+            analysis_target = package_root / sources[0] if sources else mcp_config_path
+            mcp_context = resolve_mcp_security_context(package_root, options, config_path=analysis_target)
             security_checks = _maybe_rebase_checks(
                 run_security_checks(
                     package_root,
@@ -768,9 +776,12 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 references, reference_gap = check_skill_file_references(
                     package_root, f"skill-file-references:{package_index}"
                 )
+                layout, layout_gap = check_skill_resources(package_root, f"skill-resources:{package_index}")
                 compatibility_checks = _maybe_rebase_checks(
-                    (references,), package_root, scan_root_resolved, needs_rebase
+                    (references, layout), package_root, scan_root_resolved, needs_rebase
                 )
+                if layout_gap:
+                    integrations.append(layout_gap)
                 if reference_gap is not None:
                     integrations.append(reference_gap)
             else:

@@ -25,6 +25,11 @@ pub(in crate::pretool) fn windows_test_route(
         && WINDOWS_TEST_RUNS.contains(&projected.reason_code.as_str())
 }
 
+/// Keep the projected command's floors and raise them by any independent
+/// floor of the raw command. The raw text's generic "unparsed command"
+/// review is the only floor the projection discharges, except that a file
+/// write still requires review unless its target passes the same check as a
+/// file-edit tool's write and the command itself is allowed.
 pub(in crate::pretool) fn join(
     mut projected: PreToolResultV1,
     raw: PreToolResultV1,
@@ -44,6 +49,14 @@ pub(in crate::pretool) fn join(
     // tool loads on its own.
     let scratch_body = projection.scratch_writes
         && projected.reason_code == crate::pretool::curl_reads::NETWORK_READ_REASON;
+    // The sandbox runs the command as written, so only a route the written
+    // text earns itself may take a command whose copy was respelled.
+    if projection.respelled_copy
+        && projected.minimum_action == "sandbox-required"
+        && redirect_disqualifies_containment(&projected.reason_code)
+    {
+        return raw;
+    }
     let other_proof =
         projection.init_chain && projected.reason_code != crate::pretool::git_init_chain::REASON;
     // A scratch log the sink writes itself leaves the core's own sandbox
@@ -141,3 +154,52 @@ pub(super) fn rank(action: &str) -> u8 {
         _ => 5,
     }
 }
+
+fn redirect_disqualifies_containment(reason: &str) -> bool {
+    // A file redirect is a shell effect. Pytest and inline-eval profiles and
+    // the proofs of Git's own writes are only valid for the exact command, so
+    // the projection must not inherit them.
+    // A network read's body is remote content, never a reviewed workspace edit.
+    // The macOS read-only profiles split the raw text into the program's
+    // arguments, so a redirect would reach the program instead of the shell.
+    package_profile(reason)
+        || matches!(
+            reason,
+            "native_git_readonly_containment_required"
+                | "native_pytest_readonly_containment_required"
+                | "native_python_eval_readonly_containment_required"
+                | "native_node_eval_readonly_containment_required"
+                | "native_bun_eval_readonly_containment_required"
+                | "native_workspace_containment_required"
+                | crate::pretool::git_config_reads::writes::REASON
+                | crate::pretool::git_init_target::REASON
+                | crate::pretool::curl_reads::NETWORK_READ_REASON
+        )
+}
+
+/// The macOS package and Node tool profiles. A redirect disqualifies them; the
+/// workspace sandbox may still take the command once its runner gate passes.
+pub(in crate::pretool) fn package_profile(reason: &str) -> bool {
+    matches!(
+        reason,
+        "native_package_test_readonly_containment_required"
+            | "native_vitest_readonly_containment_required"
+            | "native_node_tool_readonly_containment_required"
+            | "native_node_test_readonly_containment_required"
+            | "native_node_build_output_containment_required"
+    )
+}
+
+/// The read-only profiles a plain output redirect disqualifies and the
+/// workspace sandbox may take in their place. The package and Node tool
+/// profiles run a project's own tool; the pytest profile runs the suite the
+/// same workspace holds, and a chain as short as `pytest -q && echo done`
+/// already reaches the sandbox, because two segments earn no profile of their
+/// own. The single command belongs there for the same reason.
+pub(in crate::pretool) fn redirected_profile(reason: &str) -> bool {
+    package_profile(reason) || reason == "native_pytest_readonly_containment_required"
+}
+
+#[cfg(test)]
+#[path = "redirect_join_tests.rs"]
+mod tests;

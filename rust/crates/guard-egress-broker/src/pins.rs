@@ -6,7 +6,7 @@
 //! provider hosts and the read-host catalog. The broker keeps the set it was
 //! given. Nothing the box writes later, a changed remote included, reaches it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
@@ -18,6 +18,11 @@ use crate::host::Host;
 #[serde(rename_all = "kebab-case")]
 pub enum PinSource {
     RepositoryRemote,
+    /// The URL of a submodule someone initialized in the repository.
+    /// `git submodule init` copies it from `.gitmodules`, a file the
+    /// repository carries, so the host is read under the git rule on 443
+    /// alone: nothing is lent to it and a push to it is held.
+    RepositorySubmodule,
     /// A registry the user's own package-manager configuration names.
     UserRegistry,
     /// A registry a file in the workspace names. A repository can carry
@@ -28,6 +33,21 @@ pub enum PinSource {
     HarnessProvider,
     ReadCatalog,
     DevelopmentService,
+    /// One of the cloud provider's own API endpoints, reached with the key
+    /// pair the person's cloud CLI configuration holds (GSB-T220). Never a
+    /// pin: the broker names the endpoints itself, by their shape.
+    CloudConfiguration,
+    /// The cluster API server the person's own cluster client configuration
+    /// names (GSB-T221), on that server's port alone.
+    ClusterConfiguration,
+    /// The database the person's own password file names (GSB-T222). The
+    /// broker dials it itself; a box never reaches it directly.
+    DatabaseConfiguration,
+    /// The person's own container engine socket (GSB-T223). The broker
+    /// reaches it itself; a box never reaches it directly.
+    ContainerEngine,
+    /// A host the gate binds a workspace secret to (GSB-T192).
+    SecretDestination,
 }
 
 /// The pin set of one session.
@@ -37,6 +57,10 @@ pub struct Pins {
     /// Loopback ports the user pinned as development services (T073). A
     /// box never reaches another local port through the broker.
     services: BTreeMap<u16, PinSource>,
+    /// Hosts a registry setting names, whatever source a host keeps. A host
+    /// that is both a repository remote and a package registry keeps its
+    /// remote source, and its package downloads are still judged.
+    registries: BTreeSet<Host>,
 }
 
 /// The most pins one session holds. A project that declares more than this
@@ -49,6 +73,8 @@ pub const MAX_PINS: usize = 256;
 #[derive(Clone, Debug, Default)]
 pub struct PinInputs {
     pub remotes: Vec<String>,
+    /// URLs of the submodules someone initialized.
+    pub submodules: Vec<String>,
     pub user_registries: Vec<String>,
     pub project_registries: Vec<String>,
     pub provider_hosts: Vec<String>,
@@ -68,6 +94,7 @@ impl Pins {
         }
         for registry in &inputs.user_registries {
             if let Some(host) = url_host(registry) {
+                pins.add_registry(&host);
                 pins.add(host, PinSource::UserRegistry);
             }
         }
@@ -81,9 +108,17 @@ impl Pins {
                 pins.add(host, PinSource::ReadCatalog);
             }
         }
+        // After every source the person chose, so a host they named keeps
+        // its own source.
+        for submodule in &inputs.submodules {
+            if let Some(host) = remote_host(submodule) {
+                pins.add(host, PinSource::RepositorySubmodule);
+            }
+        }
         // Last, so a host any other source names keeps that source.
         for registry in &inputs.project_registries {
             if let Some(host) = url_host(registry) {
+                pins.add_registry(&host);
                 pins.add(host, PinSource::ProjectRegistry);
             }
         }
@@ -105,6 +140,17 @@ impl Pins {
             return;
         }
         self.hosts.entry(host).or_insert(source);
+    }
+
+    fn add_registry(&mut self, host: &Host) {
+        if matches!(host, Host::Name(_)) && !host.is_local() && self.registries.len() < MAX_PINS {
+            self.registries.insert(host.clone());
+        }
+    }
+
+    /// Whether a registry setting names this host.
+    pub fn registry(&self, host: &Host) -> bool {
+        self.registries.contains(host)
     }
 
     pub fn source(&self, host: &Host) -> Option<PinSource> {

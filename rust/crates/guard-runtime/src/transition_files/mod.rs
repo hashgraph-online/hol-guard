@@ -58,6 +58,7 @@ mod publication_repair_binding;
 mod publication_repair_files;
 mod publication_repair_plan;
 mod publication_repair_prepare;
+mod publication_repair_publish;
 mod publication_repair_request;
 mod publication_request;
 mod publication_request_policy;
@@ -301,6 +302,9 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         }
         "publication_repair_plan" if flag("verify_before") => {
             Ok(publication_repair_plan::verify_before(args, &ask))
+        }
+        "publication_repair_publish" if flag("prepare_inverse") => {
+            Ok(publication_repair_publish::dispatch(args, &ask))
         }
         "journal" => journal::dispatch(args),
         op if op.starts_with("owned_") => owned_ops::dispatch(op, args, &ask.budget),

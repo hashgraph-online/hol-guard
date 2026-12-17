@@ -308,6 +308,10 @@ fn a_brace_group_the_shell_may_not_have_run_carries_no_directory_out_of_it() {
     let root = std::fs::canonicalize(root).unwrap();
     let project = root.join("project");
     std::fs::write(project.join("one.txt"), "ordinary fixture\n").unwrap();
+    // The same name beside the group leads to the secret file, so a read the
+    // shell runs there must not be answered for the one inside it.
+    std::fs::write(root.join(".env"), "SYNTHETIC_ONLY=fixture\n").unwrap();
+    std::os::unix::fs::symlink(root.join(".env"), root.join("one.txt")).unwrap();
     let inside = project.display().to_string();
 
     for harness in ["omp", "zcode", "claude-code", "codex", "cursor"] {
@@ -318,9 +322,14 @@ fn a_brace_group_the_shell_may_not_have_run_carries_no_directory_out_of_it() {
             (format!("{{ cd {inside}; }}; cat one.txt"), true),
             // An operator before the group decides whether the list runs, so
             // the directory after it is not one Guard can read.
-            (format!("false && {{ cd {inside}; }} && cat one.txt"), false),
+            (
+                format!("test -d x && {{ cd {inside}; }}; cat one.txt"),
+                false,
+            ),
             (format!("false && {{ cd {inside}; }}; cat one.txt"), false),
             (format!("false || {{ cd {inside}; }}; cat one.txt"), false),
+            // `&&` on both sides skips the read together with the group.
+            (format!("false && {{ cd {inside}; }} && cat one.txt"), true),
             // `||` after the group runs what follows only when the group
             // failed, so the directory the list opened is not the one the
             // next command stands in.
@@ -377,7 +386,9 @@ fn a_descriptor_sink_inside_a_group_reads_as_written() {
             // file `1}` and writes it.
             ("(cat package.json >&1}) && ls", false),
             ("{ cat package.json >&1} ; } && ls", false),
-            ("(cat package.json >& out) && ls", false),
+            // `>& out` is the older spelling of `&> out`, judged as that write.
+            ("(cat package.json >& out) && ls", true),
+            ("(cat package.json >& ~/out) && ls", false),
             ("(cat package.json 2>/dev/null </dev/null) && ls", false),
             // A sink after the group opens no file either. The blanked text
             // hands it to the last command only, which changes where output

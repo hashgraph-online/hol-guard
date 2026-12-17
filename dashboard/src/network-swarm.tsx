@@ -50,8 +50,8 @@ function Connection({ agent, label }: { agent: AgentNetworkAgent; label: string 
   </div>;
 }
 
-export function NetworkSwarm({ agents, loading, unavailable }: {
-  agents: AgentNetworkAgent[]; loading: boolean; unavailable: boolean;
+export function NetworkSwarm({ networkName, agents, loading, unavailable }: {
+  networkName: string; agents: AgentNetworkAgent[]; loading: boolean; unavailable: boolean;
 }) {
   const [selected, select] = useState("");
   const [list, setList] = useState(false);
@@ -59,7 +59,7 @@ export function NetworkSwarm({ agents, loading, unavailable }: {
   if (unavailable) return <p role="status">Agent records unavailable. Check recovery and reconnect.</p>;
   if (loading) return <p role="status">Checking agents…</p>;
   const members = agents.filter(agent => agent.state !== "revoked");
-  if (!members.length) return <p role="status">No agents paired or pending in this Network. Open Agents to add one.</p>;
+  if (!members.length) return <p role="status" className="wrap-anywhere">No agents paired or pending in {networkName}. Open Agents to add one.</p>;
   const current = members.find(agent => agent.agent_id === selected) ?? members[0];
   if (!current) return null;
   const labels = rosterLabels(members);
@@ -83,13 +83,13 @@ export function NetworkSwarm({ agents, loading, unavailable }: {
       </label>
     </div>
     {list ? <>
-      <label className="block font-semibold text-sm text-brand-dark">Search this Network
+      <label className="block font-semibold text-sm text-brand-dark">Search this Cluster
         <input type="search" autoComplete="off" spellCheck={false} value={query} placeholder="Name, provider or agent ID"
           className="mt-1 block min-h-11 w-full rounded-lg border border-slate-400 px-3 font-normal"
           onChange={event => setQuery(event.target.value)} />
       </label>
       <p role="status" className="text-sm text-slate-700">{results.length} of {members.length} shown</p>
-      <ul className="max-h-96 divide-y divide-slate-200 overflow-auto" aria-label="Network agents">
+      <ul className="max-h-96 divide-y divide-slate-200 overflow-auto" aria-label="Cluster agents">
       {results.map(agent => <li key={agent.agent_id} className="break-all">
         <button type="button" className="w-full rounded-lg px-3 py-3 text-left text-sm aria-pressed:bg-blue-50"
           aria-pressed={current.agent_id === agent.agent_id} onClick={() => select(agent.agent_id)}>

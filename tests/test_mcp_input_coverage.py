@@ -189,7 +189,7 @@ def test_only_oversized_input_is_incomplete(monkeypatch, tmp_path: Path) -> None
     assert check.applicable and not check.completed and not check.passed
 
 
-@pytest.mark.parametrize("failure", ["resolution", "analyzer"])
+@pytest.mark.parametrize("failure", ["resolution", "analyzer", "empty", "malformed", "mixed"])
 def test_input_or_analyzer_failure_keeps_findings_incomplete(monkeypatch, tmp_path, failure):
     _write_plugin(tmp_path)
     original_resolve = Path.resolve
@@ -203,13 +203,24 @@ def test_input_or_analyzer_failure_keeps_findings_incomplete(monkeypatch, tmp_pa
         async def analyze(self, content, context):
             if failure == "analyzer":
                 raise ValueError("fixture")
+            if failure == "malformed":
+                return {}
+            if failure == "mixed":
+                return [
+                    None,
+                    FakeCiscoFinding(severity="high", summary="private", analyzer="demo", threat_category="test"),
+                ]
             return []
 
     monkeypatch.setattr(Path, "resolve", resolve)
-    monkeypatch.setattr(cisco_mcp_module, "_load_mcp_scanner_components", lambda **kwargs: {"DemoAnalyzer": Analyzer})
+    components = {} if failure == "empty" else {"DemoAnalyzer": Analyzer}
+    monkeypatch.setattr(cisco_mcp_module, "_load_mcp_scanner_components", lambda **kwargs: components)
     summary = run_cisco_mcp_scan(tmp_path)
     assert summary.skipped_inputs == (failure == "resolution")
-    assert bool(summary.analyzer_gaps) == (failure == "analyzer")
+    assert bool(summary.analyzer_gaps) == (failure != "resolution")
+    if failure == "mixed":
+        assert summary.findings_by_severity["high"] > 0
+        assert "private" not in repr(summary)
     monkeypatch.setattr("codex_plugin_scanner.checks.mcp_security.run_cisco_mcp_scan", lambda *args: summary)
     check = run_mcp_security_checks(tmp_path)[1]
     assert check.applicable and not check.completed and not check.passed

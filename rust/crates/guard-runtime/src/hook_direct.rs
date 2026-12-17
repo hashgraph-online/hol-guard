@@ -139,7 +139,8 @@ fn answer(
     if !runtime_current() {
         return Err(HookDirectDefer::RuntimeSuperseded);
     }
-    let handoff_payload = (request.harness == "grok").then(|| request.payload.clone());
+    let handoff_payload = crate::context_assistance_prompt::uses_pretool_handoff(&request.harness)
+        .then(|| request.payload.clone());
     let Value::Object(mut payload) = request.payload else {
         return Err(HookDirectDefer::PayloadUnsupported);
     };
@@ -634,20 +635,21 @@ fn answer(
     // Run live settings checks for any staged PreToolUse handoff inside the
     // direct deadline without popping the note; if deadline or evidence offer
     // fails, the note stays preserved for daemon fallback.
-    let handoff_generation = (event == PRE_TOOL_USE)
-        .then(|| {
-            handoff_payload.as_ref().and_then(|payload| {
-                crate::context_assistance_prompt::prepare_pretool_handoff(
-                    &answered["harness_response"],
-                    payload,
-                    &request.harness,
-                    policy_store,
-                    Some(workspace.as_str()),
-                    recording_only,
-                )
-            })
+    let handoff_generation = (event
+        == crate::context_assistance_prompt::handoff_event(&request.harness))
+    .then(|| {
+        handoff_payload.as_ref().and_then(|payload| {
+            crate::context_assistance_prompt::prepare_pretool_handoff(
+                &answered["harness_response"],
+                payload,
+                &request.harness,
+                policy_store,
+                Some(workspace.as_str()),
+                recording_only,
+            )
         })
-        .flatten();
+    })
+    .flatten();
     // The bridge has stopped waiting and asked the daemon, which counts and
     // records this call itself. Kept here, the call would be counted twice.
     if caller_waits_for_budget

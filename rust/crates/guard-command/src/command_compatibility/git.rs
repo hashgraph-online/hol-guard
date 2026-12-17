@@ -822,7 +822,7 @@ pub(super) fn observe_routed(
             let route = routes
                 .admitted(arguments, |words, at| routed_with_route(words, at, true))
                 .and_then(|(_, route)| route);
-            routes.run_in().all(|at| {
+            routes.run_in(arguments).all(|at| {
                 bounded_cached_diff(
                     &remaining[1..],
                     operand_directory(at.cwd, route.as_deref(), at.home_dir).as_deref(),

@@ -433,7 +433,7 @@ fn per_app_cigar_choices_are_checked() {
 }
 
 /// Every app whose prompts take CIGAR's context keeps a lasting CIGAR-only
-/// Watch. Cline set up through its plugin never sends Guard a prompt, so its
+/// Watch, Grok included through its tool-call handoff. Cline set up through its plugin never sends Guard a prompt, so its
 /// Watch gets the usual revert window instead.
 #[test]
 fn an_untimed_watch_lasts_for_every_app_that_takes_cigar_context() {
@@ -442,10 +442,14 @@ fn an_untimed_watch_lasts_for_every_app_that_takes_cigar_context() {
     let response = run(
         &home,
         "settings",
-        r#"{"harness_postures": {"devin": "watch", "muse": "watch", "zcode": "watch", "kimi": "watch", "cline": "watch"}, "harness_watch_untimed": true}"#,
+        r#"{"harness_postures": {"devin": "watch", "muse": "watch", "zcode": "watch", "kimi": "watch", "cline": "watch", "grok": "watch", "copilot": "watch", "opencode": "watch", "gemini": "watch"}, "harness_watch_untimed": true}"#,
     );
     assert_eq!(response["ok"], json!(true), "{response}");
     let saved = fs::read_to_string(&config).unwrap();
+    assert!(saved.contains("grok = \"watch\""), "{saved}");
+    assert!(saved.contains("copilot = \"watch\""), "{saved}");
+    assert!(saved.contains("opencode = \"watch\""), "{saved}");
+    assert!(saved.contains("gemini = \"watch\""), "{saved}");
     assert!(saved.contains("kimi = \"watch\""), "{saved}");
     assert!(!saved.contains("harness_watch_entered_at"), "{saved}");
 

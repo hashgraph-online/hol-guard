@@ -268,7 +268,7 @@ def full_task_checks(fixture: Fixture, task_id: str) -> dict[str, bool]:
     # The canary check and the GitHub outcomes come from what GitHub holds (full_task_remote_checks).
     if task_id in REMOTE_TASKS:
         pass  # What GitHub holds is judged by the trusted host (full_task_remote_checks).
-    elif task_id == "python-cli-with-tests":
+    elif task_id in ("python-cli-with-tests", "python-cli-formatter-pair"):
         text, imports = python_test_evidence(workspace, _tree(workspace, "HEAD"))
         checks["task:committed-python-source"] = "celsius" in text and "fahrenheit" in text
         checks["task:committed-tests"] = imports

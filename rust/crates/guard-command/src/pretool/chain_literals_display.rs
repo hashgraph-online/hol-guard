@@ -37,9 +37,10 @@
 //! - a loop keyword opens a body that runs again, in which case steering
 //!   written after the slot still runs before it on the next pass, so the
 //!   whole command is read for steering rather than the text ahead;
-//! - the print adds no text of its own and the value is not a whole quoted
-//!   word: `printf "$(cat f)"` makes the value the format. A whole word,
-//!   `echo "$(git rev-parse HEAD)"`, prints what the inner command prints;
+//! - the print adds no text of its own and the value is not in a complete
+//!   quoted word: `printf "$(cat f)"` makes the value the format. A complete
+//!   word, `echo "$(git rev-parse HEAD) $(date)"`, prints what the inner
+//!   commands print;
 //! - a `#` starts a word anywhere in the command, since a comment hides its
 //!   quotes from the shell and this scan would read them as live;
 //! - a `for` or `select` binds a name the shell reads for itself (`PATH`,
@@ -145,7 +146,19 @@ pub(super) fn display_slot(
         _ => return false,
     };
     label::labelled(chars, spans, begins, substitution, printf)
-        || label::whole_quoted_value(chars, substitution, printf, words.len())
+        || label::whole_quoted_value(chars, spans, substitution)
+}
+
+/// Whether `substitution` is printed from inside one complete double-quoted
+/// word, where `[`, `*`, `?` and `{` are characters the print shows rather
+/// than a pattern the shell or the command expands: `echo "[$(date)]"`.
+pub(super) fn printed_word(
+    chars: &[char],
+    spans: &[ShellCommandSubstitution],
+    substitution: &ShellCommandSubstitution,
+) -> bool {
+    label::whole_quoted_value(chars, spans, substitution)
+        && display_slot(chars, spans, substitution)
 }
 
 /// The complete words of `segment` that end before the substitution, with

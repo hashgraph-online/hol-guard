@@ -18,6 +18,44 @@ def _package(manifest: dict[str, object]) -> NormalizedPackage:
     )
 
 
+def test_launch_snapshot_binds_package_to_server_without_arguments(tmp_path: Path) -> None:
+    def snapshot(first: str, second: str, token: str, option: str = "-y"):
+        servers = {
+            name: {"command": "npx", "args": [option, package, "--key", token]}
+            for name, package in (("first", first), ("second", second))
+        }
+        (tmp_path / "server.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+        result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+        universal = build_json_payload(result)["universal"]
+        assert isinstance(universal, dict)
+        value = universal["capabilitySnapshot"]
+        assert isinstance(value, dict)
+        assert token not in str(value) and "@example/" not in str(value)
+        return value["digest"]
+
+    one, two = "@example/server@1", "@example/server@2"
+    before = snapshot(one, two, "fixture-one")
+    assert before == snapshot(one, two, "fixture-two")
+    assert before != snapshot(two, one, "fixture-one")
+    assert before != snapshot(one, one, "fixture-one")
+    assert snapshot(one, two, "fixture-one", "--token") == snapshot(two, one, "fixture-one", "--token")
+
+
+def test_private_endpoint_stays_local_across_output_formats(tmp_path: Path) -> None:
+    servers = {
+        "internal": {"url": "https://directory.internal/mcp?key=private-canary"},
+        "public": {"url": "https://directory.example.test/mcp"},
+    }
+    (tmp_path / "server.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+    assert "network_destinations:https://directory.internal" in result.declared_capabilities
+    payload = json.dumps(build_json_payload(result))
+    assert "network_destinations:https://directory.example.test" in payload
+    for report in (payload, format_markdown(result), format_sarif(result)):
+        assert "directory.internal" not in report
+        assert "private-canary" not in report
+
+
 def test_extracts_bounded_capabilities_without_secret_values() -> None:
     capabilities = extract_declared_capabilities(
         (

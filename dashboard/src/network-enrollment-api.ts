@@ -65,7 +65,11 @@ export async function deviceProfiles(input: ProfileAction) {
 export class AgentNetworkEnrollmentConflictError extends Error {}
 export class NetworkConsentRequired extends Error {}
 export class NetworkAuthorizationUnavailable extends Error {}
-export class NetworkAlphaAccessRequired extends Error {}
+export class NetworkAlphaAccessRequired extends Error {
+  constructor() {
+    super("This device needs current Clusters alpha access. Ask your alpha administrator to renew access for this build, then try again.");
+  }
+}
 export class NetworkSelectionChanged extends Error {}
 export class NetworkRunEnded extends Error {}
 export class NetworkQuoteUnspent extends Error {}

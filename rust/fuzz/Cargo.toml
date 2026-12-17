@@ -76,3 +76,31 @@ path = "fuzz_targets/registry_response.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "broker_http_head"
+path = "fuzz_targets/broker_http_head.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "broker_git_transport"
+path = "fuzz_targets/broker_git_transport.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "broker_database_protocol"
+path = "fuzz_targets/broker_database_protocol.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "broker_container_request"
+path = "fuzz_targets/broker_container_request.rs"
+test = false
+doc = false
+bench = false

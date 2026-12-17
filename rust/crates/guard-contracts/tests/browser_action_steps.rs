@@ -102,6 +102,7 @@ fn the_new_verbs_have_fixed_wire_names() {
         (BrowserVerbV1::Record, "record"),
         (BrowserVerbV1::Emulate, "emulate"),
         (BrowserVerbV1::Delegate, "delegate"),
+        (BrowserVerbV1::DelegateRead, "delegate_read"),
     ];
     for (verb, name) in verbs {
         assert_eq!(serde_json::to_value(verb).unwrap(), json!(name));

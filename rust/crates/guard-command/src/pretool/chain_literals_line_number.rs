@@ -74,7 +74,7 @@ pub(super) fn opens_sed_range(
 /// The body's pipeline stages as unquoted words. Single quotes hold any
 /// printable text; double quotes hold no expansion or escape; an unquoted
 /// word holds plain path and option characters. Anything else is `None`.
-fn stages(body: &str) -> Option<Vec<Vec<String>>> {
+pub(super) fn stages(body: &str) -> Option<Vec<Vec<String>>> {
     let mut stages: Vec<Vec<String>> = vec![Vec::new()];
     let mut word: Option<String> = None;
     let mut chars = body.chars();

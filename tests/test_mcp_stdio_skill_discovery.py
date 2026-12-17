@@ -35,7 +35,7 @@ _SERVER = textwrap.dedent("""
         field, action = request["method"].split("/")
         assert action == "list"
         if field != "skills":
-            send(request, {"resultType": "complete", field: []})
+            send(request, {"ttlMs": 0, "cacheScope": "private", "resultType": "complete", field: []})
             continue
         assert advertised
         assert extension in request["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"]["extensions"]
@@ -47,7 +47,7 @@ _SERVER = textwrap.dedent("""
             assert cursor == "fixture-continuation"
             if mode == "scope-changes":
                 result["cacheScope"] = "public"
-        name = "fixture-format" if cursor is None else "fixture-check"
+        name = "fixture-format" if cursor is None or mode == "duplicate-uri" else "fixture-check"
         uri = f"skill:///{name}/SKILL.md"
         if mode == "invalid-address" and cursor is None:
             uri = "not a uri"
@@ -61,7 +61,9 @@ _SERVER = textwrap.dedent("""
 
 
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
-@pytest.mark.parametrize("mode", ["missing-resources", "supported", "scope-changes", "invalid-address"])
+@pytest.mark.parametrize(
+    "mode", ["missing-resources", "supported", "scope-changes", "invalid-address", "duplicate-uri"]
+)
 def test_stdio_skill_lists_are_bounded_and_redacted(tmp_path: Path, mode: str):
     cases, trace = probe_mcp_stdio_server(
         tmp_path,
@@ -95,6 +97,28 @@ def test_stdio_skill_list_rejects_invalid_manifests(resources):
         ],
     }
     assert _complete_list_result({"result": result}, "skills", "2026-07-28") is None
+
+
+@pytest.mark.parametrize(
+    ("name", "description", "accepted"),
+    [
+        ("a" * 64, "x" * 1024, True),
+        ("a" * 65, "Example", False),
+        ("example", "x" * 1025, False),
+        ("Example", "Example", False),
+        ("a--b", "Example", False),
+        ("-example", "Example", False),
+        ("example-", "Example", False),
+    ],
+)
+def test_skill_listing_checks_required_fields(name: str, description: str, accepted: bool):
+    skill = {
+        "uri": f"skill:///{name}/SKILL.md",
+        "frontmatter": {"name": name, "description": description},
+        "resources": "dynamic",
+    }
+    result = {"resultType": "complete", "ttlMs": 0, "cacheScope": "private", "skills": [skill]}
+    assert (_complete_list_result({"result": result}, "skills", "2026-07-28") is not None) is accepted
 
 
 @pytest.mark.parametrize(

@@ -85,6 +85,40 @@ class TestAllowToolCallStoresRawCommandText:
 
 
 class TestBlockToolCallStoresRawCommandText:
+    def test_denied_relay_sync_shares_only_request_categories_when_enabled(self, tmp_path: Path) -> None:
+        from codex_plugin_scanner.guard.runtime.cloud_request_native import cloud_sync_receipt_payloads
+
+        store = _make_store(tmp_path)
+        now = "2025-01-01T00:00:00Z"
+        block_tool_call(
+            store=store,
+            artifact=_make_artifact(artifact_id="local:project:example:run", harness="local"),
+            artifact_hash="sha256:fixture",
+            decision_source="inline-denied",
+            now=now,
+            signals=(),
+            risk_categories=("writes_files", "network"),
+            arguments={"command": "echo private-request-marker"},
+        )
+        rows = store.list_receipts(limit=1)
+        assert rows[0]["raw_command_text"] == "echo private-request-marker"
+        for level in ("full", "partial", "none"):
+            (payload,) = cloud_sync_receipt_payloads(
+                rows, device_id="fixture", device_name="fixture", redaction_level=level, now=now
+            )
+            assert payload["policyDecision"] == "block"
+            assert "raw_command_text" not in payload
+            assert "private-request-marker" not in str(payload)
+            if level != "none":
+                assert "runtimeAction" not in payload
+                continue
+            assert payload["runtimeAction"] == {
+                "source": "mcp_tool_call",
+                "basis": "request",
+                "requestIndicators": ["path", "network"],
+                "claimedCapabilities": [],
+            }
+
     def test_block_stores_raw_command_text(self, tmp_path: Path):
         store = _make_store(tmp_path)
         artifact = _make_artifact()

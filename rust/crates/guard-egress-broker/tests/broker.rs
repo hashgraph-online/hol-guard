@@ -219,6 +219,33 @@ fn plain_http_follows_the_same_rule() {
 }
 
 #[test]
+fn the_self_check_host_is_answered_by_the_broker_and_says_only_whether_it_exchanged() {
+    use guard_egress_broker::self_check::{self, SELF_CHECK_HOST};
+    let rig = rig(Config::default());
+    let mut context = rig.context(Profile::Standard, &[]);
+    let placeholder = self_check::bind(&mut context.exchanges).unwrap();
+    let session = rig.session_with(context, 4096);
+    let ask = |header: &str| {
+        let mut stream = rig.connect();
+        write!(
+            stream,
+            "GET http://{SELF_CHECK_HOST}/ HTTP/1.1\r\nHost: {SELF_CHECK_HOST}\r\nProxy-Authorization: {}\r\n{header}\r\n",
+            authorization(&session)
+        )
+        .unwrap();
+        let (status, _, text) = read_response(&mut stream);
+        assert!(!text.contains(&placeholder));
+        status
+    };
+    assert_eq!(ask(&format!("X-Guard-Self-Check: {placeholder}\r\n")), 204);
+    assert_eq!(ask(""), 409);
+    assert_eq!(rig.audit.wait_for("self-check").host, SELF_CHECK_HOST);
+    // A tunnel to it is refused: it is never a destination.
+    let (status, refusal, _) = connect_to(&rig, &session, &format!("{SELF_CHECK_HOST}:443"));
+    assert_eq!((status, refusal.as_str()), (403, "broker_unknown_host"));
+}
+
+#[test]
 fn past_the_connection_cap_the_broker_answers_busy() {
     // Deadlines far past the test's length: the held connection keeps its
     // place until it is dropped, however slowly the test host runs.
@@ -306,4 +333,36 @@ fn a_malformed_head_is_refused() {
     stream.write_all(b"get / HTTP/1.1\r\n\r\n").unwrap();
     let (status, refusal, _) = read_response(&mut stream);
     assert_eq!((status, refusal.as_str()), (400, "broker_bad_request"));
+}
+
+#[test]
+fn a_connection_the_audit_cannot_record_is_never_made() {
+    // S6: with the record store full or locked, the broker reaches nothing:
+    // not a pinned port, and not an unknown host's name.
+    let rig = rig(Config::default());
+    rig.audit.1.store(true, std::sync::atomic::Ordering::SeqCst);
+    let strict = rig.session(Profile::Strict, 4096);
+    let (status, refusal, _) = connect_to(&rig, &strict, &format!("localhost:{}", rig.dev_port));
+    assert_eq!(
+        (status, refusal.as_str()),
+        (502, "broker_audit_unavailable")
+    );
+    let event = rig.audit.wait_for("deny");
+    assert_eq!(event.refusal, Some("broker_audit_unavailable"));
+    assert_eq!(event.upstream_port, None);
+
+    let session = rig.session(Profile::Standard, 4096);
+    let (status, _, stream) = connect_to(&rig, &session, &format!("{UNKNOWN}:443"));
+    assert_eq!(status, 200);
+    let mut tls = box_tls(&rig, stream, UNKNOWN);
+    let request = format!("GET / HTTP/1.1\r\nHost: {UNKNOWN}\r\n\r\n");
+    tls.write_all(request.as_bytes()).unwrap();
+    let (status, refusal, _) = read_response(&mut tls);
+    assert_eq!(
+        (status, refusal.as_str()),
+        (502, "broker_audit_unavailable")
+    );
+    // The read was admitted and charged before the audit refused it; the
+    // name was never looked up, so no lookup was charged on top.
+    assert!(session.budget().spent() <= (request.len() + UNKNOWN.len()) as u64);
 }

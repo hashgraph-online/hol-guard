@@ -41,6 +41,9 @@ libc.workspace = true
 ring.workspace = true
 rsa.workspace = true
 base64ct.workspace = true
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-root-certs = "=1.0.10"
+webpki-roots = "=1.0.10"
 ureq = { version = "=3.3.0", default-features = false, features = ["rustls"] }
 url = "=2.5.9"
 unicode-normalization = "0.1.25"
@@ -51,8 +54,6 @@ tree-sitter-language = "=0.1.5"
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true, features = ["user"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
 rustix.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -67,7 +68,6 @@ tempfile = "3.10"
 guard-contained-process = { path = "../guard-contained-process" }
 flate2 = { version = "1.1.9", default-features = false, features = ["rust_backend"] }
 rcgen = { version = "=0.13.2", default-features = false, features = ["crypto", "ring"] }
-rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 time.workspace = true
 
 [lints]

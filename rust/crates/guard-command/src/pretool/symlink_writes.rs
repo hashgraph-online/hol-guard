@@ -60,7 +60,7 @@ pub(super) fn link_chain(
 /// time, so every other peer must read only the pipe: `ls -la | grep deps`
 /// stays quiet, `cat node_modules/report.txt` after the link is reviewed.
 const LINK_CHAIN_NON_READERS: &[&str] = &[
-    "ln", "ls", "echo", "printf", "true", "test", "[", "git", "umask", "ulimit",
+    "ln", "ls", "echo", "printf", "true", "false", "test", "[", "git", "umask", "ulimit",
 ];
 
 fn reads_no_file_through_link(segment: &crate::CommandSegmentV1) -> bool {

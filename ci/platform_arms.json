@@ -883,6 +883,14 @@
    "body": "132e74539ba7"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Reads every workspace as case-folding instead of probing the disk. NTFS folds case by default, and the folding reading is the stricter one: denied prefixes match in any case, so a per-directory case-sensitive tree only holds more paths, never fewer.",
+   "file": "rust/crates/guard-command/src/restricted_pytest/workspace_overlay.rs",
+   "item": "fn folds_case(_workspace: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "944c645325f1"
+  },
+  {
    "file": "rust/crates/guard-command/src/runtime_read_paths.rs",
    "item": "fn same_file(left: &Path, right: &Path) -> bool",
    "verdict": "windows-equivalent",
@@ -1089,6 +1097,30 @@
    "item": "fn capture -- non-Unix block",
    "cfg": "not(any(unix, windows))",
    "body": "4183089b80f8"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "The engine is reached over a Unix socket only. Off Unix the stream type is a placeholder and the connect arm below always fails, so no container engine is lent there. Fails closed.",
+   "file": "rust/crates/guard-egress-broker/src/container_lend.rs",
+   "item": "type EngineStream",
+   "cfg": "not(unix)",
+   "body": "250ab1a62bbf"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Returns an unsupported error off Unix, so every engine request is refused with an outage and nothing reaches a named pipe. Fails closed.",
+   "file": "rust/crates/guard-egress-broker/src/container_lend.rs",
+   "item": "pub(crate) fn connect(_engine: &Engine) -> io::Result<EngineStream>",
+   "cfg": "not(unix)",
+   "body": "d61197c16d93"
+  },
+  {
+   "verdict": "windows-permissive",
+   "note": "Windows does not read the policy file's ACL, so a file others could read is not refused there. The egress broker has no route on Windows, so it never loads an effect policy there; the Unix arm is covered by the effect policy file tests.",
+   "file": "rust/crates/guard-egress-broker/src/effect_policy_file.rs",
+   "item": "fn shared(_metadata: &std::fs::Metadata) -> bool",
+   "cfg": "not(unix)",
+   "body": "0f9fdaa84af1"
   },
   {
    "file": "rust/crates/guard-egress-broker/src/outbox_staging.rs",
@@ -1758,9 +1790,9 @@
    "verdict": "windows-unsupported",
    "note": "The Codex control socket is an owner-only Unix socket; no Windows socket is trusted, so no recorded target is reachable (as the retired Python `codex_app_server_target_reachable` answered on nt, where `_is_trusted_local_socket` was always false).",
    "file": "rust/crates/guard-runtime/src/codex_thread_continue_op.rs",
-   "item": "pub(crate) fn target_reachable( _request: &ContinueRequest<'_>, _metadata: &Map<String, Value>, ) -> bool",
+   "item": "pub(crate) fn target_reachable( _request: &ContinueRequest<'_>, _metadata: &Map<String, Value>, _deadline: Option<Instant>, ) -> bool",
    "cfg": "not(unix)",
-   "body": "660240e4e9ef"
+   "body": "209c56d05103"
   },
   {
    "file": "rust/crates/guard-runtime/src/codex_thread_continue_op.rs",
@@ -2195,12 +2227,28 @@
    "body": "ac0d58312b36"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Returns false, so no engine socket is discovered off Unix and the container adapter lends nothing. Fails closed.",
+   "file": "rust/crates/guard-runtime/src/guard_store_egress_container.rs",
+   "item": "fn is_socket(_path: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "7be96c4fc7a6"
+  },
+  {
    "file": "rust/crates/guard-runtime/src/guard_store_egress_credentials.rs",
    "item": "fn writable_by_others(_meta: &std::fs::Metadata) -> bool",
    "verdict": "windows-permissive",
    "note": "Windows does not read the Git executable's ACL, so the credential lookup does not refuse a Git another user can write there. The egress broker has no route on Windows, so no session lends a credential there and this lookup is never reached; the Unix arm is covered by the broker's credential tests.",
    "cfg": "not(unix)",
    "body": "ec02029fcc1d"
+  },
+  {
+   "verdict": "windows-permissive",
+   "note": "Accepts any regular file, because owner-only mode bits do not exist off Unix. The password file sits in the per-user profile, whose default ACL keeps other users out. Closing this needs an ACL check.",
+   "file": "rust/crates/guard-runtime/src/guard_store_egress_database.rs",
+   "item": "fn private(path: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "359010a434f6"
   },
   {
    "file": "rust/crates/guard-runtime/src/guard_store_write_cache.rs",

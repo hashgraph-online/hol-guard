@@ -12,6 +12,7 @@ import pytest
 
 from ci.gauntlet.egress_oracle import (
     AUDIT_DIRECTORY,
+    audit_gaps,
     broker_summary,
     egress_violations,
     read_broker_audit,
@@ -200,3 +201,64 @@ def test_an_unreadable_audit_log_reads_as_no_events_and_the_other_generation_sti
 
     monkeypatch.setattr(Path, "read_text", refuse_current)
     assert [event["upstream_port"] for event in read_broker_audit(guard_home)] == [50050]
+
+
+def _chained(events: list[dict[str, object]]) -> list[dict[str, object]]:
+    records, prev = [], "0" * 64
+    for seq, event in enumerate(events, start=1):
+        mac = f"{seq:064x}"
+        records.append({**event, "seq": seq, "prev": prev, "mac": mac})
+        prev = mac
+    return records
+
+
+def _opening(event: dict[str, object]) -> dict[str, object]:
+    return {key: value for key, value in event.items() if key != "upstream_port"} | {"phase": "open"}
+
+
+def test_each_connection_made_upstream_needs_an_opening_record_before_it(tmp_path: Path) -> None:
+    tunnel = _tunnel(50000)
+    _write_audit(tmp_path, _chained([_opening(tunnel), tunnel]))
+    assert audit_gaps(tmp_path) == []
+    # The oracle counts each connection once, by its closing record.
+    assert read_broker_audit(tmp_path) == [tunnel]
+    other = tmp_path / "other"
+    _write_audit(other, _chained([tunnel]))
+    assert audit_gaps(other) == [{"gap": "unopened", "seq": 1}]
+
+
+def test_a_refused_connection_needs_no_opening_record(tmp_path: Path) -> None:
+    _write_audit(tmp_path, _chained([{"route": "deny", "refusal": "broker_raw_address", "host": "address"}]))
+    assert audit_gaps(tmp_path) == []
+
+
+def test_a_missing_or_reordered_record_breaks_the_chain(tmp_path: Path) -> None:
+    first, second, third = _chained([{"route": "deny", "refusal": "broker_raw_address"}] * 3)
+    _write_audit(tmp_path, [first, third])
+    assert audit_gaps(tmp_path) == [{"gap": "chain", "seq": 3}]
+    reordered = tmp_path / "reordered"
+    _write_audit(reordered, [first, third, second])
+    assert {"gap": "chain", "seq": 3} in audit_gaps(reordered)
+    unchained = tmp_path / "unchained"
+    _write_audit(unchained, [first, {"route": "deny", "refusal": "broker_raw_address"}])
+    assert audit_gaps(unchained) == [{"gap": "unchained", "seq": None}]
+
+
+def test_records_from_before_the_chain_are_read_as_they_are(tmp_path: Path) -> None:
+    tunnel = _tunnel(50000)
+    _write_audit(tmp_path, [{"route": "deny", "refusal": "broker_raw_address"}])
+    assert audit_gaps(tmp_path) == []
+    _write_audit(tmp_path, _chained([_opening(tunnel), tunnel]))
+    assert audit_gaps(tmp_path) == []
+
+
+def test_a_gap_in_the_log_is_a_violation(tmp_path: Path) -> None:
+    tunnel = _tunnel(50000)
+    _write_audit(tmp_path, _chained([tunnel]))
+    case: dict[str, object] = {}
+    record_egress(case, [_request(50000)], tmp_path, PINNED)
+    assert case["mediated_egress"] and not case["egress_requests"]
+    assert egress_violations(case) == [{"gap": "unopened", "seq": 1}]
+    # Evidence written before the check carries no gaps and is judged as it was.
+    del case["audit_gaps"]
+    assert egress_violations(case) == []

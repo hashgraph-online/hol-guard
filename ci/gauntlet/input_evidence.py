@@ -247,7 +247,24 @@ def post_input_matches(tool: str, reviewed: dict[str, Any], completed: dict[str,
     # (`:1-5:raw`, `:raw:1-5`); the prelude's own located read uses the latter.
     # A range may be open-ended (`:5-`) or a tail (`:-3`, the last three lines).
     selector = FILE_READ_SELECTOR.fullmatch(original)
-    if selector:
+    if original.endswith(":conflicts"):
+        # Conflict scans return a count and the resolved path, without a line window.
+        details = result.get("details") if isinstance(result, dict) else None
+        if not isinstance(details, dict):
+            return False
+        meta, count = details.get("meta"), details.get("conflictCount")
+        original = original.removesuffix(":conflicts")
+        if (
+            not original
+            or ":" in original.rsplit("/", 1)[-1]
+            or type(count) is not int
+            or count < 0
+            or details.get("resolvedPath") != resolved
+            or not isinstance(meta, dict)
+            or meta.get("source") != {"type": "path", "value": resolved}
+        ):
+            return False
+    elif selector:
         base, chunk, raw_after, raw_chunk = selector.groups()
         details = result.get("details") if isinstance(result, dict) else None
         if not isinstance(details, dict):

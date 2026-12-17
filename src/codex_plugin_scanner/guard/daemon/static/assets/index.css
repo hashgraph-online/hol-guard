@@ -1863,6 +1863,10 @@
     flex: 20rem;
   }
 
+  .flex-auto {
+    flex: auto;
+  }
+
   .shrink {
     flex-shrink: 1;
   }
@@ -5570,6 +5574,10 @@
     overflow-wrap: break-word;
   }
 
+  .wrap-anywhere {
+    overflow-wrap: anywhere;
+  }
+
   .break-all {
     word-break: break-all;
   }
@@ -5580,6 +5588,10 @@
 
   .whitespace-pre {
     white-space: pre;
+  }
+
+  .whitespace-pre-line {
+    white-space: pre-line;
   }
 
   .whitespace-pre-wrap {
@@ -8024,6 +8036,10 @@
     }
   }
 
+  .has-\[\:checked\]\:border-brand-blue:has(:checked) {
+    border-color: var(--brand-blue);
+  }
+
   .has-\[\:checked\]\:border-brand-dark:has(:checked) {
     border-color: var(--brand-dark);
   }
@@ -9506,6 +9522,14 @@
     .md\:\[\&_button\]\:min-h-9 button {
       min-height: calc(var(--spacing) * 9);
     }
+  }
+
+  .\[\&_select\]\:w-full select {
+    width: 100%;
+  }
+
+  .\[\&_select\]\:min-w-0 select, .\[\&_textarea\]\:min-w-0 textarea {
+    min-width: 0;
   }
 
   .\[\&\:\:-webkit-details-marker\]\:hidden::-webkit-details-marker {

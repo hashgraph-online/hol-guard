@@ -60,19 +60,19 @@ fn the_effect_key_ignores_the_payload_and_the_digest_does_not() {
     let remote = PinnedRemote::https("git.example.test", "/example-org/app").unwrap();
     let body = push_body("refs/heads/main");
     let push = read_push(&body).unwrap();
-    let (key, digest) = effect(PushClass::Force, &remote, &push, &"a".repeat(64)).unwrap();
-    let (same_key, other_digest) =
+    let (key, digest, _) = effect(PushClass::Force, &remote, &push, &"a".repeat(64)).unwrap();
+    let (same_key, other_digest, _) =
         effect(PushClass::Force, &remote, &push, &"b".repeat(64)).unwrap();
     assert_eq!(key, same_key);
     assert_ne!(digest, other_digest);
-    let (routine_key, _) = effect(PushClass::Routine, &remote, &push, &"a".repeat(64)).unwrap();
+    let (routine_key, _, _) = effect(PushClass::Routine, &remote, &push, &"a".repeat(64)).unwrap();
     assert_ne!(key, routine_key);
     let other_body = push_body("refs/heads/feature/item");
     let other = read_push(&other_body).unwrap();
-    let (other_key, _) = effect(PushClass::Force, &remote, &other, &"a".repeat(64)).unwrap();
+    let (other_key, _, _) = effect(PushClass::Force, &remote, &other, &"a".repeat(64)).unwrap();
     assert_ne!(key, other_key);
     let local = PinnedRemote::local(Path::new("/srv/example/app.git")).unwrap();
-    let (local_key, _) = effect(PushClass::Force, &local, &push, &"a".repeat(64)).unwrap();
+    let (local_key, _, _) = effect(PushClass::Force, &local, &push, &"a".repeat(64)).unwrap();
     assert_ne!(key, local_key);
 }
 
