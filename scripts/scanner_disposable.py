@@ -256,12 +256,10 @@ async def _remove_probe(container: str) -> None:
 
 
 @asynccontextmanager
-async def isolated_write_session(
-    source: ReleaseSource, manifest: str, root: Path, *, image: str, enabled: bool = False
-):
+async def isolated_write_session(source: ReleaseSource, manifest: str, root: Path, *, image: str):
     """Use only as the trusted host callback to compare_release_write. No dry-run support."""
-    if enabled is not True or not re.fullmatch("sha256:[0-9a-f]{64}", image):
-        raise ValueError("require an enabled probe and an immutable local image")
+    if not re.fullmatch("sha256:[0-9a-f]{64}", image):
+        raise ValueError("require an immutable local image")
     script = _entrypoint(source, manifest)
     volumes = await _docker("image", "inspect", "--format", "{{json .Config.Volumes}}", image)
     if volumes.strip() != b"null":
@@ -313,8 +311,7 @@ def main(argv=None) -> int:
                 manifest=args.manifest,
                 read_scan_source=partial(_snapshot, args.scan, args.commit_body),
                 read_launch_source=partial(_snapshot, args.launch, args.commit_body),
-                open_isolated_session=partial(isolated_write_session, image=args.image, enabled=True),
-                enabled=True,
+                open_isolated_session=partial(isolated_write_session, image=args.image),
                 allow_disposable_write=args.allow_disposable_write,
             )
         )
