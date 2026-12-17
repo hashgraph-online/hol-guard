@@ -45,7 +45,10 @@ def main(wheel: Path) -> None:
     def observe(kind: str, args: dict[str, object]) -> dict[str, object]:
         answer = real(kind, args)
         if kind == "harness_setup_preview":
-            observed.append([str(target["harness"]) for target in args["targets"]])
+            targets = args["targets"]
+            if not isinstance(targets, list) or not all(isinstance(name, str) for name in targets):
+                raise TypeError("native setup preview targets must be a list of harness names")
+            observed.append(targets.copy())
         return answer
 
     with TemporaryDirectory(prefix="setup-preview-wheel-") as scratch:
