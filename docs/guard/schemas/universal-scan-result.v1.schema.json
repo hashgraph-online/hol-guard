@@ -216,6 +216,7 @@
     },
     "receipt": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["transport", "protocolVersion", "capabilities", "evidenceHash", "redacted", "timedOut"],
       "properties": {
         "name": {"$ref": "#/$defs/nullableString"},

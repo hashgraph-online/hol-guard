@@ -8,7 +8,7 @@ import time
 from collections.abc import Sequence
 from typing import cast
 
-from .artifact_graph_wire import graph_input
+from .artifact_graph_wire import graph_input, without_private_endpoints
 from .models import ScanResult
 
 _SCHEMA = "guard.scanner-artifact-graph.v1"
@@ -185,7 +185,7 @@ def _graph(value: object, artifact_kind: str) -> dict[str, object]:
 
 
 def project_artifact_graph(result: ScanResult, *, include_snapshot: bool = True) -> tuple[dict[str, object], list[str]]:
-    declared = result.declared_capabilities if include_snapshot else ()
+    declared = without_private_endpoints(result.declared_capabilities) if include_snapshot else ()
     reply = _request({"operation": "report", "input": graph_input(result), "snapshot_labels": declared})
     if reply is None:
         # Keep the standalone scanner and wheels with older native peers working.
@@ -204,6 +204,7 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
 def public_capability_groups(
     groups: Sequence[Sequence[str]], *, snapshot: bool = False, deadline: float | None = None
 ) -> list[list[str]]:
+    groups = [without_private_endpoints(group) for group in groups]
     request: dict[str, object] = {"operation": "filter", "groups": groups, "snapshot": snapshot}
     reply = _request(request) if deadline is None else _request(request, deadline=deadline)
     if reply is None:

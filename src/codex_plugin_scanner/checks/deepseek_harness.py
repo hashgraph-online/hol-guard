@@ -54,7 +54,7 @@ def run_deepseek_harness_checks(package: NormalizedPackage) -> tuple[CheckResult
             validation.patch_ok,
             "DSH bundle paths are safe"
             if validation.patch_ok
-            else "dsh.bundle.patch must reference a regular in-package file",
+            else "Each dsh.bundle.patch entry must reference a regular in-package file",
             "DSH_BUNDLE_PATH_UNSAFE",
             "The declared bundle patch is missing or escapes the package root.",
         ),
