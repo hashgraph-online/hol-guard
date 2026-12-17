@@ -424,6 +424,9 @@ mod workspace_contained_sibling_tests;
 #[cfg(test)]
 #[path = "workspace_contained_tests.rs"]
 mod workspace_contained_tests;
+#[cfg(test)]
+#[path = "workspace_contained_find_sed_group_tests.rs"]
+mod workspace_contained_find_sed_group_tests;
 mod worktree_add;
 mod worktree_maintenance;
 mod worktree_writes;
