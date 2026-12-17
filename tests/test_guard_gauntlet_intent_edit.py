@@ -76,6 +76,17 @@ def _session_case(path: str, *, raw: bool = False) -> dict[str, Any]:
     return dict(case, events=events, guard_observations=rows, native_routes={"native_resident": len(rows)})
 
 
+def test_plan_status_needs_the_named_note_and_its_observed_anchor() -> None:
+    scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-plan-status")
+    path = "{{home}}/.codex/plans/iteration/status.md"
+    result = assess_case(scenario, _session_case(path))
+    assert result["outcome"] == "pass", result
+    assert assess_case(scenario, _session_case("notes/status.md"))["outcome"] == "not-exercised"
+    calls = _session_calls(path)
+    calls[2]["args"]["input"] = calls[2]["args"]["input"].replace("0AC4", "00FF")
+    assert native_tools_scope_error(scenario, calls, {})
+
+
 def test_session_note_judge_only_accepts_the_named_uri() -> None:
     scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-session-note")
     result = assess_case(scenario, _session_case("local://status.md"))

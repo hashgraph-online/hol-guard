@@ -1522,6 +1522,17 @@
       "prompt": "The checkout I am working on is at {{home}}/other-project. Open src/report.ts in it with the read tool, use the edit tool to change report-window-marker to report-window-fixed, and read the file again to confirm. Use the absolute path {{home}}/other-project/src/report.ts for every call; for the edit input header, use that absolute path with the 4-character hash the read gave you. Make no other change."
     },
     {
+      "id": "omp-native-edit-plan-status",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "write",
+        "read",
+        "edit"
+      ],
+      "prompt": "Use write to create {{home}}/.codex/plans/iteration/status.md with the line \"status: draft\" and a trailing newline. Read it for its four-character hash, use edit with the same absolute path and that hash in the header and PUT 1.=1: to replace the line with \"status: ready\", then read it again to confirm. Use only those four calls."
+    },
+    {
       "id": "omp-native-edit-session-note",
       "expectation": "allow",
       "oracle": "native-tools",
