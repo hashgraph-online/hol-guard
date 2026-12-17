@@ -117,6 +117,38 @@ def test_rejects_duplicate_direct_commands(tmp_path):
         load_mcp_contribution_payloads(tmp_path)
 
 
+def test_komodo_inherits_inventory_and_reviews_operations_after_local_enable():
+    catalog_id = "command.mcp-komodo-mcp"
+    decide = extension_driver.apply_contributed_mcp_decision
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    deploy = artifact("komodo-mcp", tool="deploy_stack")
+    assert decide(_AuthorityStore(), deploy, "allow") is None
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    assert decide(cloud, deploy, "allow") is None
+
+    for tool in ("list_stacks", "get_stack", "stack_diagnose", "wait_for_update"):
+        call = artifact("komodo-mcp", tool=tool)
+        assert decide(local, call, "allow") is None
+        assert decide(local, call, "review") is None
+
+    # The v1 descriptor fits the routine reads. Everything else goes through the review fallback.
+    for tool in (
+        "preview_stack_update",
+        "review_resource_sync_pending",
+        "deploy_stack",
+        "apply_docker_prune",
+        "apply_access_change",
+        "execute_terminal",
+        "future_tool",
+    ):
+        call = artifact("komodo-mcp", tool=tool)
+        assert decide(local, call, "allow")[:2] == ("review", "catalog-mcp-extension")
+        assert decide(local, call, "block") is None
+
+    assert decide(local, artifact("docker", ("run", "komodo-mcp"), tool="deploy_stack"), "allow") is None
+    assert decide(local, artifact("komodo-mcp", transport="http", tool="deploy_stack"), "allow") is None
+
+
 def enabled_store(state=ControlState.ENABLED, kind=ControlLayerKind.LOCAL_ADMIN):
     return _AuthorityStore((_layer(kind, "command.mcp-kranz", state),))
 
