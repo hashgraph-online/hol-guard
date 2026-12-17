@@ -290,7 +290,6 @@ def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
 
 
 def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared_by_edge: bool) -> dict[str, object]:
-    from ..codex_live_decision import complete_codex_live_decision, resolve_codex_live_allow_authority
     from ..codex_live_decision_revalidation import codex_live_store_input, review_codex_live_allow
     from ..library_calls import LibraryCallError
 
@@ -420,27 +419,16 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
                 reviewed_response = None
     else:
         if prepared is None:
-            request = store.get_approval_request(request_id)
-            previous = store.get_request_resume(request_id)
-            authority_resolved = (
-                isinstance(request, Mapping)
-                and request.get("resolution_action") == "allow"
-                and resolve_codex_live_allow_authority(store, request=request, request_id=request_id, now=now)
-                is not None
-            )
-        else:
-            request = prepared.get("request")
-            previous = prepared.get("previous")
-            authority_resolved = prepared["authority_resolved"] is True
+            prepared = store.prepare_codex_live_fallback(request_id, now=now)
         reviewed_response = review_codex_live_allow(
-            request,
+            prepared.get("request"),
             payload,
             home_dir=home_dir,
             guard_home=store.guard_home,
             reviewer=review,
-            previous=previous,
+            previous=prepared.get("previous"),
             request_id=request_id,
-            authority_resolved=authority_resolved,
+            authority_resolved=prepared["authority_resolved"] is True,
             prepared=prepared,
         )
     if prepared_by_edge and args.get("review_only") is True:
@@ -457,9 +445,8 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
     if prepared_by_edge and isinstance(args.get("settled"), dict):
         result = dict(args["settled"])
     else:
-        result = complete_codex_live_decision(
-            store,
-            request_id=request_id,
+        result = store.complete_codex_live_decision(
+            request_id,
             now=datetime.now(timezone.utc).isoformat(),
             fresh_review=reviewed_response,
             original_review_input=original_review_input,

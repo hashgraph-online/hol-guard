@@ -376,6 +376,17 @@ pub(super) fn subprocess_prompt_intent(values: &[String]) -> bool {
     values.iter().any(|value| pattern.is_match(value))
 }
 
+/// Whether a prompt names `curl` or `wget`. `benign_prompt_text` never calls
+/// such a prompt benign, and no intent detector need fire, so the prompt is
+/// classed as a subprocess request: it is sent with a notice and each
+/// transfer it leads to is judged at its own tool call.
+pub(super) fn transfer_tool_prompt(values: &[String]) -> bool {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    let pattern = PATTERN
+        .get_or_init(|| Regex::new(r"(?i)\b(?:curl|wget)\b").expect("bounded transfer tool word"));
+    values.iter().any(|value| pattern.is_match(value))
+}
+
 pub(super) fn benign_prompt_text(text: &str) -> bool {
     static NEGATED_READ: OnceLock<Regex> = OnceLock::new();
     static DOCUMENTED_READ: OnceLock<Regex> = OnceLock::new();

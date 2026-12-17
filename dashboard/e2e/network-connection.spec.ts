@@ -23,9 +23,9 @@ test("only unsent approvals can be canceled and a racing submit is never reporte
     if (calls.length === 1) return route.fulfill({ status: 409, json: { error: "private-canary" } });
     return route.fulfill({ json: { state: "canceled", effect_digest: "a".repeat(64) } });
   });
-  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
-  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" }).click();
+  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" }).click();
   const cancel = page.getByRole("button", { name: "Cancel send" });
   await expect(page.getByText(/couldn’t match some pending sends/)).toBeVisible();
   await expect(page.getByText("foreign-canary")).toHaveCount(0);
@@ -118,7 +118,7 @@ for (const stage of ["encrypt", "workspace-grant"]) {
       { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { binding } } });
     await (await response).finished();
     if (stage === "workspace-grant") await expect(page.getByRole("button", { name: "Cancel send" })).toBeVisible();
-    else await expect(page.getByText("Update Network keys before preparing another send.")).toBeVisible();
+    else await expect(page.getByText("Update Cluster keys before preparing another send.")).toBeVisible();
     await refresh();
     expect(calls).toEqual([]);
   });
@@ -144,7 +144,7 @@ test("a new address during encryption needs fresh review even at the same epoch"
   await expect(page.getByText(/Recipient changed/)).toBeVisible();
   await expect(note).toHaveValue("Edited check");
   await expect(send).toBeDisabled();
-  await expect(page.getByText("Update Network keys before preparing another send.")).toBeVisible();
+  await expect(page.getByText("Update Cluster keys before preparing another send.")).toBeVisible();
   await page.getByRole("combobox", { name: "Recipient" }).selectOption("peer");
   await expect(send).toBeDisabled();
   expect(calls).toEqual([]);
@@ -191,9 +191,9 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
     calls.push(state);
     return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { message_id: envelope.message_id, state } } });
   });
-  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
-  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" }).click();
+  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" }).click();
   const recipient = page.getByRole("combobox", { name: "Recipient" });
   await expect(recipient).toHaveAccessibleDescription(/Other members have the group keys/);
   await recipient.selectOption("peer");
@@ -358,7 +358,7 @@ for (const unavailable of [false, true]) test(`an earlier delivery stays separat
 async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verified") {
   const { calls, note, send } = await openDraft(page, outcome);
   await send.click();
-  await expect(page.getByText(/Network keys changed/)).toBeVisible();
+  await expect(page.getByText(/Cluster keys changed/)).toBeVisible();
   expect(calls).toEqual(["encrypt"]);
   await send.click();
   await expect(page.getByText(/Enter your current approval credentials/)).toBeVisible();
@@ -386,7 +386,7 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await page.getByRole("button", { name: "Check delivery" }).click();
   const route = await pending;
   const verified = outcome === "peer_verified";
-  const context = page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" });
+  const context = page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" });
   await expect(another).toBeDisabled();
   if (verified) await context.focus();
   await route.fallback();

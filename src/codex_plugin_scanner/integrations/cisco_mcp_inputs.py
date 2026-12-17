@@ -49,13 +49,14 @@ def collect_static_targets(
 
     targets: list[StaticScanTarget] = []
     seen_targets: set[Path] = set()
+    source_entry = effective_config_path.suffix == ".py"
     try:
         if resolved_config_path.stat().st_size <= _MAX_TARGET_SIZE_BYTES:
             targets.append(
                 StaticScanTarget(
                     read_path=resolved_config_path,
                     tool_name=effective_config_path.name,
-                    content_type="mcp-config",
+                    content_type="mcp-source" if source_entry else "mcp-config",
                 )
             )
             seen_targets.add(resolved_config_path)
@@ -66,7 +67,7 @@ def collect_static_targets(
 
     default_config_path = plugin_dir / ".mcp.json"
     is_default_config = _same_resolved_path(effective_config_path, default_config_path)
-    scan_roots = (plugin_dir,) if is_default_config else (resolved_config_path.parent,)
+    scan_roots = (plugin_dir,) if is_default_config or source_entry else (resolved_config_path.parent,)
     for scan_root in scan_roots:
         _append_static_source_targets_from_tree(
             plugin_dir=plugin_dir,
@@ -77,7 +78,7 @@ def collect_static_targets(
             seen_targets=seen_targets,
         )
 
-    if not is_default_config and not coverage.truncated:
+    if not is_default_config and not source_entry and not coverage.truncated:
         _append_static_source_targets(
             plugin_dir=plugin_dir,
             coverage=coverage,

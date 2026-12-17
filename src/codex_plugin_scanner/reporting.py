@@ -12,11 +12,12 @@ from .guard_coverage_bridge import (
     build_guard_coverage_bridge,
     guard_coverage_markdown_lines,
 )
+from .host_formats import host_format_lines
 from .markdown_support import escape_markdown_text
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity
 from .models import should_fail_for_severity as should_fail_for_severity
 from .release_diff import build_release_diff
-from .rules import get_rule_docs_url, get_rule_safe_example, get_rule_spec
+from .rules import get_rule_docs_url, get_rule_spec
 from .rules.analyzer_guidance import ANALYZER_GUIDANCE
 from .rules.package_guidance import PACKAGE_GUIDANCE
 from .sarif_projection import project_sarif
@@ -25,6 +26,22 @@ from .verification import VerificationResult, build_verification_payload
 from .version import __version__
 
 _RERUN_GUIDANCE = "Rerun the original plugin-scanner command from the directory where you ran it."
+_REVIEW_AREAS = {
+    "SCAN_RESOURCE_BUDGET_EXCEEDED": "Review the package size and scan limits.",
+    "UNINSPECTED_PACKAGED_ARCHIVE": "Review the archives in the release package.",
+    "CISCO-SCANNER-UNAVAILABLE": "Check the skill analyzer installation in the scan environment.",
+    "CISCO-MCP-SCANNER-FAILED": "Check the MCP analyzer run in the scan environment.",
+    "CISCO-MCP-SCANNER-UNAVAILABLE": "Check the MCP analyzer installation in the scan environment.",
+}
+
+
+def _finding_summary(finding: Finding) -> str:
+    """Point to the affected package or configuration without inventing a source file."""
+    summary = finding.description or finding.title
+    area = _REVIEW_AREAS.get(finding.rule_id) if not finding.file_path else None
+    if not finding.file_path and finding.rule_id.startswith("PACKAGED_ARCHIVE_"):
+        area = "Review the bundled tar archives in the release package."
+    return f"{summary} {area}" if area else summary
 
 
 def _sorted_findings(findings: tuple[Finding, ...]) -> list[Finding]:
@@ -48,7 +65,7 @@ def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]
         "confidence": confidence,
         "surface": surface,
         "evidenceLocation": location,
-        "summary": finding.description or finding.title,
+        "summary": _finding_summary(finding),
         "safeExample": (
             guide.safe_example
             if guide is not None
@@ -70,7 +87,7 @@ def _finding_payload(finding: Finding, *, surface: str, include_category: bool) 
         "severity": finding.severity.value,
         "title": finding.title,
         "description": finding.description,
-        "remediation": finding.remediation,
+        "remediation": f"{finding.remediation or 'Review the finding and its safe example.'} {_RERUN_GUIDANCE}",
         "filePath": finding.file_path,
         "lineNumber": finding.line_number,
         "source": finding.source,
@@ -182,6 +199,7 @@ def build_json_payload(
                 "manifestPath": package.manifest_path,
                 "name": package.name,
                 "version": package.version,
+                **({"hostFormat": package.host_format} if package.host_format else {}),
             }
             for package in result.packages
         ],
@@ -349,6 +367,7 @@ def format_markdown(result: ScanResult) -> str:
     for severity in Severity:
         lines.append(f"- {severity.value.title()}: {result.severity_counts.get(severity.value, 0)}")
 
+    lines += host_format_lines([(p.ecosystem, p.host_format) for p in result.packages if p.host_format])
     sources = dependency_source_counts(result)
     if sources:
         lines += [
@@ -396,12 +415,12 @@ def format_markdown(result: ScanResult) -> str:
                 location = f"{location}:{finding.line_number}"
             path = f" (`{escape_markdown_text(location)}`)" if location else ""
             lines.append(f"- **{finding.severity.value.upper()}** {escape_markdown_text(finding.title)}{path}")
-            lines.append(f"  - {escape_markdown_text(finding.description)}")
+            lines.append(f"  - {escape_markdown_text(_finding_summary(finding))}")
             if finding.remediation:
                 lines.append(f"  - Remediation: {escape_markdown_text(finding.remediation)}")
-            if example := get_rule_safe_example(finding.rule_id):
-                lines.append(f"  - {escape_markdown_text(example)}")
             explanation = _finding_explanation(finding, surface=result.scope)
+            lines.append(f"  - Safe example: {escape_markdown_text(str(explanation['safeExample']))}")
+            lines.append(f"  - Avoid: {escape_markdown_text(str(explanation['dangerousExample']))}")
             lines.append(f"  - Rule: `{escape_markdown_text(str(explanation['stableId']))}`")
             lines.append(f"  - Confidence: `{escape_markdown_text(str(explanation['confidence']))}`")
             lines.append(f"  - [Rule guidance]({explanation['docsUrl']})")
@@ -471,8 +490,8 @@ def format_sarif(result: ScanResult) -> str:
         confidence = ("high", "medium")[precision]
         docs_url = get_rule_docs_url(finding.rule_id)
         help_lines = [finding.remediation or "Review and remediate this finding."]
-        if example := get_rule_safe_example(finding.rule_id):
-            help_lines.append(example)
+        explanation = _finding_explanation(finding, surface=result.scope)
+        help_lines.extend((f"Safe example: {explanation['safeExample']}", f"Avoid: {explanation['dangerousExample']}"))
         help_lines.append(_RERUN_GUIDANCE)
         rules.append(
             {
@@ -500,11 +519,12 @@ def format_sarif(result: ScanResult) -> str:
         result_entry: dict[str, object] = {
             "ruleId": finding.rule_id,
             "level": ("note", "warning", "error")[level],
-            "message": {"text": finding.description},
+            "message": {"text": _finding_summary(finding)},
             "properties": {
                 "severity": finding.severity.value,
                 "category": finding.category,
                 "source": finding.source,
+                "surface": result.scope,
                 "docsUrl": docs_url,
                 "confidence": confidence,
             },

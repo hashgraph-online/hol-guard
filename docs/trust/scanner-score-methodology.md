@@ -165,6 +165,22 @@ The report counts appeals, pending cases, and cases closed without a decision. I
 
 ## Measure changes against the offline fixture set
 
+### Check the MCP script warning
+
+Run `uv run --no-sync python -m scripts.scanner_calibration --include-mcp-rules`
+with the local MCP analyzer installed and remote analyzer credentials unset.
+The three extra source examples are scanned as text. They cover a server
+starting on stdio, a constant response and untrusted text inserted into a
+script. Inspect the outcomes for `CISCO-MCP-SCRIPT-INJECTION` separately.
+The local rule can confuse Python's FastMCP startup with VBScript's Run.
+For a single script warning on a recognized literal stdio entry point,
+the scanner masks the method name and rescans the entire file locally.
+Only a clean second result clears that warning. Other calls, dynamic
+arguments and any remaining script matches still need review.
+If the analyzer could not run, the case counts as unavailable. Two benign
+examples and one positive control are regression checks. They cannot estimate
+the false alarm rate across repositories.
+
 From a repository checkout with test dependencies installed, run `uv run --no-sync python -m scripts.scanner_calibration`. Save its JSON and pass `--baseline path/to/report.json` on the next run to see which fields changed for each fixture. When the fixture set changes, the comparison uses only cases with matching digests of their inputs and expected results. It lists new, removed, and redefined cases separately. Older reports without those digests can still be compared against the identical fixture set. Check `scoreVersion` before interpreting a score change.
 
 Each calibration case records completed and applicable check counts, `checkCoveragePercent`,

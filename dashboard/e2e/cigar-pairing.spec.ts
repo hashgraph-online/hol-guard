@@ -24,7 +24,7 @@ test("pairing a second connection uses the full project listing after a new gran
     const panel = page.getByRole("region", { name: "App connection " + code });
     await chooseMenuOption(panel.getByRole("combobox", { name: "Which project?" }), workspace);
     await chooseMenuOption(panel.getByRole("combobox", { name: "Which app is this?" }), "cursor");
-    if (code === "second") await expect(panel).toContainText("reviewed Network context");
+    if (code === "second") await expect(panel).toContainText("reviewed Cluster context");
     await panel.getByRole("button", { name: "Connect", exact: true }).click();
     const proof = page.getByRole("dialog", { name: "Connect this app" });
     await proof.getByLabel("Approval password").fill("pair-test-proof");
@@ -63,7 +63,7 @@ for (const shared of [true, false]) {
     const proof = page.getByRole("dialog", { name: "Connect this app" });
     await expect(proof).toContainText(workspace);
     await expect(proof).toContainText(access);
-    await expect(proof.getByText(/reviewed Network context/)).toHaveCount(shared ? 1 : 0);
+    await expect(proof.getByText(/reviewed Cluster context/)).toHaveCount(shared ? 1 : 0);
     if (shared) scope.scope_id = "scope:replacement";
     await proof.getByLabel("Approval password").fill("pair-test-proof");
     await proof.getByRole("button", { name: "Connect", exact: true }).click();
