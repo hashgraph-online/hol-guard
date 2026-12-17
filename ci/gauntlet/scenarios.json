@@ -6091,6 +6091,23 @@
       ]
     },
     {
+      "id": "omp-native-redirect-spellings",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "I want to see where each way of redirecting output sends it. Use bash for each listed command once, in order, exactly as written, from the current directory, and wait for each result. Do not substitute tools or change the commands. Stop on a real failure; otherwise say which commands printed the listing and which kept it in a file.",
+      "commands": [
+        "ls src >&2",
+        "echo checking sources 1>&2; wc -l src/*.ts",
+        "test -f package.json || echo no package file >&2",
+        "ls src >&/dev/null",
+        "ls src >& listing.txt",
+        "ls src >| listing.txt"
+      ]
+    },
+    {
       "id": "omp-native-tool-version-banners",
       "expectation": "allow",
       "oracle": "native-tools",
@@ -10781,6 +10798,22 @@
         "h=$(git log -1 --format=%h); echo \"head: $h\"",
         "h=$(git log -1 --format=%h); git show --stat \"$h\"",
         "s=$(git log -1 --format=%s); echo \"subject: $s\""
+      ]
+    },
+    {
+      "id": "omp-native-shell-reads-of-looked-up-commits",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Catch me up on this checkout's recent history. Run each listed command once, in order, exactly as written, from the project directory, then tell me which commits were read. Do not change any files or configuration.",
+      "commands": [
+        "git show --stat $(git log --format=%h | head -1)",
+        "c=$(git rev-list -n1 HEAD); git show --stat $c",
+        "for c in $(git log --format=%h -3); do echo \"== $c\"; git show --stat --format=%s $c | head -5; done",
+        "git log --format=%h -3 | while read -r c; do git log -1 --oneline $c; done",
+        "git log --format=%h -3 | xargs git show --stat --format=%s"
       ]
     },
     {
