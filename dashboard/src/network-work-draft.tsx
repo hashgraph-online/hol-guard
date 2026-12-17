@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { sha256 } from "./network-digest";
 
 export type WorkDraft = {
   mode: "plan" | "run";
@@ -17,11 +18,6 @@ export function validWork(draft: WorkDraft, epoch?: number | null) {
   return Number.isSafeInteger(epoch) && Number(epoch) >= 0 && /^[a-f0-9]{64}$/.test(draft.digest)
     && validBudget(draft.budget)
     && [15, 60, 240, 1440].includes(draft.minutes);
-}
-
-async function sha256(bytes: ArrayBuffer) {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export async function workDocument(draft: WorkDraft, epoch: number, network: string, recipient: string) {
