@@ -170,6 +170,13 @@ fn write_listed(
             let (from, to) = (spots[piped.child].0, spots.last()?.1);
             let listing = words::listing(&body)?;
             let child = &words[piped.child..];
+            // A newline-separated name can hold a space or begin with `-`,
+            // and `xargs sed` then reads that piece as an option. The name
+            // walk only sees the files present now, so this shape stays
+            // unprojected unless the names are NUL-separated.
+            if !piped.null_separated && unquoted(child.first()?) == "sed" {
+                return None;
+            }
             if listing.null_separated != piped.null_separated
                 || spans.iter().any(|span| span.start < to && from < span.end)
                 || !pipeline[..piped.stage]
