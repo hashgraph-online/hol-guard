@@ -124,6 +124,27 @@ for (const stage of ["encrypt", "workspace-grant"]) {
   });
 }
 
+test("rotating keys during approval stops relay submission", async ({ page }) => {
+  const { calls, note, send, envelope, binding } = await openDraft(page);
+  await page.route("**/agent-network/encrypt", route => route.fulfill({ json: { envelope } }));
+  let hold!: (route: Route) => void;
+  const pending = new Promise<Route>(resolve => { hold = resolve; });
+  await page.route("**/context-assistance/workspace-grant", hold);
+  await send.click();
+  const grant = await pending;
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 4,
+      context_recipients: [{ key_id: "peer", uaid: "uaid:aid:peer" }, { key_id: "new", uaid: "uaid:aid:new" }] }],
+  } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("option", { name: "uaid:aid:new" })).toBeAttached();
+  await grant.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
+    result: { binding, status: { message_id: envelope.message_id } } } });
+  await expect(page.getByText(/Cluster keys changed. Your draft/)).toBeVisible();
+  await expect(note).toHaveValue("Edited check");
+  expect(calls).toEqual([]);
+});
+
 test("a new address during encryption needs fresh review even at the same epoch", async ({ page }) => {
   const { calls, note, send, envelope } = await openDraft(page);
   let hold!: (route: Route) => void;
