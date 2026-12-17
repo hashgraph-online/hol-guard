@@ -82,7 +82,13 @@ def _single_output_containing(marker: str) -> Check:
     return check
 
 
+def _commit_subject(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # tail can succeed after a failed commit. Check the separate git log result.
+    return len(calls) == len(commands) == 4 and read(calls[-1]) == "Document cache checks\n"
+
+
 PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
+    "git-commit-output-lines": _commit_subject,
     "omp-native-shell-cd-quoted-route-folder-then-grep": _quoted_route_grep,
     LINKED_RG_CASE: _linked_rg,
     CLEAN_THEN_BUILD_CASE: _clean_then_build,

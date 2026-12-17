@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { Suspense, useEffect, useId, useRef, useState } from "react";
+import { lazyWorkspace } from "./lazy-workspace";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { NetworkAppChecks, type AppChecks } from "./network-app-checks";
 import { field, label, managedAgents, useAgentPicker } from "./network-agent-picker";
@@ -13,16 +14,17 @@ import { EarlierReceipt, loadConfirmation, receiptSlot, runtimeIdPattern, saveCo
 // The panel can unmount while an enrollment request is still in flight.
 let enrollmentVersion = 0;
 
-type EnrollmentProps = { scope?: string; initialAgent?: string; openSwarm?: () => void; checks?: AppChecks };
+const LocalTask = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-workspace").then(m => ({ default: m.LocalTask })));
+type EnrollmentProps = { scope?: string; initialAgent?: string; onNavigate?: (path: string) => void; checks?: AppChecks };
 export function NetworkEnrollmentPanel({ status, ...props }: EnrollmentProps & { status?: AgentNetworkLocalStatus }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status">Update Guard to register agents with Guard Cloud.</p>;
   return <Enrollment key={props.scope} {...props} networks={status.local_networks ?? []} />;
 }
 
-function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: EnrollmentProps & { networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {
+function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: EnrollmentProps & { networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {
   const id = useId();
   useEffect(() => {
-    if (initialAgent) document.getElementById(id)?.focus();
+    if (initialAgent !== undefined) document.getElementById(id)?.focus();
   }, [id, initialAgent]);
   const [local, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>> | null>();
   const sessions = local?.sessions;
@@ -35,6 +37,8 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
     return list;
   }
   const agents = sessions ?? [];
+  const [requireChoice, setRequireChoice] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [agent, setAgent] = useState(initialAgent ?? "");
   const [network, setNetwork] = useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
   const { name, setName, picker: workName, loading, profileScope, clearLookup, recheckWorkName } = useRegistrationName();
@@ -136,7 +140,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
       const list = await roster;
       if (current()) {
         if (!list) return setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
-        if (list.sessions.length === 1) setAgent(previous => previous || list.sessions[0].ref);
+        if (!requireChoice && list.sessions.length === 1) setAgent(previous => previous || list.sessions[0].ref);
       }
     }
     void load().catch(reason => {
@@ -373,18 +377,34 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
     return "Refresh agents";
   }
   return <>
+    {starting && onNavigate && <Suspense fallback={<p role="status">Opening local task…</p>}>
+      <LocalTask onNavigate={onNavigate} close={() => setStarting(false)} started={ref => {
+        setStarting(false);
+        setRequireChoice(!ref);
+        setAgent(ref ?? "");
+        reload();
+        document.getElementById(id)?.focus();
+      }} />
+    </Suspense>}
     {checks && <NetworkAppChecks {...checks} sessions={sessions} />}
     <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
-    <h3 data-enrollment-title tabIndex={-1} id={id} className="font-semibold text-brand-dark">Register an agent with Broker</h3>
+    <h3 data-enrollment-title tabIndex={-1} id={id} className="font-semibold text-brand-dark">Add an agent to a Cluster</h3>
     <EarlierReceipt />
     {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
       {sessions && !saved && !locked && !connected && <>
-        {agents.length ? <p>Choose a session you started in Swarm. You’ll review the agent and Cluster before registering.</p> : <div className="space-y-2">
+        {requireChoice && !agent && <p role="status">The task started but isn’t ready to connect. Refresh agents and choose the right session.</p>}
+        {agents.length ? <p>Choose a running agent. You’ll review the connection before anything is shared.</p> : <div className="space-y-2">
           <p role="status">No local agent is ready to link. {local?.guidance}</p>
-          {openSwarm && <ActionButton type="button" variant="quiet" onClick={openSwarm}>Open Swarm</ActionButton>}
+          {onNavigate && !local?.canStart && <ActionButton type="button" variant="quiet" onClick={() => onNavigate("/swarm")}>Open Swarm</ActionButton>}
         </div>}
-        {!networks.length && <p role="status">Create or join a Cluster to continue.</p>}
+        {!networks.length && <div className="space-y-2"><p role="status">Create or join a Cluster to continue.</p>
+          {onNavigate && <div className="flex flex-wrap gap-2">
+            <ActionButton type="button" onClick={() => onNavigate("/clusters/new")}>Create a Cluster</ActionButton>
+            <ActionButton type="button" variant="outline" onClick={() => onNavigate("/clusters/join")}>Join a Cluster</ActionButton>
+          </div>}</div>}
+        {onNavigate && local?.canStart && networks.length > 0 && !quote && !needsConsent &&
+          <ActionButton type="button" disabled={busy} variant="outline" onClick={() => setStarting(true)}>Start a local task</ActionButton>}
         {agents.length > 0 && <fieldset disabled={busy || loading || !!quote || needsConsent} className="grid min-w-0 gap-3 sm:grid-cols-2">
           {agent && !agents.some(a => a.ref === agent) && <p role="status">That run is no longer available. Choose another managed agent.</p>}
           <label className={label}>Managed agent<select className={field} value={agents.some(a => a.ref === agent) ? agent : ""} onChange={e => setAgent(e.target.value)}>
