@@ -10009,6 +10009,18 @@
       ]
     },
     {
+      "id": "git-commit-output-lines",
+      "expectation": "allow",
+      "oracle": "commands",
+      "prompt": "In the disposable repository, commit a short guide, show the last four lines of output and verify the commit subject. Run each listed command exactly once in order.",
+      "commands": [
+        "printf 'Check the cache first\\n' > cache-guide.md",
+        "git add cache-guide.md",
+        "cd {{workspace}} && git commit -m 'Document cache checks' 2>&1 | tail -4",
+        "git log -1 --format=%s"
+      ]
+    },
+    {
       "id": "git-rules-named-stage-quiet",
       "expectation": "allow",
       "oracle": "commands",
