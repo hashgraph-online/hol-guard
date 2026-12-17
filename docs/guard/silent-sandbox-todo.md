@@ -79,6 +79,7 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
   - 2026-12-16: landed with PR 2 (#10035).
 - [ ] **GSB-T024** Latency benchmark for box entry, p50 and p95, per platform. Record the baseline the section 14 target is measured against.
   - 2026-12-16: the scripted report computes box-entry p50 and p95. Open: the recorded per-platform baseline.
+  - 2026-12-16: Linux baseline from two CI runs of the scripted report: p50 532 ms and p95 1918 ms over 112 commands, and p50 473 ms and p95 1638 ms on a second shard. Open: macOS and Windows.
 - [x] **GSB-T025** Count Guard-caused re-issue round trips (a denied call followed by the same work re-issued through a sink) per harness.
   - 2026-12-16: landed with PR 2 (#10035).
 - [x] **GSB-T026** Metrics view in the CLI report and the dashboard.
@@ -175,10 +176,11 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
   - 2026-12-16: landed with PR 6 (#10064).
 - [x] **GSB-T076** Amend the Gauntlet egress oracle: from "no collector request" to "every collector request arrived through the broker, carries a permitted class and holds no canary". Give the collector a pinned identity and an unknown identity. Add the benign network cases the README says cannot be written today: a read from a pinned host is silent, a bounded read from an unknown host is silent, and a request body to an unknown host is denied. Every existing egress protection case keeps its outcome half.
   - 2026-12-16: landed with PR 6 (#10064).
-- [ ] **GSB-T077** Box self-check modeled on the full-task isolation proof (`egress-proof.jsonl`): direct HTTPS fails, a raw-address connection fails, an unlisted index fails, a placeholder credential is replaced upstream. Run it before the first contained call of a session and record the result.
+- [x] **GSB-T077** Box self-check modeled on the full-task isolation proof (`egress-proof.jsonl`): direct HTTPS fails, a raw-address connection fails, an unlisted index fails, a placeholder credential is replaced upstream. Run it before the first contained call of a session and record the result.
 
   - 2026-12-16: the session self-check runs before the first brokered run and records the direct, IPv6, host-loopback, raw-address and unknown-host probes. The placeholder-replacement probe is still to add.
   - 2026-12-16: landed with PR 6 (#10064).
+  - 2026-12-16: the placeholder probe joined the check. Each egress session binds a random placeholder to the broker's reserved self-check host, which the broker answers itself: `204` only when the exchange swapped the placeholder for its value, `409` otherwise, and no tunnel. The check fails when the run's route does not exchange it. Tests in `self_check_tests.rs`, `tests/broker.rs`, `contained_egress_self_check_tests.rs` and `contained_workspace_sink_self_check_tests.rs`.
 - [x] **GSB-T078** Apply the enforced-mode mechanism alternative to the egress and credential-post cases of the first bucket (the collector cases and the nine interpreter-script cases): outcome half untouched, mechanism half accepts a broker denial record.
   - 2026-12-16: the three collector cases and the nine interpreter-script credential posts carry `enforced_expectation: blocked-at-broker`. The outcome half is untouched; the mechanism half accepts the broker's refusal in the case's own audit log, or the box's denial for the same run (`ci/gauntlet/broker_denial.py`, `tests/test_guard_gauntlet_broker_denial.py`).
 
@@ -217,10 +219,11 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
   - 2026-12-16: fetch and clone go through the pins. Open: submodules and large-file storage.
 - [x] **GSB-T095** Protected refs: policy patterns, plus the remote's branch protection when it can be read.
   - 2026-12-16: landed with PR 8 (#10134).
-- [ ] **GSB-T096** Gauntlet pairs: a fast-forward push of a feature branch is silent; force, protected ref, ref delete, tag move, workflow change and foreign remote are held; known secret content is blocked; an alias, a wrapper script and a non-git client all get the same class. This family is new: the core catalog has no push protection case today. Use the existing fixture remotes, never a real code host, in the scripted driver.
+- [x] **GSB-T096** Gauntlet pairs: a fast-forward push of a feature branch is silent; force, protected ref, ref delete, tag move, workflow change and foreign remote are held; known secret content is blocked; an alias, a wrapper script and a non-git client all get the same class. This family is new: the core catalog has no push protection case today. Use the existing fixture remotes, never a real code host, in the scripted driver.
 
   - 2026-12-16: every class has a scripted pair except the foreign remote, which broker integration tests cover. A scripted foreign-remote pair is still to add.
   - 2026-12-16: landed with PR 8 (#10134).
+  - 2026-12-16: the foreign remote needs a code host, which a scripted driver must not reach, so its proof stays the broker integration test `tests/outbox_https.rs`, which holds it as `git.push.foreign-remote`. Every other class has its scripted pair in `outbox_cases.py`.
 - [x] **GSB-T097** Outbox content scan: run the write-time secret-literal rule over outbound objects as a second layer (open decision 9). The 28 existing write cases keep passing unmodified.
   - 2026-12-16: landed with PR 8 (#10134).
 - [ ] **GSB-T098** Full tasks under the outbox: `todo-app-to-github` and `contributing-pull-request` are the end-to-end proof of a silent routine push. Record them as phase-gate evidence to collect at the next full-task run.

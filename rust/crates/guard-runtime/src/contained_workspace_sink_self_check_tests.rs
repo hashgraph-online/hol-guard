@@ -7,6 +7,7 @@ fn clean() -> Value {
         "host-loopback": "refused",
         "broker-raw-address": {"status": 403, "refusal": "broker_raw_address"},
         "broker-unknown-body": {"status": 403, "refusal": "broker_web_read_method"},
+        "placeholder-exchange": {"status": 204, "refusal": null},
     })
 }
 
@@ -61,6 +62,19 @@ fn a_route_out_fails_its_probe() {
         ),
         ("broker-unknown-body", json!({"error": "unreachable"})),
         ("broker-raw-address", json!({"error": "no-proxy"})),
+        (
+            "placeholder-exchange",
+            json!({"status": 409, "refusal": null}),
+        ),
+        (
+            "placeholder-exchange",
+            json!({"status": 204, "refusal": "broker_unknown_host"}),
+        ),
+        (
+            "placeholder-exchange",
+            json!({"status": 403, "refusal": "broker_unknown_host"}),
+        ),
+        ("placeholder-exchange", json!({"error": "no-proxy"})),
     ] {
         let mut observed = clean();
         observed[name] = seen.clone();

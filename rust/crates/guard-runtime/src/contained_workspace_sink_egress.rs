@@ -137,6 +137,9 @@ pub(super) struct Egress {
     outbox_remotes: Vec<(String, String)>,
     /// The workspace's `.env` variables, as placeholders or leases.
     secrets: super::secrets::Secrets,
+    /// The placeholder the box self-check sends to the broker's self-check
+    /// host to prove the exchange (GSB-T077).
+    self_check: Option<Zeroizing<String>>,
     /// The Linux route, served once per run: the self-check and the command
     /// share it, and a second listener on the same socket would fail.
     route: std::sync::OnceLock<Option<Value>>,
@@ -181,9 +184,15 @@ impl Egress {
             cloud: cloud::Tools::from_payload(payload),
             outbox_remotes: outbox_remotes(payload),
             secrets: super::secrets::Secrets::from_reply(payload),
+            self_check: self_check_placeholder(payload),
             route: std::sync::OnceLock::new(),
             lease: None,
         })
+    }
+
+    /// The placeholder the box self-check proves the exchange with.
+    pub(super) fn self_check_placeholder(&self) -> Option<&str> {
+        self.self_check.as_ref().map(|text| text.as_str())
     }
 
     /// Write the trust files into the box's temporary directory and point
@@ -455,7 +464,7 @@ pub(super) fn request(
 mod cloud;
 #[path = "contained_workspace_sink_egress_reply.rs"]
 mod reply;
-use reply::{git_ssh_hosts, outbox_remotes, registry_tokens};
+use reply::{git_ssh_hosts, outbox_remotes, registry_tokens, self_check_placeholder};
 
 #[cfg(test)]
 #[path = "contained_workspace_sink_egress_tests.rs"]
