@@ -312,7 +312,7 @@
    "file": "rust/crates/guard-command/src/pretool/git_local_writes_signing.rs",
    "item": "fn pinned_commit -- cfg! expression",
    "cfg": "unix",
-   "body": "6945aaeda247"
+   "body": "61f7b6200982"
   },
   {
    "file": "rust/crates/guard-command/src/pretool/git_probe_repository.rs",
