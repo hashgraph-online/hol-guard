@@ -81,14 +81,7 @@ def confirm_hook_removal(context: HarnessContext, store: GuardStore) -> None:
 
     harnesses, active = _plan_inputs(store)
 
-    def affected() -> str:
-        plans, _ = _verified_scan(context, harnesses, active)
-        return ", ".join(plan.harness for plan in plans) or "no apps"
-
-    require_typed_presence(
-        affected=affected,
-        plan=removal_plan_request(context, harnesses, active),
-    )
+    require_typed_presence(plan=removal_plan_request(context, harnesses, active))
 
 
 def _plan_inputs(store: GuardStore) -> tuple[tuple[str, ...], set[str]]:

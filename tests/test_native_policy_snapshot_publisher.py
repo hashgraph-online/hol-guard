@@ -303,11 +303,7 @@ def test_auto_hook_uses_barrier_without_loading_config_per_request(
             return
 
     monkeypatch.setattr(hook_worker_module, "get_native_policy_snapshot_publisher", lambda _store: _Publisher())
-    monkeypatch.setattr(
-        hook_worker_module,
-        "load_guard_config",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("hook loaded config")),
-    )
+    assert not hasattr(hook_worker_module, "load_guard_config")
     monkeypatch.setattr(hook_worker_module, "review_raw_hook_native", lambda **_kwargs: None)
 
     worker = hook_worker_module.HookWorker(store=GuardStore(tmp_path / "guard-home"))

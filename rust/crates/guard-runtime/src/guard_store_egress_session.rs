@@ -186,9 +186,9 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
     let Some((profile, development_ports)) = gate.for_harness(harness) else {
         return Ok(Some(json!({"enabled": false})));
     };
-    // A policy file that is there and does not load opens no broker: the run
-    // keeps the box's deny-everything network rather than lose the rules.
-    let Ok(effect_policy) = effect_policy_file::load_for(guard_home, profile) else {
+    // A policy file that does not load opens no broker: the box keeps its deny-all network.
+    let Ok(effect_policy) = effect_policy_file::load_on(guard_home, profile, gate.unattended)
+    else {
         return Ok(Some(json!({"enabled": false})));
     };
     let effect_policy = Arc::new(effect_policy);
@@ -311,7 +311,7 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
         // The policy may have changed while this attempt was lending; a
         // session another run opened under the newer rules must not be
         // replaced by one built from the older read.
-        match effect_policy_file::load_for(guard_home, profile) {
+        match effect_policy_file::load_on(guard_home, profile, gate.unattended) {
             Ok(current) if current == *effect_policy => {}
             _ => return Ok(None),
         }

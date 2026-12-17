@@ -168,19 +168,7 @@ class _NativeRouteFixture(HookWorkerNativeMixin):
 
 
 @dataclass
-class _LoadErrorNativeRouteFixture(_NativeRouteFixture):
-    def _load_config(self, _guard_home: Path, _workspace: Path | None) -> object:
-        raise OSError("machine policy unavailable")
-
-
-@dataclass
 class _UnavailableNativeRouteFixture(_NativeRouteFixture):
-    def _review_raw_hook_native(self, **_kwargs: object) -> None:
-        return None
-
-
-@dataclass
-class _UnavailableLoadErrorNativeRouteFixture(_LoadErrorNativeRouteFixture):
     def _review_raw_hook_native(self, **_kwargs: object) -> None:
         return None
 
