@@ -135,6 +135,11 @@ restrictions as the release scan. The check supports one server with
 script enters the container. No dependencies are installed. Use a reviewed
 Linux image with Python at `/usr/local/bin/python3`, no embedded credentials
 and no volumes. Supply its full local image ID. The runner never pulls an image.
+The active Docker context must use a local Unix socket. The runner keeps that
+endpoint through cleanup and requests a private cgroup namespace. It accepts
+Linux images that omit the volume field and rejects declared image volumes.
+Before starting the container it checks that Docker applied the network,
+privilege, read-only root and cgroup settings and attached no persistent mounts.
 
 ```sh
 python -I scripts/scanner_disposable.py \

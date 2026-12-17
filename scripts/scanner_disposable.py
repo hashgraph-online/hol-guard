@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from functools import partial
 from pathlib import Path, PurePosixPath
 
@@ -23,8 +24,10 @@ from codex_plugin_scanner.release_measurement import ReleaseSource
 
 # The operator supplies an audited Linux image ID. No host paths, package
 # installation, Docker socket or environment are passed to the container.
+_DAEMON: ContextVar[str | None] = ContextVar("disposable_daemon", default=None)
 _LIMITS = (
     "--pull=never",
+    "--cgroupns=private",
     "--network=none",
     "--read-only",
     "--cap-drop=ALL",
@@ -110,6 +113,12 @@ def _entrypoint(source: ReleaseSource, manifest: str) -> bytes:
 
 
 async def _start(*args: str):
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
+    daemon = _DAEMON.get()
+    if daemon is not None:
+        env["DOCKER_HOST"] = daemon
+    elif args[:2] != ("context", "inspect"):
+        raise RuntimeError("local daemon required")
     return await asyncio.create_subprocess_exec(
         "docker",
         *args,
@@ -117,7 +126,7 @@ async def _start(*args: str):
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
         limit=65536,
-        env={"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]},
+        env=env,
     )
 
 
@@ -261,9 +270,26 @@ async def isolated_write_session(source: ReleaseSource, manifest: str, root: Pat
     if not re.fullmatch("sha256:[0-9a-f]{64}", image):
         raise ValueError("require an immutable local image")
     script = _entrypoint(source, manifest)
-    volumes = await _docker("image", "inspect", "--format", "{{json .Config.Volumes}}", image)
-    if volumes.strip() != b"null":
-        raise ValueError("image volumes are unsupported")
+    # A local CLI can point to a remote daemon. Keep every operation,
+    # including cleanup, on the same local endpoint for this session.
+    endpoint = await _docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
+    daemon = endpoint.decode().rstrip("\r\n")
+    if not re.fullmatch(r"unix:///[A-Za-z0-9._/ -]+", daemon):
+        raise ValueError("local Docker socket required")
+    previous_context = _DAEMON.set(daemon)
+    try:
+        async with _run_container(script, root, image) as session:
+            yield session
+    finally:
+        _DAEMON.reset(previous_context)
+
+
+@asynccontextmanager
+async def _run_container(script: bytes, root: Path, image: str):
+    # Docker can omit the Volumes key entirely on images without mounts.
+    metadata = await _docker("image", "inspect", "--format", '{{.Os}} {{json (index .Config "Volumes")}}', image)
+    if metadata.strip() != b"linux null":
+        raise ValueError("require a Linux image without volumes")
     # Creation can time out after the daemon reserves the name but before we get an ID.
     container = "guard-probe-" + secrets.token_hex(24)
     try:
@@ -274,6 +300,18 @@ async def isolated_write_session(source: ReleaseSource, manifest: str, root: Pat
         if not re.fullmatch("[0-9a-f]{64}", identifier):
             raise RuntimeError("invalid container")
         container = identifier
+        # Check the effective configuration before starting even the idle process.
+        # The scratch tmpfs is configured separately from persistent mounts.
+        isolation = await _docker(
+            "container",
+            "inspect",
+            "--format",
+            "{{.HostConfig.NetworkMode}} {{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} "
+            "{{.HostConfig.CgroupnsMode}} {{len .Mounts}}",
+            container,
+        )
+        if isolation.strip() != b"none false true private 0":
+            raise RuntimeError("disposable isolation unavailable")
         await _docker("start", container)
         await _docker("exec", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _CHECK)
         process = await _start("exec", "-i", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _BOOT)
