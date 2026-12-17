@@ -203,9 +203,9 @@ the agent for a new link or open the page from the Browser area.
 ### Protocol protection
 
 A browser driver talks to the browser over the DevTools protocol. With protocol protection on, Guard
-starts the driver's browser itself and sits between the two, so it checks every command the driver
-sends as well as the tool call the agent made. A command the approved call does not account for is held,
-and the driver gets an error instead of an answer.
+relays the driver's protocol traffic as well as checking the agent's tool calls. Setup messages are
+handled separately from individual calls. When a command is outside the approved call's scope, Guard
+makes a separate decision. If it blocks the command, the driver gets an error.
 
 It is on by default for the two drivers in the table above, when all of these are true:
 
@@ -215,8 +215,9 @@ It is on by default for the two drivers in the table above, when all of these ar
 - the entry starts exactly the version and options Guard connects, through `npx`.
 - Google Chrome is installed in its standard place.
 
-Guard starts Chrome with a new, empty profile when the driver first connects, and closes it and removes
-that profile when the driver disconnects.
+For browsers Guard starts, it uses a fresh Chrome profile. On normal disconnect, Guard closes that
+browser and tries to remove the profile. If cleanup fails, the folder can remain on disk. Guard does
+not start, close, or remove the profile of a browser you supply yourself.
 
 The Browser area shows one of three states for each connected driver:
 
@@ -238,7 +239,7 @@ Known limits:
 
 - The page reads the settings file, so it says what the next start does. If Chrome then fails to start,
   the driver reports a connection error, and the page still shows the state from the settings.
-- A driver that loses its connection gets a new browser when it connects again, without the old tabs.
+- On reconnect, a Guard-started browser starts with a new profile, without the old tabs.
 - Driver tools that change the browser itself, such as clipboard access or a Lighthouse audit, can be
   held even after you allow the call.
 - Guard checks what the driver sends. It does not yet stop a page that moves itself to another site.

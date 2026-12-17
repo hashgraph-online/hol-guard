@@ -13,10 +13,10 @@ use crate::provider_integration_proof::ProofLedger;
 
 #[path = "browser_driver_connect_entries_tests.rs"]
 mod entries;
-#[path = "browser_driver_connect_routes_restart_tests.rs"]
-mod restart;
 #[path = "browser_driver_connect_routes_protocol_tests.rs"]
 mod protocol;
+#[path = "browser_driver_connect_routes_restart_tests.rs"]
+mod restart;
 
 struct Rig {
     home: tempfile::TempDir,
