@@ -362,7 +362,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 - [ ] **GSB-T163** Non-blocking suggestions from the audit log: pins, roots, rules. Deferred: needs the effect log reader from PR 14.
   - 2026-12-17: `hol-guard effects suggest` proposes a `notify` rule for a relaxable held class and a pin for an unpinned host the broker kept refusing, each only when it repeats at least three times in at least two sessions. It writes nothing. Open: roots, which the effect log cannot propose because it keeps no path.
 - [x] **GSB-T164** Portability test: one policy file gives identical verdicts on at least three harnesses.
-- [ ] **GSB-T165** Dashboard policy view for effect rules. Deferred to the dashboard slice; the policy file is the interface for now.
+- [x] **GSB-T165** Dashboard policy view for effect rules. 2026-12-17: `hol-guard effects policy` and `GET /v1/effects/policy` show the stored rules, the classes each selects, a count of named targets, and each class's default and resulting outcome with and without the strict preset; the dashboard home shows the same view read-only, and a file that does not load is shown with its error code. The file stays the only way to change a rule.
 
 ### PR 16: Harness profiles and the conformance kit
 
