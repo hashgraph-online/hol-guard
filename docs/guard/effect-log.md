@@ -44,6 +44,10 @@ hol-guard effects export
 hol-guard effects suggest [--json]
 ```
 
+The dashboard home, which the Desktop window shows, reads the same summary from
+`GET /v1/effects/sessions` and lists the five most recent sessions: hosts reached, refusals, held
+effects, bytes each way, and paths changed by class. It names no path either.
+
 `suggest` proposes effect policy rules and host pins from what repeats in the log, and changes
 nothing; see [effect policy](effect-policy.md#suggestions).
 

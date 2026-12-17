@@ -345,8 +345,9 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 - [ ] **GSB-T151** Per-call summary of in-box activity: paths touched by class, programs run by identity.
   - 2026-12-16: paths touched by class landed: each contained call in the effect summary lists its journaled paths by class and whether each was created or replaced. Open: programs run by identity, which needs the kernel event capture of GSB-T021.
 - [x] **GSB-T152** S6: a crossing whose record cannot be written does not happen. Test with a full or locked store.
-- [ ] **GSB-T153** Session effect summary in the CLI and Desktop.
+- [x] **GSB-T153** Session effect summary in the CLI and Desktop.
   - 2026-12-16: the CLI summary also carries what each session changed on disk, and names a session that changed files but made no connection by its journal digest. Open: the Desktop view.
+  - 2026-12-17: the Desktop view: the dashboard home lists the most recent sessions from `GET /v1/effects/sessions`, the same summary the CLI prints.
 - [x] **GSB-T154** Privacy-safe export for an organization sink.
 - [x] **GSB-T155** Retention and storage budget from the first version.
 - [x] **GSB-T156** Chain verification command.
