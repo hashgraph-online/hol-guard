@@ -36,7 +36,9 @@ In order, first match wins:
 1. A **bad verdict** in the package verdict cache blocks the artifact, and so does a name and
    version Guard's signed supply-chain bundle blocks. The broker asks the cached bundle the same
    question the hook route asks, so a package the hook route blocks is blocked at fetch too, whether
-   or not the bundle is fresh, and no answer to the review releases it. The bundle only ever
+   or not the bundle is fresh, and no answer to the review releases it. An open session reads the
+   cached bundle again at most every two seconds, so a bundle cached while it is open refuses within
+   that time, and a read that fails keeps the refusals already read. The bundle only ever
    refuses: a missing or unreadable bundle, or one with no entry for a package, changes nothing.
 2. A **lockfile pin** (`package-lock.json`, `bun.lock`, `uv.lock`) passes the artifact when its
    integrity matches and blocks it when it does not.

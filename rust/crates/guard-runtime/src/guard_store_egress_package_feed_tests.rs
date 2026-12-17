@@ -150,3 +150,58 @@ fn a_home_with_no_bundle_holds_as_before() {
     );
     assert_eq!(decision, Decision::Held(HoldReason::Unknown));
 }
+
+#[test]
+fn a_warning_written_another_way_never_hides_a_pypi_block() {
+    let mut warning = entry("pypi", "example-twin", "1.0.0", "warn", "none");
+    warning["riskScore"] = json!(950);
+    let mut twin = bundle();
+    twin["packages"] = json!([
+        entry("pypi", "example-twin", "1", "block", "known"),
+        warning,
+    ]);
+    let feed = from_bundle(&twin).expect("a readable bundle is a feed");
+    assert!(feed.refuses(&artifact(Ecosystem::PyPi, "example-twin", "1")));
+}
+
+fn store_bundle(home: &Path, bundle: Value) {
+    let connection = Connection::open(home.join("guard.db")).unwrap();
+    connection
+        .execute_batch(
+            "create table if not exists sync_state (state_key text primary key, payload_json text not null, updated_at text not null);
+             create table if not exists guard_supply_chain_bundle_cache (workspace_id text primary key, response_json text not null, cached_at text not null);
+             insert or replace into sync_state values ('oauth_local_credentials', '{\"workspace_id\":\"ws-1\"}', 'now');",
+        )
+        .unwrap();
+    connection
+        .execute(
+            "insert or replace into guard_supply_chain_bundle_cache values ('ws-1', ?1, 'now')",
+            [json!({ "bundle": bundle }).to_string()],
+        )
+        .unwrap();
+}
+
+fn stale(live: &Live) {
+    live.state.lock().unwrap().0 = None;
+}
+
+#[test]
+fn an_open_feed_takes_a_bundle_cached_after_it_opened_and_keeps_it_through_a_failed_read() {
+    let home = tempfile::tempdir().unwrap();
+    let evil = artifact(Ecosystem::Npm, "example-evil-widget", "1.0.0");
+    let live = Live::new(home.path());
+    assert!(!live.refuses(&evil), "no bundle yet");
+    store_bundle(home.path(), bundle());
+    // Within the refresh window the last read stands.
+    assert!(!live.refuses(&evil));
+    stale(&live);
+    assert!(live.refuses(&evil), "the newly cached bundle refuses");
+    // A store that cannot be read keeps the refusals already read.
+    std::fs::write(home.path().join("guard.db"), b"not a database").unwrap();
+    stale(&live);
+    assert!(live.refuses(&evil));
+    // A store that holds no bundle drops them.
+    std::fs::remove_file(home.path().join("guard.db")).unwrap();
+    stale(&live);
+    assert!(!live.refuses(&evil));
+}
