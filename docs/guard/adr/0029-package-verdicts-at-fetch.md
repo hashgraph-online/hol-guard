@@ -34,8 +34,9 @@ it last changed the lockfile.
   review, so the download happens through the broker. This applies only when no inherited npm
   setting can move the registry and the runner names a plain registry package, optionally with a
   version: a path, URL, git source, alias or `--package` option keeps its review, and so does a
-  manager's `exec`, which never fetches. With the broker off for the harness, or `package_verdicts`
-  off, the runner keeps its review.
+  manager's `exec`, which never fetches. With the broker off for the harness, `package_verdicts`
+  off, or registry credentials lent (the credential route streams a private registry's tarball
+  back without a verdict), the runner keeps its review.
 
 ### What decides
 

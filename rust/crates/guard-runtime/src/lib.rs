@@ -1789,10 +1789,17 @@ pub fn launch() {
 }
 
 /// Whether the egress broker is in force for `harness` under `guard_home`
-/// and checks package downloads at fetch time.
+/// and checks every package download at fetch time. A broker lending
+/// registry credentials streams those registries' tarballs back without a
+/// verdict, so a runner keeps its review there.
 fn broker_judges_packages(guard_home: &std::path::Path, harness: &str) -> bool {
-    guard_egress_broker::gate::read(guard_home)
-        .is_some_and(|gate| gate.package_verdicts && gate.for_harness(harness).is_some())
+    guard_egress_broker::gate::read(guard_home).is_some_and(|gate| {
+        gate.package_verdicts
+            && gate.for_harness(harness).is_some()
+            && !gate
+                .credentials
+                .contains(&guard_contracts::CredentialFamilyV1::PackageRegistry)
+    })
 }
 
 #[cfg(test)]
