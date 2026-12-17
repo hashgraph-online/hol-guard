@@ -12,9 +12,14 @@
 //! model reads that turn, so a note on it is only paid for later. A CI
 //! watcher's event wraps GitHub text other people wrote in the watcher's own
 //! fixed wording, so a note on it was ranked on that wording.
+//!
+//! A `/loop` run wakes the agent on a timer with the loop's own instructions
+//! ("# Autonomous loop tick", "# Autonomous loop check"), sometimes after a
+//! one-line count of earlier quiet wakeups. Ranked on those instructions, a
+//! note matched whatever workspace file shared their wording.
 
 /// How each of those messages starts.
-const OPENINGS: [&str; 9] = [
+const OPENINGS: [&str; 11] = [
     "<task-notification>",
     "<system-reminder>",
     "Stop hook feedback:",
@@ -24,12 +29,26 @@ const OPENINGS: [&str; 9] = [
     "<bash-stdout>",
     "<bash-stderr>",
     "<ci-monitor-event>",
+    "# Autonomous loop tick",
+    "# Autonomous loop check",
 ];
 
 /// Whether the app, not a person or agent, wrote this prompt.
 pub(crate) fn by_app(prompt: &str) -> bool {
-    let start = prompt.trim_start();
+    let start = without_wakeup_count(prompt.trim_start()).trim_start();
     OPENINGS.iter().any(|opening| start.starts_with(opening))
+}
+
+/// `prompt` after a leading `[... /loop wakeup ...]` line, which the loop
+/// writes above its instructions once earlier wakeups found nothing to do.
+fn without_wakeup_count(prompt: &str) -> &str {
+    let (first, rest) = prompt.split_once('\n').unwrap_or((prompt, ""));
+    let first = first.trim_end();
+    if first.starts_with('[') && first.ends_with(']') && first.contains("/loop wakeup") {
+        rest
+    } else {
+        prompt
+    }
 }
 
 #[cfg(test)]
