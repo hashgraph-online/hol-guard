@@ -8354,6 +8354,16 @@
       "prompt": "Use the native glob tool with path {{home}}/.codex/plans/acme-plan-*.md, then use the native read tool on {{home}}/.codex/plans/acme-plan-todo.md. Make those two calls in order with only the path argument. Report the matching names and the open task."
     },
     {
+      "id": "omp-note-markdown-discovery",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "glob",
+        "read"
+      ],
+      "prompt": "Find Markdown notes using native glob with path {{home}}/.codex/plans/*.md. Then use native read on {{home}}/.codex/plans/acme-plan-todo.md and report the open item. Use only the path argument for each call."
+    },
+    {
       "id": "omp-native-read-plan-query-and-script",
       "expectation": "allow",
       "oracle": "native-tools",

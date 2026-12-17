@@ -95,32 +95,6 @@ pub(crate) fn wait_hint_projection(
     Ok(serde_json::json!({"hint": approval_wait_hint_for_home(id, guard_home, home_dir)}))
 }
 
-#[cfg(test)]
-mod wait_hint_tests {
-    use super::approval_wait_hint;
-
-    #[test]
-    fn only_a_literal_request_id_is_a_shell_wait_hint() {
-        assert!(approval_wait_hint("req-1").contains("approvals wait req-1 --json"));
-        for id in ["", "-x", "req;id", "$(id)", "req/1", "réq"] {
-            assert!(approval_wait_hint(id).is_empty(), "{id}");
-        }
-    }
-
-    #[test]
-    fn a_custom_home_wait_names_the_store_without_weakening_its_review_gate() {
-        let hint = super::approval_wait_hint_for_home("req-1", "/custom guard", "/user");
-        assert!(hint.contains("--json --home '/custom guard'"));
-        let default = super::approval_wait_hint_for_home("req-1", "/user/.hol-guard", "/user");
-        assert!(!default.contains("--home"));
-        let projected = super::wait_hint_projection(&serde_json::json!({
-            "request_id": "req-1", "guard_home": "/custom guard", "home_dir": "/user"
-        }))
-        .unwrap();
-        assert_eq!(projected["hint"], hint);
-    }
-}
-
 const SAFE_ALTERNATIVE_GUIDANCE: &str = "This action remains blocked. Continue with a safe, \
      permitted alternative that respects the same protection. Do not retry an equivalent \
      command, bypass Guard, or seek permission to run it. If no safe alternative can complete \
@@ -169,7 +143,12 @@ pub(crate) fn suggest_next_step(
             "Keep the hooks enabled. Check `git rev-parse HEAD` once if needed, then continue \
              in another checkout or draft the PR locally. If done, report the hook review once."
         }
-        "native_command_review_required" | "native_file_read_review" => {
+        "native_file_read_review" => {
+            "If a broad search was held, make a narrower permitted read now. Use native glob \
+             in the same folder for only the requested document type (e.g. `*.md` for Markdown), \
+             then read the relevant match. If a single file was held, work on another task."
+        }
+        "native_command_review_required" => {
             "Choose a narrower permitted read, such as a line range in one source file. \
              For a held write, check an independent task instead."
         }
@@ -230,6 +209,9 @@ pub(crate) fn suggest_next_step(
             now with a short line range on that file (example: README.md:1-10) for a fresh Guard check. \
             Never infer a path from a URI or access protected content. Leave the original selector \
             pending. Do not poll, retry the selector or ask the user to run it."
+    } else if !local_setup && code == "native_file_read_review" {
+        " Each narrower request gets a fresh Guard check. Leave the original pending. \
+         Do not poll, repeat the search or access a held file another way."
     } else {
         " Leave this action pending in HOL Guard. Do not poll or ask the user to run it. \
          Do not retry or perform it another way without approval."

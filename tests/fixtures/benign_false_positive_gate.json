@@ -22432,6 +22432,34 @@
       "expect": "allow"
     },
     {
+      "id": "omp-note-glob-markdown-only",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/.codex/plans/*.md"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-note-glob-mixed-files",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/.codex/plans/*"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-omp-note-glob-plan-logs",
       "fix_area": "negative",
       "harnesses": [
