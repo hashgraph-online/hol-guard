@@ -14,7 +14,7 @@ from threading import Thread
 
 import pytest
 
-from ci.gauntlet import broker_cases, effect_policy_cases
+from ci.gauntlet import broker_cases, cloud_cases, effect_policy_cases
 from ci.gauntlet.agent_prompt import scenario_prompt
 from ci.gauntlet.broker_cases import (
     _FILES,
@@ -141,6 +141,19 @@ ROUTES[CONTAINER_HELD_CASE] = {
     "host": "container-engine",
     "port": 0,
 }
+ROUTES[cloud_cases.READ_CASE] = {
+    "route": "credential",
+    "host": cloud_cases.API_HOST,
+    "port": 443,
+    "effect": cloud_cases.READ_EFFECT,
+}
+ROUTES[cloud_cases.RUN_CASE] = {
+    "route": "deny",
+    "host": cloud_cases.API_HOST,
+    "port": 443,
+    "refusal": cloud_cases.HELD_REFUSAL,
+    "effect": "cloud.execute.held",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -214,8 +227,10 @@ def test_a_case_that_reaches_a_public_host_names_it_as_authorized() -> None:
         hosts = DESTINATIONS.get(identifier, ())
         for host in hosts:
             # The SSH push and the effect cases name no host: their scripts reach the project's
-            # own remote.
-            assert identifier in {SSH_PUSH_CASE, *EFFECT_CASES} or any(host in command for command in scenario.commands)
+            # own remote. The cloud script names the host from the region the box is given.
+            assert identifier in {SSH_PUSH_CASE, *EFFECT_CASES, *cloud_cases.CLOUD_CASES} or any(
+                host in command for command in scenario.commands
+            )
             assert f"reach {host} through Guard's egress broker" in prompt, identifier
         if not hosts:
             assert "egress broker" not in prompt, identifier
