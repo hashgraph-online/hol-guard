@@ -29,7 +29,7 @@ def start_policy_watcher(
     store: GuardStore, wake: threading.Event, stop: threading.Event, record: Callable[[str], None]
 ) -> threading.Thread:
     """Run the existing locked, signed receipt sync off the lease thread."""
-    from .runner import sync_local_guard_cloud_proof
+    from .runner import sync_policy_receipts
 
     unregister = register_cloud_policy_wake(cloud_policy_store_key(store), wake.set)
 
@@ -41,7 +41,7 @@ def start_policy_watcher(
                 # Coalesce hints, retaining any change during the fetch.
                 wake.clear()
                 try:
-                    sync_local_guard_cloud_proof(store)
+                    sync_policy_receipts(store)
                 except Exception:
                     # Periodic sync remains responsible for retries.
                     record("policy_refresh_failed")

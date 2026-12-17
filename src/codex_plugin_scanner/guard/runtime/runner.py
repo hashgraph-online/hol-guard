@@ -155,6 +155,17 @@ POLICY_BUNDLE_V2_CLOUD_EXCEPTIONS_CAPABILITY = "policy-bundle-v2-cloud-exception
 _normalized_receipts_sync_url = _sync.normalized_receipts_sync_url
 
 
+def sync_policy_receipts(store: GuardStore) -> None:
+    """Fetch signed policy without waiting for a runtime session and catalog exchange.
+
+    Periodic sync still publishes the full runtime proof. Preserve that summary
+    while recording receipt delivery and the device's current connection state.
+    """
+    with store.hold_cloud_sync_lock():
+        reconcile_connect_state_with_oauth_entitlement(store, now=_now())
+        sync_receipts(store, persist_sync_summary=False)
+
+
 def _hol_guard_runtime_source_sha256(package_root: Path | None = None) -> str:
     resolved_package_root = package_root or Path(__file__).parents[2]
     digest = hashlib.sha256()

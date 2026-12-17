@@ -6,6 +6,8 @@ import threading
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from codex_plugin_scanner.guard.runtime.cloud_policy_revision import (
     observe_cloud_policy_revision,
     register_cloud_policy_wake,
@@ -37,7 +39,7 @@ def test_worker_refreshes_only_its_home_and_retains_hints_during_sync(tmp_path, 
             raise RuntimeError("offline")
         done.set()
 
-    monkeypatch.setattr(runner, "sync_local_guard_cloud_proof", sync)
+    monkeypatch.setattr(runner, "sync_policy_receipts", sync)
     host._start_policy_watcher()
     try:
         for home, revision in [(key, None), (key, None), (key + "-other", None), (key + "-other", "v1")]:
@@ -58,6 +60,34 @@ def test_worker_refreshes_only_its_home_and_retains_hints_during_sync(tmp_path, 
     host._policy_wake.clear()
     observe_cloud_policy_revision(key, {"policyRevision": "v4"})
     assert not host._policy_wake.is_set()
+
+
+def test_revision_refresh_keeps_lock_and_entitlement_without_publishing_a_session(monkeypatch):
+    from codex_plugin_scanner.guard.runtime import runner
+
+    lock = threading.Lock()
+    store = SimpleNamespace(hold_cloud_sync_lock=lambda: lock)
+    calls = []
+
+    def reconcile(target, *, now):
+        assert lock.locked() and target is store and now
+        calls.append("entitlement")
+
+    def receipts(target, *, persist_sync_summary):
+        assert lock.locked() and target is store and not persist_sync_summary
+        calls.append("receipts")
+        if len(calls) == 2:
+            raise RuntimeError("offline")
+
+    monkeypatch.setattr(runner, "reconcile_connect_state_with_oauth_entitlement", reconcile)
+    monkeypatch.setattr(runner, "sync_receipts", receipts)
+    monkeypatch.setattr(runner, "sync_runtime_session", lambda *a, **kw: pytest.fail("unexpected session"))
+    with pytest.raises(RuntimeError, match="offline"):
+        runner.sync_policy_receipts(store)
+    assert not lock.locked()
+    runner.sync_policy_receipts(store)
+    assert calls == ["entitlement", "receipts"] * 2
+    assert not lock.locked()
 
 
 def test_lease_hands_both_routes_policy_revision_to_the_observer() -> None:
