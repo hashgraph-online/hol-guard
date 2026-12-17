@@ -277,9 +277,6 @@ def _tool_input(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
 
 @pytest.fixture(scope="module")
 def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[BenignFixture, HookWorker]]:
-    # macOS pytest temp dirs sit under /private/var/folders, where no real HOME
-    # lives and where Guard reviews reads it allows under a real home. Root the
-    # fixture under /tmp as a Linux runner and real developer hosts do.
     root = (
         claim_fixture_root("benign-fp-gate-") if sys.platform == "darwin" else tmp_path_factory.mktemp("benign-fp-gate")
     )
