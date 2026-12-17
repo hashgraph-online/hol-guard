@@ -25,10 +25,10 @@ from .mcp_stdio_protocol import (
     _mcp_probe_input,
     _mcp_probe_messages,
     _mcp_responses_by_id,
-    _mcp_trace_summary,
     _McpDiscoveryPages,
     _tool_inventory,
 )
+from .mcp_stdio_summary import _mcp_trace_summary
 from .verification_case import RuntimeTrace, VerificationCase
 
 MCP_BEHAVIOR_TIMEOUT_SECONDS = 5.0
@@ -166,6 +166,8 @@ def probe_mcp_stdio_server(
         else ()
     )
     advertised_fields = set(capability_names) & set(_DISCOVERY_FIELDS)
+    if "tasks" in pages.requests:
+        advertised_fields.add("tasks")
     required_fields = advertised_fields or {"tools"}
     if "skills" in pages.requests:
         required_fields.add("skills")
@@ -237,9 +239,11 @@ def probe_mcp_stdio_server(
     elif pages.unstable & required_fields:
         methods = ", ".join(f"{field}/list" for field in sorted(pages.unstable & required_fields))
         discovery_message = (
-            f"Check {methods} for repeated names or URIs, changed cache scope or a list change during discovery. "
+            f"Check {methods} for repeated identifiers, changed cache scope or a list change during discovery. "
             "Retry with a stable inventory."
         )
+    elif "tasks" in required_fields - successful_fields:
+        discovery_message = "Check tasks/list metadata, unique task identifiers and pagination on every page"
     elif incomplete_pages:
         discovery_message = "MCP discovery reported additional pages without a complete result"
     elif invalid_lists:
@@ -253,7 +257,7 @@ def probe_mcp_stdio_server(
     inventory = None
     if discovery_complete and "tools" in successful_fields:
         inventory = _tool_inventory(replies, pages.requests["tools"])
-    summary = _mcp_trace_summary(messages, skill_requests, pages.requests["tools"][0], inventory)
+    summary = _mcp_trace_summary(messages, skill_requests, protocol_version, pages.requests["tools"][0], inventory)
     side_effects = (
         "Probe requested read-only discovery and verification of the selected skill"
         if skill_uri is not None

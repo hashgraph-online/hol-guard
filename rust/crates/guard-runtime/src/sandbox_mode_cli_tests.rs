@@ -146,3 +146,26 @@ fn a_directory_past_the_scan_bound_counts_as_no_check() {
     // The newest record may sit past the cut, so no older pass is reported.
     assert_eq!(latest_self_check(home.path(), "codex"), SelfCheck::Unrun);
 }
+
+#[test]
+fn an_offline_pass_never_hides_a_failed_brokered_check() {
+    let home = tempfile::tempdir().expect("home");
+    write_record(home.path(), "brokered.json", "codex", 10, false);
+    let directory = home.path().join(RECORD_DIRECTORY);
+    let offline = |name: &str, checked_at: u64, passed: bool| {
+        let body = json!({
+            "schema": RECORD_SCHEMA,
+            "checked_at": checked_at,
+            "harness": "codex",
+            "passed": passed,
+            "offline": true,
+            "probes": [],
+        });
+        std::fs::write(directory.join(name), body.to_string()).expect("record");
+    };
+    offline("offline-pass.json", 20, true);
+    assert_eq!(latest_self_check(home.path(), "codex"), SelfCheck::Failed);
+    offline("offline-fail.json", 30, false);
+    write_record(home.path(), "brokered-pass.json", "codex", 25, true);
+    assert_eq!(latest_self_check(home.path(), "codex"), SelfCheck::Failed);
+}

@@ -34,8 +34,6 @@ pub const RECEIPT_RUN_IN_PLACE: [&str; 2] = ["omp", "pi"];
 pub enum ShellSwitch {
     /// A variable set through the `env` object of the harness's settings file.
     SettingsEnv(&'static str),
-    /// A key in the harness's own settings.
-    Setting(&'static str),
     /// A variable read from the environment the harness starts in.
     Environment(&'static str),
 }
@@ -47,21 +45,41 @@ pub struct ShellSelection {
     pub switch: ShellSwitch,
 }
 
-/// Harnesses that let Guard choose their shell, as the spike found them.
-pub const SHELL_SELECTION: [ShellSelection; 3] = [
+/// Harnesses that let Guard choose the shell their agent's calls run in.
+/// Oh My Pi has none: its agent's calls run in its embedded shell, and its
+/// `shellPath` setting reaches only the person's own `!` commands.
+pub const SHELL_SELECTION: [ShellSelection; 2] = [
     ShellSelection {
         harness: "claude-code",
         switch: ShellSwitch::SettingsEnv("CLAUDE_CODE_SHELL"),
-    },
-    ShellSelection {
-        harness: "omp",
-        switch: ShellSwitch::Setting("shellPath"),
     },
     ShellSelection {
         harness: "grok",
         switch: ShellSwitch::Environment("GROK_SHELL"),
     },
 ];
+
+/// The variable each harness sets in its shell's environment to the session
+/// id its hooks receive, so the shim takes only a host receipt its own
+/// session's hook issued. Claude Code was checked against a live session.
+/// Grok's
+/// bash tool exports `GROK_SESSION_ID`, checked equal to the session id its
+/// hooks receive in a live session. A harness
+/// with no entry gets no host receipt, and every call it makes through the
+/// shim runs in the box.
+pub const SHELL_SESSION_VARIABLE: [(&str, &str); 2] = [
+    ("claude-code", "CLAUDE_CODE_SESSION_ID"),
+    ("grok", "GROK_SESSION_ID"),
+];
+
+/// The variable naming the session in `harness`'s shell, if it sets one.
+#[must_use]
+pub fn shell_session_variable(harness: &str) -> Option<&'static str> {
+    SHELL_SESSION_VARIABLE
+        .iter()
+        .find(|(name, _)| *name == harness)
+        .map(|(_, variable)| *variable)
+}
 
 /// Harnesses whose open shim checks in ADR 0028 have passed. Install,
 /// repair and uninstall link the shim only for these; every other harness
@@ -138,6 +156,14 @@ mod tests {
             );
         }
         assert_eq!(known_shell_selection("codex"), None);
+        assert_eq!(
+            shell_session_variable("claude-code"),
+            Some("CLAUDE_CODE_SESSION_ID")
+        );
+        assert_eq!(known_shell_selection("omp"), None);
+        assert_eq!(shell_session_variable("omp"), None);
+        assert_eq!(shell_session_variable("grok"), Some("GROK_SESSION_ID"));
+        assert_eq!(shell_session_variable("codex"), None);
         assert_eq!(shim_selection("codex"), None);
     }
 

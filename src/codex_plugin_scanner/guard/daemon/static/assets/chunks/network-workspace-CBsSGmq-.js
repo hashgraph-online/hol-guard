@@ -533,6 +533,17 @@ function checkEarlierEnrollment(legacy_runtime_id) {
 function connectAgentNetworkEnrollment(intent_id, runtime_id, agent_ref) {
   return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
 }
+const noteByteLimit = 32 * 1024;
+const relayContextByteLimit = 60 * 1024;
+const encoder = new TextEncoder();
+function noteSize(text, sender) {
+  const size = encoder.encode(text).length;
+  if (size > noteByteLimit) return { size, fits: false };
+  const documents = [{ id: "x".repeat(105), text, start_line: 1 }];
+  const content = sender ? { sender_v1: { name: sender.name, profile_tag: "a".repeat(64) }, documents } : documents;
+  const sealedBytes = encoder.encode(JSON.stringify(content)).length + 12 + 16;
+  return { size, fits: Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit };
+}
 function sameProject(scope, prior) {
   return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
 }
@@ -548,9 +559,6 @@ const deliveryLabels = {
   peer_verified: "Delivery verified",
   expired: "Expired"
 };
-const noteByteLimit = 32 * 1024;
-const relayContextByteLimit = 60 * 1024;
-const encoder = new TextEncoder();
 function DeliveryDeadline({ value }) {
   if (!value || !Number.isFinite(Date.parse(value))) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600", children: [
@@ -558,13 +566,7 @@ function DeliveryDeadline({ value }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: value, children: new Date(value).toLocaleString() })
   ] });
 }
-function noteFitsRelay(text, sender) {
-  const documents = [{ id: "x".repeat(105), text, start_line: 1 }];
-  const content = sender ? { sender_v1: { name: sender.name, profile_tag: "a".repeat(64) }, documents } : documents;
-  const sealedBytes = encoder.encode(JSON.stringify(content)).length + 12 + 16;
-  return Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit;
-}
-function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }) {
+function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }) {
   const id = reactExports.useId();
   const composer = reactExports.useRef(null);
   const [recipient, setRecipient] = reactExports.useState();
@@ -633,8 +635,16 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     setReview(null);
     setError("Project access changed. Choose a project again to review your draft.");
   }, [project, workspace, binding]);
-  const size = encoder.encode(text).length;
-  const fits = size <= noteByteLimit && noteFitsRelay(text, sender);
+  reactExports.useImperativeHandle(replyRef, () => (target) => {
+    if (busy || confirm || binding || envelope || text || work || loadingNames) return false;
+    setRecipient(target);
+    setSender(void 0);
+    setError(null);
+    setCanceled(false);
+    document.getElementById(id + (workspace ? "-note" : "-project"))?.focus();
+    return true;
+  });
+  const { size, fits } = noteSize(text, sender);
   const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = reactExports.useRef(epoch);
   reactExports.useLayoutEffect(() => {
@@ -963,7 +973,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
             rows: 5,
             maxLength: noteByteLimit,
             "aria-invalid": !fits,
-            "aria-describedby": `${id}-limit`,
+            "aria-describedby": `${id}-privacy ${id}-limit`,
             onChange: (event) => setText(event.target.value),
             className: "resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm"
           }
@@ -1084,6 +1094,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
   const projectsRequest = reactExports.useRef(null);
   const selectId = reactExports.useId();
   const projectPicker = reactExports.useRef(null);
+  const reply = reactExports.useRef(null);
   const restorePicker = reactExports.useRef(false);
   const hasRecipients = recipients.length > 0;
   const scopes = workspaces.filter((scope) => scope.network_context_admission === true);
@@ -1248,6 +1259,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       NetworkContextComposer,
       {
+        replyRef: reply,
         epoch,
         rekeyRequired,
         networkId,
@@ -1292,6 +1304,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       const sender = proposal.verified_source?.sender_key_id;
       const shown = preview?.networkId === networkId && preview.packageId === id && matchesSource(preview, proposal) && !expired && proposal.state === "quarantined";
       const isWork = proposal.package.disclosure_class === "work-request-v1";
+      const destinationDevice = shown && !isWork && recipients.find((r) => r.key_id === sender);
       const work = isWork && shown && currentWork(proposal, preview.work) ? preview.work : null;
       let previewLabel = "Preview evidence";
       let admissionLabel = "Admit to CIGAR";
@@ -1385,7 +1398,14 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
         ] }),
         shown && !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-slate-50 p-3", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm font-medium", children: "Evidence provided by this agent" }),
-          preview.documents.map((document2) => /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm", children: document2.text }, document2.id))
+          preview.documents.map((document2) => /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm", children: document2.text }, document2.id)),
+          destinationDevice && !rekeyRequired && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-1", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null || confirm !== null, onClick: () => {
+              if (!isReviewable(proposal)) return setPreview(null);
+              setError(reply.current?.(destinationDevice) ? null : "Finish your current draft or delivery before replying.");
+            }, children: "Reply to this device" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Start a blank note. Nothing is imported or sent." })
+          ] })
         ] })
       ] }, digest ?? id);
     }),

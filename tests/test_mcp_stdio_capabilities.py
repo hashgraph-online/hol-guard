@@ -6,8 +6,29 @@ import sys
 import pytest
 
 from codex_plugin_scanner.integrations.scanner_subprocess import ScannerProcessResult
-from codex_plugin_scanner.mcp_stdio_protocol import _McpDiscoveryPages
+from codex_plugin_scanner.mcp_stdio_capabilities import valid_list_cache, valid_list_metadata
+from codex_plugin_scanner.mcp_stdio_protocol import _McpDiscoveryPages, _parse_mcp_messages
 from codex_plugin_scanner.mcp_stdio_verification import probe_mcp_stdio_server
+
+
+@pytest.mark.parametrize(
+    ("number", "priority_ok", "size_ok"),
+    [
+        ("0.99999999999999999999", True, True),
+        ("1.00000000000000000001", False, True),
+        ("1e-324", True, True),
+        ("-1e-324", False, False),
+        ("true", False, False),
+        ("1e0", True, True),
+    ],
+)
+def test_resource_numbers_keep_exact_bounds(number, priority_ok, size_ok):
+    message = '{"jsonrpc":"2.0","id":1,"result":' + number + "}"
+    value = _parse_mcp_messages(message)[0]["result"]
+    item = {"name": "readme", "uri": "docs:readme"}
+    assert valid_list_metadata("resources", [{**item, "annotations": {"priority": value}}]) is priority_ok
+    assert valid_list_metadata("resources", [{**item, "size": value}]) is size_ok
+    assert valid_list_cache({"ttlMs": value, "cacheScope": "private"}) is size_ok
 
 
 @pytest.mark.parametrize("version", ["2026-07-28", "2025-11-25"])

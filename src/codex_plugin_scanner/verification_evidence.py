@@ -33,6 +33,10 @@ def redacted_verification_traces(verification: Mapping[str, object] | None) -> l
             not isinstance(item, str) or not public_observation(f"capability:{item}") for item in capabilities
         ):
             continue
+        # Only a legacy stdio listing observes tasks. Extension declarations
+        # and remote reachability cannot establish a task inventory.
+        if "tasks" in capabilities and (transport != "stdio" or protocol != MCP_PROTOCOL_VERSIONS[1]):
+            continue
         if (
             (trace.get("evidenceType", "behavior"), transport) not in _EVIDENCE_TRANSPORTS
             or trace.get("redacted") is not True

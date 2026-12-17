@@ -481,20 +481,7 @@ fn run_workspace_contained(
         run_id: authority.run_id.as_deref(),
         journal: &journal,
     };
-    // A session's first brokered run from this workspace proves the box
-    // first (GSB-T077); a box that fails the check runs with no network.
-    if launch.egress.is_some() {
-        let arguments = authority.arguments;
-        if !self_check::admitted(
-            &launch,
-            &arguments.guard_home,
-            &arguments.harness,
-            session,
-            &root,
-        ) {
-            launch.egress = None;
-        }
-    }
+    self_check::gate(&mut launch, authority.arguments, session, &root)?;
     if let Some(prefix) = &plan.prefix {
         // `prefix && git init && rest`: a failed prefix ends the command.
         let exit_code = launch.contained(&["/bin/sh".into(), "-c".into(), prefix.clone()])?;
