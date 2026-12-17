@@ -7,6 +7,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await openEnabledNetworks(page);
   await page.setViewportSize({ width: 375, height: 812 });
   let sender = "device-0123456789abcdef";
+  let epoch = 3;
   let address = "uaid:aid:first";
   let app = "opencode";
   const writes: string[] = [];
@@ -16,7 +17,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   } } }));
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, desktop_apps: ["muse"], enrollment_auth: "cloud_dpop_v1",
-    local_networks: [{ network_id: "alpha", display_name: "Design",
+    local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: epoch,
       context_recipients: [{ key_id: sender, uaid: address }] }],
   } }));
   const note = { package_id: "note-1", revision: 1, disclosure_class: "summary", expires_at: "2099-01-01T00:00:00Z" };
@@ -81,6 +82,16 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await expect(dialog).toContainText(sender);
   await expect(dialog).toHaveAccessibleDescription(/Design project · Every app/);
   await expect(dialog).not.toContainText(address);
+  epoch++;
+  await page.clock.fastForward(10_100);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Shared draft")).toHaveCount(0);
+  await expect(page.getByText("River", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Preview evidence" }).press("Enter");
+  await expect(page.getByText("Shared draft")).toBeVisible();
+  await admit.press("Enter");
+  await expect(dialog).toContainText(sender);
   sender = "device-fedcba9876543210";
   await page.clock.fastForward(10_100);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
