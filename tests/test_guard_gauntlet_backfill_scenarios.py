@@ -63,6 +63,7 @@ BACKFILLED_CASES = (
     "omp-native-github-reads-by-looked-up-id",
     "omp-native-echo-several-values",
     "omp-native-git-route-read-after-cd",
+    "omp-native-git-route-back-after-cd",
     "omp-native-tool-version-banners",
     "omp-native-shell-tool-named-variables",
     "omp-native-shell-author-named-variables",
