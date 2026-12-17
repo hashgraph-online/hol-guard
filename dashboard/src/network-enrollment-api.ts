@@ -1,4 +1,20 @@
-import { fetchWithGuardAuth } from "./guard-api";
+import { fetchWithGuardAuth, type AgentNetworkJoinInvite } from "./guard-api";
+
+export class NetworkInviteRejected extends Error {}
+
+export async function joinAgentNetwork(invite: AgentNetworkJoinInvite, confirmedOwnerFingerprint: string): Promise<string> {
+  const response = await fetchWithGuardAuth("/v1/agent-network/join", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...invite, confirmed_owner_fingerprint_sha256: confirmedOwnerFingerprint }),
+  });
+  const payload = await response.json();
+  if (response.status === 403 && payload?.error === "network_mls_welcome_invalid") throw new NetworkInviteRejected();
+  if (!response.ok || payload?.state !== "joined" || payload.network_id !== invite.network_id) {
+    throw new Error("Unexpected join receipt");
+  }
+  return invite.network_id;
+}
 
 export type AgentNetworkEnrollmentQuote = {
   profile_scope?: string;
@@ -127,6 +143,6 @@ export function checkEarlierEnrollment(legacy_runtime_id: string): Promise<Agent
   return enrollmentRequest("registration", { legacy_runtime_id });
 }
 
-export function connectAgentNetworkEnrollment(intent_id: string, runtime_id: string, agent_ref?: string): Promise<{ relay_uaid: string; journal_pending?: boolean }> {
+export function connectAgentNetworkEnrollment(intent_id: string, runtime_id: string, agent_ref?: string): Promise<{ runtime_id: string; state: string; relay_uaid: string; journal_pending?: boolean }> {
   return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
 }

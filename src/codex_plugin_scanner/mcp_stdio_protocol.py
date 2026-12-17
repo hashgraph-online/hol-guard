@@ -7,6 +7,7 @@ import json
 import math
 import re
 from decimal import Decimal, InvalidOperation
+from typing import cast
 
 from .guard.strict_json_pairs import unique_json_object
 from .integrations.scanner_subprocess import ScannerProcessResult
@@ -84,15 +85,14 @@ def _finite_number(token: str) -> float:
     value = float(token)
     if not math.isfinite(value):
         raise ValueError("MCP stdio output contains a non-finite number")
-    # A fractional token can round to a whole number (including zero).
-    # Keep the page available for diagnostics but never credit such a duration.
-    if value.is_integer():
-        try:
-            exact = Decimal(token)
-        except InvalidOperation as exc:
-            raise ValueError("MCP stdio number exceeds decimal limits") from exc
-        if exact != exact.to_integral_value():
-            return _RoundedFraction(exact)
+    # Preserve values which would change on a JSON round trip, including
+    # fractional durations that round to whole numbers.
+    try:
+        exact = Decimal(token)
+    except InvalidOperation as exc:
+        raise ValueError("MCP stdio number exceeds decimal limits") from exc
+    if exact != Decimal(repr(value)):
+        return _RoundedFraction(exact)
     return value
 
 
@@ -194,6 +194,30 @@ def _declared_effect(annotations: object) -> str:
     return "unknown"
 
 
+def _contract_bytes(contract: dict[str, object]) -> bytes:
+    """Keep ordinary v1 hashes stable. Bind lost precision to its position in sorted JSON."""
+    encoded = json.dumps(contract, sort_keys=True, separators=(",", ":")).encode("ascii")
+    pending: list[object] = [contract]
+    corrections: list[tuple[int, int, str, int]] = []
+    index = 0
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            fields = cast(dict[str, object], item)
+            pending.extend(fields[key] for key in sorted(fields, reverse=True))
+        elif isinstance(item, list):
+            pending.extend(reversed(cast(list[object], item)))
+        elif isinstance(item, _RoundedFraction):
+            # Never expand the exponent or round to the decimal context precision.
+            sign, digits, exponent = item.exact.as_tuple()
+            coefficient = "".join(map(str, digits)).rstrip("0")
+            corrections.append((index, sign, coefficient, int(exponent) + len(digits) - len(coefficient)))
+        index += 1
+    if corrections:
+        encoded += b"\0" + json.dumps(corrections, separators=(",", ":")).encode("ascii")
+    return encoded
+
+
 def _tool_inventory(replies: dict[int, dict[str, object]], requests: list[int]) -> tuple[str, dict[str, int]]:
     """Summarize a validated, complete list across pages without retaining tool text."""
     contracts = []
@@ -209,8 +233,7 @@ def _tool_inventory(replies: dict[int, dict[str, object]], requests: list[int]) 
                 for key in ("name", "description", "inputSchema", "outputSchema", "annotations", "execution")
                 if key in tool
             }
-            encoded = json.dumps(contract, sort_keys=True, separators=(",", ":")).encode("ascii")
-            contracts.append(hashlib.sha256(encoded).digest())
+            contracts.append(hashlib.sha256(_contract_bytes(contract)).digest())
     digest = hashlib.sha256(b"mcp-tools.v1\0" + b"".join(sorted(contracts)))
     return digest.hexdigest(), counts
 
@@ -353,10 +376,20 @@ class _McpDiscoveryPages:
         return "verified"
 
     def _legacy_ping_replies(self, messages: list[dict[str, object]]) -> list[str]:
-        replies: list[str] = []
+        # Only pending server requests can be cancelled. Client discovery ids
+        # live in the opposite direction and can have the same value.
+        pending: dict[int | str, None] = {}
         for message in messages:
-            if len(self.legacy_ping_ids) >= _MAX_LEGACY_PING_REPLIES:
-                break
+            if message.get("method") == "notifications/cancelled" and "id" not in message:
+                params = message.get("params")
+                if isinstance(params, dict):
+                    cancellation = cast(dict[str, object], params)
+                    if not isinstance(cancellation.get("reason", ""), str):
+                        continue
+                    target = cancellation.get("requestId")
+                    if type(target) is int or isinstance(target, str):
+                        pending.pop(target, None)
+                continue
             if message.get("method") != "ping":
                 continue
             identifier = message.get("id")
@@ -364,9 +397,10 @@ class _McpDiscoveryPages:
                 isinstance(identifier, str) and len(identifier) <= _MAX_PING_ID_LENGTH
             )
             if valid_id and isinstance(identifier, (int, str)) and identifier not in self.legacy_ping_ids:
-                self.legacy_ping_ids.add(identifier)
-                replies.append(_mcp_frame({"jsonrpc": "2.0", "id": identifier, "result": {}}))
-        return replies
+                pending[identifier] = None
+        selected = list(pending)[: _MAX_LEGACY_PING_REPLIES - len(self.legacy_ping_ids)]
+        self.legacy_ping_ids.update(selected)
+        return [_mcp_frame({"jsonrpc": "2.0", "id": key, "result": {}}) for key in selected]
 
     def advance(self, stdout: bytes) -> tuple[bytes, bool]:
         if len(stdout) > _MAX_DISCOVERY_OUTPUT_BYTES:

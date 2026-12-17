@@ -47,7 +47,7 @@ def structured_outage_overlay(
     event_name: str,
     guard_home: Path,
     deadline: float | None,
-    load_config: object | None = None,
+    workspace: Path | None = None,
     projection: object = None,
 ) -> dict[str, object]:
     if deadline is not None and monotonic() >= deadline:
@@ -55,11 +55,14 @@ def structured_outage_overlay(
     if isinstance(projection, dict):
         rendered = ("document", projection)
     else:
+        params = {"event_name": event_name}
+        if workspace is not None:
+            params["workspace"] = str(workspace)
         try:
             rendered = native_render_cli(
                 "structured_outage",
                 harness,
-                {"event_name": event_name},
+                params,
                 guard_home=guard_home,
                 deadline=deadline,
             )
@@ -74,17 +77,8 @@ def structured_outage_overlay(
         overlay = rendered[1]
         if overlay is not None and not overlay:
             native_status = rendered[2] if len(rendered) > 2 else None
-            # Preserve the local GuardConfig floor for an explicitly absent
-            # machine policy. Rust owns native authority status, while this
-            # compatibility check keeps a configured local managed policy
-            # fail-closed when the native loader cannot see it yet.
-            if native_status == "absent" and callable(load_config):
-                try:
-                    configured = load_config()
-                    if getattr(configured, "managed_policy", None) is not None:
-                        return withhold_structured_destination({})
-                except Exception:
-                    return withhold_structured_destination({})
+            if native_status == "absent":
+                return _offline_overlay(harness, event_name)
             return {}
         if overlay is not None:
             return withhold_structured_destination({})

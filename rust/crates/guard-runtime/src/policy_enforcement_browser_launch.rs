@@ -24,15 +24,14 @@
 //! is not in any file the hook reads. The hook decides on the entries the files declare under that
 //! server name, and when they declare none it keeps the review.
 
-use std::fs::File;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use guard_command::hook_adapter_browser::{server_launch, LaunchLookup, ServerLaunch};
 use serde_json::{Map, Value};
 
-/// The largest configuration file the hook reads. A bigger one keeps the review.
-const MAX_CONFIG_BYTES: u64 = 16 * 1024 * 1024;
+#[path = "policy_enforcement_browser_launch_files.rs"]
+mod files;
+use files::{bounded_text, json_object};
 
 /// Environment names that point a browser server at an existing browser or profile.
 /// `CONFIG` names a driver configuration file, which can set any of the others.
@@ -163,6 +162,21 @@ fn declared_entries(
         _ => return None,
     };
     (!entries.is_empty()).then_some(entries)
+}
+
+/// Every server entry `harness` reads in a session at `cwd`, from the user's settings and from
+/// the project's. `None` when one of those files cannot be read.
+pub(crate) fn every_entry(
+    harness: &str,
+    home: &Path,
+    cwd: &Path,
+) -> Option<Vec<Map<String, Value>>> {
+    match harness {
+        "claude-code" => claude_code_entries(home, cwd, &Select::Every),
+        "codex" => codex_entries(home, cwd, &Select::Every),
+        "cursor" => cursor_entries(home, cwd, &Select::Every),
+        _ => None,
+    }
 }
 
 /// A local command launch, or `None` for a remote server, an unreadable entry, a command that
@@ -408,6 +422,8 @@ enum Select<'a> {
     Name(&'a str),
     /// Every entry whose name, with its dashes turned into underscores, is this token.
     Token(String),
+    /// Every entry.
+    Every,
     /// Every entry whose command and arguments, joined by spaces, are this command line.
     Command(&'a str),
 }
@@ -426,7 +442,7 @@ fn push_entries(
         let selected = match select {
             Select::Name(server) => name == server,
             Select::Token(token) => name.replace('-', "_") == *token,
-            Select::Command(_) => true,
+            Select::Every | Select::Command(_) => true,
         };
         if !selected {
             continue;
@@ -462,34 +478,6 @@ fn same_launch(entry: &Map<String, Value>, command: &str) -> Option<bool> {
         Some(_) => return None,
     }
     Some(words.into_iter().eq(command.split_whitespace()))
-}
-
-/// The JSON object a configuration file holds: `Some(None)` when the file does not exist, `None`
-/// when it exists but cannot be read as a JSON object within the size bound.
-fn json_object(path: &Path) -> Option<Option<Map<String, Value>>> {
-    let Some(text) = bounded_text(path)? else {
-        return Some(None);
-    };
-    match serde_json::from_str(&text).ok()? {
-        Value::Object(map) => Some(Some(map)),
-        _ => None,
-    }
-}
-
-fn bounded_text(path: &Path) -> Option<Option<String>> {
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(None),
-        Err(_) => return None,
-    };
-    let mut text = String::new();
-    file.take(MAX_CONFIG_BYTES + 1)
-        .read_to_string(&mut text)
-        .ok()?;
-    if text.len() as u64 > MAX_CONFIG_BYTES {
-        return None;
-    }
-    Some(Some(text))
 }
 
 #[cfg(test)]

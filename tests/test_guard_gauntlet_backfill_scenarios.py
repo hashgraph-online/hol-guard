@@ -37,7 +37,6 @@ BACKFILLED_CASES = (
     "omp-native-ls-missing-name-in-sibling-hidden-folder",
     "omp-native-missing-file-fallback-then-cd-subfolder-status",
     "omp-native-route-folder-bracket-name-reads",
-    *NESTED_PACKAGE_CASES,
     "omp-native-git-worktree-prune-then-list",
     "omp-native-shell-label-then-stdin-size",
     "omp-native-find-files-newer-than-date",
@@ -62,6 +61,7 @@ BACKFILLED_CASES = (
     "omp-native-cd-folder-grep-unmatched-glob",
     "omp-native-github-reads-by-looked-up-id",
     "omp-native-echo-several-values",
+    "omp-native-read-a-file-a-search-listed",
     "omp-native-redirect-spellings",
     "omp-native-git-route-read-after-cd",
     "omp-native-git-route-back-after-cd",
@@ -100,7 +100,6 @@ BACKFILLED_CASES = (
     "omp-native-list-release-archive-members",
     "omp-native-shell-plan-folder-notes",
     "omp-native-git-worktree-add-then-read-new-checkout",
-    WORKTREE_CONFIG_CASE,
 )
 
 

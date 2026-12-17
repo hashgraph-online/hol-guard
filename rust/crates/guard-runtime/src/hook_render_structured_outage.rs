@@ -1,5 +1,6 @@
 use crate::policy_store::PolicySnapshotStore;
 use serde_json::{json, Map, Value};
+use std::path::Path;
 
 pub(super) fn bound(
     harness: &str,
@@ -22,6 +23,7 @@ pub(super) fn render(
     event: &str,
     explicit_view: Option<Value>,
     store: Option<&PolicySnapshotStore>,
+    workspace: Option<&Path>,
 ) -> Value {
     if explicit_view.is_none() {
         if let Some(outage) = bound(harness, event, store) {
@@ -38,15 +40,11 @@ pub(super) fn render(
     } else {
         (None, false, None)
     };
-    let overlay = match native_policy_status {
-        // An explicitly absent machine policy leaves the optional
-        // destination open. Every other native policy result is an
-        // authority failure and must withhold the destination while the
-        // resident is unavailable.
-        Some("absent") => {
-            crate::hook_direct::pi::outage_overlay_without_managed_policy(harness, event)
-        }
-        Some(_) if !binding_known => {
+    if let (Some("absent"), Some(store)) = (native_policy_status, store) {
+        return absent_policy_response(harness, event, store.guard_home(), workspace);
+    }
+    let overlay = match (native_policy_status, store) {
+        (Some(_), _) if !binding_known => {
             crate::hook_direct::pi::outage_overlay_with_binding(harness, event, None, true)
         }
         _ if binding_known => {
@@ -59,6 +57,43 @@ pub(super) fn render(
         payload["native_policy_status"] = Value::String(status.to_owned());
     }
     payload
+}
+
+fn absent_policy_response(
+    harness: &str,
+    event: &str,
+    guard_home: &Path,
+    workspace: Option<&Path>,
+) -> Value {
+    let (overlay, status) = match workspace {
+        Some(workspace) => (
+            absent_policy_overlay(harness, event, guard_home, Some(workspace)),
+            "absent_config_checked",
+        ),
+        // Older workers omit workspace and rely on this exact status to
+        // perform their own workspace-aware config check before delivery.
+        None => (
+            crate::hook_direct::pi::outage_overlay_without_managed_policy(harness, event),
+            "absent",
+        ),
+    };
+    json!({"outcome": "document", "response": overlay, "native_policy_status": status})
+}
+
+fn absent_policy_overlay(
+    harness: &str,
+    event: &str,
+    guard_home: &Path,
+    workspace: Option<&Path>,
+) -> Map<String, Value> {
+    use crate::hook_direct::pi;
+
+    if pi::structured_mediation(harness, event)
+        && crate::guard_config_load::load_under(guard_home, workspace, None).is_err()
+    {
+        return pi::outage_overlay(harness, event, None);
+    }
+    pi::outage_overlay_without_managed_policy(harness, event)
 }
 
 fn native_structured_output_binding() -> (Option<Value>, bool, Option<&'static str>) {
@@ -93,4 +128,48 @@ fn native_structured_output_binding() -> (Option<Value>, bool, Option<&'static s
         true,
         Some("active"),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::package_authority_config::{HOME_CONFIG_FILENAME, WORKSPACE_CONFIG_FILENAMES};
+
+    #[test]
+    fn absent_policy_requires_workspace_before_stamping_checked() {
+        let home = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let legacy = absent_policy_response("omp", "PostToolUse", home.path(), None);
+        assert_eq!(legacy["native_policy_status"], "absent");
+        assert_eq!(legacy["response"], json!({}));
+
+        let checked =
+            absent_policy_response("omp", "PostToolUse", home.path(), Some(workspace.path()));
+        assert_eq!(checked["native_policy_status"], "absent_config_checked");
+        assert_eq!(checked["response"], json!({}));
+    }
+
+    #[test]
+    fn absent_policy_only_leaves_destination_open_with_readable_config() {
+        let home = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let overlay =
+            || absent_policy_overlay("omp", "PostToolUse", home.path(), Some(workspace.path()));
+
+        assert!(overlay().is_empty());
+
+        let project_file = workspace.path().join(WORKSPACE_CONFIG_FILENAMES[1]);
+        std::fs::write(&project_file, "[broken").unwrap();
+        assert_eq!(
+            overlay()["structured_content_mediation"]["action"],
+            "withhold"
+        );
+
+        std::fs::remove_file(project_file).unwrap();
+        std::fs::write(home.path().join(HOME_CONFIG_FILENAME), "[broken").unwrap();
+        assert_eq!(
+            overlay()["structured_content_mediation"]["action"],
+            "withhold"
+        );
+    }
 }

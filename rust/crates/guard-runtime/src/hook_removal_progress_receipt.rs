@@ -8,13 +8,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::{abandoned, absolute, invalid, AbandonedWorkflow, Progress};
+use super::{
+    abandoned, absolute, finish, invalid, AbandonedWorkflow, FinishWorkflow, Progress,
+    UnansweredTarget,
+};
 use crate::runner_authority_op::ERR_INVALID;
 
 #[path = "hook_removal_progress_receipt_files.rs"]
 mod files;
 
 pub(crate) const FEATURE: &str = "native-hook-removal-progress-receipt-v1";
+pub(crate) const INTERRUPTED_FEATURE: &str = "native-hook-removal-interrupted-report-v1";
 const SCHEMA: &str = "hol-guard.hook-removal-progress-receipt.v1";
 const MAX_BYTES: u64 = 1024 * 1024;
 pub(crate) const UNAVAILABLE: &str = "hook_removal_progress_receipt_unavailable";
@@ -27,6 +31,13 @@ pub(crate) struct RecoverWorkflow {
     guard_home: String,
     home: String,
     workspace: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct InterruptedWorkflow {
+    interrupted_workflow: RecoverWorkflow,
+    transport_error: String,
 }
 
 #[derive(Deserialize)]
@@ -205,6 +216,38 @@ pub(crate) fn recover(work: &RecoverWorkflow) -> Result<Value, String> {
         guard_home: work.guard_home.clone(),
         unanswered: None,
     })
+}
+
+/// A completed receipt wins over an unanswered write's transport error.
+pub(crate) fn interrupted(work: &InterruptedWorkflow) -> Result<Value, String> {
+    let prior = &work.interrupted_workflow;
+    let harness = prior.receipt_workflow.next_harness().ok_or_else(invalid)?;
+    if work.transport_error.is_empty() {
+        return Err(invalid());
+    }
+    if let Ok(report) = recover(prior) {
+        return Ok(report);
+    }
+    let unfinished = FinishWorkflow {
+        workflow: prior.receipt_workflow.clone(),
+        home: prior.home.clone(),
+        workspace: prior.workspace.clone(),
+        guard_home: prior.guard_home.clone(),
+        transport_error: Some(work.transport_error.clone()),
+        advancement_error: None,
+        verify_report: false,
+    };
+    match finish(&unfinished) {
+        Ok(report) if report["status"] == "partial" => Ok(report),
+        _ => abandoned(&AbandonedWorkflow {
+            abandoned_workflow: prior.receipt_workflow.clone(),
+            guard_home: prior.guard_home.clone(),
+            unanswered: Some(UnansweredTarget {
+                harness: harness.to_owned(),
+                error: work.transport_error.clone(),
+            }),
+        }),
+    }
 }
 
 fn read_record(receipt: &Receipt, directory: &files::Directory) -> Result<Record, String> {
@@ -407,6 +450,12 @@ mod tests {
             run_command(request.to_string().as_bytes())
                 .map(|bytes| serde_json::from_slice::<Value>(&bytes).unwrap())
         };
+        let interrupted_report =
+            |read: &Value| {
+                recover(&json!({"schema": WIRE_SCHEMA, "op": "finish-report", "finish_report": {
+                "interrupted_workflow": read["finish_report"], "transport_error": "reply lost"
+            }})).unwrap()
+            };
         assert!(recover(&read).is_err());
         let stopped_id = "1123456789abcdef0123456789abcdef";
         let stopped = claim(stopped_id, &state, &guard, &home, None).unwrap();
@@ -424,13 +473,17 @@ mod tests {
         .unwrap();
         read["finish_report"]["receipt_id"] = json!(stopped_id);
         assert!(recover(&read).is_err());
+        assert_eq!(
+            interrupted_report(&read)["harnesses"][1]["adapter_error"],
+            "reply lost"
+        );
         drop(stopped);
         assert!(claim(stopped_id, &state, &guard, &home, None).is_err());
-
         let _lost = dispatch(&step).unwrap();
         assert_eq!(dispatch(&step), Err(UNAVAILABLE));
         read["finish_report"]["receipt_id"] = json!(id);
         let report = recover(&read).unwrap();
+        assert_eq!(interrupted_report(&read), report);
         assert_eq!(report["status"], "partial");
         assert_eq!(
             report["harnesses"][1]["adapter_error"],

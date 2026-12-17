@@ -7,12 +7,15 @@ import {
   browserConnectPath,
   BrowserConnectError,
   confirmBrowserConnect,
+  fetchBrowserDriverRestarts,
   normalizePreview,
+  normalizeRestarts,
   normalizeUpdates,
   parseBrowserConnectPath,
 } from "./browser-connect-api";
 import { DriverUpdateCards, offeredUpdates } from "../browser-area/browser-area-updates";
-import { BrowserConnectPage, ConnectedBody, connectFailureMessage, ReadyBody } from "./browser-connect-page";
+import { DriverRestartCards, watchDriverRestarts } from "../browser-area/browser-area-restarts";
+import { BrowserConnectPage, ConnectedBody, connectFailureMessage, ReadyBody, WroteList } from "./browser-connect-page";
 import { dashboardSessionScope, sessionScopeCanDecide } from "../dashboard-session-scope";
 
 // The page address names one driver and one AI tool, and nothing else.
@@ -178,14 +181,14 @@ const recordBeside = normalizePreview({
 });
 for (const html of [
   render(recordBeside),
-  renderToStaticMarkup(createElement(ConnectedBody, { preview: recordBeside, driverRecorded: true })),
+  renderToStaticMarkup(createElement(ConnectedBody, { preview: recordBeside, driverRecorded: true, wrote: [] })),
 ]) {
   assert.match(html, /leaves your other entries for this driver as they are/);
   assert.match(html, /other: Pin it\./);
   assert.match(html, /Playwright MCP 0\.0\.40, which Guard has not recorded/);
 }
 assert.match(render(recordBeside), /Record this version/);
-const doneAlone = renderToStaticMarkup(createElement(ConnectedBody, { preview: recordPreview, driverRecorded: true }));
+const doneAlone = renderToStaticMarkup(createElement(ConnectedBody, { preview: recordPreview, driverRecorded: true, wrote: [] }));
 assert.match(doneAlone, /is connected to/);
 assert.doesNotMatch(doneAlone, /leaves your other entries/);
 const conflict = render({ action: "conflict", problem: "The file has a different entry named playwright.", challenge: null });
@@ -242,8 +245,15 @@ for (const path of ["/v1/browser/drivers/connect/apply", "/v1/browser/drivers/co
   try {
     for (const recorded of [true, false]) {
       globalThis.fetch = async () => new Response(JSON.stringify({ connected: true, driver_recorded: recorded }), { status: 200 });
-      assert.deepEqual(await confirmBrowserConnect(preview), { driverRecorded: recorded });
+      assert.deepEqual(await confirmBrowserConnect(preview), { driverRecorded: recorded, wrote: [] });
     }
+    // The answer lists what the connect wrote and where.
+    const wroteLines = ["Added the web server in a settings file: npx -y @playwright/mcp@0.0.86 --isolated"];
+    globalThis.fetch = async () => new Response(
+      JSON.stringify({ connected: true, driver_recorded: true, wrote: { lines: wroteLines, changes: [] } }),
+      { status: 200 },
+    );
+    assert.deepEqual(await confirmBrowserConnect(preview), { driverRecorded: true, wrote: wroteLines });
     globalThis.fetch = async () => new Response(
       JSON.stringify({ error: "driver_not_recorded", message: "Guard could not record the driver version. Try again in a moment." }),
       { status: 503 },
@@ -371,6 +381,115 @@ for (const path of ["/v1/browser/drivers/connect/apply", "/v1/browser/drivers/co
     if (hadWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: previousWindow });
     else delete (globalThis as { window?: unknown }).window;
   }
+}
+
+// BP-T023: a connected AI tool still running the server it had before connect gets a restart card.
+{
+  const restarts = normalizeRestarts({
+    connections: [
+      { driver: "browser.playwright-mcp", harness: "claude-code", harness_label: "Claude Code", connected: true,
+        restart: { restart_required: true, message: "Restart Claude Code to finish connecting.", detail: "It is still running an older version." } },
+      { driver: "browser.playwright-mcp", harness: "codex", harness_label: "Codex", connected: true, restart: null },
+      { driver: "browser.chrome-devtools-mcp", harness: "cursor", connected: false },
+      "not a row",
+    ],
+  });
+  assert.deepEqual(restarts, [{
+    driver: "browser.playwright-mcp",
+    harness: "claude-code",
+    harnessLabel: "Claude Code",
+    message: "Restart Claude Code to finish connecting.",
+    detail: "It is still running an older version.",
+  }]);
+  assert.deepEqual(normalizeRestarts(null), []);
+  const card = renderToStaticMarkup(createElement(DriverRestartCards, { restarts }));
+  assert.match(card, /Restart Claude Code to finish connecting\./);
+  assert.match(card, /role="status"/);
+  assert.equal(renderToStaticMarkup(createElement(DriverRestartCards, { restarts: [] })), "");
+}
+
+// An answer that cannot be read is an error, not an empty list that would clear the notice.
+{
+  const storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  const hadWindow = "window" in globalThis;
+  const previousWindow = (globalThis as { window?: unknown }).window;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    location: { origin: "http://localhost:4174", pathname: "/", search: "", hash: "" },
+    sessionStorage: storage, localStorage: storage,
+  } });
+  const previousFetch = globalThis.fetch;
+  try {
+    const answers: Array<[string, number]> = [
+      [JSON.stringify({ connections: [] }), 503],
+      ["not json", 200],
+      ["{}", 200],
+      [JSON.stringify({ connections: "none" }), 200],
+    ];
+    for (const [body, status] of answers) {
+      globalThis.fetch = async () => new Response(body, { status });
+      await assert.rejects(
+        fetchBrowserDriverRestarts(),
+        (error: unknown) => !(error instanceof ReferenceError),
+        `${status} ${body}`,
+      );
+    }
+    globalThis.fetch = async () => new Response(JSON.stringify({ connections: [] }), { status: 200 });
+    assert.deepEqual(await fetchBrowserDriverRestarts(), []);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (hadWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: previousWindow });
+    else delete (globalThis as { window?: unknown }).window;
+  }
+}
+
+// The notice goes away once the AI tool restarted, without reloading the page.
+{
+  const stale = [{ driver: "browser.playwright-mcp", harness: "claude-code", message: "Restart Claude Code.", detail: "Older version." }];
+  const answers: Array<() => Promise<typeof stale>> = [
+    async () => stale,
+    async () => { throw new Error("not reachable"); },
+    async () => [],
+  ];
+  const shown: number[] = [];
+  const listeners: { focus?: () => void; tick?: () => void } = {};
+  let hidden = false;
+  let stopped = 0;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const stop = watchDriverRestarts(
+    () => (answers.shift() ?? (async () => []))(),
+    (rows) => shown.push(rows.length),
+    {
+      onFocus: (listener) => { listeners.focus = listener; return () => { stopped += 1; }; },
+      every: (listener) => { listeners.tick = listener; return () => { stopped += 1; }; },
+      hidden: () => hidden,
+    },
+  );
+  await settle();
+  assert.deepEqual(shown, [1]);
+  // A failed read keeps the notice; a page out of view does not ask.
+  listeners.focus?.();
+  await settle();
+  hidden = true;
+  listeners.tick?.();
+  await settle();
+  assert.deepEqual(shown, [1]);
+  hidden = false;
+  listeners.tick?.();
+  await settle();
+  assert.deepEqual(shown, [1, 0]);
+  listeners.focus?.();
+  stop();
+  await settle();
+  assert.deepEqual(shown, [1, 0]);
+  assert.equal(stopped, 2);
+}
+
+// BP-T025: the connected page lists what Guard changed.
+{
+  const list = renderToStaticMarkup(createElement(WroteList, { lines: ["Created a settings file with the web server: npx -y web@1.0.0"] }));
+  assert.match(list, /What Guard changed/);
+  assert.match(list, /Created a settings file with the web server/);
+  assert.equal(renderToStaticMarkup(createElement(WroteList, { lines: [] })), "");
 }
 
 console.log("browser-connect tests passed");

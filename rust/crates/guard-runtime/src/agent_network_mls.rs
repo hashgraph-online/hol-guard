@@ -387,6 +387,7 @@ impl LocalMlsGroup {
     }
 }
 
+mod invitation;
 #[path = "agent_network_mls_membership.rs"]
 mod membership;
 
@@ -395,13 +396,7 @@ pub fn join_group(
     serialized_welcome: &[u8],
     ratchet_tree: RatchetTree,
 ) -> Result<LocalMlsGroup, String> {
-    let welcome = match MlsMessageIn::tls_deserialize_exact(serialized_welcome)
-        .map_err(|error| format!("deserialize MLS Welcome: {error:?}"))?
-        .extract()
-    {
-        MlsMessageBodyIn::Welcome(welcome) => welcome,
-        _ => return Err("MLS join payload was not a Welcome".to_string()),
-    };
+    let welcome = invitation::decode_welcome(serialized_welcome)?;
     let config = MlsGroupCreateConfig::builder()
         .ciphersuite(AGENT_NETWORK_CIPHERSUITE)
         .build();
@@ -439,7 +434,11 @@ pub fn join_group_from_serialized(
             &GroupId::from_slice(network_id),
         )
         .map_err(|error| format!("verify MLS ratchet tree: {error:?}"))?;
-    join_group(member, serialized_welcome, tree)
+    let joined = join_group(member, serialized_welcome, tree)?;
+    if joined.group.group_id().as_slice() != network_id {
+        return Err("MLS Welcome belongs to a different group".into());
+    }
+    Ok(joined)
 }
 
 pub(crate) fn private_commit_epoch(bytes: &[u8], network_id: &[u8]) -> Option<u64> {

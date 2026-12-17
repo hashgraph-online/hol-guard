@@ -121,7 +121,7 @@ def test_pretool_v2_registers_and_preserves_guard_decisions(tmp_path: Path, exit
     runner = tmp_path / "runner.ts"
     runner.write_text(
         "import plugin, { HolGuardPretoolPlugin } from './plugin';\n"
-        "let handler; let calls = 0; let registered = 0;\n"
+        "let handler; let calls = 0; let registered = 0; let promptHandler;\n"
         "globalThis.guardTestHook = async (directory, payload) => {\n"
         "  calls++;\n"
         "  if (directory !== '/project' || payload.cwd !== '/project' ||\n"
@@ -132,19 +132,117 @@ def test_pretool_v2_registers_and_preserves_guard_decisions(tmp_path: Path, exit
         "if (typeof plugin !== 'object' || plugin.id !== 'hol-guard-pretool' ||\n"
         "    plugin.server !== HolGuardPretoolPlugin)\n"
         "  throw new Error('incorrect entrypoint');\n"
-        "await plugin.setup({ location: { directory: '/project' }, tool: {\n"
-        "  async hook(name, callback) {\n"
+        "const context = { location: { directory: '/project' },\n"
+        "  session: { async hook(name, callback) {\n"
+        "    if (name !== 'prompt') throw new Error('incorrect session hook');\n"
+        "    promptHandler = callback;\n"
+        "  } },\n"
+        "  tool: { async hook(name, callback) {\n"
         "    if (name !== 'execute.before') throw new Error('incorrect hook');\n"
         "    registered++; handler = callback;\n"
-        "  }\n"
-        "} });\n"
-        "if (registered !== 1) throw new Error('duplicate registration');\n"
+        "  } } };\n"
+        "await plugin.setup(context);\n"
+        "if (registered !== 1 || typeof promptHandler !== 'function')\n"
+        "  throw new Error('registration missing');\n"
         "let blocked = false;\n"
         "try { await handler({ tool: 'bash', input: { command: ['pwd'] } }); }\n"
         "catch (error) { blocked = true; }\n"
         f"if (blocked !== {str(exit_code != 0).lower()}) throw new Error('decision lost');\n"
         "await handler({ tool: 'unrelated', input: { command: 'pwd' } });\n"
         "if (calls !== 1) throw new Error('incorrect interception count');\n"
+        "console.log('ok');\n",
+        encoding="utf-8",
+    )
+    completed = subprocess.run([bun, str(runner)], capture_output=True, text=True, timeout=15, check=False)
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip() == "ok"
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_pretool_v2_prompt_hook_joins_the_cigar_note(tmp_path: Path, answered: bool) -> None:
+    """The v2 prompt hook runs CIGAR's lookup and joins its note to the prompt
+    text; a prompt Guard cannot answer goes ahead unchanged."""
+    bun = _bun_executable()
+    if bun is None:
+        pytest.skip("bun not installed")
+    stdout = (
+        json.dumps(
+            {
+                "hookSpecificOutput": {
+                    "additionalContext": "CIGAR: the renderer lives in rust/crates/.../opencode_plugin_render.rs"
+                }
+            }
+        )
+        if answered
+        else ""
+    )
+    source = pretool_plugin_source(_ctx(tmp_path)).replace(
+        "lookup = runGuardHook(", "lookup = globalThis.guardTestHook("
+    )
+    (tmp_path / "plugin.ts").write_text(source, encoding="utf-8")
+    runner = tmp_path / "runner.ts"
+    runner.write_text(
+        "import plugin from './plugin';\n"
+        "let promptHandler;\n"
+        "const lookups = [];\n"
+        "globalThis.guardTestHook = async (directory, payload) => {\n"
+        "  lookups.push({ directory, payload });\n"
+        "  return { exitCode: 0, stdout: " + json.dumps(stdout) + ", stderr: '' };\n"
+        "};\n"
+        "const assertLookup = (lookup, scope) => {\n"
+        "  const payload = lookup.payload;\n"
+        "  const cwd = scope === 'project' ? '/project' : process.cwd();\n"
+        "  if (lookup.directory !== cwd || payload.cwd !== cwd ||\n"
+        "      payload.event !== 'UserPromptSubmit' || payload.prompt !== 'where does the note go?' ||\n"
+        "      payload.guard_prompt_context !== true || payload.session_id !== 'ses_1' ||\n"
+        "      payload.source_scope !== scope)\n"
+        "    throw new Error('incorrect lookup payload: ' + JSON.stringify(lookup));\n"
+        "};\n"
+        "const assertNote = (event) => {\n"
+        f"  const joined = event.prompt.text !== 'where does the note go?';\n"
+        f"  if (joined !== {str(answered).lower()}) throw new Error('note handling wrong');\n"
+        "  if (joined && !event.prompt.text.startsWith('where does the note go?\\n\\nCIGAR:'))\n"
+        "    throw new Error('note not joined after the prompt');\n"
+        "};\n"
+        "await plugin.setup({ location: { directory: '/project' },\n"
+        "  session: { async hook(name, callback) { promptHandler = callback; } },\n"
+        "  tool: { async hook() {} } });\n"
+        "if (typeof promptHandler !== 'function') throw new Error('no prompt hook');\n"
+        "const event = { sessionID: 'ses_1', prompt: { text: 'where does the note go?' } };\n"
+        "await promptHandler(event);\n"
+        "// An empty location directory is a global lookup, not a project one.\n"
+        "await plugin.setup({ location: { directory: '' },\n"
+        "  session: { async hook(name, callback) { promptHandler = callback; } },\n"
+        "  tool: { async hook() {} } });\n"
+        "const globalEvent = { sessionID: 'ses_1', prompt: { text: 'where does the note go?' } };\n"
+        "await promptHandler(globalEvent);\n"
+        "if (lookups.length !== 2) throw new Error('lookup count wrong: ' + lookups.length);\n"
+        "assertLookup(lookups[0], 'project');\n"
+        "assertLookup(lookups[1], 'global');\n"
+        "assertNote(event);\n"
+        "assertNote(globalEvent);\n"
+        "console.log('ok');\n",
+        encoding="utf-8",
+    )
+    completed = subprocess.run([bun, str(runner)], capture_output=True, text=True, timeout=15, check=False)
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip() == "ok"
+
+
+def test_pretool_v2_setup_survives_a_context_without_a_session_domain(tmp_path: Path) -> None:
+    """An OpenCode build whose plugin context lacks the session domain keeps
+    Guard's shell review instead of failing the whole plugin load."""
+    bun = _bun_executable()
+    if bun is None:
+        pytest.skip("bun not installed")
+    (tmp_path / "plugin.ts").write_text(pretool_plugin_source(_ctx(tmp_path)), encoding="utf-8")
+    runner = tmp_path / "runner.ts"
+    runner.write_text(
+        "import plugin from './plugin';\n"
+        "let registered = 0;\n"
+        "await plugin.setup({ location: { directory: '/project' },\n"
+        "  tool: { async hook() { registered++; } } });\n"
+        "if (registered !== 1) throw new Error('tool hook lost');\n"
         "console.log('ok');\n",
         encoding="utf-8",
     )
