@@ -1,6 +1,5 @@
 """Protocol-specific capability validation for MCP stdio discovery."""
 
-import math
 import re
 from datetime import datetime
 
@@ -103,7 +102,7 @@ def _task_timestamp(value: object) -> bool:
 
 
 def _duration(value: object) -> bool:
-    return (type(value) is int or (type(value) is float and math.isfinite(value))) and value >= 0
+    return (type(value) is int or (type(value) is float and value.is_integer())) and value >= 0
 
 
 def valid_task(value: object) -> bool:

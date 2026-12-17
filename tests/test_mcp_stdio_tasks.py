@@ -56,6 +56,8 @@ for line in sys.stdin:
             task["taskId"] = "private-task"
         if mode == "invalid" and cursor:
             task["ttl"] = True
+        if mode == "fractional" and cursor:
+            task["pollInterval"] = 0.5
         message["result"] = {"tasks": [task]}
         if not cursor or mode == "repeated":
             message["result"]["nextCursor"] = "private-next"
@@ -77,6 +79,7 @@ for line in sys.stdin:
         ("legacy", "yes", "normal", True),
         ("legacy", "yes", "tasks-only", True),
         ("legacy", "yes", "invalid", False),
+        ("legacy", "yes", "fractional", False),
         ("legacy", "yes", "duplicate", False),
         ("legacy", "yes", "missing", False),
         ("legacy", "yes", "repeated", False),
@@ -117,6 +120,8 @@ def test_task_discovery(tmp_path, version, advertised, mode, complete):
         {"createdAt": "2026-01-01T12:15:16+01:99"},
         {"createdAt": "2026-01-01T12:15:16+00:00:01"},
         {"ttl": float("inf")},
+        {"ttl": 0.5},
+        {"pollInterval": 1.25},
         {"pollInterval": float("inf")},
         {"lastUpdatedAt": None},
         {"pollInterval": -1},
@@ -131,4 +136,5 @@ def test_malformed_task(change):
         ttl=None,
     )
     assert valid_task(task)
+    assert valid_task({**task, "ttl": 0, "pollInterval": 1000.0})
     assert not valid_task({**task, **change})
