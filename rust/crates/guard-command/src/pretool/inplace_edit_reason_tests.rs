@@ -91,6 +91,8 @@ fn an_xargs_rename_names_the_spellings_that_run_without_review() {
         "rg -l '_reset' tests | xargs sed -i 's/_reset/_reset_impl/g'",
         "grep -rl old src | xargs sed -i.bak 's/old/new/g'",
         "rg -l old src | xargs -r sed -i -e 's/old/new/g'",
+        "rg -l '_reset' --glob '!*.pyc' | xargs sed -i 's/_reset/_reset_impl/g' && rg -n '_reset' src tests docs",
+        "cd src; rg -l old | xargs sed -i 's/old/new/g'",
     ] {
         let (action, code, reason) = decision(command);
         assert_eq!(action, "review", "{command}");

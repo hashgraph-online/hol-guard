@@ -144,8 +144,11 @@ Each is a local check against an installed harness, recorded in the harness prof
 - Claude Code: whether a shell command the person types into the session (not the agent) reaches the
   same shell without a PreToolUse event. If it does, the shim would box the person's own command,
   so the shim is not installed for Claude Code until the profile names a way to tell the two apart.
-- Grok: the shim reads the command from descriptor 5, takes its receipt, and hands the same bytes to
-  bash on descriptor 5 (settled below). Until then Grok keeps the hook rewrite.
+- Grok: a live session through the installed shim, where a call with a receipt runs on the host and
+  one without runs in the box, and the two `-lc` environment probes complete in the box. Built: the
+  shim reads the command from descriptor 5. A known wrapper runs on the host with only its opening
+  read changed to take the command from the first argument; an unknown wrapper runs the command in
+  the box. Until the live check passes, Grok keeps the hook rewrite.
 - OpenCode: whether `SHELL` alone selects the bash tool's shell. The hook rewrite does not need it.
 - Every shim harness, session: a host receipt names the session that issued it, and the shim checks
   it, so another session of the same harness in the same directory cannot take it. Built; Claude
@@ -203,8 +206,8 @@ Each is a local check against an installed harness, recorded in the harness prof
 - Grok 1.0.112 (checked with a one-call print-mode session and a logging shell). Two `-lc`
   environment probes run first. Each tool call then runs as `bash -O extglob -c <wrapper> --`: the
   wrapper reads the command from descriptor 5 and the snapshot from descriptor 3, so the argument
-  list never names the command. Its bash tool exports `GROK_SESSION_ID`, equal to the Grok session
-  its hooks are given.
+  list never names the command. Grok uses a configured shell only when its file is named `bash`. Its
+  bash tool exports `GROK_SESSION_ID`, equal to the Grok session its hooks are given.
 - Kimi Code 0.22.3 (read from the release). Its hook answer is read for `permissionDecision: "deny"`
   and its reason only; no field replaces the input. Its calls keep the receipt.
 

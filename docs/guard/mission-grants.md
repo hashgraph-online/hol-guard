@@ -46,7 +46,9 @@ Some hosts run agents with nobody watching, such as a build machine or a schedul
 
 The flag is off unless the gate file sets it, and a gate file with any other value for it is
 rejected. So an unattended host releases a held class only through a grant issued ahead of time, or
-through an Always allow a person saved earlier. Release by a signed policy is not yet available.
+through an Always allow a person saved earlier. A rule in `effect-policies-v1.json` that relaxes a
+held class does not apply there: the class stays held and is refused. Release by a signed
+organization policy is not yet available.
 
 ## Where grants live
 
