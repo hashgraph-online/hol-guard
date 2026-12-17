@@ -69,6 +69,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
   const projectsRequest = useRef<AbortController | null>(null);
   const selectId = useId();
   const projectPicker = useRef<HTMLSelectElement>(null);
+  const reply = useRef<((target: AgentNetworkContextRecipient) => boolean) | null>(null);
   const restorePicker = useRef(false);
   const hasRecipients = recipients.length > 0;
   const scopes = workspaces.filter((scope) => scope.network_context_admission === true);
@@ -239,7 +240,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
   if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
   if (projectStatus === "unavailable") projectHint = "Saved CIGAR projects are unavailable.";
   return <div className="mt-5 space-y-3">
-    <NetworkContextComposer epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
+    <NetworkContextComposer replyRef={reply} epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
       workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate} />
     {visible.length === 0 && <p className="text-sm text-slate-500">No context packages have arrived in this Cluster.</p>}
     {hasQuarantine && scopes.length > 0 && <div>
@@ -270,6 +271,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       const shown = preview?.networkId === networkId && preview.packageId === id && matchesSource(preview, proposal) && !expired
         && proposal.state === "quarantined";
       const isWork = proposal.package.disclosure_class === "work-request-v1";
+      const destinationDevice = shown && !isWork && recipients.find(r => r.key_id === sender);
       const work = isWork && shown && currentWork(proposal, preview.work) ? preview.work : null;
       let previewLabel = "Preview evidence";
       let admissionLabel = "Admit to CIGAR";
@@ -329,6 +331,13 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
         {shown && !isWork && <div className="mt-3 rounded-lg bg-slate-50 p-3">
           <p className="mb-2 text-sm font-medium">Evidence provided by this agent</p>
           {preview.documents.map((document) => <pre key={document.id} className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm">{document.text}</pre>)}
+          {destinationDevice && !rekeyRequired && <div className="mt-3 space-y-1">
+            <ActionButton variant="quiet" disabled={busy !== null || confirm !== null} onClick={() => {
+              if (!isReviewable(proposal)) return setPreview(null);
+              setError(reply.current?.(destinationDevice) ? null : "Finish your current draft or delivery before replying.");
+            }}>Reply to this device</ActionButton>
+            <p className="text-sm text-slate-600">Start a blank note. Nothing is imported or sent.</p>
+          </div>}
         </div>}
       </div>;
     })}

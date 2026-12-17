@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { AgentNetworkContextApprovalStaleError, fetchWithGuardAuth, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
@@ -7,6 +7,7 @@ import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { initialWork, validWork, workDocument, WorkFields } from "./network-work-draft";
 import { deviceProfiles, type DeviceProfilePage } from "./network-enrollment-api";
 import { profileLabels } from "./network-choice-labels";
+import { noteByteLimit, noteSize } from "./network-note-draft";
 import type { NetworkSenderSelection } from "./guard-api";
 
 type DeliveryState = import("./guard-api").AgentNetworkDeliveryState;
@@ -30,9 +31,6 @@ const deliveryLabels: Record<DeliveryState, string> = {
   peer_verified: "Delivery verified",
   expired: "Expired",
 };
-const noteByteLimit = 32 * 1024;
-const relayContextByteLimit = 60 * 1024;
-const encoder = new TextEncoder();
 
 function DeliveryDeadline({ value }: { value?: string }) {
   if (!value || !Number.isFinite(Date.parse(value))) return null;
@@ -41,16 +39,8 @@ function DeliveryDeadline({ value }: { value?: string }) {
   </p>;
 }
 
-function noteFitsRelay(text: string, sender?: NetworkSenderSelection): boolean {
-  // Mirror context_documents.rs before adding the nonce, authentication tag
-  // and base64 expansion. Only named notes use the signed profile wrapper.
-  const documents = [{ id: "x".repeat(105), text, start_line: 1 }];
-  const content = sender ? { sender_v1: { name: sender.name, profile_tag: "a".repeat(64) }, documents } : documents;
-  const sealedBytes = encoder.encode(JSON.stringify(content)).length + 12 + 16;
-  return Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit;
-}
-
-export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }: {
+export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }: {
+  replyRef?: Ref<(target: AgentNetworkContextRecipient) => boolean>;
   epoch?: number | null;
   rekeyRequired?: boolean;
   networkId: string;
@@ -132,8 +122,16 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
     setReview(null);
     setError("Project access changed. Choose a project again to review your draft.");
   }, [project, workspace, binding]);
-  const size = encoder.encode(text).length;
-  const fits = size <= noteByteLimit && noteFitsRelay(text, sender);
+  useImperativeHandle(replyRef, () => target => {
+    if (busy || confirm || binding || envelope || text || work || loadingNames) return false;
+    setRecipient(target);
+    setSender(undefined);
+    setError(null);
+    setCanceled(false);
+    document.getElementById(id + (workspace ? "-note" : "-project"))?.focus();
+    return true;
+  });
+  const { size, fits } = noteSize(text, sender);
   const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = useRef(epoch);
   useLayoutEffect(() => {
@@ -424,7 +422,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       : <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2" htmlFor={`${id}-note`}>
         Context
         <textarea id={`${id}-note`} value={text} rows={5} maxLength={noteByteLimit} aria-invalid={!fits}
-          aria-describedby={`${id}-limit`} onChange={(event) => setText(event.target.value)}
+          aria-describedby={`${id}-privacy ${id}-limit`} onChange={(event) => setText(event.target.value)}
           className="resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm" />
         <span id={`${id}-limit`} className="text-xs font-normal text-slate-600">
           {fits ? `Expires in 24 hours · ${size.toLocaleString()} of 32,768 bytes` : "This note is too large after encoding. Shorten it or split it into notes."}

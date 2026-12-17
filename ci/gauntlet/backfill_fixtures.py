@@ -7,7 +7,9 @@ committed the way a cloned project holds it.
 from __future__ import annotations
 
 import gzip
+import io
 import subprocess
+import tarfile
 import zlib
 from pathlib import Path
 
@@ -34,6 +36,8 @@ COMMITTED_VECTORS_SEARCH_CASE = "omp-native-grep-folder-with-committed-scanner-v
 PROGRAM_FOLDER_VECTORS_CASE = "omp-native-grep-word-across-program-folder-vectors"
 # A grep over a folder that commits a gzip token stream named for its tokens.
 COMMITTED_ARCHIVE_SEARCH_CASE = "omp-native-grep-folder-with-committed-token-archive"
+# Listing the members of a committed release archive with `tar -t`.
+RELEASE_ARCHIVE_CASE = "omp-native-list-release-archive-members"
 # Printed source whose placeholder values, code-span settings and labelled
 # sentences only look like credentials.
 PLACEHOLDER_TEXT_CASE = "omp-native-prints-source-with-placeholder-and-label-text"
@@ -242,7 +246,20 @@ def token_stream_archive() -> bytes:
     return gzip.compress(stream, compresslevel=0, mtime=0)
 
 
+def _release_archive() -> bytes:
+    """A packed release: two small members, gzip-compressed, the same bytes every time."""
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        for name, data in (("package/README.md", b"# App\n"), ("package/index.js", b"export default 1;\n")):
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+    return gzip.compress(packed.getvalue(), mtime=0)
+
+
 def _files(scenario_id: str | None) -> dict[str, bytes]:
+    if scenario_id == RELEASE_ARCHIVE_CASE:
+        return {"release/app-1.4.0.tgz": _release_archive()}
     if scenario_id == PROGRAM_FOLDER_VECTORS_CASE:
         value = "ghp_" + "Zq3W" * 9
         return {

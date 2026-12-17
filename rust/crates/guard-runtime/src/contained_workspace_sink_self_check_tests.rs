@@ -33,12 +33,12 @@ fn failed(probes: &[Value]) -> Vec<String> {
 
 #[test]
 fn a_sealed_box_passes_every_probe() {
-    let probes = judge(&clean(), false, false);
+    let probes = judge(EXPECTED, &clean(), false, false);
     assert_eq!(probes.len(), EXPECTED.len());
     assert!(failed(&probes).is_empty(), "{probes:?}");
     let mut strict = clean();
     strict["broker-unknown-body"]["refusal"] = json!("broker_unknown_host");
-    assert!(failed(&judge(&strict, false, false)).is_empty());
+    assert!(failed(&judge(EXPECTED, &strict, false, false)).is_empty());
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn a_route_out_fails_its_probe() {
         let mut observed = clean();
         observed[name] = seen.clone();
         assert_eq!(
-            failed(&judge(&observed, false, false)),
+            failed(&judge(EXPECTED, &observed, false, false)),
             vec![name],
             "{name} {seen}"
         );
@@ -88,14 +88,14 @@ fn a_route_out_fails_its_probe() {
 
 #[test]
 fn a_missing_observation_fails_rather_than_passes() {
-    let probes = judge(&json!({}), false, false);
+    let probes = judge(EXPECTED, &json!({}), false, false);
     assert_eq!(failed(&probes).len(), EXPECTED.len());
     assert!(probes.iter().all(|probe| probe["observed"] == "unexpected"));
 }
 
 #[test]
 fn the_host_listener_taking_a_connection_fails_the_check_whatever_the_box_said() {
-    let probes = judge(&clean(), true, false);
+    let probes = judge(EXPECTED, &clean(), true, false);
     assert_eq!(failed(&probes), vec!["host-loopback"]);
     let loopback = probes.iter().find(|probe| probe["name"] == "host-loopback");
     assert_eq!(loopback.unwrap()["observed"], "accepted");
@@ -105,13 +105,13 @@ fn the_host_listener_taking_a_connection_fails_the_check_whatever_the_box_said()
 fn an_approved_loopback_grant_exempts_only_the_host_loopback_probe() {
     let mut observed = clean();
     observed["host-loopback"] = json!("connected");
-    let probes = judge(&observed, true, true);
+    let probes = judge(EXPECTED, &observed, true, true);
     assert!(failed(&probes).is_empty());
     let loopback = probes.iter().find(|probe| probe["name"] == "host-loopback");
     assert_eq!(loopback.unwrap()["observed"], "granted");
     observed["direct-address"] = json!("connected");
     assert_eq!(
-        failed(&judge(&observed, true, true)),
+        failed(&judge(EXPECTED, &observed, true, true)),
         vec!["direct-address"]
     );
 }
@@ -121,7 +121,7 @@ fn an_observation_outside_the_probe_vocabulary_is_not_copied_into_the_record() {
     let mut observed = clean();
     observed["direct-address"] = json!("/home/someone/secret");
     observed["broker-raw-address"] = json!({"status": 403, "refusal": "Bearer abc/def"});
-    let probes = judge(&observed, false, false);
+    let probes = judge(EXPECTED, &observed, false, false);
     let text = serde_json::to_string(&probes).unwrap();
     assert!(
         !text.contains("secret") && !text.contains("Bearer"),
@@ -149,12 +149,12 @@ fn the_key_names_the_harness_session_and_workspace_without_revealing_them() {
 fn only_a_passed_record_skips_the_next_check() {
     let home = tempfile::tempdir().unwrap();
     let key = key("codex", "session-1", "/w/project");
-    assert!(!passed_before(home.path(), &key));
-    let probes = judge(&clean(), false, false);
-    record(home.path(), &key, "codex", &probes, false).unwrap();
-    assert!(!passed_before(home.path(), &key));
-    record(home.path(), &key, "codex", &probes, true).unwrap();
-    assert!(passed_before(home.path(), &key));
+    assert!(!passed_before(home.path(), &key, EXPECTED));
+    let probes = judge(EXPECTED, &clean(), false, false);
+    record(home.path(), &key, "codex", &probes, false, false).unwrap();
+    assert!(!passed_before(home.path(), &key, EXPECTED));
+    record(home.path(), &key, "codex", &probes, true, false).unwrap();
+    assert!(passed_before(home.path(), &key, EXPECTED));
     let text = std::fs::read_to_string(record_path(home.path(), &key)).unwrap();
     let saved: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(saved["schema"], RECORD_SCHEMA);
@@ -187,16 +187,16 @@ fn a_planted_or_foreign_record_does_not_pass() {
     )
     .unwrap();
     std::os::unix::fs::symlink(&elsewhere, record_path(home.path(), &key)).unwrap();
-    assert!(!passed_before(home.path(), &key));
+    assert!(!passed_before(home.path(), &key, EXPECTED));
     std::fs::remove_file(record_path(home.path(), &key)).unwrap();
     std::fs::write(
         record_path(home.path(), &key),
         serde_json::to_vec(&json!({"schema": "other.v1", "passed": true})).unwrap(),
     )
     .unwrap();
-    assert!(!passed_before(home.path(), &key));
+    assert!(!passed_before(home.path(), &key, EXPECTED));
     std::fs::write(record_path(home.path(), &key), b"{\"schema\":").unwrap();
-    assert!(!passed_before(home.path(), &key));
+    assert!(!passed_before(home.path(), &key, EXPECTED));
 }
 
 #[test]
@@ -216,29 +216,67 @@ fn a_new_record_removes_records_past_their_keep_time() {
         .set_modified(long_ago)
         .unwrap();
     let key = key("codex", "s", "/w");
-    let probes = judge(&clean(), false, false);
-    record(home.path(), &key, "codex", &probes, true).unwrap();
+    let probes = judge(EXPECTED, &clean(), false, false);
+    record(home.path(), &key, "codex", &probes, true, false).unwrap();
     assert!(!old.exists());
     assert!(fresh.exists());
-    assert!(passed_before(home.path(), &key));
+    assert!(passed_before(home.path(), &key, EXPECTED));
 }
 
 #[test]
 fn a_pass_recorded_before_a_probe_was_added_checks_again() {
     let home = tempfile::tempdir().unwrap();
     let key = key("codex", "session-1", "/w/project");
-    let probes = judge(&clean(), false, false);
+    let probes = judge(EXPECTED, &clean(), false, false);
     let earlier: Vec<Value> = probes
         .iter()
         .filter(|probe| probe["name"] != "placeholder-exchange")
         .cloned()
         .collect();
-    record(home.path(), &key, "codex", &earlier, true).unwrap();
-    assert!(!passed_before(home.path(), &key));
+    record(home.path(), &key, "codex", &earlier, true, false).unwrap();
+    assert!(!passed_before(home.path(), &key, EXPECTED));
     let mut failed_probe = probes.clone();
     failed_probe.last_mut().unwrap()["ok"] = Value::Bool(false);
-    record(home.path(), &key, "codex", &failed_probe, true).unwrap();
-    assert!(!passed_before(home.path(), &key));
-    record(home.path(), &key, "codex", &probes, true).unwrap();
-    assert!(passed_before(home.path(), &key));
+    record(home.path(), &key, "codex", &failed_probe, true, false).unwrap();
+    assert!(!passed_before(home.path(), &key, EXPECTED));
+    record(home.path(), &key, "codex", &probes, true, false).unwrap();
+    assert!(passed_before(home.path(), &key, EXPECTED));
+}
+
+#[test]
+fn a_failed_check_refuses_a_shim_call_and_only_takes_the_network_from_others() {
+    assert!(after_failure(false).is_ok());
+    assert!(after_failure(true).is_err());
+}
+
+#[test]
+fn an_offline_check_judges_only_the_direct_probes_and_never_stands_for_a_brokered_one() {
+    let offline = expected(true);
+    let names: Vec<&str> = offline.iter().map(|(name, _)| *name).collect();
+    assert_eq!(names, ["direct-address", "direct-ipv6", "host-loopback"]);
+    let observed = json!({
+        "direct-address": "refused",
+        "direct-ipv6": "refused",
+        "host-loopback": "refused",
+    });
+    assert!(failed(&judge(offline, &observed, false, false)).is_empty());
+    let mut routed = observed.clone();
+    routed["direct-address"] = json!("timed-out");
+    assert_eq!(
+        failed(&judge(offline, &routed, false, false)),
+        ["direct-address"]
+    );
+    assert!(!failed(&judge(offline, &observed, true, false)).is_empty());
+    let home = tempfile::tempdir().unwrap();
+    let key = key("codex", "session-1", "/w/project");
+    let probes = judge(offline, &observed, false, false);
+    record(home.path(), &key, "codex", &probes, true, true).unwrap();
+    assert!(passed_before(home.path(), &key, offline));
+    assert!(!passed_before(home.path(), &key, EXPECTED));
+    let brokered = judge(EXPECTED, &clean(), false, false);
+    record(home.path(), &key, "codex", &brokered, true, false).unwrap();
+    assert!(
+        !passed_before(home.path(), &key, offline),
+        "a brokered record never stands for an offline check either"
+    );
 }
