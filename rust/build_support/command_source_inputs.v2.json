@@ -407,6 +407,8 @@
       "src/pretool/chain_literals_expand.rs",
       "src/pretool/chain_literals_gh_endpoint.rs",
       "src/pretool/chain_literals_gh_id.rs",
+      "src/pretool/chain_literals_gh_loops.rs",
+      "src/pretool/chain_literals_gh_printed.rs",
       "src/pretool/chain_literals_gh_text.rs",
       "src/pretool/chain_literals_git_value.rs",
       "src/pretool/chain_literals_home.rs",
