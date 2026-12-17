@@ -140,7 +140,7 @@ fn exchange(
 }
 
 fn lease(credentials: &mut Credentials, value: Zeroizing<String>) -> Outcome {
-    if !credentials.register_known(value.as_bytes()) {
+    if !credentials.register_lease(value.as_bytes()) {
         return Err("too_short");
     }
     Ok((value, Delivery::Lease))
