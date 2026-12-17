@@ -63,7 +63,15 @@ for line in sys.stdin:
             message["result"]["nextCursor"] = "private-next"
     else:
         raise AssertionError(method)
-    print(json.dumps(message), flush=True)
+    payload = json.dumps(message)
+    if method == "tasks/list" and cursor:
+        if mode == "underflow":
+            payload = payload.replace('"ttl": 1000', '"ttl": 1e-324')
+        if mode == "rounded":
+            payload = payload.replace('"ttl": 1000', '"ttl": 1000.00000000000000001')
+        if mode == "exponent":
+            payload = payload.replace('"ttl": 1000', '"ttl": 1.00e3')
+    print(payload, flush=True)
 """
 
 
@@ -80,6 +88,9 @@ for line in sys.stdin:
         ("legacy", "yes", "tasks-only", True),
         ("legacy", "yes", "invalid", False),
         ("legacy", "yes", "fractional", False),
+        ("legacy", "yes", "underflow", False),
+        ("legacy", "yes", "rounded", False),
+        ("legacy", "yes", "exponent", True),
         ("legacy", "yes", "duplicate", False),
         ("legacy", "yes", "missing", False),
         ("legacy", "yes", "repeated", False),

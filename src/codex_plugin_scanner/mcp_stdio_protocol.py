@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import re
+from decimal import Decimal, InvalidOperation
 
 from .guard.strict_json_pairs import unique_json_object
 from .integrations.scanner_subprocess import ScannerProcessResult
@@ -78,10 +79,23 @@ class _DiscoveryValueError(ValueError):
     """A complete value violates the discovery contract."""
 
 
+class _RoundedFraction(float):
+    """Keep a fractional token distinct from a genuine whole float for duration checks."""
+
+
 def _finite_number(token: str) -> float:
     value = float(token)
     if not math.isfinite(value):
         raise ValueError("MCP stdio output contains a non-finite number")
+    # A fractional token can round to a whole number (including zero).
+    # Keep the page available for diagnostics but never credit such a duration.
+    if value.is_integer():
+        try:
+            exact = Decimal(token)
+        except InvalidOperation as exc:
+            raise ValueError("MCP stdio number exceeds decimal limits") from exc
+        if exact != exact.to_integral_value():
+            return _RoundedFraction(value)
     return value
 
 
