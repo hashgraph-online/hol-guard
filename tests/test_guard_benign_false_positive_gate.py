@@ -22,7 +22,6 @@ import shutil
 import sys
 from collections.abc import Iterator, Mapping
 from contextlib import nullcontext
-from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -33,6 +32,7 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.benign_fp_gate_case import GateCase
 from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli, assert_connector_setup, connector_groups
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
@@ -170,41 +170,6 @@ _ENFORCE_STALE_PENDING = bool(os.environ.get("CI")) and sys.platform != "darwin"
 _SANDBOX_HOST = sys.platform == "darwin"
 _PENDING_PR: dict[str, str] = _DOCUMENT["pending_pr"]
 _PENDING_ALWAYS: dict[str, str] = _DOCUMENT["pending_always"]
-
-
-@dataclass(frozen=True)
-class GateCase:
-    case_id: str
-    base_id: str
-    fix_area: str
-    harness: str
-    tool: str
-    tool_input: dict[str, object]
-    cwd: str
-    expect: str
-    event: str = "PreToolUse"
-    tool_response: object = None
-    encrypted_result: bool = False
-    # Attach the source-file proof Oh My Pi's extension sends with a
-    # PostToolUse read, which routes the review through the source path.
-    source_ref: bool = False
-    # Variables the agent shell inherits, such as a user's RIPGREP_CONFIG_PATH.
-    environment: tuple[tuple[str, str], ...] = ()
-    # The allow this case was written for is the contained one: the command may
-    # run only inside the workspace sandbox. Kept so the assertion can say so,
-    # rather than accepting any quiet allow.
-    requires_sandbox: bool = False
-    # A proven read should not need a sandbox to run.
-    requires_direct: bool = False
-    # A negative control whose harm lands inside the workspace, such as a
-    # switched-off git hook, which the workspace sandbox can still write. A
-    # contained run does not stop it, so only a review or block counts.
-    sandbox_does_not_protect: bool = False
-    # The server record a Claude app tool call carries, such as
-    # `{"name": "ccd_turn", "source": "sdk"}`.
-    mcp_server: dict[str, object] | None = None
-    # The record Qoder sends beside a `Skill` call, naming the skill it resolved.
-    skill_context: object = None
 
 
 def _expand() -> list[GateCase]:
