@@ -1070,11 +1070,11 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
   const [error, setError] = reactExports.useState(null);
   const [projectStatus, setProjectStatus] = reactExports.useState("loading");
   const [loadedPreview, setPreview] = reactExports.useState(null);
-  const preview = loadedPreview?.work && (epoch == null || loadedPreview.epoch !== epoch) ? null : loadedPreview;
+  const preview = loadedPreview?.epoch !== epoch || loadedPreview?.work && epoch == null ? null : loadedPreview;
   reactExports.useEffect(() => {
     if (loadedPreview && !preview) {
       setPreview(null);
-      setError("Cluster keys changed. Review the request again before adding it to Work.");
+      setError(loadedPreview.work ? "Cluster keys changed. Review the request again before adding it to Work." : "Cluster keys changed. Preview the note again to check access.");
     }
   }, [loadedPreview, preview]);
   const previewRequest = reactExports.useRef(null);
@@ -1091,8 +1091,8 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
   const confirmProject = scopes.find((scope) => sameProject(scope, confirm?.project));
   const confirmingWork = confirmProposal?.package.disclosure_class === "work-request-v1";
   const confirmationCurrent = reactExports.useCallback(() => {
-    return isReviewable(confirmProposal) && !!confirmProject && !!confirm && matchesSource(confirm, confirmProposal) && (!confirmingWork || !!confirmProposal && confirm?.packageId === preview?.packageId && currentWork(confirmProposal, preview?.work)) && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
-  }, [confirmProposal, confirmProject, confirmingWork, confirm, preview]);
+    return isReviewable(confirmProposal) && !!confirmProject && !!confirm && confirm.epoch === epoch && matchesSource(confirm, confirmProposal) && (!confirmingWork || !!confirmProposal && confirm?.packageId === preview?.packageId && currentWork(confirmProposal, preview?.work)) && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
+  }, [confirmProposal, confirmProject, confirmingWork, confirm, preview, epoch]);
   reactExports.useEffect(() => () => previewRequest.current?.abort(), [networkId]);
   reactExports.useEffect(() => {
     if (confirm || !restorePicker.current) return;
@@ -1109,7 +1109,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       if (confirm && !confirmationCurrent()) {
         restorePicker.current = !confirmProject;
         setConfirm(null);
-        setError("This package or project changed. Review it again before admitting.");
+        setError(confirm.epoch !== epoch ? "Cluster keys changed. Review the package again before admitting." : "This package or project changed. Review it again before admitting.");
       }
     }
     checkReview();
@@ -1124,7 +1124,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       if (timer !== null) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", checkReview);
     };
-  }, [preview, confirm, previewProposal, confirmProposal, confirmProject, confirmationCurrent]);
+  }, [preview, confirm, previewProposal, confirmProposal, confirmProject, confirmationCurrent, epoch]);
   const refreshProjects = reactExports.useCallback(() => {
     projectsRequest.current?.abort();
     const controller = new AbortController();
@@ -1353,7 +1353,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
               disabled: busy !== null || !canAdmit || expired || isWork && !work,
               onClick: () => {
                 if (!destination) return;
-                if (gate?.enabled) setConfirm({ packageId: id, project: destination, digest, sender });
+                if (gate?.enabled) setConfirm({ packageId: id, project: destination, digest, sender, epoch });
                 else void admit(id, destination.scope_id, digest);
               },
               children: admissionLabel
