@@ -14,7 +14,8 @@ def test_macos_gates_require_every_disjoint_shard(node_count):
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     job = workflow["jobs"]["macos-gates"]
     indices = job["strategy"]["matrix"]["shard-index"]
-    assert indices == list(range(12))
+    assert indices == list(range(24))
+    assert job["strategy"]["max-parallel"] == 12
     assert job["strategy"]["fail-fast"] is False
     assert job["timeout-minutes"] == 18
     assert "macos-gates" in workflow["jobs"]["required"]["needs"]
@@ -31,6 +32,7 @@ def test_macos_gates_require_every_disjoint_shard(node_count):
             "test_guard_benign_false_positive_gate.py",
             "test_guard_gauntlet_replay_gate.py",
             "test_guard_command_corpus_benign_allow.py",
+            "test_guard_benign_box_corpus.py",
         )
     )
     assert "set -o pipefail" in command
@@ -41,28 +43,26 @@ def test_macos_gates_require_every_disjoint_shard(node_count):
     partition = next(line for line in command.splitlines() if "| awk " in line)
     expression = partition.split("'", 2)[1]
     nodes = [f"tests/test_gate.py::case_{index:05}" for index in range(node_count)]
-    selected = []
-    for index in indices:
+
+    def partition_nodes(count, index):
         result = subprocess.run(
-            ["awk", "-v", f"n={len(indices)}", "-v", f"i={index}", expression],
+            ["awk", "-v", f"n={count}", "-v", f"i={index}", expression],
             input="\n".join(nodes) + "\n",
             text=True,
             check=True,
             capture_output=True,
         )
-        shard = result.stdout.splitlines()
-        assert shard
-        previous = []
-        for old_index in (index, index + len(indices)):
-            control = subprocess.run(
-                ["awk", "-v", f"n={len(indices) * 2}", "-v", f"i={old_index}", expression],
-                input="\n".join(nodes) + "\n",
-                text=True,
-                check=True,
-                capture_output=True,
-            )
-            previous.extend(control.stdout.splitlines())
-        assert sorted(shard) == sorted(previous)
-        selected.extend(shard)
+        return result.stdout.splitlines()
+
+    selected = []
+    for index in range(12):
+        previous = partition_nodes(12, index)
+        combined = []
+        for new_index in (index, index + 12):
+            shard = partition_nodes(len(indices), new_index)
+            assert 0 < len(shard) <= (len(previous) + 1) // 2
+            combined.extend(shard)
+        assert sorted(combined) == sorted(previous)
+        selected.extend(combined)
     assert len(selected) == len(set(selected)) == len(nodes)
     assert sorted(selected) == nodes

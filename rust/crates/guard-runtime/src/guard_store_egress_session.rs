@@ -25,9 +25,8 @@ use std::time::{Duration, Instant};
 
 use guard_contracts::{CredentialFamilyV1, EffectPolicySet};
 use guard_egress_broker::{
-    code_host, custody, discover, effect_policy_file, gate, registry_pins, registry_verdict,
-    Broker, Config, Context, Exchanges, FileAudit, Host, Parts, Pins, Profile, Session,
-    SystemResolver, Unwritable,
+    code_host, custody, discover, effect_policy_file, gate, Broker, Config, Context, Exchanges,
+    FileAudit, Host, Parts, Pins, Profile, Session, SystemResolver, Unwritable,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -298,6 +297,11 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
             .push(format!("https://{}/", code_host::API_HOST));
     }
     let reserved = reserved_ports(guard_home);
+    // The package pins and the advisory feed read the workspace and the
+    // store, so they are built with the hub unlocked too.
+    let packages = gate.package_verdicts.then(|| {
+        crate::guard_store_egress_package_feed::packages(guard_home, Path::new(workspace))
+    });
     let mut slot = cell.lock().map_err(|_| UNAVAILABLE)?;
     let hub = slot.as_mut().ok_or(UNAVAILABLE)?;
     let now = Instant::now();
@@ -344,9 +348,7 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
                 crate::guard_store_effect_ops::StoreRelease::new(guard_home)
                     .with_unattended(gate.unattended),
             ) as Arc<dyn guard_egress_broker::EffectRelease>),
-            packages: gate
-                .package_verdicts
-                .then(|| package_verdicts(guard_home, Path::new(workspace))),
+            packages,
             effect_policy: effect_policy.clone(),
         };
         let mut session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
@@ -377,15 +379,6 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
         );
     }
     answer(hub, &key, profile, pinned_local).map(Some)
-}
-
-/// The workspace's lockfile pins and the saved package verdicts, read once
-/// when the session opens. A lockfile or cache that cannot be read adds
-/// nothing, so its packages are held rather than passed.
-fn package_verdicts(guard_home: &Path, workspace: &Path) -> Arc<registry_verdict::Packages> {
-    let mut packages = registry_verdict::Packages::new(registry_verdict::DEFAULT_MIN_RELEASE_AGE);
-    registry_pins::load(workspace, guard_home, &mut packages);
-    Arc::new(packages)
 }
 
 /// The sink's reply for the open session `key` names.

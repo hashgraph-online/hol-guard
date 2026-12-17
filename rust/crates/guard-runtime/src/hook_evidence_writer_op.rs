@@ -502,4 +502,4 @@ fn evaluate(request: &HookEvidenceWriterRequestV1) -> Result<Value, WriterError>
 
 #[cfg(test)]
 #[path = "hook_evidence_writer_op_tests.rs"]
-mod tests;
+pub(crate) mod tests;

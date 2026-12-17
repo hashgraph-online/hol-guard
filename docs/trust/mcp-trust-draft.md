@@ -8,6 +8,19 @@ This local draft defines trust attribution for Codex plugin `.mcp.json` configur
 
 The scored subject is one Codex plugin MCP configuration rooted at a plugin directory.
 
+## Remote authorization evidence
+
+Use `plugin-scanner verify <directory> --online --format json` only for endpoints you have permission to check.
+An HTTP 401 or 403 records that the anonymous request was refused. The scanner checks same-origin
+discovery documents without following redirects, sending credentials or requesting a token.
+Malformed JSON at a discovery URL ends that check. A missing document can still lead to the next standard URL.
+
+In the remote trace, `challengeScopeCount` counts distinct permissions requested by a `Bearer` challenge.
+When the resource publishes its supported scopes, `unadvertisedScopeCount` counts requested permissions
+absent from that list. An omitted count means the comparison was unavailable. Check a positive count against
+your server configuration before changing permissions. Scope names stay private. These counts do not
+affect the score. A verified metadata result cannot establish which tokens the server will accept.
+
 ## Scoring profile
 
 - Profile id: `hol-hcs-mcp-trust/baseline`
