@@ -761,6 +761,7 @@
               "evidenceHash": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
               "redacted": {"const": true},
               "timedOut": {"type": "boolean"},
+              "exitCode": {"type": "integer", "minimum": -127, "maximum": 255},
               "capturedStdoutBytes": {"type": "integer", "minimum": 0, "maximum": 262144, "description": "Bytes captured from the reported stdio attempt before summarization."},
               "capturedStderrBytes": {"type": "integer", "minimum": 0, "maximum": 8388608, "description": "Diagnostic bytes retained before redaction. At the limit, more bytes may have been discarded."},
               "discoveryComplete": {"type": "boolean"},
