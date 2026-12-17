@@ -31,9 +31,9 @@ def test_daemon_unavailable_routes_withhold_only_required_structured_content(
     def render(kind, adapter, params, **_transport):
         assert kind == "structured_outage"
         assert adapter == harness
-        assert params == {"event_name": "PostToolUse"}
+        assert params == {"event_name": "PostToolUse", "workspace": str(workspace)}
         overlay = hook_worker_unavailable.withhold_structured_destination({}) if required else {}
-        return "document", overlay
+        return "document", overlay, "active" if required else "absent_config_checked"
 
     # Exercise the separate projection with an older resident's reply shape.
     monkeypatch.setattr(
@@ -218,12 +218,12 @@ def test_offline_worker_uses_native_aliases(monkeypatch, tmp_path):
     assert recorded == ["PostToolUse"]
 
 
-def test_structured_outage_overlay_does_not_read_python_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_structured_outage_overlay_passes_workspace_to_native(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     seen: list[dict[str, object]] = []
 
     def render(kind, harness, params, **_kwargs):
         seen.append({"kind": kind, "harness": harness, "params": params})
-        return "document", {}
+        return "document", {}, "absent_config_checked"
 
     monkeypatch.setattr(hook_worker_unavailable, "native_render_cli", render)
     overlay = hook_worker_unavailable.structured_outage_overlay(
@@ -231,10 +231,16 @@ def test_structured_outage_overlay_does_not_read_python_config(monkeypatch: pyte
         event_name="PostToolUse",
         guard_home=tmp_path,
         deadline=None,
-        load_config=lambda: (_ for _ in ()).throw(AssertionError("python config read")),
+        workspace=tmp_path / "project",
     )
     assert overlay == {}
-    assert seen == [{"kind": "structured_outage", "harness": "pi", "params": {"event_name": "PostToolUse"}}]
+    assert seen == [
+        {
+            "kind": "structured_outage",
+            "harness": "pi",
+            "params": {"event_name": "PostToolUse", "workspace": str(tmp_path / "project")},
+        }
+    ]
 
 
 @pytest.mark.parametrize("required", [False, True])
