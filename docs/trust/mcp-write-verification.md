@@ -137,6 +137,41 @@ probe. Do not retry the write to recover a failed export. Keep the bytes
 private. Authenticate the observer and check the source and manifest
 independently before relying on this record. A package can fabricate JSON.
 
+### Compare file and network activity for a pinned release
+
+Use `compare_release_effects` from the same release binding module when
+your isolated runner can measure activity. Supply independent scan and
+launch snapshots and an async callback under your control.
+
+```python
+comparison = await compare_release_effects(
+    revision=verified_revision,
+    manifest="mcp.json",
+    read_scan_source=read_scan_snapshot,
+    read_launch_source=read_launch_snapshot,
+    observe=collect_in_sandbox,
+    enabled=True,
+)
+```
+
+The callback receives the checked launch snapshot and manifest path.
+It owns isolation, deadlines and cleanup. Return an `ObservedEffects`
+with up to 256 entries per tuple. Record tool names on response, actual
+connections as lowercase origins with explicit ports such as
+`tcp://example.invalid:8080`, and file reads and writes as lowercase SHA-256
+hex digests of exact relative paths. Never infer activity from arguments.
+
+For this local comparison, the server entry can include optional `read`
+and `write` path lists and an `endpoints` list of exact TCP or HTTPS
+origins. These are scanner conventions. Both path lists are needed to
+compare files. An empty list declares no targets. Omitted or ambiguous
+lists leave observed activity unknown. A write match alone establishes
+only that writes were declared. Check the files result for the target.
+
+The callback runs only after identity and freshness checks pass. The
+comparison checks freshness again after collection. The result contains
+category states only. No targets are published and no trust score changes.
+
 ### Compare measurements from another trusted collector
 
 Use the local comparison only with a trusted test harness. Measure the immutable

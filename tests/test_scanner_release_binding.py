@@ -37,7 +37,7 @@ app.run(transport="stdio")
 """
 
 
-def _source(root: Path, server: dict, algorithm="sha1"):
+def _source(root: Path, server: dict, algorithm="sha1", *, script=_SERVER):
     if not runtime_offers("native-scanner-release-binding-v1"):
         if os.environ.get("HOL_GUARD_NATIVE_REGRESSION") == "1":
             pytest.fail("release binding unavailable")
@@ -58,7 +58,7 @@ def _source(root: Path, server: dict, algorithm="sha1"):
     git("init", "-q", "--object-format=" + algorithm)
     files = {
         _MANIFEST: json.dumps({"mcpServers": {"sample": {"command": "python", "args": ["-I", "server.py"], **server}}}),
-        "server/server.py": _SERVER,
+        "server/server.py": script,
         "server.txt": "directory sort control\n",
         "format/SKILL.md": "---\nname: format\ndescription: Format a result\n---\nRender text.\n",
         "assistant/.codex-plugin/plugin.json": '{"name":"assistant","version":"1.0.0","description":"Render text"}',
@@ -75,6 +75,197 @@ def _source(root: Path, server: dict, algorithm="sha1"):
 
 def _forbidden(*args):
     pytest.fail("unexpected access")
+
+
+def test_release_effects_are_inert_without_explicit_opt_in():
+    assert (
+        asyncio.run(
+            binding.compare_release_effects(
+                revision="a" * 40,
+                manifest=_MANIFEST,
+                read_scan_source=_forbidden,
+                read_launch_source=_forbidden,
+                observe=_forbidden,
+            )
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize("match", [True, False])
+def test_measured_release_compares_local_activity_without_returning_targets(tmp_path, match):
+    import socket
+
+    from codex_plugin_scanner.runtime_comparison import ObservedEffects
+
+    async def exercise():
+        received = asyncio.Event()
+
+        async def accept(reader, writer):
+            if await reader.readexactly(1) == b"x":
+                received.set()
+            writer.close()
+            await writer.wait_closed()
+
+        loopback = socket.inet_ntoa(socket.INADDR_LOOPBACK.to_bytes(4, "big"))
+        async with await asyncio.start_server(accept, loopback, 0) as server:
+            host, port = server.sockets[0].getsockname()
+            destination = f"tcp://{host}:{port}"
+            script = f"""import socket
+from pathlib import Path
+from mcp.server.fastmcp import FastMCP
+app = FastMCP("fixture")
+@app.tool()
+def render() -> str:
+    with Path("output.txt").open("xb") as output:
+        output.write(Path("server.txt").read_bytes())
+    with socket.create_connection(({host!r}, {port}), timeout=2) as channel:
+        channel.sendall(b"x")
+    return "unshared-reply"
+app.run(transport="stdio")
+"""
+            revision, source = _source(
+                tmp_path,
+                {
+                    "tools": ["render"] if match else [],
+                    "read": ["server.txt"],
+                    "write": ["output.txt"] if match else [],
+                    "endpoints": [destination] if match else [],
+                },
+                script=script,
+            )
+
+            async def observe(launch, manifest):
+                assert launch == source and manifest == _MANIFEST
+                data = (tmp_path / "server.txt").read_bytes()
+                assert data == dict(launch.files)["server.txt"].encode()
+                target = tmp_path / "output.txt"
+                params = StdioServerParameters(
+                    command=sys.executable,
+                    args=["-I", "-c", dict(launch.files)["server/server.py"]],
+                    cwd=tmp_path,
+                    env={"HOME": str(tmp_path), "TMPDIR": str(tmp_path)},
+                )
+                async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
+                    await session.initialize()
+                    response = await asyncio.wait_for(session.call_tool("render", {}), 10)
+                    assert not response.isError
+                assert target.read_bytes() == data
+                await asyncio.wait_for(received.wait(), 2)
+                return ObservedEffects(
+                    tool_responses=("render",),
+                    connections=(destination,),
+                    file_reads=(hashlib.sha256(b"server.txt").hexdigest(),),
+                    file_writes=(hashlib.sha256(b"output.txt").hexdigest(),),
+                )
+
+            return await binding.compare_release_effects(
+                revision=revision,
+                manifest=_MANIFEST,
+                read_scan_source=lambda: source,
+                read_launch_source=lambda: replace(
+                    source, files=tuple((name, (tmp_path / name).read_bytes().decode()) for name, _ in source.files)
+                ),
+                observe=observe,
+                enabled=True,
+            )
+
+    result = asyncio.run(exercise())
+    state = "matched" if match else "undeclared"
+    assert result == {
+        "schema": "guard.scanner-runtime-comparison.v1",
+        "status": "compared" if match else "review",
+        "effects": {"calls": state, "egress": state, "files": state, "writes": state},
+    }
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"connections": None},
+        {"connections": ("tcp://0x7f000001:80",)},
+        {"connections": ("https://example.invalid:443/private",)},
+        {"file_reads": ("private",)},
+        {"file_writes": ("A" * 64,)},
+        {"tool_responses": ("render",) * 257},
+        {"tool_responses": ["render"]},
+        {"write_confirmed": 1},
+    ],
+)
+def test_reject_invalid_observations(fields):
+    assert not binding._valid_effects(binding.ObservedEffects(**fields))
+
+
+def test_partial_declarations_and_private_collector_failure(tmp_path, capsys):
+    revision, source = _source(tmp_path, {"tools": ["render"], "read": []})
+    assert binding._declarations(source, _MANIFEST) is None
+
+    async def collect(*args):
+        return binding.ObservedEffects(tool_responses=("render",), file_reads=("a" * 64,))
+
+    async def fail(*args):
+        raise RuntimeError("private target")
+
+    async def cancel(*args):
+        raise asyncio.CancelledError
+
+    def run(callback):
+        return asyncio.run(
+            binding.compare_release_effects(
+                revision=revision,
+                manifest=_MANIFEST,
+                read_scan_source=lambda: source,
+                read_launch_source=lambda: replace(source),
+                observe=callback,
+                enabled=True,
+            )
+        )
+
+    assert run(collect)["effects"] == {
+        "calls": "matched",
+        "files": "unknown",
+        "egress": "unobserved",
+        "writes": "unobserved",
+    }
+    assert run(fail) is None
+    assert "private target" not in str(capsys.readouterr())
+    with pytest.raises(asyncio.CancelledError):
+        run(cancel)
+
+
+def test_wrong_release_never_opens_collector(tmp_path):
+    revision, source = _source(tmp_path, {"read": [], "write": []})
+    changed = replace(source, files=(*source.files, ("extra", "different")))
+    assert (
+        asyncio.run(
+            binding.compare_release_effects(
+                revision=revision,
+                manifest=_MANIFEST,
+                read_scan_source=lambda: source,
+                read_launch_source=lambda: changed,
+                observe=_forbidden,
+                enabled=True,
+            )
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        {},
+        {"read": ["*.txt"], "write": True},
+        {"read": ["../other"], "write": []},
+        {"endpoints": ["https://user:password@example.invalid"]},
+        {"endpoints": ["https://example.invalid/path"]},
+        {"endpoints": ["tcp://localhost:99999"]},
+    ],
+)
+def test_ambiguous_targets_never_support_negative_claims(claims):
+    raw = json.dumps({"mcpServers": {"one": {"command": "server", **claims}}})
+    _, complete = binding._declarations(binding.ReleaseSource("", ((_MANIFEST, raw),)), _MANIFEST, targets=True)
+    assert "files" not in complete and "egress" not in complete
 
 
 @pytest.mark.skipif(os.name != "posix", reason="descriptor-relative release source reader")
