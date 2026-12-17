@@ -12,6 +12,11 @@ import type { NetworkSenderSelection } from "./guard-api";
 type DeliveryState = import("./guard-api").AgentNetworkDeliveryState;
 type Delivery = Pick<AgentNetworkPendingContextSend, "binding" | "recipient_uaid" | "message_id">;
 
+export function sameProject(scope: ContextWorkspaceScope, prior?: ContextWorkspaceScope) {
+  return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app
+    && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
+}
+
 function matchesNetwork(binding: unknown, networkId: string): binding is AgentNetworkContextApproval {
   const value = binding as Partial<AgentNetworkContextApproval> | null;
   return value?.network_id === networkId && typeof value.recipient_key_id === "string" &&
@@ -80,7 +85,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       setLoadingNames(false);
     }
   }
-  const [scopeId, setScope] = useState("");
+  const [project, setProject] = useState<ContextWorkspaceScope>();
   const [text, setText] = useState("");
   const [work, setWork] = useState<typeof initialWork | null>(null);
   const [envelope, setEnvelope] = useState<Record<string, unknown> | null>(null);
@@ -115,7 +120,17 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
     setConfirm(false);
     setError("Recipient changed. Choose who should receive your draft again.");
   }, [recipient, chosen, binding, busy]);
-  const workspace = workspaces.find((scope) => scope.scope_id === scopeId);
+  const workspace = workspaces.find((scope) => sameProject(scope, project));
+  const currentProject = useRef(workspace);
+  useLayoutEffect(() => {
+    currentProject.current = workspace;
+    if (!project || workspace) return;
+    setProject(undefined);
+    if (binding) return;
+    resetSend();
+    setConfirm(false);
+    setError("Project access changed. Choose a project again to review your draft.");
+  }, [project, workspace, binding]);
   const size = encoder.encode(text).length;
   const fits = size <= noteByteLimit && noteFitsRelay(text, sender);
   const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
@@ -177,7 +192,9 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   }
 
   async function send(proof?: ContextProof) {
-    if (!canPrepare || !chosen) return;
+    if (!canPrepare || !chosen || !workspace) return;
+    const stillReviewed = () => composer.current && sameProject(workspace, currentProject.current)
+      && currentRecipient.current?.uaid === chosen.uaid && currentRecipient.current.key_id === recipientKeyId;
     setCanceled(false);
     setBusy(true);
     setError(null);
@@ -193,12 +210,12 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
           packageId: crypto.randomUUID(),
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), text,
         };
-        if (!composer.current) return;
+        if (!stillReviewed()) return;
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, sender, ...content }).catch(error => {
           if (sender) throw new DraftError("Guard couldn’t prepare this message. Check your work name, project and Cluster keys. Refresh names if your profile changed.");
           throw error;
         });
-        if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid || currentRecipient.current.key_id !== recipientKeyId) {
+        if (!stillReviewed()) {
           // Encryption can consume the last send before a key update.
           onOutboxChange?.();
           return;
@@ -219,16 +236,17 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         throw new DraftError("Guard couldn’t identify this message. Prepare it again.");
       }
       const approved = await requestContextWorkspace("workspace-grant", {
-        action: "approve_network_context_send", scope_id: scopeId, recipient_uaid: chosen.uaid, envelope: packet,
+        action: "approve_network_context_send", scope_id: workspace.scope_id, recipient_uaid: chosen.uaid, envelope: packet,
       }, proof).catch((failure: unknown) => {
         if (failure instanceof Error && "code" in failure && failure.code === "approval_gate_required") {
           throw new DraftError("Enter your current approval credentials and try again.");
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
       });
-      if (!composer.current) {
+      if (!stillReviewed()) {
         // The approval can outlive this form. Refresh without starting delivery.
         onOutboxChange?.();
+        if (composer.current) setError("Access changed during approval. Check pending sends before retrying.");
         return;
       }
       const status = approved.status as { message_id?: unknown } | undefined;
@@ -353,7 +371,10 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       </label>
       <label className="grid min-w-0 gap-1 text-sm font-medium text-brand-dark" htmlFor={`${id}-project`}>
         CIGAR project
-        <select id={`${id}-project`} value={scopeId} onChange={(event) => setScope(event.target.value)}
+        <select id={`${id}-project`} value={workspace?.scope_id ?? ""} onChange={(event) => {
+          setProject(workspaces.find(scope => scope.scope_id === event.target.value));
+          setError(null);
+        }}
           className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm">
           <option value="">Choose a project</option>
           {workspaces.map((scope) => <option key={scope.scope_id} value={scope.scope_id}>{scope.workspace}</option>)}

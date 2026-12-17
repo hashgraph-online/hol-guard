@@ -147,7 +147,9 @@ def _receipt(row: Mapping[str, object], budget: _WireBudget) -> dict[str, object
     raw_caps = budget.sequence(row.get("capabilities"))
     return {
         "stdio": row.get("transport") == "stdio",
-        "complete": row.get("discoveryComplete") is True,
+        "complete": row.get("discoveryComplete") is True
+        and type(row.get("exitCode", 0)) is int
+        and row.get("exitCode", 0) == 0,
         "not_timed_out": row.get("timedOut") is False,
         "redacted": row.get("redacted") is True,
         "tool_capabilities": (
