@@ -1063,6 +1063,7 @@ mod hook_policy_admission_op;
 mod hook_policy_config;
 mod hook_policy_fence_window_op;
 mod hook_process_spawn;
+mod hook_protection_admission_op;
 mod hook_render_op;
 mod hook_render_posture;
 mod hook_review_binding_op;
