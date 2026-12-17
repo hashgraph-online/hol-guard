@@ -13,16 +13,28 @@
 //! value holding a quote, a `$` or a pattern character keeps the substitution
 //! opaque.
 //!
-//! The value is read only as the first operand of `gh <noun> <verb>`, as a
-//! word of its own. There every value the lookup can print is an id: digits
+//! A longer lookup, with a filter, a pipe or `gh api`, counts as well when
+//! everything it can print is an id ([`printed`]).
+//!
+//! The value is read as the first operand of `gh <noun> <verb>`, as a word of
+//! its own. There every value the lookup can print is an id: digits
 //! name a run, a pull request or an issue as the stand-in does, `null` names
 //! one that does not exist, and no word leaves `gh` to pick the item itself,
-//! the same verb on the same kind of item. Anywhere else, an option value or a
-//! word glued to other text, the digits could mean something the stand-in
+//! the same verb on the same kind of item. `--job` and `--commit` of `gh run
+//! view` and `gh run list` take an id in the same way, and both commands only
+//! read. `for id in $(...)` hands the ids on one at a time, so there each
+//! command that uses the name has to be `gh`, `echo` or `printf` ([`loops`]).
+//! Anywhere else, another option's value or a word glued to other text, the digits could mean something the stand-in
 //! does not, so the substitution stays opaque. The inner command is judged as
 //! a command of its own by the caller before the projection is used.
 
 use crate::shell_structure::ShellCommandSubstitution;
+
+#[path = "chain_literals_gh_printed.rs"]
+pub(super) mod printed;
+
+#[path = "chain_literals_gh_loops.rs"]
+mod loops;
 
 /// Stand-in for the id a lookup prints.
 pub(super) const ID_VALUE: &str = "987654321";
@@ -31,6 +43,9 @@ const MAX_BODY_CHARS: usize = 256;
 
 /// The stand-in for `body` when it is a `gh` list lookup that prints one id.
 pub(super) fn stand_in(body: &str) -> Option<&'static str> {
+    if printed::prints_ids(body) {
+        return Some(ID_VALUE);
+    }
     if body.len() > MAX_BODY_CHARS {
         return None;
     }
@@ -161,8 +176,9 @@ fn plain(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | ':' | '-' | ','))
 }
 
-/// Whether `substitution` is the first operand of `gh <noun> <verb>`, a word
-/// of its own.
+/// Whether `substitution` is a word of its own that is read as an id: the
+/// first operand of `gh <noun> <verb>`, the job or commit of a `gh run` read,
+/// or the list of a loop over ids.
 pub(super) fn id_slot(
     chars: &[char],
     spans: &[ShellCommandSubstitution],
@@ -191,6 +207,16 @@ pub(super) fn id_slot(
         return false;
     }
     let words: Vec<&str> = head.split_ascii_whitespace().collect();
+    let plain_text = !head.contains(['"', '\'', '\\', '<', '>', '$']);
+    match words.as_slice() {
+        ["for", name, "in"] => {
+            return !quoted && loops::ids_only_reach_gh(chars, spans, substitution, name)
+        }
+        ["gh", "run", "view" | "list", .., "--job" | "-j" | "--commit" | "-c"] => {
+            return plain_text
+        }
+        _ => {}
+    }
     matches!(
         words.as_slice(),
         ["gh", "run" | "pr" | "issue", verb]

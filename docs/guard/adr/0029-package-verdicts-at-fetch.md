@@ -33,7 +33,13 @@ it last changed the lockfile.
 
 In order, first match wins:
 
-1. A **bad verdict** in the package verdict cache blocks the artifact.
+1. A **bad verdict** in the package verdict cache blocks the artifact, and so does a name and
+   version Guard's signed supply-chain bundle blocks. The broker asks the cached bundle the same
+   question the hook route asks, so a package the hook route blocks is blocked at fetch too, whether
+   or not the bundle is fresh, and no answer to the review releases it. An open session reads the
+   cached bundle again at most every two seconds, so a bundle cached while it is open refuses within
+   that time, and a read that fails keeps the refusals already read. The bundle only ever
+   refuses: a missing or unreadable bundle, or one with no entry for a package, changes nothing.
 2. A **lockfile pin** (`package-lock.json`, `bun.lock`, `uv.lock`) passes the artifact when its
    integrity matches and blocks it when it does not.
 3. **First-party packages** (Guard's own) pass, when the public npm or PyPI file host serves them. A mirror or private index could serve anything under the same name, so there they take the ordinary rules.
@@ -51,6 +57,26 @@ retry does not add a second one, even when the registry serves different bytes. 
 at most 256 holds. Past that, a held artifact is still refused but not recorded, so the hold list
 is not a complete record of everything refused.
 
+### A hold is a review
+
+A held artifact raises a `package.install.held` review through the session's saved answers. The
+card names the registry, the ecosystem, package and version, why it was held, when the version was
+published if the cache knows, and whether the package runs code at install: an npm tarball's
+`package.json` install scripts are read from the bytes the broker holds, a Python wheel runs none,
+and a source archive runs its own setup code. When the broker cannot read the tarball, the card says
+so rather than guessing.
+
+The answer binds the registry, ecosystem, name, version and the integrity of the served bytes. Allow
+once hands on that one download; Always allow hands on the same bytes from the same registry on every
+later install. A different version, other bytes, or another registry needs its own answer. A saved
+answer is checked first; only when none covers the download is a new review raised. Each session
+raises one review per artifact, for the first bytes it was served, and at most 256 in all: other
+bytes for an artifact already under review, or a download past that limit, are refused without a
+new review. A session policy that denies `package.install.held`, for every artifact or for one
+artifact's target digest, refuses the download whatever was saved. An answer never releases a
+blocked verdict. On an unattended host a download no saved answer covers is refused without a
+review; saved answers still release it.
+
 ### Minimum release age
 
 The default minimum release age is **72 hours**. It covers the window in which most malicious
@@ -62,7 +88,8 @@ skips it too, so a person who needs a same-day release can let it through.
 ### Why it is off by default
 
 With an empty verdict cache every package a lockfile does not pin is held. The gate flag stays off
-until the verdict feed fills the cache and a held package can be approved from its review card.
+until the verdict feed fills the cache, so a fresh install does not raise a review for every
+unpinned package.
 
 ## Consequences
 
@@ -75,6 +102,8 @@ until the verdict feed fills the cache and a held package can be approved from i
 
 ## Open work
 
-- The verdict feed that fills `package-verdicts-v1.json`.
-- Turning a hold into a review whose approval writes an approved verdict.
+- Clean verdicts. The supply-chain bundle names what to refuse, not the integrity or publish time of
+  what is safe, so `package-verdicts-v1.json` still holds only the person's approvals until a feed
+  that names both fills it.
+- Showing the publisher on the review card, which waits on that feed.
 - Mediating a registry that also takes a lent credential.

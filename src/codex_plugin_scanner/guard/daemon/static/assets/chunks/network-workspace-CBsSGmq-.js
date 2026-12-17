@@ -51,6 +51,18 @@ function NetworkStart({ navigate }) {
     ] })
   ] });
 }
+function sectionCopy(tab, inNetwork) {
+  if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
+  if (tab === "agents") return ["Members and trust", "Verify fingerprints and capabilities before an agent can share context."];
+  if (tab === "context") return ["Quarantined context proposals", "Review packages from verified Cluster members before keeping them in CIGAR."];
+  if (tab === "work") {
+    let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
+    if (inNetwork) detail = "Requests admitted from this Cluster. Each run needs local approval.";
+    return ["Bounded delegation", detail];
+  }
+  if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
+  return ["Local audit", "Receipts contain decisions and digests without conversation content."];
+}
 function ambiguousLabels(labels2) {
   const key = (label2) => label2.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
   const counts = /* @__PURE__ */ new Map();
@@ -521,6 +533,20 @@ function checkEarlierEnrollment(legacy_runtime_id) {
 function connectAgentNetworkEnrollment(intent_id, runtime_id, agent_ref) {
   return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
 }
+const noteByteLimit = 32 * 1024;
+const relayContextByteLimit = 60 * 1024;
+const encoder = new TextEncoder();
+function noteSize(text, sender) {
+  const size = encoder.encode(text).length;
+  if (size > noteByteLimit) return { size, fits: false };
+  const documents = [{ id: "x".repeat(105), text, start_line: 1 }];
+  const content = sender ? { sender_v1: { name: sender.name, profile_tag: "a".repeat(64) }, documents } : documents;
+  const sealedBytes = encoder.encode(JSON.stringify(content)).length + 12 + 16;
+  return { size, fits: Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit };
+}
+function sameProject(scope, prior) {
+  return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
+}
 function matchesNetwork(binding, networkId) {
   const value = binding;
   return value?.network_id === networkId && typeof value.recipient_key_id === "string" && !!value.recipient_key_id && typeof value.effect_digest === "string" && /^[a-f0-9]{64}$/.test(value.effect_digest);
@@ -533,9 +559,6 @@ const deliveryLabels = {
   peer_verified: "Delivery verified",
   expired: "Expired"
 };
-const noteByteLimit = 32 * 1024;
-const relayContextByteLimit = 60 * 1024;
-const encoder = new TextEncoder();
 function DeliveryDeadline({ value }) {
   if (!value || !Number.isFinite(Date.parse(value))) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600", children: [
@@ -543,13 +566,7 @@ function DeliveryDeadline({ value }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: value, children: new Date(value).toLocaleString() })
   ] });
 }
-function noteFitsRelay(text, sender) {
-  const documents = [{ id: "x".repeat(105), text, start_line: 1 }];
-  const content = sender ? { sender_v1: { name: sender.name, profile_tag: "a".repeat(64) }, documents } : documents;
-  const sealedBytes = encoder.encode(JSON.stringify(content)).length + 12 + 16;
-  return Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit;
-}
-function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }) {
+function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }) {
   const id = reactExports.useId();
   const composer = reactExports.useRef(null);
   const [recipient, setRecipient] = reactExports.useState();
@@ -573,7 +590,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       setLoadingNames(false);
     }
   }
-  const [scopeId, setScope] = reactExports.useState("");
+  const [project, setProject] = reactExports.useState();
   const [text, setText] = reactExports.useState("");
   const [work, setWork] = reactExports.useState(null);
   const [envelope, setEnvelope] = reactExports.useState(null);
@@ -584,7 +601,8 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   const [canceled, setCanceled] = reactExports.useState(false);
   const [state, setState] = reactExports.useState(null);
   const [error, setError] = reactExports.useState(null);
-  const [confirm, setConfirm] = reactExports.useState(false);
+  const [review, setReview] = reactExports.useState(null);
+  const confirm = review !== null;
   const [busy, setBusy] = reactExports.useState(false);
   const title = reactExports.useRef(null);
   const previousReceipt = reactExports.useRef(receipt);
@@ -603,22 +621,42 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     setRecipient(void 0);
     setSender(void 0);
     resetSend();
-    setConfirm(false);
+    setReview(null);
     setError("Recipient changed. Choose who should receive your draft again.");
   }, [recipient, chosen, binding, busy]);
-  const workspace = workspaces.find((scope) => scope.scope_id === scopeId);
-  const size = encoder.encode(text).length;
-  const fits = size <= noteByteLimit && noteFitsRelay(text, sender);
+  const workspace = workspaces.find((scope) => sameProject(scope, project));
+  const currentProject = reactExports.useRef(workspace);
+  reactExports.useLayoutEffect(() => {
+    currentProject.current = workspace;
+    if (!project || workspace) return;
+    setProject(void 0);
+    if (binding) return;
+    resetSend();
+    setReview(null);
+    setError("Project access changed. Choose a project again to review your draft.");
+  }, [project, workspace, binding]);
+  reactExports.useImperativeHandle(replyRef, () => (target) => {
+    if (busy || confirm || binding || envelope || text || work || loadingNames) return false;
+    setRecipient(target);
+    setSender(void 0);
+    setError(null);
+    setCanceled(false);
+    document.getElementById(id + (workspace ? "-note" : "-project"))?.focus();
+    return true;
+  });
+  const { size, fits } = noteSize(text, sender);
   const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = reactExports.useRef(epoch);
-  reactExports.useEffect(() => {
+  reactExports.useLayoutEffect(() => {
     currentEpoch.current = epoch;
-    if (binding || busy || !envelope || envelope.epoch === epoch) return;
+    if (binding || busy || !chosen || !workspace) return;
+    const stale = envelope ? envelope.epoch !== epoch : review && (review.epoch !== epoch || rekeyRequired);
+    if (!stale) return;
     setEnvelope(null);
     setExpiresAt("");
-    setConfirm(false);
+    setReview(null);
     setError("Cluster keys changed. Your draft is saved here. Review it again before sending.");
-  }, [epoch, binding, busy, envelope]);
+  }, [epoch, binding, busy, chosen, workspace, envelope, review, rekeyRequired]);
   function finish(approved) {
     setFinished((previous) => /* @__PURE__ */ new Set([...previous, approved.effect_digest]));
   }
@@ -660,7 +698,8 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     }
   }
   async function send(proof) {
-    if (!canPrepare || !chosen) return;
+    if (!canPrepare || !chosen || !workspace) return;
+    const stillReviewed = () => composer.current && sameProject(workspace, currentProject.current) && currentRecipient.current?.uaid === chosen.uaid && currentRecipient.current.key_id === recipientKeyId;
     setCanceled(false);
     setBusy(true);
     setError(null);
@@ -677,12 +716,12 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1e3).toISOString(),
           text
         };
-        if (!composer.current) return;
+        if (!stillReviewed()) return;
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, sender, ...content }).catch((error2) => {
           if (sender) throw new DraftError("Guard couldn’t prepare this message. Check your work name, project and Cluster keys. Refresh names if your profile changed.");
           throw error2;
         });
-        if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid || currentRecipient.current.key_id !== recipientKeyId) {
+        if (!stillReviewed()) {
           onOutboxChange?.();
           return;
         }
@@ -703,7 +742,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       }
       const approved = await ask("workspace-grant", {
         action: "approve_network_context_send",
-        scope_id: scopeId,
+        scope_id: workspace.scope_id,
         recipient_uaid: chosen.uaid,
         envelope: packet
       }, proof).catch((failure) => {
@@ -712,8 +751,9 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
       });
-      if (!composer.current) {
+      if (!stillReviewed() || currentEpoch.current !== epoch) {
         onOutboxChange?.();
+        if (composer.current) setError("Access changed during approval. Check pending sends before retrying.");
         return;
       }
       const status = approved.status;
@@ -725,13 +765,13 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       if (work && Date.parse(String(packet.expires_at)) <= Date.now()) {
         finish(exact);
         resetSend();
-        setConfirm(false);
+        setReview(null);
         onOutboxChange?.();
         throw new DraftError("This request expired during approval. Review the deadline before sending again.");
       }
       const delivery = { binding: exact, recipient_uaid: chosen.uaid, message_id: packet.message_id };
       setReceipt(delivery);
-      setConfirm(false);
+      setReview(null);
       onOutboxChange?.();
       await deliver(delivery, true);
     } catch (failure) {
@@ -850,8 +890,11 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           "select",
           {
             id: `${id}-project`,
-            value: scopeId,
-            onChange: (event) => setScope(event.target.value),
+            value: workspace?.scope_id ?? "",
+            onChange: (event) => {
+              setProject(workspaces.find((scope) => scope.scope_id === event.target.value));
+              setError(null);
+            },
             className: "min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm",
             children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a project" }),
@@ -930,7 +973,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
             rows: 5,
             maxLength: noteByteLimit,
             "aria-invalid": !fits,
-            "aria-describedby": `${id}-limit`,
+            "aria-describedby": `${id}-privacy ${id}-limit`,
             onChange: (event) => setText(event.target.value),
             className: "resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm"
           }
@@ -977,7 +1020,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
       !binding && rekeyRequired && !envelope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Cluster keys before preparing another send." }),
       !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy || loadingNames || !canPrepare, onClick: () => {
-        if (gate?.enabled) setConfirm(true);
+        if (gate?.enabled) setReview({ epoch });
         else void send();
       }, children: sendLabel }),
       !binding && envelope && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy || confirm, onClick: () => {
@@ -1008,7 +1051,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         error,
         pending: busy,
         onCancel: () => {
-          if (!busy) setConfirm(false);
+          if (!busy) setReview(null);
         },
         onConfirm: (proof) => {
           void send(proof);
@@ -1023,9 +1066,6 @@ function currentWork(proposal, work) {
 function projectLabel(scope) {
   const app = scope.app === "dashboard" ? "Every app" : harnessDisplayName(scope.app);
   return scope.workspace + " · " + (app === "Unknown app" ? scope.app : app);
-}
-function sameProject(scope, prior) {
-  return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
 }
 function matchesSource(review, proposal) {
   const source = proposal?.verified_source;
@@ -1043,17 +1083,18 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
   const [error, setError] = reactExports.useState(null);
   const [projectStatus, setProjectStatus] = reactExports.useState("loading");
   const [loadedPreview, setPreview] = reactExports.useState(null);
-  const preview = loadedPreview?.work && (epoch == null || loadedPreview.epoch !== epoch) ? null : loadedPreview;
+  const preview = loadedPreview?.epoch !== epoch || loadedPreview?.work && epoch == null ? null : loadedPreview;
   reactExports.useEffect(() => {
     if (loadedPreview && !preview) {
       setPreview(null);
-      setError("Cluster keys changed. Review the request again before adding it to Work.");
+      setError(loadedPreview.work ? "Cluster keys changed. Review the request again before adding it to Work." : "Cluster keys changed. Preview the note again to check access.");
     }
   }, [loadedPreview, preview]);
   const previewRequest = reactExports.useRef(null);
   const projectsRequest = reactExports.useRef(null);
   const selectId = reactExports.useId();
   const projectPicker = reactExports.useRef(null);
+  const reply = reactExports.useRef(null);
   const restorePicker = reactExports.useRef(false);
   const hasRecipients = recipients.length > 0;
   const scopes = workspaces.filter((scope) => scope.network_context_admission === true);
@@ -1064,8 +1105,8 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
   const confirmProject = scopes.find((scope) => sameProject(scope, confirm?.project));
   const confirmingWork = confirmProposal?.package.disclosure_class === "work-request-v1";
   const confirmationCurrent = reactExports.useCallback(() => {
-    return isReviewable(confirmProposal) && !!confirmProject && !!confirm && matchesSource(confirm, confirmProposal) && (!confirmingWork || !!confirmProposal && confirm?.packageId === preview?.packageId && currentWork(confirmProposal, preview?.work)) && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
-  }, [confirmProposal, confirmProject, confirmingWork, confirm, preview]);
+    return isReviewable(confirmProposal) && !!confirmProject && !!confirm && confirm.epoch === epoch && matchesSource(confirm, confirmProposal) && (!confirmingWork || !!confirmProposal && confirm?.packageId === preview?.packageId && currentWork(confirmProposal, preview?.work)) && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
+  }, [confirmProposal, confirmProject, confirmingWork, confirm, preview, epoch]);
   reactExports.useEffect(() => () => previewRequest.current?.abort(), [networkId]);
   reactExports.useEffect(() => {
     if (confirm || !restorePicker.current) return;
@@ -1082,7 +1123,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       if (confirm && !confirmationCurrent()) {
         restorePicker.current = !confirmProject;
         setConfirm(null);
-        setError("This package or project changed. Review it again before admitting.");
+        setError(confirm.epoch !== epoch ? "Cluster keys changed. Review the package again before admitting." : "This package or project changed. Review it again before admitting.");
       }
     }
     checkReview();
@@ -1097,7 +1138,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       if (timer !== null) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", checkReview);
     };
-  }, [preview, confirm, previewProposal, confirmProposal, confirmProject, confirmationCurrent]);
+  }, [preview, confirm, previewProposal, confirmProposal, confirmProject, confirmationCurrent, epoch]);
   const refreshProjects = reactExports.useCallback(() => {
     projectsRequest.current?.abort();
     const controller = new AbortController();
@@ -1218,6 +1259,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       NetworkContextComposer,
       {
+        replyRef: reply,
         epoch,
         rekeyRequired,
         networkId,
@@ -1262,6 +1304,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       const sender = proposal.verified_source?.sender_key_id;
       const shown = preview?.networkId === networkId && preview.packageId === id && matchesSource(preview, proposal) && !expired && proposal.state === "quarantined";
       const isWork = proposal.package.disclosure_class === "work-request-v1";
+      const destinationDevice = shown && !isWork && recipients.find((r) => r.key_id === sender);
       const work = isWork && shown && currentWork(proposal, preview.work) ? preview.work : null;
       let previewLabel = "Preview evidence";
       let admissionLabel = "Admit to CIGAR";
@@ -1326,7 +1369,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
               disabled: busy !== null || !canAdmit || expired || isWork && !work,
               onClick: () => {
                 if (!destination) return;
-                if (gate?.enabled) setConfirm({ packageId: id, project: destination, digest, sender });
+                if (gate?.enabled) setConfirm({ packageId: id, project: destination, digest, sender, epoch });
                 else void admit(id, destination.scope_id, digest);
               },
               children: admissionLabel
@@ -1355,7 +1398,14 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
         ] }),
         shown && !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-slate-50 p-3", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm font-medium", children: "Evidence provided by this agent" }),
-          preview.documents.map((document2) => /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm", children: document2.text }, document2.id))
+          preview.documents.map((document2) => /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm", children: document2.text }, document2.id)),
+          destinationDevice && !rekeyRequired && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-1", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null || confirm !== null, onClick: () => {
+              if (!isReviewable(proposal)) return setPreview(null);
+              setError(reply.current?.(destinationDevice) ? null : "Finish your current draft or delivery before replying.");
+            }, children: "Reply to this device" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Start a blank note. Nothing is imported or sent." })
+          ] })
         ] })
       ] }, digest ?? id);
     }),
@@ -1389,7 +1439,7 @@ function localName(harness, label2) {
   if (harness === "grok") return "Grok CLI";
   return label2;
 }
-function DesktopAppHints({ apps }) {
+function DesktopAppHints({ apps, onReview }) {
   if (!Array.isArray(apps)) return null;
   const names = [];
   if (apps.includes("muse")) names.push("Muse");
@@ -1398,7 +1448,11 @@ function DesktopAppHints({ apps }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Desktop apps", className: "mb-4 space-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "font-semibold text-brand-dark", children: "Desktop apps found on this Mac" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "flex flex-wrap gap-2", children: names.map((name) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "rounded-lg bg-slate-100 px-2 py-1 font-medium", children: name }, name)) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard can’t connect these desktop apps yet. Setting up a terminal tool won’t share messages or files with them." })
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard can’t connect these desktop apps yet. Terminal tools have separate permissions." }),
+    onReview ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Review incoming notes in this Cluster. Nothing is sent to these apps. If you share a note yourself, the app provider may read it." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", type: "button", onClick: onReview, children: "View in Guard" })
+    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a Cluster and open Context to review incoming notes in Guard." })
   ] });
 }
 function NetworkAppChecks({ apps, onCheck, sessions }) {
@@ -1765,10 +1819,7 @@ function saveConfirmation(confirmation) {
 let enrollmentVersion = 0;
 function NetworkEnrollmentPanel({ status, ...props }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Guard to register agents with Guard Cloud." });
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(DesktopAppHints, { apps: status.desktop_apps }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, networks: status.local_networks ?? [] }, props.scope)
-  ] });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, networks: status.local_networks ?? [] }, props.scope);
 }
 function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
   const id = reactExports.useId();
@@ -3497,18 +3548,6 @@ function focusNetworkName(node) {
 function focusSetupError(node) {
   if (node && document.activeElement === document.body) node.focus();
 }
-function sectionCopy(tab, inNetwork) {
-  if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
-  if (tab === "agents") return ["Members and trust", "Verify fingerprints and capabilities before an agent can share context."];
-  if (tab === "context") return ["Quarantined context proposals", "Review packages from verified Cluster members before keeping them in CIGAR."];
-  if (tab === "work") {
-    let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
-    if (inNetwork) detail = "Requests admitted from this Cluster. Each run needs local approval.";
-    return ["Bounded delegation", detail];
-  }
-  if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
-  return ["Local audit", "Receipts contain decisions and digests without conversation content."];
-}
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
@@ -3522,6 +3561,12 @@ const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", finger
 function NetworkWorkspace(props) {
   const enrollmentScope = useEnrollmentScope(props.cloudProfile, props.cloudWorkspace);
   const currentScope = reactExports.useRef(enrollmentScope);
+  const contextTab = reactExports.useRef(null);
+  function openContext() {
+    setSection({ route, tab: "context" });
+    refreshNetworkStatus();
+    contextTab.current?.focus();
+  }
   reactExports.useLayoutEffect(() => {
     currentScope.current = enrollmentScope;
   }, [enrollmentScope]);
@@ -3557,6 +3602,11 @@ function NetworkWorkspace(props) {
   const networkLabel = networkLabels(localNetworks);
   const savedNetwork = !status?.enabled || status.recovery_required ? void 0 : localNetworks.find((network) => network.network_id === routeNetworkId);
   const selectedNetwork = statusUnavailable ? void 0 : savedNetwork;
+  function tabRef(value) {
+    if (value === "context") return contextTab;
+    if (value === "swarm" && selectedNetwork) return focusNetworkName;
+    return void 0;
+  }
   const defaultTab = routeNetworkId ? "swarm" : props.enrollmentAgent && route === "/clusters" ? "agents" : "activity";
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
@@ -3914,12 +3964,9 @@ function NetworkWorkspace(props) {
       "button",
       {
         type: "button",
-        ref: value === "swarm" && selectedNetwork ? focusNetworkName : void 0,
+        ref: tabRef(value),
         "aria-label": value === "swarm" && selectedNetwork ? `Swarm · ${networkLabel(selectedNetwork)}` : void 0,
-        onClick: () => {
-          setSection({ route, tab: value });
-          if (value === "context") refreshNetworkStatus();
-        },
+        onClick: value === "context" ? openContext : () => setSection({ route, tab: value }),
         className: `min-h-11 grow ${routeNetworkId ? "basis-[23%]" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? "border-brand-blue text-blue-700" : "border-transparent text-slate-600"}`,
         "aria-current": activeTab === value ? "page" : void 0,
         children: label2
@@ -3961,17 +4008,20 @@ function NetworkWorkspace(props) {
       activeTab === "context" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { epoch: sendEpoch, rekeyRequired: selectedNetwork.mls_epoch_update_required, proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, `${enrollmentScope}:${selectedNetwork.network_id}`),
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { networkId: routeNetworkId, onNavigate: props.onNavigate, active: activeTab === "work" && (!routeNetworkId || !!selectedNetwork) }, routeNetworkId ?? "")
     ] }),
-    activeTab === "agents" && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-      NetworkEnrollmentPanel,
-      {
-        initialAgent: props.enrollmentAgent,
-        scope: routeNetworkId ?? void 0,
-        status,
-        checks: props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp },
-        openSwarm: () => props.onNavigate("/swarm")
-      },
-      enrollmentScope
-    ) }) : null,
+    activeTab === "agents" && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { hidden: statusUnavailable, inert: statusUnavailable, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(DesktopAppHints, { apps: status.desktop_apps, onReview: selectedNetwork ? openContext : void 0 }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        NetworkEnrollmentPanel,
+        {
+          initialAgent: props.enrollmentAgent,
+          scope: routeNetworkId ?? void 0,
+          status,
+          checks: props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp },
+          openSwarm: () => props.onNavigate("/swarm")
+        },
+        enrollmentScope
+      )
+    ] }) : null,
     activeTab === "agents" && rosterState === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard could not read the live agent roster." }),
     activeTab === "agents" && (!routeNetworkId || selectedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", "aria-live": "polite", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-dashed border-slate-300 p-4", children: [

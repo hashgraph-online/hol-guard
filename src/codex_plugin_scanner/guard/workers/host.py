@@ -91,6 +91,7 @@ class WorkerHost:
         self.store = store
         self.home_dir = home_dir
         self.stop = threading.Event()
+        self._policy_wake = threading.Event()
         self._command_queue: Any = None
         self._cloud_review_sync: Any = None
         self._lock = threading.Lock()
@@ -184,6 +185,11 @@ class WorkerHost:
         if not self._installed_authority_admitted:
             self._loop("installed-authority", self._admit_installed_release, _INSTALLED_AUTHORITY_RETRY_SECONDS)
 
+    def _start_policy_watcher(self) -> None:
+        from ..runtime.cloud_policy_revision import start_policy_watcher
+
+        self._threads.append(start_policy_watcher(self.store, self._policy_wake, self.stop, self._record))
+
     def start_background_workers(self) -> None:
         """Starts the workers no hook waits on.
 
@@ -211,6 +217,7 @@ class WorkerHost:
         )
         attention.start()
         self._attention = attention
+        self._start_policy_watcher()
         self._loop("attention", lambda: self._schedule_attention(attention), _ATTENTION_POLL_SECONDS)
         with self._lock:
             self._command_queue = start_command_queue_worker(self.store, self._command_queue)
@@ -386,6 +393,7 @@ class WorkerHost:
         from ..runtime.cloud_review_sync import stop_cloud_sync_sync_worker
 
         self.stop.set()
+        self._policy_wake.set()
         attention = getattr(self, "_attention", None)
         if attention is not None:
             attention.stop()

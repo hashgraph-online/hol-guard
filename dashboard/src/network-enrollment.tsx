@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
-import { DesktopAppHints, NetworkAppChecks, type AppChecks } from "./network-app-checks";
+import { NetworkAppChecks, type AppChecks } from "./network-app-checks";
 import { field, label, managedAgents, useAgentPicker } from "./network-agent-picker";
 import type { AgentNetworkLocalStatus } from "./guard-api";
 import { NetworkAlphaAccessRequired, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
@@ -16,10 +16,7 @@ let enrollmentVersion = 0;
 type EnrollmentProps = { scope?: string; initialAgent?: string; openSwarm?: () => void; checks?: AppChecks };
 export function NetworkEnrollmentPanel({ status, ...props }: EnrollmentProps & { status?: AgentNetworkLocalStatus }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status">Update Guard to register agents with Guard Cloud.</p>;
-  return <>
-    <DesktopAppHints apps={status.desktop_apps} />
-    <Enrollment key={props.scope} {...props} networks={status.local_networks ?? []} />
-  </>;
+  return <Enrollment key={props.scope} {...props} networks={status.local_networks ?? []} />;
 }
 
 function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: EnrollmentProps & { networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {

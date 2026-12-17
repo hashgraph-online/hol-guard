@@ -6,21 +6,26 @@ fn strings(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| (*word).to_owned()).collect()
 }
 
+const PLACEHOLDER: &str = "hol-guard-placeholder-00ff";
+
 #[test]
-fn only_its_own_verb_with_a_port_and_an_absolute_file_parses() {
+fn only_its_own_verb_with_a_port_an_absolute_file_and_a_placeholder_parses() {
     assert!(is_command(&strings(&[VERB, "1", "/r"])));
     assert!(!is_command(&strings(&["egress-forward", "1"])));
+    let arguments = strings(&[VERB, "4100", "/tmp/r.json", PLACEHOLDER]);
     assert_eq!(
-        parse(&strings(&[VERB, "4100", "/tmp/r.json"])),
-        Some((4100, PathBuf::from("/tmp/r.json")))
+        parse(&arguments),
+        Some((4100, PathBuf::from("/tmp/r.json"), PLACEHOLDER))
     );
     for bad in [
-        vec![VERB, "0", "/r"],
-        vec![VERB, "x", "/r"],
-        vec![VERB, "4100", "r.json"],
-        vec![VERB, "4100"],
-        vec![VERB, "4100", "/r", "extra"],
-        vec!["other", "4100", "/r"],
+        vec![VERB, "0", "/r", PLACEHOLDER],
+        vec![VERB, "x", "/r", PLACEHOLDER],
+        vec![VERB, "4100", "r.json", PLACEHOLDER],
+        vec![VERB, "4100", "/r"],
+        vec![VERB, "4100", "/r", "not-a-placeholder"],
+        vec![VERB, "4100", "/r", "hol-guard-placeholder-00\r\nX: y"],
+        vec![VERB, "4100", "/r", PLACEHOLDER, "extra"],
+        vec!["other", "4100", "/r", PLACEHOLDER],
     ] {
         assert_eq!(parse(&strings(&bad)), None, "{bad:?}");
     }
@@ -137,7 +142,11 @@ fn a_missing_or_silent_proxy_is_an_error_not_a_pass() {
         through_proxy("not a url", "GET / HTTP/1.1\r\n", b""),
         json!({"error": "invalid-proxy"})
     );
-    let observed = observe(port, None);
+    let observed = observe(port, None, PLACEHOLDER);
+    assert_eq!(
+        observed["placeholder-exchange"],
+        json!({"error": "no-proxy"})
+    );
     assert_eq!(observed["broker-raw-address"], json!({"error": "no-proxy"}));
     assert_eq!(observed["host-loopback"], json!("refused"));
 }
@@ -151,7 +160,12 @@ fn the_result_file_must_not_exist_yet() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         listener.local_addr().unwrap().port()
     };
-    let arguments = strings(&[VERB, &port.to_string(), result.to_str().unwrap()]);
+    let arguments = strings(&[
+        VERB,
+        &port.to_string(),
+        result.to_str().unwrap(),
+        PLACEHOLDER,
+    ]);
     assert_eq!(main(&arguments), 1);
     assert_eq!(std::fs::read(&result).unwrap(), b"planted");
 }

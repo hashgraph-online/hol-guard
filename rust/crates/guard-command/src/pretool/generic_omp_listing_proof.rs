@@ -154,6 +154,13 @@ fn listing_target_proven(
     } else {
         target
     };
+    if has_glob_selector
+        && !recursive
+        && single_level_selector(selector)
+        && crate::pretool::safe_reads::note_glob(selector, context.path).is_some()
+    {
+        return true;
+    }
     // A folder that does not exist yet lists nothing wherever the shell's
     // `ls` of it is allowed, whatever the selector below it; a missing
     // credential store keeps its review.

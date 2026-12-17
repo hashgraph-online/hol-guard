@@ -37,6 +37,8 @@ pub(crate) struct Plan {
     /// Receipts selected past the cursor; only these advance it.
     pub(crate) cursor_ids: HashSet<String>,
     pub(crate) prior_cursor: Option<i64>,
+    /// Exclusive upper bound for historical rows before any have been delivered.
+    pub(crate) history_start: Option<Value>,
     /// The command-detail backfill marker, when a backfill runs.
     pub(crate) marker: Option<Value>,
     pub(crate) batches: Vec<Range<usize>>,
@@ -283,12 +285,35 @@ pub(crate) fn plan(
         .filter_map(receipt_id)
         .map(str::to_owned)
         .collect();
-    let (rows, marker) = with_detail_backfill(call, saved_marker, rows, level, now)?;
+    // The forward cursor owns its entire range, including rows beyond this
+    // page. Historical delivery must never race ahead or revisit this page
+    // when only some batches have succeeded.
+    let history_start = rows.iter().filter_map(rowid).min().and_then(|first| {
+        if !matches!(level, "partial" | "none")
+            || saved_marker
+                .is_some_and(|marker| marker["level"] == level && marker["complete"] == true)
+        {
+            return None;
+        }
+        let before =
+            backfill_before_rowid(saved_marker, level).map_or(first, |prior| prior.min(first));
+        Some(json!({
+            "level": level, "before_rowid": before, "complete": false, "updated_at": now
+        }))
+    });
+    let (rows, marker) = with_detail_backfill(
+        call,
+        history_start.as_ref().or(saved_marker),
+        rows,
+        level,
+        now,
+    )?;
     let batches = batches(rows.len());
     Ok(Plan {
         rows,
         cursor_ids,
         prior_cursor,
+        history_start,
         marker,
         batches,
         projected: Vec::new(),

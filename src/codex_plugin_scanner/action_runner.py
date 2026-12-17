@@ -40,6 +40,7 @@ from .pr_comment_projection import NativePrCommentProjectionError
 from .quality_artifact import build_quality_artifact, write_quality_artifact
 from .quality_artifact_verification import QualityArtifactProjectionError
 from .reporting import should_fail_for_severity
+from .rules import get_rule_docs_url, get_rule_safe_example
 from .safe_output import write_text_atomic_no_follow
 from .scanner_analyzer_availability import NativeAnalyzerAvailabilityError
 from .score_registry import NativeScoreDimensionsUnavailableError
@@ -210,6 +211,7 @@ def _build_findings_summary_lines(findings: tuple[Finding, ...]) -> tuple[str, .
         lines.append("No findings detected.")
         return tuple(lines)
 
+    examples: set[str] = set()
     for index, finding in enumerate(ordered_findings, start=1):
         title = _escape_step_summary_text(finding.title)
         rule_id = _escape_step_summary_text(finding.rule_id)
@@ -230,15 +232,21 @@ def _build_findings_summary_lines(findings: tuple[Finding, ...]) -> tuple[str, .
             [
                 f"#### {index}. {finding.severity.value.upper()} - {title}",
                 "",
-                f"- Rule ID: {rule_id}",
+                f"- Rule ID: {rule_id} · [Rule guidance]({get_rule_docs_url(finding.rule_id)})",
                 f"- Category: {category}",
                 f"- Source: {source}",
                 f"- Location: {location}",
                 f"- Description: {description}",
                 f"- Remediation: {remediation}",
-                "",
             ]
         )
+        if len(examples) < 10 and finding.rule_id not in examples:
+            example = get_rule_safe_example(finding.rule_id)
+            if example:
+                examples.add(finding.rule_id)
+                lines.append(f"- Safe example: {_escape_step_summary_text(example)}")
+        lines.append("")
+    lines.append("After the fix, push the change and check the new scan on that commit.")
     return tuple(lines)
 
 

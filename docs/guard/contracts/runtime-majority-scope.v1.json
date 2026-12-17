@@ -813,6 +813,13 @@
       },
       {
         "path": [
+          "src/codex_plugin_scanner/guard/schemas/release_scan.py",
+          "src/codex_plugin_scanner/release_measurement.py"
+        ],
+        "reason": "Count both modules in the runtime. The local scan command loads them only when a user supplies a revision and commit object. They capture a bounded copy and send the snapshot to the native verifier."
+      },
+      {
+        "path": [
           "src/codex_plugin_scanner/guard/schemas/consumer_mode.py"
         ],
         "reason": "Reviewed and retained in runtime scope: the schemas package loads it on first use of build_consumer_mode_contract, so the import graph counts it as lazy. Before, every Guard store import pulled it in eagerly through the package, and the daemon's worker host paid for the plugin scanner on each cold start. It runs the install-time scan and hands the result to the native runtime, which owns the guard-consumer.v2 contract; nothing here derives a verdict."

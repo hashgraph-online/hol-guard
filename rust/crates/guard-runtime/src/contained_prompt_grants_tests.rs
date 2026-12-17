@@ -133,3 +133,29 @@ fn nothing_is_granted_with_entry_off_or_for_a_prompt_guard_stopped() {
     }
     assert!(stopped.granted("sess-1").is_empty());
 }
+
+fn broker_gate(guard_home: &Path, profile: &str) {
+    let gate: guard_egress_broker::gate::Gate = serde_json::from_value(json!({
+        "schema": guard_egress_broker::gate::GATE_SCHEMA,
+        "harnesses": ["codex"],
+        "profile": profile,
+    }))
+    .unwrap();
+    guard_egress_broker::gate::write(guard_home, &gate).unwrap();
+}
+
+#[test]
+fn the_strict_profile_shares_no_temporary_directory_across_calls() {
+    let guard_home = tempfile::tempdir().unwrap();
+    let session = format!("strict-tmp-{}", std::process::id());
+    let payload = json!({"session_id": session});
+    let payload = payload.as_object().unwrap();
+
+    broker_gate(guard_home.path(), "standard");
+    let (_, shared) = super::session_inputs(true, guard_home.path(), "codex", payload);
+    assert!(shared.is_some(), "the standard profile shares one $TMPDIR");
+
+    broker_gate(guard_home.path(), "strict");
+    let (_, shared) = super::session_inputs(true, guard_home.path(), "codex", payload);
+    assert_eq!(shared, None, "the strict profile shares none");
+}

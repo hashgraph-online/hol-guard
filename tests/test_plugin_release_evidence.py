@@ -15,6 +15,7 @@ import pytest
 from codex_plugin_scanner import plugin_release_runner
 from codex_plugin_scanner.plugin_release_evidence import (
     build_plugin_release_evidence,
+    mcp_server_surface,
     plugin_release_evidence_json,
     plugin_release_evidence_sha256,
 )
@@ -381,6 +382,57 @@ def test_composite_action_keeps_registration_off_and_pins_dependencies() -> None
     for line in text.splitlines():
         if "uses:" in line:
             assert "@" in line and len(line.rsplit("@", 1)[1].strip()) == 40, line
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--registry", "privateCanary", "server"],
+        ["-p", "privateCanary", "server"],
+        ["--", "--token", "privateCanary"],
+        [None, "privateCanary"],
+        ["ghp_privateCanary"],
+        ["server@sk-privateCanary"],
+    ],
+)
+def test_release_does_not_publish_option_operands_or_credentials(args) -> None:
+    assert mcp_server_surface("test", {"command": "npx", "args": args}).package is None
+
+
+def test_release_retains_only_safe_launcher_and_reference_metadata() -> None:
+    servers = {
+        "test": {"command": "privateCanary " + "x" * 210, "env": {"KEY": "ghp_privateCanary"}},
+        "long": {"command": "x" * 210 + "/npx.cmd", "args": ["--yes", "--", "server@1"]},
+        "privateCanary/dir": {"command": "node --token privateCanary"},
+        "remote": {"url": "https://Public.example.com.:443/path", "headers": {"Key": "${KEY}"}},
+    }
+    evidence = _build(check_report={**CHECK_REPORT, "plugin": {"mcp_servers": servers}})
+    assert "privateCanary" not in plugin_release_evidence_json(evidence)
+    entries = {entry.name: entry for entry in evidence.mcp_servers}
+    assert entries["test"].transport == "stdio"
+    assert entries["test"].command is None
+    assert entries["long"].package == "server@1"
+    assert entries["remote"].host == "public.example.com"
+    assert entries["remote"].env_vars == ("KEY",)
+
+
+@pytest.mark.parametrize(
+    "authority",
+    [
+        "localhost",
+        "host.local",
+        "db.internal.",
+        "10.0.0.2",
+        "[::1]",
+        "user:pass@api.example.com",
+        "bad port.example.com",
+        "api.example.com:bad",
+    ],
+)
+def test_release_withholds_private_and_malformed_destinations(authority) -> None:
+    surface = mcp_server_surface("test", {"transport": "sse", "url": f"https://{authority}/events"})
+    assert surface.host is None
+    assert surface.transport == "sse"
 
 
 def test_package_is_recorded_only_for_known_launchers_and_package_shaped_values() -> None:
