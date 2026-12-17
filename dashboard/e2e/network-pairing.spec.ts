@@ -278,6 +278,40 @@ test("a queued invite can be checked on the requesting device without joining", 
   }
 });
 
+test("a full relay queue permits a separately verified manual invite", async ({ page }) => {
+  await openEnabledNetworks(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", can_invite: true }],
+  } }));
+  const attempts: unknown[] = [];
+  await page.route("**/v1/agent-network/members", route => {
+    attempts.push(route.request().postDataJSON());
+    if (attempts.length === 1) {
+      return route.fulfill({ status: 429, json: { error: "network_membership_outbox_full" } });
+    }
+    return route.fulfill({ json: {
+      invite: { expires_at: "2099-01-01T00:00:00Z", owner_fingerprint_sha256: "d".repeat(64) },
+      welcome: "manual", ratchet_tree: "tree", mls_material_signature: "signed", commit: "commit",
+    } });
+  });
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  await page.getByRole("button", { name: "Team", exact: true }).click();
+  const request = { key_package: "fixture_package", relay_uaid: "uaid:first" };
+  await page.locator('input[type="file"]').setInputFiles(file(JSON.stringify(request)));
+  await page.getByLabel("Send the encrypted invite").check();
+  const verify = page.getByLabel("The full request code matches.");
+  await verify.check();
+  await page.getByRole("button", { name: "Approve and send invite" }).click();
+  await expect(page.getByText(/The delivery queue is full/)).toBeVisible();
+  const manual = page.getByRole("button", { name: "Approve and create invite" });
+  await expect(manual).toBeDisabled();
+  expect(attempts).toHaveLength(1);
+  await verify.check();
+  await manual.click();
+  await expect(page.getByText(/Send this invite privately/)).toBeVisible();
+  expect(attempts[1]).toEqual({ network_id: "team", key_package: request.key_package });
+});
+
 test("an uncertain approval cannot be repeated after losing the response", async ({ page }) => {
   await openEnabledNetworks(page);
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {

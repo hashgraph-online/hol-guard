@@ -2639,8 +2639,8 @@ export async function prepareAgentNetworkInvite(
   networkId: string,
   keyPackage: string,
   confirmedRelayUaid?: string,
-): Promise<AgentNetworkPreparedInvite> {
-  const response = await readJson<AgentNetworkMembershipUpdate & {
+): Promise<AgentNetworkPreparedInvite | "queue_full"> {
+  type Prepared = AgentNetworkMembershipUpdate & {
     invite: AgentNetworkInvite;
     welcome: string;
     ratchet_tree: string;
@@ -2648,7 +2648,8 @@ export async function prepareAgentNetworkInvite(
     relay_enabled?: boolean;
     invite_queued?: boolean;
     relay_queued?: boolean;
-  }>("/v1/agent-network/members", {
+  };
+  const result = await fetchWithGuardAuth("/v1/agent-network/members", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -2658,6 +2659,14 @@ export async function prepareAgentNetworkInvite(
       deliver_invite: confirmedRelayUaid ? true : undefined,
     }),
   });
+  if (!result.ok) {
+    if (confirmedRelayUaid && result.status === 429) {
+      const payload: unknown = await result.json();
+      if (isRecord(payload) && payload.error === "network_membership_outbox_full") return "queue_full";
+    }
+    throw new Error("Invite failed");
+  }
+  const response = await result.json() as Prepared;
   return {
     relayEnabled: response.relay_enabled === true,
     inviteQueued: response.invite_queued === true,

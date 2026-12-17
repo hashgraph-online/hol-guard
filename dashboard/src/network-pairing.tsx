@@ -302,6 +302,7 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
   const [relayConfirmed, setRelayConfirmed] = useState(false);
   const [verified, setVerified] = useState(false);
   const [prepared, setPrepared] = useState<AgentNetworkPreparedInvite | null>(null);
+  const [queueFull, setQueueFull] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const joinRequest = readNetworkJoinRequest(request);
@@ -324,11 +325,18 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
 
   async function prepare() {
     if (!joinRequest || !verified || pending || error) return;
+    setQueueFull(false);
     setPending(true);
     setError("");
     try {
       const reply = await prepareAgentNetworkInvite(networkId, joinRequest.key_package,
         relayConfirmed ? joinRequest.relay_uaid : undefined);
+      if (reply === "queue_full") {
+        setRelayConfirmed(false);
+        setQueueFull(true);
+        setVerified(false);
+        return;
+      }
       setPrepared(reply);
     } catch {
       setError("Guard couldn’t confirm whether this member was added. Check Recent membership updates before starting a new invite.");
@@ -365,10 +373,12 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
           <TransferInput id="network-peer-request" label="Member’s join request" limit={maxJoinRequestLength}
             value={request} disabled={pending || !!error} onChange={text => {
               setRequest(text);
+              setQueueFull(false);
               setVerified(false);
               setRelayConfirmed(false);
             }} />
           {request && !joinRequest ? <p className="mt-2 text-sm text-brand-dark/80" role="status">Paste the complete join request.</p> : null}
+          {queueFull && <p role="alert" className="mt-3 text-sm">The delivery queue is full. No member was added. Check the code again to create an invite you can share privately, or retry delivery later.</p>}
           {joinRequest && <RequestCheck request={joinRequest} onConfirm={setVerified} verified={verified} disabled={pending || !!error} />}
           {joinRequest?.relay_uaid ? (
             <div className="mt-3 rounded-lg bg-surface-2 p-3">

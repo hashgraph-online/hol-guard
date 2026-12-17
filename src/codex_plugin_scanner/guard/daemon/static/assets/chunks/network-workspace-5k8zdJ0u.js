@@ -3322,6 +3322,7 @@ function NetworkInvitePanel({ networkId, name }) {
   const [relayConfirmed, setRelayConfirmed] = reactExports.useState(false);
   const [verified, setVerified] = reactExports.useState(false);
   const [prepared, setPrepared] = reactExports.useState(null);
+  const [queueFull, setQueueFull] = reactExports.useState(false);
   const [pending, setPending] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
   const joinRequest = readNetworkJoinRequest(request);
@@ -3342,6 +3343,7 @@ function NetworkInvitePanel({ networkId, name }) {
   }
   async function prepare() {
     if (!joinRequest || !verified || pending || error) return;
+    setQueueFull(false);
     setPending(true);
     setError("");
     try {
@@ -3350,6 +3352,12 @@ function NetworkInvitePanel({ networkId, name }) {
         joinRequest.key_package,
         relayConfirmed ? joinRequest.relay_uaid : void 0
       );
+      if (reply === "queue_full") {
+        setRelayConfirmed(false);
+        setQueueFull(true);
+        setVerified(false);
+        return;
+      }
       setPrepared(reply);
     } catch {
       setError("Guard couldn’t confirm whether this member was added. Check Recent membership updates before starting a new invite.");
@@ -3395,12 +3403,14 @@ function NetworkInvitePanel({ networkId, name }) {
           disabled: pending || !!error,
           onChange: (text) => {
             setRequest(text);
+            setQueueFull(false);
             setVerified(false);
             setRelayConfirmed(false);
           }
         }
       ),
       request && !joinRequest ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", role: "status", children: "Paste the complete join request." }) : null,
+      queueFull && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-3 text-sm", children: "The delivery queue is full. No member was added. Check the code again to create an invite you can share privately, or retry delivery later." }),
       joinRequest && /* @__PURE__ */ jsxRuntimeExports.jsx(RequestCheck, { request: joinRequest, onConfirm: setVerified, verified, disabled: pending || !!error }),
       joinRequest?.relay_uaid ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-surface-2 p-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
