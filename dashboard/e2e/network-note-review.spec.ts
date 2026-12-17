@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Route } from "@playwright/test";
 import { openEnabledNetworks } from "./network-settings-fixture";
 import { defaultSettingsPayload } from "./fixture-states";
 
@@ -18,7 +18,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, desktop_apps: ["muse"], enrollment_auth: "cloud_dpop_v1",
     local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: epoch,
-      context_recipients: [{ key_id: sender, uaid: address }] }],
+      context_recipients: [{ key_id: sender, uaid: address }, { key_id: "peer", uaid: "uaid:aid:peer-" + epoch }] }],
   } }));
   const note = { package_id: "note-1", revision: 1, disclosure_class: "summary", expires_at: "2099-01-01T00:00:00Z" };
   const digest = "a".repeat(64);
@@ -98,5 +98,34 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText("Shared draft")).toHaveCount(0);
   await expect(page.getByText("From " + sender, { exact: true })).toBeVisible();
+  await page.getByRole("combobox", { name: "Recipient" }).selectOption(sender);
+  await page.getByRole("combobox", { name: "CIGAR project" }).first().selectOption("scope");
+  const draft = page.getByRole("textbox", { name: /^Context/ });
+  await draft.fill("Private reply");
+  const send = page.getByRole("button", { name: "Approve and send" });
+  await send.press("Enter");
+  const proof = dialog.getByLabel("Approval password");
+  await proof.fill("fixture proof");
+  epoch++;
+  await page.clock.fastForward(10_100);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(/Cluster keys changed. Your draft/)).toBeVisible();
+  await expect(draft).toHaveValue("Private reply");
+  await send.press("Enter");
+  await expect(proof).toHaveValue("");
+  let hold!: (route: Route) => void;
+  const encryption = new Promise<Route>(resolve => { hold = resolve; });
+  await page.route("**/agent-network/encrypt", hold);
+  await proof.fill("fresh proof");
+  await dialog.getByRole("button", { name: "Approve and send" }).click();
+  const request = await encryption;
+  epoch++;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.locator("option").filter({ hasText: "uaid:aid:peer-" + epoch })).toHaveCount(1);
+  await request.fulfill({ status: 503, json: {} });
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Recipient" })).toHaveValue(sender);
+  await expect(draft).toHaveValue("Private reply");
   expect(writes).toEqual([]);
 });

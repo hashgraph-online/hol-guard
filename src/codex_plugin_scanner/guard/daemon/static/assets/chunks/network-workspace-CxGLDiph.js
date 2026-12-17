@@ -599,7 +599,8 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   const [canceled, setCanceled] = reactExports.useState(false);
   const [state, setState] = reactExports.useState(null);
   const [error, setError] = reactExports.useState(null);
-  const [confirm, setConfirm] = reactExports.useState(false);
+  const [review, setReview] = reactExports.useState(null);
+  const confirm = review !== null;
   const [busy, setBusy] = reactExports.useState(false);
   const title = reactExports.useRef(null);
   const previousReceipt = reactExports.useRef(receipt);
@@ -618,7 +619,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     setRecipient(void 0);
     setSender(void 0);
     resetSend();
-    setConfirm(false);
+    setReview(null);
     setError("Recipient changed. Choose who should receive your draft again.");
   }, [recipient, chosen, binding, busy]);
   const workspace = workspaces.find((scope) => sameProject(scope, project));
@@ -629,21 +630,23 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     setProject(void 0);
     if (binding) return;
     resetSend();
-    setConfirm(false);
+    setReview(null);
     setError("Project access changed. Choose a project again to review your draft.");
   }, [project, workspace, binding]);
   const size = encoder.encode(text).length;
   const fits = size <= noteByteLimit && noteFitsRelay(text, sender);
   const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = reactExports.useRef(epoch);
-  reactExports.useEffect(() => {
+  reactExports.useLayoutEffect(() => {
     currentEpoch.current = epoch;
-    if (binding || busy || !envelope || envelope.epoch === epoch) return;
+    if (binding || busy || !chosen || !workspace) return;
+    const stale = envelope ? envelope.epoch !== epoch : review && (review.epoch !== epoch || rekeyRequired);
+    if (!stale) return;
     setEnvelope(null);
     setExpiresAt("");
-    setConfirm(false);
+    setReview(null);
     setError("Cluster keys changed. Your draft is saved here. Review it again before sending.");
-  }, [epoch, binding, busy, envelope]);
+  }, [epoch, binding, busy, chosen, workspace, envelope, review, rekeyRequired]);
   function finish(approved) {
     setFinished((previous) => /* @__PURE__ */ new Set([...previous, approved.effect_digest]));
   }
@@ -738,7 +741,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
       });
-      if (!stillReviewed()) {
+      if (!stillReviewed() || currentEpoch.current !== epoch) {
         onOutboxChange?.();
         if (composer.current) setError("Access changed during approval. Check pending sends before retrying.");
         return;
@@ -752,13 +755,13 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       if (work && Date.parse(String(packet.expires_at)) <= Date.now()) {
         finish(exact);
         resetSend();
-        setConfirm(false);
+        setReview(null);
         onOutboxChange?.();
         throw new DraftError("This request expired during approval. Review the deadline before sending again.");
       }
       const delivery = { binding: exact, recipient_uaid: chosen.uaid, message_id: packet.message_id };
       setReceipt(delivery);
-      setConfirm(false);
+      setReview(null);
       onOutboxChange?.();
       await deliver(delivery, true);
     } catch (failure) {
@@ -1007,7 +1010,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
       !binding && rekeyRequired && !envelope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Cluster keys before preparing another send." }),
       !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy || loadingNames || !canPrepare, onClick: () => {
-        if (gate?.enabled) setConfirm(true);
+        if (gate?.enabled) setReview({ epoch });
         else void send();
       }, children: sendLabel }),
       !binding && envelope && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy || confirm, onClick: () => {
@@ -1038,7 +1041,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         error,
         pending: busy,
         onCancel: () => {
-          if (!busy) setConfirm(false);
+          if (!busy) setReview(null);
         },
         onConfirm: (proof) => {
           void send(proof);
