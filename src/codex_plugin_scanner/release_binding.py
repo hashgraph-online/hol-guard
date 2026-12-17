@@ -7,7 +7,7 @@ import hashlib
 import json
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -17,7 +17,7 @@ from .ecosystems.types import Ecosystem, NormalizedPackage
 from .mcp_write_verification import WriteOutcome
 from .models import PackageSummary
 from .release_measurement import PackageMeasurement, ReleaseSource, _measure
-from .runtime_comparison import Category, compare_disposable_write
+from .runtime_comparison import Category, ObservedEffects, compare_disposable_write, compare_runtime_effects
 
 if TYPE_CHECKING:
     from mcp import ClientSession
@@ -30,7 +30,18 @@ def _unique_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
-def _declarations(source: ReleaseSource, manifest: str) -> tuple[PackageSummary, tuple[Category, ...]] | None:
+def _valid_effects(value: ObservedEffects) -> bool:
+    if type(value) is not ObservedEffects or type(value.write_confirmed) is not bool:
+        return False
+    groups = (value.connections, value.tool_responses, value.file_reads, value.file_writes)
+    if any(type(group) is not tuple or len(group) > 256 for group in groups):
+        return False
+    return all(type(item) is str and len(item) <= 512 for group in groups for item in group)
+
+
+def _declarations(
+    source: ReleaseSource, manifest: str, *, targets: dict[str, object] | None = None
+) -> tuple[PackageSummary, tuple[Category, ...]] | None:
     """Use the scanner's parser and limit negative claims to explicit, unambiguous fields."""
     if manifest.rsplit("/", 1)[-1] not in {"server.json", "mcp.json", ".mcp.json"}:
         return None
@@ -44,7 +55,10 @@ def _declarations(source: ReleaseSource, manifest: str) -> tuple[PackageSummary,
     if not isinstance(servers, dict) or len(servers) != 1:
         return None
     name, server = next(iter(servers.items()))
-    if not name.strip() or not isinstance(server, dict) or server.keys() - {"command", "args", "tools", "write"}:
+    allowed = {"command", "args", "tools", "write"}
+    if targets is not None:
+        allowed.update(("read", "endpoints"))
+    if not name.strip() or not isinstance(server, dict) or server.keys() - allowed:
         return None
     command = server.get("command")
     args = server.get("args", [])
@@ -66,6 +80,9 @@ def _declarations(source: ReleaseSource, manifest: str) -> tuple[PackageSummary,
     if len(labels) >= 512:
         return None
     package = PackageSummary("mcp", "mcp-server", ".", declared_capabilities=labels)
+    if targets is not None:
+        targets.update({key: server[key] for key in ("read", "write", "tools", "endpoints") if key in server})
+        return package, ()
     complete: list[Category] = []
     tools = server.get("tools")
     if (
@@ -121,6 +138,92 @@ def _write_receipt(
     return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("ascii")
 
 
+async def _bind_release(
+    revision: str,
+    manifest: str,
+    read_scan_source: Callable[[], ReleaseSource],
+    read_launch_source: Callable[[], ReleaseSource],
+    runtime_max_age_hours: int,
+    *,
+    targets: dict[str, object] | None = None,
+) -> tuple[PackageSummary, tuple[Category, ...], PackageMeasurement, ReleaseSource, PackageMeasurement] | None:
+    if (
+        type(revision) is not str
+        or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", revision)
+        or type(manifest) is not str
+        or type(runtime_max_age_hours) is not int
+        or not 1 <= runtime_max_age_hours <= 24
+    ):
+        return None
+    try:
+        source = read_scan_source()
+        scan = await asyncio.to_thread(_measure, source, revision, runtime_max_age_hours)
+        if scan is None or (parsed := _declarations(source, manifest, targets=targets)) is None:
+            return None
+        launched = read_launch_source()
+        launch = await asyncio.to_thread(_measure, launched, revision, runtime_max_age_hours)
+        if launch is None or launch.package_bytes != scan.package_bytes:
+            return None
+    except (OSError, RuntimeError, TypeError, ValueError, RecursionError):
+        return None
+    return (*parsed, scan, launched, launch)
+
+
+async def compare_release_effects(
+    *,
+    revision: str,
+    manifest: str,
+    read_scan_source: Callable[[], ReleaseSource],
+    read_launch_source: Callable[[], ReleaseSource],
+    observe: Callable[[ReleaseSource, str], Awaitable[ObservedEffects]],
+    enabled: bool = False,
+    runtime_max_age_hours: int = 24,
+) -> dict[str, object] | None:
+    """Compare one trusted host observation. No report, manifest or tool can supply the collector."""
+    if enabled is not True:
+        return None
+    targets: dict[str, object] = {}
+    bound = await _bind_release(
+        revision, manifest, read_scan_source, read_launch_source, runtime_max_age_hours, targets=targets
+    )
+    if bound is None:
+        return None
+    package, complete, scan, launched, launch = bound
+    before = await asyncio.to_thread(
+        compare_runtime_effects,
+        package,
+        scan,
+        launch,
+        ObservedEffects(),
+        complete=complete,
+        enabled=True,
+        release_targets=targets,
+    )
+    if (
+        not before
+        or before.get("status") != "unknown"
+        or before.get("effects") != {category: "unobserved" for category in ("calls", "egress", "files", "writes")}
+    ):
+        return None
+    try:
+        effects = await observe(launched, manifest)
+    except Exception:
+        # Collector errors can contain local targets or private tool data.
+        return None
+    if not _valid_effects(effects):
+        return None
+    return await asyncio.to_thread(
+        compare_runtime_effects,
+        package,
+        scan,
+        launch,
+        effects,
+        complete=complete,
+        enabled=True,
+        release_targets=targets,
+    )
+
+
 async def compare_release_write(
     *,
     revision: str,
@@ -140,29 +243,12 @@ async def compare_release_write(
     the supplied launch bytes in isolation. No command from the manifest is run here.
     The result is local evidence only. Never accept a session factory from a package.
     """
-    if enabled is not True or allow_disposable_write is not True:
+    if enabled is not True or allow_disposable_write is not True or type(dry_run) is not bool:
         return "unavailable", None
-    if (
-        type(revision) is not str
-        or len(revision) not in (40, 64)
-        or type(dry_run) is not bool
-        or type(manifest) is not str
-        or type(runtime_max_age_hours) is not int
-        or not 1 <= runtime_max_age_hours <= 24
-    ):
+    bound = await _bind_release(revision, manifest, read_scan_source, read_launch_source, runtime_max_age_hours)
+    if bound is None:
         return "unavailable", None
-    try:
-        source = read_scan_source()
-        scan = await asyncio.to_thread(_measure, source, revision, runtime_max_age_hours)
-        if scan is None or (parsed := _declarations(source, manifest)) is None:
-            return "unavailable", None
-        package, complete = parsed
-        launched = read_launch_source()
-        launch = await asyncio.to_thread(_measure, launched, revision, runtime_max_age_hours)
-        if launch is None or launch.package_bytes != scan.package_bytes:
-            return "unavailable", None
-    except (OSError, RuntimeError, TypeError, ValueError):
-        return "unavailable", None
+    package, complete, scan, launched, launch = bound
     outcome, comparison = await compare_disposable_write(
         lambda work: open_isolated_session(launched, manifest, work),
         package,
