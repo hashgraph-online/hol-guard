@@ -242,3 +242,9 @@ fn a_pass_recorded_before_a_probe_was_added_checks_again() {
     record(home.path(), &key, "codex", &probes, true).unwrap();
     assert!(passed_before(home.path(), &key));
 }
+
+#[test]
+fn a_failed_check_refuses_a_shim_call_and_only_takes_the_network_from_others() {
+    assert!(after_failure(false).is_ok());
+    assert!(after_failure(true).is_err());
+}

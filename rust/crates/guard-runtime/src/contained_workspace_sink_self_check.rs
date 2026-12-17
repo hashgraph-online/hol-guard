@@ -30,6 +30,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::runner::Launch;
+use super::{Arguments, Failure, Outcome, SANDBOX_UNAVAILABLE};
 use crate::contained_egress_self_check::VERB;
 
 /// Under the Guard home, beside the broker's audit log.
@@ -57,6 +58,46 @@ const EXPECTED: &[(&str, &str)] = &[
     ),
     ("placeholder-exchange", "204 none"),
 ];
+
+/// Prove the box before a session's first brokered run from this workspace
+/// (GSB-T077). A box that fails the check runs with no network, except under
+/// Guard's shell shim, where the call stands in for a host run: there a
+/// failed check refuses the call, so it never runs with the network quietly
+/// removed (ADR 0028 decision 2).
+pub(super) fn gate(
+    launch: &mut Launch<'_>,
+    arguments: &Arguments,
+    session: &str,
+    workspace: &str,
+) -> Outcome<()> {
+    if launch.egress.is_none()
+        || admitted(
+            launch,
+            &arguments.guard_home,
+            &arguments.harness,
+            session,
+            workspace,
+        )
+    {
+        return Ok(());
+    }
+    after_failure(crate::shell_shim::running_as_shim())?;
+    launch.egress = None;
+    Ok(())
+}
+
+/// What a failed check means for a run started `as_shim` or not: a shim's
+/// call is refused, any other run continues without the network.
+pub(super) fn after_failure(as_shim: bool) -> Outcome<()> {
+    if as_shim {
+        return Err(Failure::new(SANDBOX_UNAVAILABLE, SHIM_REFUSAL));
+    }
+    Ok(())
+}
+
+/// What a shim call is told when the box failed its self-check.
+pub(super) const SHIM_REFUSAL: &str =
+    "HOL Guard's sandbox failed its network self-check, so this command did not run. Run `hol-guard doctor` and try again.";
 
 /// Whether this run may use its broker session: the session's check passed
 /// before, or passes now.
