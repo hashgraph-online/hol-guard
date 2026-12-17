@@ -118,6 +118,33 @@ fn a_credential_host_is_terminated() {
 }
 
 #[test]
+fn an_initialized_submodule_with_nothing_lent_keeps_the_unknown_host_rule() {
+    for (profile, expected) in [
+        (Profile::Strict, Route::Deny(Refusal::UnknownHost)),
+        (Profile::Standard, Route::WebRead),
+    ] {
+        let mut context = context(profile);
+        context.pins = Pins::derive(&PinInputs {
+            submodules: vec!["https://modules.example.test/team/kit.git".into()],
+            ..PinInputs::default()
+        });
+        assert_eq!(
+            context
+                .pins
+                .source(&Host::parse("modules.example.test").unwrap()),
+            Some(PinSource::RepositorySubmodule)
+        );
+        for port in [443, 22, 80, 9418] {
+            assert_eq!(
+                route(&context, &at(&format!("modules.example.test:{port}"))),
+                expected,
+                "{profile:?} {port}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_repository_remote_is_never_a_raw_tunnel() {
     // With no credential lent a push could otherwise ride an opaque tunnel
     // past the outbox.
@@ -348,4 +375,40 @@ fn the_catalog_names_its_package_registries() {
         &Host::parse("files.pythonhosted.org").unwrap()
     ));
     assert!(!package_host(&Host::parse("github.com").unwrap()));
+}
+
+#[test]
+fn a_box_holding_a_leased_secret_gets_no_blind_tunnel() {
+    let mut context = context(Profile::Standard);
+    assert!(context
+        .credentials
+        .register_lease(b"synthetic-leased-value-0123456789"));
+    // A remote pinned host is read on 443, so the filter sees each request.
+    assert_eq!(
+        route(&context, &at("docs.example.test:443")),
+        Route::Screened(PinSource::ReadCatalog)
+    );
+    // Any other port is a channel the broker cannot read.
+    assert_eq!(
+        route(&context, &at("docs.example.test:8443")),
+        Route::Deny(Refusal::HeldEffect)
+    );
+    // A pinned loopback service stays a tunnel: nothing leaves the machine.
+    assert_eq!(
+        route(&context, &at("localhost:5173")),
+        Route::Tunnel(PinSource::DevelopmentService)
+    );
+}
+
+#[test]
+fn a_placeholder_alone_keeps_the_pinned_tunnel() {
+    let mut context = context(Profile::Standard);
+    assert!(context
+        .credentials
+        .register_known(b"synthetic-exchanged-value-0123456789"));
+    assert!(!context.credentials.holds_lease());
+    assert_eq!(
+        route(&context, &at("docs.example.test:443")),
+        Route::Tunnel(PinSource::ReadCatalog)
+    );
 }

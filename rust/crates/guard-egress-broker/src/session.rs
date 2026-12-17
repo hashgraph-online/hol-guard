@@ -23,6 +23,9 @@ pub struct Session {
     pub id: String,
     token: Zeroizing<String>,
     pub context: Context,
+    /// The undo-journal session this session serves, written on each of its
+    /// connection records ([`crate::audit::Event::journal`]).
+    pub journal: Option<String>,
     budget: Budget,
     /// Connections this session holds open now.
     pub(crate) connections: AtomicUsize,
@@ -69,9 +72,16 @@ impl Session {
             id: hex::encode(id),
             token: Zeroizing::new(hex::encode(token.as_ref())),
             context,
+            journal: None,
             budget: Budget::new(budget),
             connections: AtomicUsize::new(0),
         })
+    }
+
+    /// `event`, naming the journal session this session serves.
+    pub fn stamped(&self, mut event: crate::audit::Event) -> crate::audit::Event {
+        event.journal.clone_from(&self.journal);
+        event
     }
 
     pub fn budget(&self) -> &Budget {

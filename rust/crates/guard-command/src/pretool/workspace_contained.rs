@@ -289,6 +289,14 @@ pub(crate) fn command_shape(
         if !sed::segment_without_execution(name, &segment.arguments) {
             return None;
         }
+        if sed::xargs_edit_unbounded(
+            &model.segments,
+            index,
+            workspace,
+            below.get(index).copied().unwrap_or(0),
+        ) {
+            return None;
+        }
         // A scratch script outside the workspace is read as that one file,
         // and so is the message file a commit reads with `-F`.
         let script = script::outside_script(segment, workspace)

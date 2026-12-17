@@ -13,7 +13,7 @@ test("a default on another device never substitutes a different public work name
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Register an agent with Broker" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption(selection.network_id);
+  await panel.getByLabel("Cluster for registration").selectOption(selection.network_id);
   const name = panel.getByLabel("Agent name", { exact: true });
   const quote = panel.getByRole("button", { name: "Get registration quote" });
   await name.fill("Draft");
@@ -32,16 +32,16 @@ test("a default on another device never substitutes a different public work name
   expect(calls).toEqual([]);
 });
 
-test("opening Agents from a Network keeps both registration paths scoped without a charge", async ({ page }) => {
+test("opening Agents from a Cluster keeps both registration paths scoped without a charge", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page);
   await page.getByRole("button", { name: "Labs", exact: true }).click();
   await openTab("Agents");
-  const destination = page.getByLabel("Network for registration");
+  const destination = page.getByLabel("Cluster for registration");
   await expect(destination).toHaveValue("alpha");
   await expect(destination).toBeDisabled();
   await expect(page.getByLabel("Public key", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Pair manually" }).click();
-  const manual = page.getByLabel("Destination Network");
+  const manual = page.getByLabel("Destination Cluster");
   await expect(manual).toHaveValue("alpha");
   await expect(manual).toBeDisabled();
   await page.evaluate(() => {
@@ -82,7 +82,7 @@ test("opening Agents from a Network keeps both registration paths scoped without
 test("Swarm rechecks the run epoch before enrollment even when the name and ID match", async ({ page }) => {
   const { calls, restart } = await openNetwork(page);
   await page.goto("/swarm?agent=managed&guardDaemon=http://127.0.0.1:4175");
-  const enroll = page.getByRole("button", { name: "Add to Network" });
+  const enroll = page.getByRole("button", { name: "Add to Cluster" });
   await expect(enroll).toBeVisible();
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 500));
@@ -98,7 +98,7 @@ test("Swarm offers enrollment only for managed runs and keeps the selection on d
   for (const origin of ["observed", "managed"]) {
     await page.goto("/swarm?agent=" + origin + "&guardDaemon=http://127.0.0.1:4175");
     await expect(page.getByText("Local", { exact: true }).first()).toBeVisible();
-    const enroll = page.getByRole("button", { name: "Add to Network" });
+    const enroll = page.getByRole("button", { name: "Add to Cluster" });
     if (origin === "observed") {
       await expect(page.getByRole("button", { name: "App setup" })).toBeVisible();
       await expect(enroll).toHaveCount(0);
@@ -117,7 +117,7 @@ test("missing or expired alpha access preserves the draft without another sign-i
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Register an agent with Broker" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name").fill("Research");
   const quote = panel.getByRole("button", { name: "Get registration quote" });
   for (const error of ["alpha_capability_unavailable", "alpha_capability_invalid"]) {
@@ -155,7 +155,7 @@ test("one Cloud consent request preserves the selection and never submits a purc
   const panel = page.getByRole("region", { name: "Register an agent with Broker" });
   const agent = panel.getByLabel("Managed agent");
   await agent.selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name").fill("Research");
   const quote = panel.getByRole("button", { name: "Get registration quote" });
   await quote.click();
@@ -209,7 +209,7 @@ test("declined consent keeps the selection private and never repeats sign-in or 
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Register an agent with Broker" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name").fill("Research");
   await panel.getByRole("button", { name: "Get registration quote" }).click();
   const connect = panel.getByRole("button", { name: "Continue with Guard Cloud" });
@@ -218,7 +218,7 @@ test("declined consent keeps the selection private and never repeats sign-in or 
   decline();
   await expect(panel.getByRole("button", { name: "Retry connection" })).toBeEnabled();
   await expect(panel.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
-  await expect(panel.getByLabel("Network for registration")).toHaveValue("alpha");
+  await expect(panel.getByLabel("Cluster for registration")).toHaveValue("alpha");
   await expect(panel.getByRole("link", { name: "Open sign-in" })).toHaveCount(0);
   await panel.getByRole("button", { name: "Back to agent selection" }).click();
   await expect(panel.getByRole("button", { name: "Get registration quote" })).toBeEnabled();
@@ -248,7 +248,7 @@ test("previous API-key references stay local and oversized quotes cannot be acce
   await panel.getByRole("button", { name: "Check earlier registration" }).click();
   await expect(panel.getByText("Earlier registration is pending.")).toBeVisible();
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name").fill("Research");
   await panel.getByRole("button", { name: "Get registration quote" }).click();
   await expect(panel.getByRole("alert")).toContainText("could not complete");
@@ -276,7 +276,7 @@ test("a preview returned after leaving the tab cannot authorize a purchase", asy
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Register an agent with Broker" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByRole("textbox", { name: "Agent name" }).fill(confirmation.display_name);
   await page.route("**/broker/quote", async route => {
     await page.evaluate(() => {
@@ -338,7 +338,7 @@ test("manual relay codes clear immediately and never go to enrollment", async ({
     submits++;
     return route.fulfill({ status: 403, json: { error: "broker_authorization_failed" } });
   });
-  await page.getByRole("button", { name: "Join a Network", exact: true }).click();
+  await page.getByRole("button", { name: "Join a Cluster", exact: true }).click();
   await page.getByText("Connect a relay for automatic membership updates").click();
   const input = page.getByLabel("One-time relay pairing code");
   await expect(input).toHaveAttribute("type", "password");

@@ -14,7 +14,19 @@ time.
 | claude-code | macOS, Linux, Windows | hook rewrite | yes | config key `sandbox.enabled` = `false` |
 | codex | macOS, Linux, Windows | hook rewrite | yes | config key `sandbox_mode` = `danger-full-access` |
 | cursor | macOS, Linux, Windows | hook rewrite | yes | launch flag `--sandbox` = `disabled` |
+| devin | macOS, Linux | hook rewrite | not declared | none |
+| grok | macOS, Linux | hook rewrite | not declared | none |
 | omp | macOS, Linux | hook rewrite | no | none |
+| opencode | macOS, Linux | hook rewrite | not declared | none |
+| qoder | macOS, Linux | hook rewrite | not declared | none |
+| zcode | macOS, Linux | hook rewrite | not declared | none |
+
+The hook-only harnesses (devin, grok, opencode, qoder and zcode) name the
+shell tool their hook rewrites into the box: `exec` for Devin, `bash` for
+OpenCode and `Bash` for the rest. Their profiles declare no sandbox of their
+own, so Guard never switches one off for them; a sandbox such a harness runs
+stays on inside Guard's box. Their Windows routes keep the single review, so
+Windows is not listed.
 
 A profile that fails to parse, fails its bounds (`effect_bounds::check`) or
 names another harness is left out, and its harness falls back to the review

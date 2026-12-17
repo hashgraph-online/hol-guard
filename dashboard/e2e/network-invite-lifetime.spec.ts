@@ -11,6 +11,7 @@ async function openInvite(page: Page) {
     cloud_user_profile: { display_name: "River", email: "same", avatar_url: "" },
   } }));
   const url = new URL(page.url());
+  // Desktop versions already in use still hand off this path.
   url.pathname = "/networks/join";
   await page.goto(url.href);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
@@ -44,7 +45,7 @@ for (const expires of [true, false]) test(`invite actions wait for device setup 
   const request = await saved;
   await expect(check).toBeDisabled();
   await expect(check).not.toBeChecked();
-  await expect(button("Join verified Network")).toBeDisabled();
+  await expect(button("Join verified Cluster")).toBeDisabled();
   await expect(button("Stop and discard")).toBeDisabled();
   await expect(page.getByLabel("Invite from the owner")).toBeDisabled();
   if (expires) {
@@ -58,15 +59,15 @@ for (const expires of [true, false]) test(`invite actions wait for device setup 
   await expect(button("Stop and discard")).toBeEnabled();
   await expect(page.getByLabel("Invite from the owner")).toBeEnabled();
   if (!expires) {
-    await expect(button("Join verified Network")).toBeDisabled();
+    await expect(button("Join verified Cluster")).toBeDisabled();
     await check.check();
-    await expect(button("Join verified Network")).toBeEnabled();
+    await expect(button("Join verified Cluster")).toBeEnabled();
     return;
   }
   await expect(page.getByText(/fingerprint below/)).toHaveCount(0);
   await button("Close profiles").click();
   await expect(button("Set up or manage profiles")).toHaveCount(0);
-  await expect(button("Join verified Network")).toBeDisabled();
+  await expect(button("Join verified Cluster")).toBeDisabled();
 });
 
 for (const success of [true, false]) test(`a late join reply cannot replace the next workspace (success=${success})`, async ({ page }) => {
@@ -75,7 +76,7 @@ for (const success of [true, false]) test(`a late join reply cannot replace the 
   const pending = new Promise<Route>(resolve => { join = resolve; });
   await page.route("**/agent-network/join", join);
   await page.getByLabel("The full owner fingerprint matches.").check();
-  await button("Join verified Network").click();
+  await button("Join verified Cluster").click();
   const request = await pending;
   await switchWorkspace();
   const refreshed = page.waitForResponse("**/agent-network/status");
@@ -83,7 +84,7 @@ for (const success of [true, false]) test(`a late join reply cannot replace the 
   else await request.abort();
   await refreshed;
   await expect(button("I already have an invite")).toBeVisible();
-  await expect(page.getByText(/Open All Networks to check/)).toHaveCount(0);
+  await expect(page.getByText(/Open All Clusters to check/)).toHaveCount(0);
 });
 
 test("retrying a status read preserves the scoped work name", async ({ page }) => {

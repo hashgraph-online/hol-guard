@@ -1,4 +1,4 @@
-//! Single, managed-policy exchanges for the Registry Agent Network.
+//! Single, managed-policy exchanges for the Registry Agent Cluster.
 
 pub mod enrollment;
 use enrollment::OwnerAuthorization;

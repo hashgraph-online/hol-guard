@@ -1,6 +1,7 @@
 //! The parts of the session reply that become box configuration: SSH remote
-//! hosts, local outbox remotes and npm registry keys. Each is checked here,
-//! and anything that fails the check is dropped.
+//! hosts, local outbox remotes, npm registry keys and the self-check
+//! placeholder. Each is checked here, and anything that fails the check is
+//! dropped.
 
 use serde_json::Value;
 
@@ -66,4 +67,17 @@ pub(super) fn registry_tokens(payload: &Value) -> Vec<String> {
         .take(MAX_REGISTRY_TOKENS)
         .map(str::to_owned)
         .collect()
+}
+
+/// The self-check placeholder a reply names: the broker's prefix and
+/// lower-case hex, nothing else.
+pub(super) fn self_check_placeholder(payload: &Value) -> Option<zeroize::Zeroizing<String>> {
+    let text = payload.get("self_check_placeholder")?.as_str()?;
+    let random = text.strip_prefix(guard_egress_broker::exchange::PLACEHOLDER_PREFIX)?;
+    (!random.is_empty()
+        && random.len() <= 64
+        && random
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+    .then(|| zeroize::Zeroizing::new(text.to_owned()))
 }

@@ -22,7 +22,11 @@ def test_stdio_checks_declared_capabilities_before_crediting_tools(tmp_path, mon
             result.update(protocolVersion=version)
         messages = [
             {"jsonrpc": "2.0", "id": 1, "result": result},
-            {"jsonrpc": "2.0", "id": 2, "result": {"resultType": "complete", "tools": []}},
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "result": {"ttlMs": 0, "cacheScope": "private", "resultType": "complete", "tools": []},
+            },
         ]
         return ScannerProcessResult(0, "\n".join(json.dumps(message) for message in messages), "", False)
 
@@ -59,3 +63,93 @@ def test_stdio_only_sends_list_requests_after_valid_declarations(version, capabi
     outgoing, done = _McpDiscoveryPages(version).advance(frame)
     assert done is not valid
     assert (b"tools/list" in outgoing) is valid
+
+
+@pytest.mark.parametrize("version", ["2026-07-28", "2025-11-25"])
+@pytest.mark.parametrize(
+    ("field", "item", "valid"),
+    [
+        ("resources", {"name": "readme", "uri": "docs:readme", "size": 0}, True),
+        ("resources", {"name": "readme"}, False),
+        ("resources", {"name": "readme", "uri": "docs:readme", "size": True}, False),
+        ("resources", {"name": "readme", "uri": "docs:readme", "annotations": {"priority": 2}}, False),
+        ("resources", {"name": "readme", "uri": "docs:readme", "annotations": {"audience": ["user"]}}, True),
+        ("resources", {"name": "readme", "uri": "docs:readme", "annotations": {"audience": [1]}}, False),
+        ("resources", {"name": "readme", "uri": "docs:readme", "mimeType": []}, False),
+        ("prompts", {"name": "format", "arguments": [{"name": "style", "required": False}]}, True),
+        ("prompts", {"name": "format", "arguments": [{"name": "style", "required": "false"}]}, False),
+        ("prompts", {"name": "format", "arguments": [None]}, False),
+        ("prompts", {"name": "format", "arguments": [{"name": "style"}, {"name": "style"}]}, False),
+        ("prompts", {"name": "format", "description": {}}, False),
+        ("prompts", "private-prompt", False),
+    ],
+)
+def test_advertised_list_entries_gate_inventory(tmp_path, monkeypatch, version, field, item, valid):
+    def probe(_command, *, input_text, **_kwargs):
+        lifecycle = {"capabilities": {"tools": {}, field: {}}}
+        if json.loads(input_text)["method"] == "server/discover":
+            lifecycle.update(resultType="complete", supportedVersions=[version])
+        else:
+            lifecycle.update(protocolVersion=version)
+        messages = [
+            {"jsonrpc": "2.0", "id": 1, "result": lifecycle},
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "result": {"ttlMs": 0, "cacheScope": "private", "resultType": "complete", "tools": []},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 3 if field == "resources" else 4,
+                "result": {"ttlMs": 0, "cacheScope": "private", "resultType": "complete", field: [item]},
+            },
+        ]
+        return ScannerProcessResult(0, "\n".join(json.dumps(message) for message in messages), "", False)
+
+    monkeypatch.setattr("codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process", probe)
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+    assert trace is not None and trace.protocol_version == version
+    assert trace.discovery_complete is valid
+    assert (trace.tool_inventory_sha256 is not None) is valid
+    assert "private-prompt" not in str((trace, cases))
+    if not valid:
+        assert any(f"{field}/list" in case.message for case in cases if not case.passed)
+
+
+@pytest.mark.parametrize("field", ["resources", "prompts"])
+def test_later_malformed_page_prevents_completion(field):
+    pages = _McpDiscoveryPages("2026-07-28")
+    first = pages.requests[field][0]
+    pages.requests[field].append(5)
+    responses = {
+        first: {
+            "result": {"ttlMs": 0, "cacheScope": "private", "resultType": "complete", field: [], "nextCursor": "next"}
+        },
+        5: {"result": {"ttlMs": 0, "cacheScope": "private", "resultType": "complete", field: [None]}},
+    }
+    assert field not in pages.completed_fields(responses, [])
+
+
+@pytest.mark.parametrize("field", ["tools", "resources", "prompts"])
+@pytest.mark.parametrize(
+    "hints, valid",
+    [
+        ({}, False),
+        ({"ttlMs": True, "cacheScope": "public"}, False),
+        ({"ttlMs": -1, "cacheScope": "private"}, False),
+        ({"ttlMs": 10, "cacheScope": []}, False),
+        ({"ttlMs": 0.5, "cacheScope": "private"}, True),
+        ({"ttlMs": 0, "cacheScope": "public"}, False),
+        ({"ttlMs": 0, "cacheScope": "private"}, True),
+    ],
+)
+def test_modern_list_cache_is_consistent_across_pages(field, hints, valid):
+    pages = _McpDiscoveryPages("2026-07-28")
+    first = pages.requests[field][0]
+    pages.requests[field].append(5)
+    base = {"resultType": "complete", field: []}
+    responses = {
+        first: {"result": {**base, "ttlMs": 10, "cacheScope": "private", "nextCursor": "next"}},
+        5: {"result": {**base, **hints}},
+    }
+    assert (field in pages.completed_fields(responses, [])) is valid

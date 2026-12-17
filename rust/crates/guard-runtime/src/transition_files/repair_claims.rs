@@ -151,6 +151,10 @@ pub(super) fn check(call: &mut Call<'_>) -> Step<Value> {
 
 /// `publication_repair_publish`: record the one publication a claim allows.
 pub(super) fn publish(call: &mut Call<'_>) -> Step<Value> {
+    publish_once(call, None)
+}
+
+pub(super) fn publish_once(call: &Call<'_>, subject: Option<&str>) -> Step<Value> {
     let grant = grant(call)?;
     let publication = number(call, "publication")?;
     let mut guard = CLAIMS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -158,6 +162,18 @@ pub(super) fn publish(call: &mut Call<'_>) -> Step<Value> {
         .as_mut()
         .and_then(|claims| claims.get_mut(&grant))
         .ok_or(INVALID)?;
+    if let Some(subject) = subject {
+        if claim.subject != subject
+            || Some(claim.owner_operation_id.as_str())
+                != call.args.get("owner_operation_id").and_then(Value::as_str)
+            || Some(claim.owner_pid) != call.args.get("owner_pid").and_then(Value::as_u64)
+            || claim.deadline != number(call, "deadline")?
+            || publication >= claim.deadline
+            || claim.retire <= Instant::now()
+        {
+            return Err(INVALID);
+        }
+    }
     if claim.publication.is_some() {
         return Err(Fault::Transition("authority_repair_publication_claimed"));
     }

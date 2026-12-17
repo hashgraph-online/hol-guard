@@ -39,6 +39,8 @@ use shell_variable::ordinary_shell_variable;
 mod timeout;
 #[path = "chain_literals_unused.rs"]
 mod unused;
+#[path = "chain_literals_worktree.rs"]
+mod worktree;
 
 const MAX_COMMAND_CHARS: usize = 8192;
 const MAX_VALUE_CHARS: usize = 256;
@@ -90,6 +92,7 @@ fn listed(list: &str, word: &str) -> bool {
     list.split_ascii_whitespace().any(|entry| entry == word)
 }
 
+#[derive(Clone)]
 struct Binding {
     value: String,
     /// Bound from `$?`; see [`exit_status`].
@@ -142,7 +145,7 @@ fn project(
     // `$HOME` before `git status` keeps the floor.
     let git_floor = raw.minimum_action == "require-reapproval"
         && raw.reason_code == "native_git_execution_context_review"
-        && literal_worktree_floor(&command);
+        && worktree::literal_worktree_floor(&command);
     if raw.minimum_action != "review" && !unevaluated && !git_floor {
         return raw;
     };
@@ -290,6 +293,8 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
     let mut first_in_list = true;
     let mut constructs = loops::Constructs::default();
     let mut sealed_rest = false;
+    // The bindings of each pass while a loop over plain words is open.
+    let mut passes: Vec<HashMap<String, Binding>> = Vec::new();
     for (position, (stages, separator)) in list.into_iter().enumerate() {
         if stages
             .iter()
@@ -309,6 +314,9 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             .flatten()
             .any(|&(start, end)| assignment(&chars[start..end]).is_some());
         let keyed = constructs.item(&texts, piped, assigns)?;
+        if constructs.closed() {
+            passes.clear();
+        }
         if sealed_rest {
             // Nothing after the seal is substituted; only the constructs it
             // still closes are read, though an open loop body is still checked.
@@ -322,6 +330,14 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             loops::Keyed::Close => (0, true),
             loops::Keyed::Header { name } => {
                 bindings.remove(&name);
+                let mut listed = texts[3..].to_vec();
+                for (word, &(start, end)) in listed.iter_mut().zip(&stages[0][3..]) {
+                    if let Some(text) = substitute_word(&chars[start..end], &bindings, false) {
+                        word.clone_from(&text);
+                        edits.push((start, end, text));
+                    }
+                }
+                passes = loops::passes(&name, &listed, &bindings)?;
                 (0, true)
             }
         };
@@ -377,8 +393,15 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
                     .iter()
                     .take_while(|&&(start, end)| assignment(&chars[start..end]).is_some())
                     .count();
+                // Inside a loop over plain words every check reads each pass.
+                let seen = match passes.as_slice() {
+                    [] => std::slice::from_ref(&bindings),
+                    passes => passes,
+                };
                 if let Some(&word) = stage.get(leading) {
-                    rebinding_free(&chars, word, &stage[leading + 1..], &bindings)?;
+                    for seen in seen {
+                        rebinding_free(&chars, word, &stage[leading + 1..], seen)?;
+                    }
                 }
                 // `git` is a program, never a shell builtin, so none of its
                 // words can name a shell variable for it to set: the
@@ -391,20 +414,21 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
                 // the bindings that came before this command.
                 let receiver = exit_status::receiver(&chars, &stage[leading..]);
                 for (offset, &(start, end)) in stage[leading..].iter().enumerate() {
-                    let text =
-                        substitute_word(&chars[start..end], &bindings, receiver && offset == 1);
-                    let word = text
-                        .clone()
-                        .unwrap_or_else(|| chars[start..end].iter().collect());
-                    // Any builtin may take a variable to set by name; zsh's
-                    // `zformat -f`, `zstyle -s` and module builtins do. A
-                    // substituted word can spell `IFS` the raw text did not.
-                    if names_variable(&word, |name| {
-                        name == "IFS" || (!program && assigned.contains(name))
-                    }) {
-                        return None;
+                    let raw = &chars[start..end];
+                    let text = substitute_word(raw, &bindings, receiver && offset == 1);
+                    for seen in seen {
+                        let word = substitute_word(raw, seen, receiver && offset == 1)
+                            .unwrap_or_else(|| raw.iter().collect());
+                        // Any builtin may take a variable to set by name; zsh's
+                        // `zformat -f`, `zstyle -s` and module builtins do. A
+                        // substituted word can spell `IFS` the raw text did not.
+                        if names_variable(&word, |name| {
+                            name == "IFS" || (!program && assigned.contains(name))
+                        }) {
+                            return None;
+                        }
+                        sealed |= opaque(&word);
                     }
-                    sealed |= opaque(&word);
                     if let Some(text) = text {
                         edits.push((start, end, text));
                     }
@@ -500,46 +524,6 @@ fn modifies_in_place(word: &[char]) -> bool {
     let target = target.strip_suffix('+').unwrap_or(&target);
     let name = target.split_once('[').map_or(target, |(name, _)| name);
     name.len() < equals && identifier(name)
-}
-
-/// A `git worktree add` whose shell assignments are plain literal values.
-///
-/// `$worktree` in that chain is the directory the assignment wrote. An
-/// unquoted `$HOME`, a command substitution, or a name Git reads from its
-/// environment is not, and the execution-context floor stays in place.
-fn literal_worktree_floor(command: &str) -> bool {
-    let chars: Vec<char> = command.chars().collect();
-    let Some(tokens) = tokenize(&chars) else {
-        return false;
-    };
-    let words: Vec<String> = tokens
-        .iter()
-        .filter_map(|token| match token {
-            Token::Word(start, end) => Some(chars[*start..*end].iter().collect()),
-            Token::Pipe | Token::And | Token::Sequence => None,
-        })
-        .collect();
-    let adds = words.windows(3).any(|window| {
-        let bare = |word: &str| word.replace(['\'', '"'], "");
-        bare(&window[0]) == "git" && bare(&window[1]) == "worktree" && bare(&window[2]) == "add"
-    });
-    if !adds {
-        return false;
-    }
-    let mut saw_assignment = false;
-    for token in &tokens {
-        let Token::Word(start, end) = token else {
-            continue;
-        };
-        let Some((name, value)) = assignment(&chars[*start..*end]) else {
-            continue;
-        };
-        if value.is_none() || !inert::assigned::plain_name(&name) {
-            return false;
-        }
-        saw_assignment = true;
-    }
-    saw_assignment
 }
 
 /// `NAME=VALUE` with an unquoted name: the name, and the value when it is a

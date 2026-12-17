@@ -30,7 +30,7 @@ CVE-2026-112940 exp:2027-01-01
 
 # GHSA-hc3c-63hc-2r9f affects libcrux-chacha20poly1305 0.0.7, which is
 # retained only in Cargo.lock through the optional OpenMLS libcrux provider.
-# Guard's Agent Networks feature selects openmls_rust_crypto and never enables
+# Guard's Agent Clusters feature selects openmls_rust_crypto and never enables
 # openmls/libcrux-provider. Revisit when OpenMLS removes the optional provider
 # or publishes a compatible backend update.
 GHSA-hc3c-63hc-2r9f exp:2027-01-01
