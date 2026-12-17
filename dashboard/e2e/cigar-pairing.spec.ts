@@ -24,6 +24,8 @@ test("pairing a second connection uses the full project listing after a new gran
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto(`/cigar?guardDaemon=${baseURL}&section=access`);
   await page.getByText("How to get a connection code", { exact: true }).click();
+  await expect(page.getByText("hol-guard", { exact: true })).toBeVisible();
+  await expect(page.getByText("mcp serve --stdio", { exact: true })).toBeVisible();
   await expect(page.getByText("hol-guard mcp serve --stdio", { exact: true })).toBeVisible();
   for (const code of ["first", "second", "stale"]) {
     const panel = page.getByRole("region", { name: "App connection " + code });

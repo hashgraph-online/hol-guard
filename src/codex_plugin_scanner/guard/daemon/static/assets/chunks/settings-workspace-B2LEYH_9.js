@@ -2899,7 +2899,11 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
         /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-3 font-semibold", children: "How to get a connection code" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("ol", { className: "list-decimal space-y-2 pl-5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
-            "In the app’s MCP settings, add a local server (stdio) with the command ",
+            "In the app’s MCP settings, add a local server (stdio). Set the command to ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "select-all break-words", children: "hol-guard" }),
+            " and the arguments to ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "select-all break-words", children: "mcp serve --stdio" }),
+            ". If there’s only one field, enter ",
             /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "select-all break-words", children: "hol-guard mcp serve --stdio" }),
             "."
           ] }),

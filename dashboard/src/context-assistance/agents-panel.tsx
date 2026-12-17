@@ -163,7 +163,7 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
       <details className="text-sm text-brand-dark">
         <summary className="cursor-pointer py-3 font-semibold">How to get a connection code</summary>
         <ol className="list-decimal space-y-2 pl-5">
-          <li>In the app’s MCP settings, add a local server (stdio) with the command <code className="select-all break-words">hol-guard mcp serve --stdio</code>.</li>
+          <li>In the app’s MCP settings, add a local server (stdio). Set the command to <code className="select-all break-words">hol-guard</code> and the arguments to <code className="select-all break-words">mcp serve --stdio</code>. If there’s only one field, enter <code className="select-all break-words">hol-guard mcp serve --stdio</code>.</li>
           <li>Ask the app to call <code>get_context_status</code>. Keep that session open and choose <strong>Check for apps</strong> here.</li>
           <li>Match the code, then review the project and files. A terminal connection doesn’t connect a separate desktop app.</li>
         </ol>
