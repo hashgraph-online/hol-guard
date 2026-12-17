@@ -71,6 +71,10 @@ for line in sys.stdin:
             payload = payload.replace('"ttl": 1000', '"ttl": 1000.00000000000000001')
         if mode == "exponent":
             payload = payload.replace('"ttl": 1000', '"ttl": 1.00e3')
+        if mode == "large-integer":
+            payload = payload.replace('"ttl": 1000', '"ttl": 9007199254740993.0, "pollInterval": 90071992547409930e-1')
+        if mode == "large-fraction":
+            payload = payload.replace('"ttl": 1000', '"ttl": 9007199254740993, "pollInterval": 9007199254740993.1')
     print(payload, flush=True)
 """
 
@@ -91,6 +95,8 @@ for line in sys.stdin:
         ("legacy", "yes", "underflow", False),
         ("legacy", "yes", "rounded", False),
         ("legacy", "yes", "exponent", True),
+        ("legacy", "yes", "large-integer", True),
+        ("legacy", "yes", "large-fraction", False),
         ("legacy", "yes", "duplicate", False),
         ("legacy", "yes", "missing", False),
         ("legacy", "yes", "repeated", False),

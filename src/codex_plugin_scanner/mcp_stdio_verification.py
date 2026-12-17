@@ -134,7 +134,9 @@ def probe_mcp_stdio_server(
     replies = _mcp_responses_by_id(messages)
     init_result = _lifecycle_result(replies)
     protocol_version = MCP_PROTOCOL_VERSIONS[0] if _valid_modern_mcp_discovery(init_result) else None
-    if protocol_version is None:
+    # Negotiate legacy support only after a clean probe. A second launch
+    # would replace the first process's timeout or failure in the receipt.
+    if protocol_version is None and result.returncode == 0 and not result.timed_out:
         with tempfile.TemporaryDirectory(prefix="hol-guard-mcp-home-") as fallback_home:
             env.update(
                 {
