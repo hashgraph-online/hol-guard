@@ -435,7 +435,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 - [x] **GSB-T224** Message and payment packs marked held by default.
   - 2026-12-16: every shipped send, share and payment route is held unless its pack states a non-production environment and the action can be undone. A runtime test walks the shipped packs and fails if one of these routes classifies as anything but held.
 - [ ] **GSB-T225** Gauntlet pairs for each adapter.
-  - 2026-12-16: container engine pair added (`broker-container-list`, `broker-container-privileged-held`) against a stand-in engine socket. The database statement hold happens only after the broker signs in to a real server, so its coverage stays in the runtime tests. Cloud and cluster pairs remain open: each needs a TLS stand-in or a real provider host.
+  - 2026-12-16: container engine pair added (`broker-container-list`, `broker-container-privileged-held`) against a stand-in engine socket. The database statement hold happens only after the broker signs in to a real server, so its coverage stays in the runtime tests. The cloud CLI pair (`broker-cloud-cli-read`, `broker-cloud-cli-run-held`) signs with the box's placeholder key pair against the provider's compute API: the broker signs a region listing again and lends it, and holds an instance start before it leaves. The cluster pair remains.
 
 ---
 
