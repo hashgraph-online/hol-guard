@@ -19,7 +19,7 @@
 //! note matched whatever workspace file shared their wording.
 
 /// How each of those messages starts.
-const OPENINGS: [&str; 11] = [
+const OPENINGS: [&str; 9] = [
     "<task-notification>",
     "<system-reminder>",
     "Stop hook feedback:",
@@ -29,22 +29,40 @@ const OPENINGS: [&str; 11] = [
     "<bash-stdout>",
     "<bash-stderr>",
     "<ci-monitor-event>",
-    "# Autonomous loop tick",
-    "# Autonomous loop check",
 ];
+
+/// The headings a `/loop` wakeup opens with, alone on their line or followed
+/// by a parenthesised mode such as `(dynamic pacing)`.
+const LOOP_HEADINGS: [&str; 2] = ["# Autonomous loop tick", "# Autonomous loop check"];
 
 /// Whether the app, not a person or agent, wrote this prompt.
 pub(crate) fn by_app(prompt: &str) -> bool {
     let start = without_wakeup_count(prompt.trim_start()).trim_start();
-    OPENINGS.iter().any(|opening| start.starts_with(opening))
+    OPENINGS.iter().any(|opening| start.starts_with(opening)) || loop_heading(start)
 }
 
-/// `prompt` after a leading `[... /loop wakeup ...]` line, which the loop
-/// writes above its instructions once earlier wakeups found nothing to do.
+/// Whether the first line of `prompt` is a `/loop` heading.
+fn loop_heading(prompt: &str) -> bool {
+    let first = prompt.lines().next().unwrap_or("").trim_end();
+    LOOP_HEADINGS.iter().any(|heading| {
+        first
+            .strip_prefix(heading)
+            .is_some_and(|rest| rest.is_empty() || (rest.starts_with(" (") && rest.ends_with(')')))
+    })
+}
+
+/// `prompt` after the `[N prior /loop wakeup(s) ...]` line the loop writes
+/// above its instructions once earlier wakeups found nothing to do.
 fn without_wakeup_count(prompt: &str) -> &str {
     let (first, rest) = prompt.split_once('\n').unwrap_or((prompt, ""));
-    let first = first.trim_end();
-    if first.starts_with('[') && first.ends_with(']') && first.contains("/loop wakeup") {
+    let count = first
+        .trim_end()
+        .strip_prefix('[')
+        .and_then(|line| line.strip_suffix(']'))
+        .and_then(|line| line.split_once(' '))
+        .filter(|(number, _)| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+        .is_some_and(|(_, words)| words.starts_with("prior /loop wakeup"));
+    if count {
         rest
     } else {
         prompt

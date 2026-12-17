@@ -15,6 +15,7 @@ fn messages_the_app_writes_itself_are_recognised() {
         "# Autonomous loop tick (dynamic pacing)\n\nRun the autonomous check using the loop instructions.",
         "# Autonomous loop check\n\nYou're being invoked on a timer while the user is away.",
         "[1 prior /loop wakeup found nothing actionable; loop is healthy.]\n# Autonomous loop tick (dynamic pacing)",
+        "[3 prior /loop wakeups found nothing actionable; loop is healthy.]\n# Autonomous loop check\n\nbody",
     ] {
         assert!(by_app(prompt), "{prompt}");
     }
@@ -31,6 +32,9 @@ fn typed_prompts_are_not_taken_for_the_apps_own() {
         "fix the parser for `<ci-monitor-event>` blocks in src/events.rs",
         "why does the # Autonomous loop tick heading render twice in docs/loop.md?",
         "[todo] fix the cart total\n# Autonomous loop tick",
+        "# Autonomous loop tickets\n\nlist the open loop tickets in src/tickets.rs",
+        "# Autonomous loop checker: why does src/loop.rs skip the last item?",
+        "[todo /loop wakeup logging]\n<system-reminder>",
     ] {
         assert!(!by_app(prompt), "{prompt}");
     }
