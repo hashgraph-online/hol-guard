@@ -301,10 +301,18 @@ fn every_line(
         Some(count) => count == holders.len(),
         None => longer_fit && item.spelled == Some(holding),
     };
-    let title = if whole {
-        format!("Every line naming `{name}`; no other project file holds it:")
-    } else {
-        format!("Lines naming `{name}` in the files read; other files may hold it too:")
+    // When the walk counted the files holding the name, say how many were
+    // left out: told only that others "may" hold it, an agent renamed the
+    // listed lines, kept the old name as an alias and left the tests on it.
+    let title = match counted.filter(|count| *count > holders.len()) {
+        _ if whole => format!("Every line naming `{name}`; no other project file holds it:"),
+        Some(count) => format!(
+            "Lines naming `{name}` in {} of the {count} project files holding it; \
+             the other {} also need the rename:",
+            holders.len(),
+            count - holders.len()
+        ),
+        None => format!("Lines naming `{name}` in the files read; other files may hold it too:"),
     };
     // Only for a list that is whole and builds no longer name, which one
     // replacement would break.

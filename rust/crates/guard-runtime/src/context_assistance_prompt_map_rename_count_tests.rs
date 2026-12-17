@@ -1,0 +1,65 @@
+//! A partial rename list says how many project files the walk counted
+//! holding the name, so the agent renames the files left out too.
+use super::tests::{files, later};
+use super::*;
+
+/// Told only that other files "may" hold the old name, an agent renamed the
+/// lines the note listed, kept the old name as an alias and left the tests
+/// calling it. When the walk counted the files holding the name, the title
+/// says how many there are and that the rest need the rename too.
+#[test]
+fn a_partial_rename_list_counts_the_files_left_out() {
+    let list = files(&[
+        (
+            "src/core.py",
+            "def _old_name():\n    return 1\n\n\ndef caller():\n    return _old_name()\n",
+        ),
+        (
+            "tests/test_core.py",
+            "def test_old():\n    assert _old_name() == 1\n",
+        ),
+    ]);
+    let terms = [("oldname".to_owned(), true)];
+    let asked = |exact: Vec<(String, usize)>| Asked {
+        everywhere: true,
+        spellings: vec!["_old_name".to_owned()],
+        exact,
+        ..Asked::default()
+    };
+    let walk = Walk {
+        checked: 200,
+        holding: vec![5],
+        words: vec![5],
+        spelled: vec![5],
+        complete: true,
+        ..Walk::default()
+    };
+    let found = sought(&walk, &terms, &[]);
+    let counted = asked(vec![("_old_name".to_owned(), 5)]);
+    let text = map(&list, &found, &counted, later()).unwrap().text;
+    assert!(
+        text.contains(
+            "\n\nLines naming `_old_name` in 2 of the 5 project files holding it; \
+             the other 3 also need the rename:\nsrc/core.py:1:def _old_name():"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("may hold it too"), "{text}");
+
+    // With no count from the walk, the title cannot say how many are left.
+    let text = map(&list, &found, &asked(Vec::new()), later())
+        .unwrap()
+        .text;
+    assert!(
+        text.contains("Lines naming `_old_name` in the files read; other files may hold it too:"),
+        "{text}"
+    );
+
+    // A count matching the files read keeps the list whole.
+    let whole = asked(vec![("_old_name".to_owned(), 2)]);
+    let text = map(&list, &found, &whole, later()).unwrap().text;
+    assert!(
+        text.contains("Every line naming `_old_name`; no other project file holds it:"),
+        "{text}"
+    );
+}
