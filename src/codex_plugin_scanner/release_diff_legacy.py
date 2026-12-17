@@ -95,7 +95,11 @@ def _capabilities(payload: Mapping[str, object]) -> tuple[set[str], set[str]] | 
                 and any(
                     isinstance(receipt, Mapping)
                     and receipt.get("transport") == "stdio"
-                    and receipt.get("discoveryComplete") is not True
+                    and (
+                        receipt.get("discoveryComplete") is not True
+                        or type(receipt.get("exitCode", 0)) is not int
+                        or receipt.get("exitCode", 0) != 0
+                    )
                     for receipt in receipts
                 )
             ):
@@ -131,6 +135,8 @@ def _tool_inventories(universal: Mapping[str, object]) -> list[str] | None:
             if (
                 receipt.get("transport") != "stdio"
                 or receipt.get("discoveryComplete") is not True
+                or type(receipt.get("exitCode", 0)) is not int
+                or receipt.get("exitCode", 0) != 0
                 or receipt.get("timedOut") is not False
                 or receipt.get("redacted") is not True
                 or not isinstance(capabilities, list)
