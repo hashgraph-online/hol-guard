@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from ...models import ScanOptions
-from ...release_binding import ReleaseSource, _measure
+from ...release_measurement import ReleaseSource, _measure
 from ...scanner import scan_plugin
 from .consumer_mode import _contract_for_scan
 
