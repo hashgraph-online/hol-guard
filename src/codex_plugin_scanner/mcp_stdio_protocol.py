@@ -15,6 +15,7 @@ from .mcp_stdio_capabilities import (
     MCP_PROTOCOL_VERSIONS,
     _valid_legacy_mcp_initialization,
     _valid_modern_mcp_discovery,
+    valid_list_metadata,
 )
 from .mcp_tool_schema import has_tool_schema
 from .version import __version__
@@ -288,6 +289,8 @@ def _complete_list_result(response: dict[str, object], field: str, protocol: str
         return None
     modern = protocol == MCP_PROTOCOL_VERSIONS[0]
     if field == "tools" and not all(has_tool_schema(tool, modern=modern) for tool in items):
+        return None
+    if field in {"prompts", "resources"} and not valid_list_metadata(field, items):
         return None
     if field == "skills":
         if skill_cache_hint(result) is None:

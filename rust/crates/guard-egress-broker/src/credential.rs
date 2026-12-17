@@ -224,6 +224,9 @@ pub struct Credentials {
     cluster: Option<Arc<crate::cluster_lend::Cluster>>,
     known: Arc<KnownSecrets>,
     scope: Arc<Mutex<Scope>>,
+    /// The box holds at least one workspace secret as its real value
+    /// (GSB-T072), so no connection from it may leave unread.
+    leased: bool,
 }
 
 impl std::fmt::Debug for Credentials {
@@ -251,6 +254,7 @@ impl Credentials {
             cluster: None,
             known: Arc::new(known),
             scope: Arc::default(),
+            leased: false,
         }
     }
 
@@ -359,6 +363,20 @@ impl Credentials {
     /// filter is already shared: the value must then not be delivered.
     pub fn register_known(&mut self, value: &[u8]) -> bool {
         Arc::get_mut(&mut self.known).is_some_and(|known| known.register(value))
+    }
+
+    /// Register a value the box gets as itself, not as a placeholder. Every
+    /// pinned host is then read on 443 and refused on any other port, so the
+    /// filter sees each request that could carry the value (GSB-T072).
+    pub fn register_lease(&mut self, value: &[u8]) -> bool {
+        let registered = self.register_known(value);
+        self.leased |= registered;
+        registered
+    }
+
+    /// Whether the box holds a leased secret value.
+    pub fn holds_lease(&self) -> bool {
+        self.leased
     }
 }
 

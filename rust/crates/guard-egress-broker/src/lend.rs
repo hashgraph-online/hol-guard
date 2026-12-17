@@ -144,7 +144,8 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     let read = ["GET", "HEAD"]
         .iter()
         .any(|method| head.method.eq_ignore_ascii_case(method));
-    if announced && read && early.is_some() {
+    let screened = matches!(request.route, Route::Screened(_));
+    if announced && read && early.is_some() && !screened {
         return deny(box_tls, 403, Refusal::WebReadBody);
     }
     if announced && expects_continue(head) && continue_box(box_tls).is_err() {
@@ -158,6 +159,9 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         Ok(false) => {}
         Ok(true) => return deny(box_tls, 403, Refusal::KnownSecret),
         Err(refusal) => return deny(box_tls, 403, refusal),
+    }
+    if screened {
+        return crate::lend_screened::send(box_tls, request, &body);
     }
     // The API family decides on the whole request; its client credential
     // headers never leave, lent or not, so the box's placeholder never does.

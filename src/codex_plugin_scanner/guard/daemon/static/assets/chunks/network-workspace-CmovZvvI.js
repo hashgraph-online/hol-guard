@@ -51,6 +51,18 @@ function NetworkStart({ navigate }) {
     ] })
   ] });
 }
+function sectionCopy(tab, inNetwork) {
+  if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
+  if (tab === "agents") return ["Members and trust", "Verify fingerprints and capabilities before an agent can share context."];
+  if (tab === "context") return ["Quarantined context proposals", "Review packages from verified Cluster members before keeping them in CIGAR."];
+  if (tab === "work") {
+    let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
+    if (inNetwork) detail = "Requests admitted from this Cluster. Each run needs local approval.";
+    return ["Bounded delegation", detail];
+  }
+  if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
+  return ["Local audit", "Receipts contain decisions and digests without conversation content."];
+}
 function ambiguousLabels(labels2) {
   const key = (label2) => label2.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
   const counts = /* @__PURE__ */ new Map();
@@ -1389,7 +1401,7 @@ function localName(harness, label2) {
   if (harness === "grok") return "Grok CLI";
   return label2;
 }
-function DesktopAppHints({ apps }) {
+function DesktopAppHints({ apps, onReview }) {
   if (!Array.isArray(apps)) return null;
   const names = [];
   if (apps.includes("muse")) names.push("Muse");
@@ -1398,7 +1410,11 @@ function DesktopAppHints({ apps }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Desktop apps", className: "mb-4 space-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "font-semibold text-brand-dark", children: "Desktop apps found on this Mac" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "flex flex-wrap gap-2", children: names.map((name) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "rounded-lg bg-slate-100 px-2 py-1 font-medium", children: name }, name)) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard can’t connect these desktop apps yet. Setting up a terminal tool won’t share messages or files with them." })
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard can’t connect these desktop apps yet. Terminal tools have separate permissions." }),
+    onReview ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Review incoming notes in this Cluster. Nothing is sent to these apps. If you share a note yourself, the app provider may read it." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", type: "button", onClick: onReview, children: "View in Guard" })
+    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a Cluster and open Context to review incoming notes in Guard." })
   ] });
 }
 function NetworkAppChecks({ apps, onCheck, sessions }) {
@@ -1765,10 +1781,7 @@ function saveConfirmation(confirmation) {
 let enrollmentVersion = 0;
 function NetworkEnrollmentPanel({ status, ...props }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Guard to register agents with Guard Cloud." });
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(DesktopAppHints, { apps: status.desktop_apps }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, networks: status.local_networks ?? [] }, props.scope)
-  ] });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, networks: status.local_networks ?? [] }, props.scope);
 }
 function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
   const id = reactExports.useId();
@@ -3497,18 +3510,6 @@ function focusNetworkName(node) {
 function focusSetupError(node) {
   if (node && document.activeElement === document.body) node.focus();
 }
-function sectionCopy(tab, inNetwork) {
-  if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
-  if (tab === "agents") return ["Members and trust", "Verify fingerprints and capabilities before an agent can share context."];
-  if (tab === "context") return ["Quarantined context proposals", "Review packages from verified Cluster members before keeping them in CIGAR."];
-  if (tab === "work") {
-    let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
-    if (inNetwork) detail = "Requests admitted from this Cluster. Each run needs local approval.";
-    return ["Bounded delegation", detail];
-  }
-  if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
-  return ["Local audit", "Receipts contain decisions and digests without conversation content."];
-}
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
@@ -3522,6 +3523,12 @@ const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", finger
 function NetworkWorkspace(props) {
   const enrollmentScope = useEnrollmentScope(props.cloudProfile, props.cloudWorkspace);
   const currentScope = reactExports.useRef(enrollmentScope);
+  const contextTab = reactExports.useRef(null);
+  function openContext() {
+    setSection({ route, tab: "context" });
+    refreshNetworkStatus();
+    contextTab.current?.focus();
+  }
   reactExports.useLayoutEffect(() => {
     currentScope.current = enrollmentScope;
   }, [enrollmentScope]);
@@ -3557,6 +3564,11 @@ function NetworkWorkspace(props) {
   const networkLabel = networkLabels(localNetworks);
   const savedNetwork = !status?.enabled || status.recovery_required ? void 0 : localNetworks.find((network) => network.network_id === routeNetworkId);
   const selectedNetwork = statusUnavailable ? void 0 : savedNetwork;
+  function tabRef(value) {
+    if (value === "context") return contextTab;
+    if (value === "swarm" && selectedNetwork) return focusNetworkName;
+    return void 0;
+  }
   const defaultTab = routeNetworkId ? "swarm" : props.enrollmentAgent && route === "/clusters" ? "agents" : "activity";
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
@@ -3914,12 +3926,9 @@ function NetworkWorkspace(props) {
       "button",
       {
         type: "button",
-        ref: value === "swarm" && selectedNetwork ? focusNetworkName : void 0,
+        ref: tabRef(value),
         "aria-label": value === "swarm" && selectedNetwork ? `Swarm · ${networkLabel(selectedNetwork)}` : void 0,
-        onClick: () => {
-          setSection({ route, tab: value });
-          if (value === "context") refreshNetworkStatus();
-        },
+        onClick: value === "context" ? openContext : () => setSection({ route, tab: value }),
         className: `min-h-11 grow ${routeNetworkId ? "basis-[23%]" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? "border-brand-blue text-blue-700" : "border-transparent text-slate-600"}`,
         "aria-current": activeTab === value ? "page" : void 0,
         children: label2
@@ -3961,17 +3970,20 @@ function NetworkWorkspace(props) {
       activeTab === "context" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { epoch: sendEpoch, rekeyRequired: selectedNetwork.mls_epoch_update_required, proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, `${enrollmentScope}:${selectedNetwork.network_id}`),
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { networkId: routeNetworkId, onNavigate: props.onNavigate, active: activeTab === "work" && (!routeNetworkId || !!selectedNetwork) }, routeNetworkId ?? "")
     ] }),
-    activeTab === "agents" && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-      NetworkEnrollmentPanel,
-      {
-        initialAgent: props.enrollmentAgent,
-        scope: routeNetworkId ?? void 0,
-        status,
-        checks: props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp },
-        openSwarm: () => props.onNavigate("/swarm")
-      },
-      enrollmentScope
-    ) }) : null,
+    activeTab === "agents" && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { hidden: statusUnavailable, inert: statusUnavailable, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(DesktopAppHints, { apps: status.desktop_apps, onReview: selectedNetwork ? openContext : void 0 }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        NetworkEnrollmentPanel,
+        {
+          initialAgent: props.enrollmentAgent,
+          scope: routeNetworkId ?? void 0,
+          status,
+          checks: props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp },
+          openSwarm: () => props.onNavigate("/swarm")
+        },
+        enrollmentScope
+      )
+    ] }) : null,
     activeTab === "agents" && rosterState === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard could not read the live agent roster." }),
     activeTab === "agents" && (!routeNetworkId || selectedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", "aria-live": "polite", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-dashed border-slate-300 p-4", children: [
