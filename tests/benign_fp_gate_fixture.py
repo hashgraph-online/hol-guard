@@ -220,13 +220,13 @@ def build_fixture(root: Path) -> BenignFixture:
     # ignore rule outside it names the folder.
     _write(worktree / ".pytest_cache" / ".gitignore", "# Created by pytest automatically.\n*\n")
     _write(worktree / ".pytest_cache" / "v" / "cache" / "lastfailed", "{}\n")
-    # The Go build cache an agent's `go test` leaves when GOCACHE points into
-    # the project: Go's own README, trim.txt and hashed entries, untracked.
+    # The archive the tar listing cases name in full and through a glob.
+    _write(worktree / "release" / "app-1.4.0.tgz", "archive bytes\n")
+    # The Go build cache `go test` leaves when GOCACHE points into the project.
     _write(worktree / ".gocache" / "README", GO_CACHE_README)
     _write(worktree / ".gocache" / "trim.txt", "1765790000")
     _write(worktree / ".gocache" / "ec" / ("ec" + "b9" * 31 + "-a"), "x")
-    # The live Gauntlet's token-handling sources (redirect route, link worker, HMAC
-    # helper) and its Python link helper.
+    # The live Gauntlet's token-handling sources and its Python link helper.
     for relative, text in {**TOKEN_SOURCES, **FALLBACK_SOURCES}.items():
         _write(worktree / relative, text)
     # The typed-parameter helpers the live Gauntlet prints with `cat`.

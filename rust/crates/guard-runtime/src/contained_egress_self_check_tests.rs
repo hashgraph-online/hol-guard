@@ -169,3 +169,16 @@ fn the_result_file_must_not_exist_yet() {
     assert_eq!(main(&arguments), 1);
     assert_eq!(std::fs::read(&result).unwrap(), b"planted");
 }
+
+#[test]
+fn an_offline_check_parses_and_observes_only_the_direct_probes() {
+    let arguments = strings(&[VERB, "4000", "/tmp/result.json", OFFLINE]);
+    assert!(parse(&arguments).is_some());
+    let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let observed = observe(port, Some("http://user:pass@127.0.0.1:9"), OFFLINE);
+    let mut names: Vec<&String> = observed.as_object().unwrap().keys().collect();
+    names.sort();
+    assert_eq!(names, ["direct-address", "direct-ipv6", "host-loopback"]);
+}

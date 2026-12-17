@@ -44,7 +44,7 @@ fn removal(model: &CanonicalCommandV1, index: usize) -> Option<(bool, Vec<&str>)
     let program = segment.executable.as_deref()?;
     if !matches!(
         program,
-        "rm" | "rmdir" | "sed" | "perl" | "truncate" | "find"
+        "rm" | "rmdir" | "sed" | "perl" | "truncate" | "find" | "xargs"
     ) || segment.path_overridden
         || !segment.wrapper_chain.is_empty()
         || !segment.environment_names.is_empty()
@@ -62,6 +62,13 @@ fn removal(model: &CanonicalCommandV1, index: usize) -> Option<(bool, Vec<&str>)
             return Some((found.recursive, Vec::new()));
         }
         let edit = crate::find_exec_sed(&segment.arguments).is_some_and(|e| in_place_edit(&e[1..]));
+        return edit.then(|| (false, Vec::new()));
+    }
+    // `rg -l old | xargs sed -i ...` edits each file the input names; the
+    // sandbox holds those writes to the workspace like the `find` edit's.
+    if program == "xargs" {
+        let edit = crate::xargs_sed_edit(Some(program), &segment.arguments)
+            .is_some_and(|e| in_place_edit(&e[1..]));
         return edit.then(|| (false, Vec::new()));
     }
     // Perl runs its script in the sandbox whatever the switches; the reach
@@ -393,7 +400,7 @@ pub(super) fn rsync_replaces_work(
 /// `below` is how many directories under the workspace root the segment's
 /// shell stands, so a relative operand is resolved from there: after
 /// `cd build`, `rm -f ../*` names every entry at the root, not at its parent.
-fn broad_target(argument: &str, workspace: &Path, below: usize) -> bool {
+pub(super) fn broad_target(argument: &str, workspace: &Path, below: usize) -> bool {
     use std::path::Component;
     // BSD `sed -i ''` passes an empty backup suffix, not a path.
     if argument.is_empty() || argument.starts_with('-') {
