@@ -142,9 +142,11 @@ pub(crate) fn chrome_installed(environment: &Environment) -> bool {
 impl Protection {
     /// Two entries for one driver are protected only when both are.
     fn and(self, other: Self) -> Self {
-        match self {
-            Self::Started | Self::Attached => other,
-            Self::Off(_) | Self::NotAvailable(_) => self,
+        match (self, other) {
+            (Self::Off(_) | Self::NotAvailable(_), _) => self,
+            (_, Self::Off(_) | Self::NotAvailable(_)) => other,
+            (Self::Started, _) | (_, Self::Started) => Self::Started,
+            (Self::Attached, Self::Attached) => Self::Attached,
         }
     }
 

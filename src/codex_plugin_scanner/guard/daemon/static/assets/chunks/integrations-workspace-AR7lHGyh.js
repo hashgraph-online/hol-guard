@@ -229,15 +229,17 @@ async function post(path, body) {
 }
 async function getOptional(path) {
   try {
-    return { payload: await get(path), error: null };
+    return { present: true, payload: await get(path), error: null };
   } catch (failure) {
-    if (failure instanceof BrowserProtectionApiError && failure.status === 404) return { payload: null, error: null };
-    return { payload: null, error: failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed" };
+    if (failure instanceof BrowserProtectionApiError && failure.status === 404) {
+      return { present: false, payload: null, error: null };
+    }
+    return { present: false, payload: null, error: failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed" };
   }
 }
 async function getConnections() {
-  const { payload, error } = await getOptional("/v1/browser/drivers/connections");
-  if (payload === null) return { connections: [], connectionsError: error };
+  const { present, payload, error } = await getOptional("/v1/browser/drivers/connections");
+  if (!present) return { connections: [], connectionsError: error };
   try {
     return { connections: normalizeConnections(payload), connectionsError: null };
   } catch {

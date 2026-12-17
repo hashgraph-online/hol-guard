@@ -272,19 +272,21 @@ export type BrowserAreaData = {
 };
 
 /** Read a list newer than the page's other ones. Only a Core without the route (404) answers an empty list. */
-async function getOptional(path: string): Promise<{ payload: unknown; error: string | null }> {
+async function getOptional(path: string): Promise<{ present: boolean; payload: unknown; error: string | null }> {
   try {
-    return { payload: await get(path), error: null };
+    return { present: true, payload: await get(path), error: null };
   } catch (failure: unknown) {
-    if (failure instanceof BrowserProtectionApiError && failure.status === 404) return { payload: null, error: null };
-    return { payload: null, error: failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed" };
+    if (failure instanceof BrowserProtectionApiError && failure.status === 404) {
+      return { present: false, payload: null, error: null };
+    }
+    return { present: false, payload: null, error: failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed" };
   }
 }
 
 /** The connected drivers. A list this page cannot read never hides the rest of the page. */
 async function getConnections(): Promise<Pick<BrowserAreaData, "connections" | "connectionsError">> {
-  const { payload, error } = await getOptional("/v1/browser/drivers/connections");
-  if (payload === null) return { connections: [], connectionsError: error };
+  const { present, payload, error } = await getOptional("/v1/browser/drivers/connections");
+  if (!present) return { connections: [], connectionsError: error };
   try {
     return { connections: normalizeConnections(payload), connectionsError: null };
   } catch {

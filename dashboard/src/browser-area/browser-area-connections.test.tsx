@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { normalizeConnections } from "./browser-area-connections";
 import { ConnectionsSection } from "./browser-area-connections-section";
-import { BrowserProtectionApiError } from "./browser-area-api";
+import { BrowserProtectionApiError, fetchBrowserArea } from "./browser-area-api";
 
 const base = { driver: "browser.playwright-mcp", settings_path: "/settings/example", action: "already_connected", connected: true };
 const rows = normalizeConnections({
@@ -51,5 +51,32 @@ assert.match(section(rows, null, "advanced"), /settings\/example/);
 // Nothing connected shows nothing; a failed read says so instead of looking empty.
 assert.equal(section([], null, "simple"), "");
 assert.match(section([], "browser_request_failed", "simple"), /could not read which drivers are connected/);
+
+const originalFetch = globalThis.fetch;
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+Object.defineProperty(globalThis, "window", {
+  configurable: true,
+  value: { location: { origin: "https://dashboard.example.test", pathname: "/", search: "", hash: "" } },
+});
+try {
+  for (const response of [
+    { status: 200, body: "null", error: "browser_answer_invalid" },
+    { status: 200, body: "{malformed", error: "browser_answer_invalid" },
+    { status: 200, body: '{"connections":[]}', error: null },
+    { status: 404, body: null, error: null },
+    { status: 503, body: '{"code":"browser_request_failed"}', error: "browser_request_failed" },
+  ]) {
+    globalThis.fetch = async (input) => String(input).endsWith("/v1/browser/drivers/connections")
+      ? new Response(response.body, { status: response.status })
+      : Response.json({ sessions: [], grants: [], sites: [], drivers: [], prompt_counts: [], asks: [] });
+    const page = await fetchBrowserArea();
+    assert.deepEqual(page.connections, []);
+    assert.equal(page.connectionsError, response.error);
+  }
+} finally {
+  globalThis.fetch = originalFetch;
+  if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+  else Reflect.deleteProperty(globalThis, "window");
+}
 
 console.log("browser-area-connections tests passed");
