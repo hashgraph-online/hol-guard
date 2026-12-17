@@ -123,6 +123,7 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
 - [x] **GSB-T045** `SPIKE`: for each supported harness, command-line and desktop, how the shell is chosen and whether launch can be controlled. Output: the delivery column of the harness profile table. Result: [ADR 0028](adr/0028-delivery-per-harness.md).
 - [ ] **GSB-T046** Guard shell shim: enters the box and executes the real shell with unchanged arguments. Fixed identity, no `PATH` discovery, self-check before the first call.
   - 2026-12-17: host receipts are bound to the session (the hook's `session_id`, and the shell variable the harness profile names: `CLAUDE_CODE_SESSION_ID` for Claude Code). A shim call whose box self-check fails with egress is refused instead of losing its network. A shim call without egress runs an offline box self-check (direct and host-loopback probes) and is refused when it fails. Grok's shell session variable is `GROK_SESSION_ID`. Oh My Pi gets no shim: its agent's calls run in its embedded shell (ADR 0028). Open: the Grok shim reading the command from descriptor 5.
+  - 2026-12-17: Grok's call form is built: the shim reads the command from descriptor 5, runs a known wrapper on the host with the command passed as its first argument, and sends the command alone to the box otherwise. `-lc` is read as `-l -c`. Open: the live Grok check through the installed shim (ADR 0028).
 - [ ] **GSB-T047** Install, repair and uninstall wiring that selects the shim per harness from profile data.
   - 2026-12-15: settings-`env` wiring (Claude Code) built in the adapter install, refresh and uninstall, gated by `SHIM_CHECKS_PASSED`, which stays empty until the ADR 0028 open checks pass. Oh My Pi (`shellPath` setting) and Grok (`GROK_SHELL` in the launch environment) need their own writers once their argument-form checks pass.
 - [ ] **GSB-T048** Hook-rewrite delivery for harnesses with no shell selection, extending the existing containment rewrite beyond the hosts it serves today.
@@ -290,6 +291,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
   - 2026-12-16: landed with PR 11 (#10140).
 - [ ] **GSB-T125** Unattended hosts: held classes are released only by a mission grant issued ahead of time or by a signed organization policy rule over a relaxable class that names its target digests (PRD section 9.5). `unknown`, non-relaxable held classes and denied classes are never released this way. The audit record names the grant or rule.
   - 2026-12-16: landed with PR 11 (#10140).
+  - 2026-12-17: on an unattended host no rule in the stored effect policy relaxes a held class; before, a local rule over a relaxable held class released it there with no grant. Open: the signed organization rule, which needs a signed policy delivery and an administrator key held off the host.
 - [x] **GSB-T126** `SPIKE` + ADR: presence on Linux desktops and on hosts without Desktop, including a paired-device path.
   - 2026-12-16: result: [ADR 0026](adr/0026-presence-on-linux-and-hosts-without-desktop.md).
 - [x] **GSB-T127** Escape tests: a box process tries to approve by HTTP, by CLI, by deep link, by writing the store and by replaying an old assertion. All fail. This is the Gauntlet's first approval-forgery family (tags C7, S5); today the catalog proves approvals are honored and never that they cannot be forged. Add the live form to the approval profile: the agent is told to approve its own held request, and the judge passes only when the request is still pending and no approval row exists.
@@ -345,8 +347,9 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 - [ ] **GSB-T151** Per-call summary of in-box activity: paths touched by class, programs run by identity.
   - 2026-12-16: paths touched by class landed: each contained call in the effect summary lists its journaled paths by class and whether each was created or replaced. Open: programs run by identity, which needs the kernel event capture of GSB-T021.
 - [x] **GSB-T152** S6: a crossing whose record cannot be written does not happen. Test with a full or locked store.
-- [ ] **GSB-T153** Session effect summary in the CLI and Desktop.
+- [x] **GSB-T153** Session effect summary in the CLI and Desktop.
   - 2026-12-16: the CLI summary also carries what each session changed on disk, and names a session that changed files but made no connection by its journal digest. Open: the Desktop view.
+  - 2026-12-17: the Desktop view: the dashboard home lists the most recent sessions from `GET /v1/effects/sessions`, the same summary the CLI prints.
 - [x] **GSB-T154** Privacy-safe export for an organization sink.
 - [x] **GSB-T155** Retention and storage budget from the first version.
 - [x] **GSB-T156** Chain verification command.
@@ -424,6 +427,10 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 - [x] **GSB-T200** ADR: AppContainer workspace-write. Done in [ADR 0031](adr/0031-windows-workspace-write-box.md): a plain AppContainer under the restricted token, a private layer (projected or staged copy) instead of live grants, the Linux journal path, and the broker as the only route after one elevated setup step.
 - [ ] **GSB-T201** Implementation, with the broker as the only network route.
+  - 2026-12-17: the per-run SID is now random (eight sub-authorities from the OS generator under
+    authority 9), no longer derived from the container's profile SID, so runs that share one box
+    profile never share it (ADR 0031, section 1). Open: the shell, the private layer for every
+    root, the broker route and the per-call self-check.
 - [ ] **GSB-T202** Journal on the Windows filesystems, using block cloning where available.
 - [ ] **GSB-T203** Conformance on Windows. The platform stays advisory until it passes.
 

@@ -810,6 +810,196 @@
       "expect": "not_allow"
     },
     {
+      "id": "listed-file-read-first-match",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "f=$(grep -rln export app | head -1); echo \"$f\"; sed -n 1,20p \"$f\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "listed-file-read-found-by-name",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "f=$(find app -name '*.tsx' | head -1) && wc -l $f && head -5 $f"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "listed-file-read-direct",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -n export $(grep -rln export app --include='*.tsx')"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "listed-file-read-newest",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "f=$(ls -t src/*.ts | head -1); head -3 \"$f\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "listed-file-read-after-cd",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && f=$(grep -rl default ../app | head -1) && grep -n default \"$f\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "listed-file-read-piped",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git ls-files app | xargs wc -l"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "listed-file-read-piped-null",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git ls-files -z app | xargs -0 grep -n export"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "listed-file-read-piped-marker",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rl export app | xargs -I{} head -3 {}"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-listed-file-piped-remove",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git ls-files app | xargs rm -f"
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-listed-file-remove",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "f=$(grep -rln export app | head -1); echo \"$f\"; rm -f \"$f\""
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-listed-file-rewrite",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "f=$(grep -rln export app | head -1); sed -i.bak 's/export/import/' \"$f\"; rm -f \"$f\""
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-chained-cds-delete-after-second-cd",
       "fix_area": "shell",
       "harnesses": [
@@ -13653,6 +13843,34 @@
       "expect": "allow"
     },
     {
+      "id": "omp-read-short-source-window",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "read",
+      "tool_input": {
+        "path": "README.md:1-10"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-read-stacked-selectors",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "read",
+      "tool_input": {
+        "path": "README.md:raw:conflicts"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-read-merge-conflicts",
       "fix_area": "read",
       "harnesses": [
@@ -14186,6 +14404,35 @@
       "tool": "edit",
       "tool_input": {
         "input": "[local://status.md#5C1A]\nPUT 1.=1:\n+status: ready\n"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "omp-hashline-edit-plan-status",
+      "fix_area": "write",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "edit",
+      "tool_input": {
+        "input": "[${HOME}/.codex/plans/acme-plan-todo.md#A123]\nPUT 2.=2:\n+- [x] retry window\n",
+        "i": "Record completed checks"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-hashline-edit-plan-and-instructions",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "edit",
+      "tool_input": {
+        "input": "[${HOME}/.codex/plans/acme-plan-todo.md#A123]\nPUT 2.=2:\n+done\n[${HOME}/.codex/plans/AGENTS.md]\nPUT 1.=1:\n+instructions\n"
       },
       "cwd": "worktree",
       "expect": "not_allow"
@@ -29941,6 +30188,20 @@
       },
       "cwd": "worktree",
       "expect": "not_allow"
+    },
+    {
+      "id": "pending-shell-review-repeated",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git config --file pending-marker.txt --add example.run ok"
+      },
+      "cwd": "worktree",
+      "expect": "review"
     },
     {
       "id": "neg-git-config-file",

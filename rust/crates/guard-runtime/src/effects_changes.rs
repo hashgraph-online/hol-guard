@@ -128,8 +128,11 @@ fn session_changes(session: &Session) -> Value {
             }));
         }
     }
+    // When the latest call began, in seconds, so a session with no connection still sorts by time.
+    let last_at = ordered.iter().map(|(_, call)| call.at).max().unwrap_or(0);
     json!({
         "calls": ordered.len(),
+        "last_at": last_at,
         "paths": paths,
         "created": total.created,
         "replaced": total.replaced,

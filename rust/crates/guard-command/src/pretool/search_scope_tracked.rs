@@ -403,7 +403,7 @@ fn png_chunk(bytes: &[u8]) -> Option<(&[u8; 4], &[u8], &[u8])> {
 }
 
 /// The index of the repository at `directory`, or a linked worktree's own.
-fn read_index(directory: &Path) -> Option<HashSet<Vec<u8>>> {
+pub(in crate::pretool) fn read_index(directory: &Path) -> Option<HashSet<Vec<u8>>> {
     let dot_git = directory.join(".git");
     let git_dir = if std::fs::symlink_metadata(&dot_git).ok()?.is_dir() {
         dot_git

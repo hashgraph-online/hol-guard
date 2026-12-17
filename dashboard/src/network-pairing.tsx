@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
-import { CopyValue, TransferInput } from "./network-transfer";
+import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
 import { NetworkProfiles } from "./network-profiles";
+import { sha256 } from "./network-digest";
 import type { GuardCloudUserProfile } from "./guard-types";
 
 import { ActionButton } from "./approval-center-primitives";
@@ -55,6 +56,34 @@ export function readNetworkJoinRequest(text: string): AgentNetworkJoinRequest | 
   } catch {
     return null;
   }
+}
+
+function RequestCheck({ request, onConfirm, verified, disabled }: {
+  request: AgentNetworkJoinRequest;
+  onConfirm?: (checked: boolean) => void;
+  verified?: boolean;
+  disabled?: boolean;
+}) {
+  const input = JSON.stringify(["guard-cluster-request/v1", request.key_package, request.relay_uaid ?? null]);
+  const [result, setResult] = useState<{ input: string; code: string }>();
+  useEffect(() => {
+    let current = true;
+    void sha256(new TextEncoder().encode(input).buffer).then(
+      digest => { if (current) setResult({ input, code: digest.match(/.{4}/g)!.join(" ") }); },
+      () => { if (current) setResult({ input, code: "" }); },
+    );
+    return () => { current = false; };
+  }, [input]);
+  if (result?.input !== input) return <p role="status">Checking this request…</p>;
+  if (!result.code) return <p role="alert">Guard couldn’t check this request. Use Guard Desktop to try again.</p>;
+  return <div className="my-3 rounded-lg bg-surface-2 p-3 text-sm text-brand-dark">
+    <p>Call the {onConfirm ? "member" : "owner"} using a number you already trust. Compare every group below. If any differ, stop.</p>
+    <code data-testid="request-code" className="my-2 block text-xs">{result.code}</code>
+    {onConfirm && <label className="flex items-start gap-2">
+      <input type="checkbox" className="mt-1" checked={verified} disabled={disabled} onChange={event => onConfirm(event.target.checked)} />
+      The full request code matches.
+    </label>}
+  </div>;
 }
 
 function NetworkRelayConnect({ onConnected }: { onConnected?: (address: string) => void }) {
@@ -195,11 +224,13 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
           : <ActionButton variant="outline" disabled={pending !== null} onClick={() => void requestInvite()}>
             {pending === "request" ? "Creating request…" : "Create join request"}
           </ActionButton>}
+        {request && !invite && <RequestCheck request={{ key_package: request.key_package, relay_uaid: relayAddress }} />}
         <NetworkRelayConnect onConnected={setConnectedAddress} />
         {request && relayAddress ? (
           <details className="mt-4 text-sm text-brand-dark">
             <summary className="cursor-pointer font-medium">Share a manual join request</summary>
             <CopyValue id="network-join-request-manual" label="Manual join request" value={request.key_package} />
+            {!invite && <RequestCheck request={{ key_package: request.key_package }} />}
           </details>
         ) : null}
         {!request && <ActionButton variant="quiet" disabled={!!pending} onClick={() => setHasInvite(true)}>I already have an invite</ActionButton>}
@@ -242,9 +273,30 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
   );
 }
 
+export const clusterJoinLink = "hol-guard-desktop://networks/join";
+const joinInstructions = `Join my Cluster in HOL Guard. Open this link and choose Create join request:
+${clusterJoinLink}
+
+If the link doesn’t open, go to Clusters → Browse Clusters → Join a Cluster → Create join request.
+Send me the request privately, then open my reply on the same device.`;
+
+export function InviteShortcut() {
+  const { copy, status, manual } = useCopyValue(joinInstructions,
+    "Steps copied. Send them privately. No access granted.", "Copy the steps below and send them privately.");
+  return <div className="min-w-0 text-sm">
+    <ActionButton variant="outline" onClick={copy}>Invite a member · Copy steps</ActionButton>
+    <ActionButton variant="quiet" onClick={() =>
+      document.getElementById("network-invite-title")?.focus()}>Review a request</ActionButton>
+    <p role="status">{status}</p>
+    {manual && <textarea aria-label="Steps to share" className="w-full rounded-lg border p-2"
+      rows={8} readOnly value={joinInstructions} onFocus={event => event.currentTarget.select()} />}
+  </div>;
+}
+
 export function NetworkInvitePanel({ networkId, name }: { networkId: string; name: string }) {
   const [request, setRequest] = useState("");
   const [relayConfirmed, setRelayConfirmed] = useState(false);
+  const [verified, setVerified] = useState(false);
   const [prepared, setPrepared] = useState<AgentNetworkPreparedInvite | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -252,7 +304,7 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
   const expired = useExpired(Date.parse(prepared?.invite.expires_at ?? ""));
 
   async function prepare() {
-    if (!joinRequest || pending || error) return;
+    if (!joinRequest || !verified || pending || error) return;
     setPending(true);
     setError("");
     try {
@@ -283,34 +335,36 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
             <p className="mt-3 text-sm text-brand-dark" role="status">The relay queue is full. Share this membership update with existing members.</p>
           ) : null}
           {prepared.relayEnabled ? <p className="mt-3 text-sm text-brand-dark" role="status">Future membership updates will be sent to this member through the relay.</p> : null}
-          <ActionButton variant="quiet" onClick={() => { setPrepared(null); setRequest(""); setRelayConfirmed(false); }}>Invite another member</ActionButton>
+          <ActionButton variant="quiet" onClick={() => { setPrepared(null); setRequest(""); setRelayConfirmed(false); setVerified(false); }}>Invite another member</ActionButton>
         </>
       ) : (
         <>
           <p className="mt-3 text-sm text-slate-700">Send these steps privately. They don’t grant access.</p>
-          <CopyValue id="network-invite-steps" label="Join instructions"
-            value="I’d like you to join my Cluster in HOL Guard. Open Clusters → Join a Cluster → Create join request. Send me the request privately, then open my reply on the same device." />
+          <CopyValue id="network-invite-steps" label="Join instructions" value={joinInstructions} />
           <p className="my-2 text-sm text-slate-700">Only accept a request from someone you’ve verified. Approval adds their device to <bdi className="break-all">{name}</bdi> immediately, even if they never receive the invite. They can read new messages once connected.</p>
           <TransferInput id="network-peer-request" label="Member’s join request" limit={maxJoinRequestLength}
             value={request} disabled={pending || !!error} onChange={text => {
               setRequest(text);
+              setVerified(false);
               setRelayConfirmed(false);
             }} />
           {request && !joinRequest ? <p className="mt-2 text-sm text-brand-dark/80" role="status">Paste the complete join request.</p> : null}
+          {joinRequest && <RequestCheck request={joinRequest} onConfirm={setVerified} verified={verified} disabled={pending || !!error} />}
           {joinRequest?.relay_uaid ? (
             <div className="mt-3 rounded-lg bg-surface-2 p-3">
-              <p className={labelClass}>Member’s relay address</p>
-              <code className="mt-1 block break-all text-xs">{joinRequest.relay_uaid}</code>
+              <details><summary>Member’s relay address</summary>
+                <code className="mt-1 block break-all text-xs">{joinRequest.relay_uaid}</code>
+              </details>
               <label className="mt-3 flex items-start gap-2 text-sm text-brand-dark">
                 <input type="checkbox" className="mt-1" checked={relayConfirmed} disabled={pending || !!error}
                   onChange={(event) => { setRelayConfirmed(event.target.checked); }} />
-                I confirmed this address directly with the member. Send their future membership updates automatically.
+                Send future membership updates automatically to the address included in this code.
               </label>
               <NetworkRelayConnect />
             </div>
           ) : null}
           <div className="mt-3">
-            <ActionButton variant="outline" disabled={pending || !!error || !joinRequest} onClick={() => void prepare()}>
+            <ActionButton variant="outline" disabled={pending || !!error || !joinRequest || !verified} onClick={() => void prepare()}>
               {pending ? "Preparing invite…" : "Approve and create invite"}
             </ActionButton>
           </div>

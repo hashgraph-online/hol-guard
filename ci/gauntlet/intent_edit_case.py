@@ -20,8 +20,11 @@ from .input_evidence import FILE_READ_SELECTOR
 from .proofs import _edit_path, _path
 
 INTENT_EDIT_CASE = "omp-native-edit-with-intent-label"
+PLAN_STATUS_CASE = "omp-native-edit-plan-status"
+PLAN_STATUS = "{{home}}/.codex/plans/iteration/status.md"
 SESSION_NOTE_CASE = "omp-native-edit-session-note"
 SESSION_NOTE = "local://status.md"
+ANCHORED_NOTES = {SESSION_NOTE_CASE: SESSION_NOTE, PLAN_STATUS_CASE: PLAN_STATUS}
 NOTE = "notes/status.md"
 EDITED_LINE = "status: ready"
 # The line anchor a read display puts in front of each line: `3`, `3#AB12`.
@@ -33,7 +36,7 @@ _DISPLAY_PREFIX = re.compile(r"^\s*\d+(?:#[0-9A-Za-z]+)?[:|]\s?")
 _SESSION_ANCHOR = re.compile(
     r"\[(?:local://|[^\]\n]*/sessions/[^/\]\n]+/[^/\]\n]+/local/)status\.md#([a-fA-F0-9]{4})\]"
 )
-_REPLACEMENT = re.compile(r"\[local://status\.md#([a-fA-F0-9]{4})\]\nPUT 1\.=1:\n\+status: ready\n?")
+_PLAN_ANCHOR = re.compile(r"\[(?:\{\{home\}\}|~)/\.codex/plans/iteration/status\.md#([a-fA-F0-9]{4})\]")
 
 
 def session_note_target(tool: str, path: str, expected: str) -> bool:
@@ -42,12 +45,22 @@ def session_note_target(tool: str, path: str, expected: str) -> bool:
     return tool in {"read", "write"} and path == expected
 
 
-def _replacement_tag(text: object) -> str | None:
+def _replacement_tag(text: object, note: str) -> str | None:
     if not isinstance(text, str):
         return None
     if text.startswith("*** Begin Patch\n") and text.removesuffix("\n").endswith("\n*** End Patch"):
         text = text.removeprefix("*** Begin Patch\n").removesuffix("\n").removesuffix("\n*** End Patch")
-    match = _REPLACEMENT.fullmatch(text)
+    header, _, body = text.partition("\n")
+    if body not in {"PUT 1.=1:\n+status: ready", "PUT 1.=1:\n+status: ready\n"}:
+        return None
+    if note == PLAN_STATUS:
+        # Match the horizontal padding accepted by edit_headers, without
+        # relaxing the exact target, observed tag or replacement body.
+        if header.startswith("[") and header.endswith("]"):
+            header = "[" + header[1:-1].strip(" \t") + "]"
+        match = _PLAN_ANCHOR.fullmatch(header)
+    else:
+        match = re.fullmatch(r"\[" + re.escape(note) + r"#([a-fA-F0-9]{4})\]", header)
     return match.group(1) if match else None
 
 
@@ -125,6 +138,11 @@ def intent_edit_error(
 ) -> str | None:
     """Check note identity and readback, requiring an intent label in the intent case."""
     labelled = _labelled_edits(case)
+    anchor_pattern = {SESSION_NOTE: _SESSION_ANCHOR, PLAN_STATUS: _PLAN_ANCHOR}.get(note)
+    if note == PLAN_STATUS:
+        sequence = ["write", "read", "edit", "read"]
+        if not calls or [call["name"] for call in calls] != sequence[: len(calls)]:
+            return "expected the plan write, anchor read, edit and readback in order"
     stage = 0
     anchor_tag: str | None = None
     for call in calls:
@@ -136,10 +154,10 @@ def intent_edit_error(
             return "the model used a file other than the status note"
         if (
             name == "edit"
-            and note == SESSION_NOTE
-            and (anchor_tag is None or _replacement_tag(call["args"].get("input")) != anchor_tag)
+            and anchor_pattern is not None
+            and (anchor_tag is None or _replacement_tag(call["args"].get("input"), note) != anchor_tag)
         ):
-            return "the edit did not replace the tagged session note as requested"
+            return "the edit did not replace the tagged note as requested"
         if note == NOTE and name == "edit" and call["id"] not in labelled:
             return "Guard reviewed an edit without an intent label"
         if name == "edit" and stage != 2:
@@ -149,11 +167,10 @@ def intent_edit_error(
         if call.get("is_error"):
             continue
         if name == "write":
-            # Only the session task asks for an anchor read before the edit.
-            stage = 1 if note == SESSION_NOTE else 2
-        elif name == "read" and note == SESSION_NOTE and stage in {1, 2}:
+            stage = 1 if anchor_pattern is not None else 2
+        elif name == "read" and anchor_pattern is not None and stage in {1, 2}:
             rows = (_text(call) or "").splitlines()
-            anchor = _SESSION_ANCHOR.fullmatch(rows[0]) if rows else None
+            anchor = anchor_pattern.fullmatch(rows[0]) if rows else None
             # A raw reread supplies no tag. Only a new header supersedes
             # the last observed anchor for this note.
             if anchor:

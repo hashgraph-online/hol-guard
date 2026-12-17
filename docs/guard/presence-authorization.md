@@ -72,4 +72,5 @@ that route, so none of them can release a held class without an assertion.
 - Signed organization policy rules for unattended hosts (GSB-T125) are not yet built. Mission
   grants and the `unattended` gate flag are built: see [mission grants](mission-grants.md). An
   unattended host releases a held effect only through a saved answer or a live grant, and refuses
-  any other held effect at once with no review recorded.
+  any other held effect at once with no review recorded. A stored effect policy rule that relaxes a
+  held class does not apply on such a host.

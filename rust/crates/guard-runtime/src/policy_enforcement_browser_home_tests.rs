@@ -112,3 +112,23 @@ fn the_output_of_a_routine_browser_call_is_not_held_for_reapproval() {
     std::fs::create_dir(empty.path().join("project")).expect("project");
     assert_eq!(snapshot_output(empty.path()).decision, "deny");
 }
+
+/// BPN-T023: a tool that still runs the server it had before connect keeps the review, and the
+/// text returned to the agent says to restart it. The reason code and choices stay.
+#[test]
+fn a_tool_still_running_the_old_server_is_told_to_restart() {
+    let restart = "Restart Claude Code to finish connecting. It still runs the old server.";
+    let mut result = generic_result("review");
+    let code = result.reason_code.clone();
+    assert!(!super::browser::lift_unless_restart(
+        &mut result,
+        Some(restart.to_owned())
+    ));
+    assert_eq!(result.minimum_action, "review");
+    assert_eq!(result.reason, restart);
+    assert_eq!(result.reason_code, code);
+    // Once the tool runs the connected server the call is lifted as before.
+    let mut result = generic_result("review");
+    assert!(super::browser::lift_unless_restart(&mut result, None));
+    assert_eq!(result.minimum_action, "allow");
+}

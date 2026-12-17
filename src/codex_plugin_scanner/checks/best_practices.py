@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..manifest_report import report_name
 from ..models import CheckResult, Finding, Severity
 from ..path_support import is_safe_relative_path
 from ..skill_frontmatter import read_skill_metadata, skill_field_issue
@@ -66,28 +67,36 @@ def check_skills_directory(plugin_dir: Path) -> CheckResult:
             message='Manifest "skills" field must be a string path',
             findings=(),
         )
-    skills_path = plugin_dir / skills
-    if skills_path.is_dir():
+    if not is_safe_relative_path(plugin_dir, skills):
+        return CheckResult(
+            name="Skills directory exists if declared",
+            passed=False,
+            points=0,
+            max_points=3,
+            message="Cannot check a skills directory outside the plugin.",
+        )
+    label = f'Skills directory "{skills}"' if report_name(skills) else "The declared skills directory"
+    if (plugin_dir / skills).is_dir():
         return CheckResult(
             name="Skills directory exists if declared",
             passed=True,
             points=3,
             max_points=3,
-            message=f'Skills directory "{skills}" exists',
+            message=f"{label} exists.",
         )
     return CheckResult(
         name="Skills directory exists if declared",
         passed=False,
         points=0,
         max_points=3,
-        message=f'Skills directory "{skills}" declared but not found',
+        message=f"{label} was not found.",
         findings=(
             Finding(
                 rule_id="SKILLS_DIR_MISSING",
                 severity=Severity.MEDIUM,
                 category="best-practices",
                 title="Declared skills directory is missing",
-                description=f'The manifest declares "{skills}" as the skills directory, but it does not exist.',
+                description="The skills directory declared in the manifest does not exist.",
                 remediation="Create the skills directory or correct the manifest path.",
                 file_path=".codex-plugin/plugin.json",
             ),

@@ -1,6 +1,28 @@
 use super::*;
 
 #[test]
+fn a_selector_hold_distinguishes_a_new_bounded_read_from_a_retry() {
+    let code = "native_unsupported_omp_read_selector";
+    for (harness, ask, setup) in [
+        ("omp", false, false),
+        ("omp", true, false),
+        ("omp", false, true),
+        ("codex", false, false),
+    ] {
+        let mut reason = safe_alternative_reason("Review.", Some(code), Some(true));
+        let step = suggest_next_step(harness, ask, setup, code, "", "", &mut reason);
+        if harness == "omp" && !ask && !setup {
+            assert_eq!(step, NextStep::Independent);
+            assert!(reason.contains("fresh Guard check"));
+            assert!(reason.contains("Never infer a path from a URI"));
+            assert!(!reason.contains("perform it another way"));
+        } else {
+            assert!(!reason.contains("fresh Guard check"));
+        }
+    }
+}
+
+#[test]
 fn a_hook_review_cannot_be_replaced_by_changing_the_message_or_signer() {
     let code = "native_command_review_required";
     let mut reason = safe_alternative_reason(
