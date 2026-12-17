@@ -267,31 +267,34 @@ fn read_now(file: &File) -> Vec<u8> {
 }
 
 /// The display text of `raw`, a running stream, past `shown` and up to its
-/// last settled line, or `None` with nothing new. The stream is redacted
-/// from its start each time, raw and as display text, and the part shown
-/// stops short of the display text's end by what `longest`, the longest
-/// leased value in any registered form, can grow to as display text. A value
-/// that starts before the cut is then wholly in `raw` and replaced whole in
-/// whichever form it matches, so a value the run is still writing is never
-/// shown in part, even one whose line endings match no registered raw form.
+/// last settled line, or `None` with nothing new.
+///
+/// The stream is redacted from its start each time, raw and as display text,
+/// twice: whole, and cut short by `longest`, the longest leased value in any
+/// registered form, counted in raw bytes. Only the text both agree on is
+/// shown. A value still being written starts after the cut, so neither text
+/// shows it before the cut; a complete value that straddles the cut is
+/// replaced in the whole text and not in the cut one, so the two part before
+/// it. A redaction marker never stretches the holdback, and a value whose
+/// line endings match no registered raw form is still matched whole.
 fn settled(raw: &[u8], shown_so_far: &[u8], longest: usize) -> Option<Vec<u8>> {
-    let (prefix, _) = secrets::redacted_prefix(raw, OUTPUT_LIMIT);
-    let text = shown(&prefix, false);
-    let keep = text
-        .len()
-        .saturating_sub(longest.saturating_mul(DISPLAY_GROWTH));
-    let end = text[..keep]
+    let whole = shown(&secrets::redacted_prefix(raw, OUTPUT_LIMIT).0, false);
+    let cut = raw.len().saturating_sub(longest).min(OUTPUT_LIMIT);
+    let held = shown(&secrets::redacted_prefix(raw, cut).0, false);
+    let agreed = whole
+        .iter()
+        .zip(&held)
+        .take_while(|(left, right)| left == right)
+        .count();
+    let end = whole[..agreed]
         .iter()
         .rposition(|byte| *byte == b'\n')
         .map_or(0, |index| index + 1);
-    let new = text
+    let new = whole
         .strip_prefix(shown_so_far)?
         .get(..end.checked_sub(shown_so_far.len())?)?;
     (!new.is_empty()).then(|| new.to_vec())
 }
-
-/// The most display text one raw byte becomes: a replacement character.
-const DISPLAY_GROWTH: usize = 3;
 
 /// How often a running stream is checked for new settled lines.
 #[cfg(unix)]

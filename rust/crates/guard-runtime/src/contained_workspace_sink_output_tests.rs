@@ -146,10 +146,28 @@ fn a_running_stream_shows_only_its_settled_lines() {
 #[test]
 fn a_running_stream_holds_back_what_a_value_could_still_cover() {
     // Lines within the longest value's reach of the end wait for more.
-    // Each byte of the value can become three bytes of display text.
     let raw = b"early\nlate\n";
-    assert_eq!(settled(raw, b"", 1), Some(b"early\n".to_vec()));
-    assert_eq!(settled(raw, b"", 2), None);
+    assert_eq!(settled(raw, b"", 5), Some(b"early\n".to_vec()));
+    assert_eq!(settled(raw, b"", raw.len()), None);
+}
+
+#[test]
+fn a_redacted_shorter_value_never_shortens_the_holdback() {
+    // A complete shorter value becomes a longer marker; the longer value it
+    // begins, still being written, must not show its first line.
+    for (name, value) in [("HOLD_LONG", "zq\nzwzw"), ("HOLD_SHORT", "zwz")] {
+        let payload = serde_json::json!({
+            "environment": [{"name": name, "value": value, "delivery": "lease"}]
+        });
+        secrets::Secrets::from_reply(&payload).apply(&mut std::collections::BTreeMap::new());
+    }
+    let longest = "zq\r\nzwzw".len();
+    assert_eq!(settled(b"zq\nzwz", b"", longest), None);
+    assert_eq!(settled(b"ok\nzq\nzwz", b"", longest), None);
+    let mut raw = b"ok\nzq\nzwz".to_vec();
+    raw.extend_from_slice(&b"\n".repeat(longest));
+    // Once the longer value can no longer be what follows, its lines show.
+    assert_eq!(settled(&raw, b"", longest), Some(b"ok\nzq\n".to_vec()));
 }
 
 #[test]
