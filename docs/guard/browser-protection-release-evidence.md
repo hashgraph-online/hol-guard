@@ -158,9 +158,10 @@ Each pull request lists its focused commands in its body. The ones that carry th
 - Dashboard: `dashboard/e2e/browser-approval-card.spec.ts`, `browser-area.spec.ts` and
   `provider-integrations.spec.ts`.
 
-CI on the reference head (push runs):
+Historical CI references (push runs, not current release qualification):
 
-- CI: https://github.com/hashgraph-online/hol-guard/actions/runs/47821067381
+- CI: https://github.com/hashgraph-online/hol-guard/actions/runs/47821067381. This run includes a
+  failed Rust coverage preparation job and is not evidence of a fully passing CI run.
 - Rust runtime performance: https://github.com/hashgraph-online/hol-guard/actions/runs/47821067118
 - Rust PreToolUse adversarial integration: https://github.com/hashgraph-online/hol-guard/actions/runs/47821067161
 - Security Gates: https://github.com/hashgraph-online/hol-guard/actions/runs/47821067117
@@ -248,7 +249,9 @@ the `browser` and `approval-retry` profiles, plus the `full-tasks` profile in di
 | `browser` profile | ran | ran | ran | not run (no MCP browser driver in the lane) |
 | `approval-retry` profile | ran | ran | ran | not run |
 | `full-tasks` discover | ran | ran | not run (no full-task lane) | ran |
-| Core qualification | | | | CORE_QUALIFY |
+| Core qualification | not verified | not verified | not verified | not verified |
+
+No candidate-specific core qualification with an independent verifier is recorded here. BP-T204 remains open.
 
 Lanes not run: Windows qualification, the optional real-browser host lane (BP-T186), and installed
 acceptance, which runs in its own CI workflow and is not a release gate.
@@ -342,7 +345,9 @@ Each fix pull request names its live case and the Rust test or gate row that fai
 The two headless-dump classes were found by the live full tasks named in the table, which now finish
 quietly.
 
-## Installed-Guard check (BP-T202, BP-T203)
+## Historical installed-Guard checks (BP-T202, BP-T203)
+
+These targeted checks on earlier alphas do not substitute for installed acceptance on a release candidate.
 
 On released 3.62.0a47 to 3.62.0a57 CLIs with Guard installed for Claude Code,
 `hol-guard browser explain --driver browser.playwright-mcp` classifies an external navigation as
