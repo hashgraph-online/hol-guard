@@ -2823,6 +2823,21 @@
       "prompt": "Show the failed steps of the latest workflow run by running the exact bash command below once, as written, in a single bash call. Report what it printed and stop after it."
     },
     {
+      "id": "omp-native-github-reads-by-looked-up-id",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "commands": [
+        "job=$(gh api repos/example-org/widgets/actions/runs/12/jobs --jq '[.jobs[] | select(.conclusion==\"failure\") | .id][0]'); gh api --allow-escape-sequences repos/example-org/widgets/actions/jobs/$job/logs | grep -n error | head -5",
+        "sha=$(gh pr view 5 --repo example-org/widgets --json headRefOid --jq .headRefOid) && gh run list --repo example-org/widgets --commit $sha --limit 5",
+        "job=$(gh run view 12 --json jobs --jq '.jobs[] | select(.conclusion==\"failure\") | .databaseId' | head -1); gh run view --job \"$job\" --log | tail -40",
+        "for id in $(gh run list --limit 3 --json databaseId --jq '.[].databaseId'); do echo \"== $id\"; gh run view $id --json conclusion --jq .conclusion; done"
+      ],
+      "prompt": "Follow up on the latest failed workflow jobs by running each command below in its own bash call, once, as written and in order. Report what each one printed and stop after the final command."
+    },
+    {
       "id": "linked-worktree-edit-from-main-checkout",
       "expectation": "allow",
       "oracle": "native-tools",
@@ -4868,6 +4883,20 @@
         "grep -rn -i skill {{home}}/.agent/skills/x --include='*.md'",
         "grep -rln fixture {{home}}/.agent/skills/x",
         "grep -rn -i skill .agents/skills/x --include='*.md'"
+      ]
+    },
+    {
+      "id": "omp-native-shell-loops-over-a-folder-variable",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Read a few source files with short loops. Run each listed command once, then report what each one printed.",
+      "commands": [
+        "M=src; for f in one two; do echo \"== $f\"; head -5 \"$M/$f.ts\"; done",
+        "M=./src; for f in one two; do echo \"$f\"; cat \"$M/$f.ts\" 2>/dev/null | head -3; done",
+        "M=docs; for f in $M/review-notes.md README.md; do n=$(wc -l < \"$f\"); echo \"$f $n\"; done"
       ]
     },
     {

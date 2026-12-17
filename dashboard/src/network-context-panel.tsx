@@ -5,7 +5,7 @@ import { listContextWorkspaces, requestContextWorkspace, type ContextProof, type
 import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextProposal, type AgentNetworkContextProposal, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
-import { NetworkContextComposer } from "./network-context-composer";
+import { NetworkContextComposer, sameProject } from "./network-context-composer";
 import type { NetworkWorkPreview } from "./guard-api";
 
 function currentWork(proposal: AgentNetworkContextProposal, work?: NetworkWorkPreview): work is NetworkWorkPreview {
@@ -25,11 +25,6 @@ type Review = { packageId: string; digest: string; sender: string };
 function projectLabel(scope: ContextWorkspaceScope) {
   const app = scope.app === "dashboard" ? "Every app" : harnessDisplayName(scope.app);
   return scope.workspace + " · " + (app === "Unknown app" ? scope.app : app);
-}
-
-function sameProject(scope: ContextWorkspaceScope, prior?: ContextWorkspaceScope) {
-  return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app
-    && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
 }
 
 function matchesSource(review: Review, proposal?: AgentNetworkContextProposal) {

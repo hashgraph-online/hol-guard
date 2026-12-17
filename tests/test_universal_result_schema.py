@@ -219,9 +219,17 @@ def test_quality_artifact_preserves_redacted_behavior_and_remote_receipts(valida
     assert universal["evidence"][1]["receipts"][0]["toolInventorySha256"] == "d" * 64
     receipt = universal["evidence"][1]["receipts"][0]
     assert receipt["capturedStdoutBytes"] == 138
+    assert receipt["exitCode"] == 0
+    assert "exitCode" not in universal["evidence"][2]["receipts"][0]
     assert receipt["capturedStderrBytes"] == 0
     for schema in (validator, embedded):
-        for field, invalid in (("capturedStdoutBytes", 262145), ("capturedStderrBytes", -1)):
+        for field, invalid in (
+            ("capturedStdoutBytes", 262145),
+            ("capturedStderrBytes", -1),
+            ("exitCode", -128),
+            ("exitCode", 256),
+            ("exitCode", False),
+        ):
             previous = receipt[field]
             receipt[field] = invalid
             assert not schema.is_valid(universal)

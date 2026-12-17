@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import time
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
@@ -13,30 +12,13 @@ from typing import TYPE_CHECKING, Literal, cast
 from .guard.mdm.runtime_request import runtime_answer
 from .mcp_write_verification import WriteOutcome, verify_disposable_write
 from .models import PackageSummary
+from .release_measurement import PackageMeasurement as PackageMeasurement
 
 if TYPE_CHECKING:
     from mcp import ClientSession
 
 _SCHEMA = "guard.scanner-runtime-comparison.v1"
 Category = Literal["calls", "egress", "files", "writes"]
-
-
-@dataclass(frozen=True, slots=True, repr=False)
-class PackageMeasurement:
-    """Measure the actual immutable bytes at each boundary, independently of any asserted digest."""
-
-    revision: str | None
-    package_bytes: bytes
-    captured_at: int
-    expires_at: int
-
-    def binding(self) -> dict[str, object]:
-        return {
-            "revision": self.revision,
-            "measuredSha256": hashlib.sha256(self.package_bytes).hexdigest() if self.package_bytes else None,
-            "capturedAt": self.captured_at,
-            "expiresAt": self.expires_at,
-        }
 
 
 @dataclass(frozen=True, slots=True, repr=False)

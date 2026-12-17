@@ -158,7 +158,9 @@ def test_universal_confidence_requires_successful_redacted_stdio_evidence(change
         assert universal["evidence"][1]["verificationPass"] is False
         receipt = universal["evidence"][1]["receipts"][0]
         assert receipt["capabilities"] == []
-        assert receipt.get("discoveryComplete") is changes.get("discovery_complete", True)
+        code = changes.get("returncode", 0)
+        assert receipt.get("exitCode") == (code if type(code) is int and -127 <= code <= 255 else None)
+        assert receipt.get("discoveryComplete") is (None if changes.get("discovery_complete", False) is None else False)
 
 
 @pytest.mark.parametrize(

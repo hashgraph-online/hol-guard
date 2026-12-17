@@ -495,3 +495,35 @@ fn an_assigned_lookup_may_fold_its_errors_into_the_value() {
         assert_eq!(project(command, |_| true), None, "{command}");
     }
 }
+
+/// `--job` beside `"$job"` is an option `gh` reads, not the variable.
+#[test]
+fn an_option_named_as_the_variable_reads_no_value() {
+    for (command, text) in [
+        (
+            "job=$(gh run view 12 --json url); gh run view --job \"$job\" --log",
+            "gh run view 12 --json url; gh run view --job \"$(gh run view 12 --json url)\" --log",
+        ),
+        (
+            "n=$(wc -l < a.txt); git log -n \"$n\" --oneline",
+            "wc -l < a.txt; git log -n \"$(wc -l < a.txt)\" --oneline",
+        ),
+    ] {
+        assert_eq!(
+            inlined(command).map(|(text, _)| text).as_deref(),
+            Some(text),
+            "{command}"
+        );
+    }
+    for command in [
+        // Arithmetic steps the variable down.
+        "job=$(git rev-list --count HEAD); gh run view $(( --job )); gh run view \"$job\"",
+        "job=$(git rev-list --count HEAD); [[ 3 -gt --job ]]; gh run view \"$job\"",
+        "job=$(git rev-list --count HEAD); let --job; gh run view \"$job\"",
+        // Another program may be a shell that reads the name.
+        "job=$(git rev-list --count HEAD); bash --job; gh run view \"$job\"",
+        "job=$(git rev-list --count HEAD); unset job; gh run view \"$job\"",
+    ] {
+        assert_eq!(inlined(command), None, "{command}");
+    }
+}
