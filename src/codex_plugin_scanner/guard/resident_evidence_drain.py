@@ -282,11 +282,11 @@ class ResidentEvidenceDrain:
         pages, count, more, failed = batch
         next_wait_seconds = None
         if native_observation:
-            observation = decoded.get("observation") if isinstance(decoded, dict) else None
-            if not isinstance(observation, dict) or not self._apply_observation(observation):
+            observed = decoded.get("observation") if isinstance(decoded, dict) else None
+            if not isinstance(observed, dict) or not self._apply_observation(observed):
                 self.failures += 1
             elif native_poll:
-                wait = observation.get("next_wait_seconds")
+                wait = observed.get("next_wait_seconds")
                 if isinstance(wait, float) and 0 <= wait <= max(_IDLE_INTERVAL_MAX_SECONDS, self._interval_seconds):
                     next_wait_seconds = wait
         elif isinstance(decoded, dict) and (consumer is not None if attempted is None else "consumer" in decoded):
