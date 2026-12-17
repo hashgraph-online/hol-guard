@@ -8,6 +8,9 @@ use serde_json::{json, Map, Value};
 
 use super::{absolute, backup, invalid, plan, REINSTALL_COMMAND};
 
+#[path = "hook_removal_report_check.rs"]
+pub(crate) mod report_check;
+
 #[path = "hook_removal_progress_receipt.rs"]
 pub(crate) mod receipt;
 

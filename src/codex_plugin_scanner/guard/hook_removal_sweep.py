@@ -23,6 +23,7 @@ from .mdm.runtime_request import runtime_answer, runtime_offers
 
 _PLAN_FEATURE = "native-hook-removal-plan-v1"
 _PREFLIGHT_FEATURE = "native-hook-removal-preflight-v1"
+_REPORT_CHECK_FEATURE = "native-hook-removal-report-check-v1"
 _WORKFLOW_FEATURE = "native-hook-removal-workflow-v1"
 _ABANDONED_REPORT_FEATURE = "native-hook-removal-abandoned-report-v1"
 _PROGRESS_RECEIPT_FEATURE = "native-hook-removal-progress-receipt-v1"
@@ -114,6 +115,35 @@ def removal_preflight(
         {"op": "preflight", "plan": removal_plan_request(context, harnesses, active), "dry_run": dry_run},
         feature=_PREFLIGHT_FEATURE,
     )
+
+
+def supports_report_check() -> bool:
+    return runtime_offers(_REPORT_CHECK_FEATURE)
+
+
+def check_removal_report(
+    context: HarnessContext,
+    workflow: Mapping[str, object],
+    report: Mapping[str, object],
+    *,
+    transport_error: str | None,
+    advancement_error: str | None,
+) -> None:
+    reply = _runtime(
+        {
+            "op": "check-report",
+            "report_check": {
+                "guard_home": str(context.guard_home),
+                "workflow": workflow,
+                "report": report,
+                "transport_error": transport_error,
+                "advancement_error": advancement_error,
+            },
+        },
+        feature=_REPORT_CHECK_FEATURE,
+    )
+    if reply.get("verified") is not True:
+        raise SweepUnavailableError("native hook removal report malformed")
 
 
 def next_removal_target(
