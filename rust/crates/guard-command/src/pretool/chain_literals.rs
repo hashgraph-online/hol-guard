@@ -146,7 +146,11 @@ fn project(
     let git_floor = raw.minimum_action == "require-reapproval"
         && raw.reason_code == "native_git_execution_context_review"
         && worktree::literal_worktree_floor(&command);
-    if raw.minimum_action != "review" && !unevaluated && !git_floor {
+    // A contained pipeline is still unproven. A listing inside it can name
+    // one file the ordinary read rules allow, which is a narrower answer
+    // than running the pipeline in the sandbox.
+    let contained = raw.minimum_action == "sandbox-required" && raw.reason_code == CONTAINED;
+    if raw.minimum_action != "review" && !unevaluated && !git_floor && !contained {
         return raw;
     };
     // A value producer counts only when it would be allowed as a command of
