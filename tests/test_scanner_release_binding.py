@@ -77,6 +77,48 @@ def _forbidden(*args):
     pytest.fail("unexpected access")
 
 
+@pytest.mark.skipif(os.name != "posix", reason="descriptor-relative release source reader")
+@pytest.mark.parametrize("algorithm", ["sha1", "sha256"])
+def test_guard_scan_reports_only_independently_bound_source(tmp_path, capsys, algorithm):
+    from codex_plugin_scanner.cli import main
+
+    root = tmp_path / "export"
+    root.mkdir()
+    revision, source = _source(root, {}, algorithm)
+    commit = tmp_path / "commit"
+    commit.write_bytes(source.commit.encode())
+    argv = ["guard", "scan", str(root), "--cisco-mode", "off", "--json"]
+    pinned = [*argv, "--source-revision", revision, "--commit-object", str(commit)]
+    assert main(argv) == 0
+    local = json.loads(capsys.readouterr().out)
+    assert main(pinned) == 0
+    result = json.loads(capsys.readouterr().out)
+    identity = result["scanner_context"]["source"]
+    assert identity["binding"] == "git-snapshot"
+    assert identity["source_revision"] == revision
+    assert identity["package_digest"] == binding._measure(source, revision).binding()["measuredSha256"]
+    assert local["scanner_context"]["source"]["binding"] == "local-only"
+    assert local["install_verdict"]["action"] == result["install_verdict"]["action"]
+    assert source.commit not in json.dumps(result)
+    assert "guard-scan-" not in json.dumps(result)
+    for bad in (
+        [*argv, "--source-revision", revision],
+        [*argv, "--commit-object", str(commit)],
+        [*pinned, "--deep"],
+        [*pinned[:-4], "--source-revision", "a" * 40, "--commit-object", str(commit)],
+    ):
+        assert main(bad) == 2
+        assert not capsys.readouterr().out
+    original = root / "server.txt"
+    original.write_bytes(b"unpublished changes")
+    assert main(pinned) == 2
+    assert not capsys.readouterr().out
+    original.unlink()
+    original.symlink_to(commit)
+    assert main(pinned) == 2
+    assert not capsys.readouterr().out
+
+
 @pytest.mark.parametrize("enabled,allowed", [(False, True), (True, False), (1, True), (True, 1)])
 def test_requires_both_switches_before_reading_sources(enabled, allowed):
     assert asyncio.run(
