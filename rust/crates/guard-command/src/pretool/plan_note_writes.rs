@@ -134,7 +134,7 @@ fn real_folder(home: &Path, parts: &[&str], count: usize) -> bool {
 /// memory directory in place as a real folder, and not an existing program.
 /// A plan's own folder may be new. The caller has resolved every link and
 /// applies the remaining write screens.
-pub(super) fn plan_note_path(canonical: &Path, home: &Path) -> bool {
+pub(in crate::pretool) fn plan_note_path(canonical: &Path, home: &Path) -> bool {
     let Some(parts) = home_parts(canonical, home) else {
         return false;
     };

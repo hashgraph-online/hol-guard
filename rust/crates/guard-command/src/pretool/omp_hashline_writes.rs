@@ -264,7 +264,7 @@ pub(super) fn evaluate_hashline_edit(
             continue;
         }
         if super::safe_writes::bounded_structured_file_write_target(target, home_dir, cwd)
-            && !super::apply_patch_writes::protected_target(target, &workspace, cwd)
+            && !super::apply_patch_writes::protected_target(target, &workspace, home_dir, cwd)
         {
             continue;
         }

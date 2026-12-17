@@ -124,7 +124,9 @@ fn the_plugin_module_exports_only_its_plugin_entries() {
 
 /// OpenCode reads nothing back from a prompt hook, so the plugin itself asks
 /// Guard about each prompt, flagged so CIGAR knows its note reaches the model,
-/// and adds the note as a hidden text part of the prompt.
+/// and adds the note as a hidden text part of the prompt. OpenCode v2 never
+/// fires the V1 chat.message hook, so the V2 setup registers the same lookup
+/// on its own prompt hook and joins the note to the prompt text.
 #[test]
 fn the_plugin_hands_cigar_notes_to_the_prompt_on_every_platform() {
     let case = &cases()[0];
@@ -137,6 +139,11 @@ fn the_plugin_hands_cigar_notes_to_the_prompt_on_every_platform() {
             "guard_prompt_context: true,",
             "synthetic: true,",
             "return `prt_${stamp}${suffix}`;",
+            "async function cigarPromptNote(",
+            "await cigarPromptNote(directory, prompt, input.sessionID);",
+            "await ctx.session.hook(\"prompt\", async (event) => {",
+            "await cigarPromptNote(directory, prompt.text, event.sessionID ?? \"\");",
+            "prompt.text = `${prompt.text}\\n\\n${context}`;",
         ] {
             assert!(source.contains(needle), "{needle} windows={windows}");
         }
@@ -153,7 +160,7 @@ fn a_prompt_lookup_never_takes_the_tool_review_slot() {
         let answer = render_for_platform(&case["args"], windows).unwrap();
         let source = answer["source"].as_str().unwrap();
         assert!(
-            source.contains("if (!prompt || fallbackInFlight || promptLookup !== null) {"),
+            source.contains("if (fallbackInFlight || promptLookup !== null) {"),
             "windows={windows}"
         );
         let review = source.find("\"tool.execute.before\": async (").unwrap();

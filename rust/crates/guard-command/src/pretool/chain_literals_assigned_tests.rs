@@ -31,6 +31,11 @@ fn an_assigned_value_is_judged_where_it_runs_and_where_it_is_read() {
         ),
         ("P=$(ls) && echo ${P}", format!("ls && echo {shown}"), "ls"),
         (
+            "P=$(ls -t a/*.md | head -1); echo $P",
+            format!("ls -t a/*.md | head -1; echo {shown}"),
+            "ls -t a/*.md | head -1",
+        ),
+        (
             "H=$(git rev-parse HEAD); git log --oneline -1 \"$H\"",
             "git rev-parse HEAD; git log --oneline -1 \"$(git rev-parse HEAD)\"".to_owned(),
             "git rev-parse HEAD",
@@ -299,6 +304,8 @@ fn an_assignment_this_scan_cannot_follow_keeps_the_chain_opaque() {
         "x=$(echo a | awk ?f prog.awk)",
         "P=$(ls *.md); echo $P",
         "P=$(ls [-]l); echo $P",
+        "P=$(ls a/b|?f); echo $P",
+        "P=$(ls a/b *.md); echo $P",
         // The name is used in a way the scan does not read.
         "P=$(ls); P=x; echo $P",
         "P=$(ls); echo ${P:-none}",
@@ -483,6 +490,8 @@ fn an_assigned_lookup_may_fold_its_errors_into_the_value() {
     for command in [
         "n=$(git status --porcelain 2>&1 | wc -l); echo \"changed: $n\"",
         "s=$(gh pr view 12 --json state 2>/dev/null); [ \"$s\" = MERGED ] && echo merged",
+        // A blank inside quotes does not end the word its `/` belongs to.
+        "f=$(ls 'docs/guide chapter'*.md | head -1); echo \"$f\"",
     ] {
         assert!(project(command, |_| true).is_some(), "{command}");
     }

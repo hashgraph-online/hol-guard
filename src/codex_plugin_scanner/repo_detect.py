@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .checks.manifest import load_manifest
+from .manifest_report import report_name
 from .marketplace_support import (
     extract_marketplace_source,
     load_marketplace_context,
@@ -85,7 +86,7 @@ def discover_scan_targets(target_dir: str | Path) -> ScanDiscovery:
             continue
 
         name = plugin.get("name")
-        if isinstance(name, str) and name:
+        if isinstance(name, str) and report_name(name):
             entry_name = name
 
         source_ref, source_path = extract_marketplace_source(plugin)
@@ -93,15 +94,14 @@ def discover_scan_targets(target_dir: str | Path) -> ScanDiscovery:
             skipped_targets.append(
                 ScanSkipTarget(
                     name=entry_name,
-                    reason=f"non-local marketplace source: {source_ref}",
-                    source_path=source_path,
+                    reason="non-local marketplace source",
                 )
             )
             continue
 
         issue = validate_marketplace_path_requirements(context, plugin)
         if issue is not None:
-            skipped_targets.append(ScanSkipTarget(name=entry_name, reason=issue, source_path=source_path))
+            skipped_targets.append(ScanSkipTarget(name=entry_name, reason=issue))
             continue
 
         if source_path is None:

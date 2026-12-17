@@ -20,7 +20,7 @@ from .release_measurement import PackageMeasurement, ReleaseSource, _measure
 from .runtime_comparison import Category, ObservedEffects, compare_disposable_write, compare_runtime_effects
 
 if TYPE_CHECKING:
-    from mcp import ClientSession
+    from .mcp_write_verification import WriteSession
 
 
 def _unique_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -230,7 +230,7 @@ async def compare_release_write(
     manifest: str,
     read_scan_source: Callable[[], ReleaseSource],
     read_launch_source: Callable[[], ReleaseSource],
-    open_isolated_session: Callable[[ReleaseSource, str, Path], AbstractAsyncContextManager[ClientSession]],
+    open_isolated_session: Callable[[ReleaseSource, str, Path], AbstractAsyncContextManager[WriteSession]],
     enabled: bool = False,
     allow_disposable_write: bool = False,
     dry_run: bool = False,

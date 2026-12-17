@@ -312,6 +312,7 @@ pub mod pretool_link_chains;
 pub mod pretool_linked_worktree_build_output_reads;
 pub mod pretool_linked_writes;
 pub mod pretool_links_removals;
+pub mod pretool_listed_file_reads;
 pub mod pretool_literal_route_listings;
 pub mod pretool_literal_route_reads;
 pub mod pretool_literal_route_writes;

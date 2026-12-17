@@ -252,10 +252,12 @@ pub(super) fn run_backend(
         .stdout(clone(&stdout)?)
         .stderr(clone(if merge { &stdout } else { &stderr })?);
     signals.launching(tagged);
-    let (status, timed_out) = run_tracked(&mut command, signals, timeout_seconds, true)
-        .map_err(|error| not_started(&error))?;
-    let stdout_text = signals.output.replay_out(stdout);
-    let stderr_text = signals.output.replay_err(stderr);
+    let (ran, streamed) = super::output::streaming(&signals.output, &stdout, &stderr, || {
+        run_tracked(&mut command, signals, timeout_seconds, true)
+    });
+    let (status, timed_out) = ran.map_err(|error| not_started(&error))?;
+    let stdout_text = signals.output.replay_out(stdout, &streamed.0);
+    let stderr_text = signals.output.replay_err(stderr, &streamed.1);
     if timed_out {
         return Err(Failure::with_exit(
             "pytest_restricted_timeout",

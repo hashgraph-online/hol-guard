@@ -94,6 +94,79 @@ fn a_non_object_envelope_is_rejected() {
 }
 
 #[test]
+fn native_pre_tool_retries_keep_one_card_per_reviewed_action() {
+    for (harness, tool) in [
+        ("omp", "bash"),
+        ("claude-code", "Bash"),
+        ("claude-code", "PowerShell"),
+    ] {
+        let item = |attempt: u32, command: &str, anchor: &str| {
+            let mut raw = json!({
+                "tool_name": tool, "session_id": "session",
+                "tool_input": {"command": command}, "guard_remaining_ms": 5000 - attempt,
+            });
+            if harness == "claude-code" {
+                raw["prompt_id"] = json!(format!("turn-{attempt}"));
+                raw["tool_input"]["description"] = json!(format!("Read item {attempt}"));
+            }
+            ApprovalQueueIdentityItemV1 {
+                harness: harness.to_owned(),
+                envelope: Some(json!({
+                    "tool_name": tool, "raw_payload_redacted": raw,
+                    "native_origin_receipt": {
+                        "event_name":"PreToolUse", "harness":harness,
+                        "review_anchor_digest":anchor.repeat(64)
+                    }
+                })),
+                ..Default::default()
+            }
+        };
+        let mut nested = item(2, "example status", "a");
+        nested.envelope.as_mut().unwrap()["raw_payload_redacted"]["tool_input"]
+            ["guard_remaining_ms"] = json!(3);
+        let result = evaluate(&request(vec![
+            item(1, "example status", "a"),
+            item(2, "example status", "a"),
+            item(2, "example update", "a"),
+            item(2, "example status", "b"),
+            nested,
+        ]))
+        .unwrap();
+        let rows = &result["items"];
+        for key in ["action_identity", "queue_group_id"] {
+            assert_eq!(rows[0][key], rows[1][key], "{harness} {tool}");
+            for index in 2..5 {
+                assert_ne!(rows[0][key], rows[index][key]);
+            }
+        }
+    }
+}
+
+#[test]
+fn unanchored_deadlines_and_non_shell_descriptions_stay_distinct() {
+    for (tool, anchor) in [("Bash", ""), ("Bash", "bad"), ("Read", &"a".repeat(64)[..])] {
+        let item = |attempt: u32| ApprovalQueueIdentityItemV1 {
+            harness: "claude-code".to_owned(),
+            envelope: Some(json!({
+                "native_origin_receipt": {
+                    "harness":"claude-code", "event_name":"PreToolUse", "review_anchor_digest":anchor
+                },
+                "raw_payload_redacted": {
+                    "tool_name":tool, "session_id":"session", "guard_remaining_ms":attempt,
+                    "tool_input":{"description":format!("note {attempt}")}
+                }
+            })),
+            ..Default::default()
+        };
+        let result = evaluate(&request(vec![item(1), item(2)])).unwrap();
+        assert_ne!(
+            result["items"][0]["queue_group_id"],
+            result["items"][1]["queue_group_id"]
+        );
+    }
+}
+
+#[test]
 fn a_retry_through_a_new_codex_bridge_keeps_the_action_identity() {
     let item = |pid: u64, command: &str| ApprovalQueueIdentityItemV1 {
         harness: "codex".to_owned(),

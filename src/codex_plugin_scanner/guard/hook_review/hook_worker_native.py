@@ -69,7 +69,6 @@ class _HookWorkerMetrics(Protocol):
 
 
 if TYPE_CHECKING:
-    from ..config import GuardConfig
     from ..store import GuardStore
 
 
@@ -96,8 +95,6 @@ class _HookWorkerNativeHost(Protocol):
     _record_post_tool_activity: Callable[..., None]
     _record_native_decision_receipt: Callable[[object], Mapping[str, object] | None]
     _apply_structured_unavailable_overlay: Callable[..., dict[str, object]]
-
-    def _load_config(self, guard_home: Path, workspace: Path | None) -> GuardConfig: ...
 
 
 def _containment_outage(
@@ -147,7 +144,7 @@ class HookWorkerNativeMixin:
             event_name=event_name,
             guard_home=guard_home,
             deadline=deadline,
-            load_config=lambda: self._load_config(guard_home, workspace),
+            workspace=workspace,
             projection=projection,
         )
         return {**response, **overlay} if overlay else response
