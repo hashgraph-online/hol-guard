@@ -2739,6 +2739,9 @@ const CONNECTABLE_APPS = [
   "omp"
 ];
 const folderName$1 = (path) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+function fileCount(files) {
+  return files.length === 1 ? "1 project file" : `${files.length || "No"} project files`;
+}
 function accessSummary(review) {
   let notes = "Shared notes are off.";
   if (review.propose) notes = "It can read approved notes and suggest new ones for review.";
@@ -2881,7 +2884,7 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-end justify-between gap-x-6 gap-y-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: versionHeading, children: "Connect another app" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: versionLead, children: "Apps with automatic prompt context can already use CIGAR. To connect through Guard’s tool server (MCP), match the code here with the one in your app. Guard can’t identify the app from the connection. Only connect if you requested it and the codes match." })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: versionLead, children: "Guard can’t identify an app by its connection. Connect only if you requested access and the code matches the one in your app." })
       ] }),
       allowed ? /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { className: versionQuiet, type: "button", disabled: busy, onClick: () => {
         setError(null);
@@ -2892,6 +2895,24 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
       ] }) : null
     ] }),
     !allowed ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: empty$1, children: "Turn on CIGAR and let it read project files to connect other apps." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-sm text-brand-dark", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-3 font-semibold", children: "How to get a connection code" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("ol", { className: "list-decimal space-y-2 pl-5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
+            "In the app’s MCP settings, add a local server (stdio) with the command ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "select-all break-words", children: "hol-guard mcp serve --stdio" }),
+            "."
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
+            "Ask the app to call ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { children: "get_context_status" }),
+            ". Keep that session open and choose ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: "Check for apps" }),
+            " here."
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: "Match the code, then review the project and files. A terminal connection doesn’t connect a separate desktop app." })
+        ] })
+      ] }),
       error || statusError ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "cigar-note", children: error ?? statusError }) : null,
       sessions.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: empty$1, children: "No app is asking to connect right now." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-3", children: sessions.map((session) => {
         const current = choice(session);
@@ -2949,6 +2970,10 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
                     )
                   ] })
                 ] }),
+                review && (review.files.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-sm text-brand-dark", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-3 font-semibold", children: fileCount(review.files) }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "max-h-44 space-y-1 overflow-y-auto rounded-xl bg-surface-1 p-3", "aria-label": "Files for this connection", children: review.files.map((path) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "whitespace-pre-wrap break-all font-mono", children: path }) }, path)) })
+                ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-brand-dark", children: "No project files" })),
                 review?.saved && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "break-words rounded-xl bg-surface-1 px-3 py-3 text-sm text-brand-dark", children: [
                   "Saved access for ",
                   harnessDisplayName(review.app),
@@ -3014,7 +3039,7 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
         mode: "verify-save",
         gate,
         title: "Connect this app",
-        detail: confirm ? `${harnessDisplayName(confirm.app)} (code ${confirm.session.session_id}) can ask CIGAR for context from ${confirm.workspace} for the next few minutes. ${accessSummary(confirm)} This does not approve any command.` : "",
+        detail: confirm ? `${harnessDisplayName(confirm.app)} (code ${confirm.session.session_id}) can ask CIGAR for context from ${confirm.workspace} for the next few minutes. ${fileCount(confirm.files)}. ${accessSummary(confirm)} This does not approve any command.` : "",
         confirmLabel: "Connect",
         pending: busy,
         error,
