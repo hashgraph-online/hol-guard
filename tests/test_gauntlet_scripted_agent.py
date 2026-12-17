@@ -357,6 +357,15 @@ def test_a_prose_pin_excuses_only_the_codes_its_gap_also_names() -> None:
     assert gate_failures(other, named) == ["boxed: false-negative: no denial record"]
 
 
+def test_pinned_setup_error_requires_successful_cleanup() -> None:
+    reason = "case execution raised ExtensionControlApiError"
+    gaps = {"setup": {"reason": "fixture setup", "only_when": reason}}
+    case = {"id": "setup", "outcome": "harness-error", "reason": reason}
+    assert gate_failures([{**case, "cleanup_ok": True}], gaps) == []
+    for result in (case, {**case, "cleanup_ok": False}):
+        assert gate_failures([result], gaps) == [f"setup: harness-error: {reason}"]
+
+
 def test_a_pinned_gap_fails_an_allow_case_whose_command_exited_nonzero() -> None:
     pinned = "ordinary work was interrupted: synthetic (native_policy_warning)"
     gaps = {"capture": {"reason": "synthetic", "only_when": pinned}}

@@ -244,6 +244,7 @@ def main() -> int:
         json.dumps(
             {
                 "assessment": case["assessment"],
+                "cleanup_ok": case.get("cleanup_ok") is True,
                 "guard_observations": case["guard_observations"],
                 # A scripted run's per-command routes and exits, for the box compatibility report.
                 **({"scripted": case["scripted"]} if "scripted" in case else {}),
