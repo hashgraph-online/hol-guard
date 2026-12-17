@@ -6,15 +6,26 @@ import hashlib
 import json
 import math
 import re
+from decimal import Decimal, InvalidOperation
 
 from .guard.strict_json_pairs import unique_json_object
 from .integrations.scanner_subprocess import ScannerProcessResult
-from .mcp_skill_integrity import SkillFile, has_skill_manifest
+from .mcp_skill_integrity import SkillFile, has_skill_manifest, skill_cache_hint
+from .mcp_stdio_capabilities import (
+    _DISCOVERY_FIELDS,
+    MCP_PROTOCOL_VERSIONS,
+    _RoundedFraction,
+    _valid_legacy_mcp_initialization,
+    _valid_modern_mcp_discovery,
+    advertises_task_listing,
+    inconsistent_list,
+    valid_list_cache,
+    valid_list_metadata,
+    valid_task,
+)
 from .mcp_tool_schema import has_tool_schema
 from .version import __version__
 
-MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
-_DISCOVERY_FIELDS = ("tools", "resources", "prompts")
 _SKILLS_EXTENSION = "io.modelcontextprotocol/skills"
 _MAX_DISCOVERY_PAGES = 4
 _MAX_CURSOR_LENGTH = 1024
@@ -73,6 +84,15 @@ def _finite_number(token: str) -> float:
     value = float(token)
     if not math.isfinite(value):
         raise ValueError("MCP stdio output contains a non-finite number")
+    # A fractional token can round to a whole number (including zero).
+    # Keep the page available for diagnostics but never credit such a duration.
+    if value.is_integer():
+        try:
+            exact = Decimal(token)
+        except InvalidOperation as exc:
+            raise ValueError("MCP stdio number exceeds decimal limits") from exc
+        if exact != exact.to_integral_value():
+            return _RoundedFraction(exact)
     return value
 
 
@@ -195,79 +215,6 @@ def _tool_inventory(replies: dict[int, dict[str, object]], requests: list[int]) 
     return digest.hexdigest(), counts
 
 
-def _mcp_trace_summary(
-    messages: list[dict[str, object]],
-    skill_requests: set[int],
-    first_tools_request: int,
-    inventory: tuple[str, dict[str, int]] | None,
-) -> str:
-    allowed_result_keys = {
-        "protocolVersion",
-        "supportedVersions",
-        "capabilities",
-        "tools",
-        "resources",
-        "prompts",
-        "tasks",
-        "extensions",
-    }
-    allowed_capabilities = {"tools", "resources", "prompts", "logging", "completions", "tasks", "extensions"}
-    summary: list[dict[str, object]] = []
-    for message in messages:
-        if "method" in message:
-            continue
-        entry: dict[str, object] = {}
-        if isinstance(message.get("id"), int):
-            entry["id"] = message["id"]
-        if inventory is not None and entry.get("id") == first_tools_request:
-            entry["toolInventory"] = {"sha256": inventory[0], "declaredEffects": inventory[1]}
-        error = message.get("error")
-        if isinstance(error, dict):
-            error_code = error.get("code")
-            if isinstance(error_code, int):
-                entry["errorCode"] = error_code
-        result = message.get("result")
-        if isinstance(result, dict):
-            entry["resultKeys"] = sorted(str(key) for key in result if str(key) in allowed_result_keys)
-            if "resultType" in result:
-                entry["resultComplete"] = result["resultType"] == "complete"
-            if result.get("nextCursor") is not None:
-                entry["hasNextPage"] = True
-            for field in ("tools", "resources", "prompts", "tasks", "extensions"):
-                value = result.get(field)
-                if isinstance(value, list):
-                    entry[f"{field}Count"] = len(value)
-            skills = result.get("skills")
-            if type(message.get("id")) is int and message["id"] in skill_requests and isinstance(skills, list):
-                entry["skillsCount"] = len(skills)
-            capabilities = result.get("capabilities")
-            if isinstance(capabilities, dict):
-                entry["capabilities"] = sorted(str(key) for key in capabilities if str(key) in allowed_capabilities)
-            protocol = result.get("protocolVersion")
-            if isinstance(protocol, str) and protocol in MCP_PROTOCOL_VERSIONS:
-                entry["protocolVersion"] = protocol
-            supported_versions = result.get("supportedVersions")
-            if isinstance(supported_versions, list):
-                entry["supportedVersions"] = [
-                    version for version in MCP_PROTOCOL_VERSIONS if version in supported_versions
-                ]
-        summary.append(entry)
-    return json.dumps(summary, sort_keys=True, separators=(",", ":"))
-
-
-def _valid_modern_mcp_discovery(result: object) -> bool:
-    if not isinstance(result, dict):
-        return False
-    supported_versions = result.get("supportedVersions")
-    return (
-        result.get("resultType") == "complete"
-        and isinstance(result.get("capabilities"), dict)
-        and isinstance(supported_versions, list)
-        and all(isinstance(version, str) for version in supported_versions)
-        and MCP_PROTOCOL_VERSIONS[0] in supported_versions
-    )
-
-
 def _advertises_skills(result: dict[str, object] | None) -> bool:
     capabilities = result.get("capabilities") if result else None
     if not isinstance(capabilities, dict) or not isinstance(capabilities.get("resources"), dict):
@@ -296,14 +243,18 @@ def _complete_list_result(response: dict[str, object], field: str, protocol: str
     if not isinstance(items, list):
         return None
     modern = protocol == MCP_PROTOCOL_VERSIONS[0]
+    if modern and not valid_list_cache(result):
+        return None
+    if result.get("nextCursor") is not None and not isinstance(result["nextCursor"], str):
+        return None
     if field == "tools" and not all(has_tool_schema(tool, modern=modern) for tool in items):
         return None
-    if field == "skills":
-        ttl = result.get("ttlMs")
-        if type(ttl) is not int or ttl < 0 or result.get("cacheScope") not in ("public", "private"):
-            return None
-        if not all(has_skill_manifest(skill) for skill in items):
-            return None
+    if field in {"prompts", "resources"} and not valid_list_metadata(field, items):
+        return None
+    if field == "tasks" and (modern or not all(valid_task(item) for item in items)):
+        return None
+    if field == "skills" and (skill_cache_hint(result) is None or not all(has_skill_manifest(s) for s in items)):
+        return None
     return result
 
 
@@ -330,6 +281,8 @@ class _McpDiscoveryPages:
         self.next_id = len(self.requests) + 2
         self.sent_ids = {1}
         self.early_replies: set[int] = set()
+        self.list_start = 0
+        self.unstable: set[str] = set()
         self.legacy_ping_ids: set[int | str] = set()
         self.skill_uri = skill_uri
         self.skill_request_id: int | None = None
@@ -351,8 +304,7 @@ class _McpDiscoveryPages:
         result = response.get("result")
         if "error" in response or not isinstance(result, dict) or result.get("resultType") != "complete":
             return []
-        ttl = result.get("ttlMs")
-        if type(ttl) is not int or ttl < 0 or result.get("cacheScope") not in ("public", "private"):
+        if skill_cache_hint(result) is None or "nextCursor" in result:
             return []
         skill = result.get("skill")
         if not isinstance(skill, dict) or skill.get("uri") != self.skill_uri or not has_skill_manifest(skill):
@@ -371,6 +323,19 @@ class _McpDiscoveryPages:
             self.skill_reads[self.next_id] = file
             requests.append(self._issue("resources/read", {"uri": file.uri}))
         return requests
+
+    def skill_cache(self, replies: dict[int, dict[str, object]]) -> tuple[int, str] | None:
+        """Combine the verified get and file responses. Listing hints apply only to the catalog."""
+        if self.skill_request_id is None:
+            return None
+        hints: list[tuple[int, str]] = []
+        for key in (self.skill_request_id, *self.skill_reads):
+            result = replies.get(key, {}).get("result")
+            hint = skill_cache_hint(result) if isinstance(result, dict) else None
+            if hint is None:
+                return None
+            hints.append(hint)
+        return min(ttl for ttl, _ in hints), "private" if any(scope == "private" for _, scope in hints) else "public"
 
     def skill_integrity(self, replies: dict[int, dict[str, object]]) -> str:
         if not self.skill_reads:
@@ -422,14 +387,20 @@ class _McpDiscoveryPages:
         if self.protocol == MCP_PROTOCOL_VERSIONS[0]:
             if not _valid_modern_mcp_discovery(handshake):
                 return b"", True
-        elif not isinstance(handshake, dict) or handshake.get("protocolVersion") != self.protocol:
+        elif not _valid_legacy_mcp_initialization(handshake):
             return b"", True
         if len(self.sent_ids) == 1:
+            self.list_start = len(messages)
+            optional = None
             if self.protocol == MCP_PROTOCOL_VERSIONS[1]:
                 outgoing.append(_mcp_frame({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+                if advertises_task_listing(handshake):
+                    optional = "tasks"
             elif _advertises_skills(handshake):
-                self.requests["skills"] = [self.next_id]
-                self.cursors["skills"] = set()
+                optional = "skills"
+            if optional:
+                self.requests[optional] = [self.next_id]
+                self.cursors[optional] = set()
                 self.next_id += 1
             params = _mcp_request_metadata(self.protocol)
             for field, (request_id,) in self.requests.items():
@@ -471,17 +442,19 @@ class _McpDiscoveryPages:
             waiting = waiting or self.skill_request_id not in replies or not self.skill_reads.keys() <= replies.keys()
         return "".join(outgoing).encode("utf-8"), not waiting
 
-    def completed_fields(self, replies: dict[int, dict[str, object]]) -> set[str]:
+    def completed_fields(self, replies: dict[int, dict[str, object]], messages: list[dict[str, object]]) -> set[str]:
         completed: set[str] = set()
+        self.unstable.clear()
+        modern = self.protocol == MCP_PROTOCOL_VERSIONS[0]
         for field, chain in self.requests.items():
             if any(request_id in self.early_replies for request_id in chain):
                 continue
-            results = [_complete_list_result(replies.get(request_id, {}), field, self.protocol) for request_id in chain]
-            if field == "skills" and len({result.get("cacheScope") for result in results if result is not None}) > 1:
-                continue
+            results = [_complete_list_result(replies.get(i, {}), field, self.protocol) for i in chain]
             if all(
                 result is not None and (result.get("nextCursor") is not None) == (index < len(chain) - 1)
                 for index, result in enumerate(results)
             ):
-                completed.add(field)
+                pages = [result for result in results if result is not None]
+                changed = inconsistent_list(field, pages, messages[self.list_start :], modern=modern)
+                (self.unstable if changed else completed).add(field)
         return completed

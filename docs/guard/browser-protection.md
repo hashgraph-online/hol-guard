@@ -223,7 +223,7 @@ The Browser area shows one of three states for each connected driver:
 | State         | What it means                                                                                                            |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | On            | The next start of this driver goes through Guard.                                                                        |
-| Off           | The driver starts its own browser and Guard checks the tool calls only. The page says why and what to change.             |
+| Off           | The driver may start its own browser or connect to an existing one. Guard checks its tool calls only. |
 | Not available | Guard cannot sit between this AI tool or browser and the driver. Today that is Claude Code, and Firefox and WebKit in any tool. |
 
 If Chrome is missing, or Guard cannot open its local listener or create the profile folder, the driver

@@ -16,13 +16,12 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
-use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::egress_caller::{EgressPolicy, EgressProxy, EgressProxyCredentials, EgressTrust};
-use crate::egress_proxy_credentials::load_proxy_credentials;
-use crate::restricted_archive_transport::PUBLIC_REGISTRIES;
+#[path = "egress_resolved_policy.rs"]
+mod resolved;
+pub use resolved::ManagedEgressPolicy;
 
 /// `platform_system_proxies` runs one short-lived probe; past this it is a
 /// read of OS configuration that did not answer, which is "no proxy".
@@ -32,10 +31,6 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Macs can fill with thousands of hosts, so the bound leaves room for one
 /// well past 64 KiB.
 const MAX_PROBE_OUTPUT_BYTES: usize = 1024 * 1024;
-/// `export_managed_trust_roots` bounds the export at 1024 roots.
-const MAX_TRUST_ROOTS: usize = 1024;
-/// Those roots bounded at 16 KiB each, with PEM armour over the DER.
-const MAX_TRUST_BUNDLE_BYTES: usize = MAX_TRUST_ROOTS * 24 * 1024;
 
 /// `ProxyMode` (mdm/contracts.py).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -434,112 +429,6 @@ fn probe_text(program: &OsStr, args: &[&str]) -> Option<String> {
         return None;
     }
     String::from_utf8(buffer).ok()
-}
-
-/// The destination and proxy rules of a resolved managed network policy.
-pub struct ManagedEgressPolicy {
-    allow_public_registries: bool,
-    proxies: BTreeMap<String, String>,
-    credentials: BTreeMap<String, EgressProxyCredentials>,
-    trust: EgressTrust,
-}
-
-impl ManagedEgressPolicy {
-    /// `Err(code)` is a policy that cannot be honoured — a mode/URL mismatch,
-    /// an unusable proxy, a malformed credential record or a managed CA with
-    /// no exported trust roots — which must fail the evaluation closed rather
-    /// than fall back to a direct connection or to default trust.
-    pub fn resolve(policy: &ManagedNetworkPolicy) -> Result<Self, &'static str> {
-        let proxies = proxy_map(policy)?;
-        let mut credentials = BTreeMap::new();
-        for proxy in proxies.values() {
-            if credentials.contains_key(proxy) {
-                continue;
-            }
-            if let Some(found) = load_proxy_credentials(proxy)? {
-                credentials.insert(proxy.clone(), found);
-            }
-        }
-        Ok(Self {
-            allow_public_registries: policy.allow_public_registries,
-            proxies,
-            credentials,
-            trust: managed_trust(policy)?,
-        })
-    }
-
-    /// The resolved proxy per scheme, for a caller that reports it.
-    pub fn proxies(&self) -> &BTreeMap<String, String> {
-        &self.proxies
-    }
-}
-
-/// The trust anchors a resolved policy verifies every exchange against.
-fn managed_trust(policy: &ManagedNetworkPolicy) -> Result<EgressTrust, &'static str> {
-    let Some(path) = policy.trust_roots_path.as_ref() else {
-        // Honouring the administrator's CA on its own would mean verifying
-        // against that CA alone, so an unexported managed CA fails closed
-        // instead of exchanging under narrower - or wider - trust than the
-        // policy describes.
-        return match policy.ca_bundle_path {
-            Some(_) => Err("managed_trust_roots_required"),
-            None => Ok(EgressTrust::Default),
-        };
-    };
-    let bundle = std::fs::read(path).map_err(|_| "managed_trust_roots_invalid")?;
-    if bundle.len() > MAX_TRUST_BUNDLE_BYTES {
-        return Err("managed_trust_roots_invalid");
-    }
-    let mut roots = Vec::new();
-    for item in ureq::tls::parse_pem(&bundle) {
-        match item {
-            Ok(ureq::tls::PemItem::Certificate(certificate)) => roots.push(certificate),
-            // A key or anything else in the bundle is not an anchor; the
-            // export writes certificates alone.
-            Ok(_) => continue,
-            Err(_) => return Err("managed_trust_roots_invalid"),
-        }
-        if roots.len() > MAX_TRUST_ROOTS {
-            return Err("managed_trust_roots_invalid");
-        }
-    }
-    if roots.is_empty() {
-        return Err("managed_trust_roots_invalid");
-    }
-    Ok(EgressTrust::Roots(Arc::new(roots)))
-}
-
-impl EgressPolicy for ManagedEgressPolicy {
-    fn validate(&self, url: &str) -> Result<(), String> {
-        let Some(hostname) = canonical_hostname(url) else {
-            return Err("managed_destination_invalid".to_owned());
-        };
-        if !self.allow_public_registries && PUBLIC_REGISTRIES.contains(&hostname.as_str()) {
-            return Err("managed_public_registry_disabled".to_owned());
-        }
-        Ok(())
-    }
-
-    fn proxy(&self, url: &str) -> EgressProxy {
-        let scheme = url
-            .split_once("://")
-            .map(|(scheme, _)| scheme.to_ascii_lowercase())
-            .unwrap_or_default();
-        // A managed policy that selects no proxy is a direct connection, not
-        // an invitation to read the environment: `session.trust_env` is false
-        // whenever a managed policy applies.
-        match self.proxies.get(&scheme) {
-            Some(proxy) => EgressProxy::Url {
-                url: proxy.clone(),
-                credentials: self.credentials.get(proxy).cloned(),
-            },
-            None => EgressProxy::Direct,
-        }
-    }
-
-    fn trust(&self) -> EgressTrust {
-        self.trust.clone()
-    }
 }
 
 /// `_canonical_hostname` (mdm/network_transport.py:131) over a whole URL:

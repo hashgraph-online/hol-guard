@@ -11,6 +11,7 @@ from .base import iter_safe_recursive_files
 from .types import Ecosystem, NormalizedPackage, PackageCandidate
 
 _MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+_SOURCE_ENTRIES = {"server.py", "main.py", "src/server.py", "src/main.py"}
 _REGISTRY_SCHEMA = re.compile(
     r"https://static\.modelcontextprotocol\.io/schemas/[0-9]{4}-[0-9]{2}-[0-9]{2}/server\.schema\.json"
 )
@@ -48,7 +49,13 @@ class MCPAdapter:
 
     def detect(self, root: Path) -> list[PackageCandidate]:
         candidates: list[PackageCandidate] = []
+        entries: list[Path] = []
         for manifest_path in iter_safe_recursive_files(root, root, "*"):
+            if (
+                manifest_path.name in {"server.py", "main.py"}
+                and manifest_path.relative_to(root).as_posix() in _SOURCE_ENTRIES
+            ):
+                entries.append(manifest_path)
             if manifest_path.name not in {".mcp.json", "mcp.json", "server.json"}:
                 continue
             manifest, readable = read_mcp_manifest(root, manifest_path)
@@ -77,9 +84,38 @@ class MCPAdapter:
                     detection_reason=f"found standalone MCP declaration {manifest_path.name}",
                 )
             )
+        # A declared server already includes its source tree. Never infer a
+        # launcher or a publisher from a Python filename or constructor argument.
+        if entries and not any(candidate.root_path == root for candidate in candidates):
+            from ..integrations.mcp_stdio import is_fastmcp_entry
+
+            for entry in sorted(entries):
+                try:
+                    source = read_text_file_within_root(root, entry, max_bytes=128 * 1024)
+                except (OSError, UnicodeError, ValueError, RuntimeError):
+                    continue
+                if is_fastmcp_entry(source):
+                    candidates.append(
+                        PackageCandidate(
+                            ecosystem=Ecosystem.MCP,
+                            package_kind="mcp-server",
+                            root_path=root,
+                            detection_reason="found a FastMCP entry point",
+                            source_entry=entry,
+                        )
+                    )
+                    break
         return candidates
 
     def parse(self, candidate: PackageCandidate) -> NormalizedPackage:
+        if candidate.source_entry is not None:
+            entry = candidate.source_entry.relative_to(candidate.root_path).as_posix()
+            return NormalizedPackage(
+                ecosystem=Ecosystem.MCP,
+                package_kind=candidate.package_kind,
+                root_path=candidate.root_path,
+                components={"mcp_source": (entry,)},
+            )
         path = candidate.manifest_path
         manifest = read_mcp_manifest(candidate.root_path, path)[0] if path else {}
         registry_manifest = path is not None and path.name == "server.json" and is_registry_mcp_manifest(manifest)

@@ -92,9 +92,9 @@ export async function openNetwork(page: Page, mode: EnrollmentMode = "recover", 
     }
     await route.fulfill({ json });
   });
-  await page.goto("/networks?guardDaemon=http://127.0.0.1:4175");
+  await page.goto("/clusters?guardDaemon=http://127.0.0.1:4175");
 
-  const openTab = (name: "Agents" | "Activity" | "Work" | "Audit") => page.getByRole("navigation", { name: "Network sections" })
+  const openTab = (name: "Agents" | "Activity" | "Work" | "Audit") => page.getByRole("navigation", { name: "Cluster sections" })
     .getByRole("button", { name, exact: true }).click();
   return { calls, openTab, releaseFirst, stopTools: () => { stopped = true; },
     restart: () => { stopped = false; epoch = "two"; } };
@@ -102,7 +102,7 @@ export async function openNetwork(page: Page, mode: EnrollmentMode = "recover", 
 
 export async function enrollFixture(page: Page, mode: EnrollmentMode = "recover") {
   const { calls, openTab, releaseFirst } = await openNetwork(page, mode);
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   const readSaved = () => page.evaluate((key) => {
     const saved = sessionStorage.getItem(key);
     return saved === null ? null : JSON.parse(saved);
@@ -112,7 +112,7 @@ export async function enrollFixture(page: Page, mode: EnrollmentMode = "recover"
   const agent = panel.getByLabel("Managed agent");
   await expect(agent.locator("option")).toHaveCount(2);
   await agent.selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Cluster for registration").selectOption("alpha");
   const name = panel.getByRole("textbox", { name: "Agent name" });
   const quote = panel.getByRole("button", { name: "Get registration quote" });
   await name.fill("Research\u0085agent");

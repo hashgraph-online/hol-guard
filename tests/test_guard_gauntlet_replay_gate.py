@@ -25,7 +25,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
-from tests.benign_fp_gate_projects import host_tool_path
+from tests.benign_fp_gate_launchers import host_tool_path
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
 from tests.gauntlet_replay import (
     ENVIRONMENTS,
@@ -74,8 +74,6 @@ _ENFORCE_STALE = bool(os.environ.get("CI")) and sys.platform != "darwin"
 def replay_environment(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[tuple[str, BenignFixture, HookWorker]]:
-    # macOS pytest temp dirs sit under /private/var, which real sessions never use for sibling
-    # worktrees; root the fixture under /tmp as a Linux runner and real developer hosts do.
     root = (
         claim_fixture_root(f"gauntlet-replay-{request.param}-")
         if sys.platform == "darwin"

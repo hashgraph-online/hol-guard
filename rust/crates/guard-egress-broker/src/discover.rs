@@ -5,9 +5,10 @@
 //! broker, and a file the box changes later does not change a pin: the
 //! broker keeps the set it was given until the session ends.
 //!
-//! - Repository remotes: `url` and `pushurl` of every `[remote]` section of
-//!   the workspace's Git configuration, a linked worktree's common directory
-//!   included.
+//! - Repository remotes: `url`, `pushurl` and `lfsurl` of every `[remote]`
+//!   section, `url` of every initialized `[submodule]` section and the
+//!   `[lfs]` URL of the workspace's Git configuration, a linked worktree's
+//!   common directory included.
 //! - User registries, pinned: `registry` lines of the home `.npmrc`,
 //!   `index-url` and `extra-index-url` of the user's pip configuration, and
 //!   `index` of the home Cargo configuration.
@@ -72,6 +73,7 @@ pub fn pin_inputs(
 ) -> PinInputs {
     PinInputs {
         remotes: remotes(workspace),
+        submodules: submodules(workspace),
         // A home folder inside the workspace is one the box can write, so
         // its registries count as the project's.
         user_registries: if home.starts_with(workspace) {
@@ -90,12 +92,31 @@ pub fn pin_inputs(
     }
 }
 
-/// The remote URLs of the workspace's repository.
+/// The remote URLs of the workspace's repository: each remote's URLs, then
+/// the large-file storage URL the `[lfs]` section sets.
 pub fn remotes(workspace: &Path) -> Vec<String> {
+    // Remote URLs come first, so a long large-file storage list cannot push
+    // the repository's own remotes past the cap.
+    let (mut found, mut others) = (Vec::new(), Vec::new());
+    for config in git_configs(workspace) {
+        if let Some(text) = read_capped(&config) {
+            let urls = fetch_urls(&text);
+            found.extend(urls.remote);
+            others.extend(urls.storage);
+        }
+    }
+    found.append(&mut others);
+    found.truncate(MAX_ENTRIES);
+    found
+}
+
+/// The URLs of the submodules someone initialized in the workspace's
+/// repository, capped on their own so they never crowd out a remote.
+pub fn submodules(workspace: &Path) -> Vec<String> {
     let mut found = Vec::new();
     for config in git_configs(workspace) {
         if let Some(text) = read_capped(&config) {
-            found.extend(remote_urls(&text));
+            found.extend(fetch_urls(&text).submodule);
         }
     }
     found.truncate(MAX_ENTRIES);
@@ -129,31 +150,154 @@ fn git_configs(workspace: &Path) -> Vec<PathBuf> {
     vec![common.join("config"), git_dir.join("config.worktree")]
 }
 
-/// `url` and `pushurl` values inside `[remote "..."]` sections.
+/// The Git configuration keys whose URLs the repository fetches from:
+/// `url`, `pushurl` and `lfsurl` of a `[remote "..."]` section, `url` of a
+/// `[submodule "..."]` section and `url` of the `[lfs]` section.
+///
+/// A submodule section exists in the configuration only after someone ran
+/// `git submodule init`, which copies the URL from `.gitmodules`, a file the
+/// repository carries. Those URLs are kept apart from the remotes: their
+/// hosts are pinned as repository submodules, which keep the unknown-host
+/// rule unless the person's own configuration lends a credential for them,
+/// and a host only `.gitmodules` names is not pinned.
+const FETCH_KEYS: &[(&str, &[&str])] = &[
+    ("remote", &["url", "pushurl", "lfsurl"]),
+    ("submodule", &["url"]),
+    ("lfs", &["url"]),
+];
+
+/// The fetch URLs of one Git configuration, by where they came from.
+#[derive(Default)]
+struct FetchUrls {
+    remote: Vec<String>,
+    storage: Vec<String>,
+    submodule: Vec<String>,
+}
+
+/// The remote and large-file storage URLs of one Git configuration, the
+/// `[remote]` sections' first.
 pub fn remote_urls(text: &str) -> Vec<String> {
-    let mut in_remote = false;
-    let mut found = Vec::new();
-    for line in text.lines() {
+    let urls = fetch_urls(text);
+    [urls.remote, urls.storage].concat()
+}
+
+/// The URLs of the initialized submodules one Git configuration names.
+pub fn submodule_urls(text: &str) -> Vec<String> {
+    fetch_urls(text).submodule
+}
+
+fn fetch_urls(text: &str) -> FetchUrls {
+    let (mut section, mut keys): (&str, &[&str]) = ("", &[]);
+    let mut urls = FetchUrls::default();
+    for line in joined_lines(text).lines() {
         let line = line.trim();
         if line.starts_with('[') {
-            let section = line.trim_start_matches('[').trim_start();
-            in_remote = section
-                .get(..6)
-                .is_some_and(|word| word.eq_ignore_ascii_case("remote"))
-                && section[6..].starts_with([' ', '"', '.']);
-            continue;
-        }
-        if !in_remote {
+            (section, keys) = section_keys(line);
             continue;
         }
         if let Some((name, value)) = line.split_once('=') {
             let name = name.trim();
-            if name.eq_ignore_ascii_case("url") || name.eq_ignore_ascii_case("pushurl") {
-                found.push(unquote(value.trim()).to_owned());
+            if !keys.iter().any(|key| name.eq_ignore_ascii_case(key)) {
+                continue;
+            }
+            let Some(value) = git_value(value) else {
+                continue;
+            };
+            match section {
+                "remote" => urls.remote.push(value),
+                "submodule" => urls.submodule.push(value),
+                _ => urls.storage.push(value),
             }
         }
     }
-    found
+    urls
+}
+
+/// The configuration with Git's line continuations joined: a backslash
+/// that ends a line, outside a comment, continues the value on the next
+/// line. An escaped backslash is left to `git_value`.
+fn joined_lines(text: &str) -> String {
+    let mut joined = String::with_capacity(text.len());
+    let (mut quoted, mut comment) = (false, false);
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\n' => (quoted, comment) = (false, false),
+            '"' if !comment => quoted = !quoted,
+            '#' | ';' if !quoted => comment = true,
+            '\\' if !comment => {
+                if chars.peek() == Some(&'\r') {
+                    chars.next();
+                    if chars.peek() == Some(&'\n') {
+                        chars.next();
+                        continue;
+                    }
+                    joined.push_str("\\\r");
+                    continue;
+                }
+                if chars.next_if_eq(&'\n').is_some() {
+                    continue;
+                }
+                joined.push(c);
+                if let Some(next) = chars.next() {
+                    joined.push(next);
+                }
+                continue;
+            }
+            _ => {}
+        }
+        joined.push(c);
+    }
+    joined
+}
+
+/// A Git configuration value the way Git reads it: double quotes group
+/// without being kept, `#` or `;` outside quotes starts a comment, the
+/// escapes `\\`, `\"`, `\n`, `\t` and `\b` are honoured, and whitespace
+/// outside quotes at either end is dropped. A value Git would refuse is
+/// `None`.
+fn git_value(raw: &str) -> Option<String> {
+    let mut value = String::new();
+    let mut space = String::new();
+    let mut quoted = false;
+    let mut chars = raw.trim_start().chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => quoted = !quoted,
+            '#' | ';' if !quoted => break,
+            '\\' => {
+                value.push_str(&std::mem::take(&mut space));
+                match chars.next()? {
+                    'n' => value.push('\n'),
+                    't' => value.push('\t'),
+                    'b' => {
+                        value.pop();
+                    }
+                    escaped @ ('"' | '\\') => value.push(escaped),
+                    _ => return None,
+                }
+            }
+            c if c.is_whitespace() && !quoted => space.push(c),
+            c => {
+                value.push_str(&std::mem::take(&mut space));
+                value.push(c);
+            }
+        }
+    }
+    (!quoted).then_some(value)
+}
+
+fn section_keys(header: &str) -> (&'static str, &'static [&'static str]) {
+    let section = header.trim_start_matches('[').trim_start();
+    FETCH_KEYS
+        .iter()
+        .find(|(word, _)| {
+            section
+                .get(..word.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(word))
+                && section[word.len()..].starts_with([' ', '\t', '"', '.', ']'])
+        })
+        .map_or(("", &[]), |(word, keys)| (word, keys))
 }
 
 /// Registry URLs the project's own files name: `.npmrc`, `.yarnrc.yml`,
@@ -297,6 +441,11 @@ fn strip_scheme_prefix(value: &str) -> &str {
 /// The file's text, when it is a regular file within the cap. A link is
 /// not followed.
 pub fn read_capped(path: &Path) -> Option<String> {
+    read_within(path, MAX_FILE_BYTES)
+}
+
+/// [`read_capped`] with a cap of the caller's choosing.
+pub fn read_within(path: &Path, cap: u64) -> Option<String> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -306,13 +455,11 @@ pub fn read_capped(path: &Path) -> Option<String> {
     }
     let file = options.open(path).ok()?;
     let metadata = file.metadata().ok()?;
-    if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
+    if !metadata.is_file() || metadata.len() > cap {
         return None;
     }
     let mut text = String::new();
-    file.take(MAX_FILE_BYTES + 1)
-        .read_to_string(&mut text)
-        .ok()?;
+    file.take(cap + 1).read_to_string(&mut text).ok()?;
     Some(text)
 }
 

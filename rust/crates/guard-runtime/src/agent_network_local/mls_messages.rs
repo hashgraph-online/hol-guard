@@ -45,9 +45,6 @@ fn encryption_input(body: &Value) -> Result<EncryptionInput, (u16, Value)> {
 }
 
 pub(super) fn encrypt_enabled(home: &Path, body: &Value) -> (u16, Value) {
-    let _state_lock = NETWORK_STATE_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
         return (400, json!({"error":"validation_failed"}));
     };
@@ -55,6 +52,22 @@ pub(super) fn encrypt_enabled(home: &Path, body: &Value) -> (u16, Value) {
         Ok(input) => input,
         Err(answer) => return answer,
     };
+    // Refresh only explicit sender selections, before locking the MLS journal.
+    let mut sender = None;
+    if let EncryptionInput::ContextDocuments(draft) = &input {
+        if let Some(selection) = &draft.sender {
+            sender = match selection.resolve(home, &network_id) {
+                Ok(snapshot) => Some(snapshot),
+                Err(answer) => return answer,
+            };
+            if let Err(answer) = gate(home) {
+                return answer;
+            }
+        }
+    }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     let mut group = match restore_group(&state, &network_id) {
         Ok(group) => group,
@@ -100,11 +113,15 @@ pub(super) fn encrypt_enabled(home: &Path, body: &Value) -> (u16, Value) {
             Err(_) => return (400, json!({"error":"network_context_package_invalid"})),
         },
         EncryptionInput::ContextDocuments(draft) => {
-            let mut delivery =
-                match super::super::context_documents::prepare(&network_id, draft, &group) {
-                    Ok(delivery) => delivery,
-                    Err(error) => return (400, json!({"error":error})),
-                };
+            let mut delivery = match super::super::context_documents::prepare(
+                &network_id,
+                draft,
+                &group,
+                sender,
+            ) {
+                Ok(delivery) => delivery,
+                Err(error) => return (400, json!({"error":error})),
+            };
             let serialized = serde_json::to_vec(&delivery);
             delivery.content_key.zeroize();
             match serialized {

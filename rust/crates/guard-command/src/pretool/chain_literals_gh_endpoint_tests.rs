@@ -28,6 +28,19 @@ fn a_value_inside_a_quoted_gh_api_endpoint_takes_the_stand_in() {
             "gh api \"repos/example-org/example-repo/git/refs/heads/{v}\" -X DELETE",
         ),
         (
+            "gh api --paginate \"repos/example-org/example-repo/pulls/$(gh pr view --json number --jq .number)/comments\"",
+            "gh api --paginate \"repos/example-org/example-repo/pulls/{v}/comments\"",
+        ),
+        (
+            // Ids need no quotes: none has a blank or opens with a dash.
+            "gh api --allow-escape-sequences repos/example-org/example-repo/actions/jobs/$(gh run view 12 --json jobs --jq '.jobs[] | select(.conclusion==\"failure\") | .databaseId' | head -1)/logs | tail -20",
+            "gh api --allow-escape-sequences repos/example-org/example-repo/actions/jobs/{v}/logs | tail -20",
+        ),
+        (
+            "gh api repos/example-org/example-repo/commits/$(gh pr view 5 --json headRefOid --jq .headRefOid)",
+            "gh api repos/example-org/example-repo/commits/{v}",
+        ),
+        (
             "git fetch -q && gh api \"repos/example-org/example-repo/compare/main...$(git rev-parse HEAD)\" | head -5",
             "git fetch -q && gh api \"repos/example-org/example-repo/compare/main...{v}\" | head -5",
         ),
@@ -76,7 +89,13 @@ fn a_value_that_could_be_more_than_part_of_the_endpoint_stays_opaque() {
         "gh api \"_x/$(cat n)\"",
         // Not the first word after `gh api`, so maybe not the endpoint.
         "gh api -X DELETE \"repos/example-org/example-repo/git/refs/heads/$(cat b)\"",
-        "gh api --paginate \"repos/example-org/example-repo/pulls/$(cat n)/comments\"",
+        "gh api --paginate -X DELETE \"repos/example-org/example-repo/pulls/$(cat n)/comments\"",
+        "gh api --jq --paginate \"repos/example-org/example-repo/pulls/$(cat n)/comments\"",
+        // Unquoted with ids, where a pattern or a list operator follows.
+        "gh api repos/example-org/example-repo/actions/runs/$(gh run list --json databaseId --jq '.[0].databaseId')/jobs?per_page=5",
+        "gh api repos/example-org/example-repo/actions/runs/$(gh run list --json databaseId --jq '.[0].databaseId')*",
+        "gh api $(gh run list --json databaseId --jq '.[0].databaseId')/jobs",
+        "gh api repos/example-org/example-repo/git/refs/heads/$(gh pr view 5 --json headRefName --jq .headRefName)",
         "gh api repos/example-org/example-repo \"x/$(cat n)\"",
         // Not `gh api`.
         "gh pr merge \"12/$(cat n)\"",

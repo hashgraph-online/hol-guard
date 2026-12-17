@@ -8,11 +8,12 @@ test("only unsent approvals can be canceled and a racing submit is never reporte
   const calls: string[] = [];
   const sends = ["a", "b", "c"].map((id, index) => ({
     message_id: id, recipient_uaid: "uaid:aid:peer-" + id, state: index === 2 ? "accepted" : "approved",
-    can_cancel: index === 0, binding: { effect_digest: id.repeat(64) },
+    can_cancel: index === 0, binding: { network_id: "team", recipient_key_id: id, effect_digest: id.repeat(64) },
   }));
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
-      pending_context_sends: sends }],
+      pending_context_sends: sends.length ? [...sends, { ...sends[0], message_id: "foreign",
+        recipient_uaid: "foreign-canary", binding: { ...sends[0].binding, network_id: "other" } }] : [] }],
   } }));
   await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [] } }));
   await page.route("**/v1/agent-network/hooks/**", route => {
@@ -22,10 +23,12 @@ test("only unsent approvals can be canceled and a racing submit is never reporte
     if (calls.length === 1) return route.fulfill({ status: 409, json: { error: "private-canary" } });
     return route.fulfill({ json: { state: "canceled", effect_digest: "a".repeat(64) } });
   });
-  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
-  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" }).click();
+  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" }).click();
   const cancel = page.getByRole("button", { name: "Cancel send" });
+  await expect(page.getByText(/couldn’t match some pending sends/)).toBeVisible();
+  await expect(page.getByText("foreign-canary")).toHaveCount(0);
   await expect(cancel).toHaveCount(1);
   await cancel.press("Enter");
   await expect(page.getByText(/couldn’t confirm cancellation/i)).toBeVisible();
@@ -115,11 +118,32 @@ for (const stage of ["encrypt", "workspace-grant"]) {
       { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { binding } } });
     await (await response).finished();
     if (stage === "workspace-grant") await expect(page.getByRole("button", { name: "Cancel send" })).toBeVisible();
-    else await expect(page.getByText("Update Network keys before preparing another send.")).toBeVisible();
+    else await expect(page.getByText("Update Cluster keys before preparing another send.")).toBeVisible();
     await refresh();
     expect(calls).toEqual([]);
   });
 }
+
+test("rotating keys during approval stops relay submission", async ({ page }) => {
+  const { calls, note, send, envelope, binding } = await openDraft(page);
+  await page.route("**/agent-network/encrypt", route => route.fulfill({ json: { envelope } }));
+  let hold!: (route: Route) => void;
+  const pending = new Promise<Route>(resolve => { hold = resolve; });
+  await page.route("**/context-assistance/workspace-grant", hold);
+  await send.click();
+  const grant = await pending;
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 4,
+      context_recipients: [{ key_id: "peer", uaid: "uaid:aid:peer" }, { key_id: "new", uaid: "uaid:aid:new" }] }],
+  } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("option", { name: "uaid:aid:new" })).toBeAttached();
+  await grant.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
+    result: { binding, status: { message_id: envelope.message_id } } } });
+  await expect(page.getByText(/Cluster keys changed. Your draft/)).toBeVisible();
+  await expect(note).toHaveValue("Edited check");
+  expect(calls).toEqual([]);
+});
 
 test("a new address during encryption needs fresh review even at the same epoch", async ({ page }) => {
   const { calls, note, send, envelope } = await openDraft(page);
@@ -141,7 +165,7 @@ test("a new address during encryption needs fresh review even at the same epoch"
   await expect(page.getByText(/Recipient changed/)).toBeVisible();
   await expect(note).toHaveValue("Edited check");
   await expect(send).toBeDisabled();
-  await expect(page.getByText("Update Network keys before preparing another send.")).toBeVisible();
+  await expect(page.getByText("Update Cluster keys before preparing another send.")).toBeVisible();
   await page.getByRole("combobox", { name: "Recipient" }).selectOption("peer");
   await expect(send).toBeDisabled();
   expect(calls).toEqual([]);
@@ -150,8 +174,8 @@ test("a new address during encryption needs fresh review even at the same epoch"
 async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" = "acknowledged") {
   await openEnabledNetworks(page);
   const calls: string[] = [];
-  const binding = { effect_digest: "a".repeat(64) };
-  const envelope = { network_id: "team", recipient_key_id: "peer", epoch: 3, ciphertext: "sealed" };
+  const binding = { network_id: "team", recipient_key_id: "peer", effect_digest: "a".repeat(64) };
+  const envelope = { message_id: "draft", network_id: "team", recipient_key_id: "peer", epoch: 3, ciphertext: "sealed" };
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
       context_recipients: [{ key_id: "peer", uaid: "uaid:aid:peer" }] }],
@@ -169,7 +193,7 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
     }
     return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
       result: input.action === "list" ? { scopes: [{ scope_id: "scope", app: "dashboard", workspace: "Project",
-        revoked: false, retained_contexts: 0, policy_revision: binding.effect_digest, sources: [] }] } : { binding } } });
+        revoked: false, retained_contexts: 0, policy_revision: binding.effect_digest, sources: [] }] } : { binding, status: { message_id: envelope.message_id } } } });
   });
   await page.route("**/v1/agent-network/encrypt", route => {
     const content = route.request().postDataJSON().context_documents;
@@ -186,11 +210,11 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
     }
     const state = !calls.includes("unknown") ? "unknown" : calls.includes("accepted") ? outcome : "accepted";
     calls.push(state);
-    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { state } } });
+    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { message_id: envelope.message_id, state } } });
   });
-  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
-  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" }).click();
+  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" }).click();
   const recipient = page.getByRole("combobox", { name: "Recipient" });
   await expect(recipient).toHaveAccessibleDescription(/Other members have the group keys/);
   await recipient.selectOption("peer");
@@ -205,11 +229,106 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
   return { calls, note, send, envelope, binding };
 }
 
+test("sharing a name pins the reviewed profile and never falls back after a change", async ({ page }) => {
+  const { calls, note, send } = await openDraft(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const profile = { id: "d07f9877-ba15-4e99-b49a-97284ac0386e", name: "River" + "W".repeat(75), thisDevice: true, isDefault: true };
+  await page.route("**/broker/pair", route => route.fulfill({ json: {
+    scope: "local", account: {}, profiles: [profile,
+      { ...profile, id: "d07f9877-ba15-4e99-b49a-97284ac0386f", isDefault: false },
+      { ...profile, id: "other", name: "Lake", thisDevice: false, isDefault: false }],
+  } }));
+  await page.getByRole("button", { name: "Include a work name" }).press("Enter");
+  const picker = page.getByRole("combobox", { name: "Work name" });
+  await expect(picker).toHaveValue("");
+  await expect(picker.locator("option")).toHaveCount(3);
+  // Escaping doubles these bytes. Only the original array fits the relay budget.
+  await note.fill('"'.repeat(22500));
+  await expect(send).toBeEnabled();
+  await picker.selectOption(profile.id);
+  await expect(send).toBeDisabled();
+  await expect(page.getByText(/too large after encoding/)).toBeVisible();
+  await note.fill("Edited check");
+  await expect(send).toBeEnabled();
+  await expect(page.getByText(/This message will show/)).toContainText(profile.name);
+  await expect(page.getByText(profile.id, { exact: true })).toBeVisible();
+  await expect.poll(() => picker.evaluate(el => {
+    const form = el.closest("fieldset")!;
+    return form.scrollWidth <= form.clientWidth && form.getBoundingClientRect().right <= innerWidth;
+  })).toBe(true);
+  await page.route("**/agent-network/encrypt", route => {
+    expect(route.request().postDataJSON().context_documents.sender).toEqual({
+      scope: "local", profile_id: profile.id, name: profile.name,
+    });
+    return route.fulfill({ status: 409, json: { error: "network_selection_changed" } });
+  });
+  await send.click();
+  await expect(page.getByText(/Check your work name/)).toBeVisible();
+  await expect(note).toHaveValue("Edited check");
+  await expect(picker).toHaveValue(profile.id);
+  expect(calls).toEqual([]);
+});
+
+test("an unidentified envelope never reaches approval or discards the draft", async ({ page }) => {
+  const { calls, note, send, envelope } = await openDraft(page);
+  await page.route("**/agent-network/encrypt", route => route.fulfill({ json: {
+    envelope: { ...envelope, message_id: undefined },
+  } }));
+  await send.click();
+  await expect(page.getByText(/couldn’t identify this message/)).toBeVisible();
+  await expect(note).toHaveValue("Edited check");
+  await expect(send).toBeEnabled();
+  expect(calls).toEqual([]);
+});
+
+test("only a matching approval and receipt can confirm this draft", async ({ page }) => {
+  const { note, send, envelope, binding } = await openDraft(page);
+  await page.route("**/agent-network/encrypt", route => route.fulfill({ json: { envelope } }));
+  const status = { message_id: envelope.message_id };
+  const approvals = [
+    { binding: { ...binding, network_id: "other" }, status },
+    { binding: { ...binding, recipient_key_id: "other" }, status },
+    { binding: { ...binding, effect_digest: "" }, status },
+    { binding, status: { message_id: "other" } },
+    { binding },
+  ];
+  await page.route("**/context-assistance/workspace-grant", route => route.fulfill({ json: {
+    schema: "guard-cigar-workspace-result.v1", data_role: true, result: approvals.shift() ?? { binding, status },
+  } }));
+  const receipts = [
+    { message_id: "other", state: "expired" },
+    { message_id: "other", state: "peer_verified" },
+    { state: "peer_verified" },
+    { message_id: envelope.message_id, state: "peer_verified" },
+  ];
+  await page.route("**/agent-network/hooks/effect", route => {
+    expect(route.request().postDataJSON()).toEqual({ effect: "Submit", binding });
+    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: receipts.shift() } });
+  });
+  const retry = page.getByRole("button", { name: "Retry approval" });
+  const attempts = approvals.length;
+  for (let i = 0; i < attempts; i++) {
+    await (i === 0 ? send : retry).click();
+    await expect(page.getByText(/couldn’t match the approval/)).toBeVisible();
+    await expect(note).toHaveValue("Edited check");
+    expect(receipts).toHaveLength(4);
+  }
+  await retry.click();
+  for (const remaining of [3, 2, 1]) {
+    await expect(page.getByText(/couldn’t match the receipt/)).toBeVisible();
+    await expect(page.getByText("Delivery verified")).toHaveCount(0);
+    expect(receipts).toHaveLength(remaining);
+    await page.getByRole("button", { name: "Resume delivery" }).click();
+  }
+  await expect(page.getByText("Delivery verified")).toBeVisible();
+});
+
 for (const unavailable of [false, true]) test(`an earlier delivery stays separate from the draft when ${unavailable ? "offline" : "verified"}`, async ({ page }) => {
   const { calls, note, binding } = await openDraft(page);
   await page.setViewportSize({ width: 375, height: 812 });
   const earlier = "uaid:aid:earlier";
   let pending = true;
+  let stale = true;
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
       context_recipients: [{ key_id: "peer", uaid: "uaid:aid:peer" }],
@@ -218,15 +337,25 @@ for (const unavailable of [false, true]) test(`an earlier delivery stays separat
   await page.route("**/v1/agent-network/hooks/effect", route => {
     expect(route.request().postDataJSON()).toEqual({ effect: "Submit", binding });
     if (unavailable) return route.fulfill({ status: 503, json: {} });
+    if (stale) {
+      stale = false;
+      return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { message_id: "draft", state: "peer_verified" } } });
+    }
     pending = false;
-    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { state: "peer_verified" } } });
+    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { message_id: "previous", state: "peer_verified" } } });
   });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const action = unavailable ? "Resume delivery" : "Check delivery";
-  await page.getByRole("button", { name: action }).click();
+  await page.getByRole("button", { name: action }).press("Enter");
   if (unavailable) await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
+  else {
+    await expect(page.getByText(/couldn’t match the receipt/)).toBeVisible();
+    await expect(page.getByText("Delivery verified")).toHaveCount(0);
+    await page.getByRole("button", { name: action }).press("Enter");
+  }
   const receipt = page.getByRole("status").filter({ hasText: unavailable ? "Waiting for relay confirmation" : "Delivery verified" });
   await expect(receipt).toContainText(earlier);
+  await expect(page.getByRole("heading", { name: "Delivery details" })).toBeFocused();
   await expect(receipt).not.toContainText("uaid:aid:peer");
   let refreshes = 0;
   if (unavailable) await page.route("**/v1/agent-network/status", route => {
@@ -234,6 +363,7 @@ for (const unavailable of [false, true]) test(`an earlier delivery stays separat
     return route.fulfill({ status: 503, json: {} });
   });
   await page.getByRole("button", { name: "Back to draft" }).click();
+  await expect(page.getByRole("heading", { name: "Share a context note" })).toBeFocused();
   if (unavailable) await expect(page.getByRole("list", { name: "Pending context sends" })).toContainText(earlier);
   await expect(note).toHaveValue("Edited check");
   await expect(page.getByRole("combobox", { name: "Recipient" })).toHaveValue("peer");
@@ -249,7 +379,7 @@ for (const unavailable of [false, true]) test(`an earlier delivery stays separat
 async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verified") {
   const { calls, note, send } = await openDraft(page, outcome);
   await send.click();
-  await expect(page.getByText(/Network keys changed/)).toBeVisible();
+  await expect(page.getByText(/Cluster keys changed/)).toBeVisible();
   expect(calls).toEqual(["encrypt"]);
   await send.click();
   await expect(page.getByText(/Enter your current approval credentials/)).toBeVisible();
@@ -271,9 +401,18 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await expect(page.getByText(/Delivery deadline/)).toBeVisible();
   const device = page.getByRole("list", { name: "Delivery progress" }).getByRole("listitem").last();
   await expect(device).toHaveText("Received on device unverified");
+  let hold!: (route: Route) => void;
+  const pending = new Promise<Route>(resolve => { hold = resolve; });
+  await page.route("**/v1/agent-network/hooks/effect", hold);
   await page.getByRole("button", { name: "Check delivery" }).click();
+  const route = await pending;
   const verified = outcome === "peer_verified";
+  const context = page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" });
+  await expect(another).toBeDisabled();
+  if (verified) await context.focus();
+  await route.fallback();
   await expect(device).toHaveText(verified ? "Received on device confirmed" : "Received on device unverified");
+  await expect(verified ? context : page.getByRole("heading", { name: "Delivery details" })).toBeFocused();
   await expect(page.getByText(verified ? "Delivery verified" : "Relay reports an acknowledgement")).toBeVisible();
   await expect(page.getByText(verified ? /may still be unread/ : /could not verify a receipt/)).toBeVisible();
   await expect(page.getByText(/Guard cannot tell whether the app opened/)).toBeVisible();

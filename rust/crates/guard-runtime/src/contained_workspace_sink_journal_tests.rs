@@ -263,3 +263,43 @@ fn a_held_shared_snapshot_discards_the_workspace_snapshot() {
     let journal = Journal::open(home.path()).unwrap();
     assert!(journal.sessions().unwrap().is_empty());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_sync_record_keeps_only_the_paths_the_sync_wrote() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    fs::write(workspace.path().join("written.txt"), b"before").unwrap();
+    fs::write(workspace.path().join("left.txt"), b"host").unwrap();
+    let keeper = Keeper::open(home.path(), "session-a").unwrap();
+    let candidates = [PathBuf::from("written.txt"), PathBuf::from("left.txt")];
+    let writer = keep_applied(&keeper, workspace.path(), &candidates).unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    // Published before the sync applies anything, so a sync that dies is
+    // still undoable.
+    assert_eq!(journal.sessions().unwrap()[0].calls[0].entries.len(), 2);
+    settle_applied(writer, &[PathBuf::from("written.txt")]).unwrap();
+    let entries = &journal.sessions().unwrap()[0].calls[0].entries;
+    let paths: Vec<_> = entries
+        .iter()
+        .map(|kept| guard_undo_journal::record::decode(&kept.path).unwrap())
+        .collect();
+    assert_eq!(paths, vec![b"written.txt".to_vec()]);
+}
+
+#[test]
+fn a_padded_session_shares_the_journal_key_of_its_egress_session() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    fs::write(workspace.path().join("lib.txt"), b"kept").unwrap();
+    let keeper = Keeper::open(home.path(), "  session-p\t").unwrap();
+    let snapshot = keeper.snapshot(workspace.path()).unwrap();
+    fs::remove_file(workspace.path().join("lib.txt")).unwrap();
+    Keeper::settle(snapshot).unwrap();
+
+    let journal = Journal::open(home.path()).unwrap();
+    let session = crate::effects_changes::digest(" session-p ");
+    assert_eq!(session, Journal::session_digest("session-p"));
+    restore(&journal, &Selection::Session(session), Budget::default()).unwrap();
+    assert_eq!(fs::read(workspace.path().join("lib.txt")).unwrap(), b"kept");
+}

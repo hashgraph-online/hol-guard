@@ -37,7 +37,7 @@ Releases read: Claude Code 2.1.347, Codex 0.177.4, Oh My Pi 19.4.9, Grok 1.0.112
 | --- | --- | --- | --- |
 | Claude Code | `hook-rewrite` (code; Windows too) | `CLAUDE_CODE_SHELL` selects the shell and `CLAUDE_CODE_SHELL_PREFIX` prefixes each command (release); both can be set through the settings file's `env` block | `shell-interposition` |
 | Codex | `hook-rewrite` through the hook bridge (code; Windows too) | The user's login shell; an experimental zsh fork exists (release). No supported switch found | `hook-rewrite` |
-| Oh My Pi | `hook-rewrite` in the extension (code) | `shellPath` setting and `PI_SHELL_PREFIX` (release) | `shell-interposition` |
+| Oh My Pi | `hook-rewrite` in the extension (code) | None for agent calls: they run in its embedded shell; `shellPath` reaches only the person's `!` commands (settled below) | Stays `hook-rewrite` in the extension |
 | Pi | `hook-rewrite` in the extension (code) | Shares the extension; the switch is open | `hook-rewrite` |
 | Grok | `hook-rewrite` (code) | `GROK_SHELL` (release) | `shell-interposition` |
 | Qoder | `hook-rewrite` (code) | No switch found (release) | `hook-rewrite` |
@@ -72,11 +72,12 @@ under ADR 0023 until a workspace-write box ships.
 
    As built, the shim is the runtime itself, linked at `<guard home>/shell/<harness>/<bash|zsh>`,
    and knows it is a shim from that path alone. The host receipt is bound to the harness, the
-   canonical working directory and the exact call text, lives two minutes and is removed by the
-   first call that takes it. The hook does not pass a session id to the shell, so the receipt is not
-   yet scoped to the session as the contract requires: a second session of the same harness in the
-   same directory could take a receipt the first session's hook issued for the same text. The
-   session open check below closes this before any harness is listed. A receipt is published only
+   session, the canonical working directory and the exact call text, lives two minutes and is
+   removed by the first call that takes it. The hook names the session from its payload, and the
+   shim reads it from the variable the harness profile names for its shell
+   (`SHELL_SESSION_VARIABLE` in `harness_delivery`). A call with no session on either side gets no
+   receipt and runs in the box, so a harness whose profile names no variable never runs a shim call
+   on the host. A receipt is published only
    for a shell tool's call, by linking a fully written file into place, and an admission's receipt
    only after the store write that recorded it commits. The hook issues one only for a plain allow
    it answers itself, and only while the harness's shim folder exists. An approval, saved or
@@ -84,9 +85,12 @@ under ADR 0023 until a workspace-write box ships.
    admission, once per call id; a harness with no call id shared by both hook events records no
    admission, so no install enables a shim for it until it does (the approval invariant). A call
    with no receipt goes through the contained sink in the same process, so the sink's own authority
-   check runs before it. The sink runs the box self-check only when the call has egress, and a
-   failed check removes network access rather than failing the call; the self-check open check below
-   closes that gap before any harness is listed. Only `bash` is linked: the box runs a call as POSIX
+   check runs before it. The sink runs the box self-check before a session's first call with
+   egress, and before a shim call's first call without egress too. A shim call with no egress runs
+   the check offline: only the direct-address, direct-IPv6 and host-loopback probes, recorded apart
+   from the brokered check so an offline pass never stands for it. For a call the shim sent, a
+   failed check refuses the call with a tool error, since the call stands in for a host run; for any
+   other route it removes network access, as before. Only `bash` is linked: the box runs a call as POSIX
    shell text, the way Guard reads it, so a zsh call would run under a shell it was not written for.
    A passed-through rewrite must be the hook's exact quoting of this runtime's sink, run with no
    shell. Harness setup forms other than `-c` (a probe with positional arguments, a script file) are
@@ -140,13 +144,20 @@ Each is a local check against an installed harness, recorded in the harness prof
 - Claude Code: whether a shell command the person types into the session (not the agent) reaches the
   same shell without a PreToolUse event. If it does, the shim would box the person's own command,
   so the shim is not installed for Claude Code until the profile names a way to tell the two apart.
-- Oh My Pi and Grok: the argument form each passes its shell, so the shim recovers the call the hook
-  saw.
+- Grok: a live session through the installed shim, where a call with a receipt runs on the host and
+  one without runs in the box, and the two `-lc` environment probes complete in the box. Built: the
+  shim reads the command from descriptor 5. A known wrapper runs on the host with only its opening
+  read changed to take the command from the first argument; an unknown wrapper runs the command in
+  the box. Until the live check passes, Grok keeps the hook rewrite.
 - OpenCode: whether `SHELL` alone selects the bash tool's shell. The hook rewrite does not need it.
 - Every shim harness, session: a host receipt names the session that issued it, and the shim checks
-  it, so another session of the same harness in the same directory cannot take it.
+  it, so another session of the same harness in the same directory cannot take it. Built; Claude
+  Code's shell carries `CLAUDE_CODE_SESSION_ID`, checked equal to the hook's `session_id` in a live
+  session. Grok's bash tool exports `GROK_SESSION_ID`, checked in a live session to equal the
+  session id its hooks receive. A wrong or missing variable costs only the receipt: the call runs in the box.
 - Every shim harness, self-check: a call with no receipt fails closed with a tool error when the box
-  self-check fails, with or without egress, instead of running with network removed.
+  self-check fails, with or without egress, instead of running with network removed. Built: a call
+  without egress runs the offline check.
 - Gemini CLI: a `BeforeTool` hook install, and a one-call session showing the replaced
   `run_shell_command` input is what runs.
 - The harnesses listed as open in the table: shell selection and hook rewrite support.
@@ -187,12 +198,22 @@ Each is a local check against an installed harness, recorded in the harness prof
   rewritten call outside the sandbox with no prompt, and a bare `<prefix>` entry matched only the
   exact text.
 
+- Oh My Pi 18.18.0 (checked with a one-call print-mode session and a logging shell, then in the
+  source). The agent's bash calls run in Oh My Pi's embedded shell and start no shell executable.
+  The configured shell runs once to write the environment snapshot and runs the person's own `!`
+  commands, with `-i`. A shim there would box the person's commands and miss the agent's, so Oh My
+  Pi gets no shim and keeps the extension's route.
+- Grok 1.0.112 (checked with a one-call print-mode session and a logging shell). Two `-lc`
+  environment probes run first. Each tool call then runs as `bash -O extglob -c <wrapper> --`: the
+  wrapper reads the command from descriptor 5 and the snapshot from descriptor 3, so the argument
+  list never names the command. Grok uses a configured shell only when its file is named `bash`. Its
+  bash tool exports `GROK_SESSION_ID`, equal to the Grok session its hooks are given.
 - Kimi Code 0.22.3 (read from the release). Its hook answer is read for `permissionDecision: "deny"`
   and its reason only; no field replaces the input. Its calls keep the receipt.
 
 ## Consequences
 
-- Claude Code, Oh My Pi and Grok can drop the rewrite once the shim is installed for them, which
+- Claude Code and Grok can drop the rewrite once the shim is installed for them, which
   removes the rewritten sink command from the transcript.
 - Codex, Cursor, Qoder, ZCode and Pi keep the rewrite. It is already direct delivery.
 - OpenCode moves off receipt and re-issue through its plugin's rewrite, and Devin through its own

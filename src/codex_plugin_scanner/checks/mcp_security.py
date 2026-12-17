@@ -217,7 +217,12 @@ def resolve_mcp_security_context(
         # Let the scanner report the same disabled status as for a readable configuration.
         present = True
     if not present:
-        return McpSecurityContext(summary=None, skip_message="No .mcp.json found.", target_present=False)
+        if selected_config.suffix != ".py":
+            return McpSecurityContext(summary=None, skip_message="No .mcp.json found.", target_present=False)
+        # An entry detected before the scan disappeared. Preserve the disabled
+        # summary below when the operator explicitly opted out of analysis.
+        if scan_options.cisco_mcp_scan != "off":
+            return McpSecurityContext(summary=unreadable_config_summary(), target_present=True)
 
     if selected_config == plugin_dir / ".mcp.json":
         summary = run_cisco_mcp_scan(plugin_dir, scan_options.cisco_mcp_scan)

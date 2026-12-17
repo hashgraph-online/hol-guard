@@ -196,3 +196,74 @@ fn protected_branch_patterns_round_trip_and_bad_ones_turn_the_gate_off() {
     write_raw(home.path(), text, 0o600);
     assert_eq!(read(home.path()), None);
 }
+
+#[test]
+fn secret_destinations_round_trip_and_bad_ones_turn_the_gate_off() {
+    let home = tempfile::tempdir().unwrap();
+    let bound: std::collections::BTreeMap<String, String> =
+        [("EXAMPLE_API_KEY".to_owned(), "api.example.test".to_owned())]
+            .into_iter()
+            .collect();
+    let gate = Gate::new(harnesses(&["codex"]), Profile::Standard, BTreeSet::new())
+        .unwrap()
+        .with_secret_destinations(bound.clone())
+        .unwrap();
+    write(home.path(), &gate).unwrap();
+    assert_eq!(read(home.path()).unwrap().secret_destinations, bound);
+    let plain = Gate::new(harnesses(&["codex"]), Profile::Standard, BTreeSet::new()).unwrap();
+    write(home.path(), &plain).unwrap();
+    let text = std::fs::read_to_string(gate_path(home.path())).unwrap();
+    assert!(!text.contains("secret_destinations"));
+    for (name, host) in [
+        ("1BAD", "api.example.test"),
+        ("BAD-NAME", "api.example.test"),
+        ("GOOD", "localhost"),
+        ("GOOD", "127.0.0.1"),
+        ("GOOD", "API.Example.Test"),
+        ("GOOD", "api.example.test:8443"),
+        ("GOOD", ""),
+    ] {
+        let one = [(name.to_owned(), host.to_owned())].into_iter().collect();
+        assert!(
+            plain.clone().with_secret_destinations(one).is_none(),
+            "{name} {host}"
+        );
+    }
+    let text = r#"{"schema":"guard.egress-broker.v1","harnesses":["omp"],"secret_destinations":{"KEY":"localhost"}}"#;
+    write_raw(home.path(), text, 0o600);
+    assert_eq!(read(home.path()), None);
+}
+
+#[test]
+fn an_unattended_host_is_off_unless_the_gate_says_so() {
+    let home = tempfile::tempdir().unwrap();
+    let gate = Gate::new(harnesses(&["codex"]), Profile::Standard, BTreeSet::new()).unwrap();
+    write(home.path(), &gate).unwrap();
+    let text = std::fs::read_to_string(gate_path(home.path())).unwrap();
+    // Off, the file is what an older build reads.
+    assert!(!text.contains("unattended"));
+    assert!(!read(home.path()).unwrap().unattended);
+    let unattended = gate.with_unattended(true);
+    write(home.path(), &unattended).unwrap();
+    let text = std::fs::read_to_string(gate_path(home.path())).unwrap();
+    assert!(text.contains(r#""unattended":true"#));
+    assert_eq!(read(home.path()), Some(unattended));
+    // Anything but a boolean turns the gate off.
+    let text = r#"{"schema":"guard.egress-broker.v1","harnesses":["omp"],"unattended":"yes"}"#;
+    write_raw(home.path(), text, 0o600);
+    assert_eq!(read(home.path()), None);
+}
+
+#[test]
+fn package_verdicts_are_off_unless_the_gate_turns_them_on() {
+    let home = tempfile::tempdir().unwrap();
+    let off = r#"{"schema":"guard.egress-broker.v1","harnesses":["omp"]}"#;
+    write_raw(home.path(), off, 0o600);
+    assert!(!read(home.path()).unwrap().package_verdicts);
+    let on = r#"{"schema":"guard.egress-broker.v1","harnesses":["omp"],"package_verdicts":true}"#;
+    write_raw(home.path(), on, 0o600);
+    assert!(read(home.path()).unwrap().package_verdicts);
+    let gate = Gate::new(harnesses(&["omp"]), Profile::Standard, BTreeSet::new()).unwrap();
+    let text = serde_json::to_string(&gate).unwrap();
+    assert!(!text.contains("package_verdicts"));
+}

@@ -2,11 +2,10 @@
 
 The native resident owns every discovery rule: instruction and standards
 documents, cursor rules, Codex skill inventory and enablement rules, the Codex
-marketplace, the detection merge plan and the MCP server digests. This module
-only anchors paths, ships typed inputs through ``native_runner_authority`` and
-applies the returned plan to the caller's own artifacts. Discovery, merge and
-skill inventory fail closed with :class:`NativeAibomError` when the resident
-cannot answer.
+marketplace and the MCP server digests. This module only anchors paths,
+ships typed inputs through ``native_runner_authority`` and validates replies.
+The native harness adapter merges workspace artifacts. Discovery and skill
+inventory fail closed with :class:`NativeAibomError` when the resident cannot answer.
 """
 
 from __future__ import annotations
@@ -16,7 +15,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .models import GuardArtifact, HarnessDetection
+from .models import GuardArtifact
 from .native_path_anchor import anchor_to_process_directory
 from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 
@@ -196,87 +195,3 @@ def discover_codex_skill_artifacts(
         "user_home": None if user_home == "~" else user_home,
     }
     return _artifacts_from_payload(_native("aibom_codex_skills", request))
-
-
-def extend_codex_runtime_inventory(
-    detection: HarnessDetection,
-    *,
-    home_dir: Path,
-    workspace_dir: Path | None,
-) -> HarnessDetection:
-    """Replace Codex skill inventory with home + workspace discovery and enablement rules."""
-
-    if detection.harness != "codex":
-        return detection
-    skill_artifacts = discover_codex_skill_artifacts(
-        detection.harness,
-        home_dir=home_dir,
-        workspace_dir=workspace_dir,
-    )
-    merged = [artifact for artifact in detection.artifacts if artifact.artifact_type != "skill"]
-    found_paths = list(detection.config_paths)
-    for artifact in skill_artifacts:
-        merged.append(artifact)
-        found_paths.append(artifact.config_path)
-    return HarnessDetection(
-        harness=detection.harness,
-        installed=detection.installed,
-        command_available=detection.command_available,
-        config_paths=tuple(dict.fromkeys(found_paths)),
-        artifacts=tuple(merged),
-        warnings=detection.warnings,
-    )
-
-
-def _merge_plan(detection: HarnessDetection, workspace_dir: Path) -> dict[str, Any]:
-    request = _workspace_request(detection.harness, workspace_dir)
-    request["existing"] = [
-        {
-            "artifact_id": artifact.artifact_id,
-            "artifact_type": artifact.artifact_type,
-            "harness": artifact.harness,
-            "config_path": artifact.config_path if isinstance(artifact.config_path, str) else None,
-        }
-        for artifact in detection.artifacts
-    ]
-    return _native("aibom_workspace_plan", request)
-
-
-def extend_detection_with_workspace_aibom(
-    detection: HarnessDetection,
-    *,
-    home_dir: Path,
-    workspace_dir: Path | None,
-) -> HarnessDetection:
-    if workspace_dir is None:
-        return detection
-    plan = _merge_plan(detection, workspace_dir)
-    extra_count = plan.get("extra_count")
-    replacements = plan.get("replacements")
-    appended = plan.get("appended")
-    found_paths = plan.get("found_paths")
-    if (
-        not isinstance(extra_count, int)
-        or not isinstance(replacements, list)
-        or not isinstance(appended, list)
-        or not isinstance(found_paths, list)
-        or not all(isinstance(path, str) for path in found_paths)
-    ):
-        raise NativeAibomError("native_runner_authority_result_invalid")
-    if extra_count == 0:
-        return detection
-    merged = list(detection.artifacts)
-    for replacement in replacements:
-        index = replacement.get("index") if isinstance(replacement, dict) else None
-        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(merged):
-            raise NativeAibomError("native_runner_authority_result_invalid")
-        merged[index] = _artifact_from_wire(replacement.get("artifact"))
-    merged.extend(_artifact_from_wire(item) for item in appended)
-    return HarnessDetection(
-        harness=detection.harness,
-        installed=detection.installed,
-        command_available=detection.command_available,
-        config_paths=tuple(dict.fromkeys([*detection.config_paths, *found_paths])),
-        artifacts=tuple(merged),
-        warnings=detection.warnings,
-    )

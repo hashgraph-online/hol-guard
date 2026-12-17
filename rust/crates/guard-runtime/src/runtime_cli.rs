@@ -117,6 +117,9 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == undo_journal_cli::COMMAND => {
             std::process::exit(undo_journal_cli::run(rest))
         }
+        [command, rest @ ..] if command == effects_cli::COMMAND => {
+            std::process::exit(effects_cli::run(rest))
+        }
         [command, rest @ ..] if command == contained_entry_cli::COMMAND => {
             std::process::exit(contained_entry_cli::run(rest))
         }
@@ -253,6 +256,12 @@ pub(super) fn run() -> Result<(), String> {
         {
             let response = harness_version_compat::discovery::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
+        }
+        [command, flag] if command == hook_removal_presence::COMMAND && flag == "--scope-stdin" => {
+            let scope = hook_removal_presence::read_scope(io::stdin().lock())?;
+            io::stdout()
+                .write_all(scope.as_bytes())
+                .map_err(|error| hardening::write_error(&error, "native_response_write_failed"))
         }
         [command, affected] if command == hook_removal_presence::COMMAND => {
             std::process::exit(hook_removal_presence::run(affected))
@@ -398,6 +407,10 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, flag] if cloud_actions_host_config::is_command(command) && flag == "--stdin" => {
             let response = cloud_actions_host_config::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag] if command == continuation_worker_client::COMMAND && flag == "--stdin" => {
+            let response = continuation_worker_client::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
         [command, flag] if codex_app_server_target_op::is_command(command) && flag == "--stdin" => {
@@ -903,6 +916,14 @@ pub(super) fn run() -> Result<(), String> {
         {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::plugin_stats_report_request::run_request(&bytes))
+        }
+        [command, flag] if command == crate::scanner_release_binding::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_release_binding::project(&bytes)?)
+        }
+        [command, flag] if command == crate::scanner_runtime_comparison::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_runtime_comparison::project(&bytes)?)
         }
         [command, flag] if command == crate::scanner_analyzer_availability::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;

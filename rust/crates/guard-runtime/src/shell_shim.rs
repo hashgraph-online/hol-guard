@@ -9,8 +9,10 @@
 //! absolute path, never a `PATH` lookup.
 //!
 //! - A `-c` call that carries a live host receipt Guard's hook issued for
-//!   that exact text, harness and directory runs on the host, with the
-//!   arguments it was given, unchanged (see [`crate::shell_receipt`]).
+//!   that exact text, harness, session and directory runs on the host, with
+//!   the arguments it was given, unchanged (see [`crate::shell_receipt`]).
+//!   The session is read from the variable the harness profile names; a
+//!   harness that names none never runs a call on the host.
 //! - Every other `-c` call goes to the box through the contained workspace
 //!   sink, which asks Guard's authority for the call again, runs the box
 //!   self-check before a session's first brokered run, and refuses rather
@@ -20,6 +22,9 @@
 //!   goes to that sink directly, never through a shell, so the shim and the
 //!   rewrite never box a call twice. Only the exact text the hook writes
 //!   qualifies; anything else is an ordinary call and goes to the box.
+//! - Grok passes its command on descriptor 5 rather than in the arguments;
+//!   [`crate::shell_shim_grok`] reads it there, and the call is judged the
+//!   same way.
 //! - Any other invocation (an interactive shell, a script file) has no call
 //!   to judge and runs nowhere.
 //!
@@ -95,7 +100,7 @@ pub(crate) fn invocation(arguments: &[OsString]) -> Invocation<'_> {
     loop {
         match words.next() {
             Some(Some("-l" | "--login" | "-i")) => {}
-            Some(Some("-c")) => break,
+            Some(Some("-c" | "-lc" | "-ic" | "-lic" | "-ilc")) => break,
             _ => return Invocation::Other,
         }
     }
@@ -109,25 +114,80 @@ pub(crate) fn invocation(arguments: &[OsString]) -> Invocation<'_> {
 /// for a call that did not replace this process, or `None` when the runtime
 /// is not running as a shim.
 pub(crate) fn from_invocation() -> Option<i32> {
+    let layout = installed_layout()?;
+    let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    Some(run(&layout, &arguments))
+}
+
+/// The shim layout this process was started through, if any.
+fn installed_layout() -> Option<Layout> {
     // Linux resolves the link in `current_exe`, so the name the harness ran
     // is read from `argv[0]` there. A caller that forges it only moves its
-    // own call into the shim, where it runs in the box without a receipt.
-    let layout = std::env::current_exe()
+    // own call into the shim, where it runs in the box without a receipt and
+    // a failed box self-check refuses it.
+    std::env::current_exe()
         .ok()
         .and_then(|executable| Layout::from_executable(&executable))
         .or_else(|| {
             let named = std::path::PathBuf::from(std::env::args_os().next()?);
             Layout::from_executable(&named)
-        })?;
-    let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
-    Some(run(&layout, &arguments))
+        })
+}
+
+/// Whether this process runs as an installed shim. Its box calls stand in
+/// for host calls, so a failed box self-check refuses them rather than run
+/// them with the network removed (ADR 0028 decision 2).
+pub(crate) fn running_as_shim() -> bool {
+    installed_layout().is_some()
 }
 
 fn run(layout: &Layout, arguments: &[OsString]) -> i32 {
-    let Invocation::Call(text) = invocation(arguments) else {
+    let Some(call) = call(
+        layout,
+        arguments,
+        crate::shell_shim_grok::command_from_descriptor,
+    ) else {
         eprintln!("{REFUSED_TEXT}");
         return REFUSED;
     };
+    run_call(layout, &call)
+}
+
+/// A call the shim can judge: the text Guard's hook saw, and the arguments
+/// that run it on the host, if it may run there.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ShimCall {
+    pub(crate) text: String,
+    pub(crate) host_arguments: Option<Vec<OsString>>,
+}
+
+/// The call `arguments` carry. A Grok call's text is read with `descriptor`.
+pub(crate) fn call(
+    layout: &Layout,
+    arguments: &[OsString],
+    descriptor: impl FnOnce() -> Option<String>,
+) -> Option<ShimCall> {
+    use crate::shell_shim_grok as grok;
+    if let Invocation::Call(text) = invocation(arguments) {
+        return Some(ShimCall {
+            text: text.to_owned(),
+            host_arguments: Some(arguments.to_vec()),
+        });
+    }
+    if layout.harness != grok::HARNESS {
+        return None;
+    }
+    let wrapper = grok::wrapper(arguments)?;
+    let text = descriptor()?;
+    let host_arguments = grok::host_arguments(wrapper, &text);
+    Some(ShimCall {
+        text,
+        host_arguments,
+    })
+}
+
+fn run_call(layout: &Layout, call: &ShimCall) -> i32 {
+    let text = call.text.as_str();
     let Ok(cwd) = std::env::current_dir() else {
         eprintln!("{UNAVAILABLE_TEXT}");
         return REFUSED;
@@ -141,15 +201,25 @@ fn run(layout: &Layout, arguments: &[OsString]) -> i32 {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
-    if crate::shell_receipt::take(&layout.guard_home, &layout.harness, &cwd, text, now) {
-        let error = std::process::Command::new(layout.shell)
-            .arg0(Path::new(layout.shell).file_name().unwrap_or_default())
-            .args(arguments)
-            .exec();
-        eprintln!("HOL Guard could not start the shell: {}", error.kind());
-        return REFUSED;
+    let session = session(&layout.harness);
+    if let Some(host_arguments) = &call.host_arguments {
+        if crate::shell_receipt::take(
+            &layout.guard_home,
+            &layout.harness,
+            &session,
+            &cwd,
+            text,
+            now,
+        ) {
+            let error = std::process::Command::new(layout.shell)
+                .arg0(Path::new(layout.shell).file_name().unwrap_or_default())
+                .args(host_arguments)
+                .exec();
+            eprintln!("HOL Guard could not start the shell: {}", error.kind());
+            return REFUSED;
+        }
     }
-    let Some(sink) = sink_arguments(layout, &cwd, text, &std::env::temp_dir()) else {
+    let Some(sink) = sink_arguments(layout, &session, &cwd, text, &std::env::temp_dir()) else {
         eprintln!("{UNAVAILABLE_TEXT}");
         return REFUSED;
     };
@@ -179,10 +249,19 @@ pub(crate) fn rewritten_sink(text: &str, runtime: &Path) -> Option<Vec<String>> 
     same.then(|| sink.to_vec())
 }
 
-/// The contained sink's arguments for `text` run in `cwd`, with its request
-/// snapshot written under `temp`.
+/// The session `harness`'s shell runs in, from the variable its profile
+/// names, or empty when it names none.
+fn session(harness: &str) -> String {
+    guard_command::harness_delivery::shell_session_variable(harness)
+        .and_then(|variable| std::env::var(variable).ok())
+        .unwrap_or_default()
+}
+
+/// The contained sink's arguments for `text` run in `session` and `cwd`,
+/// with its request snapshot written under `temp`.
 pub(crate) fn sink_arguments(
     layout: &Layout,
+    session: &str,
     cwd: &Path,
     text: &str,
     temp: &Path,
@@ -199,9 +278,10 @@ pub(crate) fn sink_arguments(
             "tool_name": "bash",
             "tool_input": {"command": text},
             "cwd": workspace,
-            "session_id": null,
+            "session_id": (!session.is_empty()).then_some(session),
             "tool_call_id": null,
         },
+
     }))
     .ok()?;
     let request = write_snapshot(temp, &serialized)?;

@@ -15,11 +15,20 @@ const rows = normalizeConnections({
     { ...base, harness: "codex", protocol_protection: null },
     { ...base, harness: "codex", protocol_protection: { state: "maybe" } },
     { ...base, harness: "codex" },
+    {
+      ...base,
+      action: "unreadable",
+      connected: false,
+      harness: "opencode",
+      protocol_protection: null,
+      problem: "Synthetic private settings detail",
+      settings_path: "/synthetic/private-settings.fixture",
+    },
   ],
 });
 
 // Only a state the runtime names is shown; an older Core's rows carry none.
-assert.deepEqual(rows.map((row) => row.protection), ["on", "off", "not_available"]);
+assert.deepEqual(rows.map((row) => row.protection), ["on", "off", "not_available", "unknown"]);
 assert.throws(
   () => normalizeConnections({}),
   (error: unknown) => error instanceof BrowserProtectionApiError && error.code === "browser_answer_invalid",
@@ -33,6 +42,9 @@ assert.match(markup, /Protocol protection: on/);
 assert.match(markup, /Protocol protection: off/);
 assert.match(markup, /Run the install command\./);
 assert.match(markup, /Protocol protection: not available/);
+assert.match(markup, /Protocol protection is unknown for those drivers/);
+assert.doesNotMatch(section(rows, null, "advanced"), /private-settings|Synthetic private settings detail/);
+assert.match(section(rows.filter((row) => row.protection === "unknown"), null, "simple"), /could not read some driver settings/);
 assert.doesNotMatch(markup, /settings\/example/);
 assert.match(section(rows, null, "advanced"), /settings\/example/);
 

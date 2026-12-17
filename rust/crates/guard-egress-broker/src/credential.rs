@@ -33,6 +33,9 @@ pub struct Lent {
     /// remotes name. A fetch of any other repository goes on with no
     /// credential.
     repositories: BTreeSet<String>,
+    /// For the cloud family, the session token that goes with a temporary
+    /// key pair.
+    session_token: Option<Zeroizing<String>>,
 }
 
 impl std::fmt::Debug for Lent {
@@ -58,6 +61,7 @@ impl Lent {
             bearer: family == CredentialFamilyV1::CodeHostApi,
             prefix: None,
             repositories: BTreeSet::new(),
+            session_token: None,
         })
     }
 
@@ -72,8 +76,79 @@ impl Lent {
                 bearer: true,
                 prefix: None,
                 repositories: BTreeSet::new(),
+                session_token: None,
             },
         )
+    }
+
+    /// A password the broker signs in with itself, never sent in a header:
+    /// spaces are kept, as a passphrase holds them. Refused when empty or
+    /// holding a control byte.
+    pub fn password(family: CredentialFamilyV1, secret: String) -> Option<Self> {
+        let secret = Zeroizing::new(secret);
+        (!secret.is_empty() && !secret.bytes().any(|b| b.is_ascii_control())).then(|| Lent {
+            family,
+            username: Zeroizing::new(String::new()),
+            secret,
+            bearer: false,
+            prefix: None,
+            repositories: BTreeSet::new(),
+            session_token: None,
+        })
+    }
+
+    /// A cloud key pair the broker signs requests with, and the session
+    /// token of a temporary pair. Refused when a part is empty or holds a
+    /// space or control byte.
+    pub fn signing(
+        access_key: String,
+        secret: String,
+        session_token: Option<String>,
+    ) -> Option<Self> {
+        let clean = |text: &str| {
+            !text.is_empty() && !text.bytes().any(|b| b.is_ascii_control() || b == b' ')
+        };
+        let session_token = session_token.map(Zeroizing::new);
+        let usable = clean(&access_key)
+            && clean(&secret)
+            && session_token.as_deref().is_none_or(|token| clean(token));
+        usable.then(|| Lent {
+            family: CredentialFamilyV1::CloudCli,
+            username: Zeroizing::new(access_key),
+            secret: Zeroizing::new(secret),
+            bearer: false,
+            prefix: None,
+            repositories: BTreeSet::new(),
+            session_token,
+        })
+    }
+
+    /// A credential the broker presents on its own TLS connection, such as
+    /// a cluster client certificate: it adds no header to a request.
+    pub(crate) fn presented(family: CredentialFamilyV1) -> Self {
+        Lent {
+            family,
+            username: Zeroizing::new(String::new()),
+            secret: Zeroizing::new(String::new()),
+            bearer: false,
+            prefix: None,
+            repositories: BTreeSet::new(),
+            session_token: None,
+        }
+    }
+
+    /// Whether the credential travels in a header the broker adds.
+    pub(crate) fn has_header(&self) -> bool {
+        !self.secret.is_empty()
+    }
+
+    /// The access key id and secret a cloud request is signed with.
+    pub(crate) fn key_pair(&self) -> (&str, &str) {
+        (self.username.as_str(), self.secret.as_str())
+    }
+
+    pub(crate) fn session_token(&self) -> Option<&str> {
+        self.session_token.as_deref().map(String::as_str)
     }
 
     /// Lend only to request paths under `prefix`, which starts and ends
@@ -158,8 +233,20 @@ impl Lent {
 #[derive(Clone, Default)]
 pub struct Credentials {
     lent: BTreeMap<Host, Arc<Lent>>,
+    /// The cloud key pair, lent to every one of the provider's own API
+    /// endpoints (`cloud_lend::api_host`) rather than to named hosts.
+    cloud: Option<Arc<Lent>>,
+    /// The cluster API server, lent to on its own host and port only.
+    cluster: Option<Arc<crate::cluster_lend::Cluster>>,
+    /// The database the broker signs in to for the box (GSB-T222).
+    database: Option<Arc<crate::database_lend::Database>>,
+    /// The container engine the broker screens requests to (GSB-T223).
+    container: Option<Arc<crate::container_lend::Engine>>,
     known: Arc<KnownSecrets>,
     scope: Arc<Mutex<Scope>>,
+    /// The box holds at least one workspace secret as its real value
+    /// (GSB-T072), so no connection from it may leave unread.
+    leased: bool,
 }
 
 impl std::fmt::Debug for Credentials {
@@ -183,9 +270,93 @@ impl Credentials {
             .collect();
         Credentials {
             lent,
+            cloud: None,
+            cluster: None,
+            database: None,
+            container: None,
             known: Arc::new(known),
             scope: Arc::default(),
+            leased: false,
         }
+    }
+
+    /// Lend `cloud`, a key pair from `Lent::signing`, to the provider's API
+    /// endpoints. Like any credential it is lent only when the filter can
+    /// find its secret, and its session token too when it has one. Call it
+    /// before the credentials are cloned; a shared filter lends nothing.
+    pub fn with_cloud(mut self, cloud: Lent) -> Self {
+        if cloud.family != CredentialFamilyV1::CloudCli {
+            return self;
+        }
+        // Only before the filter is shared: a session holds one filter.
+        let Some(known) = Arc::get_mut(&mut self.known) else {
+            return self;
+        };
+        let token = cloud
+            .session_token()
+            .is_none_or(|token| known.register(token.as_bytes()));
+        if token && known.register(cloud.secret.as_bytes()) {
+            self.cloud = Some(Arc::new(cloud));
+        }
+        self
+    }
+
+    /// Lend to `cluster`'s API server. A token is lent only when the filter
+    /// can find it; a client certificate never reaches a request. Call it
+    /// before the credentials are cloned, as with `with_cloud`.
+    pub fn with_cluster(mut self, cluster: crate::cluster_lend::Cluster) -> Self {
+        // A host another credential is lent to keeps that credential: which
+        // one a request gets must not depend on its port.
+        if self.lent.contains_key(cluster.host()) {
+            return self;
+        }
+        let Some(known) = Arc::get_mut(&mut self.known) else {
+            return self;
+        };
+        let lent = cluster.lent();
+        if !lent.has_header() || known.register(lent.secret.as_bytes()) {
+            self.cluster = Some(Arc::new(cluster));
+        }
+        self
+    }
+
+    /// Sign in to `database` for the box. Its password is lent only when
+    /// the filter can find it.
+    pub fn with_database(mut self, database: crate::database_lend::Database) -> Self {
+        let Some(known) = Arc::get_mut(&mut self.known) else {
+            return self;
+        };
+        if known.register(database.lent().key_pair().1.as_bytes()) {
+            self.database = Some(Arc::new(database));
+        }
+        self
+    }
+
+    /// Screen the box's container requests to `engine`. It holds no secret,
+    /// so nothing is registered with the filter.
+    pub fn with_container(mut self, engine: crate::container_lend::Engine) -> Self {
+        self.container = Some(Arc::new(engine));
+        self
+    }
+
+    /// The container engine lent, when there is one.
+    pub fn container(&self) -> Option<&crate::container_lend::Engine> {
+        self.container.as_deref()
+    }
+
+    /// The database lent to, when there is one.
+    pub fn database(&self) -> Option<&crate::database_lend::Database> {
+        self.database.as_deref()
+    }
+
+    /// The cluster API server lent to, when there is one.
+    pub fn cluster(&self) -> Option<&crate::cluster_lend::Cluster> {
+        self.cluster.as_deref()
+    }
+
+    /// Whether a cloud key pair is lent.
+    pub fn lends_cloud(&self) -> bool {
+        self.cloud.is_some()
     }
 
     /// The repositories the code-host API family may touch. The broker adds
@@ -200,11 +371,24 @@ impl Credentials {
     }
 
     pub fn lends_for(&self, host: &Host) -> bool {
-        self.lent.contains_key(host)
+        self.lent(host).is_some()
     }
 
     pub(crate) fn lent(&self, host: &Host) -> Option<&Lent> {
-        self.lent.get(host).map(Arc::as_ref)
+        self.lent
+            .get(host)
+            .map(Arc::as_ref)
+            .or_else(|| {
+                self.cloud
+                    .as_deref()
+                    .filter(|_| crate::cloud_lend::api_host(host))
+            })
+            .or_else(|| {
+                self.cluster
+                    .as_deref()
+                    .filter(|cluster| cluster.host() == host)
+                    .map(crate::cluster_lend::Cluster::lent)
+            })
     }
 
     pub fn hosts(&self) -> impl Iterator<Item = &Host> {
@@ -222,6 +406,28 @@ impl Credentials {
 
     pub fn known(&self) -> &KnownSecrets {
         &self.known
+    }
+
+    /// Register one more value with this session's filter: a workspace
+    /// secret the box holds as a placeholder or a lease (GSB-T192, T193).
+    /// `false` when the value is too short for the filter to find, or the
+    /// filter is already shared: the value must then not be delivered.
+    pub fn register_known(&mut self, value: &[u8]) -> bool {
+        Arc::get_mut(&mut self.known).is_some_and(|known| known.register(value))
+    }
+
+    /// Register a value the box gets as itself, not as a placeholder. Every
+    /// pinned host is then read on 443 and refused on any other port, so the
+    /// filter sees each request that could carry the value (GSB-T072).
+    pub fn register_lease(&mut self, value: &[u8]) -> bool {
+        let registered = self.register_known(value);
+        self.leased |= registered;
+        registered
+    }
+
+    /// Whether the box holds a leased secret value.
+    pub fn holds_lease(&self) -> bool {
+        self.leased
     }
 }
 
@@ -274,7 +480,11 @@ fn repository_key(path: &str) -> Option<String> {
 pub fn family_use(lent: &Lent, method: &str, target: &str) -> Option<Use> {
     match lent.family {
         CredentialFamilyV1::GitHttps => Some(git_use(method, target)),
-        CredentialFamilyV1::CodeHostApi => None,
+        CredentialFamilyV1::CodeHostApi
+        | CredentialFamilyV1::CloudCli
+        | CredentialFamilyV1::ClusterApi
+        | CredentialFamilyV1::RemoteDatabase
+        | CredentialFamilyV1::ContainerEngine => None,
         CredentialFamilyV1::PackageRegistry => Some(crate::registry_lend::registry_use(
             method,
             target,

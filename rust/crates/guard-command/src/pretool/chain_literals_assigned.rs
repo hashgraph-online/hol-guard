@@ -35,7 +35,7 @@
 //! - the substitution expands anything but a literal an earlier assignment
 //!   bound (written out as the literal projection writes it, bare when the
 //!   shell reads it the same way bare), nests a substitution, reads a
-//!   heredoc, spans lines or holds an unquoted pattern character (`*`, `?`, `[`);
+//!   heredoc, spans lines or holds an unquoted pattern with no `/` before it;
 //! - the name appears anywhere except as `$NAME` or `${NAME}` after the
 //!   assignment and while it holds: assigned again (other than by a later
 //!   standalone assignment of a substitution, which ends it), modified,
@@ -45,7 +45,7 @@
 //! - the text has a comment or `$'...'` quoting, whose quotes this scan does
 //!   not read as the shell does.
 
-use super::{display, line_number, ShellCommandSubstitution};
+use super::{display, ShellCommandSubstitution};
 
 #[path = "chain_literals_assigned_scan.rs"]
 mod scan;
@@ -170,7 +170,7 @@ fn inline_span(
         if at == assignment.name_start
             || own_word
             || quoted_escape(masked, spans, at)
-            || (at > assignment.value_end && word::git_subcommand(chars, begins[at], at))
+            || (at > assignment.value_end && word::plain(chars, spans, begins[at], at))
             || rebound.is_some_and(|start| at >= start)
         {
             continue;
@@ -286,11 +286,10 @@ fn assignment(
         return None;
     }
     // A temporary path or a date already has a stand-in the chain reads.
-    if super::stand_in(body).is_some_and(|value| {
-        value != super::git_value::COMMIT_VALUE
-            && value != line_number::LINE_VALUE
-            && value != super::gh_id::ID_VALUE
-    }) {
+    if matches!(
+        super::stand_in(body),
+        Some(super::TEMPORARY_VALUE | super::DATE_VALUE)
+    ) {
         return None;
     }
     let quoted = span.start > 0 && masked[span.start - 1] == '"';

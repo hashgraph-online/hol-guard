@@ -30,6 +30,13 @@ pub struct CallRecord {
     /// cache, so a restore keeps what it replaces there without exclusions.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub metadata: bool,
+    /// Set on a snapshot published before its run, which keeps every entry
+    /// of the root. Settling replaces it with the record of what the run
+    /// changed. It stays restorable, but it is not a list of changes. A
+    /// settled record keeps it when the settling walk could not read the
+    /// whole root.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub provisional: bool,
     pub entries: Vec<Kept>,
 }
 
@@ -105,6 +112,25 @@ pub fn components(path: &[u8]) -> Option<Vec<&[u8]>> {
     safe.then_some(parts)
 }
 
+pub(crate) fn is_digest(name: &str) -> bool {
+    name.len() == 32
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+pub(crate) fn is_call_id(name: &str) -> bool {
+    let Some((nanos, suffix)) = name.split_once('-') else {
+        return false;
+    };
+    nanos.len() == 20
+        && nanos.bytes().all(|byte| byte.is_ascii_digit())
+        && suffix.len() == 8
+        && suffix
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,6 +168,7 @@ mod tests {
             origin: Origin::Run,
             group: None,
             metadata: false,
+            provisional: false,
             entries: vec![
                 Kept {
                     path: encode(b"notes.txt"),

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { profileDevices, type DeviceAction, type DeviceRequest, type DeviceReview } from "./network-enrollment-api";
 
@@ -15,11 +15,16 @@ export function ProfileDevices({ scope, profile, refresh }: {
   const [confirmed, confirm] = useState("");
   const [now, setNow] = useState(Date.now);
   const title = useRef<HTMLHeadingElement>(null);
+  const warning = useId();
+  const restore = useRef("");
+  const label = (action: string, key: string) => `${action} for ${profile.name}, ${code(key)}`;
   const ticket = useRef(0);
   const { id, thisDevice } = profile;
 
   async function load(input: DeviceAction) {
     const current = ++ticket.current;
+    // The initiating control disappears or becomes disabled during the update.
+    title.current?.focus();
     setBusy(true);
     setError(false);
     confirm("");
@@ -29,6 +34,12 @@ export function ProfileDevices({ scope, profile, refresh }: {
       if ("updated" in result) result = await profileDevices(scope, id, { action: "review_devices" });
       if (ticket.current !== current) return;
       if ("updated" in result || thisDevice !== ("devices" in result)) throw new Error();
+      if ("devices" in result) {
+        // Never offer a decision between indistinguishable short codes.
+        for (const codes of [result.pending.map(r => code(r.requestId)), result.devices.map(d => code(d.id))]) {
+          if (new Set(codes).size !== codes.length) throw new Error();
+        }
+      }
       setData(result);
       setNow(Date.now());
     } catch {
@@ -42,7 +53,6 @@ export function ProfileDevices({ scope, profile, refresh }: {
   }
 
   useEffect(() => {
-    title.current?.focus();
     void load({ action: thisDevice ? "review_devices" : "request_device" });
     return () => { ticket.current++; };
   }, [scope, id, thisDevice]);
@@ -60,14 +70,14 @@ export function ProfileDevices({ scope, profile, refresh }: {
 
   return <div className="min-w-0 basis-full space-y-3">
     <h3 tabIndex={-1} ref={title} className="font-semibold">{thisDevice ? "Linked devices" : "Approve on another device"}</h3>
-    <p>Linked devices can manage this profile. Network access and messages stay separate.</p>
+    <p>Linked devices can manage this profile. Cluster access and messages stay separate.</p>
     {busy && <p role="status">Checking devices…</p>}
     {error && <p role="alert">Couldn’t confirm access. Return to profiles and check the current devices before trying again.</p>}
     {request && Date.parse(request.expiresAt) <= now &&
       <p role="status">Code expired. Check your profile before requesting another code.</p>}
     {request && Date.parse(request.expiresAt) > now &&
       <div className="space-y-2 rounded-xl bg-slate-50 p-4">
-        <p>On your linked computer, open Networks → Set up or manage profiles. Choose Devices beside <bdi className="break-all">{profile.name}</bdi>. Allow only if all three groups match.</p>
+        <p>On your linked computer, open Clusters → Set up or manage profiles. Choose Devices beside <bdi className="break-all">{profile.name}</bdi>. Allow only if all three groups match.</p>
         <strong className="block font-mono text-xl tracking-wide">{code(request.requestId)}</strong>
         <p>Expires at {new Date(request.expiresAt).toLocaleTimeString()}. Keep this code private.</p>
       </div>}
@@ -77,10 +87,11 @@ export function ProfileDevices({ scope, profile, refresh }: {
         <strong className="block font-mono text-xl tracking-wide">{code(requestId)}</strong>
         {Date.parse(expiresAt) <= now ? <p>Expired</p> : <>
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" disabled={busy}
+            aria-label={label("The codes match", requestId)}
             checked={confirmed === requestId} onChange={e => confirm(e.target.checked ? requestId : "")} />The codes match</label>
-          <ActionButton disabled={busy || confirmed !== requestId}
+          <ActionButton aria-label={label("Allow device", requestId)} disabled={busy || confirmed !== requestId}
             onClick={() => void load({ action: "approve_device", request_id: requestId })}>Allow device</ActionButton>
-          <ActionButton variant="quiet" disabled={busy}
+          <ActionButton variant="quiet" aria-label={label("Deny", requestId)} disabled={busy}
             onClick={() => void load({ action: "deny_device", request_id: requestId })}>Deny</ActionButton>
         </>}
       </div>)}
@@ -88,10 +99,19 @@ export function ProfileDevices({ scope, profile, refresh }: {
         <span>{device.current ? "This computer" : "Other computer"}</span>
         <span className="font-mono">{code(device.id)}</span>
         {!device.current && (confirmed === device.id ? <>
-          <p>Unlink this computer from the profile? Its existing Network access will remain active.</p>
-          <ActionButton disabled={busy} onClick={() => void load({ action: "remove_device", device_id: device.id })}>Confirm unlink</ActionButton>
-          <ActionButton variant="quiet" disabled={busy} onClick={() => confirm("")}>Cancel</ActionButton>
-        </> : <ActionButton variant="quiet" disabled={busy} onClick={() => confirm(device.id)}>Unlink device</ActionButton>)}
+          <p id={warning}>Unlink the other computer from this profile? Its existing Cluster access will remain active.</p>
+          <ActionButton autoFocus variant="quiet" aria-label={label("Cancel", device.id)} aria-describedby={warning}
+            disabled={busy} onClick={() => { restore.current = device.id; confirm(""); }}>Cancel</ActionButton>
+          <ActionButton aria-label={label("Confirm unlink", device.id)} aria-describedby={warning}
+            disabled={busy} onClick={() => void load({ action: "remove_device", device_id: device.id })}>Confirm unlink</ActionButton>
+        </> : <ActionButton variant="quiet" aria-label={label("Unlink device", device.id)}
+          ref={button => {
+            if (button && restore.current === device.id) {
+              restore.current = "";
+              button.focus();
+            }
+          }}
+          disabled={busy} onClick={() => confirm(device.id)}>Unlink device</ActionButton>)}
       </div>)}
       <ActionButton variant="quiet" disabled={busy} onClick={() => void load({ action: "review_devices" })}>Refresh devices</ActionButton>
     </>}

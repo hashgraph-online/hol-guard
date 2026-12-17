@@ -465,6 +465,9 @@ mod nested_tests;
 #[path = "context_assistance_prompt_map_project_tests.rs"]
 mod project_tests;
 #[cfg(test)]
+#[path = "context_assistance_prompt_map_rename_count_tests.rs"]
+mod rename_count_tests;
+#[cfg(test)]
 #[path = "context_assistance_prompt_map_rename_tests.rs"]
 mod rename_tests;
 #[cfg(test)]

@@ -21,6 +21,10 @@ export function ConnectionsSection(props: {
   loadError: string | null;
   density: BrowserAreaDensity;
 }) {
+  const hasUnreadableSettings = props.connections.some((row) => row.protection === "unknown");
+  const connected = props.connections.flatMap((row) =>
+    row.protection === "unknown" ? [] : [{ ...row, protection: row.protection }],
+  );
   if (props.connections.length === 0 && props.loadError === null) return null;
   return (
     <Section
@@ -28,11 +32,16 @@ export function ConnectionsSection(props: {
       icon={HiMiniLink}
       title="Connected browser drivers"
       summary="Guard checks each tool call. With protocol protection on, it also checks every command the driver sends the browser."
-      count={props.connections.length}
+      count={connected.length}
     >
       {props.loadError === null ? (
         <RowList>
-          {props.connections.map((row) => {
+          {hasUnreadableSettings && (
+            <Empty icon={HiMiniExclamationTriangle}>
+              Guard could not read some driver settings. Protocol protection is unknown for those drivers.
+            </Empty>
+          )}
+          {connected.map((row) => {
             const visual = VISUAL[row.protection];
             return (
               <Row key={`${row.driver}:${row.harness}`} icon={visual.icon} tone={visual.tone}>

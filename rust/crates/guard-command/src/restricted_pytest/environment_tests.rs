@@ -384,3 +384,20 @@ fn a_workspace_run_never_writes_a_cache_host_tools_execute_from() {
     }
     let _ = fs::remove_dir_all(&root);
 }
+
+/// A plain cloud region the run chose reaches it; anything else is dropped.
+#[test]
+fn a_plain_cloud_region_the_run_chose_is_kept() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let source = BTreeMap::from([
+        ("AWS_REGION".to_owned(), "us-west-2".to_owned()),
+        ("AWS_DEFAULT_REGION".to_owned(), "us west $(id)".to_owned()),
+    ]);
+    let environment = filter(&source, &root, &root, &root, &root, &[], false, None).unwrap();
+    assert_eq!(
+        environment.get("AWS_REGION").map(String::as_str),
+        Some("us-west-2")
+    );
+    assert!(!environment.contains_key("AWS_DEFAULT_REGION"));
+}

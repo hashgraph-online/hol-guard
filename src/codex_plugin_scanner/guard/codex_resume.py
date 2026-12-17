@@ -11,16 +11,23 @@ from __future__ import annotations
 
 import os
 import tempfile
+import threading
+import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING, NamedTuple
 from uuid import uuid4
 
 from .native_context import ensure_resident_prerequisite
+from .native_continuation_authority import application_projection, offer_wire, result_dto
 from .native_execution import _resident_request
 from .native_store_policy import _payload
 from .store import GuardStore
 from .store_base import sqlite_connect_timeout_seconds
+
+if TYPE_CHECKING:
+    from .continuation_contract import ContinuationAction, ContinuationOffer, ContinuationResult
 
 
 class ResumeNotSupportedError(ValueError):
@@ -89,35 +96,82 @@ def retry_request_resume(
     return resume
 
 
-def resume_worker(
-    store: GuardStore, *, request_id: str, now: str, timeout_seconds: float, offer: dict[str, object], action: str
-) -> object:
-    """Return only bound native evidence. Never retry an unanswered worker request."""
-    try:
-        payload = _resume_call(
-            store,
-            call="worker",
-            request_id=request_id,
-            now=now,
-            timeout_seconds=timeout_seconds,
-            worker_offer=offer,
+class ContinuationPendingError(Exception):
+    """The resident may still be settling the send for this claim."""
+
+
+class StoreContinuationPlan(NamedTuple):
+    guard_home: str
+    request_id: str
+    observed_at: str
+    worker: dict[str, object] | None = None
+
+
+def run_store_continuation_plan(
+    plan: StoreContinuationPlan,
+    offer: ContinuationOffer,
+    action: ContinuationAction,
+    timeout_seconds: float,
+    *,
+    stop_event: threading.Event | None = None,
+    deadline: float | None = None,
+    preserve_claim: bool = False,
+) -> ContinuationResult:
+    """Deliver an admitted worker request once, returning only bound evidence."""
+    from .mdm.runtime_request import runtime_answer
+
+    if deadline is None:
+        deadline = time.monotonic() + timeout_seconds
+    home = Path(plan.guard_home)
+    if not ensure_resident_prerequisite(home, provision=False):
+        raise RuntimeError("continuation_worker_unavailable")
+    wire = offer_wire(offer)
+    worker = plan.worker
+    if worker is None:
+        # Older stores did not include worker instructions with the claim.
+        worker = application_projection(
+            "prepare_worker",
+            guard_home=home,
+            offer=wire,
             action=action,
+            now=plan.observed_at,
+            deadline_monotonic=deadline,
         )
-    except ValueError:
-        return None
-    if payload is None or set(payload) != {"result"} or not isinstance(result := payload["result"], dict):
-        return None
-    reason = result.get("reason")
-    if (
-        result.get("correlation_id") != offer["correlation_id"]
-        or result.get("capability") != offer["capability"]
-        or result.get("completed_at") != now
-        or result.get("status") not in ("resumed", "already_resumed", "manual_retry_required", "failed")
-        or not isinstance(reason, str)
-        or not 1 <= len(reason) <= 128
-    ):
-        return None
-    return result
+    fallback = result_dto(worker["fallback"])
+    if fallback is None:
+        raise RuntimeError("continuation_worker_unavailable")
+    if worker["retry"] is not True:
+        return fallback
+    request, _ = _resume_request(
+        home, home / "guard.db", "worker", plan.request_id, plan.observed_at, action, False, timeout_seconds
+    )
+    request["worker_offer"] = wire
+    dispatched = False
+
+    def mark_dispatched() -> None:
+        nonlocal dispatched
+        dispatched = True
+
+    try:
+        result = runtime_answer(
+            "native-continuation-worker-client-v1",
+            "continuation-worker-client",
+            request,
+            output_limit=4096,
+            deadline=deadline,
+            bounded_input=True,
+            stop_event=stop_event,
+            allow_windows_breakaway=True,
+            on_dispatch=mark_dispatched,
+        )
+        answer = result_dto(result)
+    except (KeyError, OSError, RuntimeError, TypeError, ValueError):
+        if dispatched and preserve_claim:
+            raise ContinuationPendingError from None
+        raise
+    if answer is None and dispatched and preserve_claim:
+        raise ContinuationPendingError
+    return answer or fallback
 
 
 def local_request_resume(
@@ -172,26 +226,19 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _resume_call(
-    store: GuardStore,
-    *,
+def _resume_request(
+    home: Path,
+    store_path: Path,
     call: str,
     request_id: str,
     now: str,
-    action: str | None = None,
-    worker_offer: dict[str, object] | None = None,
-    force: bool = False,
-    timeout_seconds: float | None = None,
-) -> dict[str, object] | None:
-    """Run one call in the resident under the shared storage gate.
-
-    Returns the bound payload, or ``None`` when the resident gave no answer.
-    """
-
+    action: str | None,
+    force: bool,
+    timeout_seconds: float | None,
+) -> tuple[dict[str, object], float]:
     seconds = _DEFAULT_CONTINUE_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
     timeout_ms = max(1, min(_MAX_TIMEOUT_MS, int(seconds * 1000)))
     busy_timeout_ms = max(1, min(_MAX_BUSY_TIMEOUT_MS, int(sqlite_connect_timeout_seconds() * 1000)))
-    home = Path(store.guard_home)
     wire: dict[str, object] = {
         "schema": _REQUEST_SCHEMA,
         "request_id": f"codex-request-resume-{uuid4().hex}",
@@ -200,7 +247,7 @@ def _resume_call(
         "action": action,
         "force": force,
         "now": now,
-        "store_path": str(store.path),
+        "store_path": str(store_path),
         "guard_home": str(home),
         "busy_timeout_ms": busy_timeout_ms,
         "home_dir": str(Path.home()),
@@ -209,8 +256,26 @@ def _resume_call(
         "codex_home": os.environ.get("CODEX_HOME", "").strip() or None,
         "timeout_ms": timeout_ms,
     }
-    if worker_offer is not None:
-        wire["worker_offer"] = worker_offer
+    return wire, (timeout_ms + busy_timeout_ms) / 1000 + _TRANSPORT_GRACE_SECONDS
+
+
+def _resume_call(
+    store: GuardStore,
+    *,
+    call: str,
+    request_id: str,
+    now: str,
+    action: str | None = None,
+    force: bool = False,
+    timeout_seconds: float | None = None,
+) -> dict[str, object] | None:
+    """Run one call in the resident under the shared storage gate.
+
+    Returns the bound payload, or ``None`` when the resident gave no answer.
+    """
+
+    home = Path(store.guard_home)
+    wire, transport_timeout = _resume_request(home, store.path, call, request_id, now, action, force, timeout_seconds)
     if not ensure_resident_prerequisite(home):
         return None
     try:
@@ -220,7 +285,7 @@ def _resume_call(
                     operation="codex_request_resume",
                     request=wire,
                     guard_home=home,
-                    timeout_seconds=(timeout_ms + busy_timeout_ms) / 1000 + _TRANSPORT_GRACE_SECONDS,
+                    timeout_seconds=transport_timeout,
                     required_feature=_FEATURE,
                     response_schema=_RESULT_SCHEMA,
                     max_request_bytes=_MAX_REQUEST_BYTES,

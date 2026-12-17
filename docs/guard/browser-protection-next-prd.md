@@ -523,7 +523,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 57 | Request interception | Code | verb typed | C12 |
 | 58 | Certificate-error override | Code | typed as a permission step, not strict | C9 |
 | 59 | High-stakes step on a granted site (pay, delete, send) | Live | the step kind blocks every grant; Always allow binds it | B3 |
-| 60 | Natural-language tools | Gap | `Other` | B2 |
+| 60 | Natural-language tools | Live | `browser-quiet-delegated-read-under-grant`, `browser-blocked-delegated-agent-under-grant`; acting ones ask on every call unless that exact call has a saved answer | B2 |
 | 61 | Extension install or control | Gap | `Other` on both routes | B1, C9 |
 | 62 | Profile and session management tools | Gap | `Other` | B1 |
 | 63 | Recording, tracing, memory snapshot | Gap | `Other` | B1 |
@@ -555,7 +555,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 86 | Firefox or WebKit: no protocol layer | Gap | not stated to the person | D7 |
 | 87 | Emulating a device, viewport, media type or network speed | Live | `browser-quiet-emulate-under-grant`; row added with B1 | B1 |
 
-Totals: 87 cases. 27 live, 22 code only, 38 gaps.
+Totals: 87 cases. 28 live, 22 code only, 37 gaps.
 ## 13. Architecture and overlap
 
 ### 13.1 One action shape, three ways in

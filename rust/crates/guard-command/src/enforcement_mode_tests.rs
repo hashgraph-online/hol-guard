@@ -1,0 +1,134 @@
+use super::*;
+
+fn evidence(platform: HarnessPlatform, self_check: SelfCheck) -> ModeEvidence {
+    ModeEvidence {
+        platform,
+        box_available: true,
+        self_check,
+        harness_sandbox_verified: false,
+    }
+}
+
+const QUALIFIED: [(&str, HarnessPlatform); 2] = [
+    ("claude-code", HarnessPlatform::Macos),
+    ("codex", HarnessPlatform::Windows),
+];
+
+#[test]
+fn a_qualified_pair_with_a_passed_self_check_is_enforced() {
+    let label = resolve_against(
+        "claude-code",
+        evidence(HarnessPlatform::Macos, SelfCheck::Passed),
+        &QUALIFIED,
+    );
+    assert_eq!(label.mode, EnforcementMode::Enforced);
+    assert!(label.reasons.is_empty());
+}
+
+#[test]
+fn a_failed_or_unrun_self_check_is_never_enforced() {
+    for (check, reason) in [
+        (SelfCheck::Failed, "box_self_check_failed"),
+        (SelfCheck::Unrun, "box_self_check_unrun"),
+    ] {
+        let label = resolve_against(
+            "claude-code",
+            evidence(HarnessPlatform::Macos, check),
+            &QUALIFIED,
+        );
+        assert_eq!(label.mode, EnforcementMode::Advisory);
+        assert_eq!(label.reasons, vec![reason]);
+    }
+}
+
+#[test]
+fn a_failed_self_check_with_a_verified_harness_sandbox_is_still_not_enforced() {
+    let mut seen = evidence(HarnessPlatform::Macos, SelfCheck::Failed);
+    seen.harness_sandbox_verified = true;
+    let label = resolve_against("codex", seen, &[("codex", HarnessPlatform::Macos)]);
+    assert_ne!(label.mode, EnforcementMode::Enforced);
+}
+
+#[test]
+fn no_pair_is_enforced_while_none_is_qualified() {
+    for harness in harness_profile_set::harnesses() {
+        for platform in [
+            HarnessPlatform::Macos,
+            HarnessPlatform::Linux,
+            HarnessPlatform::Windows,
+        ] {
+            let label = resolve(harness, evidence(platform, SelfCheck::Passed));
+            assert_eq!(label.mode, EnforcementMode::Advisory, "{harness}");
+            assert!(label.reasons.contains(&"pair_not_qualified"), "{harness}");
+        }
+    }
+}
+
+#[test]
+fn a_harness_without_a_profile_is_advisory() {
+    let label = resolve_against(
+        "gemini",
+        evidence(HarnessPlatform::Macos, SelfCheck::Passed),
+        &[("gemini", HarnessPlatform::Macos)],
+    );
+    assert_eq!(label.mode, EnforcementMode::Advisory);
+    assert_eq!(label.reasons, vec!["no_harness_profile"]);
+}
+
+#[test]
+fn windows_has_no_box_so_even_a_listed_pair_is_not_enforced() {
+    let label = resolve_against(
+        "codex",
+        evidence(HarnessPlatform::Windows, SelfCheck::Passed),
+        &QUALIFIED,
+    );
+    assert_eq!(label.mode, EnforcementMode::Advisory);
+    assert_eq!(label.reasons, vec!["box_unavailable"]);
+}
+
+#[test]
+fn a_platform_the_profile_does_not_list_is_not_enforced() {
+    let label = resolve_against(
+        "omp",
+        evidence(HarnessPlatform::Windows, SelfCheck::Passed),
+        &[("omp", HarnessPlatform::Windows)],
+    );
+    assert_eq!(label.mode, EnforcementMode::Advisory);
+    assert!(label.reasons.contains(&"platform_not_in_profile"));
+}
+
+#[test]
+fn without_a_box_a_verified_harness_sandbox_is_harness_contained() {
+    let mut seen = evidence(HarnessPlatform::Windows, SelfCheck::Unrun);
+    seen.harness_sandbox_verified = true;
+    let label = resolve("codex", seen);
+    assert_eq!(label.mode, EnforcementMode::HarnessContained);
+    assert!(label.mode.keeps_text_review());
+    seen.harness_sandbox_verified = false;
+    assert_eq!(resolve("codex", seen).mode, EnforcementMode::Advisory);
+}
+
+#[test]
+fn a_harness_with_no_sandbox_of_its_own_is_never_harness_contained() {
+    let mut seen = evidence(HarnessPlatform::Linux, SelfCheck::Unrun);
+    seen.box_available = false;
+    seen.harness_sandbox_verified = true;
+    assert_eq!(resolve("omp", seen).mode, EnforcementMode::Advisory);
+}
+
+#[test]
+fn the_box_being_up_rules_out_harness_contained() {
+    let mut seen = evidence(HarnessPlatform::Macos, SelfCheck::Failed);
+    seen.harness_sandbox_verified = true;
+    assert_eq!(resolve("codex", seen).mode, EnforcementMode::Advisory);
+}
+
+#[test]
+fn the_text_names_each_mode() {
+    assert_eq!(mode_text(EnforcementMode::Enforced), "enforced");
+    assert_eq!(
+        mode_text(EnforcementMode::HarnessContained),
+        "harness-contained"
+    );
+    assert_eq!(mode_text(EnforcementMode::Advisory), "advisory");
+}

@@ -318,7 +318,7 @@ fn a_verified_plan_rechecks_runtime_metadata_after_authenticating_the_receipt() 
     });
     let args = request.as_object().unwrap();
     let ask = Ask::parse(args).unwrap();
-    let result = checked_before(args, &ask, |call| {
+    let result = checked_before(args, &ask, "generation_changed", |call| {
         let receipt = publication_receipt::load(call)?;
         fs::OpenOptions::new()
             .write(true)
@@ -410,4 +410,39 @@ fn different_invocation_contracts_or_bytes_do_not_merge() {
     written["after"] = json!(STANDARD.encode(b"x"));
     let error = merge(&artifact("bridge", None), &written).unwrap_err();
     assert!(error.contains("adapter_preparation_generation_conflict"));
+}
+
+#[test]
+fn publication_binds_the_inverse_to_the_claim_without_writing_the_manifest() {
+    let home = Home::new();
+    let files = home.live_files();
+    let manifest = PathBuf::from(files[0]["path"].as_str().unwrap());
+    let verified = home.verify(files.clone());
+    let mut request = json!({
+        "op": "publication_repair_claim",
+        "grant_id": format!("publish-{}", crate::unique_nanos::unique_nanos()),
+        "subject": verified["value"]["subject"],
+        "owner_operation_id": OPERATION, "owner_pid": 7,
+        "deadline": 12.5, "retirement": 60.0, "now": 0.0,
+        "home": home.guard(), "config": home.config(), "operation_id": OPERATION,
+        "change": files[0], "files": files,
+    });
+    assert_eq!(dispatch(&request).unwrap()["ok"], true);
+    request["op"] = json!("publication_repair_publish");
+    request["prepare_inverse"] = json!(true);
+    request["publication"] = json!(4.5);
+    request["owner_pid"] = json!(8);
+    assert_eq!(
+        dispatch(&request).unwrap()["error"]["transition"],
+        "authority_repair_authorization_invalid"
+    );
+    request["owner_pid"] = json!(7);
+    let answer = dispatch(&request).unwrap();
+    assert_eq!(answer["ok"], true, "{answer}");
+    assert_eq!(answer["value"]["manifest"], request["change"]["after"]);
+    assert!(!manifest.exists());
+    assert_eq!(
+        dispatch(&request).unwrap()["error"]["transition"],
+        "authority_repair_publication_claimed"
+    );
 }

@@ -1,10 +1,13 @@
 """Validation for advertised OAuth metadata without contacting advertised endpoints."""
 
 import json
+import math
 import time
 from typing import NoReturn, Protocol, cast
 from urllib.parse import ParseResult
 
+from .guard.strict_json_pairs import unique_json_object
+from .mcp_oauth_challenge import bearer_parameters
 from .mcp_oauth_fields import advertised_bearer_methods, advertised_scope_count, https_metadata_url
 from .pinned_https import PinnedHTTPSResponse, rate_limit_details
 from .verification_case import VerificationCase, rate_limited_case
@@ -21,52 +24,6 @@ class MetadataProbe(Protocol):
         timeout_seconds: float,
         max_body_bytes: int,
     ) -> PinnedHTTPSResponse: ...
-
-
-def _metadata_url_from_challenge(headers: tuple[tuple[str, str], ...]) -> str | None:
-    for name, value in headers:
-        if name != "www-authenticate":
-            continue
-        index = 0
-        while index < len(value):
-            while index < len(value) and value[index] in " ,\t":
-                index += 1
-            name_start = index
-            while index < len(value) and value[index] not in "=,":
-                index += 1
-            parameter_name = value[name_start:index].strip().split()[-1].lower() if index > name_start else ""
-            if index >= len(value) or value[index] != "=":
-                while index < len(value) and value[index] != ",":
-                    index += 1
-                continue
-            index += 1
-            while index < len(value) and value[index] in " \t":
-                index += 1
-            if index < len(value) and value[index] == '"':
-                index += 1
-                characters: list[str] = []
-                escaped = False
-                while index < len(value):
-                    character = value[index]
-                    index += 1
-                    if escaped:
-                        characters.append(character)
-                        escaped = False
-                    elif character == "\\":
-                        escaped = True
-                    elif character == '"':
-                        break
-                    else:
-                        characters.append(character)
-                parameter_value = "".join(characters)
-            else:
-                value_start = index
-                while index < len(value) and value[index] != ",":
-                    index += 1
-                parameter_value = value[value_start:index].strip().split()[0] if index > value_start else ""
-            if parameter_name == "resource_metadata" and parameter_value:
-                return parameter_value
-    return None
 
 
 def _same_remote_origin(left: ParseResult, right: ParseResult) -> bool:
@@ -110,16 +67,35 @@ def _reject_non_json_constant(_constant: str) -> NoReturn:
     raise ValueError("Metadata contains a non-JSON numeric constant")
 
 
+def _finite_float(token: str) -> float:
+    number = float(token)
+    if not math.isfinite(number):
+        raise ValueError("Metadata contains a non-finite number")
+    return number
+
+
+def _within_depth(value: object, remaining: int = 64) -> bool:
+    if not isinstance(value, (dict, list)):
+        return True
+    children = cast("dict[str, object]", value).values() if isinstance(value, dict) else cast("list[object]", value)
+    return remaining > 0 and all(_within_depth(child, remaining - 1) for child in children)
+
+
 def _metadata_document(response: PinnedHTTPSResponse) -> dict[str, object] | None:
     if response.body_truncated or not response.body_complete:
         return None
     if _metadata_media_types(response) != ["application/json"]:
         return None
     try:
-        payload = json.loads(response.body.decode("utf-8"), parse_constant=_reject_non_json_constant)
-    except ValueError:
+        payload = json.loads(
+            response.body.decode("utf-8"),
+            object_pairs_hook=unique_json_object,
+            parse_constant=_reject_non_json_constant,
+            parse_float=_finite_float,
+        )
+    except (ValueError, RecursionError):
         return None
-    return payload if isinstance(payload, dict) else None
+    return payload if isinstance(payload, dict) and _within_depth(payload) else None
 
 
 def _probe_authorization_server_metadata(
@@ -154,16 +130,19 @@ def _probe_authorization_server_metadata(
         return cases, details
     auth_addresses = addresses
     for path in _well_known_paths(authorization_server, authorization_server=True):
-        if time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             break
         candidate = _same_origin_url(authorization_server, path)
         try:
             response = probe(
                 candidate,
                 auth_addresses,
-                timeout_seconds=max(deadline - time.monotonic(), 0.001),
+                timeout_seconds=remaining,
                 max_body_bytes=MCP_REMOTE_METADATA_MAX_BODY_BYTES,
             )
+        except TimeoutError:
+            break
         except Exception:
             continue
         if response.status == 429:
@@ -173,10 +152,15 @@ def _probe_authorization_server_metadata(
                     "authorization server metadata", "Authorization server rate limited discovery", rate_limit
                 )
             ], {**details, "status": "rate-limited", "rateLimit": rate_limit}
+        if time.monotonic() >= deadline:
+            break
         if response.status != 200:
             continue
         document = _metadata_document(response)
         if document is None:
+            if "application/json" in _metadata_media_types(response):
+                details["status"] = "invalid"
+                break
             continue
         issuer = document.get("issuer")
         details["issuerMatched"] = isinstance(issuer, str) and issuer == authorization_server_identifier
@@ -269,7 +253,8 @@ def _probe_authorization_server_metadata(
             "authorization-metadata",
         )
     )
-    details["status"] = "unavailable"
+    if details.get("status") != "invalid":
+        details["status"] = "unavailable"
     return cases, details
 
 
@@ -282,7 +267,18 @@ def probe_remote_authorization_metadata(
     headers: tuple[tuple[str, str], ...],
 ) -> tuple[list[VerificationCase], dict[str, object]]:
     endpoint = endpoint._replace(fragment="")
-    metadata_url = _metadata_url_from_challenge(headers)
+    try:
+        metadata_url, requested_scopes = bearer_parameters(headers)
+    except ValueError:
+        return [
+            VerificationCase(
+                "mcp",
+                "remote auth metadata",
+                False,
+                "Invalid or ambiguous Bearer metadata or scope parameters",
+                "authorization-metadata",
+            )
+        ], {"metadataStatus": "invalid"}
     candidates: list[ParseResult] = []
     if metadata_url:
         candidate = https_metadata_url(metadata_url)
@@ -314,28 +310,36 @@ def probe_remote_authorization_metadata(
         )
     invalid_document = False
     for candidate in candidates:
-        if time.monotonic() >= deadline:
-            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return _resource_timeout()
         try:
             response = probe(
                 candidate,
                 addresses,
-                timeout_seconds=max(deadline - time.monotonic(), 0.001),
+                timeout_seconds=remaining,
                 max_body_bytes=MCP_REMOTE_METADATA_MAX_BODY_BYTES,
             )
+        except TimeoutError:
+            return _resource_timeout()
         except Exception:
+            if time.monotonic() >= deadline:
+                return _resource_timeout()
             continue
         if response.status == 429:
             rate_limit = rate_limit_details(response)
             return [
                 rate_limited_case("remote auth metadata", "Protected resource rate limited discovery", rate_limit)
             ], {"metadataStatus": "rate-limited", "rateLimit": rate_limit}
+        if time.monotonic() >= deadline:
+            return _resource_timeout()
         if response.status != 200:
             continue
         document = _metadata_document(response)
         if document is None:
             if metadata_url is not None or "application/json" in _metadata_media_types(response):
                 invalid_document = True
+                break
             continue
         resource = document.get("resource")
         if not isinstance(resource, str) or resource != endpoint.geturl():
@@ -404,6 +408,11 @@ def probe_remote_authorization_metadata(
                 ], metadata_details
         if scope_count is not None:
             metadata_details["resourceScopeCount"] = scope_count
+        if requested_scopes is not None:
+            metadata_details["challengeScopeCount"] = len(requested_scopes)
+            if scope_count is not None:
+                advertised = cast("list[str]", document["scopes_supported"])
+                metadata_details["unadvertisedScopeCount"] = len(requested_scopes.difference(advertised))
         authorization_server_identifier, authorization_server = parsed_servers[0]
         auth_cases, auth_details = _probe_authorization_server_metadata(
             endpoint,
@@ -443,3 +452,9 @@ def probe_remote_authorization_metadata(
             "unverified-authorization-metadata",
         )
     ], {"metadataStatus": "missing"}
+
+
+def _resource_timeout() -> tuple[list[VerificationCase], dict[str, object]]:
+    return [
+        VerificationCase("mcp", "remote auth metadata", False, "Protected resource metadata timed out", "transport")
+    ], {"metadataStatus": "timeout"}

@@ -427,6 +427,7 @@ mod continuation_lineage;
 mod continuation_metadata;
 mod continuation_resolution_copy;
 mod continuation_store;
+mod continuation_worker_client;
 #[cfg(test)]
 mod contributed_mcp_catalog_test_support;
 mod contributed_mcp_decision_op;
@@ -558,6 +559,15 @@ mod edge_receipt;
 mod edge_review_evidence;
 mod edge_session_cascade;
 mod edge_structured;
+mod effect_review_notice;
+#[cfg(unix)]
+mod effects_changes;
+#[cfg(not(unix))]
+#[path = "effects_changes_none.rs"]
+mod effects_changes;
+mod effects_cli;
+mod effects_report;
+mod effects_suggest;
 mod encrypted_secret_store;
 mod evaluation_contract;
 mod evaluation_contract_scope;
@@ -692,10 +702,21 @@ mod guard_store_contained_root;
 mod guard_store_continuity_write;
 mod guard_store_db;
 mod guard_store_devices;
+mod guard_store_effect_command_reach;
+mod guard_store_effect_ops;
+mod guard_store_effect_presence;
+mod guard_store_effect_reviews;
+mod guard_store_egress_cloud;
+mod guard_store_egress_cluster;
 mod guard_store_egress_code_host;
+mod guard_store_egress_container;
 mod guard_store_egress_credentials;
+mod guard_store_egress_database;
 mod guard_store_egress_outbox;
+mod guard_store_egress_package_feed;
+mod guard_store_egress_packs;
 mod guard_store_egress_registry;
+mod guard_store_egress_secrets;
 mod guard_store_egress_session;
 mod guard_store_evidence;
 mod guard_store_exact_cloud_apply;
@@ -741,6 +762,7 @@ mod guard_store_mcp_provider_reads;
 #[cfg(test)]
 mod guard_store_mcp_reads_tests;
 mod guard_store_mcp_workflow_reads;
+mod guard_store_mission_grants;
 mod guard_store_native_receipts;
 #[cfg(test)]
 mod guard_store_native_receipts_tests;
@@ -771,6 +793,8 @@ mod guard_store_policy_source_context_vectors_tests;
 mod guard_store_policy_source_labels;
 mod guard_store_policy_source_rows;
 mod guard_store_policy_upsert;
+mod guard_store_presence;
+mod guard_store_presence_ops;
 mod guard_store_queue_live_wait;
 mod guard_store_read_state;
 mod guard_store_receipt_analytics;
@@ -808,6 +832,7 @@ mod guard_store_wfcap_claim;
 mod guard_store_wfcap_contract;
 mod guard_store_wfcap_control;
 mod guard_store_wfcap_ctx;
+mod guard_store_wfcap_driver;
 mod guard_store_wfcap_error;
 mod guard_store_wfcap_frame;
 mod guard_store_wfcap_ledger;
@@ -955,6 +980,7 @@ mod pyyaml_dump;
 mod restricted_backend;
 mod runtime_output;
 mod runtime_output_directory;
+mod sandbox_mode_cli;
 #[allow(dead_code)]
 mod secret_audit;
 mod secret_broker;
@@ -978,6 +1004,8 @@ mod secret_store_platform;
 mod shell_receipt;
 #[cfg(unix)]
 mod shell_shim;
+#[cfg(unix)]
+mod shell_shim_grok;
 #[cfg(unix)]
 mod shell_shim_links;
 mod swarm_op;
@@ -1037,6 +1065,7 @@ mod hook_policy_admission_op;
 mod hook_policy_config;
 mod hook_policy_fence_window_op;
 mod hook_process_spawn;
+mod hook_protection_admission_op;
 mod hook_render_op;
 mod hook_render_posture;
 mod hook_review_binding_op;
@@ -1165,6 +1194,7 @@ mod mcp_tool_policy_composio;
 mod mcp_tool_policy_connector;
 mod mcp_tool_policy_decide_op;
 mod mcp_tool_policy_decision;
+mod mcp_tool_policy_effect;
 mod mcp_tool_policy_extension;
 mod mcp_tool_policy_flow;
 mod mcp_tool_policy_grants;
@@ -1453,6 +1483,8 @@ mod runtime_transition_record;
 mod runtime_upgrade_advice;
 mod scanner_analyzer_availability;
 mod scanner_manifest_validation;
+mod scanner_release_binding;
+mod scanner_runtime_comparison;
 mod scanner_score_dimensions;
 mod secrets_cli;
 mod secrets_reference_cli;
@@ -1728,6 +1760,12 @@ pub fn launch() {
     #[cfg(unix)]
     if contained_egress_forward::is_command(&arguments) {
         std::process::exit(contained_egress_forward::main(&arguments));
+    }
+    // The session envelope's conformance probe runs the same way, as the
+    // harness of the envelope it checks.
+    #[cfg(unix)]
+    if contained_workspace_sink::envelope_probe::is_command(&arguments) {
+        std::process::exit(contained_workspace_sink::envelope_probe::main(&arguments));
     }
     // The box self-check's probe runs the same way, inside the box it checks.
     #[cfg(unix)]

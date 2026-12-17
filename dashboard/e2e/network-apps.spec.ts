@@ -12,7 +12,7 @@ for (const save of [true, false]) test(`device ${save ? "setup" : "draft"} befor
   } });
   await page.route("**/v1/swarm", empty);
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await expect(panel.getByRole("button", { name: "Open Swarm" })).toBeVisible();
   await expect(panel.getByLabel("Managed agent")).toHaveCount(0);
   await expect(panel.getByText(/No local agent is ready to link/i)).toBeVisible();
@@ -47,7 +47,7 @@ for (const save of [true, false]) test(`device ${save ? "setup" : "draft"} befor
   await page.unroute("**/v1/swarm", empty);
   await panel.getByRole("button", { name: "Refresh agents" }).press("Enter");
   await expect(panel.getByLabel("Managed agent")).toBeVisible();
-  await expect(panel.getByLabel("Network for registration")).toHaveValue("alpha");
+  await expect(panel.getByLabel("Cluster for registration")).toHaveValue("alpha");
   if (save) await expect(profiles.getByRole("button", { name: "Devices for River" })).toBeVisible();
   else await expect(profiles.getByLabel("Work name")).toHaveValue("River");
   const list = { action: "list", profile_version: 1 };
@@ -66,12 +66,12 @@ test("session guidance only suggests tools Swarm can start here", async ({ page 
     discovery: { state: "ready", limited: false, detail: "" },
   } }));
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await expect(panel).toContainText("Swarm couldn’t find an app it can start");
   await expect(panel).not.toContainText("start a session");
   adapters[1].installed = true;
   await panel.getByRole("button", { name: "Refresh agents" }).click();
-  await expect(panel).toContainText("Start a session in Swarm with Codex");
+  await expect(panel).toContainText("Start a local task with Codex");
   await expect(panel).not.toContainText("Grok CLI");
   expect(calls).toEqual([]);
 });
@@ -79,7 +79,7 @@ test("session guidance only suggests tools Swarm can start here", async ({ page 
 test("returning to Guard drops a stopped session without losing the registration draft", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page);
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   const picker = panel.getByLabel("Managed agent");
   await expect(picker).toBeVisible();
   await panel.getByLabel("Agent name", { exact: true }).fill("River");
@@ -96,7 +96,7 @@ test("returning to Guard drops a stopped session without losing the registration
   expect(calls).toEqual([]);
 });
 
-test("similar Network names stay distinct through agent setup", async ({ page }) => {
+test("similar Cluster names stay distinct through agent setup", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page);
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 2, local_networks: [
@@ -107,7 +107,7 @@ test("similar Network names stay distinct through agent setup", async ({ page })
   await page.reload();
   await page.getByRole("button", { name: "Ｌabs · beta", exact: true }).click();
   await openTab("Agents");
-  const destination = page.getByLabel("Network for registration");
+  const destination = page.getByLabel("Cluster for registration");
   await expect(destination).toHaveValue("beta");
   await expect(destination.locator("option:checked")).toHaveText("Ｌabs · beta");
   await expect(destination).toBeDisabled();
@@ -127,12 +127,12 @@ test("similar local names keep distinct session choices", async ({ page }) => {
 test("same-name sessions show the selected local tool before any purchase", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page, "manual", "claude-code");
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   const picker = panel.getByLabel("Managed agent");
   await expect(picker.locator("option")).toHaveText(["Choose an agent", "Local · Codex", "Local · Claude Code"]);
   await expect(picker).toHaveValue("");
   await picker.selectOption({ label: "Local · Claude Code" });
-  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name", { exact: true }).fill("River");
   await panel.getByRole("button", { name: "Get registration quote" }).click();
   await expect(panel.getByText("Local session: Local · Claude Code", { exact: true })).toBeVisible();
@@ -148,7 +148,7 @@ test("session lookup failure clears stale runs and retries without a registratio
   await page.reload();
   await openTab("Agents");
   const checks = page.getByRole("region", { name: "Local app checks" });
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await expect(panel.getByLabel("Managed agent")).toBeVisible();
   await page.route("**/v1/swarm", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await panel.getByRole("button", { name: "Refresh agents" }).click();
@@ -216,6 +216,11 @@ test("healthy hooks in Watch mode are never shown as protected", async ({ page }
 
 test("desktop apps do not inherit terminal access or become managed sessions", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page);
+  const disclosures: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/v1/agent-network/context/") && request.method() !== "GET") disclosures.push(path);
+  });
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, enrollment_auth: "cloud_dpop_v1",
     networks: 1, local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true }],
@@ -229,11 +234,23 @@ test("desktop apps do not inherit terminal access or become managed sessions", a
     const desktop = page.getByRole("region", { name: "Desktop apps" });
     await expect(desktop.getByRole("listitem")).toHaveText(["Muse", "Grok Bot"]);
     await expect(desktop).toContainText("Guard can’t connect these desktop apps yet");
+    await expect(desktop.getByRole("button", { name: "View in Guard" })).toHaveCount(0);
+    await expect(desktop).toContainText("Choose a Cluster");
     await expect(desktop).not.toContainText(/unexpected-label|Protected|managed session/);
     await expect(page.getByLabel("Managed agent").locator("option")).toHaveCount(2);
     await expect(page.getByLabel("Managed agent")).not.toContainText(/Muse|Grok Bot/);
+    await page.getByRole("button", { name: "Labs", exact: true }).click();
+    await openTab("Agents");
+    await expect(desktop).toContainText("Nothing is sent to these apps");
+    await desktop.getByRole("button", { name: "View in Guard" }).press("Enter");
+    const context = page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" });
+    await expect(context).toBeFocused();
+    await expect(context).toHaveAttribute("aria-current", "page");
+    await expect(page).toHaveURL(/\/clusters\/alpha/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.goBack();
   }
+  expect(disclosures).toEqual([]);
   expect(calls).toEqual([]);
 });
 

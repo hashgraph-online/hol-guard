@@ -13,7 +13,7 @@ from ..native_hook_render import (
     native_unavailable_event_response,
 )
 from ..native_resident_client import native_resident_client_failure_code
-from ..resident_evidence_dispatch import dispatch_hook_evidence
+from ..resident_evidence_dispatch import dispatch_hook_evidence, frame_edge_facts
 
 if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
@@ -49,27 +49,21 @@ def _handoff(
     activity: dict[str, object] | None,
     activity_recorded: bool = False,
 ) -> None:
-    writer = host.activity_writer
-    receipt_owed = receipt is not None and not receipt_recorded
-    activity_owed = activity is not None and not activity_recorded
-    if writer is None or not (receipt_owed or activity_owed):
+    # fields-v1 puts flags first, then nullable activity and its receipt.
+    # A recorded receipt still links an outstanding activity.
+    fields = {
+        "receipt_recorded": receipt_recorded,
+        "activity_recorded": activity_recorded,
+        "activity": None if activity_recorded else activity,
+        "receipt": receipt,
+    }
+    if frame_edge_facts("pre", fields):
         return
-
-    edge_submit = getattr(writer, "submit_hook_edge_evidence", None)
-    if not callable(edge_submit):
-        return
-
-    dispatch_hook_evidence(
-        host,
-        "submit_hook_edge_evidence",
-        {
-            "receipt": receipt,
-            "receipt_recorded": receipt_recorded,
-            "activity": activity,
-            "activity_recorded": activity_recorded,
-        },
-        edge_submit,
-    )
+    submit = getattr(host.activity_writer, "submit_hook_edge_evidence", None)
+    if callable(submit) and (
+        (receipt is not None and not receipt_recorded) or (activity is not None and not activity_recorded)
+    ):
+        dispatch_hook_evidence(host, "submit_hook_edge_evidence", fields, submit)
 
 
 def submit_edge_receipt(host: _HookWorkerNativeHost, receipt: Mapping[str, object] | None, *, recorded: bool) -> None:
@@ -87,24 +81,23 @@ def submit_post_tool_edge(
     activity_recorded: bool,
     discovery_recorded: bool = False,
 ) -> None:
+    fields: dict[str, object] = {
+        "payload": None if activity_recorded else payload,
+        "receipt": None if receipt_recorded else receipt,
+        "harness": harness,
+    }
+    if discovery_recorded:
+        fields["discovery_recorded"] = True
+    if frame_edge_facts("post", fields):
+        return
     submit = getattr(host.activity_writer, "submit_post_tool_edge_evidence", None)
     if not callable(submit):
         submit_edge_receipt(host, receipt, recorded=receipt_recorded)
         if not activity_recorded and not discovery_recorded:
             host._record_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
         return
-    outstanding_receipt = None if receipt_recorded else receipt
-    outstanding_payload = None if activity_recorded else payload
-    if outstanding_receipt is not None or outstanding_payload is not None:
-        fields: dict[str, object] = {"harness": harness, "payload": outstanding_payload, "receipt": outstanding_receipt}
-        if discovery_recorded:
-            fields["discovery_recorded"] = True
-        dispatch_hook_evidence(
-            host,
-            "submit_post_tool_edge_evidence",
-            fields,
-            submit,
-        )
+    if fields["receipt"] is not None or fields["payload"] is not None:
+        dispatch_hook_evidence(host, "submit_post_tool_edge_evidence", fields, submit)
 
 
 def _record_native_pre_activity(

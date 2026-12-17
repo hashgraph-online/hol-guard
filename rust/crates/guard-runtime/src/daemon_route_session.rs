@@ -204,6 +204,11 @@ fn bound_request_allowed(method: &str, path: &str, bound: &str) -> bool {
     if path == "/v1/vault" || path.starts_with("/v1/vault/") {
         return false;
     }
+    // Nor read the person's saved effect decisions, grants and presence
+    // devices, which show what is pre-approved and how presence is proved.
+    if path.starts_with("/v1/effects/") || path.starts_with("/v1/presence/") {
+        return false;
+    }
     if !session_path(method, path) {
         return false;
     }

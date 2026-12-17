@@ -181,7 +181,7 @@ def summarize(times: dict[str, dict[str, list[float]]]) -> dict[str, object]:
             "relay_ms": describe(routes["relay"]),
             "direct_ms": describe(routes["direct"]),
             "added_ms": describe(added),
-            "added_p95_ms": percentile(routes["relay"], 95.0) - percentile(routes["direct"], 95.0),
+            "added_p95_ms": percentile(added, 95.0),
         }
     worst = max(entry["added_p95_ms"] for entry in commands.values())  # type: ignore[index]
     return {

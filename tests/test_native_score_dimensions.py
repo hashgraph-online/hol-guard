@@ -133,22 +133,63 @@ def _valid_score_reply(facts: dict[str, object]) -> dict[str, object]:
         "no-maintenance-evidence",
         "redacted-evidence",
     )
+    scores = (
+        cast(int, facts["effective_score"]),
+        cast(int, facts["coverage"]),
+        len(provenance.split("+")) * 25 if provenance else 0,
+        100 if facts["runtime_verified"] else 0,
+        0,
+        100 if facts["revision"] or facts["digest"] else 50,
+    )
+    weights = score_registry.SCORE_DIMENSION_WEIGHTS
+    total = round(sum(score * weight for score, weight in zip(scores, weights.values(), strict=True)) / 100)
     if facts["critical"] or not facts["policy_pass"]:
+        total = 0
         reasons = ["score_capped_blocked"]
     elif facts["high"]:
+        total = min(total, 69)
         reasons = ["score_capped_high_risk"]
     else:
         reasons = []
     return {
         "schema": "guard.scanner-score-dimensions.v1",
         "scoreVersion": "security-score.v4",
-        "weightedScore": 0,
+        "weightedScore": total,
         "reasonCodes": reasons,
         "scoreDimensions": {
-            key: {"score": 0, "weight": score_registry.SCORE_DIMENSION_WEIGHTS[key], "evidence": label}
-            for key, label in zip(score_registry.SCORE_DIMENSION_KEYS, labels, strict=True)
+            key: {"score": score, "weight": weights[key], "evidence": label}
+            for key, score, label in zip(score_registry.SCORE_DIMENSION_KEYS, scores, labels, strict=True)
         },
     }
+
+
+@pytest.mark.parametrize("field", [*score_registry.SCORE_DIMENSION_KEYS, "weightedScore"])
+def test_contradictory_native_score_is_not_published(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], field: str
+) -> None:
+    original: Callable[..., dict[str, object] | None] = runtime_request.runtime_answer
+
+    def run(
+        feature: str, command: str, request: Callable[[], dict[str, object]], **kwargs: object
+    ) -> dict[str, object] | None:
+        if feature != _FEATURE:
+            return original(feature, command, request, **kwargs)
+        reply = _valid_score_reply(request())
+        if field == "weightedScore":
+            reply[field] = 99
+        else:
+            rows = cast(dict[str, dict[str, object]], reply["scoreDimensions"])
+            rows[field]["score"] = 0 if rows[field]["score"] else 100
+            reply["weightedScore"] = round(
+                sum(cast(int, row["score"]) * cast(int, row["weight"]) for row in rows.values()) / 100
+            )
+        return reply
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", run)
+    assert main(_cli_args(tmp_path)) == 2
+    capture = capsys.readouterr()
+    assert not capture.out
+    assert "native_scanner_score_dimensions_unavailable" in capture.err
 
 
 @pytest.mark.parametrize("dimension", score_registry.SCORE_DIMENSION_KEYS)
