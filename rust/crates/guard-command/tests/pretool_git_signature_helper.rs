@@ -155,6 +155,9 @@ fn pinned_openpgp_commit_leaves_the_repository_wrapper_unused() {
     let routed = format!("{cd} && git {pin} commit -S -m update -m 'one; two'");
     for command in [
         routed.clone(),
+        format!("{routed} -m third -m fourth 2>&1 | tail -4"),
+        format!("git {pin} commit -S -m update | head -n 8 | tail -n 2"),
+        format!("git -C {} {pin} commit --gpg-sign -m update 2>&1 | tail -1", s.worktree.display()),
         format!("{cd} && git -c gpg.openpgp.program={program} -c gpg.format=openpgp commit --gpg-sign --message update"),
         format!("git {pin} commit -S -m update"),
         format!("git -c gpg.openpgp.program={program} -c user.name=Agent -c gpg.format=openpgp commit -m update -S"),
@@ -185,6 +188,11 @@ fn pinned_openpgp_commit_leaves_the_repository_wrapper_unused() {
         format!("{cd} && git -C . {pin} commit -S -m update"),
         format!("{cd} && git {pin} commit -S --no-verify -m update"),
         format!("{routed} && git commit -S -m second"),
+        format!("{routed} | tail -1 .git/config"),
+        format!("{routed} | tail -1 && git commit -S -m second"),
+        format!("{routed} | git commit -S -m second"),
+        format!("{routed} 2> .git/config | tail -1"),
+        format!("git {pin} -c gpg.program=./wrapper commit -S -m update 2>&1 | tail -4"),
         format!("{cd} && git {pin} -c gpg.program=./wrapper commit -S -m update"),
         "git -c gpg.format=openpgp -c gpg.program=/usr/bin/env commit -S -m update".to_owned(),
     ] {
@@ -207,8 +215,19 @@ fn pinned_openpgp_commit_leaves_the_repository_wrapper_unused() {
         "allow"
     );
     s.config(&["--unset-all", "alias.commit"]);
+    let hooks = s.home.join("checks");
+    crate::pretool_git_session_ops::executable_hook(&hooks.join("commit-msg"));
+    s.config(&["core.hooksPath", hooks.to_str().unwrap()]);
+    let held = evaluate(&format!("{routed} 2>&1 | tail -4"));
+    assert_ne!(held.minimum_action, "allow");
+    assert!(held.reason.contains("Git commit hooks"), "{}", held.reason);
+    s.config(&["--unset-all", "core.hooksPath"]);
     s.config(&["core.fsmonitor", "./monitor"]);
     assert_ne!(evaluate(&routed).minimum_action, "allow");
+    assert_ne!(
+        evaluate(&format!("{routed} 2>&1 | tail -4")).minimum_action,
+        "allow"
+    );
     assert_ne!(
         evaluate(&format!("git {pin} commit -S -m update")).minimum_action,
         "allow"
