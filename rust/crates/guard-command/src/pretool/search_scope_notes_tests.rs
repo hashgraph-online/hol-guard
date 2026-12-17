@@ -9,8 +9,20 @@ static FIXTURE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 const TOPICS: &str = ".grok/memory-v2/workspaces/acme-1a2b/topics";
 
-/// A home holding notes, and a checkout beside it rather than inside it.
-fn fixture() -> (PathBuf, PathBuf) {
+/// The fixture's folders, removed again when the test ends.
+struct Folders {
+    root: PathBuf,
+}
+
+impl Drop for Folders {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// A home holding notes, and a checkout beside it rather than inside it. Both
+/// last as long as the returned [`Folders`].
+fn fixture() -> (PathBuf, PathBuf, Folders) {
     let nonce = FIXTURE_COUNTER.fetch_add(1, Ordering::Relaxed);
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target")
@@ -25,6 +37,7 @@ fn fixture() -> (PathBuf, PathBuf) {
     (
         std::fs::canonicalize(home).unwrap(),
         std::fs::canonicalize(work).unwrap(),
+        Folders { root },
     )
 }
 
@@ -72,7 +85,7 @@ fn text(path: &Path) -> String {
 
 #[test]
 fn a_shell_search_of_agent_notes_runs_from_any_folder() {
-    let (home, work) = fixture();
+    let (home, work, _folders) = fixture();
     let topics = text(&home.join(TOPICS));
     let plans = text(&home.join(".codex/plans/queue"));
     for command in [
@@ -89,7 +102,7 @@ fn a_shell_search_of_agent_notes_runs_from_any_folder() {
 
 #[test]
 fn a_harness_search_of_agent_notes_runs_from_any_folder() {
-    let (home, work) = fixture();
+    let (home, work, _folders) = fixture();
     let topics = text(&home.join(TOPICS));
     for (harness, glob) in [
         ("grok", None),
@@ -123,7 +136,7 @@ fn a_file_no_direct_read_allows_keeps_the_search_under_review() {
         ("github-token.md", "review"),
         ("secrets/notes.md", "review"),
     ] {
-        let (home, work) = fixture();
+        let (home, work, _folders) = fixture();
         let topics = home.join(TOPICS);
         write(&topics.join(name), "synthetic\n");
         let topics = text(&topics);
@@ -137,7 +150,7 @@ fn a_file_no_direct_read_allows_keeps_the_search_under_review() {
 
 #[test]
 fn a_search_beside_or_through_the_notes_keeps_review() {
-    let (home, work) = fixture();
+    let (home, work, _folders) = fixture();
     let topics = text(&home.join(TOPICS));
     let grok = text(&home.join(".grok"));
     for command in [
@@ -155,7 +168,7 @@ fn a_search_beside_or_through_the_notes_keeps_review() {
 /// still opened.
 #[test]
 fn an_exclusion_does_not_hide_the_files_it_leaves_in() {
-    let (home, work) = fixture();
+    let (home, work, _folders) = fixture();
     let topics = home.join(TOPICS);
     write(&topics.join("session.jsonl"), "{}\n");
     let topics = text(&topics);
@@ -220,7 +233,7 @@ fn a_link_to_the_notes_folder_keeps_review() {
 #[cfg(unix)]
 #[test]
 fn a_link_among_the_notes_keeps_review() {
-    let (home, work) = fixture();
+    let (home, work, _folders) = fixture();
     let topics = home.join(TOPICS);
     write(&home.join(".grok/sessions/notes.md"), "# Notes\n");
     std::os::unix::fs::symlink(home.join(".grok/sessions"), topics.join("linked")).unwrap();
