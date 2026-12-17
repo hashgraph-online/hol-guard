@@ -16151,7 +16151,8 @@
         "command": "find . -type f \\( -name '*.ts' -o -name '*' \\) -exec sed -i 's/a/b/' {} +"
       },
       "cwd": "org_app",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-find-exec-sed-whole-workspace",
