@@ -2705,22 +2705,6 @@ export async function createAgentNetwork(displayName: string): Promise<{ network
   });
 }
 
-export async function joinAgentNetwork(invite: AgentNetworkJoinInvite, confirmedOwnerFingerprint: string): Promise<{ network_id: string; state: string; deduplicated: boolean }> {
-  const response = await fetchWithGuardAuth("/v1/agent-network/join", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...invite, confirmed_owner_fingerprint_sha256: confirmedOwnerFingerprint }),
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok) {
-    throw new GuardRequestResolutionError(response.status, isRecord(payload) ? payload : null, "Join failed");
-  }
-  if (!isRecord(payload) || typeof payload.network_id !== "string" || payload.state !== "joined") {
-    throw new Error("Unexpected join receipt");
-  }
-  return { network_id: payload.network_id, state: payload.state, deduplicated: payload.deduplicated === true };
-}
-
 export type AgentNetworkContextProposal = {
   package: {
     package_id: string;

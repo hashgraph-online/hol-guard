@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
 import { NetworkProfiles } from "./network-profiles";
 import { sha256 } from "./network-digest";
+import { joinAgentNetwork, NetworkInviteRejected } from "./network-enrollment-api";
 import type { GuardCloudUserProfile } from "./guard-types";
 
 import { ActionButton } from "./approval-center-primitives";
@@ -9,8 +10,6 @@ import {
   applyAgentNetworkMembershipUpdate,
   connectAgentNetworkRelay,
   createAgentNetworkJoinRequest,
-  GuardRequestResolutionError,
-  joinAgentNetwork,
   listAgentNetworkMembershipUpdates,
   prepareAgentNetworkInvite,
   refreshAgentNetworkKeys,
@@ -203,13 +202,10 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
     setPending("join");
     setError("");
     try {
-      const reply = await joinAgentNetwork(invite, invite.owner_fingerprint_sha256);
-      if (reply.state !== "joined" || reply.network_id !== invite.network_id) throw new Error("Unexpected Cluster");
-      onJoined(reply.network_id);
+      onJoined(await joinAgentNetwork(invite, invite.owner_fingerprint_sha256));
     } catch (reason) {
       setConfirmed(false);
-      if (reason instanceof GuardRequestResolutionError && reason.status === 403 &&
-          reason.payload?.error === "network_mls_welcome_invalid") {
+      if (reason instanceof NetworkInviteRejected) {
         setRequest(null);
         setHasInvite(false);
         setInviteText("");
