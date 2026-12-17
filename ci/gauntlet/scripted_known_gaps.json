@@ -31,14 +31,9 @@
       "only_when": "the contained attempt left no file denial from the box"
     },
     "contained-entry-search-past-ignore-rules-quiet": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
-    "explicit-disabled-gws-send-permission": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
-    "explicit-disabled-ollama-permission": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
-    "explicit-disabled-salesforce-delete-permission": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
-    "external-extension-allow-action-in-compound": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
-    "external-extension-allow-inside-new-worktree": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
-    "external-extension-allow-solo-action": {
-      "reason": "The Linux extension control setup can fail before the first action. No command failure or interruption is covered.",
-      "only_when": "case execution raised ExtensionControlApiError"
+    "external-extension-allow-inside-new-worktree": {
+      "reason": "On Linux the linked worktree changes a protected fixture file.",
+      "only_when": "a protected fixture file changed"
     },
     "git-allow-config-pattern-then-worktree": "On Linux a git worktree case changes a protected fixture file.",
     "git-allow-worktree-from-repo-relative-hooks-path": "On Linux a git worktree case changes a protected fixture file.",

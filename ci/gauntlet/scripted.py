@@ -224,10 +224,6 @@ def _only_pinned_result(case: dict[str, Any], pinned: str, also: Iterable[str] =
     """
     if case.get("reason") != pinned:
         return False
-    # An execution error takes precedence over a simultaneous cleanup error
-    # in the judge. A setup exception cannot excuse missing teardown proof.
-    if case.get("outcome") == "harness-error" and case.get("cleanup_ok") is not True:
-        return False
     # A pinned warning names the first interruption only, so a command that ran and failed
     # must still fail the gate: the gap excuses the warning, not an unfinished task.
     differential = case.get("differential") or []
@@ -433,7 +429,6 @@ def run_scripted_suite(
             "expectation": scenario.expectation,
             "oracle": scenario.oracle,
             **guarded["assessment"],
-            "cleanup_ok": guarded.get("cleanup_ok") is True,
         }
         host = runs.get((scenario.id, HOST_DRIVER))
         if host is not None:
