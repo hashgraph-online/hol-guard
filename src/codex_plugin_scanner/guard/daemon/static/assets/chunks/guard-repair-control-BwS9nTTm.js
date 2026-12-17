@@ -64,6 +64,7 @@ function normalizeHookRemovalReport(payload) {
     harnesses: normalizeHarnessRows(payload.harnesses),
     removed_hook_count: typeof payload.removed_hook_count === "number" ? payload.removed_hook_count : 0,
     backup_dir: typeof payload.backup_dir === "string" ? payload.backup_dir : null,
+    possible_backup_dir: typeof payload.possible_backup_dir === "string" ? payload.possible_backup_dir : null,
     outcome_unconfirmed: payload.outcome_unconfirmed === true,
     reinstall_command: typeof payload.reinstall_command === "string" ? payload.reinstall_command : "hol-guard install --all",
     post_state: postState
