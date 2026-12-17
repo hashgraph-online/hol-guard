@@ -10,6 +10,45 @@ from tests.test_guard_hook_removal import _context
 from tests.test_guard_native_hook_removal import _store
 
 
+def test_lost_controller_reply_reads_receipts_without_replaying_removal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    context = _context(tmp_path)
+    plans = [hook_removal.HarnessPlan(harness, hook_count=1) for harness in ("claude-code", "codex")]
+    observed: list[str] = []
+    recovered = {
+        "status": "partial",
+        "harnesses": [{"harness": "claude-code", "adapter_uninstall": "ok"}],
+    }
+
+    def run(request: str, *, target_count: int) -> dict[str, object]:
+        assert '"op": "run-workflow"' in request
+        assert target_count == 2
+        observed.append("run")
+        raise TimeoutError("controller reply lost")
+
+    def recover(controller: dict[str, object]) -> dict[str, object]:
+        assert "transport" not in controller
+        observed.append("recover")
+        return {"report": recovered}
+
+    monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: True)
+    monkeypatch.setattr(hook_removal_workflow, "supports_removal_controller", lambda: True)
+    monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_a: {})
+    monkeypatch.setattr(hook_removal_workflow, "run_removal_controller", run)
+    monkeypatch.setattr(hook_removal_workflow, "recover_removal_controller", recover)
+    monkeypatch.setattr(hook_removal_workflow, "ask", lambda *_a, **_k: pytest.fail("write replayed"))
+    monkeypatch.setattr(hook_removal_workflow, "retire_removal_workflow", lambda *_a: pytest.fail("receipts retired"))
+
+    assert (
+        hook_removal_workflow.run_native_workflow(
+            context, _store("default"), plans, stamp="20261217T000000Z", now="2026-12-17T00:00:00+00:00"
+        )
+        == recovered
+    )
+    assert observed == ["run", "recover"]
+
+
 def test_unanswered_interrupted_report_preserves_acknowledged_progress(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -49,6 +88,7 @@ def test_unanswered_interrupted_report_preserves_acknowledged_progress(
             assert report["unanswered"] == {"harness": "codex", "error": "TimeoutError: target reply lost"}
 
     monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: True)
+    monkeypatch.setattr(hook_removal_workflow, "supports_removal_controller", lambda: False)
     monkeypatch.setattr(hook_removal_workflow, "supports_interrupted_report", lambda: True)
     monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_: {})
     monkeypatch.setattr(hook_removal_workflow, "ask", step)

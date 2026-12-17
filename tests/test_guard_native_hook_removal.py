@@ -26,6 +26,7 @@ def _older_interruption_protocol(monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard import hook_removal_workflow
 
     monkeypatch.setattr(hook_removal_workflow, "supports_interrupted_report", lambda: False)
+    monkeypatch.setattr(hook_removal_workflow, "supports_removal_controller", lambda: False)
 
 
 @pytest.mark.parametrize("lost_on,finish_lost", [("claude-code", True), ("codex", True), ("codex", False)])
@@ -452,6 +453,7 @@ def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from codex_plugin_scanner.guard import hook_removal, hook_removal_workflow
+    from codex_plugin_scanner.guard.hook_removal_sweep import supports_removal_controller
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 
     if not runtime_offers("native-hook-removal-preflight-v1"):
@@ -460,6 +462,12 @@ def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(
         pytest.skip("runtime does not support the native removal target")
     if hook_removal_workflow.supports_native_workflow():
         monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: pytest.fail("older target path invoked"))
+        if runtime_offers("native-hook-removal-controller-v1"):
+            assert supports_removal_controller()
+            monkeypatch.setattr(hook_removal_workflow, "supports_removal_controller", lambda: True)
+            monkeypatch.setattr(
+                hook_removal_workflow, "ask", lambda *_a, **_k: pytest.fail("Python target loop invoked")
+            )
     context = _context(tmp_path)
     config = context.home_dir / ".claude" / "settings.json"
     config.parent.mkdir()

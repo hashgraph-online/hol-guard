@@ -14,6 +14,7 @@ re-parsed file equals the pruned payload.
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from collections.abc import Mapping
@@ -29,9 +30,11 @@ _WORKFLOW_FEATURE = "native-hook-removal-workflow-v1"
 _ABANDONED_REPORT_FEATURE = "native-hook-removal-abandoned-report-v1"
 _PROGRESS_RECEIPT_FEATURE = "native-hook-removal-progress-receipt-v1"
 _INTERRUPTED_REPORT_FEATURE = "native-hook-removal-interrupted-report-v1"
+_CONTROLLER_FEATURE = "native-hook-removal-controller-v1"
 _COMMAND = "hook-removal-sweep"
 _SCHEMA = "hook-removal-sweep.v1"
 _OUTPUT_LIMIT = 4 * 1024 * 1024
+_CONTROLLER_INPUT_LIMIT = 1024 * 1024
 _TIMEOUT_SECONDS = 60.0
 _ABANDONED_REPORT_TIMEOUT_SECONDS = 5.0
 
@@ -121,6 +124,59 @@ def removal_preflight(
 
 def supports_report_check() -> bool:
     return runtime_offers(_REPORT_CHECK_FEATURE)
+
+
+def supports_removal_controller() -> bool:
+    from .native_harness_client import describe
+
+    # The launcher and resident can be from different installs during an update.
+    try:
+        return runtime_offers(_CONTROLLER_FEATURE) and describe().get("hook_removal_workflow_receipts") is True
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def removal_controller_request(
+    context: HarnessContext, workflow: Mapping[str, object], receipt_id: str
+) -> dict[str, object]:
+    return {
+        **_roots(context),
+        "guard_home": str(context.guard_home.absolute()),
+        "workflow": workflow,
+        "receipt_id": receipt_id,
+    }
+
+
+def encode_removal_controller(controller: Mapping[str, object], transport: Mapping[str, object]) -> str | None:
+    request = json.dumps(
+        {"schema": _SCHEMA, "op": "run-workflow", "controller": {**controller, "transport": transport}}
+    )
+    # Check before dispatch, so an oversized aggregate can still use the
+    # original bounded per-target requests without replaying a write.
+    return request if len(request) <= _CONTROLLER_INPUT_LIMIT else None
+
+
+def run_removal_controller(request: str, *, target_count: int) -> dict[str, object]:
+    answer = runtime_answer(
+        _CONTROLLER_FEATURE,
+        _COMMAND,
+        request,
+        output_limit=_OUTPUT_LIMIT,
+        timeout_seconds=(target_count + 1) * _TIMEOUT_SECONDS,
+        bounded_input=True,
+        allow_windows_breakaway=True,
+    )
+    if answer is None:
+        raise SweepUnavailableError("native removal controller unavailable")
+    return answer
+
+
+def recover_removal_controller(controller: Mapping[str, object]) -> dict[str, object]:
+    return _runtime(
+        {"op": "recover-workflow", "controller": controller},
+        feature=_CONTROLLER_FEATURE,
+        timeout_seconds=_ABANDONED_REPORT_TIMEOUT_SECONDS,
+    )
 
 
 def next_removal_target(

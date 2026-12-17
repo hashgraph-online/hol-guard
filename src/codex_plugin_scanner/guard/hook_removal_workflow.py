@@ -16,17 +16,22 @@ from .hook_removal_sweep import (
     SweepUnavailableError,
     abandoned_removal_workflow,
     backup_entries,
+    encode_removal_controller,
     finish_removal_workflow,
     interrupted_removal_report,
     next_removal_target,
+    recover_removal_controller,
     recover_removal_workflow,
+    removal_controller_request,
     retained_backups,
     retire_removal_workflow,
+    run_removal_controller,
     supports_interrupted_report,
+    supports_removal_controller,
     supports_report_check,
 )
 from .native_failure import failure_from_answer
-from .native_harness_client import ask, describe
+from .native_harness_client import ask, describe, wire_context
 
 if TYPE_CHECKING:
     from .harness_context import HarnessContext
@@ -41,6 +46,57 @@ def supports_native_workflow() -> bool:
         return False
 
 
+def _run_controller(
+    context: HarnessContext, plans: list[HarnessPlan], workflow: dict[str, object], receipt_id: str
+) -> dict[str, object] | None:
+    from .hook_removal_preflight import unavailable_report
+    from .native_context import _resolve_digest_home
+
+    controller = removal_controller_request(context, workflow, receipt_id)
+    try:
+        request = encode_removal_controller(
+            controller,
+            {
+                "resident_home": str(_resolve_digest_home(None).absolute()),
+                "context": {
+                    **wire_context(context),
+                    **{key: controller[key] for key in ("home", "guard_home", "workspace")},
+                },
+                "facts": {plan.harness: _native_target_facts(context, plan.harness) for plan in plans},
+            },
+        )
+    except (OSError, RuntimeError, ValueError, TypeError):
+        return None
+    if request is None:
+        return None
+
+    try:
+        answer = run_removal_controller(request, target_count=len(plans))
+        report = _controller_report(answer)
+    except (OSError, RuntimeError, ValueError):
+        # A controller can have committed multiple targets before its answer
+        # was lost. Read receipts only, even when the runtime cannot answer.
+        try:
+            recovered = _controller_report(recover_removal_controller(controller))
+            if recovered["status"] == "partial":
+                return recovered
+        except (OSError, RuntimeError, ValueError):
+            pass
+        return unavailable_report(plans)
+    completed = answer.get("completed_workflow")
+    if isinstance(completed, dict):
+        with suppress(OSError, RuntimeError, ValueError):
+            retire_removal_workflow(context, completed, receipt_id)
+    return report
+
+
+def _controller_report(answer: dict[str, object]) -> dict[str, object]:
+    report = answer.get("report")
+    if not isinstance(report, dict):
+        raise SweepUnavailableError("native removal controller report malformed")
+    return _display_report(report)
+
+
 def run_native_workflow(
     context: HarnessContext, store: GuardStore, plans: list[HarnessPlan], *, stamp: str, now: str
 ) -> dict[str, object]:
@@ -50,6 +106,10 @@ def run_native_workflow(
 
     integrated = supports_native_workflow()
     receipt_id = uuid4().hex if integrated else None
+    if receipt_id is not None and supports_removal_controller():
+        report = _run_controller(context, plans, workflow, receipt_id)
+        if report is not None:
+            return report
     harness: str | None = plans[0].harness
     skip: list[str] = []
     if not integrated:

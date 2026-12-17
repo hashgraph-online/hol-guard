@@ -56,6 +56,7 @@ struct Request {
     target_answer: Option<Value>,
     summary: Option<summary::Report>,
     control: Option<control::Control>,
+    controller: Option<controller::Controller>,
     #[serde(default)]
     path: Option<String>,
     #[serde(default)]
@@ -182,6 +183,8 @@ fn answer(request: &Request) -> Result<Value, String> {
         || (request.target_answer.is_some() && request.next_target.is_none())
         || request.summary.is_some() != (request.op == "render-summary")
         || request.control.is_some() != (request.op == "control")
+        || request.controller.is_some()
+            != matches!(request.op.as_str(), "run-workflow" | "recover-workflow")
         || (request.scope.is_some()
             && (!matches!(
                 request.op.as_str(),
@@ -204,6 +207,19 @@ fn answer(request: &Request) -> Result<Value, String> {
         _ if request.has_backup_fields() => Err(invalid()),
         "render-summary" => summary::answer(request),
         "control" => control::answer(request),
+        "run-workflow" | "recover-workflow"
+            if request.path.is_none()
+                && request.candidates.is_empty()
+                && request.roots.is_empty()
+                && !request.dry_run =>
+        {
+            let controller = request.controller.as_ref().ok_or_else(invalid)?;
+            if request.op == "run-workflow" {
+                controller.run()
+            } else {
+                controller.recover()
+            }
+        }
         "next-target"
             if request.path.is_none()
                 && request.candidates.is_empty()
@@ -485,6 +501,8 @@ fn write_temporary(
 mod backup;
 #[path = "hook_removal_control.rs"]
 pub(crate) mod control;
+#[path = "hook_removal_controller.rs"]
+pub(crate) mod controller;
 #[path = "hook_removal_plan.rs"]
 mod plan;
 pub(crate) use plan::{preflight::FEATURE as PREFLIGHT_FEATURE, PlanRequest};
