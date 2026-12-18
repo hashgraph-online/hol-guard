@@ -111,6 +111,29 @@ fn the_file_behind_a_protected_symbolic_link_is_withheld() {
 }
 
 #[test]
+fn the_names_inside_of_a_file_a_protected_link_reaches_outside_are_withheld() {
+    let (_guard, root) = workspace();
+    let outer = tempfile::tempdir().unwrap();
+    let target = fs::canonicalize(outer.path()).unwrap().join("material.bin");
+    fs::write(&target, "synthetic\n").unwrap();
+    fs::remove_file(root.join(".env")).unwrap();
+    std::os::unix::fs::symlink(&target, root.join(".env")).unwrap();
+    fs::hard_link(&target, root.join("notes/copy.txt")).unwrap();
+    assert_eq!(found(&root), Ok(vec![root.join("notes/copy.txt")]));
+}
+
+#[test]
+fn a_folder_that_only_ends_in_git_is_searched() {
+    let (_guard, root) = workspace();
+    fs::create_dir_all(root.join("notes.git/objects")).unwrap();
+    let hidden = root.join("notes.git/objects/.env");
+    fs::write(&hidden, "synthetic\n").unwrap();
+    fs::hard_link(&hidden, root.join("notes/copy.txt")).unwrap();
+    let names = found(&root).unwrap();
+    assert!(names.contains(&root.join("notes/copy.txt")), "{names:?}");
+}
+
+#[test]
 fn a_directory_the_search_cannot_list_refuses_the_box() {
     use std::os::unix::fs::PermissionsExt;
     let (_guard, root) = workspace();

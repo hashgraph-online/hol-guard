@@ -18,10 +18,12 @@
 //!
 //! A protected name that is a symbolic link counts too: the regular file it
 //! resolves to inside the roots is withheld by every one of its names, so the
-//! link cannot be read around by naming its target. Symbolic links are never
-//! counted as names of a file, since only hard links raise its link count.
+//! link cannot be read around by naming its target. A target outside the
+//! roots is not the box's to read, but its other names inside them are
+//! withheld all the same. Symbolic links are never counted as names of a
+//! file, since only hard links raise its link count.
 //!
-//! Package trees and `.git/objects` are not entered. Package managers and Git
+//! Package trees and a `.git` folder's `objects` are not entered. Package managers and Git
 //! link files there on purpose, and neither holds the user's credentials. A
 //! workspace name linked into one of them is still caught, because its link
 //! count cannot be matched by the names the search finds. Every other
@@ -103,6 +105,9 @@ fn aliases(
     // First pass: the protected files that have another name, and the file
     // behind each protected symbolic link.
     let mut linked: BTreeMap<FileId, u64> = BTreeMap::new();
+    // Files outside the roots, reached through a protected link, whose other
+    // names may sit inside them. Their names outside cannot all be counted.
+    let mut outside: BTreeSet<FileId> = BTreeSet::new();
     for root in &roots {
         walk(root, bounds, |path, relative, link, metadata| {
             if !set.is_match(&format!("{PLACEHOLDER_ROOT}/{relative}")) {
@@ -114,9 +119,13 @@ fn aliases(
                     target.is_some_and(|target| roots.iter().any(|r| target.starts_with(r)));
                 if let Some(metadata) = std::fs::metadata(path)
                     .ok()
-                    .filter(|m| m.is_file() && inside)
+                    .filter(|m| m.is_file() && (inside || m.nlink() > 1))
                 {
-                    linked.insert((metadata.dev(), metadata.ino()), metadata.nlink());
+                    let id = (metadata.dev(), metadata.ino());
+                    linked.insert(id, metadata.nlink());
+                    if !inside {
+                        outside.insert(id);
+                    }
                 }
             } else if let Some(metadata) = metadata().filter(|m| m.nlink() > 1) {
                 linked.insert((metadata.dev(), metadata.ino()), metadata.nlink());
@@ -144,7 +153,7 @@ fn aliases(
     let mut found = Vec::new();
     for (id, count) in &linked {
         let named = names.get(id).map(BTreeSet::len).unwrap_or(0);
-        if (named as u64) < *count {
+        if (named as u64) < *count && !outside.contains(id) {
             return Err(unfound());
         }
         found.extend(names.remove(id).unwrap_or_default());
@@ -218,8 +227,8 @@ fn walk(
                 format!("{relative}/{name}")
             };
             if kind.is_dir() {
-                let skipped =
-                    name == "node_modules" || (name == "objects" && relative.ends_with(".git"));
+                let skipped = name == "node_modules"
+                    || (name == "objects" && (relative == ".git" || relative.ends_with("/.git")));
                 if !skipped {
                     pending.push((entry.path(), path));
                 }
