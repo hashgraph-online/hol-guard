@@ -32,6 +32,8 @@ pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE: &str = "hook-direct-eviden
 pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE: &str =
     "hook-direct-evidence-health-ack-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_RECOVERY_FEATURE: &str = "hook-direct-evidence-recovery-v1";
+pub(crate) const HOOK_DIRECT_EVIDENCE_SHUTDOWN_RECOVERY_FEATURE: &str =
+    "hook-direct-evidence-shutdown-recovery-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_OBSERVATION_FEATURE: &str =
     "hook-direct-evidence-observation-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE: &str =
@@ -163,9 +165,7 @@ pub(crate) fn commit_page(
     {
         return Err("direct_hook_evidence_health_check_invalid".to_owned());
     }
-    if batch.recover_store
-        && (batch.shutdown || batch.consumer.is_none() || batch.store_fatal_check.is_none())
-    {
+    if batch.recover_store && (batch.consumer.is_none() || batch.store_fatal_check.is_none()) {
         return Err("direct_hook_evidence_recovery_request_invalid".to_owned());
     }
     if batch.observe_only {

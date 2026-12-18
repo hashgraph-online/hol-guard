@@ -4,7 +4,7 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 
 use super::super::super::commit_page;
-use super::super::tests::{bind, managed_fixture, write_ack, FIRST, GENERATION, SECOND};
+use super::super::tests::{ack_path, bind, managed_fixture, write_ack, FIRST, GENERATION, SECOND};
 use super::*;
 use crate::hook_evidence_store_gate::hold_storage_gate;
 use crate::hook_evidence_writer_op::seed_drained_fatal;
@@ -72,8 +72,17 @@ fn live_health_check_only_acknowledges_the_exact_failure_on_a_healthy_store() {
 
 #[test]
 fn live_native_recovery_quarantines_only_the_current_failure() {
-    let fixture = managed_fixture("evidence-store-native-repair");
-    let _lease = bind(&fixture, FIRST);
+    verify_native_recovery("evidence-store-native-repair", false);
+}
+
+#[test]
+fn shutdown_native_recovery_requires_withdrawal_before_repair_and_quiescence() {
+    verify_native_recovery("evidence-store-native-shutdown-repair", true);
+}
+
+fn verify_native_recovery(fixture_name: &str, shutdown: bool) {
+    let fixture = managed_fixture(fixture_name);
+    let lease = bind(&fixture, FIRST);
     write_ack(&fixture, FIRST);
     let home = fixture.store.guard_home();
     let database = home.join(STORE_FILE_NAME);
@@ -83,20 +92,29 @@ fn live_native_recovery_quarantines_only_the_current_failure() {
     let fatal = seed_drained_fatal(home);
     let id = fatal["id"].as_str().unwrap();
     let epoch = fixture.store.direct_evidence().epoch.as_str();
-    let request = |epoch: &str, id: &str| {
+    let submit = |epoch: &str, id: &str| {
         let request = serde_json::from_value(json!({
             "guard_home": home,
             "batch": {
                 "budget_ms": 2000,
-                "shutdown": false,
+                "shutdown": shutdown,
                 "consumer": {"resident_generation": GENERATION, "publication": FIRST},
                 "store_fatal_check": {"epoch": epoch, "id": id},
                 "recover_store": true,
             },
         }))
         .unwrap();
-        serde_json::from_slice::<Value>(&commit_page(&request, &fixture.store).unwrap()).unwrap()
+        commit_page(&request, &fixture.store)
     };
+    let lease = if shutdown {
+        assert!(submit(epoch, id).is_err());
+        fs::remove_file(ack_path(&fixture)).unwrap();
+        drop(lease);
+        None
+    } else {
+        Some(lease)
+    };
+    let request = |epoch, id| serde_json::from_slice::<Value>(&submit(epoch, id).unwrap()).unwrap();
 
     let busy = request(epoch, id);
     assert_eq!(busy["store_fatal"], fatal);
@@ -132,6 +150,9 @@ fn live_native_recovery_quarantines_only_the_current_failure() {
     };
     assert_eq!(recovered["store_fatal_ack"], id);
     assert!(recovered["store_fatal"].is_null());
+    if shutdown {
+        assert_eq!(recovered["consumer"]["quiesced"], true);
+    }
     assert_eq!(request(epoch, id)["store_fatal_ack"], id);
     let quarantined = fs::read_dir(home)
         .unwrap()
@@ -144,6 +165,7 @@ fn live_native_recovery_quarantines_only_the_current_failure() {
         })
         .unwrap();
     assert_eq!(fs::read(quarantined.path()).unwrap(), corrupt);
+    drop(lease);
 }
 
 #[test]
@@ -158,7 +180,7 @@ fn live_health_check_cannot_finish_against_a_replaced_consumer() {
     assert_eq!(
         fixture
             .store
-            .with_current_evidence_consumer(&original, || 1),
+            .with_current_evidence_consumer(&original, false, || 1),
         Some(1)
     );
     let _second = bind(&fixture, SECOND);
@@ -166,7 +188,7 @@ fn live_health_check_cannot_finish_against_a_replaced_consumer() {
     assert_eq!(
         fixture
             .store
-            .with_current_evidence_consumer(&original, || 1),
+            .with_current_evidence_consumer(&original, false, || 1),
         None
     );
 }

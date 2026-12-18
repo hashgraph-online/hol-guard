@@ -39,6 +39,7 @@ pub(super) fn check_and_recover<'a>(
     expected: &'a FatalAcknowledgement,
     cached_ack: &Mutex<Option<String>>,
     recovery: &mut Option<Recovery>,
+    after_withdrawal: bool,
     deadline: Instant,
 ) -> Outcome<'a> {
     if expected.epoch != store.direct_evidence().epoch {
@@ -68,6 +69,7 @@ pub(super) fn check_and_recover<'a>(
         publication,
         expected,
         cached_ack,
+        after_withdrawal,
         deadline,
         |database| {
             repaired
@@ -86,15 +88,16 @@ pub(super) fn check_and_recover<'a>(
         return first;
     }
     if recovery.is_some()
+        || Instant::now() >= deadline
         || (!matches!(first, Outcome::Corrupt(_)) && !home.join(QUARANTINE_PENDING_FILE).is_file())
     {
         return Outcome::Pending;
     }
-    let Some(binding) = store.evidence_consumer_binding(publication, false) else {
+    let Some(binding) = store.evidence_consumer_binding(publication, after_withdrawal) else {
         return Outcome::Pending;
     };
     let Some((code, key)) = store
-        .with_current_evidence_consumer(&binding, || {
+        .with_current_evidence_consumer(&binding, after_withdrawal, || {
             let fatal = current_failure(home, &expected.id)?;
             Some((
                 fatal["code"].as_str()?.to_owned(),
@@ -142,6 +145,7 @@ pub(super) fn check<'a>(
     publication: &str,
     expected: &'a FatalAcknowledgement,
     cached_ack: &Mutex<Option<String>>,
+    after_withdrawal: bool,
     deadline: Instant,
     prove_store: impl FnOnce(&Path) -> bool,
 ) -> Outcome<'a> {
@@ -151,7 +155,7 @@ pub(super) fn check<'a>(
     let Ok(mut acknowledged) = cached_ack.try_lock() else {
         return Outcome::Pending;
     };
-    let Some(binding) = store.evidence_consumer_binding(publication, false) else {
+    let Some(binding) = store.evidence_consumer_binding(publication, after_withdrawal) else {
         return Outcome::Pending;
     };
     let id = expected.id.as_str();
@@ -175,7 +179,7 @@ pub(super) fn check<'a>(
     let database = storage_home.join(STORE_FILE_NAME);
     let health = observe_store_health(&database, deadline.min(Instant::now() + CHECK_LIMIT));
     store
-        .with_current_evidence_consumer(&binding, || {
+        .with_current_evidence_consumer(&binding, after_withdrawal, || {
             if Instant::now() >= deadline {
                 return Outcome::Pending;
             }

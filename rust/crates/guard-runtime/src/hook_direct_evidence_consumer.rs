@@ -114,11 +114,17 @@ impl NativeEvidenceConsumer {
             // displaced still drains its own queue below, from the binding
             // withdrawn with its lease.
             if handed_off(store, queue, publication).is_some() {
-                let _state = self.exclusive_until(deadline)?;
+                let mut state = self.exclusive_until(deadline)?;
                 let Some(handoff) = handed_off(store, queue, publication) else {
                     return Err(STALE.to_owned());
                 };
-                let acknowledged = acknowledge(store, batch)
+                let recovered = if matches!(handoff, Handoff::RetiredPeer) {
+                    self.recover_shutdown(store, publication, batch, &mut state, deadline)
+                } else {
+                    None
+                };
+                let acknowledged = recovered
+                    .or_else(|| acknowledge(store, batch))
                     .or_else(|| self.healthy_acknowledgement(store, batch));
                 let mut outcome = CommittedBatch::default();
                 let quiesced = match handoff {
@@ -157,6 +163,7 @@ impl NativeEvidenceConsumer {
                         expected,
                         &self.healthy_ack,
                         &mut state.recovery,
+                        false,
                         deadline,
                     );
                 }
@@ -165,6 +172,7 @@ impl NativeEvidenceConsumer {
                     publication,
                     expected,
                     &self.healthy_ack,
+                    false,
                     deadline,
                     |_| true,
                 )
@@ -197,8 +205,10 @@ impl NativeEvidenceConsumer {
             return Err(STALE.to_owned());
         }
         state.retired = Some(publication.to_owned());
-        let acknowledged =
-            acknowledge(store, batch).or_else(|| self.healthy_acknowledgement(store, batch));
+        let recovered = self.recover_shutdown(store, publication, batch, &mut state, deadline);
+        let acknowledged = recovered
+            .or_else(|| acknowledge(store, batch))
+            .or_else(|| self.healthy_acknowledgement(store, batch));
         let mut outcome = self.commit(store, publication, true, deadline)?;
         let observed = match drained_writer_health(store.guard_home()) {
             DrainedWriterHealth::Observed(fatal) => {
@@ -221,6 +231,32 @@ impl NativeEvidenceConsumer {
             Some(self.status(quiesced)),
             Some(batch),
         )
+    }
+
+    fn recover_shutdown<'a>(
+        &self,
+        store: &PolicySnapshotStore,
+        publication: &str,
+        batch: &'a Batch,
+        state: &mut ConsumerState,
+        deadline: Instant,
+    ) -> Option<&'a str> {
+        let expected = batch
+            .store_fatal_check
+            .as_ref()
+            .filter(|_| batch.recover_store)?;
+        match health::check_and_recover(
+            store,
+            publication,
+            expected,
+            &self.healthy_ack,
+            &mut state.recovery,
+            true,
+            deadline,
+        ) {
+            health::Outcome::Acknowledged(id) => Some(id),
+            _ => None,
+        }
     }
 
     fn status(&self, quiesced: bool) -> Value {
