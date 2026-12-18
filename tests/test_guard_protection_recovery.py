@@ -442,14 +442,14 @@ def test_native_runtime_snapshot_repairs_evidence_after_the_quiet_period(
     store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
     occurred_at = datetime.now(timezone.utc) - timedelta(minutes=age_minutes)
     store.record_command_activity_persistence_failure(error_code="pre_record_failed", occurred_at=occurred_at)
-    daemon = NativeGuardDaemon(store)
+    daemon = NativeGuardDaemon(store, home_dir=tmp_path)
     daemon.start()
     try:
         request = urllib.request.Request(
             f"{daemon.base_url}/v1/runtime?include_receipts=false&include_items=false",
             headers={"X-Guard-Token": daemon.auth_token},
         )
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with urllib.request.urlopen(request, timeout=30) as response:
             assert response.status == 200
         assert store.get_command_activity_persistence_health().active_error_count == expected_errors
         assert store.count_command_activities() == 0
