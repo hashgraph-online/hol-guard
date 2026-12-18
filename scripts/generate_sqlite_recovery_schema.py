@@ -10,7 +10,8 @@ from tempfile import TemporaryDirectory
 
 from codex_plugin_scanner.guard.store import GuardStore
 
-OUTPUT = Path(__file__).resolve().parents[1] / "rust/crates/guard-runtime/data/sqlite-recovery-schema.sql"
+OUTPUT_DIR = Path(__file__).resolve().parents[1] / "rust/crates/guard-runtime/data/sqlite-recovery-schema"
+MAX_PART_LINES = 500
 FRESH_VALUES = {
     ("guard_devices", "installation_id"): (
         "lower(hex(randomblob(6)) || '4' || substr(hex(randomblob(2)), 2) || "
@@ -39,7 +40,7 @@ def _seed_value(connection: sqlite3.Connection, table: str, column: str, value: 
     return str(connection.execute("select quote(?)", (value,)).fetchone()[0])
 
 
-def export_recovery_schema(connection: sqlite3.Connection) -> str:
+def export_recovery_schema(connection: sqlite3.Connection) -> list[str]:
     objects = connection.execute(
         "select type, name, sql from sqlite_schema where substr(name, 1, 7) != 'sqlite_' order by rowid"
     ).fetchall()
@@ -64,7 +65,22 @@ def export_recovery_schema(connection: sqlite3.Connection) -> str:
     # original initialization do not cause their side effects a second time.
     statements.extend(f"{sql};" for kind, _, sql in objects if kind != "table")
     statements.append("commit;")
-    return "\n".join(line if line.strip() else "" for line in "\n".join(statements).splitlines()) + "\n"
+    parts: list[str] = []
+    lines: list[str] = []
+    for statement in statements:
+        statement_lines = statement.splitlines()
+        if len(statement_lines) > MAX_PART_LINES:
+            raise ValueError("A single recovery schema statement exceeds the file line limit")
+        if len(lines) + len(statement_lines) > MAX_PART_LINES:
+            parts.append("\n".join(lines) + "\n")
+            lines = []
+        lines.extend(line if line.strip() else "" for line in statement_lines)
+    parts.append("\n".join(lines) + "\n")
+    return parts
+
+
+def read_recovery_schema_parts() -> list[str]:
+    return [path.read_text(encoding="utf-8") for path in sorted(OUTPUT_DIR.glob("part-*.sql"))]
 
 
 def main() -> None:
@@ -74,12 +90,17 @@ def main() -> None:
     with TemporaryDirectory(prefix="guard-recovery-schema-") as directory:
         store = GuardStore(Path(directory), prime_policy_integrity=False)
         with store._stage_replacement_schema() as staged, closing(sqlite3.connect(staged)) as connection:  # pyright: ignore[reportPrivateUsage]
-            output = export_recovery_schema(connection)
+            parts = export_recovery_schema(connection)
     if args.check:
-        if OUTPUT.read_text(encoding="utf-8") != output:
+        if read_recovery_schema_parts() != parts:
             raise SystemExit("The native recovery schema differs from a fresh store. Regenerate it.")
     else:
-        OUTPUT.write_text(output, encoding="utf-8", newline="\n")
+        OUTPUT_DIR.mkdir(exist_ok=True)
+        outputs = {OUTPUT_DIR / f"part-{index:02d}.sql": part for index, part in enumerate(parts, start=1)}
+        for path in set(OUTPUT_DIR.glob("part-*.sql")) - outputs.keys():
+            path.unlink()
+        for path, part in outputs.items():
+            path.write_text(part, encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

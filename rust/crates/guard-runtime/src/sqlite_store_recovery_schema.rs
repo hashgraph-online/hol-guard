@@ -5,7 +5,14 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags};
 
-const SCHEMA: &str = include_str!("../data/sqlite-recovery-schema.sql");
+// Keep the numbered parts in generator order and apply them in one transaction.
+const SCHEMA: &str = concat!(
+    include_str!("../data/sqlite-recovery-schema/part-01.sql"),
+    include_str!("../data/sqlite-recovery-schema/part-02.sql"),
+    include_str!("../data/sqlite-recovery-schema/part-03.sql"),
+    include_str!("../data/sqlite-recovery-schema/part-04.sql"),
+    include_str!("../data/sqlite-recovery-schema/part-05.sql"),
+);
 
 pub(super) fn stage(home: &Path) -> Result<(tempfile::TempDir, PathBuf), String> {
     stage_private(home).map_err(|_| "sqlite_store_quarantine_stage_failed".to_owned())

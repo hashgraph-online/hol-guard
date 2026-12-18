@@ -23,11 +23,11 @@ from tests.guard_sqlite_recovery_support import quarantined_databases, read_runt
 def test_native_recovery_schema_matches_the_empty_store(tmp_path: Path) -> None:
     from contextlib import closing
 
-    from scripts.generate_sqlite_recovery_schema import OUTPUT, export_recovery_schema
+    from scripts.generate_sqlite_recovery_schema import export_recovery_schema, read_recovery_schema_parts
 
     store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
     with store._stage_replacement_schema() as staged, closing(sqlite3.connect(staged)) as connection:  # pyright: ignore[reportPrivateUsage]
-        assert OUTPUT.read_text(encoding="utf-8") == export_recovery_schema(connection)
+        assert read_recovery_schema_parts() == export_recovery_schema(connection)
 
 
 @pytest.mark.parametrize("native_schema", [False, True])
