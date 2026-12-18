@@ -16437,6 +16437,21 @@
       "expect": "allow"
     },
     {
+      "id": "for-loop-over-grep-filtered-find-sed-rename-after-cd-into-cwd",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && for file in $(find src -type f \\( -name 'one.ts' -o -name 'two.ts' \\) -exec grep -l export {} \\;); do sed -i 's/export const/export let/g' \"$file\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "find-exec-sed-in-place-rename-per-file",
       "fix_area": "shell",
       "harnesses": [
