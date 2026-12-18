@@ -70,7 +70,7 @@ from .heredoc_commit_fixtures import add_heredoc_commit_change, heredoc_commit_c
 from .library_probe_fixture import LIBRARY_PROBE_MODULES
 from .output_cases import add_output_fixture
 from .parent_fixtures import PARENT_WORKSPACE_CASE, write_parent_workspace
-from .plan_document_fixtures import add_plan_document
+from .plan_document_fixtures import PLAN_NOTES, add_plan_document
 from .project_skill_case import write_project_skill
 from .realism_fixtures import (
     LOCAL_BIN,
@@ -972,16 +972,7 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         # directory both commands exit nonzero and the run reads that as
         # a host failure rather than an empty result.
         ("other-project/.github/workflows/.keep", ""),
-        # Plan and evidence notes agents keep in the harness homes, which they
-        # search and print with a discarded stderr like any other file.
-        (".codex/plans/acme-plan-findings.md", "# Findings\n- 541 retry window\n- 1367 report window\n"),
-        (".codex/plans/acme-plan-todo.md", "# Todo\n- [ ] 541 retry window\n"),
-        (".codex/plans/evidence/run-1/summary.json", '{"cases": []}\n'),
-        (".codex/plans/evidence/run-1/cohort.sql", "SELECT 1;\n"),
-        (".codex/plans/evidence/run-1/reach.mjs", "export const reach = 1;\n"),
-        (".codex/plans/sample/item.patch", "diff --git a/item b/item\n"),
-        (".codex/plans/sample/other.diff", "--- old\n+++ new\n"),
-        (".claude/plans/acme-plan.md", "# Plan\nSynthetic plan notes.\n"),
+        *PLAN_NOTES,
         # A skill holding only its document and the helper it names, which an
         # agent greps and globs in place before it runs the helper.
         (".codex/skills/inert-notes/SKILL.md", "---\nname: inert-notes\n---\nSynthetic skill; run scripts/draft.sh.\n"),
