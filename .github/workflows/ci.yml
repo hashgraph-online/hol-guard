@@ -1537,6 +1537,52 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+  windows-installed-discovery:
+    # Use the same wheel as Windows Pi recovery. Isolate adapter families so
+    # sequential packaging work cannot consume each other's probe deadlines.
+    needs: [plan, cross-platform]
+    if: >-
+      !cancelled() &&
+      needs.cross-platform.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        discovery-shard: [cli-help, click, oclif-colon, oclif-space, mcp, large]
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: "0.9.26"
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: windows-installed-discovery-wheel
+          path: ${{ runner.temp }}/windows-installed-discovery-wheel
+      - name: Check installed Windows discovery and replay
+        shell: pwsh
+        env:
+          DISCOVERY_SHARD: ${{ matrix.discovery-shard }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $venv = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-venv"
+          uv venv --python 3.12 $venv
+          $python = Join-Path $venv "Scripts/python.exe"
+          uv pip install --python $python $wheels[0].FullName
+          & $python -I scripts/ci/verify_extension_builder_install.py --python $python --wheel $wheels[0].FullName `
+            --discovery-only --discovery-shard $env:DISCOVERY_SHARD `
+            --output (Join-Path $env:RUNNER_TEMP "hol-guard-extension-discovery-install.json")
+
+
   windows-native-runtime:
     concurrency:
       group: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-windows', github.sha) || format('native-ci-build-run-{0}-windows', github.run_id) }}
@@ -1688,7 +1734,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, gauntlet-scripted, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, gauntlet-scripted, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -1729,7 +1775,7 @@ jobs:
                                 "native-offline-upgrade", "native-gates", "coverage", "dashboard",
                                 "dashboard-integration-wheel", "dashboard-integration", "gauntlet-scripted", "compatibility",
                                 "scheduling-sensitive", "cisco-full", "pi-exact-continuation",
-                                "cross-platform", "windows-native-runtime",
+                                "cross-platform", "windows-native-runtime", "windows-installed-discovery",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
           contract_optional_providers = ["python-focused", "coverage", "native-runtime-test-archive", "native-workspace",
@@ -1742,7 +1788,7 @@ jobs:
           # plan; failure/cancelled always fails.
           required = ["python-focused","coverage","ci-contract-tests","compatibility","scheduling-sensitive",
                       "dashboard","dashboard-integration-wheel","dashboard-integration","gauntlet-scripted","cisco-full","pi-exact-continuation","cross-platform",
-                      "windows-native-runtime","windows-shim-admin","windows-packaged-daemon",
+                      "windows-native-runtime","windows-installed-discovery","windows-shim-admin","windows-packaged-daemon",
                       "macos-native-runtime","macos-skill-identity","macos-gates"]
           providers = always_on + data_only_providers + required
           missing = [j for j in providers if j not in needs]

@@ -21,6 +21,12 @@ offline_authoring_native = import_module("codex_plugin_scanner.guard.extension_b
 milestone("imports", "done")
 root = Path(sys.argv[1])
 universal = sys.argv[2] == "universal"
+selected = json.loads(sys.argv[3])
+completed = set()
+
+
+def included(label):
+    return selected is None or label in selected
 sys.argv[0] = "hol-guard"
 if not Path(discovery.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()):
     raise AssertionError("Discovery probe did not import the isolated wheel")
@@ -141,7 +147,7 @@ refusals = [
     ("mcp-shape", "mcp", {"tools":[{"name":"list_notes","inputSchema":{"type":"array"}}]}, mcp_flags, "mcp_schema"),
 ]
 for label, adapter, data, flags in fixtures:
-    if universal and adapter != "mcp":
+    if not included(label) or (universal and adapter != "mcp"):
         continue
     src = write(label, data)
     kit = root / f"{label}-kit"
@@ -156,6 +162,7 @@ for label, adapter, data, flags in fixtures:
         "freshRoute": fresh_route, "replayRoute": replay_route,
         "fileSha256": hashes(contents), "replayFileSha256": hashes(replay),
     })
+    completed.add(label)
     if adapter == "mcp":
         altered = json.loads(contents["discovery.json"])
         altered["digest"] = "0" * 64
@@ -163,12 +170,13 @@ for label, adapter, data, flags in fixtures:
 
 matched_refusals = {}
 for label, adapter, data, flags, code in refusals:
-    if universal and adapter not in ("mcp", "snapshot"):
+    if not included(label) or (universal and adapter not in ("mcp", "snapshot")):
         continue
     route = "python" if universal or adapter == "mcp" else "native"
     matched_refusals[label] = compare(adapter, write(label, data), root / f"{label}-kit", flags, route, code)
+    completed.add(label)
 result = {"examples": report, "matchedRefusals": matched_refusals}
-if not universal:
+if not universal and included("large-transport"):
     # Exercise the installed request and reply pipes independently of the kit
     # compiler. Inventory sizes are documented; padding is a harmless label.
     from codex_plugin_scanner.guard.extension_builder.io import MAX_INPUT_BYTES, canonical_json
@@ -219,4 +227,7 @@ if not universal:
         "inputBytes": len(raw), "replyBytes": caps[0][1],
         "snapshotSha256": hashlib.sha256(rendered).hexdigest(),
     }
+    completed.add("large-transport")
+if selected is not None and completed != set(selected):
+    raise AssertionError("Installed discovery shard did not exercise its entire fixture set")
 print(json.dumps(result))

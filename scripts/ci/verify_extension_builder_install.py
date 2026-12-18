@@ -14,6 +14,15 @@ import tempfile
 import time
 from pathlib import Path
 
+DISCOVERY_SHARDS = {
+    "cli-help": ("cli", "help", "cli-schema"),
+    "click": ("click", "click-shape"),
+    "oclif-colon": ("oclif-colon",),
+    "oclif-space": ("oclif-space",),
+    "mcp": ("mcp", "mcp-shape", "mcp-replay-binding"),
+    "large": ("large-transport",),
+}
+
 
 def _environment(home: Path) -> dict[str, str]:
     environment = os.environ.copy()
@@ -260,8 +269,11 @@ def verify(
     *,
     listing_only: bool = False,
     discovery_only: bool = False,
+    discovery_shard: str | None = None,
     universal_discovery_baseline: Path | None = None,
 ) -> dict[str, object]:
+    if discovery_shard is not None and not discovery_only:
+        raise ValueError("A discovery shard requires bundled discovery mode")
     binary = python.with_name("hol-guard.exe" if os.name == "nt" else "hol-guard")
     with tempfile.TemporaryDirectory(prefix="guard-builder-install-") as temporary:
         root = Path(temporary).resolve()
@@ -289,7 +301,15 @@ def verify(
                 raise AssertionError("The wheel filename does not match the requested discovery check")
             probe = Path(__file__).with_name("extension_discovery_install_probe.py.txt").read_text(encoding="utf-8")
             discovery = _run(
-                [str(python), "-I", "-c", probe, str(root), mode],
+                [
+                    str(python),
+                    "-I",
+                    "-c",
+                    probe,
+                    str(root),
+                    mode,
+                    json.dumps(DISCOVERY_SHARDS[discovery_shard] if discovery_shard else None),
+                ],
                 root,
                 environment,
                 timeout=300,
@@ -376,13 +396,17 @@ def main() -> None:
         type=Path,
         help="Verify compiler-free MCP discovery against the bundled discovery evidence JSON",
     )
+    parser.add_argument("--discovery-shard", choices=tuple(DISCOVERY_SHARDS))
     args = parser.parse_args()
+    if args.discovery_shard and not args.discovery_only:
+        parser.error("--discovery-shard requires --discovery-only")
     result = verify(
         args.python.absolute(),
         args.wheel.resolve(),
         args.source_root.resolve(),
         listing_only=args.listing_only,
         discovery_only=args.discovery_only,
+        discovery_shard=args.discovery_shard,
         universal_discovery_baseline=args.universal_discovery_baseline,
     )
     content = json.dumps(result, indent=2, sort_keys=True) + "\n"
