@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -396,6 +398,41 @@ def test_repair_clears_persistence_error_without_a_native_policy_evaluation(tmp_
     assert health.persistence_error_count == 1
     assert health.last_error_code == "pre_record_failed"
     assert store.count_command_activities() == 0
+
+
+def test_native_decision_stream_repair_clears_health_only_after_a_successful_probe(tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
+    store.record_command_activity_persistence_failure(error_code="pre_record_failed", occurred_at=_NOW)
+    with store._connect() as connection:
+        connection.execute(
+            "create trigger fail_activity before insert on command_activity "
+            "begin select raise(abort, 'write failed'); end"
+        )
+    daemon = NativeGuardDaemon(store)
+    daemon.start()
+    try:
+        request = urllib.request.Request(
+            f"{daemon.base_url}/v1/protection/repair",
+            data=json.dumps({"check_id": "decision_stream"}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-Guard-Token": daemon.auth_token},
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request, timeout=5)
+        with error.value as response:
+            assert response.code == 409
+            assert json.load(response)["check_reasons"] == {"decision_stream": "decision_stream_health_unavailable"}
+        assert store.get_command_activity_persistence_health().active_error_count == 1
+
+        with store._connect() as connection:
+            connection.execute("drop trigger fail_activity")
+        with urllib.request.urlopen(request, timeout=5) as response:
+            assert response.status == 200
+            assert json.load(response)["repaired"] is True
+        assert store.get_command_activity_persistence_health().active_error_count == 0
+        assert store.count_command_activities() == 0
+    finally:
+        daemon.stop()
 
 
 def test_daemon_ownership_change_repairs_stale_managed_grok_hooks(

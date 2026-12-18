@@ -2,21 +2,22 @@
 //! time and says which checks it confirmed, which failed and why.
 //!
 //! The daemon decides the checks, their order, the containment confirmation
-//! retries, the per-check reasons and the reply. It repairs registration in
-//! the store directly and invokes the library for the remaining checks.
+//! retries, the per-check reasons and the reply. It repairs registration and
+//! command evidence directly and invokes the library for the remaining checks.
 //! An incomplete repair is written to the daemon log as
 //! `protection_repair_incomplete` with stable `check:reason` pairs.
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 
 use super::super::super::library::{self, CallError};
 use super::super::{NativeReads, ReadConfig};
 use super::DROPPED;
+use crate::guard_store_cmd_maintenance::activity_args;
 
 const INTEGRITY_CHECK_IDS: [&str; 3] = ["policy_engine", "rule_packs", "tamper_checks"];
 const CONTAINMENT_CHECK_IDS: [&str; 3] = [
@@ -25,6 +26,7 @@ const CONTAINMENT_CHECK_IDS: [&str; 3] = [
     "sandbox",
 ];
 const CONTAINMENT_ATTEMPTS: usize = 3;
+const REPAIR_ACTIVITY_BATCH_SIZE: i64 = 1_000;
 
 /// Why a step gave no answer: the library was unreachable (`None` from the
 /// route, so the request is relayed) or raised (the connection drops).
@@ -61,6 +63,7 @@ pub(super) fn protection_repair(
 ) -> Option<(u16, Value)> {
     let mut call = |name: &str, args: Value| match name {
         "repair.daemon_registration" => Ok(repair_daemon_registration(config, reads, port)),
+        "repair.decision_stream" => Ok(repair_command_evidence(config, reads)),
         _ => library::call(config, name, args),
     };
     run(
@@ -98,6 +101,39 @@ fn repair_daemon_registration(config: &ReadConfig, reads: &NativeReads, port: u6
         answer.ok()
     })();
     json!({"session_id": current, "expected": expected})
+}
+
+fn repair_command_evidence(config: &ReadConfig, reads: &NativeReads) -> Value {
+    let repair = || {
+        let (retain_days, _, _) =
+            crate::guard_config_load::evidence_retention(config.guard_home()).ok()?;
+        reads
+            .store_write(
+                config,
+                "probe_command_activity_repair",
+                json!({"occurred_at": super::now_isoformat()?}),
+            )
+            .ok()?;
+
+        let now = i64::try_from(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .ok()?
+                .as_micros(),
+        )
+        .ok()?;
+        let args = activity_args(now, retain_days, REPAIR_ACTIVITY_BATCH_SIZE)?;
+        reads
+            .store_write(config, "maintain_command_activity", args)
+            .ok()?;
+
+        let health = reads
+            .store_write(config, "get_command_activity_persistence_health", json!({}))
+            .ok()?;
+        let active_error_count = health.get("active_error_count")?.as_u64()?;
+        Some(json!({"unavailable": false, "active_error_count": active_error_count}))
+    };
+    repair().unwrap_or_else(|| json!({"unavailable": true}))
 }
 
 fn run(
