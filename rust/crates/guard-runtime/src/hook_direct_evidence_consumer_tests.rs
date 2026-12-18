@@ -122,7 +122,7 @@ fn managed_worker_consumes_without_a_poll_and_stops_with_its_lifetime() {
     assert_eq!(queue.pending_len(), 1);
 }
 
-fn ack_path(fixture: &Fixture) -> std::path::PathBuf {
+pub(super) fn ack_path(fixture: &Fixture) -> std::path::PathBuf {
     fixture.root.join("direct-lane").join("ack.json")
 }
 

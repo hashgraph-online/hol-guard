@@ -82,11 +82,14 @@ fn interrupted_committed_move_keeps_the_recovery_source_and_fences_readers() {
         b"rollback journal"
     );
     assert!(root.join(PENDING_FILE).exists());
-    let reply = resume(root, Instant::now()).unwrap();
+    let reply = resume(root, Instant::now()).unwrap().reply;
     assert_eq!(reply["status"], "unproven");
     assert!(root.join(PENDING_FILE).exists());
     assert!(!staged.exists());
-    let reply = resume(root, deadline()).unwrap();
+    let replacement_key = file_key(&source).unwrap();
+    let completed = resume(root, deadline()).unwrap();
+    assert_eq!(completed.verified_key, replacement_key);
+    let reply = completed.reply;
     assert_eq!(reply["status"], "reinitialized_salvaged");
     assert_eq!(reply["salvage"]["cloud_review"], true);
     assert_eq!(
@@ -121,7 +124,7 @@ fn interrupted_install_recognizes_only_the_recorded_replacement() {
     let Reconciled::Installed(plan) = reconcile(root, deadline()).unwrap() else {
         panic!("the recorded replacement should still install");
     };
-    let reply = installed(&plan);
+    let reply = installed(&plan).reply;
     assert_eq!(reply["quarantine_id"], "fixture");
     assert_eq!(reply["forensics_write_failed"], true);
     assert!(!root.join(PENDING_FILE).exists());
@@ -146,8 +149,14 @@ fn unreadable_replacement_does_not_clear_the_recovery_journal() {
     plan.replacement = file_key(&prepared).unwrap();
     plan.publish(root).unwrap();
     move_store(&planned_moves(&source, &target).unwrap()).unwrap();
-    assert_eq!(resume(root, deadline()).unwrap()["status"], "unproven");
-    assert_eq!(resume(root, deadline()).unwrap()["status"], "unproven");
+    assert_eq!(
+        resume(root, deadline()).unwrap().reply["status"],
+        "unproven"
+    );
+    assert_eq!(
+        resume(root, deadline()).unwrap().reply["status"],
+        "unproven"
+    );
     assert!(root.join(PENDING_FILE).exists());
     assert_eq!(fs::read(target).unwrap(), b"original");
 }

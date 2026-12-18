@@ -155,6 +155,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 expected_stamp.map(quarantine::ExpectedStore::Stamp),
                 wait,
             )?
+            .reply
         }
         (
             "quarantine_fresh",
@@ -182,6 +183,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 Some(quarantine::ExpectedStore::Stamp(expected_stamp)),
                 deadline.saturating_duration_since(Instant::now()),
             )?
+            .reply
         }
         ("resume_recovery", Some(guard_home), None, None, None, None, None) => {
             let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
@@ -189,7 +191,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 return Err(invalid());
             }
             let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
-            quarantine::resume(&guard_home, deadline)?
+            quarantine::resume(&guard_home, deadline)?.reply
         }
         _ => return Err(invalid()),
     };
@@ -278,14 +280,37 @@ pub(crate) fn observe_store_health(path: &Path, deadline: Instant) -> ObservedSt
         return ObservedStoreHealth::Unknown;
     };
     let state = bounded_probe(path, deadline, Duration::ZERO);
-    if Instant::now() >= deadline || usable_identity(path).as_ref() != Some(&before) {
+    let Some(after) = usable_identity(path) else {
+        return ObservedStoreHealth::Unknown;
+    };
+    if Instant::now() >= deadline {
         return ObservedStoreHealth::Unknown;
     }
     match state {
-        State::Healthy => ObservedStoreHealth::Healthy,
-        State::Fatal => ObservedStoreHealth::Corrupt,
-        State::Io | State::Unknown => ObservedStoreHealth::Unknown,
+        State::Healthy if before == after || initialized_empty_wal(&before, &after) => {
+            ObservedStoreHealth::Healthy
+        }
+        State::Fatal if before == after => ObservedStoreHealth::Corrupt,
+        _ => ObservedStoreHealth::Unknown,
     }
+}
+
+/// The first read of a closed WAL database can initialize an empty WAL and
+/// its shared-memory index. Existing files must retain their identities.
+fn initialized_empty_wal(
+    before: &[Option<ReadIdentity>; 4],
+    after: &[Option<ReadIdentity>; 4],
+) -> bool {
+    let [database, wal, shared_memory, journal] = before;
+    let [new_database, new_wal, new_shared_memory, new_journal] = after;
+    database == new_database
+        && journal == new_journal
+        && wal.is_none()
+        && shared_memory.is_none()
+        && new_wal
+            .as_ref()
+            .is_some_and(|identity| identity.stamp[2] == 0)
+        && new_shared_memory.is_some()
 }
 
 fn bounded_probe(path: &Path, deadline: Instant, wait: Duration) -> State {
@@ -465,7 +490,12 @@ mod tests;
 mod evidence_recovery;
 #[path = "sqlite_store_quarantine.rs"]
 mod quarantine;
-pub(crate) use evidence_recovery::recover_evidence_store;
+#[path = "sqlite_store_recovery_receipt.rs"]
+mod recovery_receipt;
+pub(crate) use evidence_recovery::{
+    matches_recovered_replacement, proves_store_health, recover_evidence_store,
+    recover_evidence_store_identity, start_evidence_store_recovery, RecoveredStore,
+};
 pub(crate) use quarantine::file_key as evidence_store_key;
 #[path = "sqlite_store_recovery_schema.rs"]
 mod recovery_schema;

@@ -136,18 +136,23 @@ impl StoreFatalSignal {
     /// Record `code` unless a failure is already waiting to be acknowledged.
     /// Recovery quarantines and rebuilds the whole store, so a second failure
     /// behind the first is handled by the recovery the first one asks for.
-    fn record_with_key(&self, code: &'static str, store_key: Option<String>) {
+    pub(crate) fn record_with_key(&self, code: &'static str, store_key: Option<String>) {
         let mut slot = self
             .0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if slot.is_none() {
-            let id = NEXT_FATAL_ID.fetch_add(1, Ordering::Relaxed);
-            *slot = Some(PendingFatal {
-                id: format!("fatal-{}-{id}", fatal_id_nonce()),
-                code,
-                store_key,
-            });
+            *slot = Some(new_pending_fatal(code, store_key));
+        }
+    }
+
+    pub(super) fn refresh_corrupt_store_key(&self, id: &str, key: String) {
+        let mut slot = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(pending) = slot.as_ref().filter(|pending| pending.id == id) {
+            *slot = Some(new_pending_fatal(pending.code, Some(key)));
         }
     }
 
@@ -202,6 +207,15 @@ impl StoreFatalSignal {
             return true;
         }
         false
+    }
+}
+
+fn new_pending_fatal(code: &'static str, store_key: Option<String>) -> PendingFatal {
+    let id = NEXT_FATAL_ID.fetch_add(1, Ordering::Relaxed);
+    PendingFatal {
+        id: format!("fatal-{}-{id}", fatal_id_nonce()),
+        code,
+        store_key,
     }
 }
 

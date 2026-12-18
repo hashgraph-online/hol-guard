@@ -31,6 +31,11 @@ const UNHANDLED: &str = "direct_hook_evidence_unhandled";
 pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE: &str = "hook-direct-evidence-health-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE: &str =
     "hook-direct-evidence-health-ack-v1";
+pub(crate) const HOOK_DIRECT_EVIDENCE_RECOVERY_FEATURE: &str = "hook-direct-evidence-recovery-v1";
+pub(crate) const HOOK_DIRECT_EVIDENCE_SHUTDOWN_RECOVERY_FEATURE: &str =
+    "hook-direct-evidence-shutdown-recovery-v1";
+pub(crate) const HOOK_DIRECT_EVIDENCE_SCHEDULED_RECOVERY_FEATURE: &str =
+    "hook-direct-evidence-scheduled-recovery-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_OBSERVATION_FEATURE: &str =
     "hook-direct-evidence-observation-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE: &str =
@@ -61,6 +66,8 @@ struct Batch {
     store_fatal_ack: Option<FatalAcknowledgement>,
     #[serde(default)]
     store_fatal_check: Option<FatalAcknowledgement>,
+    #[serde(default)]
+    recover_store: bool,
     #[serde(default)]
     consumer: Option<ConsumerPublication>,
     #[serde(default)]
@@ -160,6 +167,12 @@ pub(crate) fn commit_page(
     {
         return Err("direct_hook_evidence_health_check_invalid".to_owned());
     }
+    if batch.recover_store
+        && ((batch.consumer.is_none() && batch.consumer_candidates.is_none())
+            || batch.store_fatal_check.is_none())
+    {
+        return Err("direct_hook_evidence_recovery_request_invalid".to_owned());
+    }
     if batch.observe_only {
         store.require_guard_home(&request.guard_home)?;
         if batch.shutdown
@@ -182,6 +195,14 @@ pub(crate) fn commit_page(
         if !batch.shutdown || batch.consumer.is_some() {
             return Err("direct_hook_evidence_consumer_candidates_invalid".to_owned());
         }
+        let generation = store.evidence_consumer_generation();
+        if batch.recover_store
+            && candidates
+                .resident_generation
+                .is_some_and(|claimed| claimed != generation)
+        {
+            return Err("direct_hook_evidence_consumer_stale".to_owned());
+        }
         if let Some(publication) = store.evidence_consumer_publication() {
             if publication != candidates.attempted
                 && candidates.previous.as_deref() != Some(publication.as_str())
@@ -189,12 +210,12 @@ pub(crate) fn commit_page(
                 return Err("direct_hook_evidence_consumer_stale".to_owned());
             }
             let accepted = ConsumerPublication {
-                resident_generation: store.evidence_consumer_generation(),
+                resident_generation: generation,
                 publication,
             };
             return queue.consumer.request(store, &accepted, batch, deadline);
         }
-        if candidates.resident_generation != Some(store.evidence_consumer_generation()) {
+        if candidates.resident_generation != Some(generation) {
             return Err("direct_hook_evidence_consumer_stale".to_owned());
         }
     }
@@ -205,7 +226,7 @@ pub(crate) fn commit_page(
     if batch.store_fatal_ack.is_some() {
         store.require_guard_home(&request.guard_home)?;
     }
-    let _consumer = queue.consumer.exclusive_until(deadline)?;
+    let mut consumer = queue.consumer.exclusive_until(deadline)?;
     let native = store.evidence_consumer_publication().is_some();
     if native && batch.shutdown {
         return Err("direct_hook_evidence_native_consumer".to_owned());
@@ -222,7 +243,19 @@ pub(crate) fn commit_page(
     let acknowledged = if native {
         None
     } else {
-        acknowledge(store, batch).or_else(|| queue.consumer.healthy_acknowledgement(store, batch))
+        legacy_seal
+            .as_ref()
+            .and_then(|seal| {
+                queue.consumer.recover_legacy_shutdown(
+                    store,
+                    seal.as_ref(),
+                    batch,
+                    &mut consumer,
+                    deadline,
+                )
+            })
+            .or_else(|| acknowledge(store, batch))
+            .or_else(|| queue.consumer.healthy_acknowledgement(store, batch))
     };
     // A relay's response-to-inbox barrier settles already queued evidence
     // even if a refresh has withdrawn the publication. It shares the gate

@@ -41,6 +41,7 @@ from .native_policy_snapshot_direct_lane_owner import (
     writer_alive,
 )
 from .native_policy_snapshot_direct_lane_windows import WindowsAckPublication, prune_windows_ack
+from .resident_evidence_drain import EVIDENCE_SCHEDULED_RECOVERY_FEATURE, EVIDENCE_SHUTDOWN_RECOVERY_FEATURE
 
 DIRECT_LANE_ACK_DIRECTORY = "direct-lane"
 DIRECT_LANE_ACK_FILE_NAME = "ack.json"
@@ -374,7 +375,7 @@ class NativePolicySnapshotDirectLaneAck:
             # evidence nobody records.
             if evidence_drain and not self._direct_evidence_drain_enabled:
                 return False
-            if consumer is not None and not self._native_evidence_consumer_enabled:
+            if consumer is not None and not self.native_evidence_consumer_enabled(runtime_features):
                 return False
             target = (generation, policy_digest)
             self._direct_lane_ack_target = (*target, consumer[1]) if consumer is not None else target
@@ -492,10 +493,16 @@ class NativePolicySnapshotDirectLaneAck:
 
         return self._direct_evidence_drain_enabled
 
-    def native_evidence_consumer_enabled(self) -> bool:
-        """Whether the daemon can recover a fatal from a native-owned drain."""
+    def native_evidence_consumer_enabled(self, runtime_features: Collection[str] = ()) -> bool:
+        """Whether the active drain can recover a fatal from a native-owned queue."""
 
-        return self._native_evidence_consumer_enabled
+        return self._direct_evidence_drain_enabled and (
+            self._native_evidence_consumer_enabled
+            or (
+                EVIDENCE_SCHEDULED_RECOVERY_FEATURE in runtime_features
+                and EVIDENCE_SHUTDOWN_RECOVERY_FEATURE in runtime_features
+            )
+        )
 
     def direct_evidence_consumer(self) -> tuple[int, str] | None:
         """Return the latest accepted native consumer, including after withdrawal."""
