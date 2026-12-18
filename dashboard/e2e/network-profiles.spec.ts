@@ -305,7 +305,7 @@ test("leaving for Cloud consent resumes the preview without creating a profile",
 });
 
 for (const [retry, initialError, changedError = initialError] of profileRetries)
-for (const changed of [false, true]) test(`${retry} rechecks a pending profile before resubmission (changed=${changed})`, async ({ page }) => {
+for (const changed of [false, true]) test(`${retry} rechecks a pending profile after ${initialError} (changed=${changed})`, async ({ page }) => {
   await openNetwork(page, "manual");
   await mockConsent(page);
   const writes: unknown[] = [];

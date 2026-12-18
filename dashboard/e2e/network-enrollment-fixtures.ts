@@ -19,6 +19,7 @@ export const profileRetries = [
   ["Continue with Guard Cloud", "network_consent_required"],
   ["Check alpha access", "alpha_capability_invalid", "alpha_capability_unavailable"],
   ["Check availability", "broker_network_unavailable"],
+  ["Check availability", "broker_unavailable"],
 ] as const;
 export const confirmation = { intent_id,
   display_name: "Research agent",

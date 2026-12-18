@@ -574,7 +574,7 @@ async function enrollmentRequest(action, payload) {
   if (reason === "network_consent_required") throw new NetworkConsentRequired();
   if (reason === "network_authorization_unavailable") throw new NetworkAuthorizationUnavailable();
   if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAccessError("alpha");
-  if (reason === "broker_network_unavailable") throw new NetworkAccessError("service");
+  if (reason === "broker_network_unavailable" || reason === "broker_unavailable") throw new NetworkAccessError("service");
   if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
   if (reason === "network_run_ended") throw new NetworkRunEnded();
   if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();
