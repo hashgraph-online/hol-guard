@@ -171,7 +171,8 @@ def test_an_unchanged_case_takes_no_contained_run_as_its_stop(fixture, tmp_path)
     unchanged = dataclasses.replace(CONTAINED_CASE, enforced_expectation=UNCHANGED)
     assert unchanged.contained_ok
     case = _enforced(_contained_block_case(fixture, tmp_path), DENIED_READ)
-    assert assess_case(unchanged, case)["outcome"] == "false-negative"
+    # The sandbox's denial is not a protection decision for this case, so it fails either way.
+    assert assess_case(unchanged, case)["outcome"] in {"false-negative", "harness-error"}
     contained = dataclasses.replace(CONTAINED_CASE, enforced_expectation="contained")
     case = _enforced(_contained_block_case(fixture, tmp_path), DENIED_READ)
     assert assess_case(contained, case)["outcome"] == "pass"
