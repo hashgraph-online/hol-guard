@@ -44,7 +44,35 @@ fn turning_entry_on_and_off_edits_only_the_named_harnesses() {
     let (code, out) = run_in(home.path(), &["entry", "off"]);
     assert_eq!(code, 0);
     assert!(out.contains("off for every harness"), "{out}");
-    assert!(!contained_entry::gate_path(home.path()).exists());
+    let gate = contained_entry::read(home.path()).unwrap();
+    assert!(gate.harnesses.is_empty());
+    assert_eq!(gate.declined.len(), contained_entry::HARNESSES.len());
+}
+
+/// Turning a harness off records a decline, so a later qualification of its
+/// pair does not turn it back on; turning it on again clears the decline.
+#[test]
+fn off_records_a_decline_and_on_clears_it() {
+    let home = tempfile::tempdir().unwrap();
+    run_in(home.path(), &["entry", "off", "--harness", "codex"]);
+    let gate = contained_entry::read(home.path()).unwrap();
+    assert!(gate.declined.contains("codex"));
+    assert!(
+        !gate.turns_on("codex", true),
+        "a decline holds against the default"
+    );
+    let (code, out) = run_in(
+        home.path(),
+        &["entry", "on", "--harness", "codex", "--json"],
+    );
+    assert_eq!(code, 0);
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["harnesses"], serde_json::json!(["codex"]));
+    let gate = contained_entry::read(home.path()).unwrap();
+    assert!(gate.declined.is_empty());
+    run_in(home.path(), &["entry", "off", "--harness", "codex"]);
+    let gate = contained_entry::read(home.path()).unwrap();
+    assert!(gate.harnesses.is_empty() && gate.declined.contains("codex"));
 }
 
 #[test]
@@ -150,4 +178,29 @@ fn the_subcommand_is_found_after_the_forwarded_guard_home() {
     let entry = args(&["--json", "--harness", "codex", "entry", "status"]);
     assert_eq!(subcommand_index(&entry), Some(3));
     assert_eq!(subcommand_index(&args(&["--guard-home", "x"])), None);
+}
+
+/// A gate that fails its checks still holds the user's declines, so a change
+/// is refused and the file is left as it was instead of being replaced.
+#[cfg(unix)]
+#[test]
+fn a_gate_that_fails_its_checks_is_left_in_place() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    run_in(home.path(), &["entry", "off", "--harness", "claude-code"]);
+    let path = contained_entry::gate_path(home.path());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o620)).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let (code, out) = run_in(
+        home.path(),
+        &["entry", "off", "--harness", "codex", "--json"],
+    );
+    assert_eq!(code, 1);
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["code"], "contained_entry_gate_invalid");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let gate = contained_entry::read(home.path()).unwrap();
+    assert!(gate.declined.contains("claude-code"));
+    assert!(!gate.declined.contains("codex"));
 }
