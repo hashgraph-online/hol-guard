@@ -15,6 +15,16 @@ fn a_keyed_store_notice_is_recovered_without_a_client_request() {
     let key = crate::sqlite_store_probe::evidence_store_key(&db)
         .unwrap()
         .unwrap();
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch("CREATE TABLE after_error (id INTEGER)")
+        .unwrap();
+    assert_ne!(
+        crate::sqlite_store_probe::evidence_store_key(&db)
+            .unwrap()
+            .as_deref(),
+        Some(key.as_str())
+    );
     let signal = super::super::with_writer(&home, "test", |writer| {
         writer
             .fatal

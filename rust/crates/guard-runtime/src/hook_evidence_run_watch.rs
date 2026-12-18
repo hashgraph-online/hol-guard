@@ -17,11 +17,15 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, TryLockError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::super::contained_failure::spool;
 use super::{canonical_home, slot, ResidentWriter};
-use crate::sqlite_store_probe::{recover_evidence_store_identity, start_evidence_store_recovery};
+use crate::hook_evidence_store_gate::try_exclusive_storage_gate;
+use crate::sqlite_store_probe::{
+    observe_store_health, recover_evidence_store_identity, start_evidence_store_recovery,
+    ObservedStoreHealth,
+};
 
 /// How often a home's saved runs are read.
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
@@ -106,7 +110,14 @@ fn schedule_recovery(home: &Path, resident: &ResidentWriter) {
         else {
             return;
         };
-        if proof.matches(&home.join("guard.db")) {
+        let Ok(_gate) = try_exclusive_storage_gate(home) else {
+            return;
+        };
+        let db = home.join("guard.db");
+        if proof.matches(&db)
+            && observe_store_health(&db, Instant::now() + WATCH_INTERVAL)
+                == ObservedStoreHealth::Healthy
+        {
             signal.acknowledge(&notice.id);
         }
     });

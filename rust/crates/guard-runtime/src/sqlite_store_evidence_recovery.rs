@@ -152,18 +152,20 @@ fn attempt(
             return None;
         }
         let key = quarantine::file_key(&path).ok()??;
-        if expected_key.is_some_and(|expected| expected != key) {
+        let exact = expected_key.is_none_or(|expected| expected == key);
+        let proven = accept_healthy
+            && (exact || expected_key.is_some_and(|expected| proves_store_health(&path, expected)));
+        if !exact && !proven {
             return None;
         }
         if observe_store_health(&path, deadline) == ObservedStoreHealth::Healthy {
-            return (accept_healthy
-                && quarantine::file_key(&path).ok()?.as_deref() == Some(key.as_str()))
-            .then(|| quarantine::RecoveryOutcome {
-                reply: serde_json::json!({"status": "healthy"}),
-                verified_key: Some(key),
-            });
+            return (proven && quarantine::file_key(&path).ok()?.as_deref() == Some(key.as_str()))
+                .then(|| quarantine::RecoveryOutcome {
+                    reply: serde_json::json!({"status": "healthy"}),
+                    verified_key: Some(key),
+                });
         }
-        key
+        exact.then_some(key)?
     };
     if Instant::now() >= deadline {
         return None;

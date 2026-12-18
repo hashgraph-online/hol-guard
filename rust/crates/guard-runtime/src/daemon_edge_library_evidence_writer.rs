@@ -326,11 +326,13 @@ fn reply_outcome(reply: &[u8], request_id: &str, digest: &str) -> Result<Outcome
     {
         return Err("invalid_writer_reply");
     }
-    Ok(
-        serde_json::from_value(reply["payload"]["store_fatal"].clone())
-            .map(Outcome::Recover)
-            .unwrap_or(Outcome::Complete),
-    )
+    let fatal = &reply["payload"]["store_fatal"];
+    if fatal["recovery_owner"] == "resident" && fatal["store_key"].is_string() {
+        return Ok(Outcome::Complete);
+    }
+    Ok(serde_json::from_value(fatal.clone())
+        .map(Outcome::Recover)
+        .unwrap_or(Outcome::Complete))
 }
 
 #[cfg(test)]
@@ -528,12 +530,12 @@ mod tests {
 
     #[test]
     fn only_a_bound_writer_reply_can_request_store_recovery() {
-        let reply = serde_json::to_vec(&json!({
+        let mut result = json!({
             "schema": HOOK_EVIDENCE_WRITER_RESULT_SCHEMA,
             "request_id": "sent", "request_sha256": "digest", "status": "ok", "code": "ok",
             "payload": {"queued": true, "store_fatal": {"id": "fatal", "code": "error"}},
-        }))
-        .unwrap();
+        });
+        let reply = serde_json::to_vec(&result).unwrap();
         assert!(matches!(
             reply_outcome(&reply, "sent", "other"),
             Err("invalid_writer_reply")
@@ -545,6 +547,13 @@ mod tests {
         assert!(
             matches!(reply_outcome(&reply, "sent", "digest"), Ok(Outcome::Recover(fatal)) if fatal.id == "fatal")
         );
+        result["payload"]["store_fatal"]["store_key"] = json!("store");
+        result["payload"]["store_fatal"]["recovery_owner"] = json!("resident");
+        let reply = serde_json::to_vec(&result).unwrap();
+        assert!(matches!(
+            reply_outcome(&reply, "sent", "digest"),
+            Ok(Outcome::Complete)
+        ));
     }
 
     #[test]
