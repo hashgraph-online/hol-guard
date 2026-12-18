@@ -1,7 +1,7 @@
 """Public rule identifiers from the pinned Cisco Skill Scanner core catalog."""
 
-# Cisco AI Skill Scanner 2.0.12. Only the built-in analyzers and core packs
-# are configured by this integration. Review this catalog when updating the pin.
+# Cisco AI Skill Scanner 2.0.12 and 2.3.3. Only the built-in analyzers and core
+# packs are configured by this integration. Review this catalog when updating the pin.
 CISCO_SKILL_RULE_IDS = frozenset(
     {
         # Core analyzers and report checks.
