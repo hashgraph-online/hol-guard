@@ -27,16 +27,17 @@ const REPLACEMENT_FILE: &str = "guard.db.recovery-replacement";
 const PLAN_LIMIT: u64 = 4096;
 const PLAN_VERSION: u8 = 1;
 
-pub(super) fn resume(guard_home: &Path) -> Result<Value, String> {
+pub(super) fn resume(guard_home: &Path, deadline: Instant) -> Result<Value, String> {
     let Ok(_gate) = try_recovery_storage_gate(guard_home) else {
         return Ok(json!({"status": "gate_unavailable"}));
     };
     let source = guard_home.join("guard.db");
-    match reconcile(guard_home)
+    match reconcile(guard_home, deadline)
         .map_err(|_| "sqlite_store_quarantine_reconcile_failed".to_owned())?
     {
         Reconciled::Installed(plan) => Ok(installed(&plan)),
-        Reconciled::Quarantined(plan) => install(guard_home, &source, plan),
+        Reconciled::Quarantined(plan) => install(guard_home, &source, plan, deadline),
+        Reconciled::AwaitingValidation => Ok(json!({"status": "unproven"})),
         Reconciled::Ready => Ok(json!({"status": "ready"})),
     }
 }
@@ -60,11 +61,12 @@ pub(super) fn quarantine(
     };
     let source = guard_home.join("guard.db");
     let target = guard_home.join(format!("guard.db.corrupt-{quarantine_id}"));
-    let interrupted =
-        reconcile(guard_home).map_err(|_| "sqlite_store_quarantine_reconcile_failed".to_owned())?;
+    let interrupted = reconcile(guard_home, deadline)
+        .map_err(|_| "sqlite_store_quarantine_reconcile_failed".to_owned())?;
     match interrupted {
         Reconciled::Installed(previous) => return Ok(installed(&previous)),
-        Reconciled::Quarantined(plan) => return install(guard_home, &source, plan),
+        Reconciled::Quarantined(plan) => return install(guard_home, &source, plan, deadline),
+        Reconciled::AwaitingValidation => return Ok(json!({"status": "unproven"})),
         Reconciled::Ready => {}
     }
     if Instant::now() >= deadline {
@@ -160,7 +162,7 @@ pub(super) fn quarantine(
         .and_then(|()| sync_directory(guard_home))
         .map_err(|_| "sqlite_store_quarantine_stage_failed".to_owned())?;
     move_store(&moves).map_err(|_| "sqlite_store_quarantine_move_failed".to_owned())?;
-    install(guard_home, &source, plan)
+    install(guard_home, &source, plan, deadline)
 }
 
 fn publishable_replacement(home: &Path, staged: &Path, deadline: Instant) -> Option<String> {
@@ -210,7 +212,12 @@ fn prepared_replacement(home: &Path, staged: &Path, deadline: Instant) -> Option
     Some(key)
 }
 
-fn install(home: &Path, source: &Path, mut plan: MovePlan) -> Result<Value, String> {
+fn install(
+    home: &Path,
+    source: &Path,
+    mut plan: MovePlan,
+    deadline: Instant,
+) -> Result<Value, String> {
     let journal_error = |_| "sqlite_store_quarantine_journal_failed".to_owned();
     sync_directory(home).map_err(journal_error)?;
     let staged = home.join(REPLACEMENT_FILE);
@@ -219,15 +226,32 @@ fn install(home: &Path, source: &Path, mut plan: MovePlan) -> Result<Value, Stri
     }
     rename_no_replace(&staged, source)
         .map_err(|_| "sqlite_store_quarantine_install_failed".to_owned())?;
-    finish_install(home, source, &mut plan).map_err(journal_error)?;
-    Ok(installed(&plan))
+    if finish_install(home, source, &mut plan, deadline).map_err(journal_error)? {
+        Ok(installed(&plan))
+    } else {
+        Ok(json!({"status": "unproven"}))
+    }
 }
 
-fn finish_install(home: &Path, source: &Path, plan: &mut MovePlan) -> io::Result<()> {
+fn finish_install(
+    home: &Path,
+    source: &Path,
+    plan: &mut MovePlan,
+    deadline: Instant,
+) -> io::Result<bool> {
+    // Keep the identity-bound plan until this exact replacement opens and
+    // passes SQLite's health check under the recovery gate. Retrying does
+    // not need to stage a new database or move the original again.
+    if bounded_probe(source, deadline, Duration::ZERO) != State::Healthy
+        || Instant::now() >= deadline
+        || file_key(source)? != plan.replacement
+    {
+        return Ok(false);
+    }
     record_outcome(home, plan);
     finish_plan(home)?;
     plan.wal_enable_failed = enable_replacement_wal(source).is_none();
-    Ok(())
+    Ok(true)
 }
 
 /// Only change the published file's identity after the plan is durably gone.
@@ -350,12 +374,13 @@ enum Reconciled {
     Ready,
     Quarantined(MovePlan),
     Installed(MovePlan),
+    AwaitingValidation,
 }
 
 /// Reconcile an interrupted move while the exclusive gate is held. A database
 /// at the active name rolls its moved sidecars back. A database at the target
 /// name commits the move only when every original sidecar is already there.
-fn reconcile(home: &Path) -> io::Result<Reconciled> {
+fn reconcile(home: &Path, deadline: Instant) -> io::Result<Reconciled> {
     let pending = match open_storage_file(&home.join(PENDING_FILE), false) {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Reconciled::Ready),
@@ -410,8 +435,11 @@ fn reconcile(home: &Path) -> io::Result<Reconciled> {
         if file_key(&home.join(REPLACEMENT_FILE))?.is_some() {
             return Err(ErrorKind::InvalidData.into());
         }
-        finish_install(home, &source, &mut plan)?;
-        return Ok(Reconciled::Installed(plan));
+        return if finish_install(home, &source, &mut plan, deadline)? {
+            Ok(Reconciled::Installed(plan))
+        } else {
+            Ok(Reconciled::AwaitingValidation)
+        };
     }
     if committed {
         return Ok(Reconciled::Quarantined(plan));

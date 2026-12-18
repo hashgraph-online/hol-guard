@@ -188,7 +188,8 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
             if path != guard_home.join("guard.db") {
                 return Err(invalid());
             }
-            quarantine::resume(&guard_home)?
+            let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
+            quarantine::resume(&guard_home, deadline)?
         }
         _ => return Err(invalid()),
     };
