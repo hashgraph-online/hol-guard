@@ -1,0 +1,242 @@
+//! Run the removal ledger in the launcher, with a distinct resident call for
+//! each harness and no resubmission after an unanswered mutation.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+
+use super::progress::{
+    abandoned, finish, receipt, AbandonedWorkflow, FinishWorkflow, Progress, UnansweredTarget,
+};
+use super::{absolute, invalid};
+
+pub(crate) const FEATURE: &str = "native-hook-removal-controller-v1";
+const TARGET_TIMEOUT: Duration = Duration::from_secs(60);
+const TARGET_LOST: &str = "native hook removal result unavailable";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Controller {
+    workflow: Progress,
+    receipt_id: String,
+    home: String,
+    workspace: Option<String>,
+    guard_home: String,
+    transport: Option<Transport>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Transport {
+    resident_home: String,
+    context: Map<String, Value>,
+    facts: BTreeMap<String, Map<String, Value>>,
+}
+
+impl Controller {
+    fn validate(&self) -> Result<(), String> {
+        absolute(&self.home)?;
+        self.workspace.as_deref().map(absolute).transpose()?;
+        absolute(&self.guard_home)?;
+        let mut harnesses = self.workflow.initial_harnesses()?;
+        if self.receipt_id.len() != 32
+            || !self
+                .receipt_id
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err(invalid());
+        }
+        if let Some(transport) = &self.transport {
+            absolute(&transport.resident_home)?;
+            if transport.facts.len() != harnesses.len()
+                || !harnesses.all(|harness| transport.facts.contains_key(harness))
+                || transport.context.get("home") != Some(&json!(self.home))
+                || transport.context.get("workspace") != Some(&json!(self.workspace))
+                || transport.context.get("guard_home") != Some(&json!(self.guard_home))
+            {
+                return Err(invalid());
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn run(&self) -> Result<Value, String> {
+        self.validate()?;
+        let transport = self.transport.as_ref().ok_or_else(invalid)?;
+        self.drive(|harness, workflow| {
+            let mut fields = transport.facts.get(harness).ok_or_else(invalid)?.clone();
+            fields.extend([
+                ("op".to_owned(), json!("hook_removal_workflow")),
+                ("context".to_owned(), json!(transport.context)),
+                ("harness".to_owned(), json!(harness)),
+                ("workspace".to_owned(), json!(self.workspace)),
+                ("workflow".to_owned(), json!(workflow)),
+                ("workflow_receipt_id".to_owned(), json!(self.receipt_id)),
+            ]);
+            crate::context_assistance_client::runner_authority(
+                &transport.resident_home,
+                "harness_adapter",
+                Value::Object(fields),
+                TARGET_TIMEOUT,
+            )
+        })
+    }
+
+    fn drive(
+        &self,
+        mut dispatch: impl FnMut(&str, &Progress) -> Result<Value, String>,
+    ) -> Result<Value, String> {
+        let mut workflow = self.workflow.clone();
+        while let Some(harness) = workflow.next_harness() {
+            let answer = dispatch(harness, &workflow);
+            let recover = self.receipt_request(&workflow);
+            if let (Ok(answer), Ok(successor)) = (answer, receipt::acknowledged_successor(&recover))
+            {
+                if answer["workflow"] == json!(successor)
+                    && answer["next_harness"] == json!(successor.next_harness())
+                    && answer.get("next_harness").is_some()
+                {
+                    workflow = successor;
+                    continue;
+                }
+            }
+            let interrupted = receipt::InterruptedWorkflow {
+                interrupted_workflow: recover,
+                transport_error: TARGET_LOST.to_owned(),
+            };
+            let report = receipt::interrupted(&interrupted)
+                .or_else(|_| self.read_only_report(workflow, Some(TARGET_LOST)))?;
+            return Ok(json!({"report": report}));
+        }
+        let finished = FinishWorkflow {
+            workflow: workflow.clone(),
+            home: self.home.clone(),
+            workspace: self.workspace.clone(),
+            guard_home: self.guard_home.clone(),
+            transport_error: None,
+            advancement_error: None,
+            verify_report: false,
+        };
+        match finish(&finished) {
+            Ok(report) => Ok(json!({"report": report, "completed_workflow": workflow})),
+            Err(_) => Ok(json!({"report": self.read_only_report(workflow, None)?})),
+        }
+    }
+
+    /// An unanswered controller may have finished more than one target.
+    /// Observe all contiguous committed receipts without opening any new claims.
+    pub(super) fn recover(&self) -> Result<Value, String> {
+        self.validate()?;
+        if self.transport.is_some() {
+            return Err(invalid());
+        }
+        let mut workflow = self.workflow.clone();
+        while workflow.next_harness().is_some() {
+            let Ok(next) = receipt::acknowledged_successor(&self.receipt_request(&workflow)) else {
+                break;
+            };
+            workflow = next;
+        }
+        Ok(json!({"report": self.read_only_report(workflow, Some(TARGET_LOST))?}))
+    }
+
+    fn receipt_request(&self, workflow: &Progress) -> receipt::RecoverWorkflow {
+        receipt::RecoverWorkflow {
+            receipt_workflow: workflow.clone(),
+            receipt_id: self.receipt_id.clone(),
+            home: self.home.clone(),
+            workspace: self.workspace.clone(),
+            guard_home: self.guard_home.clone(),
+        }
+    }
+
+    fn read_only_report(&self, workflow: Progress, error: Option<&str>) -> Result<Value, String> {
+        let unanswered =
+            workflow
+                .next_harness()
+                .zip(error)
+                .map(|(harness, error)| UnansweredTarget {
+                    harness: harness.to_owned(),
+                    error: error.to_owned(),
+                });
+        abandoned(&AbandonedWorkflow {
+            abandoned_workflow: workflow,
+            guard_home: self.guard_home.clone(),
+            unanswered,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::hook_removal_sweep::tests::claude_settings;
+
+    #[test]
+    fn interrupted_controller_keeps_confirmed_backups_without_dispatching_the_tail() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let guard = temp.path().join("guard");
+        fs::create_dir(&guard).unwrap();
+        #[cfg(windows)]
+        crate::resident_state::protect_windows_private_path(&guard, true, &guard).unwrap();
+        let config = home.join(".claude/settings.json");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        let original = claude_settings().to_string();
+        fs::write(&config, &original).unwrap();
+        let targets = ["claude-code", "codex", "cursor"]
+            .map(|harness| json!({"harness": harness, "hook_count": 1, "reasons": []}));
+        let controller: Controller = serde_json::from_value(json!({
+            "receipt_id": "0123456789abcdef0123456789abcdef",
+            "home": home,
+            "guard_home": guard,
+            "workflow": {
+                "stamp": "20261217T000000Z",
+                "now": "2026-12-17T00:00:00+00:00",
+                "source": "default",
+                "targets": targets,
+            },
+        }))
+        .unwrap();
+
+        let mut dispatched = Vec::new();
+        let result = controller
+            .drive(|harness, workflow| {
+                dispatched.push(harness.to_owned());
+                let answer = crate::harness_adapter::dispatch(&json!({
+                    "op": "hook_removal_workflow",
+                    "harness": harness,
+                    "context": {"home": home, "guard_home": guard, "user_home": home, "probes": false},
+                    "workflow_receipt_id": controller.receipt_id,
+                    "workflow": workflow,
+                    "adapter_error": "fixture adapter unavailable",
+                }))?;
+                assert_eq!(answer["next_harness"], if harness == "claude-code" { "codex" } else { "cursor" });
+                if harness == "codex" {
+                    return Err(TARGET_LOST.to_owned());
+                }
+                Ok(answer)
+            })
+            .unwrap();
+        assert_eq!(dispatched, ["claude-code", "codex"]);
+        assert!(result.get("completed_workflow").is_none());
+        let report = &result["report"];
+        assert_eq!(report["status"], "partial");
+        assert_eq!(
+            report["harnesses"][1]["adapter_error"],
+            "fixture adapter unavailable"
+        );
+        assert_eq!(report["harnesses"][2]["adapter_uninstall"], "skipped");
+        let backup = report["backups"][0]["backup_path"].as_str().unwrap();
+        assert_eq!(fs::read_to_string(backup).unwrap(), original);
+        let recovered = controller.recover().unwrap();
+        assert_eq!(recovered["report"]["backups"], report["backups"]);
+        assert_eq!(recovered["report"]["harnesses"][1], report["harnesses"][1]);
+        assert_eq!(fs::read_to_string(backup).unwrap(), original);
+    }
+}
