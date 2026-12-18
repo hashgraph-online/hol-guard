@@ -5,7 +5,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-use super::reads::{NativeReads, ReadConfig};
+use super::reads::{NativeReads, ReadConfig, HEALTH_STORE_BUSY_MS};
 use crate::guard_store_cmd_maintenance::activity_args;
 use crate::policy_bundle_time::{from_isoformat, micros_to_utc_isoformat};
 
@@ -57,10 +57,17 @@ fn now_micros() -> Option<i64> {
     .ok()
 }
 
-pub(super) fn persistence_health(config: &ReadConfig, reads: &NativeReads) -> Option<Value> {
-    reads
-        .store_write(config, "get_command_activity_persistence_health", json!({}))
-        .ok()
+pub(super) fn persistence_health(
+    config: &ReadConfig,
+    reads: &NativeReads,
+    busy_ms: u64,
+) -> Option<Value> {
+    reads.store_read_within(
+        config,
+        "get_command_activity_persistence_health",
+        json!({}),
+        busy_ms,
+    )
 }
 
 /// Prove the real write path, roll back the probe row, and run one bounded batch.
@@ -123,7 +130,7 @@ pub(super) fn repair_if_degraded(config: &ReadConfig, reads: &NativeReads) {
     if !schedule.should_check(started) {
         return;
     }
-    let delay = persistence_health(config, reads)
+    let delay = persistence_health(config, reads, HEALTH_STORE_BUSY_MS)
         .zip(now_micros())
         .ok_or(())
         .and_then(|(health, now)| repair_delay(&health, now));

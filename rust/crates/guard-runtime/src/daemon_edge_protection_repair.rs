@@ -142,7 +142,7 @@ fn repair_daemon_registration(config: &ReadConfig, reads: &NativeReads, port: u6
 fn repair_command_evidence(config: &ReadConfig, reads: &NativeReads) -> Value {
     let repair = || {
         activity_repair::repair(config, reads)?;
-        let health = activity_repair::persistence_health(config, reads)?;
+        let health = activity_repair::persistence_health(config, reads, config.busy_timeout_ms)?;
         let active_error_count = health.get("active_error_count")?.as_u64()?;
         Some(json!({"unavailable": false, "active_error_count": active_error_count}))
     };

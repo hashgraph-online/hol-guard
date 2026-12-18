@@ -1,6 +1,34 @@
 use super::*;
 
 #[test]
+fn automatic_health_check_backs_off_when_the_store_is_locked() {
+    let home = tempfile::tempdir().unwrap();
+    let handshake = json!({
+        "schema": super::super::reads::HANDSHAKE_SCHEMA,
+        "auth_token": "repair-test",
+        "guard_home": home.path(),
+        "store_path": home.path().join("guard.db"),
+        "source": "default",
+        "busy_timeout_ms": 5_000,
+    });
+    let config = ReadConfig::from_line(&serde_json::to_vec(&handshake).unwrap()).unwrap();
+    let reads = NativeReads::new(None);
+    drop(crate::hook_evidence_store_gate::hold_storage_gate(home.path(), Duration::ZERO).unwrap());
+    let _gate = crate::hook_evidence_store_gate::try_exclusive_storage_gate(home.path()).unwrap();
+
+    let started = Instant::now();
+    repair_if_degraded(&config, &reads);
+
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(reads
+        .activity_repair_schedule
+        .lock()
+        .unwrap()
+        .next_attempt
+        .is_some());
+}
+
+#[test]
 fn healthy_reads_are_throttled_without_scheduling_a_repair() {
     let mut schedule = RepairSchedule::default();
     let start = Instant::now();

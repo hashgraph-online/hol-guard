@@ -43,6 +43,8 @@ use super::http::{parse_request, take_request, Request};
 use super::http::{HEAD_PEEK_WINDOW, MAX_BODY_BYTES};
 
 pub(super) const HANDSHAKE_SCHEMA: &str = "guard-daemon-edge-handshake.v1";
+/// How long a health read waits for a locked store.
+pub(super) const HEALTH_STORE_BUSY_MS: u64 = 200;
 /// The request headers the daemon names in its CORS answer.
 const CORS_ALLOW_HEADERS: &str =
     "Authorization, Content-Type, X-Guard-Dashboard-Session, X-Guard-Token";
