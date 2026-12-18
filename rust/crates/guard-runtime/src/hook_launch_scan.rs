@@ -70,7 +70,7 @@ struct Request {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Interpreter {
+pub(crate) struct Interpreter {
     /// The interpreter this Guard bakes into hook artifacts, or `None` when
     /// frozen: a frozen Guard has no Python install of its own, so every
     /// launcher that runs the Guard package through an interpreter belongs to
@@ -138,17 +138,17 @@ struct BatchRequest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Install {
-    harness: String,
+pub(crate) struct Install {
+    pub(crate) harness: String,
     /// The stored install manifest as JSON text, so its key order survives.
     #[serde(default)]
-    manifest_json: Option<String>,
+    pub(crate) manifest_json: Option<String>,
     /// Existing files a fresh install would rewrite that the manifest may
     /// not name.
     #[serde(default)]
-    extra_paths: Vec<String>,
+    pub(crate) extra_paths: Vec<String>,
     /// Whether the harness's live hooks verify (Grok: its hooks are ready).
-    hooks_ready: bool,
+    pub(crate) hooks_ready: bool,
 }
 
 /// Per harness: what the launch scan found and whether its hooks need a
@@ -157,42 +157,53 @@ struct Install {
 fn scan_installs(request: &BatchRequest) -> Result<Value, String> {
     let mut answers = Map::new();
     for install in &request.installs {
-        // A manifest that does not parse is this install's problem, not the
-        // batch's: its hooks get reinstalled and the rest still scan.
-        let (mut paths, unreadable) = match install.manifest_json.as_deref() {
-            Some(text) => match manifest_file_paths(text) {
-                Ok(paths) => (paths, false),
-                Err(_) => (Vec::new(), true),
-            },
-            None => (Vec::new(), false),
-        };
-        for extra in &install.extra_paths {
-            if !paths.contains(extra) {
-                paths.push(extra.clone());
-            }
-        }
-        let scanned = scan(&Request {
-            schema: SCHEMA.to_owned(),
-            paths,
-            runtime_digest: request.runtime_digest.clone(),
-            interpreter: Some(Interpreter {
-                current: request.interpreter.current.clone(),
-                launchers: request.interpreter.launchers.clone(),
-                guard_home: request.interpreter.guard_home.clone(),
-            }),
-        });
-        let stale_client =
-            scanned["stale_runtime"] == true || scanned["foreign_interpreter"] == true;
         answers.insert(
             install.harness.clone(),
-            json!({
-                "stale_runtime": scanned["stale_runtime"],
-                "foreign_interpreter": scanned["foreign_interpreter"],
-                "needs_repair": unreadable || stale_client || !install.hooks_ready,
-            }),
+            scan_install(
+                install,
+                request.runtime_digest.as_deref(),
+                &request.interpreter,
+            ),
         );
     }
     Ok(json!({ "installs": answers }))
+}
+
+/// Scan the manifest and the files a fresh install would rewrite in the same
+/// order as the batch command, so the repair owner can verify its own writes.
+pub(crate) fn scan_install(
+    install: &Install,
+    runtime_digest: Option<&str>,
+    interpreter: &Interpreter,
+) -> Value {
+    let (mut paths, unreadable) = match install.manifest_json.as_deref() {
+        Some(text) => match manifest_file_paths(text) {
+            Ok(paths) => (paths, false),
+            Err(_) => (Vec::new(), true),
+        },
+        None => (Vec::new(), false),
+    };
+    for extra in &install.extra_paths {
+        if !paths.contains(extra) {
+            paths.push(extra.clone());
+        }
+    }
+    let scanned = scan(&Request {
+        schema: SCHEMA.to_owned(),
+        paths,
+        runtime_digest: runtime_digest.map(str::to_owned),
+        interpreter: Some(Interpreter {
+            current: interpreter.current.clone(),
+            launchers: interpreter.launchers.clone(),
+            guard_home: interpreter.guard_home.clone(),
+        }),
+    });
+    let stale_client = scanned["stale_runtime"] == true || scanned["foreign_interpreter"] == true;
+    json!({
+        "stale_runtime": scanned["stale_runtime"],
+        "foreign_interpreter": scanned["foreign_interpreter"],
+        "needs_repair": unreadable || stale_client || !install.hooks_ready,
+    })
 }
 
 /// Every existing absolute file a manifest names, in manifest order, bounded.

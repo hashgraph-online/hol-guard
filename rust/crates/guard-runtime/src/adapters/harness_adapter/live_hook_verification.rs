@@ -87,7 +87,7 @@ fn asked(ctx: &Ctx, harness: &str, op: &str, fields: &Map<String, Value>) -> Opt
 /// Compute the readiness used for repair. Grok also requires its managed
 /// permission rules. A Pi-family proof can verify an older rendered
 /// extension, so verify the current rendering before leaving it in place.
-fn repair_readiness(
+pub(super) fn repair_readiness(
     verification: &Ctx,
     repair: &Ctx,
     harness: &str,

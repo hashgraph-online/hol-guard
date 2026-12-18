@@ -6,11 +6,11 @@ import json
 import sqlite3
 import sys
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .approvals import _live_hook_verification
 from .config import resolve_guard_home_for_user_home
 from .cursor_hook_ops import rebind_stale_cursor_hooks
 from .harness_context import HarnessContext
@@ -18,10 +18,7 @@ from .shim_refresh import refresh_stale_harness_shims
 from .shims import package_shim_dashboard_status, package_shim_status, repair_package_shims
 from .store import GuardStore
 
-_LAUNCH_SCAN_TIMEOUT_SECONDS = 10.0
-_LAUNCH_SCAN_FEATURE = "native-hook-launch-scan-v2"
 _LAUNCH_SCAN_LAUNCHERS_FEATURE = "native-hook-launch-scan-launchers-v1"
-_LAUNCH_SCAN_OUTPUT_LIMIT = 64 * 1024
 _REPORT_FEATURE = "native-guard-repair-report-v1"
 _REPORT_TIMEOUT_SECONDS = 10.0
 _REPORT_OUTPUT_LIMIT = 64 * 1024
@@ -110,27 +107,6 @@ def _current_durable_runtime_digest() -> str | None:
     return status.identity.sha256
 
 
-def _planned_artifact_paths(harness: str, context: HarnessContext) -> tuple[Path, ...]:
-    """Read the native plan's changed paths to include in the launch scan."""
-    from .native_harness_client import ask, canonical_harness
-    from .native_install_facts import install_facts
-    from .native_transition_files import PUBLISH_TIMEOUT_SECONDS
-
-    try:
-        name = canonical_harness(harness)
-        answer = ask(
-            "repair_artifact_paths",
-            context,
-            harness=name,
-            timeout_seconds=PUBLISH_TIMEOUT_SECONDS,
-            **install_facts(context, (name,)),
-        )
-    except (OSError, RuntimeError, TypeError, ValueError, KeyError):
-        return ()
-    paths = answer.get("paths")
-    return tuple(Path(path) for path in paths if isinstance(path, str)) if isinstance(paths, list) else ()
-
-
 def current_guard_python() -> str | None:
     """The interpreter this process bakes into hook artifacts, or None when frozen.
 
@@ -169,176 +145,35 @@ def _scan_interpreter(guard_home: Path) -> dict[str, object]:
     return interpreter
 
 
-@dataclass(frozen=True, slots=True)
-class _ScanEntry:
-    harness: str
-    install: Mapping[str, object]
-    extra_paths: tuple[Path, ...]
-    hooks_ready: bool
-
-
-def _manifest_json(install: Mapping[str, object]) -> str | None:
-    manifest = install.get("manifest")
-    if not isinstance(manifest, Mapping):
-        return None
-    try:
-        return json.dumps(manifest)
-    except (TypeError, ValueError):
-        return None
-
-
-def _scan_installs(
-    entries: list[_ScanEntry],
-    *,
-    current_digest: str | None,
-    guard_home: Path,
-) -> dict[str, bool]:
-    """Which installs need their hooks reinstalled, from one ``hook_launch_scan.rs`` pass.
-
-    The runtime reads every file each install's manifest names, plus the files
-    a fresh install would rewrite, and reports an install whose launchers pin
-    an older runtime or run another Guard install's Python. A scan that never
-    answered is not a clean one: every install then counts as needing repair,
-    so a harness reports as failed rather than keeping a stale or foreign
-    launcher in place. A runtime that does not offer the scan (none installed
-    yet, or an older one mid-upgrade) skips it, since no reinstall could make
-    it answer; the installs' own hook checks decide alone.
-    """
-
-    if not entries:
-        return {}
-    from .mdm.runtime_request import runtime_answer, runtime_offers
-
-    answer = runtime_answer(
-        _LAUNCH_SCAN_FEATURE,
-        "hook-launch-scan",
-        {
-            "schema": "hook-launch-scan.v2",
-            "runtime_digest": current_digest,
-            "interpreter": _scan_interpreter(guard_home),
-            "installs": [
-                {
-                    "harness": entry.harness,
-                    "manifest_json": _manifest_json(entry.install),
-                    "extra_paths": [str(path) for path in entry.extra_paths],
-                    "hooks_ready": entry.hooks_ready,
-                }
-                for entry in entries
-            ],
-        },
-        output_limit=_LAUNCH_SCAN_OUTPUT_LIMIT,
-        timeout_seconds=_LAUNCH_SCAN_TIMEOUT_SECONDS,
-    )
-    installs = answer.get("installs") if answer is not None else None
-    if not isinstance(installs, Mapping):
-        if answer is None and not runtime_offers(_LAUNCH_SCAN_FEATURE):
-            return {entry.harness: not entry.hooks_ready for entry in entries}
-        return {entry.harness: True for entry in entries}
-    needs: dict[str, bool] = {}
-    for entry in entries:
-        verdict = installs.get(entry.harness)
-        needs[entry.harness] = not isinstance(verdict, Mapping) or verdict.get("needs_repair") is not False
-    return needs
-
-
 def repair_failing_managed_harness_hooks(
     store: GuardStore,
     *,
     home_dir: Path | None = None,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Repair active managed installs whose live hooks or owned artifacts are incomplete."""
-
-    installs: list[Mapping[str, object]] = list(store.list_managed_installs())
-    current_digest = _current_durable_runtime_digest()
-    repair_context = _runtime_context(store, home_dir=home_dir)
-    contexts: dict[str, tuple[HarnessContext, str | None]] = {}
-    entries: list[_ScanEntry] = []
-    for install in installs:
-        harness = install.get("harness")
-        if not isinstance(harness, str) or install.get("active") is not True:
-            continue
-        stored_workspace = install.get("workspace")
-        workspace = stored_workspace if isinstance(stored_workspace, str) and stored_workspace else None
-        context = replace(
-            repair_context,
-            workspace_dir=Path(workspace).expanduser().resolve() if workspace is not None else None,
-            workspace_override_explicit=workspace is not None,
-        )
-        contexts[harness] = (context, workspace)
-        entries.append(
-            _ScanEntry(
-                harness,
-                install,
-                _planned_artifact_paths(harness, context),
-                False,
-            )
-        )
-    if not entries:
-        return (), ()
-    repair_workspaces = {harness: context.workspace_dir for harness, (context, _) in contexts.items()}
-    verified = _live_hook_verification(
-        installs, store, repair_context=repair_context, repair_workspaces=repair_workspaces
-    )
-    entries = [replace(entry, hooks_ready=verified.get(entry.harness) is True) for entry in entries]
-    guard_home = store.guard_home.resolve()
-    needs_repair = _scan_installs(entries, current_digest=current_digest, guard_home=guard_home)
-    candidates = [entry for entry in entries if needs_repair.get(entry.harness, True)]
-    if not candidates:
-        return (), ()
-    try:
-        applied = _reinstall_managed_hooks(
-            store, repair_context, [(entry.harness, *contexts[entry.harness]) for entry in candidates]
-        )
-    except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
-        applied = set()
-    failed: list[str] = []
-    reinstalled: list[_ScanEntry] = []
-    for entry in candidates:
-        if entry.harness not in applied:
-            failed.append(entry.harness)
-            continue
-        refreshed = store.get_managed_install(entry.harness)
-        if refreshed is None:
-            failed.append(entry.harness)
-            continue
-        reinstalled.append(replace(entry, install=refreshed))
-    if not reinstalled:
-        return (), tuple(failed)
-    refreshed_verified = _live_hook_verification(
-        [entry.install for entry in reinstalled],
-        store,
-        repair_context=repair_context,
-        repair_workspaces=repair_workspaces,
-    )
-    confirmed = [
-        replace(entry, hooks_ready=refreshed_verified.get(entry.harness) is True)
-        for entry in reinstalled
-    ]
-    still_needs = _scan_installs(confirmed, current_digest=current_digest, guard_home=guard_home)
-    repaired: list[str] = []
-    for entry in confirmed:
-        if still_needs.get(entry.harness, True):
-            failed.append(entry.harness)
-        else:
-            repaired.append(entry.harness)
-    order = [entry.harness for entry in entries]
-    return tuple(repaired), tuple(sorted(failed, key=order.index))
-
-
-def _reinstall_managed_hooks(
-    store: GuardStore,
-    context: HarnessContext,
-    candidates: list[tuple[str, HarnessContext, str | None]],
-) -> set[str]:
-    """Send the per-workspace process facts the native installer needs."""
+    """Send this process's rendering facts for native hook reconciliation."""
     from .cli.native_managed_install import managed_install_timeout
-    from .native_harness_client import ask, canonical_harness
+    from .codex_harness_client import live_hook_fields
+    from .native_harness_client import ask, canonical_harness, wire_context
     from .native_install_facts import install_facts
     from .native_owned import owner_request
 
+    context = _runtime_context(store, home_dir=home_dir)
+    installs = [install for install in store.list_managed_installs() if install.get("active") is True]
+    if not installs:
+        return (), ()
     targets: list[dict[str, object]] = []
     names: list[str] = []
-    for harness, scoped, workspace in candidates:
+    for install in installs:
+        harness = install.get("harness")
+        if not isinstance(harness, str):
+            continue
+        stored = install.get("workspace")
+        workspace = stored if isinstance(stored, str) and stored else None
+        scoped = replace(
+            context,
+            workspace_dir=Path(workspace).expanduser().resolve() if workspace is not None else None,
+            workspace_override_explicit=workspace is not None,
+        )
         try:
             name = canonical_harness(harness)
             facts = install_facts(scoped, (name,))
@@ -352,19 +187,31 @@ def _reinstall_managed_hooks(
             }
         )
         names.append(name)
-    if not targets:
-        return set()
+    verification = HarnessContext(home_dir=Path.home().resolve(), workspace_dir=None, guard_home=context.guard_home)
+    fields: dict[str, object] = {"verification_context": wire_context(verification)}
+    if "codex" in names:
+        with suppress(ImportError, OSError, RuntimeError, TypeError, ValueError):
+            fields["codex"], _ = live_hook_fields(verification)
+    if {"pi", "omp"}.intersection(names):
+        from .extension_runtime import extension_runtime
+
+        with suppress(OSError, RuntimeError, TypeError, ValueError, KeyError):
+            fields["runtime"] = extension_runtime()
     answer = ask(
-        "repair_managed_hooks",
+        "reconcile_managed_hooks",
         context,
         timeout_seconds=managed_install_timeout(names),
         **owner_request(context.guard_home, actor="managed.install"),
+        **fields,
         candidates=targets,
         now=datetime.now(timezone.utc).isoformat(),
         source=store.guard_source,
+        interpreter=_scan_interpreter(context.guard_home),
+        runtime_digest=_current_durable_runtime_digest(),
     )
-    reinstalled = answer.get("reinstalled")
-    return {name for name in reinstalled if isinstance(name, str)} if isinstance(reinstalled, list) else set()
+    if not isinstance(answer.get("repaired"), list) or not isinstance(answer.get("failed"), list):
+        raise ValueError("Native harness repair returned an invalid result")
+    return _names(answer["repaired"]), _names(answer["failed"])
 
 
 def reconcile_runtime_artifacts(

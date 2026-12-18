@@ -257,7 +257,7 @@ pub(super) fn adapter(op: &str, spec: &Spec, ctx: &Ctx, fields: &Map<String, Val
 pub(super) fn route(op: &str, ctx: &Ctx, fields: &Map<String, Value>) -> Option<KindResult> {
     Some(match op {
         "managed_install" => managed(ctx, fields),
-        "repair_managed_hooks" => super::managed_repair::reinstall(ctx, fields),
+        "reconcile_managed_hooks" => answer(super::managed_repair::reconcile(ctx, fields)),
         "repair_artifact_paths" => answer(super::repair_artifact_plan::paths(ctx, fields)),
         "hook_removal_target" => super::managed_hook_removal::run(ctx, fields),
         "hook_removal_workflow" => super::managed_hook_removal::workflow(ctx, fields),

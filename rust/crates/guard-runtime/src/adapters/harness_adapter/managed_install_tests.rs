@@ -129,7 +129,7 @@ fn a_managed_install_without_targets_records_nothing() {
 }
 
 #[test]
-fn managed_repair_refuses_rows_that_were_deactivated_or_moved_since_the_scan() {
+fn managed_hook_reconciliation_reports_only_active_rows_and_refuses_stale_facts() {
     let home = Home::new();
     let store =
         rusqlite::Connection::open(home.guard().join(crate::local_store_read::STORE_FILE_NAME))
@@ -145,20 +145,57 @@ fn managed_repair_refuses_rows_that_were_deactivated_or_moved_since_the_scan() {
         .unwrap();
     let answer = home.ask(
         "muse",
-        "repair_managed_hooks",
+        "reconcile_managed_hooks",
         owned(json!({
+            "verification_context": home.context(json!({"PATH": ""})),
+            "interpreter": {"current": null, "guard_home": home.guard()},
             "candidates": [
                 {"harness": "muse", "workspace": null, "facts": {"interpreter": interpreter()}},
                 {"harness": "antigravity", "workspace": "/old", "facts": {"interpreter": interpreter()}}
             ]
         })),
     );
-    assert_eq!(answer["reinstalled"], json!([]), "{answer}");
-    assert_eq!(answer["failed"], json!(["muse", "antigravity"]), "{answer}");
+    assert_eq!(answer["repaired"], json!([]), "{answer}");
+    assert_eq!(answer["failed"], json!(["antigravity"]), "{answer}");
+    assert!(journal(&home).is_empty());
     assert!(!home.guard().join("bin").exists());
-    assert!(!operations(&home)
-        .iter()
-        .any(|operation| operation == "write"));
+}
+
+#[test]
+fn managed_hook_reconciliation_verifies_the_installed_artifacts_and_is_idempotent() {
+    let home = Home::new();
+    fs::create_dir_all(home.guard().join("bin")).unwrap();
+    let store =
+        rusqlite::Connection::open(home.guard().join(crate::local_store_read::STORE_FILE_NAME))
+            .unwrap();
+    store
+        .execute_batch(
+            "create table managed_installs (
+               harness text primary key, active integer not null, workspace text,
+               manifest_json text not null, updated_at text not null);
+             create table sync_state (
+               state_key text primary key, payload_json text not null, updated_at text);
+             insert into managed_installs values ('antigravity', 1, null, '{}', 't');",
+        )
+        .unwrap();
+    let request = owned(json!({
+        "verification_context": home.context(json!({"PATH": ""})),
+        "interpreter": {"current": "/opt/python/bin/python3", "guard_home": home.guard()},
+        "candidates": [
+            {"harness": "antigravity", "workspace": null, "facts": {
+                "interpreter": interpreter(), "transition": {"package_roots": [], "budget": null}
+            }}
+        ]
+    }));
+    let repaired = home.ask("antigravity", "reconcile_managed_hooks", request.clone());
+    assert_eq!(repaired["repaired"], json!(["antigravity"]), "{repaired}");
+    assert_eq!(repaired["failed"], json!([]), "{repaired}");
+    assert!(home.guard().join("bin/guard-antigravity").is_file());
+    let completed = journal(&home);
+    assert!(completed.iter().any(|line| line["operation"] == "write"));
+    let confirmed = home.ask("antigravity", "reconcile_managed_hooks", request);
+    assert_eq!(confirmed, json!({"repaired": [], "failed": []}));
+    assert_eq!(journal(&home), completed);
 }
 
 #[test]

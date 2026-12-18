@@ -15,11 +15,22 @@ use crate::hook_launch_scan::MANIFEST_MAX_PATHS;
 
 pub(super) fn paths(ctx: &Ctx, request: &Map<String, Value>) -> Step<Value> {
     let harness = request.get("harness").and_then(Value::as_str);
-    let Some(spec) = harness.and_then(resolve) else {
-        return Ok(json!({"paths": []}));
-    };
-    let files = installed_plan(spec, ctx, request).unwrap_or_default();
-    Ok(json!({"paths": changed_existing_paths(&files)}))
+    let paths = harness.map_or_else(Vec::new, |name| artifact_paths(name, ctx, request));
+    Ok(json!({"paths": paths}))
+}
+
+pub(super) fn artifact_paths(
+    harness: &str,
+    ctx: &Ctx,
+    request: &Map<String, Value>,
+) -> Vec<String> {
+    let files = resolve(harness)
+        .and_then(|spec| installed_plan(spec, ctx, request).ok())
+        .unwrap_or_default();
+    changed_existing_paths(&files)
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
 }
 
 fn changed_existing_paths(files: &[Value]) -> Vec<&str> {
