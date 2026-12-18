@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 from urllib.parse import urlsplit
 
+from .checks.security_secret_patterns import SECRET_PATTERNS
 from .plugin_release_evidence import public_http_host
 
 _SENSITIVE = re.compile(
-    r"\bbasic\s+[a-z0-9+/]{12,}|\b(?:authorization|bearer|password|(?:api|access|private)[ _-]?key|"
+    r"\bbearer\s+\S|\b(?:authorization|password|(?:api|access|private)[ _-]?key|"
     r"(?:access|refresh|auth)[ _-]?token|cookie|client[ _-]?secret|(?:user|system)[ _-]?prompt|"
-    r"(?:user|request)[ _-]?payload|prompt|payload|token|secret)\b(?:\s*:|\s+\S)"
+    r"(?:user|request)[ _-]?payload|prompt|payload|token|secret)\b\s*:"
     r"|(?:^|[^a-z0-9])(?:gh[pousr]_|github_pat_|npm_|sk[-_]|xox[baprs]-|AKIA|eyJ[\w-]{8,}\.)"
     r"|\b(?:localhost|(?:\d{1,3}\.){3}\d{1,3})\b"
     r"|\.(?:localhost|local|internal|lan|corp|home|arpa|onion)\b",
@@ -19,13 +22,26 @@ _SENSITIVE = re.compile(
 _REPO = re.compile(r"[\w-]+/[\w.-]+", re.ASCII)
 
 
+def _unsafe(text: str) -> bool:
+    if _SENSITIVE.search(text) or any(detector.pattern.search(text) for detector in SECRET_PATTERNS):
+        return True
+    for match in re.finditer(r"\bbasic\s+([A-Za-z0-9+/]+)", text, re.I):
+        encoded = match.group(1)
+        try:
+            if b":" in base64.b64decode(encoded + "=" * (-len(encoded) % 4), validate=True):
+                return True
+        except binascii.Error:
+            continue
+    return False
+
+
 def public_label(*values: object, fallback: str = "") -> str:
     """Choose a single display line, skipping structured values, paths and markup."""
     for value in values:
         if not isinstance(value, str) or len(value) > 512 or not value.isprintable():
             continue
         text = value.strip()
-        if not text or _SENSITIVE.search(text):
+        if not text or _unsafe(text):
             continue
         if re.fullmatch(r"[\w .,+'\u2019&()!?:#\u2013\u2014-]+", text):
             return text
@@ -33,7 +49,7 @@ def public_label(*values: object, fallback: str = "") -> str:
 
 
 def public_repository(value: object) -> str:
-    if not isinstance(value, str) or len(value) > 256 or not _REPO.fullmatch(value) or _SENSITIVE.search(value):
+    if not isinstance(value, str) or len(value) > 256 or not _REPO.fullmatch(value) or _unsafe(value):
         return ""
     return value if value.split("/")[1] not in {".", ".."} else ""
 
@@ -45,7 +61,7 @@ def public_link(value: object) -> str:
     parsed = urlsplit(value)
     if parsed.scheme != "https" or not re.fullmatch(r"[a-zA-Z0-9.-]+(?::[0-9]+)?", parsed.netloc):
         return ""
-    if _SENSITIVE.search(value) or any(c in value for c in "?#"):
+    if _unsafe(value) or any(c in value for c in "?#"):
         return ""
     if not re.fullmatch(r"[/a-zA-Z0-9._~-]*", parsed.path) or any(p in {".", ".."} for p in parsed.path.split("/")):
         return ""

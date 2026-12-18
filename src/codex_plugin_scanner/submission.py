@@ -138,12 +138,12 @@ def resolve_submission_metadata(
     repository = public_repository(github_repository)
     owner, _, name = repository.partition("/")
     # Never redirect a rejected destination to a different repository.
-    destination = (
-        (plugin_url or "").strip()
-        or manifest.get("repository")
-        or manifest.get("homepage")
-        or (f"{github_server_url.rstrip('/')}/{repository}" if repository else "")
-    )
+    destination = f"{github_server_url.rstrip('/')}/{repository}" if repository else ""
+    for candidate in (plugin_url, manifest.get("repository"), manifest.get("homepage")):
+        if candidate is None or (isinstance(candidate, str) and not candidate.strip()):
+            continue
+        destination = candidate.strip() if isinstance(candidate, str) else ""
+        break
     return SubmissionMetadata(
         plugin_name=public_label(
             plugin_name, interface_map.get("displayName"), manifest.get("name"), name, fallback="Plugin"

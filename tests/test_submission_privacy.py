@@ -97,6 +97,19 @@ def test_private_destination_never_changes_to_another_repository(tmp_path, url):
     assert metadata.plugin_url == ""
 
 
+@pytest.mark.parametrize("field", ["repository", "homepage"])
+def test_manifest_destination_accepts_surrounding_spaces(tmp_path, field):
+    _sample(tmp_path)
+    path = tmp_path / ".codex-plugin/plugin.json"
+    manifest = json.loads(path.read_text())
+    manifest["repository"] = "  "
+    manifest[field] = " https://github.com/example/plugin "
+    path.write_text(json.dumps(manifest))
+    scan = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+    metadata = resolve_submission_metadata(tmp_path, scan, github_repository="example/other")
+    assert metadata.plugin_url == "https://github.com/example/plugin"
+
+
 def test_direct_issue_and_registry_rebuild_public_fields(tmp_path):
     _sample(tmp_path)
     scan = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
@@ -151,3 +164,27 @@ def test_public_project_details_survive_projection():
     assert public_label("Outils de sécurité") == "Outils de sécurité"
     url = "https://github.com/example/password-manager/tree/main/skills"
     assert public_link(url) == url
+
+
+@pytest.mark.parametrize("prefix", ["glpat-", "xapp-", "xoxe-", "xoxr-", "xoxb-"])
+def test_provider_credentials_do_not_reach_public_exports(tmp_path, prefix):
+    credential = prefix + "s" * 20
+    _sample(tmp_path)
+    result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+    metadata = SubmissionMetadata(
+        plugin_name=credential,
+        plugin_url=f"https://github.com/example/{credential}",
+        description=f"New {credential}",
+        author=credential,
+        category=credential,
+    )
+    payload = build_submission_payload(metadata, result, source_repository=f"example/{credential}")
+    body = build_submission_issue_body(metadata, result, payload=payload)
+    assert credential not in json.dumps(payload) + body + build_submission_issue_title(metadata)
+
+
+@pytest.mark.parametrize(
+    "text", ["Prompt Engineering Toolkit", "Password manager for teams", "A basic configuration helper"]
+)
+def test_ordinary_labels_are_preserved(text):
+    assert public_label(text) == text
