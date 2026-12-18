@@ -205,6 +205,44 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_path_final_lf_preserves_refusal_precedence() {
+        let input =
+            br#"{"schemaVersion":"guard.cli-surface.v1","commands":[{"path":["docs","list"]}]}"#;
+        let fresh = evaluate(&request("cli", input, cli_metadata())).unwrap();
+        let replay = |value: &Value| {
+            let bytes = serde_json::to_vec(value).unwrap();
+            evaluate(&request("snapshot", &bytes, Value::Null)).unwrap()
+        };
+        for field in ["flags", "optionsWithValues"] {
+            let mut snapshot = fresh["discovery"].clone();
+            snapshot["operations"][0][field] = json!(["--format\n"]);
+            assert_eq!(
+                replay(&snapshot)["error"]["code"],
+                "invalid_text",
+                "{field}"
+            );
+        }
+        let mut slug = fresh["discovery"].clone();
+        slug["metadata"]["slug"] = json!("fixture-docs\n");
+        assert_eq!(replay(&slug)["error"]["code"], "invalid_text");
+
+        let mut operation_id = fresh["discovery"].clone();
+        let id = operation_id["operations"][0]["id"].as_str().unwrap();
+        operation_id["operations"][0]["id"] = json!(format!("{id}\n"));
+        assert_eq!(replay(&operation_id)["error"]["code"], "operation_identity");
+
+        let mut snapshot = fresh["discovery"].clone();
+        snapshot["operations"][0]["path"][1] = json!("list\n");
+        let malformed = replay(&snapshot);
+        assert!(malformed.get("discovery").is_none());
+        assert_eq!(malformed["error"]["code"], "invalid_text");
+        snapshot["metadata"]["homepage"] = json!("http://example.invalid/notes");
+        assert_eq!(replay(&snapshot)["error"]["code"], "invalid_reference");
+        snapshot["metadata"]["unexpected"] = json!("note");
+        assert_eq!(replay(&snapshot)["error"]["code"], "invalid_contract");
+    }
+
+    #[test]
     fn fresh_metadata_is_canonical_and_replayable() {
         let input = br#"{"schemaVersion":"guard.cli-surface.v1","commands":[{"path":["list"]}]}"#;
         let mut metadata = cli_metadata();

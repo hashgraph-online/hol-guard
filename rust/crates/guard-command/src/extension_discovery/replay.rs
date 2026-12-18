@@ -44,8 +44,57 @@ pub(super) fn validate_snapshot_shape(value: &Value) -> Result<(), Diagnostic> {
     }
 }
 
+// Some strings match Python's dollar anchor before one terminal LF. These
+// are the only schema locations where that difference can survive the schema
+// lengths and reach a later diagnostic. Never use this to accept a document.
+fn terminal_lf_match(schema_path: &str, value: &Value) -> bool {
+    let Some(value) = value.as_str().and_then(|value| value.strip_suffix('\n')) else {
+        return false;
+    };
+    match schema_path {
+        "/properties/operations/items/properties/path/items/pattern" => {
+            crate::extension_discovery::grammar(value, 63, b"_.:+-")
+        }
+        "/properties/operations/items/properties/flags/items/pattern"
+        | "/properties/operations/items/properties/optionsWithValues/items/pattern" => {
+            crate::extension_discovery::option(value)
+        }
+        "/properties/operations/items/properties/id/pattern" => value
+            .strip_prefix("op-")
+            .or_else(|| value.strip_prefix("tool-"))
+            .is_some_and(|digits| {
+                digits.len() == 16
+                    && digits
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+            }),
+        "/properties/metadata/properties/slug/pattern" => {
+            value.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+                && value.split('-').all(|part| {
+                    !part.is_empty()
+                        && part
+                            .bytes()
+                            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+                })
+        }
+        _ => false,
+    }
+}
+
 pub fn replay_diagnostic(value: Value) -> Result<Value, Diagnostic> {
-    validate_snapshot_shape(&value)?;
+    let strict_shape = {
+        let mut errors = SCHEMA.iter_errors(&value).peekable();
+        let valid = errors.peek().is_none();
+        // Classify only the anchor discrepancy; all other schema errors keep
+        // priority and later checks still see the original unmodified input.
+        if !valid
+            && !errors
+                .all(|error| terminal_lf_match(&error.schema_path.to_string(), &error.instance))
+        {
+            return Err(Diagnostic::contract());
+        }
+        valid
+    };
     let root: Input = serde_json::from_value(value).map_err(|_| Diagnostic::contract())?;
     crate::extension_discovery::metadata::validate(&root.metadata)
         .map_err(|code| Diagnostic::metadata(code, root.metadata["kind"].as_str()))?;
@@ -102,6 +151,10 @@ pub fn replay_diagnostic(value: Value) -> Result<Value, Diagnostic> {
         // then checks the adapter and inventory size, then diagnoses collisions.
         evidence.insert(key, (row.evidence_sha256, row.hints));
         ops.push(intermediate);
+    }
+    // A diagnostic-only path can never produce an accepted snapshot.
+    if !strict_shape {
+        return Err(Diagnostic::contract());
     }
     let result = snapshot(Fixture {
         metadata: root.metadata,
