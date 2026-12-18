@@ -154,7 +154,8 @@ fn a_socket_used_only_for_address_helpers_names_no_client() {
         "import socket\nprint(socket.inet_pton(socket.AF_INET6, '::1'))\n",
         concat!(
             "import re\nimport socket\n\n",
-            "try:\n    from socket import inet_pton\nexcept ImportError:\n    inet_pton = None\n\n",
+            "try:\n    from socket import inet_pton\nexcept ImportError:\n",
+            "    def inet_pton(family, host):\n        raise ValueError(host)\n\n",
             "def parse_host(host):\n",
             "    \"\"\"Parse a host.\n\n    >>> parse_host('[::1]') == (socket.AF_INET6, '::1')\n",
             "    True\n\n    Uses :mod:`socket` constants.\n    \"\"\"\n",
@@ -165,6 +166,8 @@ fn a_socket_used_only_for_address_helpers_names_no_client() {
         "from socket import inet_aton\nprint(inet_aton('127.0.0.1'))\n",
         "from socket import (\n    AF_INET,\n    inet_ntop,\n)\nprint(inet_ntop(AF_INET, b'\\x7f\\0\\0\\1'))\n",
         "import socket\nfamily = socket.AF_UNSPEC  # any family\n",
+        "import socket\nprint(socket.inet_pton (socket.AF_INET6, '::1'))\n",
+        "from socket import inet_aton\nprint(inet_aton ('127.0.0.1'))\n",
     ] {
         assert!(!python_network(code), "{code:?}");
         assert!(!python_names_network(code), "{code:?}");
@@ -181,5 +184,20 @@ fn a_socket_used_only_for_address_helpers_names_no_client() {
         let named = !code.contains("getattr");
         assert!(python_network(code), "{code:?}");
         assert_eq!(python_names_network(code), named, "{code:?}");
+    }
+    // Socket code in a string a runner executes, a pure name passed around
+    // as a value, and a name already spelled like the rename keep counting.
+    for code in [
+        concat!(
+            "import socket\nimport timeit\nsocket.gethostname()\n",
+            "timeit.timeit(\"socket.socket().connect(('127.0.0.1', 80))\", ",
+            "setup=\"import socket\", number=1)\n",
+        ),
+        "import socket\nimport timeit\nsocket.gethostname()\ntimeit.timeit('s.connect(a)', setup='from socket import socket as s')\n",
+        "from socket import inet_aton, inet_ntoa\npacked = inet_aton('127.0.0.1')\ncallback = inet_ntoa\n",
+        "from socket import inet_aton, inet_ntoa\npacked = inet_aton('127.0.0.1')\n",
+        "import socket\nimport socket_pure\nprint(socket.gethostname())\n",
+    ] {
+        assert!(python_network(code), "{code:?}");
     }
 }

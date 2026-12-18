@@ -43,7 +43,7 @@ const PURE_SOCKET_CONSTANTS: &str = "AF_INET6|AF_INET|AF_UNSPEC";
 /// `socket.<name>`, not reached through another name (`x.socket.inet_pton(`).
 static SOCKET_PURE_USE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
-        r"(^|[^\w.])socket\.((?:{PURE_SOCKET_CALLS})\(|(?:{PURE_SOCKET_CONSTANTS})\b)"
+        r"(^|[^\w.])socket\.((?:{PURE_SOCKET_CALLS})[ \t]*\(|(?:{PURE_SOCKET_CONSTANTS})\b)"
     ))
     .unwrap()
 });
@@ -59,15 +59,26 @@ static SOCKET_PURE_FROM: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-/// A pure name used on its own, as `from socket import` leaves it.
-static BARE_PURE_USE: LazyLock<Regex> = LazyLock::new(|| {
+static SOCKET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bsocket\b").unwrap());
+
+/// A pure name imported by a `from socket import` line.
+static PURE_NAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
-        r"(^|[^\w.])(?:(?:{PURE_SOCKET_CALLS})\(|(?:{PURE_SOCKET_CONSTANTS})\b)"
+        r"\b(?:{PURE_SOCKET_CALLS}|{PURE_SOCKET_CONSTANTS})\b"
     ))
     .unwrap()
 });
 
-static SOCKET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bsocket\b").unwrap());
+/// `socket` written as code anywhere, strings included: an attribute, a call,
+/// an index, an import or an alias. A string handed to a runner such as
+/// `timeit` runs as code without any dynamic lookup, so these keep counting
+/// there; prose such as ":mod:`socket` constants" in a docstring does not.
+static SOCKET_AS_CODE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"\bsocket\b[ \t]*[.(\[]|\b(?:import|from)\s+socket\b|\bsocket\s+as\b|\bsocket_pure\b",
+    )
+    .unwrap()
+});
 
 /// Ways to reach a module without naming it in an import: `__import__` of
 /// `urllib.parse` returns the `urllib` package itself, a module table or
@@ -205,8 +216,10 @@ fn set_aside_pure_socket(code: &str) -> Cow<'_, str> {
     let Some(text) = executable_text(code) else {
         return code.into();
     };
-    let imported_use = SOCKET_PURE_FROM.is_match(&text)
-        && BARE_PURE_USE.is_match(&SOCKET_PURE_FROM.replace_all(&text, ""));
+    if SOCKET_AS_CODE.is_match(&strip_socket_code(code)) {
+        return code.into();
+    }
+    let imported_use = SOCKET_PURE_FROM.is_match(&text) && imported_names_used(&text);
     if !SOCKET_PURE_USE.is_match(&text) && !imported_use {
         return code.into();
     }
@@ -234,6 +247,48 @@ fn set_aside_pure_socket(code: &str) -> Cow<'_, str> {
         Some(left) if !SOCKET.is_match(&left) => renamed.into(),
         _ => code.into(),
     }
+}
+
+/// `code` with the `socket` mentions this module renames removed, so what
+/// [`SOCKET_AS_CODE`] finds is a mention left over: in a string a runner
+/// executes, or in code. A name already spelled `socket_pure` counts as left
+/// over, since the rename would hide an alias of that name.
+fn strip_socket_code(code: &str) -> String {
+    let mut out = code.to_owned();
+    for _ in 0..MAX_PASSES {
+        let next = SOCKET_IMPORT.replace_all(&out, "${1}${2}");
+        let next = SOCKET_PURE_FROM.replace_all(&next, "${1}${2}");
+        let next = SOCKET_PURE_USE.replace_all(&next, "${1}${2}");
+        if next == out {
+            break;
+        }
+        out = next.into_owned();
+    }
+    out
+}
+
+/// Every name a `from socket import` line in `text` brings in is used, and
+/// a function among them only where it is called (`def` of a fallback with
+/// the same name counts as a call shape too). An unused name, or a function
+/// passed around as a value (`callback = inet_ntoa`), keeps the import
+/// counting as network use.
+fn imported_names_used(text: &str) -> bool {
+    let rest = SOCKET_PURE_FROM.replace_all(text, "");
+    SOCKET_PURE_FROM.find_iter(text).all(|line| {
+        PURE_NAME
+            .find_iter(&line.as_str()[line.as_str().find("import").unwrap_or(0)..])
+            .all(|name| name_used(&rest, name.as_str()))
+    })
+}
+
+fn name_used(rest: &str, name: &str) -> bool {
+    let mention = Regex::new(&format!(r"(?:^|[^\w.]){name}\b")).unwrap();
+    let mentions = mention.find_iter(rest).count();
+    if !PURE_SOCKET_CALLS.split('|').any(|call| call == name) {
+        return mentions > 0;
+    }
+    let call = Regex::new(&format!(r"(?:^|[^\w.]){name}[ \t]*\(")).unwrap();
+    mentions > 0 && call.find_iter(rest).count() == mentions
 }
 
 #[cfg(test)]
