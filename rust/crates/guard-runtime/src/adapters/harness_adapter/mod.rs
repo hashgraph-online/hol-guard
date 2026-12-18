@@ -110,6 +110,7 @@ mod grok_install;
 mod grok_protection_checks;
 mod grok_update;
 mod guard_shim;
+mod guard_shim_refresh;
 mod guard_shim_text;
 mod hermes;
 mod hermes_config;
