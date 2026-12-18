@@ -40,19 +40,24 @@ def test_preserves_uncertain_environment_checks(source):
     assert _absence_check(source) is None
 
 
-@pytest.mark.parametrize("case", ["clean", "independent", "other", "failed", "invalid", "changed", "remote", "partial"])
+@pytest.mark.parametrize(
+    "case",
+    ["clean", "independent", "other", "failed", "invalid", "changed", "remote", "partial", "severity", "unknown"],
+)
 def test_only_confirmed_absence_is_cleared(tmp_path, case):
     path = tmp_path / "service.py"
     path.write_text(SOURCE)
     seen = []
 
-    def finding(rule):
-        return SimpleNamespace(severity="high", details={"raw_response": {"rule": rule}})
+    def finding(rule, severity="high"):
+        return SimpleNamespace(severity=severity, details={"raw_response": {"rule": rule}})
 
     class Analyzer:
         async def analyze(self, content, metadata):
             seen.append(content)
             if len(seen) == 1:
+                if case == "unknown":
+                    return [finding("unrecognized_a"), finding("credential_harvesting")]
                 if case == "other":
                     return [finding("code_execution"), finding("credential_harvesting")]
                 return [finding("system_manipulation"), finding("credential_harvesting")]
@@ -62,6 +67,10 @@ def test_only_confirmed_absence_is_cleared(tmp_path, case):
                 return [None]
             if case == "changed":
                 return [finding("prompt_injection")]
+            if case == "severity":
+                return [finding("system_manipulation", "low")]
+            if case == "unknown":
+                return [finding("unrecognized_b")]
             if case == "independent":
                 return [finding("system_manipulation")]
             return []
@@ -82,4 +91,4 @@ def test_only_confirmed_absence_is_cleared(tmp_path, case):
         assert findings[0].rule_id == "CISCO-MCP-CODE-EXECUTION"
     if case == "independent":
         assert findings[0].rule_id == "CISCO-MCP-SYSTEM-MANIPULATION"
-    assert bool(gaps) == (case in {"failed", "invalid", "changed"})
+    assert bool(gaps) == (case in {"failed", "invalid", "changed", "severity", "unknown"})

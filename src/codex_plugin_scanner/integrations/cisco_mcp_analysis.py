@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Protocol
 
-from ..models import Finding
+from ..models import Finding, severity_from_value
 from .cisco_mcp_inputs import InputCoverage, StaticScanTarget
 from .cisco_mcp_report import _empty_counts, _extract_rule_id, _normalize_finding
 from .mcp_stdio import has_source_encoding, mask_stdio_start
@@ -82,8 +82,13 @@ async def _confirm_environment(
     confirmed = await analyzer.analyze(masked, metadata.copy())
     if not isinstance(confirmed, list | tuple) or not all(_valid_severity(x) for x in confirmed):
         raise ValueError("invalid confirmation")
-    remaining = {_extract_rule_id(getattr(item, "details", {}), "yara") for item in confirmed}
-    if not remaining <= ids or len(remaining) != len(confirmed):
+    # Unknown rules share a fallback ID and cannot establish a match.
+    original = {item.rule_id: item.severity for item in candidates}
+    remaining = {
+        _extract_rule_id(getattr(item, "details", {}), "yara"): severity_from_value(str(getattr(item, "severity", "")))
+        for item in confirmed
+    }
+    if "CISCO-MCP-SCANNER" in ids or len(remaining) != len(confirmed) or not remaining.items() <= original.items():
         raise ValueError("inconsistent confirmation")
     return [item for item in candidates if item.rule_id not in _ENV_RULES or item.rule_id in remaining]
 
