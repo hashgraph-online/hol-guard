@@ -216,6 +216,20 @@ connections as lowercase origins with explicit ports such as
 `tcp://example.invalid:8080`, and file reads and writes as lowercase SHA-256
 hex digests of exact relative paths. Never infer activity from arguments.
 
+For child processes and environment reads, report up to 32 names each in
+`child_programs` and `environment_reads`. Measure successful child launches
+and actual reads in the trusted collector. An inherited environment alone
+does not establish a read. Never include arguments, paths or variable values.
+If a group exceeds the limit, fail collection instead of truncating it.
+
+In the server entry, `"subprocesses": ["render"]` and
+`"environmentVariables": ["RENDER_THEME"]` declare exact names for this
+local comparison. A program name match says nothing about binary identity.
+An empty list disclaims that activity. An omitted list or a name the
+scanner redacts leaves the comparison unknown. The result includes
+`processes` or `environment` only when the collector observed that activity.
+The comparison never returns the names or their values.
+
 For this local comparison, the server entry can include optional `read`
 and `write` path lists and an `endpoints` list of exact TCP or HTTPS
 origins. These are scanner conventions. Both path lists are needed to

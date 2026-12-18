@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from .mcp_write_verification import WriteSession
 
 _SCHEMA = "guard.scanner-runtime-comparison.v1"
-Category = Literal["calls", "egress", "files", "writes"]
+Category = Literal["calls", "egress", "files", "writes", "processes", "environment"]
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -30,9 +30,11 @@ class ObservedEffects:
     file_reads: tuple[str, ...] = ()
     file_writes: tuple[str, ...] = ()
     write_confirmed: bool = False
+    child_programs: tuple[str, ...] = ()
+    environment_reads: tuple[str, ...] = ()
 
 
-def _checked_reply(answer: dict[str, object] | None) -> dict[str, object] | None:
+def _checked_reply(answer: dict[str, object] | None, effects_seen: ObservedEffects) -> dict[str, object] | None:
     """Reject unexpected fields even on a local runtime response."""
     if not answer or answer.get("schema") != _SCHEMA:
         return None
@@ -50,7 +52,12 @@ def _checked_reply(answer: dict[str, object] | None) -> dict[str, object] | None
     if set(answer) != {"schema", "status", "effects"} or not isinstance(effects, dict):
         return None
     fields = cast(dict[str, object], effects)
-    if set(fields) != {"calls", "egress", "files", "writes"}:
+    required = {"calls", "egress", "files", "writes"}
+    if effects_seen.child_programs:
+        required.add("processes")
+    if effects_seen.environment_reads:
+        required.add("environment")
+    if set(fields) != required:
         return None
     states = tuple(fields.values())
     if any(value not in ("unknown", "unobserved", "matched", "undeclared") for value in states):
@@ -78,6 +85,13 @@ def compare_runtime_effects(
     A trusted host must supply the package summary for the measured scan and the bytes
     it actually launched. This API provides no attestation or permission to execute.
     """
+    # Send empty lists during preflight too. Older readers reject the new
+    # fields before the collector opens a session for an extended manifest.
+    activity: dict[str, tuple[str, ...]] = {}
+    if effects.child_programs or (release_targets and "subprocesses" in release_targets):
+        activity["childPrograms"] = effects.child_programs
+    if effects.environment_reads or (release_targets and "environmentVariables" in release_targets):
+        activity["environmentReads"] = effects.environment_reads
     answer = runtime_answer(
         "native-scanner-runtime-comparison-v1",
         "scanner-runtime-comparison",
@@ -95,12 +109,13 @@ def compare_runtime_effects(
             "fileReads": effects.file_reads,
             "fileWrites": effects.file_writes,
             "writeConfirmed": effects.write_confirmed,
+            **activity,
         },
         output_limit=1024,
         timeout_seconds=5,
         bounded_input=True,
     )
-    return _checked_reply(answer)
+    return _checked_reply(answer, effects)
 
 
 async def compare_disposable_write(
