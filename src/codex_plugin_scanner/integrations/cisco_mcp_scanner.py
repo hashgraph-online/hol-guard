@@ -8,7 +8,7 @@ import json
 import os
 import sys
 import tempfile
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from importlib import metadata as importlib_metadata
 from importlib.machinery import ModuleSpec
 from importlib.metadata import Distribution
@@ -66,11 +66,14 @@ _CISCO_MCP_SUBPROCESS_SNIPPET = """
 from pathlib import Path
 import json
 import sys
-from codex_plugin_scanner.integrations.cisco_mcp_scanner import _run_cisco_mcp_scan_in_process, _summary_payload
+from codex_plugin_scanner.integrations.cisco_mcp_scanner import (
+    _load_worker_components, _run_cisco_mcp_scan_in_process, _summary_payload,
+)
 
 config_path = Path(sys.argv[3]) if sys.argv[3] else None
 summary = _run_cisco_mcp_scan_in_process(
-    Path(sys.argv[1]), mode=sys.argv[2], timeout_seconds=None, config_path=config_path
+    Path(sys.argv[1]), mode=sys.argv[2], timeout_seconds=None, config_path=config_path,
+    component_loader=_load_worker_components,
 )
 Path(sys.argv[4]).write_text(json.dumps(_summary_payload(summary)), encoding="utf-8")
 """.strip()
@@ -134,6 +137,52 @@ def _run_cisco_mcp_scan_isolated(
         )
     finally:
         output_path.unlink(missing_ok=True)
+
+
+def _load_worker_components(plugin_dir: Path) -> dict[str, _CiscoAnalyzerFactory]:
+    """Load the pinned local analyzer in a fresh, single-use scanner process."""
+    if getattr(sys, "frozen", False) or any(os.environ.get(key) for key in _CISCO_MCP_SECRET_ENV_NAMES):
+        return _load_mcp_scanner_components(blocked_root=plugin_dir)
+    distribution = importlib_metadata.distribution("cisco-ai-mcp-scanner")
+    if distribution.version != "4.8.1" or not any(
+        str(file).replace("\\", "/") == "mcpscanner/__init__.py" for file in distribution.files or ()
+    ):
+        return _load_mcp_scanner_components(blocked_root=plugin_dir)
+    spec = _distribution_module_spec(distribution, "mcpscanner")
+    if spec is None or not spec.origin or not spec.submodule_search_locations:
+        return _load_mcp_scanner_components(blocked_root=plugin_dir)
+    if not _spec_outside_blocked_root(spec, plugin_dir):
+        raise ImportError("Scanner package inside scan target")
+    root = Path(spec.origin).parent.resolve()
+    # The SDK imports its API server and model clients from all three package
+    # initializers. Keep the real package specs for resource resolution while
+    # importing just the local analyzer and its dependencies in this child.
+    packages = [spec]
+    analyzer_path = root / "core" / "analyzers" / "yara_analyzer.py"
+    if not analyzer_path.is_file() or analyzer_path.resolve() != analyzer_path:
+        raise ImportError("Invalid local analyzer path")
+    for name in ("core", "core.analyzers"):
+        path = root.joinpath(*name.split("."), "__init__.py")
+        if not path.is_file() or path.resolve() != path:
+            raise ImportError("Invalid scanner package path")
+        package = importlib.util.spec_from_file_location(f"mcpscanner.{name}", path)
+        if package is None:
+            raise ImportError("Missing scanner package")
+        packages.append(package)
+    if any(name == "mcpscanner" or name.startswith("mcpscanner.") for name in sys.modules):
+        raise ImportError("Scanner modules already loaded in worker")
+    for package in packages:
+        sys.modules[package.name] = importlib.util.module_from_spec(package)
+    analyzer_spec = importlib.util.spec_from_file_location("mcpscanner.core.analyzers.yara_analyzer", analyzer_path)
+    if analyzer_spec is None or analyzer_spec.loader is None:
+        raise ImportError("Missing local analyzer module")
+    module = importlib.util.module_from_spec(analyzer_spec)
+    sys.modules[analyzer_spec.name] = module
+    analyzer_spec.loader.exec_module(module)
+    factory = getattr(module, "YaraAnalyzer", None)
+    if not _is_analyzer_factory(factory):
+        raise ImportError("Missing local analyzer")
+    return {"YaraAnalyzer": factory}
 
 
 def _load_mcp_scanner_components(*, blocked_root: Path | None = None) -> dict[str, _CiscoAnalyzerFactory]:
@@ -357,6 +406,8 @@ def _run_cisco_mcp_scan_in_process(
     mode: str = "auto",
     timeout_seconds: float | None = DEFAULT_CISCO_MCP_TIMEOUT_SECONDS,
     config_path: Path | None = None,
+    *,
+    component_loader: Callable[[Path], dict[str, _CiscoAnalyzerFactory]] | None = None,
 ) -> CiscoMcpScanSummary:
     """Run Cisco MCP scanner static analysis when available."""
 
@@ -379,9 +430,13 @@ def _run_cisco_mcp_scan_in_process(
         )
     try:
         try:
-            components = _load_mcp_scanner_components(blocked_root=plugin_dir)
+            components = (
+                component_loader(plugin_dir)
+                if component_loader
+                else _load_mcp_scanner_components(blocked_root=plugin_dir)
+            )
         except TypeError as exc:
-            if "blocked_root" not in str(exc):
+            if component_loader or "blocked_root" not in str(exc):
                 raise
             components = _load_mcp_scanner_components()
     except ImportError:

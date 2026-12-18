@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.integrations import cisco_mcp_scanner
 from codex_plugin_scanner.integrations.cisco_skill_scanner import CiscoIntegrationStatus
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.scanner import scan_plugin
@@ -41,6 +42,21 @@ def cisco_mcp_installed() -> None:
         importlib_metadata.distribution("cisco-ai-mcp-scanner")
     except importlib_metadata.PackageNotFoundError:
         pytest.skip("cisco-ai-mcp-scanner is not installed in this environment")
+
+
+@pytest.mark.usefixtures("cisco_mcp_installed")
+def test_local_worker_matches_full_sdk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in cisco_mcp_scanner._CISCO_MCP_SECRET_ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / ".mcp.json").write_text('{"mcpServers":{"sample":{"command":"python","args":["server.py"]}}}')
+    (tmp_path / "server.py").write_text('import os, sys\nprint(os.environ["SAMPLE_SETTING"])\nsys.stdin.read()\n')
+
+    worker = cisco_mcp_scanner.run_cisco_mcp_scan(tmp_path)
+    full = cisco_mcp_scanner._run_cisco_mcp_scan_in_process(tmp_path)
+    assert worker.status == CiscoIntegrationStatus.ENABLED
+    assert not worker.analyzer_gaps
+    assert "CISCO-MCP-CREDENTIAL-HARVESTING" in {finding.rule_id for finding in worker.findings}
+    assert cisco_mcp_scanner._summary_payload(worker) == cisco_mcp_scanner._summary_payload(full)
 
 
 @pytest.mark.usefixtures("cisco_mcp_installed")
