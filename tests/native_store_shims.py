@@ -80,6 +80,26 @@ def record_command_activity(
     )
 
 
+def probe_command_activity_persistence(
+    store: GuardStore,
+    evidence: CommandActivityEvidence,
+    *,
+    shadow: CommandShadowObservation | None = None,
+    shadow_evaluation_succeeded: bool = True,
+) -> None:
+    """Exercise and roll back the command and shadow write path for the vectors."""
+
+    _validate_command_activity_write(evidence, shadow)
+    store._native_store_call(
+        "probe_command_activity_persistence",
+        {
+            "evidence": evidence_wire(evidence),
+            "shadow": shadow_wire(shadow),
+            "shadow_evaluation_succeeded": shadow_evaluation_succeeded,
+        },
+    )
+
+
 def _validate_command_activity_write(
     evidence: CommandActivityEvidence,
     shadow: CommandShadowObservation | None,
