@@ -80,6 +80,7 @@
     "omp-native-shell-inline-python-git-status": "On Linux the hook renders a policy reapproval notice on an ordinary call.",
     "omp-native-shell-inline-python-in-a-loop-or-group": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-inline-python-listing-then-clean-preview": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
+    "omp-native-shell-inline-python-socket-address-helpers": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-inline-python-urllib-parse": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-key-named-documentation-page": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-shell-nice-prefix-tests": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
