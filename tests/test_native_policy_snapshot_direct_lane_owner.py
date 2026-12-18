@@ -183,6 +183,21 @@ def test_writerless_daemon_keeps_the_legacy_evidence_binding(tmp_path: Path, clo
     publisher.enable_direct_evidence_drain(False)
 
 
+def test_writerless_daemon_binds_a_self_recovering_resident(tmp_path: Path, clock: list[int]) -> None:
+    publisher = _Publisher(tmp_path, 3)
+    features = ("hook-direct-evidence-scheduled-recovery-v1", "hook-direct-evidence-shutdown-recovery-v1")
+    snapshot = {"generation": 3, "policy_digest": "3" * 64}
+    consumer = (17, "a" * 32)
+    publisher.enable_direct_evidence_drain(True)
+    assert not publisher.native_evidence_consumer_enabled(features[:1])
+    assert publisher.native_evidence_consumer_enabled(features)
+    publisher._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=consumer, runtime_features=features)
+    assert _ack(publisher)["evidence_consumer"] == consumer[1]
+    publisher.enable_direct_evidence_drain(False)
+    publisher._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=consumer, runtime_features=features)
+    assert not publisher._direct_lane_ack_path().exists()
+
+
 @pytest.mark.parametrize(
     "readiness,consumer,lost_reply",
     [(False, False, False), (True, False, False), (True, True, False), (True, True, True)],

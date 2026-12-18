@@ -74,7 +74,7 @@ pub(crate) use registry::while_slot_busy;
 pub(crate) use registry::{
     acknowledge_current_drained_fatal, acknowledge_drained_fatal, drained_fatal,
     drained_writer_health, record_direct, record_drained, record_edge_activity,
-    record_edge_receipt, record_live_with_fatal, DrainedWriterHealth,
+    record_edge_receipt, record_live_with_fatal, refresh_corrupt_store_key, DrainedWriterHealth,
 };
 use registry::{canonical_home, slot, with_running, with_writer, ResidentWriter};
 

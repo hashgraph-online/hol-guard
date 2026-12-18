@@ -10,15 +10,19 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Protocol, cast
 
+from .resident_evidence_batch import decode_batch as _decode_batch
+
 EVIDENCE_BATCH_FEATURE = "hook-direct-evidence-batch-v1"
 EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-v1"
 WINDOWS_EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-windows-v1"
 EVIDENCE_HEALTH_FEATURE = "hook-direct-evidence-health-v1"
 EVIDENCE_HEALTH_ACK_FEATURE = "hook-direct-evidence-health-ack-v1"
+_EVIDENCE_RECOVERY_FEATURE = "hook-direct-evidence-recovery-v1"
+EVIDENCE_SCHEDULED_RECOVERY_FEATURE = "hook-direct-evidence-scheduled-recovery-v1"
+EVIDENCE_SHUTDOWN_RECOVERY_FEATURE = "hook-direct-evidence-shutdown-recovery-v1"
 _EVIDENCE_OBSERVATION_FEATURE = "hook-direct-evidence-observation-v1"
 _EVIDENCE_HEALTH_TRANSITION_FEATURE = "hook-direct-evidence-health-transition-v1"
 _EVIDENCE_POLL_FEATURE = "hook-direct-evidence-poll-v1"
-_DRAIN_SCHEMA = "guard-hook-direct-evidence-batch.v1"
 _DRAIN_INTERVAL_SECONDS = 0.25
 # While the queue stays empty the poll interval doubles up to this. Each poll
 # is a resident request, and on a loaded host a steady four a second keeps a
@@ -37,45 +41,6 @@ class _DrainHost(Protocol):
 
     @property
     def activity_writer(self) -> object | None: ...
-
-
-def _decode_batch(
-    output: bytes | None,
-    on_store_fatal: Callable[[str, dict[str, object], object], object] | None = None,
-) -> tuple[int, int, bool, bool] | None:
-    """Read the resident's aggregate commit diagnostics."""
-
-    if not output:
-        return None
-    try:
-        page = json.loads(output)
-    except (TypeError, ValueError):
-        return None
-    if not isinstance(page, dict) or page.get("schema") != _DRAIN_SCHEMA:
-        return None
-    record_count = page.get("record_count")
-    pages = page.get("pages")
-    more = page.get("more")
-    failed = page.get("failed")
-    epoch = page.get("epoch")
-    if (
-        not isinstance(record_count, int)
-        or isinstance(record_count, bool)
-        or record_count < 0
-        or not isinstance(pages, int)
-        or isinstance(pages, bool)
-        or pages < 0
-        or not isinstance(more, bool)
-        or not isinstance(failed, bool)
-        or not isinstance(epoch, str)
-        or not epoch
-    ):
-        return None
-    fatal = page.get("store_fatal")
-    if on_store_fatal is not None and isinstance(fatal, dict):
-        with suppress(Exception):
-            on_store_fatal(epoch, fatal, page.get("store_fatal_repair"))
-    return pages, record_count, more, failed
 
 
 def _counts(value: object) -> tuple[int, int, int] | None:
@@ -171,14 +136,26 @@ class ResidentEvidenceDrain:
         budget_ms = max(1, int(remaining * 1_000))
         # Give the final page and the reply time before the client times out.
         batch_budget_ms = budget_ms - min(250, budget_ms // 4)
-        health_handoff = self._supports_health_handoff(executable)
+        scheduled_recovery = (
+            not shutdown
+            and consumer is not None
+            and self._supports_feature(executable, EVIDENCE_SCHEDULED_RECOVERY_FEATURE)
+        )
+        native_shutdown_recovery = (
+            shutdown
+            and requires_consumer_proof
+            and self._supports_feature(executable, EVIDENCE_SHUTDOWN_RECOVERY_FEATURE)
+        )
+        health_handoff = not scheduled_recovery and (
+            native_shutdown_recovery or self._supports_health_handoff(executable)
+        )
         ack = self._store_fatal_ack if health_handoff else None
         native_health_ack = (
             health_handoff
             and requires_consumer_proof
             and self._supports_feature(executable, EVIDENCE_HEALTH_ACK_FEATURE)
         )
-        native_health = native_health_ack and not shutdown
+        native_health = native_health_ack and (not shutdown or native_shutdown_recovery)
         check = self._pending_store_fatal if native_health_ack and ack is None else None
         batch_request: dict[str, object] = {"budget_ms": batch_budget_ms, "shutdown": shutdown}
         native_observation = self._supports_feature(executable, _EVIDENCE_OBSERVATION_FEATURE)
@@ -226,6 +203,10 @@ class ResidentEvidenceDrain:
             batch_request["store_fatal_ack"] = {"epoch": ack[0], "id": ack[1]}
         if check is not None:
             batch_request["store_fatal_check"] = {"epoch": check[0], "id": check[1]}
+            if native_health and (
+                native_shutdown_recovery or self._supports_feature(executable, _EVIDENCE_RECOVERY_FEATURE)
+            ):
+                batch_request["recover_store"] = True
         payload = json.dumps(
             {
                 "operation": "hook_direct_evidence_commit",
@@ -250,7 +231,7 @@ class ResidentEvidenceDrain:
         batch = _decode_batch(
             output,
             None
-            if native_health_transition
+            if scheduled_recovery or native_health_transition
             else lambda epoch, fatal, repair_id: self._recover_writer_store(
                 epoch,
                 fatal,
@@ -269,7 +250,10 @@ class ResidentEvidenceDrain:
                 decoded = json.loads(output)
             except (TypeError, ValueError):
                 decoded = None
-        if native_health_transition:
+        if scheduled_recovery:
+            self._pending_store_fatal = None
+            self._store_fatal_ack = None
+        elif native_health_transition:
             if not isinstance(decoded, dict) or not self._apply_health_transition(
                 decoded, deadline_monotonic, native_health, ack
             ):
@@ -483,6 +467,8 @@ __all__ = [
     "EVIDENCE_BATCH_FEATURE",
     "EVIDENCE_CONSUMER_FEATURE",
     "EVIDENCE_HEALTH_FEATURE",
+    "EVIDENCE_SCHEDULED_RECOVERY_FEATURE",
+    "EVIDENCE_SHUTDOWN_RECOVERY_FEATURE",
     "WINDOWS_EVIDENCE_CONSUMER_FEATURE",
     "ResidentEvidenceDrain",
 ]

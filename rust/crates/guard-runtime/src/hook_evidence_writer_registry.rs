@@ -352,6 +352,14 @@ pub(crate) fn acknowledge_current_drained_fatal(guard_home: &Path, id: &str) -> 
     .unwrap_or(false)
 }
 
+pub(crate) fn refresh_corrupt_store_key(guard_home: &Path, id: &str, key: String) {
+    with_drained_writer(guard_home, |writer| {
+        if let Some(writer) = writer {
+            writer.fatal.refresh_corrupt_store_key(id, key);
+        }
+    });
+}
+
 /// Install a fresh writer for tests that need a stable read of its slot.
 /// Unlike `with_writer`, this fixture does not start the contained-run watcher.
 #[cfg(test)]
@@ -369,7 +377,11 @@ pub(super) fn install_unwatched_test_writer(guard_home: &Path, source: &str) {
 #[cfg(all(test, unix))]
 pub(crate) fn seed_drained_fatal(guard_home: &Path) -> Value {
     with_writer(&canonical_home(guard_home), "fixture", |writer| {
-        writer.fatal.record("native_guard_store_sqlite_corrupt");
+        let key =
+            crate::sqlite_store_probe::evidence_store_key(&guard_home.join("guard.db")).unwrap();
+        writer
+            .fatal
+            .record_with_key("native_guard_store_sqlite_corrupt", key);
         writer.fatal.peek()
     })
     .unwrap()

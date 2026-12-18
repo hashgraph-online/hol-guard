@@ -27,9 +27,23 @@ const REPLACEMENT_FILE: &str = "guard.db.recovery-replacement";
 const PLAN_LIMIT: u64 = 4096;
 const PLAN_VERSION: u8 = 1;
 
-pub(super) fn resume(guard_home: &Path, deadline: Instant) -> Result<Value, String> {
+pub(super) struct RecoveryOutcome {
+    pub(super) reply: Value,
+    pub(super) verified_key: Option<String>,
+}
+
+impl RecoveryOutcome {
+    fn status(status: &str) -> Self {
+        Self {
+            reply: json!({"status": status}),
+            verified_key: None,
+        }
+    }
+}
+
+pub(super) fn resume(guard_home: &Path, deadline: Instant) -> Result<RecoveryOutcome, String> {
     let Ok(_gate) = try_recovery_storage_gate(guard_home) else {
-        return Ok(json!({"status": "gate_unavailable"}));
+        return Ok(RecoveryOutcome::status("gate_unavailable"));
     };
     let source = guard_home.join("guard.db");
     match reconcile(guard_home, deadline)
@@ -37,8 +51,8 @@ pub(super) fn resume(guard_home: &Path, deadline: Instant) -> Result<Value, Stri
     {
         Reconciled::Installed(plan) => Ok(installed(&plan)),
         Reconciled::Quarantined(plan) => install(guard_home, &source, plan, deadline),
-        Reconciled::AwaitingValidation => Ok(json!({"status": "unproven"})),
-        Reconciled::Ready => Ok(json!({"status": "ready"})),
+        Reconciled::AwaitingValidation => Ok(RecoveryOutcome::status("unproven")),
+        Reconciled::Ready => Ok(RecoveryOutcome::status("ready")),
     }
 }
 
@@ -49,7 +63,7 @@ pub(super) fn quarantine(
     recovery_facts: Option<Facts>,
     expected_store: Option<ExpectedStore<'_>>,
     wait: Duration,
-) -> Result<Value, String> {
+) -> Result<RecoveryOutcome, String> {
     if !quarantine_id_is_valid(quarantine_id) {
         return Err("sqlite_store_quarantine_invalid_id".to_owned());
     }
@@ -57,7 +71,7 @@ pub(super) fn quarantine(
         .checked_add(wait)
         .ok_or_else(|| "sqlite_store_quarantine_invalid_budget".to_owned())?;
     let Ok(_gate) = hold_recovery_storage_gate(guard_home, deadline) else {
-        return Ok(json!({"status": "gate_unavailable"}));
+        return Ok(RecoveryOutcome::status("gate_unavailable"));
     };
     let source = guard_home.join("guard.db");
     let target = guard_home.join(format!("guard.db.corrupt-{quarantine_id}"));
@@ -66,11 +80,11 @@ pub(super) fn quarantine(
     match interrupted {
         Reconciled::Installed(previous) => return Ok(installed(&previous)),
         Reconciled::Quarantined(plan) => return install(guard_home, &source, plan, deadline),
-        Reconciled::AwaitingValidation => return Ok(json!({"status": "unproven"})),
+        Reconciled::AwaitingValidation => return Ok(RecoveryOutcome::status("unproven")),
         Reconciled::Ready => {}
     }
     if Instant::now() >= deadline {
-        return Ok(json!({"status": "unproven"}));
+        return Ok(RecoveryOutcome::status("unproven"));
     }
     let matches_expected = |identity: &ReadIdentity| match &expected_store {
         Some(ExpectedStore::Stamp(stamp)) => identity.stamp[..4] == *stamp,
@@ -83,10 +97,10 @@ pub(super) fn quarantine(
             .as_ref()
             .is_some_and(matches_expected)
     {
-        return Ok(json!({"status": "changed"}));
+        return Ok(RecoveryOutcome::status("changed"));
     }
     if prepared_replacement(guard_home, staged, deadline).is_none() {
-        return Ok(json!({"status": "replacement_unavailable"}));
+        return Ok(RecoveryOutcome::status("replacement_unavailable"));
     }
     planned_moves(&source, &target)
         .map_err(|_| "sqlite_store_quarantine_preflight_failed".to_owned())?;
@@ -97,7 +111,7 @@ pub(super) fn quarantine(
             .and_then(|files| files[0].as_ref())
             .is_some_and(matches_expected)
     {
-        return Ok(json!({"status": "changed"}));
+        return Ok(RecoveryOutcome::status("changed"));
     }
     let proof = recovery_detail(&source, guard_home, deadline);
     if !proof.proven_unusable {
@@ -114,22 +128,28 @@ pub(super) fn quarantine(
                     })
                     && observe_store_health(&source, deadline) == ObservedStoreHealth::Healthy))
         {
-            return Ok(json!({"status": "healthy"}));
+            return Ok(RecoveryOutcome {
+                reply: json!({"status": "healthy"}),
+                verified_key: identity
+                    .as_ref()
+                    .and_then(|files| files[0].as_ref())
+                    .map(file_key_for),
+            });
         }
-        return Ok(json!({"status": "unproven"}));
+        return Ok(RecoveryOutcome::status("unproven"));
     }
     let remaining = deadline.saturating_duration_since(Instant::now());
     let salvage_deadline = deadline - (remaining / 2).min(Duration::from_secs(2));
     let salvage = salvage_recovery_state(&source, staged, Some(salvage_deadline));
     let Some(replacement) = publishable_replacement(guard_home, staged, deadline) else {
-        return Ok(json!({"status": "replacement_unavailable"}));
+        return Ok(RecoveryOutcome::status("replacement_unavailable"));
     };
     let moves = planned_moves(&source, &target)
         .map_err(|_| "sqlite_store_quarantine_preflight_failed".to_owned())?;
     let mut plan = MovePlan::from_source(&source, quarantine_id)
         .map_err(|_| "sqlite_store_quarantine_preflight_failed".to_owned())?;
     if identity.is_none() || identity != usable_identity(&source) || Instant::now() >= deadline {
-        return Ok(json!({"status": "unproven"}));
+        return Ok(RecoveryOutcome::status("unproven"));
     }
     plan.replacement = Some(replacement);
     plan.salvage = salvage;
@@ -217,7 +237,7 @@ fn install(
     source: &Path,
     mut plan: MovePlan,
     deadline: Instant,
-) -> Result<Value, String> {
+) -> Result<RecoveryOutcome, String> {
     let journal_error = |_| "sqlite_store_quarantine_journal_failed".to_owned();
     sync_directory(home).map_err(journal_error)?;
     let staged = home.join(REPLACEMENT_FILE);
@@ -229,7 +249,7 @@ fn install(
     if finish_install(home, source, &mut plan, deadline).map_err(journal_error)? {
         Ok(installed(&plan))
     } else {
-        Ok(json!({"status": "unproven"}))
+        Ok(RecoveryOutcome::status("unproven"))
     }
 }
 
@@ -247,6 +267,9 @@ fn finish_install(
         || file_key(source)? != plan.replacement
     {
         return Ok(false);
+    }
+    if let (Some(original), Some(replacement)) = (&plan.identities[3], &plan.replacement) {
+        super::recovery_receipt::publish(home, &plan.quarantine_id, original, replacement)?;
     }
     record_outcome(home, plan);
     finish_plan(home)?;
@@ -287,7 +310,7 @@ fn record_outcome(home: &Path, plan: &mut MovePlan) {
         finish_native_recovery(home, &plan.quarantine_id, outcome(plan), salvage).is_err();
 }
 
-fn installed(plan: &MovePlan) -> Value {
+fn installed(plan: &MovePlan) -> RecoveryOutcome {
     let (cloud_review, local_cli) = plan.salvage;
     let mut response = json!({
         "status": outcome(plan),
@@ -300,7 +323,10 @@ fn installed(plan: &MovePlan) -> Value {
     if plan.wal_enable_failed {
         response["wal_enable_failed"] = json!(true);
     }
-    response
+    RecoveryOutcome {
+        reply: response,
+        verified_key: plan.replacement.clone(),
+    }
 }
 
 pub(super) fn planned_moves(source: &Path, target: &Path) -> io::Result<Vec<(PathBuf, PathBuf)>> {
