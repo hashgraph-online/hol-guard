@@ -306,14 +306,40 @@ pub(super) fn pending_member(state: &State) -> Result<LocalMlsMember, (u16, Valu
         .map_err(|_| (409, json!({"error":"network_mls_identity_invalid"})))
 }
 
+fn reply_binding<'a>(
+    invite: &'a str,
+    device: &'a str,
+    owner: &'a str,
+    recipient: &'a str,
+) -> [&'a [u8]; 5] {
+    [
+        b"guard-cluster-reply/v1",
+        invite.as_bytes(),
+        device.as_bytes(),
+        owner.as_bytes(),
+        recipient.as_bytes(),
+    ]
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReplyRoute {
+    device: String,
+    owner: String,
+    recipient: String,
+    signature: String,
+}
+
 pub(crate) fn join_material(
+    home: &Path,
     state: &mut State,
     network_id: &str,
     invite_id: &str,
     welcome: &[u8],
     tree: &[u8],
-    signature: &[u8],
+    material: (&[u8], Option<&Value>),
 ) -> Result<(), (u16, Value)> {
+    let (signature, reply_route) = material;
     let network = state
         .networks
         .iter()
@@ -329,6 +355,29 @@ pub(crate) fn join_material(
     let group = member
         .accept_invitation(welcome, network_id.as_bytes(), tree)
         .map_err(|_| (403, json!({"error":"network_mls_welcome_invalid"})))?;
+    if let Some(raw) = reply_route {
+        let invalid = || (403, json!({"error":"network_reply_route_invalid"}));
+        let route: ReplyRoute = serde_json::from_value(raw.clone()).map_err(|_| invalid())?;
+        let proof = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(&route.signature)
+            .map_err(|_| invalid())?;
+        let binding = reply_binding(invite_id, &route.device, &route.owner, &route.recipient);
+        if !owner_mls_signature_valid(network, &binding, &proof)
+            || !group.contains_peer(route.device.as_bytes())
+            || route.device == state.device_key_id
+        {
+            return Err(invalid());
+        }
+        // Never silently switch profiles while accepting an addressed invitation.
+        super::broker::membership_outbox::attach_invited_peer(
+            home,
+            state,
+            network_id,
+            &route.device,
+            &route.owner,
+            Some(&route.recipient),
+        )?;
+    }
     let remaining = Zeroizing::new(
         member
             .encrypted_snapshot()

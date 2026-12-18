@@ -5,7 +5,8 @@
 //! Also `GET /v1/runtime/containment-health`, which the resident's own probe
 //! answers.
 
-use serde_json::{json, Value};
+use guard_command::protection_health_facts::CONTAINMENT_CHECK_IDS;
+use serde_json::{json, Map, Value};
 
 use super::ReadConfig;
 
@@ -118,6 +119,54 @@ pub(in crate::daemon_edge) fn containment_health(config: &ReadConfig) -> Option<
         let _ = config.daemon_fingerprint.as_deref();
         None
     }
+}
+
+/// Confirm containment with the same live probe and evidence rules as the
+/// health report. Daemons launched without a fingerprint retain the library
+/// fallback so it can recover the runtime identity.
+pub(in crate::daemon_edge) fn containment_repair_signals(config: &ReadConfig) -> Option<Value> {
+    config.daemon_fingerprint.as_deref()?;
+    if !cfg!(any(target_os = "macos", target_os = "linux")) {
+        let signals: Map<_, _> = CONTAINMENT_CHECK_IDS
+            .map(|check| {
+                (
+                    check.to_owned(),
+                    json!({"status": "fail", "reason_code": "unsupported_platform"}),
+                )
+            })
+            .into_iter()
+            .collect();
+        return Some(json!({"signals": signals}));
+    }
+    let (_, response) = containment_health(config)?;
+    let signals = response
+        .get("containment_health")
+        .filter(|evidence| !evidence.is_null())
+        .and_then(containment_evidence_signals);
+    Some(json!({"signals": signals}))
+}
+
+fn containment_evidence_signals(evidence: &Value) -> Option<Map<String, Value>> {
+    let now = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_micros(),
+    )
+    .ok()?;
+    let signals = guard_command::protection_health_facts::containment_signals(Some(evidence), now);
+    Some(
+        CONTAINMENT_CHECK_IDS
+            .into_iter()
+            .zip(signals)
+            .map(|(check, signal)| {
+                (
+                    check.to_owned(),
+                    json!({"status": signal.status(), "reason_code": signal.reason_code()}),
+                )
+            })
+            .collect(),
+    )
 }
 
 #[cfg(all(test, unix))]

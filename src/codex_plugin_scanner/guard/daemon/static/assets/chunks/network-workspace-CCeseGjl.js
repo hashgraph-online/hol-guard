@@ -463,6 +463,8 @@ function WorkFields({ draft, onChange }) {
 }
 class NetworkInviteRejected extends Error {
 }
+class NetworkInviteProfileMismatch extends Error {
+}
 const inviteFields = {
   network_id: 128,
   display_name: 120,
@@ -475,18 +477,28 @@ const inviteFields = {
   mls_ratchet_tree: 128 * 1024,
   mls_material_signature: 128
 };
+function validFields(value, limits) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (Object.keys(value).length !== Object.keys(limits).length) return false;
+  return Object.entries(limits).every(([key, limit]) => {
+    const field2 = value[key];
+    return typeof field2 === "string" && field2.length > 0 && field2.length <= limit;
+  });
+}
 const maxInviteLength = 260 * 1024;
 function readInvite(input) {
   if (input.length > maxInviteLength) return null;
   try {
     const value = JSON.parse(input);
     if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-    const fields = value;
-    if (Object.keys(fields).length !== Object.keys(inviteFields).length) return null;
-    for (const [key, limit] of Object.entries(inviteFields)) {
-      const field2 = fields[key];
-      if (typeof field2 !== "string" || field2.length === 0 || field2.length > limit) return null;
-    }
+    const { reply_route, ...fields } = value;
+    if (!validFields(fields, inviteFields)) return null;
+    if (reply_route !== void 0 && !validFields(reply_route, {
+      device: 128,
+      owner: 512,
+      recipient: 512,
+      signature: 128
+    })) return null;
     const invite = value;
     if (!/^[a-f0-9]{64}$/.test(invite.owner_fingerprint_sha256)) return null;
     return invite;
@@ -511,6 +523,9 @@ async function joinAgentNetwork(invite, confirmedOwnerFingerprint) {
   });
   const payload = await response.json();
   if (response.status === 403 && payload?.error === "network_mls_welcome_invalid") throw new NetworkInviteRejected();
+  if (response.status === 409 && ["network_reply_profile_mismatch", "broker_pairing_required"].includes(payload?.error)) {
+    throw new NetworkInviteProfileMismatch();
+  }
   if (!response.ok || payload?.state !== "joined" || payload.network_id !== invite.network_id) {
     throw new Error("Unexpected join receipt");
   }
@@ -677,8 +692,8 @@ function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, rec
     setSender(void 0);
     resetSend();
     setReview(null);
-    setError("Recipient changed. Choose who should receive your draft again.");
-  }, [recipient, chosen, binding, busy]);
+    setError(recipients.length ? "Recipient changed. Choose who should receive your draft again." : "Guard couldn’t verify the recipient. Check pending sends and choose the recipient again.");
+  }, [recipient, recipients.length, chosen, binding, busy]);
   const workspace = workspaces.find((scope) => sameProject(scope, project));
   const currentProject = reactExports.useRef(workspace);
   reactExports.useLayoutEffect(() => {
@@ -801,8 +816,16 @@ function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, rec
         recipient_uaid: chosen.uaid,
         envelope: packet
       }, proof).catch((failure) => {
-        if (failure instanceof Error && "code" in failure && failure.code === "approval_gate_required") {
+        const code2 = failure instanceof Error && "code" in failure ? failure.code : null;
+        if (code2 === "approval_gate_required") {
           throw new DraftError("Enter your current approval credentials and try again.");
+        }
+        if (code2 === "native_context_assistance_context_busy" || code2 === "native_context_assistance_busy") {
+          throw new DraftError("Guard is busy. Your draft is still here. Review the recipient and retry approval in a moment.");
+        }
+        if (failure instanceof Error && failure.name === "GuardOperationTimeoutError" || code2 === "native_approval_gate_unavailable") {
+          onOutboxChange?.();
+          throw new DraftError("Guard couldn’t confirm approval in time. Check pending sends before you retry.");
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
       });
@@ -2067,14 +2090,14 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
     else if (!list.sessions.length) setError(list.guidance + " Refresh agents when a session is running to connect without paying again.");
     else setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
   }
-  async function connect(version, receipt, target) {
+  async function connect(version, receipt, target, selectProfile = false) {
     if (needsPairCheck()) return;
     pairing.current = "sending";
     const verified = await recoverNetworkIntent(receipt.intent_id, receipt.quote_id);
     if (version !== enrollmentVersion || needsPairCheck()) return;
     if (verified.confirmed !== true || verified.cancelled || verified.runtime_id !== target.runtime_id || !target.uaid || verified.connected !== void 0 && typeof verified.connected !== "boolean")
       throw new NetworkSelectionChanged();
-    if (!verified.connected) {
+    if (!verified.connected || selectProfile) {
       const paired = await connectAgentNetworkEnrollment(receipt.intent_id, target.runtime_id, replacement);
       if (version !== enrollmentVersion || needsPairCheck()) return;
       if (paired.state !== "paired" || paired.runtime_id !== target.runtime_id || paired.relay_uaid !== target.uaid)
@@ -2163,7 +2186,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
         const target = { ...result2, registration: "registered", awaiting_credits: false };
         setSaved(linked);
         setRuntime(target);
-        if (remember(linked)) await connect(version, linked, target);
+        if (remember(linked)) await connect(version, linked, target, true);
         return;
       }
       let known = receipt.runtime_id ?? latest?.runtime_id;
@@ -3012,28 +3035,6 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     ] })
   ] });
 }
-const fieldClass = "mt-2 w-full rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-sm text-brand-dark";
-const labelClass = "block text-sm font-semibold text-brand-dark";
-const maxKeyPackageLength = 32 * 1024;
-const maxJoinRequestLength = maxKeyPackageLength + 640;
-function validKeyPackage(value) {
-  return typeof value === "string" && value.length <= maxKeyPackageLength && /^[A-Za-z0-9_-]+$/.test(value);
-}
-function readNetworkJoinRequest(text) {
-  if (text.length > maxJoinRequestLength) return null;
-  const input = text.trim();
-  if (validKeyPackage(input)) return { key_package: input };
-  try {
-    const value = JSON.parse(input);
-    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-    const fields = value;
-    const { key_package, relay_uaid } = fields;
-    if (Object.keys(fields).length !== 2 || !validKeyPackage(key_package) || typeof relay_uaid !== "string" || relay_uaid.length > 512 || !/^uaid:[A-Za-z0-9:._-]+(?:;[A-Za-z][A-Za-z0-9_-]*=(?:[A-Za-z0-9:._@~-]|%[0-9A-Fa-f]{2})+)*$/.test(relay_uaid)) return null;
-    return { key_package, relay_uaid };
-  } catch {
-    return null;
-  }
-}
 function RequestCheck({ request, onConfirm, verified, disabled }) {
   const input = JSON.stringify(["guard-cluster-request/v1", request.key_package, request.relay_uaid ?? null]);
   const [result, setResult] = reactExports.useState();
@@ -3065,6 +3066,28 @@ function RequestCheck({ request, onConfirm, verified, disabled }) {
       "The full request code matches."
     ] })
   ] });
+}
+const fieldClass = "mt-2 w-full rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-sm text-brand-dark";
+const labelClass = "block text-sm font-semibold text-brand-dark";
+const maxKeyPackageLength = 32 * 1024;
+const maxJoinRequestLength = maxKeyPackageLength + 640;
+function validKeyPackage(value) {
+  return typeof value === "string" && value.length <= maxKeyPackageLength && /^[A-Za-z0-9_-]+$/.test(value);
+}
+function readNetworkJoinRequest(text) {
+  if (text.length > maxJoinRequestLength) return null;
+  const input = text.trim();
+  if (validKeyPackage(input)) return { key_package: input };
+  try {
+    const value = JSON.parse(input);
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const fields = value;
+    const { key_package, relay_uaid } = fields;
+    if (Object.keys(fields).length !== 2 || !validKeyPackage(key_package) || typeof relay_uaid !== "string" || relay_uaid.length > 512 || !/^uaid:[A-Za-z0-9:._-]+(?:;[A-Za-z][A-Za-z0-9_-]*=(?:[A-Za-z0-9:._@~-]|%[0-9A-Fa-f]{2})+)*$/.test(relay_uaid)) return null;
+    return { key_package, relay_uaid };
+  } catch {
+    return null;
+  }
 }
 function NetworkRelayConnect({ onConnected }) {
   const id = reactExports.useId();
@@ -3191,7 +3214,9 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
       onJoined(await joinAgentNetwork(invite, invite.owner_fingerprint_sha256));
     } catch (reason) {
       setConfirmed(false);
-      if (reason instanceof NetworkInviteRejected) {
+      if (reason instanceof NetworkInviteProfileMismatch) {
+        setError("Reconnect the profile you used to request this invite, then try again. Your invite is still unused.");
+      } else if (reason instanceof NetworkInviteRejected) {
         setReceived(false);
         setRequest(null);
         setHasInvite(false);
@@ -3812,6 +3837,8 @@ function NetworkWorkspace(props) {
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
   const sendEpoch = selectedNetwork?.mls_epoch;
+  const contextNetwork = activeTab === "context" ? savedNetwork : void 0;
+  const contextUnavailable = !!contextNetwork && statusUnavailable;
   const [destination, setDestination] = reactExports.useState("");
   const registrationNetwork = routeNetworkId ? selectedNetwork : localNetworks.find((network) => network.network_id === destination);
   let roster = agents;
@@ -4203,11 +4230,11 @@ function NetworkWorkspace(props) {
         selectedNetwork.network_id
       )
     ] }),
-    !firstUse && activeTab !== "swarm" && (!routeNetworkId || selectedNetwork) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-3 sm:p-6", children: [
+    !firstUse && activeTab !== "swarm" && (!routeNetworkId || selectedNetwork || contextUnavailable) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { hidden: contextUnavailable, inert: contextUnavailable, className: "rounded-2xl border border-brand-dark/10 bg-white p-3 sm:p-6", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: sectionTitle }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: sectionDescription }),
-      activeTab === "context" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { epoch: sendEpoch, rekeyRequired: selectedNetwork.mls_epoch_update_required, proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, `${enrollmentScope}:${selectedNetwork.network_id}`),
+      contextNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { epoch: sendEpoch, rekeyRequired: contextNetwork.mls_epoch_update_required, proposals, networkId: contextNetwork.network_id, recipients: selectedNetwork?.context_recipients ?? [], pendingSends: contextNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, `${enrollmentScope}:${contextNetwork.network_id}`),
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { networkId: routeNetworkId, onNavigate: props.onNavigate, active: activeTab === "work" && (!routeNetworkId || !!selectedNetwork) }, routeNetworkId ?? "")
     ] }),
     activeTab === "agents" && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { hidden: statusUnavailable, inert: statusUnavailable, children: [

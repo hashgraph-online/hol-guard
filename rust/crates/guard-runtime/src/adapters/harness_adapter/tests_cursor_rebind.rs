@@ -38,6 +38,11 @@ fn only_a_stale_probe_requests_owned_rebind() {
         inspect(&context),
         json!({"rebound": false, "reason": "cursor_hook_script_absent"})
     );
+    let absent = dispatch(&json!({"op": "cursor_hooks_reconcile", "context": context})).unwrap();
+    assert_eq!(
+        absent,
+        json!({"rebound": false, "reason": "cursor_hook_script_absent"})
+    );
     let journal = home.guard().join("managed/codex/authority-mutations.jsonl");
     assert!(!journal.exists());
 
@@ -55,6 +60,17 @@ fn only_a_stale_probe_requests_owned_rebind() {
         json!({"rebound": true, "reason": "cursor_hook_script_rebound"})
     );
     assert_eq!(fs::read_to_string(&script).unwrap(), original);
+    write(&script, &format!("{original}\n# Obsolete managed script\n"));
+    assert_eq!(
+        owned(&context, "cursor_hooks_reconcile"),
+        json!({"rebound": true, "reason": "cursor_hook_script_rebound"})
+    );
+    assert_eq!(fs::read_to_string(&script).unwrap(), original);
+    let current = dispatch(&json!({"op": "cursor_hooks_reconcile", "context": context})).unwrap();
+    assert_eq!(
+        current,
+        json!({"rebound": false, "reason": "cursor_hook_script_current"})
+    );
 }
 
 #[test]

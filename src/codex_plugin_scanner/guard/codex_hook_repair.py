@@ -313,6 +313,28 @@ def _inverse_failed_publication(authorization: CodexHookRepairAuthorization, fir
         raise CodexHookRepairError(first_error, rollback_error) from first_error
 
 
+def _publish_repair_manifest(pending: PendingCodexHookRepair, *, native_apply: bool) -> None:
+    authorization = pending.authorization
+    plan = authorization.plan
+    if not native_apply:
+        atomic_write_bytes(plan.manifest_change.path, pending.manifest_bytes, mode=0o600, private=True)
+        return
+    with (
+        inverse_recovery_budget(authorization.deadline_monotonic),
+        hook_validation_deadline(authorization.deadline_monotonic),
+    ):
+        publication_record(
+            "repair_apply",
+            plan.guard_home,
+            grant_id=authorization.grant.grant_id,
+            publication=pending.publication_monotonic,
+            owner_operation_id=authorization.owner_operation_id,
+            owner_pid=authorization.owner_pid,
+            deadline=authorization.deadline_monotonic,
+            **plan._fields(),
+        )
+
+
 def publish_codex_hook_repair(authorization: CodexHookRepairAuthorization) -> PendingCodexHookRepair:
     """Publish once under the approved owner; retain inverse until native proof."""
     authorization.compare_before()
@@ -361,7 +383,8 @@ def publish_codex_hook_repair(authorization: CodexHookRepairAuthorization) -> Pe
     )
     try:
         pending.compare("before")
-        atomic_write_bytes(plan.manifest_change.path, receipt.manifest_bytes, mode=0o600, private=True)
+        native_apply = isinstance(result, dict) and result.get("native_manifest_apply") is True
+        _publish_repair_manifest(pending, native_apply=native_apply)
         pending.compare("after")
     except Exception as first_error:
         _inverse_failed_publication(authorization, first_error)

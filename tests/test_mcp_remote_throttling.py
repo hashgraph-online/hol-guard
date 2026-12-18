@@ -117,6 +117,8 @@ def test_rate_limit_stops_metadata_fallback_and_same_origin_probes(monkeypatch, 
     result = verification.VerificationResult(False, tuple(cases), "sample", tuple(traces))
     payload = verification.build_verification_payload(result)
     assert "Retry after 42 seconds." in build_verification_text(payload)
+    schema = json.loads((ROOT / "schemas/verify-result.v1.json").read_text(encoding="utf-8"))
+    Draft202012Validator(schema).validate(payload)
     scan = scan_plugin(ROOT / "tests" / "fixtures" / "good-plugin")
     report = build_json_payload(scan, verification=result)
     scan_schema = json.loads((ROOT / "schemas" / "scan-result.v1.json").read_text(encoding="utf-8"))
@@ -128,6 +130,7 @@ def test_rate_limit_stops_metadata_fallback_and_same_origin_probes(monkeypatch, 
     remote = next(entry for entry in report["universal"]["evidence"] if entry["type"] == "remote")
     stage = {"/mcp": "endpoint", resource_path: "resource-metadata", issuer_path: "issuer-metadata"}[limited_path]
     assert remote["receipts"][0]["rateLimit"] == {"stage": stage, "retryAfterSeconds": 42}
+    assert "authorizationMetadata" not in remote["receipts"][0]
     assert remote["receipts"][0]["statusCode"] == (429 if limited_path == "/mcp" else 401)
     assert "rateLimit" not in remote["receipts"][1]
 

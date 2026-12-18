@@ -6,9 +6,23 @@ import { NetworkWorkRow } from "./network-work-panel";
 import type { AgentNetworkWorkItem } from "./guard-api";
 import { NetworkEnrollmentPanel } from "./network-enrollment";
 import { NetworkContextComposer } from "./network-context-composer";
+import { readInvite } from "./network-enrollment-api";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
+}
+
+const manual = {
+  network_id: "room", display_name: "Room", invite_id: "entry", expires_at: "2031-01-01",
+  owner_public_key: "key", owner_fingerprint_sha256: "a".repeat(64), signature: "proof",
+  mls_welcome: "welcome", mls_ratchet_tree: "tree", mls_material_signature: "signature",
+};
+const route = { device: "first", owner: "uaid:first", recipient: "uaid:second", signature: "proof" };
+assert(readInvite(JSON.stringify(manual)), "manual invitations remain valid");
+const parseRoute = (reply_route: unknown) => readInvite(JSON.stringify({ ...manual, reply_route }));
+assert(parseRoute(route)?.reply_route?.owner === route.owner, "preserve the signed reply address through preview");
+for (const malformed of [null, [], { ...route, signature: "" }, { ...route, extra: true }, { ...route, owner: "a".repeat(513) }]) {
+  assert(!parseRoute(malformed), "reject malformed or unbounded reply routes");
 }
 
 function renderWork(state: AgentNetworkWorkItem["state"], busy = false, control?: AgentNetworkWorkItem["pending_control"]) {

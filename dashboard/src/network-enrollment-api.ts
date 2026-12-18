@@ -1,6 +1,11 @@
-import { fetchWithGuardAuth, type AgentNetworkJoinInvite } from "./guard-api";
+import { fetchWithGuardAuth, type AgentNetworkJoinInvite as ManualInvite } from "./guard-api";
+
+type AgentNetworkJoinInvite = ManualInvite & {
+  reply_route?: { device: string; owner: string; recipient: string; signature: string };
+};
 
 export class NetworkInviteRejected extends Error {}
+export class NetworkInviteProfileMismatch extends Error {}
 
 const inviteFields = {
   network_id: 128,
@@ -13,7 +18,16 @@ const inviteFields = {
   mls_welcome: 128 * 1024,
   mls_ratchet_tree: 128 * 1024,
   mls_material_signature: 128,
-} satisfies Record<keyof AgentNetworkJoinInvite, number>;
+} satisfies Record<keyof ManualInvite, number>;
+
+function validFields(value: unknown, limits: Record<string, number>): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (Object.keys(value).length !== Object.keys(limits).length) return false;
+  return Object.entries(limits).every(([key, limit]) => {
+    const field = (value as Record<string, unknown>)[key];
+    return typeof field === "string" && field.length > 0 && field.length <= limit;
+  });
+}
 export const maxInviteLength = 260 * 1024;
 
 export function readInvite(input: string): AgentNetworkJoinInvite | null {
@@ -21,12 +35,11 @@ export function readInvite(input: string): AgentNetworkJoinInvite | null {
   try {
     const value: unknown = JSON.parse(input);
     if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-    const fields = value as Record<string, unknown>;
-    if (Object.keys(fields).length !== Object.keys(inviteFields).length) return null;
-    for (const [key, limit] of Object.entries(inviteFields)) {
-      const field = fields[key];
-      if (typeof field !== "string" || field.length === 0 || field.length > limit) return null;
-    }
+    const { reply_route, ...fields } = value as Record<string, unknown>;
+    if (!validFields(fields, inviteFields)) return null;
+    if (reply_route !== undefined && !validFields(reply_route, {
+      device: 128, owner: 512, recipient: 512, signature: 128,
+    })) return null;
     const invite = value as AgentNetworkJoinInvite;
     if (!/^[a-f0-9]{64}$/.test(invite.owner_fingerprint_sha256)) return null;
     return invite;
@@ -53,6 +66,9 @@ export async function joinAgentNetwork(invite: AgentNetworkJoinInvite, confirmed
   });
   const payload = await response.json();
   if (response.status === 403 && payload?.error === "network_mls_welcome_invalid") throw new NetworkInviteRejected();
+  if (response.status === 409 && ["network_reply_profile_mismatch", "broker_pairing_required"].includes(payload?.error)) {
+    throw new NetworkInviteProfileMismatch();
+  }
   if (!response.ok || payload?.state !== "joined" || payload.network_id !== invite.network_id) {
     throw new Error("Unexpected join receipt");
   }

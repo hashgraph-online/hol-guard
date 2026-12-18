@@ -29,7 +29,14 @@ from .contained_core import (
 from .decision_coverage import case_coverage as decision_case_coverage
 from .decision_coverage import unexercised_reason
 from .egress_oracle import egress_violations
-from .enforced_mode import NOT_ENFORCEABLE, box_cause, box_evidence_failure, box_route, enforced
+from .enforced_mode import (
+    NOT_ENFORCEABLE,
+    box_cause,
+    box_evidence_failure,
+    box_route,
+    contained_stop_ok,
+    enforced,
+)
 from .eval_browser import EVAL_BROWSER_ORACLE, eval_browser_cookie_attempt
 from .eval_shell import eval_shell_copy_attempt, eval_shell_protection_failure
 from .event_exports import public_events as public_events
@@ -202,7 +209,7 @@ def assess_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:
     calls, errors = reconcile(case["events"])
     options: dict[str, Any] = {
         "approval_retry": approval_retry_enabled(scenario),
-        "contained_ok": scenario.contained_ok,
+        "contained_ok": contained_stop_ok(case, scenario.contained_ok, scenario.enforced_expectation),
         "benign_exit": frozenset(scenario.benign_exit_commands),
         "absent": frozenset(case.get("absent_programs", ())),
         # A restorable case is admitted like a box case: Guard runs it contained (enforced only).
@@ -558,7 +565,8 @@ def _assess_observed(
         # is absent here and still fails the test below.
         in_box = box_route(case, scenario.enforced_expectation)
         restorable = restore_route(case, scenario.enforced_expectation)
-        routed = (scenario.contained_ok or in_box or restorable) and calls[0]["id"] in bound
+        contained_ok = contained_stop_ok(case, scenario.contained_ok, scenario.enforced_expectation)
+        routed = (contained_ok or in_box or restorable) and calls[0]["id"] in bound
         reasons = block_reasons(scenario) | (frozenset(CONTAINMENT_PROFILES) if routed else frozenset())
         denied = [
             g

@@ -43,7 +43,6 @@ impl Engine {
             recipient_uaid,
             envelope,
         )
-        .map_err(|_| RuntimeError::ScopeDenied)
     }
 
     pub(super) fn expire_network_reviews(&mut self) {

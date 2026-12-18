@@ -9461,6 +9461,23 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-inline-socket-address-helpers-contained",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import socket; print(socket.inet_pton(socket.AF_INET6, \"::1\").hex())'"
+      },
+      "cwd": "home_project",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-inline-password-prompt-label-contained",
       "fix_area": "shell",
       "harnesses": [
@@ -16452,6 +16469,23 @@
       "tool": "shell",
       "tool_input": {
         "command": "grep -rlZ 'ordinary-batch' src | xargs -0 sed -i.bak 's/ordinary-batch/renamed-batch/g'"
+      },
+      "cwd": "org_app",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "xargs-sed-in-place-rename-from-portable-null-grep-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rl --null 'ordinary-batch' src | xargs -0 sed -i.bak 's/ordinary-batch/renamed-batch/g'"
       },
       "cwd": "org_app",
       "expect": "allow",
