@@ -52,13 +52,15 @@ def native_discover(
     # Rust handles the normalized snapshot format independently.
     if adapter == "mcp":
         return None
+    # Argument errors belong to the caller, even if the bundled helper is broken.
+    # This preflight is pure: only the selected request reads source bytes.
+    check_request(adapter, metadata, topic_separator)
     submitted_digest: str | None = None
     submitted_raw: bytes | None = None
 
     def request() -> dict[str, object]:
         nonlocal submitted_digest, submitted_raw
-        # Preserve input read ordering and origin; the native process sees no path.
-        check_request(adapter, metadata, topic_separator)
+        # The native process sees immutable bytes, not the source path.
         raw = read_bytes(source)
         submitted_raw = raw
         submitted_digest = sha256(raw)

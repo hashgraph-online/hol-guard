@@ -112,6 +112,22 @@ class NativeDiscoveryTests(unittest.TestCase):
         self.assertEqual(failed.exception.code, "discovery_native")
         diagnostic.assert_not_called()
 
+    def test_request_errors_precede_runtime_selection_and_source_access(self) -> None:
+        cases = (
+            ("cli", None, None, "missing_metadata"),
+            ("snapshot", self.metadata, None, "snapshot_override"),
+            ("cli", self.metadata, "colon", "adapter_option"),
+        )
+        for adapter, metadata, separator, code in cases:
+            with (
+                self.subTest(adapter=adapter, code=code),
+                patch.object(native, "offline_authoring_answer", side_effect=AssertionError("unexpected probe")),
+                patch.object(native, "read_bytes", side_effect=AssertionError("unexpected source access")),
+                self.assertRaises(BuilderError) as rejected,
+            ):
+                module.discover(adapter, self.path, metadata, topic_separator=separator)
+            self.assertEqual(rejected.exception.code, code)
+
     def test_unknown_answer_is_not_a_fallback(self) -> None:
         def answer(_operation, request):
             request()
