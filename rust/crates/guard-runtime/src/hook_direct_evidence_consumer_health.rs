@@ -10,7 +10,7 @@ use crate::hook_evidence_writer_op::{acknowledge_current_drained_fatal, drained_
 use crate::local_store_read::STORE_FILE_NAME;
 use crate::policy_store::{policy_store_direct_lane::DirectLaneBinding, PolicySnapshotStore};
 use crate::sqlite_store_probe::{
-    evidence_store_key, observe_store_health, recover_evidence_store_identity,
+    observe_store_health, proves_store_health, recover_evidence_store_identity,
     start_evidence_store_recovery, ObservedStoreHealth, RecoveredStore,
 };
 
@@ -115,9 +115,7 @@ pub(super) fn recover_authorized<'a>(
         deadline,
         |database| {
             repaired.is_some_and(|proof| proof.matches(database))
-                || key.is_some_and(|key| {
-                    evidence_store_key(database).ok().flatten().as_deref() == Some(key)
-                })
+                || key.is_some_and(|key| proves_store_health(database, key))
         },
     );
     if matches!(first, Outcome::Acknowledged(_)) {

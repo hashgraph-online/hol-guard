@@ -268,6 +268,9 @@ fn finish_install(
     {
         return Ok(false);
     }
+    if let (Some(original), Some(replacement)) = (&plan.identities[3], &plan.replacement) {
+        super::recovery_receipt::publish(home, &plan.quarantine_id, original, replacement)?;
+    }
     record_outcome(home, plan);
     finish_plan(home)?;
     plan.wal_enable_failed = enable_replacement_wal(source).is_none();

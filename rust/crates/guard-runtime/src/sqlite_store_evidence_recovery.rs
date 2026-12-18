@@ -66,7 +66,7 @@ pub(crate) fn recover_evidence_store(
 pub(crate) struct RecoveredStore(String);
 
 impl RecoveredStore {
-    fn from_key(key: &str) -> Option<Self> {
+    pub(crate) fn from_key(key: &str) -> Option<Self> {
         Self::file_id(key).map(|id| Self(id.to_owned()))
     }
 
@@ -82,6 +82,12 @@ impl RecoveredStore {
             .and_then(Self::file_id)
             == Some(self.0.as_str())
     }
+}
+
+/// Called under the storage gate after the active store passes a health check.
+pub(crate) fn proves_store_health(path: &Path, original: &str) -> bool {
+    RecoveredStore::from_key(original).is_some_and(|proof| proof.matches(path))
+        || super::recovery_receipt::matches(path, original)
 }
 
 pub(crate) fn recover_evidence_store_identity(
@@ -235,14 +241,20 @@ mod tests {
         .unwrap();
         let connection = super::super::Connection::open(&active).unwrap();
         connection
-            .execute_batch("INSERT INTO example VALUES (1)")
+            .execute_batch("CREATE TABLE additional (id INTEGER)")
             .unwrap();
         drop(connection);
+        assert_ne!(
+            quarantine::file_key(&active).unwrap().as_deref(),
+            Some(key.as_str())
+        );
         assert!(proof.matches(&active));
+        assert!(proves_store_health(&active, &key));
 
         let displaced = home.join("displaced.db");
         std::fs::rename(&active, &displaced).unwrap();
         std::fs::copy(&displaced, &active).unwrap();
         assert!(!proof.matches(&active));
+        assert!(!proves_store_health(&active, &key));
     }
 }

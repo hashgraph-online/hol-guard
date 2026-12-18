@@ -467,9 +467,11 @@ mod tests;
 mod evidence_recovery;
 #[path = "sqlite_store_quarantine.rs"]
 mod quarantine;
+#[path = "sqlite_store_recovery_receipt.rs"]
+mod recovery_receipt;
 pub(crate) use evidence_recovery::{
-    recover_evidence_store, recover_evidence_store_identity, start_evidence_store_recovery,
-    RecoveredStore,
+    proves_store_health, recover_evidence_store, recover_evidence_store_identity,
+    start_evidence_store_recovery, RecoveredStore,
 };
 pub(crate) use quarantine::file_key as evidence_store_key;
 #[path = "sqlite_store_recovery_schema.rs"]

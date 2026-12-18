@@ -98,6 +98,7 @@ fn native_recovery_scheduler_repairs_an_idle_writer_after_publication() {
     let database = home.join(STORE_FILE_NAME);
     let corrupt = vec![b'z'; 4096];
     fs::write(&database, &corrupt).unwrap();
+    drop(hold_storage_gate(home, Duration::from_secs(1)).unwrap());
     let fatal = seed_drained_fatal(home);
     let queue = fixture.store.direct_evidence();
     assert_eq!(queue.pending_len(), 0);
@@ -119,6 +120,29 @@ fn native_recovery_scheduler_repairs_an_idle_writer_after_publication() {
         observe_store_health(&database, deadline),
         ObservedStoreHealth::Healthy
     ));
+}
+
+#[test]
+fn resident_acknowledges_a_replacement_verified_by_another_recovery_worker() {
+    let fixture = managed_fixture("evidence-store-external-repair");
+    let _lease = bind(&fixture, FIRST);
+    let home = fixture.store.guard_home();
+    fs::write(home.join(STORE_FILE_NAME), vec![b'x'; 4096]).unwrap();
+    drop(hold_storage_gate(home, Duration::from_secs(1)).unwrap());
+    let fatal = seed_drained_fatal(home);
+    assert!(crate::sqlite_store_probe::recover_evidence_store(
+        &home.canonicalize().unwrap(),
+        fatal["code"].as_str().unwrap(),
+        fatal["store_key"].as_str().unwrap(),
+        Duration::from_secs(5),
+    ));
+    write_ack(&fixture, FIRST);
+    assert!(fixture
+        .store
+        .direct_evidence()
+        .consumer
+        .tick(&fixture.store));
+    assert!(drained_fatal(home).as_ref().is_none_or(Value::is_null));
 }
 
 #[derive(Clone, Copy)]
@@ -215,10 +239,10 @@ fn verify_native_recovery(fixture_name: &str, drain: Drain) {
         .unwrap()
         .filter_map(Result::ok)
         .find(|entry| {
-            entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with("guard.db.corrupt-")
+            let name = entry.file_name();
+            name.to_string_lossy()
+                .strip_prefix("guard.db.corrupt-")
+                .is_some_and(crate::store_quarantine_forensics::quarantine_id_is_valid)
         })
         .unwrap();
     assert_eq!(fs::read(quarantined.path()).unwrap(), corrupt);
