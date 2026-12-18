@@ -103,7 +103,9 @@ def _scanner_options(scanner_type: object, policy: object) -> dict[str, object]:
     if getattr(cel_mode, "value", cel_mode) != "off":
         return {}
     try:
-        parameters = inspect.signature(scanner_type).parameters  # type: ignore[arg-type]
+        if not callable(scanner_type):
+            return {}
+        parameters = inspect.signature(scanner_type).parameters
     except (TypeError, ValueError):
         return {}
     return {"cel_rules": []} if "cel_rules" in parameters else {}
