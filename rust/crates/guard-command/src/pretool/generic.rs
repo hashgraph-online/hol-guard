@@ -532,6 +532,7 @@ fn evaluate_envelope(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     project_redirects: bool,
 ) -> PreToolResultV1 {
+    let caller_context = context;
     let _git_sources = super::removal_git_sources::session_scope(execution_environment);
     let _which_path = super::which_on_path::session_scope(execution_environment);
     let context = super::PathContext {
@@ -562,7 +563,45 @@ fn evaluate_envelope(
     }
     let mut signals = match extract_generic_signals(yield_payload.as_ref().unwrap_or(payload)) {
         Ok(value) => value,
-        Err(error) => return generic_error_result(harness, event, error),
+        Err(error) => {
+            // An oversized Codex patch is judged one file section at a time.
+            // It passes only when every section is a proven ordinary write.
+            let parts = (error == extract::GenericExtractionError::Bounds
+                && event == "PreToolUse"
+                && harness == "codex")
+                .then(|| super::apply_patch_split::section_payloads(payload))
+                .flatten();
+            let every_part_proven = parts.as_ref().is_some_and(|parts| {
+                parts.iter().all(|part| {
+                    super::apply_patch_split::proven(&evaluate_envelope(
+                        harness,
+                        event,
+                        part,
+                        controls,
+                        deadline,
+                        caller_context,
+                        execution_environment,
+                        project_redirects,
+                    ))
+                })
+            });
+            if !every_part_proven {
+                return generic_error_result(harness, event, error);
+            }
+            return generic_result(
+                generic_action(
+                    harness,
+                    event,
+                    PreToolActionTypeV1::FileWrite,
+                    PreToolOperationV1::Write,
+                    true,
+                    false,
+                ),
+                "allow",
+                "native_exact_safe_file_write",
+                "The Rust authority checked this patch one file at a time and proved every file it adds or updates is an ordinary file that clears sensitive-path checks.",
+            );
+        }
     };
     signals.type_cursor_mcp_source(harness, payload);
     // Oh My Pi's `read` addresses a file by `file://` URL as well as by path.
