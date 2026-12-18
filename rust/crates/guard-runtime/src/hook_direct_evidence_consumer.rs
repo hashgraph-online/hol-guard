@@ -127,6 +127,7 @@ impl NativeEvidenceConsumer {
                     None
                 };
                 let acknowledged = recovered
+                    .as_deref()
                     .or_else(|| acknowledge(store, batch))
                     .or_else(|| self.healthy_acknowledgement(store, batch));
                 let mut outcome = CommittedBatch::default();
@@ -210,6 +211,7 @@ impl NativeEvidenceConsumer {
         state.retired = Some(publication.to_owned());
         let recovered = self.recover_shutdown(store, publication, batch, &mut state, deadline);
         let acknowledged = recovered
+            .as_deref()
             .or_else(|| acknowledge(store, batch))
             .or_else(|| self.healthy_acknowledgement(store, batch));
         let mut outcome = self.commit(store, publication, true, deadline)?;
@@ -236,53 +238,47 @@ impl NativeEvidenceConsumer {
         )
     }
 
-    fn recover_shutdown<'a>(
+    fn recover_shutdown(
         &self,
         store: &PolicySnapshotStore,
         publication: &str,
-        batch: &'a Batch,
+        batch: &Batch,
         state: &mut ConsumerState,
         deadline: Instant,
-    ) -> Option<&'a str> {
-        let expected = batch
-            .store_fatal_check
-            .as_ref()
-            .filter(|_| batch.recover_store)?;
+    ) -> Option<String> {
+        let expected = shutdown_failure(store, batch)?;
         match health::check_and_recover(
             store,
             publication,
-            expected,
+            &expected,
             &self.healthy_ack,
             &mut state.recovery,
             true,
             deadline,
         ) {
-            health::Outcome::Acknowledged(id) => Some(id),
+            health::Outcome::Acknowledged(id) => Some(id.to_owned()),
             _ => None,
         }
     }
 
-    pub(super) fn recover_legacy_shutdown<'a>(
+    pub(super) fn recover_legacy_shutdown(
         &self,
         store: &PolicySnapshotStore,
         seal: Option<&std::sync::Arc<DirectLaneBinding>>,
-        batch: &'a Batch,
+        batch: &Batch,
         state: &mut ConsumerState,
         deadline: Instant,
-    ) -> Option<&'a str> {
-        let expected = batch
-            .store_fatal_check
-            .as_ref()
-            .filter(|_| batch.recover_store)?;
+    ) -> Option<String> {
+        let expected = shutdown_failure(store, batch)?;
         match health::recover_authorized(
             store,
             health::Authority::SealedLegacy(seal),
-            expected,
+            &expected,
             &self.healthy_ack,
             &mut state.recovery,
             deadline,
         ) {
-            health::Outcome::Acknowledged(id) => Some(id),
+            health::Outcome::Acknowledged(id) => Some(id.to_owned()),
             _ => None,
         }
     }
@@ -409,6 +405,25 @@ fn settled(
 
 fn pending_fatal(store: &PolicySnapshotStore) -> Option<Value> {
     drained_fatal(store.guard_home()).filter(|fatal| !fatal.is_null())
+}
+
+fn shutdown_failure(
+    store: &PolicySnapshotStore,
+    batch: &Batch,
+) -> Option<super::FatalAcknowledgement> {
+    if !batch.recover_store {
+        return None;
+    }
+    if let Some(expected) = &batch.store_fatal_check {
+        return Some(expected.clone());
+    }
+    // The withdrawing consumer presents its publication. Select the notice
+    // from this resident and let recovery verify the exact database identity.
+    let fatal = pending_fatal(store)?;
+    Some(super::FatalAcknowledgement {
+        epoch: store.direct_evidence().epoch.clone(),
+        id: fatal.get("id")?.as_str()?.to_owned(),
+    })
 }
 
 #[cfg(any(unix, windows))]
