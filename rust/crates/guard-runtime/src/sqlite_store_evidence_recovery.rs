@@ -58,30 +58,60 @@ pub(crate) fn recover_evidence_store(
     key: &str,
     timeout: Duration,
 ) -> bool {
+    recover_evidence_store_identity(home, code, key, timeout).is_some()
+}
+
+/// Identifies the healthy database verified by the recovery worker. SQLite
+/// may change size and mtime before the resident consumes the result.
+pub(crate) struct RecoveredStore(String);
+
+impl RecoveredStore {
+    fn from_key(key: &str) -> Option<Self> {
+        Self::file_id(key).map(|id| Self(id.to_owned()))
+    }
+
+    fn file_id(key: &str) -> Option<&str> {
+        key.rsplitn(3, ':').nth(2)
+    }
+
+    pub(crate) fn matches(&self, path: &Path) -> bool {
+        quarantine::file_key(path)
+            .ok()
+            .flatten()
+            .as_deref()
+            .and_then(Self::file_id)
+            == Some(self.0.as_str())
+    }
+}
+
+pub(crate) fn recover_evidence_store_identity(
+    home: &Path,
+    code: &str,
+    key: &str,
+    timeout: Duration,
+) -> Option<RecoveredStore> {
     if !matches!(
         code,
         "native_guard_store_sqlite_corrupt" | "native_guard_store_sqlite_io"
     ) || !home.is_absolute()
     {
-        return false;
+        return None;
     }
-    let Some(deadline) = Instant::now().checked_add(timeout) else {
-        return false;
-    };
-    attempt(home, code, key, deadline).unwrap_or(false)
+    let deadline = Instant::now().checked_add(timeout)?;
+    attempt(home, code, key, deadline)
 }
 
-fn attempt(home: &Path, code: &str, key: &str, deadline: Instant) -> Option<bool> {
+fn attempt(home: &Path, code: &str, key: &str, deadline: Instant) -> Option<RecoveredStore> {
     if Instant::now() >= deadline {
-        return Some(false);
+        return None;
     }
     // A previous attempt can have published the new database before clearing
     // its marker. Finish the plan even when no space remains to stage again.
     let pending = home.join(QUARANTINE_PENDING_FILE);
     if pending.symlink_metadata().is_ok() {
         let result = quarantine::resume(home, deadline).ok()?;
-        if result["status"] != "ready" {
-            return Some(recovered(home, key, &result));
+        if result.reply["status"] != "ready" {
+            return recovered(home, key, &result);
         }
     }
     let path = home.join("guard.db");
@@ -89,17 +119,19 @@ fn attempt(home: &Path, code: &str, key: &str, deadline: Instant) -> Option<bool
         let _gate = hold_recovery_storage_gate(home, deadline).ok()?;
         if !matches!(pending.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
         {
-            return Some(false);
+            return None;
         }
         if quarantine::file_key(&path).ok()?.as_deref() != Some(key) {
-            return Some(false);
+            return None;
         }
         if observe_store_health(&path, deadline) == ObservedStoreHealth::Healthy {
-            return Some(quarantine::file_key(&path).ok()?.as_deref() == Some(key));
+            return (quarantine::file_key(&path).ok()?.as_deref() == Some(key))
+                .then(|| RecoveredStore::from_key(key))
+                .flatten();
         }
     }
     if Instant::now() >= deadline {
-        return Some(false);
+        return None;
     }
 
     let mut scratch = tempfile::Builder::new();
@@ -129,21 +161,26 @@ fn attempt(home: &Path, code: &str, key: &str, deadline: Instant) -> Option<bool
         remaining,
     )
     .ok()?;
-    Some(recovered(home, key, &result))
+    recovered(home, key, &result)
 }
 
-fn recovered(home: &Path, key: &str, result: &serde_json::Value) -> bool {
-    let path = match result["status"].as_str() {
+fn recovered(
+    home: &Path,
+    key: &str,
+    result: &quarantine::RecoveryOutcome,
+) -> Option<RecoveredStore> {
+    let installed_key = result.verified_key.as_deref()?;
+    let path = match result.reply["status"].as_str() {
         Some("healthy") => home.join("guard.db"),
         Some("reinitialized" | "reinitialized_salvaged") => {
-            let Some(id) = result["quarantine_id"].as_str() else {
-                return false;
-            };
+            let id = result.reply["quarantine_id"].as_str()?;
             home.join(format!("guard.db.corrupt-{id}"))
         }
-        _ => return false,
+        _ => return None,
     };
-    quarantine::file_key(&path).ok().flatten().as_deref() == Some(key)
+    (quarantine::file_key(&path).ok().flatten().as_deref() == Some(key))
+        .then(|| RecoveredStore::from_key(installed_key))
+        .flatten()
 }
 
 #[cfg(test)]
@@ -175,5 +212,37 @@ mod tests {
             quarantine::file_key(&path).unwrap().as_deref(),
             Some(key.as_str())
         );
+    }
+
+    #[test]
+    fn a_recovery_proof_tracks_the_verified_file_across_writes() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let active = home.join("guard.db");
+        drop(crate::hook_evidence_store_gate::hold_storage_gate(&home, Duration::ZERO).unwrap());
+        let connection = super::super::Connection::open(&active).unwrap();
+        connection
+            .execute_batch("CREATE TABLE example (id INTEGER)")
+            .unwrap();
+        drop(connection);
+        let key = quarantine::file_key(&active).unwrap().unwrap();
+        let proof = recover_evidence_store_identity(
+            &home,
+            "native_guard_store_sqlite_io",
+            &key,
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        let connection = super::super::Connection::open(&active).unwrap();
+        connection
+            .execute_batch("INSERT INTO example VALUES (1)")
+            .unwrap();
+        drop(connection);
+        assert!(proof.matches(&active));
+
+        let displaced = home.join("displaced.db");
+        std::fs::rename(&active, &displaced).unwrap();
+        std::fs::copy(&displaced, &active).unwrap();
+        assert!(!proof.matches(&active));
     }
 }

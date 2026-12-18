@@ -10,8 +10,8 @@ use crate::hook_evidence_writer_op::{acknowledge_current_drained_fatal, drained_
 use crate::local_store_read::STORE_FILE_NAME;
 use crate::policy_store::{policy_store_direct_lane::DirectLaneBinding, PolicySnapshotStore};
 use crate::sqlite_store_probe::{
-    evidence_store_key, observe_store_health, recover_evidence_store,
-    start_evidence_store_recovery, ObservedStoreHealth,
+    evidence_store_key, observe_store_health, recover_evidence_store_identity,
+    start_evidence_store_recovery, ObservedStoreHealth, RecoveredStore,
 };
 
 const CHECK_LIMIT: Duration = Duration::from_secs(1);
@@ -29,8 +29,8 @@ mod tests;
 
 pub(super) struct Recovery {
     id: String,
-    completion: mpsc::Receiver<bool>,
-    repaired: bool,
+    completion: mpsc::Receiver<Option<RecoveredStore>>,
+    repaired: Option<RecoveredStore>,
 }
 
 pub(super) enum Authority<'a> {
@@ -93,10 +93,10 @@ pub(super) fn recover_authorized<'a>(
             if fatal.is_some() {
                 *recovery = None;
             }
-        } else if !worker.repaired {
+        } else if worker.repaired.is_none() {
             match worker.completion.try_recv() {
-                Ok(true) => worker.repaired = true,
-                Ok(false) | Err(mpsc::TryRecvError::Disconnected) => *recovery = None,
+                Ok(Some(proof)) => worker.repaired = Some(proof),
+                Ok(None) | Err(mpsc::TryRecvError::Disconnected) => *recovery = None,
                 Err(mpsc::TryRecvError::Empty) => {}
             }
         }
@@ -104,7 +104,8 @@ pub(super) fn recover_authorized<'a>(
     let key = fatal.as_ref().and_then(|fatal| fatal["store_key"].as_str());
     let repaired = recovery
         .as_ref()
-        .is_some_and(|worker| worker.id == expected.id && worker.repaired);
+        .filter(|worker| worker.id == expected.id)
+        .and_then(|worker| worker.repaired.as_ref());
     let first = check_authorized(
         store,
         &authority,
@@ -112,7 +113,7 @@ pub(super) fn recover_authorized<'a>(
         cached_ack,
         deadline,
         |database| {
-            repaired
+            repaired.is_some_and(|proof| proof.matches(database))
                 || key.is_some_and(|key| {
                     evidence_store_key(database).ok().flatten().as_deref() == Some(key)
                 })
@@ -151,7 +152,7 @@ pub(super) fn recover_authorized<'a>(
     // The next health check will independently verify the repaired store
     // and acknowledge the same failure while the consumer still owns it.
     *recovery = start_evidence_store_recovery(&home, move |home| {
-        recover_evidence_store(
+        recover_evidence_store_identity(
             home,
             &code,
             &key,
@@ -161,7 +162,7 @@ pub(super) fn recover_authorized<'a>(
     .map(|completion| Recovery {
         id: expected.id.clone(),
         completion,
-        repaired: false,
+        repaired: None,
     });
     Outcome::Pending
 }

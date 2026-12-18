@@ -155,6 +155,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 expected_stamp.map(quarantine::ExpectedStore::Stamp),
                 wait,
             )?
+            .reply
         }
         (
             "quarantine_fresh",
@@ -182,6 +183,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 Some(quarantine::ExpectedStore::Stamp(expected_stamp)),
                 deadline.saturating_duration_since(Instant::now()),
             )?
+            .reply
         }
         ("resume_recovery", Some(guard_home), None, None, None, None, None) => {
             let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
@@ -189,7 +191,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 return Err(invalid());
             }
             let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
-            quarantine::resume(&guard_home, deadline)?
+            quarantine::resume(&guard_home, deadline)?.reply
         }
         _ => return Err(invalid()),
     };
@@ -465,7 +467,10 @@ mod tests;
 mod evidence_recovery;
 #[path = "sqlite_store_quarantine.rs"]
 mod quarantine;
-pub(crate) use evidence_recovery::{recover_evidence_store, start_evidence_store_recovery};
+pub(crate) use evidence_recovery::{
+    recover_evidence_store, recover_evidence_store_identity, start_evidence_store_recovery,
+    RecoveredStore,
+};
 pub(crate) use quarantine::file_key as evidence_store_key;
 #[path = "sqlite_store_recovery_schema.rs"]
 mod recovery_schema;
