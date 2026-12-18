@@ -108,6 +108,9 @@ fn aliases(
     // Files outside the roots, reached through a protected link, whose other
     // names may sit inside them. Their names outside cannot all be counted.
     let mut outside: BTreeSet<FileId> = BTreeSet::new();
+    // A protected name whose link count cannot be read may have other names
+    // the search would pass over, so it refuses the box.
+    let mut unreadable = false;
     for root in &roots {
         walk(root, bounds, |path, relative, link, metadata| {
             if !set.is_match(&format!("{PLACEHOLDER_ROOT}/{relative}")) {
@@ -117,9 +120,17 @@ fn aliases(
                 let target = std::fs::canonicalize(path).ok();
                 let inside =
                     target.is_some_and(|target| roots.iter().any(|r| target.starts_with(r)));
-                if let Some(metadata) = std::fs::metadata(path)
-                    .ok()
-                    .filter(|m| m.is_file() && (inside || m.nlink() > 1))
+                let resolved = match std::fs::metadata(path) {
+                    Ok(resolved) => Some(resolved),
+                    // A link to nothing names no file.
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(_) => {
+                        unreadable = true;
+                        None
+                    }
+                };
+                if let Some(metadata) =
+                    resolved.filter(|m| m.is_file() && (inside || m.nlink() > 1))
                 {
                     let id = (metadata.dev(), metadata.ino());
                     linked.insert(id, metadata.nlink());
@@ -127,10 +138,19 @@ fn aliases(
                         outside.insert(id);
                     }
                 }
-            } else if let Some(metadata) = metadata().filter(|m| m.nlink() > 1) {
-                linked.insert((metadata.dev(), metadata.ino()), metadata.nlink());
+            } else {
+                match metadata() {
+                    Some(metadata) if metadata.nlink() > 1 => {
+                        linked.insert((metadata.dev(), metadata.ino()), metadata.nlink());
+                    }
+                    Some(_) => {}
+                    None => unreadable = true,
+                }
             }
         })?;
+    }
+    if unreadable {
+        return Err(unfound());
     }
     if linked.is_empty() {
         return Ok(Vec::new());

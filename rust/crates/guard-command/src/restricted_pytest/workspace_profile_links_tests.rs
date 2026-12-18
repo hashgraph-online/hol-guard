@@ -150,6 +150,24 @@ fn a_directory_the_search_cannot_list_refuses_the_box() {
 }
 
 #[test]
+fn a_protected_file_whose_link_count_cannot_be_read_refuses_the_box() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_guard, root) = workspace();
+    let sealed = root.join("sealed");
+    fs::create_dir_all(&sealed).unwrap();
+    fs::write(sealed.join(".env"), "synthetic\n").unwrap();
+    // Listable but not searchable: names are read, metadata is not.
+    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o444)).unwrap();
+    let blocked = fs::symlink_metadata(sealed.join(".env")).is_err();
+    let result = found(&root);
+    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o755)).unwrap();
+    // A superuser reads every entry, so there is nothing to refuse.
+    if blocked {
+        assert_eq!(result, Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
+    }
+}
+
+#[test]
 fn a_protected_file_under_a_name_that_is_not_text_is_still_found() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
