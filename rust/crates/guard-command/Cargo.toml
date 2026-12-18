@@ -21,6 +21,7 @@ guard-scanner = { path = "../guard-scanner" }
 guard-secure-fs = { path = "../guard-secure-fs" }
 guard-contracts = { path = "../guard-contracts" }
 guard-hook-payload = { path = "../guard-hook-payload" }
+guard-runtime-pyjson = { path = "../guard-runtime-pyjson" }
 guard-runtime-windows-process = { path = "../guard-runtime-windows-process" }
 regex.workspace = true
 fancy-regex.workspace = true

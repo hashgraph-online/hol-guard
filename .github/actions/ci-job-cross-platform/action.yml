@@ -153,6 +153,11 @@ runs:
         --source-sha $caps.build_sha --rule-digest $caps.rule_digest `
         --implementation-digest $compiler.implementation_digest --base-program-digest $programDigest
       $wheel = (Get-ChildItem -LiteralPath $nativeDir -Filter 'hol_guard-*.whl').FullName
+      $discoveryVenv = Join-Path $env:RUNNER_TEMP "hol-guard-discovery-venv"
+      uv venv --python ${{ inputs.python-version }} $discoveryVenv
+      $discoveryPython = Join-Path $discoveryVenv "Scripts/python.exe"
+      uv pip install --python $discoveryPython $wheel
+      & $discoveryPython -I scripts/ci/verify_extension_builder_install.py --python $discoveryPython --wheel $wheel --discovery-only --output (Join-Path $env:RUNNER_TEMP "hol-guard-extension-discovery-install.json")
       uv pip install --no-deps --target $env:HOL_GUARD_PI_TEST_WHEEL_ROOT $wheel
       $env:PYTHONPATH = $env:HOL_GUARD_PI_TEST_WHEEL_ROOT
       uv run --no-sync python -m pytest tests/test_pi_windows_packaged_recovery.py --tb=short

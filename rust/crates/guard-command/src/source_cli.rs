@@ -22,6 +22,8 @@ mod receipt;
 
 /// An offline authoring feature advertised by the bundled runtime, not compiler-info.
 pub const LISTING_METADATA_FEATURE: &str = "extension-listing-metadata-v1";
+#[cfg(not(guard_source_bootstrap))]
+pub const CLI_DISCOVERY_FEATURE: &str = "extension-cli-discovery-v1";
 
 pub fn compiler_info() -> Value {
     json!({"schema":"guard.source-compiler-capabilities.v1",
@@ -130,6 +132,10 @@ pub fn is_command(arguments: &[String]) -> bool {
     let Some(operation) = arguments.first().map(String::as_str) else {
         return false;
     };
+    #[cfg(not(guard_source_bootstrap))]
+    if operation == "extension-discovery" {
+        return arguments.len() == 1;
+    }
     match operation {
         "compiler-info"
         | "compile-bootstrap-stream"
@@ -162,6 +168,16 @@ pub fn is_command(arguments: &[String]) -> bool {
 /// `pointer` receives the JSON pointer of a rejected cloud binding in a build
 /// request; every other failure leaves it empty.
 fn run(arguments: &[String], pointer: &mut String) -> Result<Value, &'static str> {
+    #[cfg(not(guard_source_bootstrap))]
+    if arguments == ["extension-discovery"] {
+        use crate::extension_discovery::native_wire::{evaluate, MAX_WIRE_BYTES};
+        let mut bytes = Vec::new();
+        std::io::stdin()
+            .take(MAX_WIRE_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "command_source_input_read_failed")?;
+        return evaluate(&bytes);
+    }
     if arguments == ["bundle-compatibility"] {
         return crate::bundle_metadata::compatibility_stream();
     }

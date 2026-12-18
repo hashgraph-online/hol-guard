@@ -102,6 +102,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         "native-resident-client-v1".into(),
         "shell-helpers-v1".into(),
         guard_command::source_cli::LISTING_METADATA_FEATURE.into(),
+        guard_command::source_cli::CLI_DISCOVERY_FEATURE.into(),
         "native-resident-lifecycle-v1".into(),
         "secrets-cli-v1".into(),
         crate::runtime_identity::FEATURE.into(),

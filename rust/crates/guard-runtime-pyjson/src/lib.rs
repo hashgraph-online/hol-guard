@@ -258,6 +258,33 @@ pub fn parse_unique_naming(text: &str) -> Result<PyVal, (JsonFailure, Option<Str
     })
 }
 
+/// Additional diagnostic for the opt-in authoring parser. Existing parser entry
+/// points keep their original behavior and error types.
+#[derive(Debug, PartialEq)]
+pub enum StrictJsonFailure {
+    Json(JsonFailure),
+    NonfiniteConstant,
+}
+
+/// Unique-key authoring JSON with exact integer digits and lossless string
+/// escaping, as decoded by [`escaped_code_points`]. Reject recognized nonfinite
+/// literals at their position; exponent overflow is a valid JSON literal and
+/// is checked separately by the caller's structure walk.
+pub fn parse_strict_unique(text: &str, integer_digits: usize) -> Result<PyVal, StrictJsonFailure> {
+    let mut parser = Parser::new(text, true, char::REPLACEMENT_CHARACTER, true);
+    parser.max_int_digits = integer_digits;
+    parser.strict = true;
+    parser.escape_surrogates = true;
+    let result = parser.document();
+    result.map_err(|failure| {
+        if parser.rejected_nonfinite_constant {
+            StrictJsonFailure::NonfiniteConstant
+        } else {
+            StrictJsonFailure::Json(failure)
+        }
+    })
+}
+
 fn parse_with(text: &str, unique: bool, lone_surrogate: char) -> Result<PyVal, JsonFailure> {
     parse_parser(Parser::new(text, unique, lone_surrogate, false)).map(|(value, _)| value)
 }
@@ -324,12 +351,7 @@ pub fn escaped_code_points(text: &str) -> impl Iterator<Item = u32> + '_ {
 }
 
 fn parse_parser(mut parser: Parser<'_>) -> Result<(PyVal, (bool, bool)), JsonFailure> {
-    parser.skip_space();
-    let value = parser.value(0)?;
-    parser.skip_space();
-    if parser.position != parser.text.len() {
-        return Err(JsonFailure::Syntax);
-    }
+    let value = parser.document()?;
     Ok((value, (parser.mapped, parser.plane_collision)))
 }
 
@@ -338,6 +360,8 @@ struct Parser<'a> {
     position: usize,
     max_int_digits: usize,
     unique: bool,
+    strict: bool,
+    rejected_nonfinite_constant: bool,
     saw_lone_surrogate: bool,
     /// What a lone surrogate escape in a value decodes to.
     lone_surrogate: char,
@@ -357,6 +381,8 @@ impl<'a> Parser<'a> {
             position: 0,
             max_int_digits: MAX_INT_DIGITS,
             unique,
+            strict: false,
+            rejected_nonfinite_constant: false,
             saw_lone_surrogate: false,
             lone_surrogate,
             map_surrogates,
@@ -386,6 +412,25 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn document(&mut self) -> Result<PyVal, JsonFailure> {
+        self.skip_space();
+        let value = self.value(0)?;
+        self.skip_space();
+        if self.position != self.text.len() {
+            return Err(JsonFailure::Syntax);
+        }
+        Ok(value)
+    }
+
+    fn nonfinite(&mut self, name: &str, value: f64) -> Result<PyVal, JsonFailure> {
+        let value = self.literal(name, PyVal::Float(value))?;
+        if self.strict {
+            self.rejected_nonfinite_constant = true;
+            return Err(JsonFailure::Syntax);
+        }
+        Ok(value)
+    }
+
     fn value(&mut self, depth: usize) -> Result<PyVal, JsonFailure> {
         match self.peek().ok_or(JsonFailure::Syntax)? {
             b'"' => self.string().map(PyVal::Str),
@@ -394,10 +439,10 @@ impl<'a> Parser<'a> {
             b'n' => self.literal("null", PyVal::Null),
             b't' => self.literal("true", PyVal::Bool(true)),
             b'f' => self.literal("false", PyVal::Bool(false)),
-            b'N' => self.literal("NaN", PyVal::Float(f64::NAN)),
-            b'I' => self.literal("Infinity", PyVal::Float(f64::INFINITY)),
+            b'N' => self.nonfinite("NaN", f64::NAN),
+            b'I' => self.nonfinite("Infinity", f64::INFINITY),
             b'-' if self.text[self.position..].starts_with(b"-Infinity") => {
-                self.literal("-Infinity", PyVal::Float(f64::NEG_INFINITY))
+                self.nonfinite("-Infinity", f64::NEG_INFINITY)
             }
             b'-' | b'0'..=b'9' => self.number(),
             _ => Err(JsonFailure::Syntax),

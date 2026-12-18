@@ -526,6 +526,7 @@ mod shell_secret_read_support;
 pub mod shell_secret_reads;
 mod shell_structure;
 mod shell_template_reads;
+mod extension_discovery;
 pub mod source_cli;
 pub mod tool_action_identity;
 #[cfg(test)]
