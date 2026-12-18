@@ -269,7 +269,7 @@ def _routed(scenario: Scenario, case: dict[str, Any]) -> tuple[set[str], tuple[s
     codex, codex_error = routed_calls(expectation, case, denied_in_box=in_box)
     if codex_error:
         return set(), codex_error
-    claude, claude_error = claude_routed_calls(expectation, case)
+    claude, claude_error = claude_routed_calls(expectation, case, denied_in_box=in_box)
     if claude_error:
         return set(), claude_error
     return codex | claude, None
