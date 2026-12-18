@@ -6,14 +6,12 @@ import json
 import shlex
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from codex_plugin_scanner.guard import runtime_artifact_reconciliation as reconciliation
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.mdm import runtime_request
-from codex_plugin_scanner.guard.runtime_transition import TransitionFile
 
 _FOREIGN = "/home/u/.local/pipx/venvs/hol-guard/bin/python"
 _SPACED_FOREIGN = "/opt/Application Support/pipx/venvs/hol-guard/bin/python"
@@ -68,14 +66,16 @@ def _cline_store(tmp_path: Path, python: str) -> tuple[_Store, Path]:
 def _patch_reconciliation(monkeypatch: pytest.MonkeyPatch, launcher: Path, guard_home: Path) -> list[str]:
     applied: list[str] = []
 
-    def apply(_command: str, harness: str, *_args: object) -> None:
+    def reinstall(_store, _context, candidates):
+        [(harness, _, _)] = candidates
         applied.append(harness)
         _write_launcher(launcher, guard_home, _current())
+        return {harness}
 
     # The install-time proof only hashes the shim, so it still reads as intact.
-    monkeypatch.setattr(reconciliation, "_live_hook_verification", lambda *_args: {"cline": True})
+    monkeypatch.setattr(reconciliation, "_live_hook_verification", lambda *_args, **_repair: {"cline": True})
     monkeypatch.setattr(reconciliation, "_current_durable_runtime_digest", lambda: None)
-    monkeypatch.setattr(reconciliation, "apply_managed_install", apply)
+    monkeypatch.setattr(reconciliation, "_reinstall_managed_hooks", reinstall)
     return applied
 
 
@@ -117,12 +117,14 @@ def test_a_frozen_guard_owns_no_python_launcher(tmp_path: Path, monkeypatch: pyt
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     applied: list[str] = []
 
-    def apply(_command: str, harness: str, *_args: object) -> None:
+    def reinstall(_store, _context, candidates):
+        [(harness, _, _)] = candidates
         # A frozen Guard has no interpreter to bake in; Cline moves to its plugin transport.
         applied.append(harness)
         launcher.unlink()
+        return {harness}
 
-    monkeypatch.setattr(reconciliation, "apply_managed_install", apply)
+    monkeypatch.setattr(reconciliation, "_reinstall_managed_hooks", reinstall)
 
     repaired, failed = reconciliation.repair_failing_managed_harness_hooks(store, home_dir=tmp_path / "home")
 
@@ -136,7 +138,7 @@ def test_repair_fails_when_reinstall_leaves_the_foreign_launcher(
 ) -> None:
     store, launcher = _cline_store(tmp_path, _FOREIGN)
     _patch_reconciliation(monkeypatch, launcher, store.guard_home)
-    monkeypatch.setattr(reconciliation, "apply_managed_install", lambda *_args: None)
+    monkeypatch.setattr(reconciliation, "_reinstall_managed_hooks", lambda *_args: {"cline"})
 
     assert reconciliation.repair_failing_managed_harness_hooks(store, home_dir=tmp_path / "home") == ((), ("cline",))
 
@@ -202,9 +204,8 @@ def _pinned(digest: str) -> str:
     return json.dumps({"hooks": [{"command": f"/g/native-runtime/{digest}/hol-guard-runtime bounded-hook-bridge"}]})
 
 
-def _plan_adapter(monkeypatch: pytest.MonkeyPatch, *changes: TransitionFile) -> None:
-    plan = SimpleNamespace(files=changes)
-    monkeypatch.setattr(reconciliation, "prepare_install", lambda _harness, _context: plan)
+def _plan_adapter(monkeypatch: pytest.MonkeyPatch, *paths: Path) -> None:
+    monkeypatch.setattr(reconciliation, "_planned_artifact_paths", lambda _harness, _context: paths)
 
 
 def _zcode_store(tmp_path: Path) -> tuple[_Store, Path]:
@@ -222,16 +223,18 @@ def _zcode_store(tmp_path: Path) -> tuple[_Store, Path]:
 
 def test_repair_repins_a_file_only_the_install_plan_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store, setting = _zcode_store(tmp_path)
-    _plan_adapter(monkeypatch, TransitionFile(setting, setting.read_bytes(), _pinned(_NEW_DIGEST).encode()))
+    _plan_adapter(monkeypatch, setting)
     applied: list[str] = []
 
-    def apply(_command: str, harness: str, *_args: object) -> None:
+    def reinstall(_store, _context, candidates):
+        [(harness, _, _)] = candidates
         applied.append(harness)
         setting.write_text(_pinned(_NEW_DIGEST), encoding="utf-8")
+        return {harness}
 
-    monkeypatch.setattr(reconciliation, "_live_hook_verification", lambda *_args: {"zcode": True})
+    monkeypatch.setattr(reconciliation, "_live_hook_verification", lambda *_args, **_repair: {"zcode": True})
     monkeypatch.setattr(reconciliation, "_current_durable_runtime_digest", lambda: _NEW_DIGEST)
-    monkeypatch.setattr(reconciliation, "apply_managed_install", apply)
+    monkeypatch.setattr(reconciliation, "_reinstall_managed_hooks", reinstall)
 
     repaired, failed = reconciliation.repair_failing_managed_harness_hooks(store, home_dir=tmp_path / "home")
 
@@ -243,12 +246,12 @@ def test_repair_repins_a_file_only_the_install_plan_names(tmp_path: Path, monkey
 def test_a_planned_file_the_install_would_leave_unchanged_is_not_scanned(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    store, setting = _zcode_store(tmp_path)
+    store, _ = _zcode_store(tmp_path)
     # A preserved backup of the user's earlier config: the install keeps it byte for byte.
-    _plan_adapter(monkeypatch, TransitionFile(setting, setting.read_bytes(), setting.read_bytes()))
-    monkeypatch.setattr(reconciliation, "_live_hook_verification", lambda *_args: {"zcode": True})
+    _plan_adapter(monkeypatch)
+    monkeypatch.setattr(reconciliation, "_live_hook_verification", lambda *_args, **_repair: {"zcode": True})
     monkeypatch.setattr(reconciliation, "_current_durable_runtime_digest", lambda: _NEW_DIGEST)
-    monkeypatch.setattr(reconciliation, "apply_managed_install", lambda *_args: pytest.fail("repaired"))
+    monkeypatch.setattr(reconciliation, "_reinstall_managed_hooks", lambda *_args: pytest.fail("repaired"))
 
     assert reconciliation.repair_failing_managed_harness_hooks(store, home_dir=tmp_path / "home") == ((), ())
 
@@ -257,10 +260,10 @@ def test_repair_fails_when_reinstall_leaves_the_planned_file_pinned(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store, setting = _zcode_store(tmp_path)
-    _plan_adapter(monkeypatch, TransitionFile(setting, setting.read_bytes(), _pinned(_NEW_DIGEST).encode()))
-    monkeypatch.setattr(reconciliation, "_live_hook_verification", lambda *_args: {"zcode": True})
+    _plan_adapter(monkeypatch, setting)
+    monkeypatch.setattr(reconciliation, "_live_hook_verification", lambda *_args, **_repair: {"zcode": True})
     monkeypatch.setattr(reconciliation, "_current_durable_runtime_digest", lambda: _NEW_DIGEST)
-    monkeypatch.setattr(reconciliation, "apply_managed_install", lambda *_args: None)
+    monkeypatch.setattr(reconciliation, "_reinstall_managed_hooks", lambda *_args: {"zcode"})
 
     assert reconciliation.repair_failing_managed_harness_hooks(store, home_dir=tmp_path / "home") == ((), ("zcode",))
 
@@ -293,10 +296,14 @@ def test_a_real_zcode_cli_setting_file_is_read_though_its_manifest_omits_it(tmp_
     assert not _launches_stale("zcode", install, context.guard_home, planned("zcode", context))
 
     setting = cli_root / "setting.json"
-    setting.write_text(setting.read_text(encoding="utf-8").replace(_current(), _FOREIGN), encoding="utf-8")
+    foreign = setting.read_text(encoding="utf-8").replace(_current(), _FOREIGN)
+    setting.write_text(foreign, encoding="utf-8")
 
-    assert _FOREIGN in setting.read_text(encoding="utf-8")
-    assert _launches_stale("zcode", install, context.guard_home, planned("zcode", context))
+    assert _FOREIGN in foreign
+    paths = planned("zcode", context)
+    assert setting.resolve() in paths
+    assert setting.read_text(encoding="utf-8") == foreign
+    assert _launches_stale("zcode", install, context.guard_home, paths)
 
 
 def test_a_frozen_guard_names_its_launchers_to_a_runtime_that_reads_them(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1122,13 +1122,16 @@ def attach_primary_approval_link(
 def _live_hook_verification(
     managed_installs: Sequence[Mapping[str, object]],
     store: GuardStore,
+    *,
+    repair_context: HarnessContext | None = None,
+    repair_workspaces: Mapping[str, Path | None] | None = None,
 ) -> dict[str, bool]:
     """Whether each active install's live hooks still intercept Guard's boundary.
 
     The runtime decides which proof settles each harness; this only names the
     installs, and the Codex launch facts when one is active."""
     from .codex_harness_client import live_hook_fields
-    from .native_harness_client import ask
+    from .native_harness_client import ask, wire_context
 
     context = HarnessContext(
         home_dir=Path.home().resolve(),
@@ -1142,6 +1145,16 @@ def _live_hook_verification(
     ]
     fields: dict[str, Any] = {"managed_installs": installs}
     timeout = 20.0
+    if repair_context is not None:
+        fields["repair_context"] = wire_context(repair_context)
+        for install in installs:
+            workspace = repair_workspaces.get(str(install["harness"])) if repair_workspaces is not None else None
+            install["workspace"] = str(workspace) if workspace is not None else None
+        if any(install["harness"] in {"pi", "omp"} and install["active"] for install in installs):
+            from .extension_runtime import extension_runtime
+
+            with contextlib.suppress(OSError, RuntimeError, TypeError, ValueError, KeyError):
+                fields["runtime"] = extension_runtime()
     try:
         if any(install["harness"] == "codex" and install["active"] for install in installs):
             fields["codex"], codex_timeout = live_hook_fields(context)

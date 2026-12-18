@@ -46,6 +46,11 @@ def _delegated_count(harnesses: Sequence[str]) -> int:
     )
 
 
+def managed_install_timeout(harnesses: Sequence[str]) -> float:
+    """Budget for the selected harnesses and their delegated installs."""
+    return _PER_TARGET_SECONDS * max(1, len(harnesses) + _delegated_count(harnesses)) + _OVERHEAD_SECONDS
+
+
 def native_row(row: dict[str, Any]) -> dict[str, object]:
     """A store row the runtime answered, with its manifest decoded as the store read does."""
     manifest = row.get("manifest")
@@ -90,7 +95,7 @@ def ask_managed(
         ),
         **fields,
     }
-    timeout = _PER_TARGET_SECONDS * max(1, len(harnesses) + _delegated_count(harnesses)) + _OVERHEAD_SECONDS
+    timeout = managed_install_timeout(harnesses)
     try:
         return ask(op, context, timeout_seconds=timeout, **request)
     except NativeRunnerAuthorityError as error:

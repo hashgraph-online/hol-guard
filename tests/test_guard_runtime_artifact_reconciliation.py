@@ -146,8 +146,6 @@ def test_reconcile_reports_failed_readback_instead_of_claiming_ready(
 def test_managed_extension_refresh_requires_current_rendering(
     harness: str, before: bool, after: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from codex_plugin_scanner.guard import native_extension
-
     store = _Store(tmp_path / "guard")
     install = {"harness": harness, "active": True}
     store.list_managed_installs = lambda: [install, {"harness": "omp" if harness == "pi" else "pi", "active": False}]
@@ -156,14 +154,18 @@ def test_managed_extension_refresh_requires_current_rendering(
     writes: list[str] = []
     reads: list[str] = []
 
-    def current(name: str, context: HarnessContext) -> bool:
-        assert context.home_dir == home
-        reads.append(name)
-        return after if writes else before
+    def readiness(_rows: object, _store: object, *, repair_context: HarnessContext, **_workspaces: object):
+        assert repair_context.home_dir == home
+        reads.append(harness)
+        return {harness: after if writes else before}
 
-    monkeypatch.setattr(native_extension, "extension_is_current", current)
-    monkeypatch.setattr(reconciliation, "_live_hook_verification", lambda *_args: {"pi": True, "omp": True})
-    monkeypatch.setattr(reconciliation, "apply_managed_install", lambda _cmd, name, *_args: writes.append(name))
+    monkeypatch.setattr(reconciliation, "_live_hook_verification", readiness)
+    def reinstall(_store, _context, candidates):
+        [(name, _, _)] = candidates
+        writes.append(name)
+        return {name}
+
+    monkeypatch.setattr(reconciliation, "_reinstall_managed_hooks", reinstall)
     monkeypatch.setattr(reconciliation, "_planned_artifact_paths", lambda *_args: ())
     monkeypatch.setattr(reconciliation, "_current_durable_runtime_digest", lambda: None)
     repaired, failed = reconciliation.repair_failing_managed_harness_hooks(store, home_dir=home)
@@ -188,23 +190,17 @@ def test_harness_repair_preserves_stored_workspace_scope(
     observed: list[tuple[Path | None, str | None]] = []
     verification_calls = {"count": 0}
 
-    def verify(_installs: object, _store: object) -> dict[str, bool]:
+    def verify(_installs: object, _store: object, **_repair: object) -> dict[str, bool]:
         verification_calls["count"] += 1
         return {"codex": verification_calls["count"] > 1}
 
-    def apply(
-        _command: str,
-        _harness: str,
-        _install_all: bool,
-        context: object,
-        _store: object,
-        stored_workspace: str | None,
-        _now: str,
-    ) -> None:
+    def reinstall(_store, _context, candidates):
+        [(harness, context, stored_workspace)] = candidates
         observed.append((context.workspace_dir, stored_workspace))
+        return {harness}
 
     monkeypatch.setattr(reconciliation, "_live_hook_verification", verify)
-    monkeypatch.setattr(reconciliation, "apply_managed_install", apply)
+    monkeypatch.setattr(reconciliation, "_reinstall_managed_hooks", reinstall)
 
     repaired, failed = reconciliation.repair_failing_managed_harness_hooks(
         store,
@@ -375,13 +371,15 @@ def test_harness_repair_repins_a_hook_config_naming_an_older_runtime(
     store.get_managed_install = lambda _harness: install
     applied: list[str] = []
 
-    def apply(_command: str, harness: str, *_args: object) -> None:
+    def reinstall(_store, _context, candidates):
+        [(harness, _, _)] = candidates
         applied.append(harness)
         _pinned_config(config, _NEW_DIGEST)
+        return {harness}
 
-    monkeypatch.setattr(reconciliation, "_live_hook_verification", lambda *_args: {"zcode": True})
+    monkeypatch.setattr(reconciliation, "_live_hook_verification", lambda *_args, **_repair: {"zcode": True})
     monkeypatch.setattr(reconciliation, "_current_durable_runtime_digest", lambda: _NEW_DIGEST)
-    monkeypatch.setattr(reconciliation, "apply_managed_install", apply)
+    monkeypatch.setattr(reconciliation, "_reinstall_managed_hooks", reinstall)
 
     repaired, failed = reconciliation.repair_failing_managed_harness_hooks(store, home_dir=tmp_path / "home")
 
@@ -400,9 +398,9 @@ def test_harness_repair_fails_when_reinstall_leaves_the_older_runtime_pinned(
     store.list_managed_installs = lambda: [install]
     store.get_managed_install = lambda _harness: install
 
-    monkeypatch.setattr(reconciliation, "_live_hook_verification", lambda *_args: {"zcode": True})
+    monkeypatch.setattr(reconciliation, "_live_hook_verification", lambda *_args, **_repair: {"zcode": True})
     monkeypatch.setattr(reconciliation, "_current_durable_runtime_digest", lambda: _NEW_DIGEST)
-    monkeypatch.setattr(reconciliation, "apply_managed_install", lambda *_args: None)
+    monkeypatch.setattr(reconciliation, "_reinstall_managed_hooks", lambda *_args: {"zcode"})
 
     assert reconciliation.repair_failing_managed_harness_hooks(store, home_dir=tmp_path / "home") == ((), ("zcode",))
 
@@ -458,13 +456,17 @@ def test_a_malformed_persisted_path_does_not_stop_the_remaining_harnesses(
     store.get_managed_install = lambda harness: broken if harness == "cursor" else stale
     applied: list[str] = []
 
-    def apply(_command: str, harness: str, *_args: object) -> None:
+    def reinstall(_store, _context, candidates):
+        [(harness, _, _)] = candidates
         applied.append(harness)
         _pinned_config(config, _NEW_DIGEST)
+        return {harness}
 
-    monkeypatch.setattr(reconciliation, "_live_hook_verification", lambda *_args: {"cursor": True, "zcode": True})
+    monkeypatch.setattr(
+        reconciliation, "_live_hook_verification", lambda *_args, **_repair: {"cursor": True, "zcode": True}
+    )
     monkeypatch.setattr(reconciliation, "_current_durable_runtime_digest", lambda: _NEW_DIGEST)
-    monkeypatch.setattr(reconciliation, "apply_managed_install", apply)
+    monkeypatch.setattr(reconciliation, "_reinstall_managed_hooks", reinstall)
 
     repaired, failed = reconciliation.repair_failing_managed_harness_hooks(store, home_dir=tmp_path / "home")
 

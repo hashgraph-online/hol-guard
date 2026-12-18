@@ -34,23 +34,17 @@ def _observe_repair_contexts(
     observed: list[HarnessContext] = []
     calls = {"count": 0}
 
-    def verify(_installs: object, _store: object) -> dict[str, bool]:
+    def verify(_installs: object, _store: object, **_repair: object) -> dict[str, bool]:
         calls["count"] += 1
         return {"codex": calls["count"] > 1}
 
-    def apply(
-        _command: str,
-        _harness: str,
-        _install_all: bool,
-        context: HarnessContext,
-        _store: object,
-        _workspace: str | None,
-        _now: str,
-    ) -> None:
+    def reinstall(_store, _context, candidates):
+        [(harness, context, _)] = candidates
         observed.append(context)
+        return {harness}
 
     monkeypatch.setattr(reconciliation, "_live_hook_verification", verify)
-    monkeypatch.setattr(reconciliation, "apply_managed_install", apply)
+    monkeypatch.setattr(reconciliation, "_reinstall_managed_hooks", reinstall)
     return observed
 
 

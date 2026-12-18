@@ -42,7 +42,7 @@ const MAX_INSTALLS: usize = 64;
 /// Bounds on one manifest's walk. Paths come back in manifest order, so the
 /// bound drops the last artifacts, never the hook launchers an adapter lists
 /// first.
-const MANIFEST_MAX_PATHS: usize = 16;
+pub(crate) const MANIFEST_MAX_PATHS: usize = 16;
 const MANIFEST_MAX_NODES: usize = 512;
 /// A batch carries every managed install's manifest.
 const MAX_REQUEST_BYTES: u64 = 1024 * 1024;

@@ -129,6 +129,39 @@ fn a_managed_install_without_targets_records_nothing() {
 }
 
 #[test]
+fn managed_repair_refuses_rows_that_were_deactivated_or_moved_since_the_scan() {
+    let home = Home::new();
+    let store =
+        rusqlite::Connection::open(home.guard().join(crate::local_store_read::STORE_FILE_NAME))
+            .unwrap();
+    store
+        .execute_batch(
+            "create table managed_installs (
+               harness text primary key, active integer not null, workspace text,
+               manifest_json text not null, updated_at text not null);
+             insert into managed_installs values ('muse', 0, null, '{}', 't');
+             insert into managed_installs values ('antigravity', 1, '/new', '{}', 't');",
+        )
+        .unwrap();
+    let answer = home.ask(
+        "muse",
+        "repair_managed_hooks",
+        owned(json!({
+            "candidates": [
+                {"harness": "muse", "workspace": null, "facts": {"interpreter": interpreter()}},
+                {"harness": "antigravity", "workspace": "/old", "facts": {"interpreter": interpreter()}}
+            ]
+        })),
+    );
+    assert_eq!(answer["reinstalled"], json!([]), "{answer}");
+    assert_eq!(answer["failed"], json!(["muse", "antigravity"]), "{answer}");
+    assert!(!home.guard().join("bin").exists());
+    assert!(!operations(&home)
+        .iter()
+        .any(|operation| operation == "write"));
+}
+
+#[test]
 fn an_owner_token_that_python_never_registered_is_refused() {
     let home = Home::new();
     let answer = home.ask(

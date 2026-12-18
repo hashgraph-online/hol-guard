@@ -11,11 +11,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .approvals import _live_hook_verification
-from .cli.install_commands import apply_managed_install
 from .config import resolve_guard_home_for_user_home
 from .cursor_hook_ops import rebind_stale_cursor_hooks
 from .harness_context import HarnessContext
-from .native_harness_install_ops import prepare_install
 from .shim_refresh import refresh_stale_harness_shims
 from .shims import package_shim_dashboard_status, package_shim_status, repair_package_shims
 from .store import GuardStore
@@ -24,7 +22,6 @@ _LAUNCH_SCAN_TIMEOUT_SECONDS = 10.0
 _LAUNCH_SCAN_FEATURE = "native-hook-launch-scan-v2"
 _LAUNCH_SCAN_LAUNCHERS_FEATURE = "native-hook-launch-scan-launchers-v1"
 _LAUNCH_SCAN_OUTPUT_LIMIT = 64 * 1024
-_MANIFEST_SCAN_MAX_PATHS = 16
 _REPORT_FEATURE = "native-guard-repair-report-v1"
 _REPORT_TIMEOUT_SECONDS = 10.0
 _REPORT_OUTPUT_LIMIT = 64 * 1024
@@ -53,14 +50,13 @@ def _runtime_context(
     store: GuardStore,
     *,
     home_dir: Path | None = None,
-    workspace_dir: Path | None = None,
 ) -> HarnessContext:
     current_home = Path.home().resolve()
     resolved_home = home_dir.resolve() if home_dir is not None else current_home
     guard_home = store.guard_home.resolve()
     return HarnessContext(
         home_dir=resolved_home,
-        workspace_dir=workspace_dir.resolve() if workspace_dir is not None else None,
+        workspace_dir=None,
         guard_home=guard_home,
         # The user's own home with its default Guard home is not an override.
         # Marking it explicit pins `--home` into the hooks, which `doctor` and
@@ -68,7 +64,6 @@ def _runtime_context(
         # and the next daemon start pins it again. A custom Guard home stays
         # explicit so the hooks keep reaching the state this daemon serves.
         home_override_explicit=not _is_default_home(resolved_home, guard_home, current_home=current_home),
-        workspace_override_explicit=workspace_dir is not None,
     )
 
 
@@ -116,31 +111,24 @@ def _current_durable_runtime_digest() -> str | None:
 
 
 def _planned_artifact_paths(harness: str, context: HarnessContext) -> tuple[Path, ...]:
-    """Existing files a fresh install would rewrite that the stored manifest may not name.
-
-    A manifest records what the adapter chose to; ZCode writes the CLI's
-    ``setting.json`` beside the Desktop ``config.json`` and names only the
-    latter, so a hook pinned to an older runtime there was never read. The
-    adapter's own install plan lists everything it publishes. A file the plan
-    would leave byte-identical cannot be stale, which also keeps preserved
-    backups of the user's earlier config out of the scan. Adapters that write
-    without a plan fall back to their manifest alone.
-    """
+    """Read the native plan's changed paths to include in the launch scan."""
+    from .native_harness_client import ask, canonical_harness
+    from .native_install_facts import install_facts
+    from .native_transition_files import PUBLISH_TIMEOUT_SECONDS
 
     try:
-        plan = prepare_install(harness, context)
+        name = canonical_harness(harness)
+        answer = ask(
+            "repair_artifact_paths",
+            context,
+            harness=name,
+            timeout_seconds=PUBLISH_TIMEOUT_SECONDS,
+            **install_facts(context, (name,)),
+        )
     except (OSError, RuntimeError, TypeError, ValueError, KeyError):
         return ()
-    paths: list[Path] = []
-    for change in plan.files:
-        if change.after is None or change.after == change.before:
-            continue
-        try:
-            if change.path.is_file():
-                paths.append(change.path)
-        except (OSError, ValueError):
-            continue
-    return tuple(paths[:_MANIFEST_SCAN_MAX_PATHS])
+    paths = answer.get("paths")
+    return tuple(Path(path) for path in paths if isinstance(path, str)) if isinstance(paths, list) else ()
 
 
 def current_guard_python() -> str | None:
@@ -253,23 +241,6 @@ def _scan_installs(
     return needs
 
 
-def _hooks_ready(harness: str, context: HarnessContext, *, verified: Mapping[str, bool]) -> bool:
-    if harness == "grok":
-        from .cli.install_commands import grok_hooks_protection_ready
-
-        return grok_hooks_protection_ready(context) is True
-    if harness in {"pi", "omp"} and verified.get(harness) is True:
-        # The artifact proof can still match the previous Core's extension.
-        # Ask the running adapter on both the initial scan and repair readback.
-        from .native_extension import extension_is_current
-
-        try:
-            return extension_is_current(harness, context)
-        except (OSError, RuntimeError, TypeError, ValueError, KeyError):
-            return False
-    return verified.get(harness) is True
-
-
 def repair_failing_managed_harness_hooks(
     store: GuardStore,
     *,
@@ -278,8 +249,8 @@ def repair_failing_managed_harness_hooks(
     """Repair active managed installs whose live hooks or owned artifacts are incomplete."""
 
     installs: list[Mapping[str, object]] = list(store.list_managed_installs())
-    verified = _live_hook_verification(installs, store)
     current_digest = _current_durable_runtime_digest()
+    repair_context = _runtime_context(store, home_dir=home_dir)
     contexts: dict[str, tuple[HarnessContext, str | None]] = {}
     entries: list[_ScanEntry] = []
     for install in installs:
@@ -288,10 +259,10 @@ def repair_failing_managed_harness_hooks(
             continue
         stored_workspace = install.get("workspace")
         workspace = stored_workspace if isinstance(stored_workspace, str) and stored_workspace else None
-        context = _runtime_context(
-            store,
-            home_dir=home_dir,
-            workspace_dir=Path(workspace).expanduser() if workspace is not None else None,
+        context = replace(
+            repair_context,
+            workspace_dir=Path(workspace).expanduser().resolve() if workspace is not None else None,
+            workspace_override_explicit=workspace is not None,
         )
         contexts[harness] = (context, workspace)
         entries.append(
@@ -299,28 +270,31 @@ def repair_failing_managed_harness_hooks(
                 harness,
                 install,
                 _planned_artifact_paths(harness, context),
-                _hooks_ready(harness, context, verified=verified),
+                False,
             )
         )
+    if not entries:
+        return (), ()
+    repair_workspaces = {harness: context.workspace_dir for harness, (context, _) in contexts.items()}
+    verified = _live_hook_verification(
+        installs, store, repair_context=repair_context, repair_workspaces=repair_workspaces
+    )
+    entries = [replace(entry, hooks_ready=verified.get(entry.harness) is True) for entry in entries]
     guard_home = store.guard_home.resolve()
     needs_repair = _scan_installs(entries, current_digest=current_digest, guard_home=guard_home)
+    candidates = [entry for entry in entries if needs_repair.get(entry.harness, True)]
+    if not candidates:
+        return (), ()
+    try:
+        applied = _reinstall_managed_hooks(
+            store, repair_context, [(entry.harness, *contexts[entry.harness]) for entry in candidates]
+        )
+    except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+        applied = set()
     failed: list[str] = []
     reinstalled: list[_ScanEntry] = []
-    for entry in entries:
-        if not needs_repair.get(entry.harness, True):
-            continue
-        context, workspace = contexts[entry.harness]
-        try:
-            apply_managed_install(
-                "install",
-                entry.harness,
-                False,
-                context,
-                store,
-                workspace,
-                datetime.now(timezone.utc).isoformat(),
-            )
-        except (OSError, RuntimeError, TypeError, ValueError, json.JSONDecodeError, sqlite3.Error):
+    for entry in candidates:
+        if entry.harness not in applied:
             failed.append(entry.harness)
             continue
         refreshed = store.get_managed_install(entry.harness)
@@ -328,14 +302,16 @@ def repair_failing_managed_harness_hooks(
             failed.append(entry.harness)
             continue
         reinstalled.append(replace(entry, install=refreshed))
-    refreshed_verified = _live_hook_verification([entry.install for entry in reinstalled], store)
+    if not reinstalled:
+        return (), tuple(failed)
+    refreshed_verified = _live_hook_verification(
+        [entry.install for entry in reinstalled],
+        store,
+        repair_context=repair_context,
+        repair_workspaces=repair_workspaces,
+    )
     confirmed = [
-        _ScanEntry(
-            entry.harness,
-            entry.install,
-            entry.extra_paths,
-            _hooks_ready(entry.harness, contexts[entry.harness][0], verified=refreshed_verified),
-        )
+        replace(entry, hooks_ready=refreshed_verified.get(entry.harness) is True)
         for entry in reinstalled
     ]
     still_needs = _scan_installs(confirmed, current_digest=current_digest, guard_home=guard_home)
@@ -347,6 +323,48 @@ def repair_failing_managed_harness_hooks(
             repaired.append(entry.harness)
     order = [entry.harness for entry in entries]
     return tuple(repaired), tuple(sorted(failed, key=order.index))
+
+
+def _reinstall_managed_hooks(
+    store: GuardStore,
+    context: HarnessContext,
+    candidates: list[tuple[str, HarnessContext, str | None]],
+) -> set[str]:
+    """Send the per-workspace process facts the native installer needs."""
+    from .cli.native_managed_install import managed_install_timeout
+    from .native_harness_client import ask, canonical_harness
+    from .native_install_facts import install_facts
+    from .native_owned import owner_request
+
+    targets: list[dict[str, object]] = []
+    names: list[str] = []
+    for harness, scoped, workspace in candidates:
+        try:
+            name = canonical_harness(harness)
+            facts = install_facts(scoped, (name,))
+        except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+            continue
+        targets.append(
+            {
+                "harness": harness,
+                "workspace": workspace,
+                "facts": facts,
+            }
+        )
+        names.append(name)
+    if not targets:
+        return set()
+    answer = ask(
+        "repair_managed_hooks",
+        context,
+        timeout_seconds=managed_install_timeout(names),
+        **owner_request(context.guard_home, actor="managed.install"),
+        candidates=targets,
+        now=datetime.now(timezone.utc).isoformat(),
+        source=store.guard_source,
+    )
+    reinstalled = answer.get("reinstalled")
+    return {name for name in reinstalled if isinstance(name, str)} if isinstance(reinstalled, list) else set()
 
 
 def reconcile_runtime_artifacts(
