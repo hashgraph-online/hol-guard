@@ -69,7 +69,7 @@ pub(super) fn name_group<'a>(words: &mut impl Iterator<Item = &'a str>) -> Optio
         patterns.push(super::name_pattern(words.next()?)?);
         match words.next()? {
             "-o" => {}
-            close if matches!(close, "\\)" | "')'" | "\")\"") => return Some(patterns),
+            "\\)" | "')'" | "\")\"" => return Some(patterns),
             _ => return None,
         }
     }
@@ -108,18 +108,21 @@ pub(super) fn grep_list<'a>(words: &mut impl Iterator<Item = &'a str>) -> Option
     (listed && literal && closed).then(|| pattern.to_owned())
 }
 
-/// Whether the file at `path` holds `pattern`; `None` when it cannot be read
-/// in full within the budget `left`.
+/// Whether the file at `path` holds `pattern`; `None` when it is not a
+/// regular file or cannot be read in full within `MAX_FILE_BYTES` and the
+/// budget `left`. The read opens without blocking and stops one byte past the
+/// cap, so a file that grows, or a pipe swapped in after the walk, cannot
+/// stall or flood it; the bytes actually read are charged to `left`.
 pub(super) fn holds(path: &Path, pattern: &str, left: &Cell<u64>) -> Option<bool> {
-    let size = std::fs::symlink_metadata(path).ok()?.len();
-    if size > MAX_FILE_BYTES {
+    use std::io::Read;
+    let file = crate::pretool::regular_file::open_regular(path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    let read = u64::try_from(bytes.len()).ok()?;
+    if read > MAX_FILE_BYTES {
         return None;
     }
-    left.set(left.get().checked_sub(size)?);
-    let bytes = std::fs::read(path).ok()?;
-    if u64::try_from(bytes.len()).ok()? > MAX_FILE_BYTES {
-        return None;
-    }
+    left.set(left.get().checked_sub(read)?);
     let needle = pattern.as_bytes();
     Some(bytes.windows(needle.len()).any(|window| window == needle))
 }

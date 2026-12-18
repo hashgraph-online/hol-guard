@@ -178,6 +178,10 @@ fn a_loop_over_the_files_a_grep_filtered_find_lists_is_judged_file_by_file() {
         &[
             // A secret the filter lists keeps its review.
             format!("for f in $(find {sibling}/src -type f -exec grep -l _reset {{}} \\;); do cat \"$f\"; done"),
+            // `grep` still opens a secret it does not list.
+            format!(
+                "for f in $(find {sibling} -maxdepth 1 -type f -exec grep -l service {{}} \\;); do cat \"$f\"; done"
+            ),
             // A grep the pass cannot read ahead stays opaque.
             "for f in $(find src -type f -exec grep -l '_re.et' {} \\;); do sed -i 's/a/b/' \"$f\"; done".to_owned(),
             "for f in $(find src -type f -exec grep -lr _reset {} \\;); do sed -i 's/a/b/' \"$f\"; done".to_owned(),

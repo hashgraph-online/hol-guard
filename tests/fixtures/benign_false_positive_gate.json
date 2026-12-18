@@ -16433,8 +16433,8 @@
       "tool_input": {
         "command": "for file in $(find src -type f \\( -name 'batch-*.ts' -o -name 'one.ts' \\) -exec grep -l batch {} \\;); do sed -i.bak 's/ordinary-batch/renamed-batch/g' \"$file\"; done"
       },
-      "cwd": "worktree",
-      "expect": "allow_or_review"
+      "cwd": "batch_rename",
+      "expect": "allow"
     },
     {
       "id": "find-exec-sed-in-place-rename-per-file",

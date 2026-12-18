@@ -64,9 +64,19 @@ pub(super) fn expand(command: &str, cwd: Option<&str>) -> Option<String> {
         if replaced || !steps_before_leave_tree(loop_opener(before)?) {
             return None;
         }
-        let paths = found_paths(&from["$(find ".len()..end], cwd)?;
-        out.push_str(before);
-        out.push_str(&paths.join(" "));
+        let found = found_paths(&from["$(find ".len()..end], cwd)?;
+        let opener = loop_opener(before)?;
+        out.push_str(opener);
+        // `grep` opens every candidate, not only the files it lists, so its
+        // read of all of them is judged ahead of the loop.
+        if let Some(word) = &found.grep {
+            out.push_str(&format!(
+                "grep -lF {word} {} >/dev/null; ",
+                found.read.join(" ")
+            ));
+        }
+        out.push_str(&before[opener.len()..]);
+        out.push_str(&found.listed.join(" "));
         rest = after;
         replaced = true;
     }
@@ -233,7 +243,14 @@ struct Query {
 }
 
 /// The paths `find ARGUMENTS` prints from `cwd`, each a plain word.
-fn found_paths(arguments: &str, cwd: &Path) -> Option<Vec<String>> {
+/// The paths a `find` prints, and every file its filter reads to pick them.
+struct Found {
+    listed: Vec<String>,
+    read: Vec<String>,
+    grep: Option<String>,
+}
+
+fn found_paths(arguments: &str, cwd: &Path) -> Option<Found> {
     let query = query(arguments)?;
     let root = if Path::new(&query.start).is_absolute() {
         PathBuf::from(&query.start)
@@ -245,11 +262,16 @@ fn found_paths(arguments: &str, cwd: &Path) -> Option<Vec<String>> {
     if !std::fs::symlink_metadata(&root).ok()?.file_type().is_dir() {
         return None;
     }
-    let mut paths = Vec::new();
+    let mut found = Found {
+        listed: Vec::new(),
+        read: Vec::new(),
+        grep: query.grep.clone(),
+    };
     let mut budget = MAX_ENTRIES;
-    walk(&root, &query.start, &query, 1, &mut budget, &mut paths)?;
-    paths.sort();
-    (!paths.is_empty()).then_some(paths)
+    walk(&root, &query.start, &query, 1, &mut budget, &mut found)?;
+    found.listed.sort();
+    found.read.sort();
+    (!found.listed.is_empty()).then_some(found)
 }
 
 fn walk(
@@ -258,7 +280,7 @@ fn walk(
     query: &Query,
     depth: usize,
     budget: &mut usize,
-    paths: &mut Vec<String>,
+    found: &mut Found,
 ) -> Option<()> {
     // Below a given `-maxdepth` `find` prints nothing more; a tree deeper
     // than the walk reads with no bound given would leave paths unread.
@@ -279,7 +301,7 @@ fn walk(
         let path = format!("{}/{name}", printed.trim_end_matches('/'));
         let kind = entry.file_type().ok()?;
         if kind.is_dir() {
-            walk(&entry.path(), &path, query, depth + 1, budget, paths)?;
+            walk(&entry.path(), &path, query, depth + 1, budget, found)?;
         } else if kind.is_file()
             && (query.patterns.is_empty()
                 || query
@@ -287,15 +309,22 @@ fn walk(
                     .iter()
                     .any(|pattern| matches(pattern.as_bytes(), name.as_bytes())))
         {
+            if !plain(&path) {
+                return None;
+            }
             if let Some(word) = &query.grep {
+                if found.read.len() == MAX_PATHS {
+                    return None;
+                }
+                found.read.push(path.clone());
                 if !filters::holds(&entry.path(), word, &query.read_left)? {
                     continue;
                 }
             }
-            if !plain(&path) || paths.len() == MAX_PATHS {
+            if found.listed.len() == MAX_PATHS {
                 return None;
             }
-            paths.push(path);
+            found.listed.push(path);
         }
     }
     Some(())

@@ -156,9 +156,13 @@ fn a_grep_filtered_find_list_keeps_only_the_files_holding_the_word() {
     let loop_over = |list: &str| {
         format!("for file in $({list}); do\n  sed -i 's/_reset/_reset_impl/g' \"$file\"\ndone\n")
     };
-    let written = loop_over("src/main.js src/notes.md")
-        .replace("$(", "")
-        .replace(')', "");
+    // `grep` reads every candidate, so that read is judged before the loop.
+    let written = format!(
+        "grep -lF _reset src/lib/util.js src/main.js src/notes.md >/dev/null; {}",
+        loop_over("src/main.js src/notes.md")
+            .replace("$(", "")
+            .replace(')', "")
+    );
     for list in [
         r#"find src -type f \( -name "*.js" -o -name "*.md" \) -exec grep -l "_reset" {} \;"#,
         r"find src -type f \( -name '*.js' -o -name '*.md' \) -exec grep -lF _reset {} +",
@@ -172,7 +176,7 @@ fn a_grep_filtered_find_list_keeps_only_the_files_holding_the_word() {
     }
     assert_eq!(
         expand(r"for f in $(find src -type f -name '*.js' -exec grep -l _reset {} \;); do cat $f; done", cwd).as_deref(),
-        Some("for f in src/main.js; do cat $f; done")
+        Some("grep -lF _reset src/lib/util.js src/main.js >/dev/null; for f in src/main.js; do cat $f; done")
     );
     // No file holds the word, so the loop has no list to write out.
     assert_eq!(
