@@ -121,6 +121,10 @@ def supports_claude_owned_refresh(resident_home: Path, *, deadline_monotonic: fl
     return supported
 
 
+def supports_cursor_owned_reconcile() -> bool:
+    return _description("cursor").get("owned_reconcile") is True
+
+
 def request_environment() -> dict[str, str]:
     """The variables the runtime reads, and nothing else from this process."""
     description = describe()

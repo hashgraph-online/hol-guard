@@ -270,6 +270,7 @@ pub(super) fn route(op: &str, ctx: &Ctx, fields: &Map<String, Value>) -> Option<
         "profile_install" => standalone_install::profile(ctx, fields),
         "cursor_hooks_install" => standalone_install::cursor_hooks(ctx, fields),
         "cursor_hooks_rebind" => standalone_install::cursor_rebind(ctx, fields),
+        "cursor_hooks_reconcile" => standalone_install::cursor_reconcile(ctx, fields),
         "claude_refresh_owned" => standalone_install::claude_refresh(ctx, fields),
         "detected_harnesses" => answer(detected_harnesses::run(ctx, fields)),
         "guard_home_redirected" => answer(guard_home_redirect::run(ctx)),

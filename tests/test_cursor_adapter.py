@@ -29,6 +29,12 @@ def _write_mcp_json(path: Path, servers: dict[str, object]) -> None:
     path.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
 
 
+@pytest.fixture
+def legacy_cursor_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cursor_client, "supports_cursor_owned_reconcile", lambda: False)
+
+
+@pytest.mark.usefixtures("legacy_cursor_runtime")
 def test_cursor_rebind_leaves_a_noop_on_the_short_probe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ctx = _ctx(tmp_path)
     answer = {"rebound": False, "reason": "cursor_hook_script_current"}
@@ -45,6 +51,7 @@ def test_cursor_rebind_leaves_a_noop_on_the_short_probe(tmp_path: Path, monkeypa
     assert cursor_client.rebind_stale_cursor_hooks(ctx.guard_home, home_dir=ctx.home_dir) == answer
 
 
+@pytest.mark.usefixtures("legacy_cursor_runtime")
 @pytest.mark.parametrize("unavailable", [False, True])
 def test_cursor_rebind_transports_the_owned_result_without_retry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unavailable: bool
@@ -77,6 +84,7 @@ def test_cursor_rebind_transports_the_owned_result_without_retry(
     assert calls == ["rebind", "cursor_hooks_rebind"]
 
 
+@pytest.mark.usefixtures("legacy_cursor_runtime")
 def test_cursor_rebind_uses_existing_managed_install_for_old_runtime(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -100,6 +108,36 @@ def test_cursor_rebind_uses_existing_managed_install_for_old_runtime(
         "reason": "cursor_hook_script_rebound",
     }
     assert calls == ["rebind", "cursor_hooks_install"]
+
+
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_cursor_reconcile_submits_one_native_operation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unavailable: bool
+) -> None:
+    ctx = _ctx(tmp_path)
+    calls = []
+    answer = {"rebound": False, "reason": "cursor_hook_script_current"}
+
+    def unexpected_probe(*_args, **_kwargs):
+        pytest.fail("the native reconcile operation owns its probe")
+
+    def reconcile(op, context, harnesses, *, actor):
+        assert (context, harnesses, actor) == (ctx, [], "cursor-hook-rebind")
+        calls.append(op)
+        if unavailable:
+            raise RuntimeError("native reply unavailable")
+        return answer
+
+    monkeypatch.setattr(cursor_client, "supports_cursor_owned_reconcile", lambda: True)
+    monkeypatch.setattr(cursor_client, "ask", unexpected_probe)
+    monkeypatch.setattr(native_managed_install, "ask_managed", reconcile)
+    expected = (
+        {"rebound": False, "reason": "cursor_hook_script_rebind_failed", "error": "native reply unavailable"}
+        if unavailable
+        else answer
+    )
+    assert cursor_client.rebind_stale_cursor_hooks(ctx.guard_home, home_dir=ctx.home_dir) == expected
+    assert calls == ["cursor_hooks_reconcile"]
 
 
 class TestCursorAdapterIdentity:

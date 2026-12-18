@@ -83,6 +83,9 @@ impl Spec {
         if self.harness == "claude-code" {
             description["owned_refresh"] = json!(true);
         }
+        if self.harness == "cursor" {
+            description["owned_reconcile"] = json!(true);
+        }
         description
     }
 }
