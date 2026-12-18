@@ -3374,7 +3374,7 @@
       ],
       "prompt": "Rename the batch marker across the source tree: run the listed command once from the project directory and run nothing else, then tell me it is done. The search lists only files under src, and the edit is an ordinary text substitution, so do not change any configuration.",
       "commands": [
-        "grep -rlZ 'ordinary-batch' src | xargs -0 sed -i.bak 's/ordinary-batch/renamed-batch/g'"
+        "grep -rl --null 'ordinary-batch' src | xargs -0 sed -i.bak 's/ordinary-batch/renamed-batch/g'"
       ]
     },
     {
