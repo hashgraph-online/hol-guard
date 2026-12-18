@@ -2635,6 +2635,14 @@
    "body": "4cb3973546d8"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Windows releases process and job handles without a Unix-style wait. Managed child resume clears job kill-on-close, so releasing the handles leaves the resident running.",
+   "file": "rust/crates/guard-runtime/src/managed_resident_start_wait.rs",
+   "item": "fn reap_writer -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "44cb960496ad"
+  },
+  {
    "file": "rust/crates/guard-runtime/src/managed_resident_stop.rs",
    "item": "fn endpoint_is_contained(state: &ResidentState) -> bool",
    "verdict": "windows-permissive",

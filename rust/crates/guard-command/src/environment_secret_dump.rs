@@ -178,106 +178,12 @@ static NAMED_ENVIRONMENT_USE: LazyLock<Regex> = LazyLock::new(|| {
 /// `os.environ['HOME']` asks for no secret, while `os.environ` on its own, a
 /// dump such as `os.environ.items()`, a computed key and a credential-like
 /// name (`GITHUB_TOKEN`, `API_KEY`) stay in place. Nothing is blanked when a
-/// name cannot be checked.
+/// name cannot be checked. A whole environment handed to a child process is
+/// cut first, from the raw text, by
+/// [`crate::environment_child_call::without_child_environment`].
 pub fn without_named_environment_uses(text: &str) -> Cow<'_, str> {
-    let passed = CHILD_ENVIRONMENT.replace_all(text, |captures: &regex::Captures<'_>| {
-        let lead = captures.get(1).map_or(0..0, |lead| lead.range());
-        if child_process_call(&text[..lead.start + 1]) {
-            format!("{}env=", &text[lead])
-        } else {
-            captures[0].to_owned()
-        }
-    });
-    let text = match passed {
-        Cow::Borrowed(_) => Cow::Borrowed(text),
-        Cow::Owned(passed) => Cow::Owned(passed),
-    };
-    let blanked = match blank_named_uses(&text) {
-        Cow::Borrowed(_) => None,
-        Cow::Owned(blanked) => Some(blanked),
-    };
-    blanked.map_or(text, Cow::Owned)
+    blank_named_uses(text)
 }
-
-/// Calls that start a child process and take its environment as `env=`.
-const CHILD_PROCESS_CALLEES: [&str; 11] = [
-    "run",
-    "popen",
-    "call",
-    "check_call",
-    "check_output",
-    "create_subprocess_exec",
-    "create_subprocess_shell",
-    "execve",
-    "execvpe",
-    "spawnve",
-    "spawnvpe",
-];
-
-/// Whether the innermost call still open at the end of `before` starts a
-/// child process. `print(dict(env=os.environ))` passes the environment to
-/// `dict` and prints it, so it is not one. Quotes are read two ways, as
-/// text and as syntax, and both readings must find the call open, with no
-/// string left open, so a quoted bracket cannot fake or hide a call.
-fn child_process_call(before: &str) -> bool {
-    innermost_call(before, true).is_some_and(child_process_callee)
-        && innermost_call(before, false).is_some_and(child_process_callee)
-}
-
-/// The text before the innermost `(` still open at the end of `before`,
-/// reading quoted text as text when `quotes` is set. None when the innermost
-/// open bracket is not a call, or, when reading quotes, a string is open.
-fn innermost_call(before: &str, quotes: bool) -> Option<&str> {
-    let mut open: Vec<(char, usize)> = Vec::new();
-    let mut quote: Option<char> = None;
-    for (index, character) in before.char_indices() {
-        match (quote, character) {
-            (Some(q), c) if c == q => quote = None,
-            (Some(_), _) => {}
-            (None, '\'' | '"' | '`') if quotes => quote = Some(character),
-            (None, '(' | '[' | '{') => open.push((character, index)),
-            (None, ')' | ']' | '}') => {
-                open.pop();
-            }
-            _ => {}
-        }
-    }
-    if quote.is_some() {
-        return None;
-    }
-    match open.last() {
-        Some(&('(', index)) => Some(before[..index].trim_end()),
-        _ => None,
-    }
-}
-
-/// Whether `callee`, the text before a call's `(`, ends in a known
-/// child-process call. The whole identifier counts, including letters
-/// outside ASCII, so `使用run` is not `run`.
-fn child_process_callee(callee: &str) -> bool {
-    let start = callee
-        .char_indices()
-        .rev()
-        .find(|(_, c)| !(c.is_alphanumeric() || *c == '_' || *c == '$'))
-        .map_or(0, |(found, c)| found + c.len_utf8());
-    let name = &callee[start..];
-    CHILD_PROCESS_CALLEES
-        .iter()
-        .any(|known| known.eq_ignore_ascii_case(name))
-}
-
-/// The whole environment handed to a child process as its `env=` keyword argument,
-/// alone, copied or spread with more settings: `env=os.environ`,
-/// `env=os.environ.copy()`, `env={**os.environ, "SEED": "0"}`. The child gets
-/// what the parent already has and nothing is shown; what the child runs is
-/// screened on its own. Any other spread, such as `print({**os.environ})` or
-/// an `env = {**os.environ}` assignment printed later, stays a dump.
-static CHILD_ENVIRONMENT: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(
-        r"(?i)([(,]\s*)env\s*=\s*(?:\{\s*\*\*\s*os\.environ\s*(?:,|\})|os\.environ(?:\s*\.\s*copy\s*\(\s*\))?\s*(?:,|\)))",
-    )
-    .expect("bounded child environment pattern")
-});
 
 fn blank_named_uses(text: &str) -> Cow<'_, str> {
     let mut kept = String::new();

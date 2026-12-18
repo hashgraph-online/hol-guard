@@ -100,7 +100,7 @@ pub(in crate::pretool) fn safe_openssl_digest_arguments(
         operands = true;
         if argument == "-"
             || (argument.starts_with('-') && !separator)
-            || !digest_target(argument, context)
+            || !print_target(argument, context)
         {
             return false;
         }
@@ -136,6 +136,44 @@ fn openssl_digest_name(name: &str) -> bool {
 fn digest_target(argument: &str, context: super::PathContext<'_>) -> bool {
     verified_path_context(context.home_dir, context.cwd)
         && command_read_target(argument, context, false)
+}
+
+// A patch can contain removed lines that should not be printed. Keep it out
+// of the document extensions and checksum lists. Only a digest printer may
+// use this proof, and only for a named, bounded patch under a notes root.
+fn print_target(argument: &str, context: super::PathContext<'_>) -> bool {
+    if digest_target(argument, context) {
+        return true;
+    }
+    if !verified_path_context(context.home_dir, context.cwd)
+        || !argument.ends_with(".patch") && !argument.ends_with(".diff")
+        || argument.split('/').any(|part| part == "..")
+    {
+        return false;
+    }
+    let Some(path) = super::digest_check_list::resolve(argument, context) else {
+        return false;
+    };
+    let Some(home) = context.home_dir.and_then(|root| {
+        crate::runtime_read_paths::canonicalize_text(std::path::Path::new(root)).ok()
+    }) else {
+        return false;
+    };
+    if !super::read_paths::allowances::agent_notes::note_location(&path, &home)
+        || guard_secure_fs::contains_symlink_component(&path)
+        || !super::read_paths::resolved_location_allowed(
+            &path,
+            context.home_dir,
+            context.cwd,
+            false,
+        )
+    {
+        return false;
+    }
+    guard_secure_fs::read_stable(&path, 1024 * 1024, false).is_ok_and(|file| {
+        !file.bytes.contains(&0)
+            && (file.bytes.starts_with(b"diff --git ") || file.bytes.starts_with(b"--- "))
+    })
 }
 
 fn safe_digest_with_targets(
@@ -181,8 +219,11 @@ fn safe_digest_with_targets(
             }
         } else if !allow_targets
             || (argument.starts_with('-') && !separator)
-            || !digest_target(argument, context)
-            || (check && !listed_targets(argument, context))
+            || if check {
+                !digest_target(argument, context) || !listed_targets(argument, context)
+            } else {
+                !print_target(argument, context)
+            }
         {
             return false;
         }

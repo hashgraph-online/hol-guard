@@ -130,6 +130,12 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     verify_parser.add_argument("plugin_dir", nargs="?", default=".")
     verify_parser.add_argument("--online", action="store_true")
     verify_parser.add_argument(
+        "--mcp-discovery",
+        nargs=2,
+        metavar=("URL", "VERSION"),
+        help="Authorize anonymous discovery POSTs to one exact .mcp.json HTTPS URL (2026-07-28 or 2025-11-25).",
+    )
+    verify_parser.add_argument(
         "--behavior",
         action="store_true",
         help="Run bounded MCP stdio discovery probes with credentials removed and network access denied.",

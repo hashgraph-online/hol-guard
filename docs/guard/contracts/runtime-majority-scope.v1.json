@@ -378,7 +378,6 @@
         "path": [
           "src/codex_plugin_scanner/guard/local_clis/local_cli_api*.py",
           "src/codex_plugin_scanner/guard/local_clis/local_cli_continuity_api.py",
-          "src/codex_plugin_scanner/guard/cloud_control/command_activity_health_repair.py",
           "src/codex_plugin_scanner/guard/extension_controls/managed_controls_api.py",
           "src/codex_plugin_scanner/guard/runtime/managed_policy_delivery.py",
           "src/codex_plugin_scanner/guard/policy_authority_api.py",

@@ -129,7 +129,7 @@ impl Service {
         let observation_reset = match &request {
             WorkspaceRequest::Refresh { scope_id }
             | WorkspaceRequest::Withdraw { scope_id, .. }
-            | WorkspaceRequest::Revoke { scope_id } => Some(Some(scope_id.clone())),
+            | WorkspaceRequest::Revoke { scope_id, .. } => Some(Some(scope_id.clone())),
             WorkspaceRequest::Clear
             | WorkspaceRequest::ForgetSaved
             | WorkspaceRequest::ForgetHistory => Some(None),

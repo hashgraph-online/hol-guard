@@ -1,6 +1,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::guard_store_cmd_maintenance::{activity_args, aggregate_cutoff};
 
 #[test]
 fn a_pass_that_succeeded_waits_its_interval_and_any_other_its_backoff() {
@@ -99,21 +100,21 @@ fn a_worker_host_that_keeps_exiting_backs_off_and_a_stable_one_restarts_soon() {
 #[test]
 fn command_activity_aggregates_keep_thirteen_calendar_months() {
     assert_eq!(
-        ticks::aggregate_cutoff("2026-11-10").as_deref(),
+        aggregate_cutoff("2026-11-10").as_deref(),
         Some("2025-11-01")
     );
     assert_eq!(
-        ticks::aggregate_cutoff("2026-01-31").as_deref(),
+        aggregate_cutoff("2026-01-31").as_deref(),
         Some("2025-01-01")
     );
-    assert_eq!(ticks::aggregate_cutoff("2026"), None);
+    assert_eq!(aggregate_cutoff("2026"), None);
 }
 
 #[test]
 fn maintenance_passes_python_isoformat_instants_and_cutoffs() {
     // 2026-11-10T12:00:00.5+00:00
     let now = 1_794_312_000_500_000;
-    let activity = ticks::activity_args(now, 90).expect("activity args");
+    let activity = activity_args(now, 90, 5_000).expect("activity args");
     assert_eq!(activity["now"], "2026-11-10T12:00:00.500000+00:00");
     assert_eq!(activity["today"], "2026-11-10");
     assert_eq!(

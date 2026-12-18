@@ -68,12 +68,14 @@ use crate::pyjson::in_surrogate_plane;
 #[cfg(all(test, unix))]
 use launch::client;
 use launch::RuntimeInputs;
-pub(crate) use launch::{run, run_frozen};
+pub(crate) use launch::{run, run_frozen, run_frozen_managed};
 
 pub(crate) const BRIDGE_COMMAND: &str = "cursor-hook-bridge";
 pub(crate) const BRIDGE_FEATURE: &str = "cursor-hook-bridge-v1";
 pub(crate) const FROZEN_BRIDGE_COMMAND: &str = "cursor-hook-frozen";
 pub(crate) const FROZEN_BRIDGE_FEATURE: &str = "cursor-hook-frozen-v1";
+pub(crate) const FROZEN_MANAGED_COMMAND: &str = "cursor-hook-frozen-managed";
+pub(crate) const FROZEN_MANAGED_FEATURE: &str = "cursor-hook-frozen-managed-v1";
 pub(crate) const EVENT_FLAG: &str = "--cursor-hook-event";
 /// A frozen Guard with no system Python runs the client script itself:
 /// `<guard> __guard-cursor-hook <script> --cursor-hook-event <event>`.

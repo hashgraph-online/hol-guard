@@ -43,6 +43,8 @@ use super::http::{parse_request, take_request, Request};
 use super::http::{HEAD_PEEK_WINDOW, MAX_BODY_BYTES};
 
 pub(super) const HANDSHAKE_SCHEMA: &str = "guard-daemon-edge-handshake.v1";
+/// How long a health read waits for a locked store.
+pub(super) const HEALTH_STORE_BUSY_MS: u64 = 200;
 /// The request headers the daemon names in its CORS answer.
 const CORS_ALLOW_HEADERS: &str =
     "Authorization, Content-Type, X-Guard-Dashboard-Session, X-Guard-Token";
@@ -203,6 +205,7 @@ pub(super) struct CodexOutboxWake {
 /// the socket that reports answered requests back.
 pub(super) struct NativeReads {
     config: RwLock<Option<Arc<ReadConfig>>>,
+    pub(super) activity_repair_schedule: Mutex<super::activity_repair::RepairSchedule>,
     pub(super) codex_live_outbox_wake: std::sync::OnceLock<Option<CodexOutboxWake>>,
     activity: Option<ActivitySocket>,
     last_activity: Mutex<Option<Instant>>,
@@ -239,6 +242,7 @@ impl NativeReads {
         });
         Self {
             config: RwLock::new(None),
+            activity_repair_schedule: Mutex::default(),
             codex_live_outbox_wake: std::sync::OnceLock::new(),
             activity,
             last_activity: Mutex::new(None),

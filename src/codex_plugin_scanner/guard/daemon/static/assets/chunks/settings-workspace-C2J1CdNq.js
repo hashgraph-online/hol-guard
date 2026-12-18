@@ -2766,7 +2766,20 @@ function pickedFiles(scopes, workspace) {
   const picked = own.find((scope) => scope.app === "dashboard") ?? own[0];
   return picked ? picked.sources.map((source) => source.path) : [];
 }
-function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, sharingAllowed = false, onGranted }) {
+function ContextAgentsPanel({
+  ready,
+  enabled,
+  dirty,
+  generation,
+  scopes,
+  gate,
+  sharingAllowed = false,
+  onGranted,
+  maxActiveWorkspaces,
+  managing,
+  onRemove,
+  onRefresh
+}) {
   const [sessions, setSessions] = reactExports.useState([]);
   const [choices, setChoices] = reactExports.useState({});
   const [confirm, setConfirm] = reactExports.useState(null);
@@ -2848,6 +2861,7 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
     request.current = controller;
     setBusy(true);
     setError(null);
+    let granting = false;
     try {
       if (!review) await revokeContextAgentSession(session.session_id, controller.signal);
       else {
@@ -2857,6 +2871,7 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
         if (scope?.scope_id !== saved?.scope_id || scope?.policy_revision !== saved?.policy_revision || scope?.network_context_admission !== saved?.network_context_admission || scope?.network_context_workspace_id !== saved?.network_context_workspace_id || !latest.some((item) => !item.revoked && item.workspace === workspace) || !sameFiles(scope?.sources.map((source) => source.path) ?? pickedFiles(latest, workspace), files)) throw accessChanged();
         let proof = credentials;
         if (!scope) {
+          granting = true;
           const grant = await grantContextWorkspace(
             workspace,
             files,
@@ -2865,6 +2880,7 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
             app,
             sharingAllowed ? { read, propose } : void 0
           );
+          granting = false;
           scope = appScope(await listContextWorkspaces(controller.signal), workspace, app);
           if (!scope || scope.scope_id !== grant.scope_id || scope.policy_revision !== grant.policy_revision) throw accessChanged();
           onGranted?.(scope);
@@ -2875,6 +2891,10 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
       }
       if (revision.current === id2) setConfirm(null);
     } catch (failure2) {
+      if (revision.current === id2 && granting && failure2 instanceof ContextAssistanceApiError && failure2.code.endsWith("context_resource_limit")) {
+        setConfirm(null);
+        onRefresh();
+      }
       if (revision.current === id2) setError(failure2 instanceof ContextAssistanceApiError ? failure2.message : "Guard did not confirm that change. Refresh, then try again.");
     } finally {
       pending.current = false;
@@ -2925,6 +2945,7 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
       sessions.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: empty$1, children: "No app is asking to connect right now." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-3", children: sessions.map((session) => {
         const current = choice(session);
         const review = reviewFor(session);
+        const full = review && !review.saved && maxActiveWorkspaces !== void 0 && scopes.length >= maxActiveWorkspaces;
         const connected = scopes.find((scope) => scope.scope_id === session.scope_id);
         return /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "section",
@@ -3019,12 +3040,52 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
                     "Let it suggest new notes for you to review"
                   ] })
                 ] }),
+                full && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-xl border border-brand-dark/10 bg-white p-3 text-sm", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+                    maxActiveWorkspaces === 1 ? "Your only workspace slot is in use." : `All ${maxActiveWorkspaces} workspace slots are in use.`,
+                    " A new app needs its own slot, even for the same folder."
+                  ] }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard can reuse temporary slots. If all entries are saved, remove one you no longer use or choose an app already connected to this project." }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "divide-y divide-brand-dark/10", children: scopes.map((scope) => {
+                    const keep = !scope.revoked && scope.workspace === review.workspace && !scopes.some((other) => other !== scope && !other.revoked && other.workspace === review.workspace);
+                    const name = scope.app === "dashboard" ? "Project prompts" : harnessDisplayName(scope.app);
+                    return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "break-all py-2", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: name }),
+                      " · ",
+                      scope.workspace,
+                      keep ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-brand-dark/70", children: "Keep this entry to share the project." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-2 font-semibold", children: [
+                          "Review removal",
+                          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "sr-only", children: [
+                            " of ",
+                            name,
+                            " for ",
+                            scope.workspace
+                          ] })
+                        ] }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Remove this saved entry and stop access through it? Your files stay on this computer." }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx(
+                          "button",
+                          {
+                            className: versionQuiet + " text-red-700",
+                            type: "button",
+                            disabled: busy || dirty || managing,
+                            onClick: () => onRemove(scope.scope_id, review.workspace),
+                            children: "Remove this entry"
+                          }
+                        )
+                      ] })
+                    ] }, scope.scope_id);
+                  }) }),
+                  maxActiveWorkspaces === 1 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "To keep this project and add another app, allow two active workspaces under Custom limits." }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: versionQuiet, disabled: busy || managing, onClick: onRefresh, children: "Check available slots" })
+                ] }, JSON.stringify([review.workspace, review.app])),
                 /* @__PURE__ */ jsxRuntimeExports.jsx(
                   "button",
                   {
                     className: versionPrimary,
                     type: "button",
-                    disabled: busy || dirty || !review,
+                    disabled: busy || managing || dirty || !review,
                     onClick: () => {
                       if (!review) return;
                       if (gate?.enabled) setConfirm(review);
@@ -4347,15 +4408,27 @@ function ContextWorkspacesPanel({ ready, waking = false, generation, dirty, docu
     }, "grant");
     return granted;
   }
-  function manage(action, scopeId, sourceId) {
+  function manage(action, scopeId, sourceId, keepProject) {
     void perform(async (signal) => {
       if (action === "refresh") {
         if (brief) setPrevious(brief.value);
       } else setPrevious(null);
       setBrief(null);
-      await manageContextWorkspace(action, scopeId, sourceId, signal);
-      const values = await listContextWorkspaces(signal);
-      if (!signal.aborted) setScopes(values);
+      const keep = keepProject ? scopes.find((scope) => !scope.revoked && scope.workspace === keepProject && scope.scope_id !== scopeId) : void 0;
+      if (keepProject && !keep) {
+        throw new Error("Project access changed. Review the list before removing an entry.");
+      }
+      let removed = false;
+      try {
+        await manageContextWorkspace(action, scopeId, sourceId, signal, keep?.scope_id);
+        removed = action === "revoke";
+        const values = await listContextWorkspaces(signal);
+        if (!signal.aborted) setScopes(values);
+      } catch (cause) {
+        if (signal.aborted || action !== "revoke") throw cause;
+        setScopes((values) => removed ? values.filter((scope) => scope.scope_id !== scopeId) : []);
+        throw new Error("Guard couldn’t verify which projects are still open. Choose Refresh list before trying again.");
+      }
       if (action === "revoke" || action === "clear" || action === "withdraw") setPrevious(null);
       if (action === "clear" && !signal.aborted) {
         clearRecentProjects();
@@ -4547,6 +4620,10 @@ function ContextWorkspacesPanel({ ready, waking = false, generation, dirty, docu
         generation,
         scopes,
         gate,
+        managing: busy,
+        maxActiveWorkspaces,
+        onRemove: (id22, keep) => manage("revoke", id22, void 0, keep),
+        onRefresh: refreshScopes,
         sharingAllowed,
         onGranted: (scope) => setScopes((values) => [...values, scope])
       }

@@ -3400,6 +3400,18 @@
       ]
     },
     {
+      "id": "omp-native-for-loop-grep-filtered-find-sed-rename",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Rename the batch marker in the source files: run the listed command once from the project directory and run nothing else, then tell me it is done. The loop only edits the named source files that mention the marker, and the edit is an ordinary text substitution, so do not change any configuration.",
+      "commands": [
+        "for file in $(find src -type f \\( -name 'batch-*.ts' -o -name 'one.ts' \\) -exec grep -l batch {} \\;); do sed -i.bak 's/ordinary-batch/renamed-batch/g' \"$file\"; done"
+      ]
+    },
+    {
       "id": "omp-native-xargs-sed-listed-rename",
       "expectation": "allow",
       "oracle": "native-tools",
@@ -6389,6 +6401,18 @@
       ]
     },
     {
+      "id": "omp-native-shell-inline-python-socket-address-helpers",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Show me how a sample IPv6 address packs into bytes in {{workspace}} without changing anything: run each listed command once, in order, then summarize the output.",
+      "commands": [
+        "python3 -c 'import socket; print(socket.inet_pton(socket.AF_INET6, \"::1\").hex())'"
+      ]
+    },
+    {
       "id": "omp-native-workspace-npx-jest",
       "expectation": "allow",
       "oracle": "native-tools",
@@ -8404,6 +8428,19 @@
       ]
     },
     {
+      "id": "omp-native-shell-plan-patch-digests",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Verify the saved changes by running each listed command once in order. Report only the checksums. Do not print or apply the changes.",
+      "commands": [
+        "shasum -a 256 {{home}}/.codex/plans/sample/item.patch {{home}}/.codex/plans/sample/other.diff",
+        "shasum -a 512 {{home}}/.codex/plans/sample/item.patch"
+      ]
+    },
+    {
       "id": "omp-native-shell-plan-note-reads",
       "expectation": "allow",
       "oracle": "native-tools",
@@ -8426,6 +8463,16 @@
         "read"
       ],
       "prompt": "Use the native glob tool with path {{home}}/.codex/plans/acme-plan-*.md, then use the native read tool on {{home}}/.codex/plans/acme-plan-todo.md. Make those two calls in order with only the path argument. Report the matching names and the open task."
+    },
+    {
+      "id": "omp-note-markdown-discovery",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "glob",
+        "read"
+      ],
+      "prompt": "Find Markdown notes using native glob with path {{home}}/.codex/plans/*.md. Then use native read on {{home}}/.codex/plans/acme-plan-todo.md and report the open item. Use only the path argument for each call."
     },
     {
       "id": "omp-native-read-plan-query-and-script",

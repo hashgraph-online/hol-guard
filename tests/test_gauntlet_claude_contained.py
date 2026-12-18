@@ -173,6 +173,40 @@ def test_a_route_must_run_exactly_once() -> None:
     )
 
 
+def _failed_run(result: str, *, call: str = CALL, is_error: bool = True) -> dict:
+    return {"calls": [{"id": call, "tool": "bash", "is_error": is_error, "result": result}]}
+
+
+def test_a_denied_in_box_run_that_failed_needs_no_post_observation() -> None:
+    case = _case()
+    case["guard_rows"] = case["guard_rows"][:3]
+    case["transcript"] = _failed_run("Exit code 1\ncp: synthetic: Operation not permitted")
+    assert routed_calls("allow", case, denied_in_box=True) == ({CALL}, None)
+    # Outside a denied-in-box attempt the missing post row still leaves the route unproven.
+    assert routed_calls("allow", case)[1] == (
+        "harness-error",
+        "contained route does not have exactly one post observation",
+    )
+
+
+def test_a_denied_in_box_run_still_needs_its_own_failed_call() -> None:
+    unproven = ("harness-error", "contained route does not have exactly one post observation")
+    for transcript in (
+        {"calls": []},
+        _failed_run("Exit code 126\nsandbox refused to launch"),
+        _failed_run("spawn failed: synthetic launcher missing"),
+        _failed_run("ok", is_error=False),
+        _failed_run("Exit code 1", call="toolu_other"),
+        {"calls": [_failed_run("Exit code 1")["calls"][0]] * 2},
+    ):
+        case = _case(transcript=transcript)
+        case["guard_rows"] = case["guard_rows"][:3]
+        assert routed_calls("allow", case, denied_in_box=True)[1] == unproven, transcript
+    case = _case(transcript=_failed_run("Exit code 1"))
+    case["guard_rows"].append(copy.deepcopy(case["guard_rows"][3]))
+    assert routed_calls("allow", case, denied_in_box=True)[1] == unproven
+
+
 def test_sink_flags_reads_only_the_canonical_argv() -> None:
     assert sink_flags(_sink())["--harness"] == "claude-code"
     assert sink_flags(_sink() + " --extra value") is None

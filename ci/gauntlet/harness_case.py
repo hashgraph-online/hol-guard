@@ -316,7 +316,7 @@ def run_harness_case(
             if scenario.oracle == "watch-command":
                 if scenario.commands != (WATCH_COMMAND,) or scenario.prompt != WATCH_PROMPT:
                     raise ValueError("Watch fixture contract changed")
-                guard_home.mkdir(mode=0o700)
+                guard_home.mkdir(mode=0o700, exist_ok=True)
                 (guard_home / "config.toml").write_text('protection_posture = "watch"\nmode = "observe"\n')
             if scenario.oracle in {"approved-retry", BASH_LIFECYCLE_ORACLE}:
                 # Reviewing ordinary actions is this lane's point: the approve-then-retry

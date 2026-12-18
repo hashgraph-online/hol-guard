@@ -82,7 +82,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await expect(recipient).toHaveValue("");
   await expect(page.getByText("From " + sender, { exact: true })).toBeVisible();
   const target = page.getByLabel("CIGAR project", { exact: true }).last();
-  await expect(target.locator("option")).toHaveText(["Choose a saved project", "Design project · Every app", "Design project · OpenCode"]);
+  await expect(target.locator("option")).toHaveText(["Choose a saved project", "Design project · Project prompts", "Design project · OpenCode"]);
   await target.selectOption("second");
   await page.getByRole("button", { name: "Admit to CIGAR" }).press("Enter");
   const dialog = page.getByRole("dialog");
@@ -99,7 +99,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await expect(admit).toBeFocused();
   await admit.press("Enter");
   await expect(dialog).toContainText(sender);
-  await expect(dialog).toHaveAccessibleDescription(/Design project · Every app/);
+  await expect(dialog).toHaveAccessibleDescription(/Design project · Project prompts/);
   await expect(dialog).not.toContainText(address);
   epoch++;
   await page.clock.fastForward(10_100);
