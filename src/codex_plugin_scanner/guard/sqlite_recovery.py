@@ -169,7 +169,7 @@ def recover_sqlite_evidence_notice(
     """Hand a writer notice to the native storage transaction."""
     from .mdm.runtime_request import RequestWithFeatures, runtime_answer
     from .sqlite_connection_cache import close_idle_store_connections
-    from .store_storage_gate import hold_storage_gate
+    from .store_storage_gate import StorageQuarantinePendingError, hold_storage_gate
 
     home = guard_home.absolute()
     path = home / "guard.db"
@@ -179,35 +179,36 @@ def recover_sqlite_evidence_notice(
     if operation_deadline is not None:
         deadline = min(deadline, operation_deadline)
 
-    with ExitStack() as stack:
-
-        def build(features: tuple[str, ...]) -> dict[str, object] | None:
-            nonlocal selected
-            if _EVIDENCE_RECOVERY_FEATURE not in features:
+    def build(features: tuple[str, ...]) -> dict[str, object] | None:
+        nonlocal selected
+        if _EVIDENCE_RECOVERY_FEATURE not in features:
+            return None
+        selected = True
+        with sqlite_operation_deadline(deadline):
+            if sqlite_connect_timeout_seconds() <= 0:
                 return None
-            selected = True
-            with sqlite_operation_deadline(deadline):
-                if sqlite_connect_timeout_seconds() <= 0:
-                    return None
+            try:
                 with hold_storage_gate(home, exclusive=False):
                     close_idle_store_connections(path)
-                directory = stack.enter_context(TemporaryDirectory(prefix="sqlite-recovery-", dir=home))
-                wait = sqlite_connect_timeout_seconds()
-            if wait <= 0:
-                return None
-            return {
-                "schema": "sqlite-store-probe.v1",
-                "op": "recover_evidence",
-                "path": str(path),
-                "guard_home": str(home),
-                "staged": str(Path(directory) / "guard.db"),
-                "wait_seconds": wait,
-                "evidence_recovery": {"code": code, "store_key": store_key, "accept_healthy": accept_healthy},
-            }
+            except StorageQuarantinePendingError:
+                # The failed entry released its lock. Close cached readers
+                # so the native transaction can resume its own journal.
+                close_idle_store_connections(path)
+            wait = sqlite_connect_timeout_seconds()
+        if wait <= 0:
+            return None
+        return {
+            "schema": "sqlite-store-probe.v1",
+            "op": "recover_evidence",
+            "path": str(path),
+            "guard_home": str(home),
+            "wait_seconds": wait,
+            "evidence_recovery": {"code": code, "store_key": store_key, "accept_healthy": accept_healthy},
+        }
 
-        answer = runtime_answer(
-            _PROBE_FEATURE, "sqlite-store-probe", RequestWithFeatures(build), output_limit=4096, deadline=deadline
-        )
+    answer = runtime_answer(
+        _PROBE_FEATURE, "sqlite-store-probe", RequestWithFeatures(build), output_limit=4096, deadline=deadline
+    )
     return selected, answer
 
 

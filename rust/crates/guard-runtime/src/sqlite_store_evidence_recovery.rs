@@ -90,8 +90,22 @@ pub(crate) fn proves_store_health(path: &Path, original: &str) -> bool {
         || matches_recovered_replacement(path, original)
 }
 
+/// Rebind a confirmed corrupt store under the caller's exclusive storage gate.
+/// Only the original file or a verified replacement can acquire a fresh key.
+pub(crate) fn refreshed_corrupt_store_key(
+    path: &Path,
+    previous: &str,
+    repaired: Option<&RecoveredStore>,
+) -> Option<String> {
+    let current = quarantine::file_key(path).ok()??;
+    (current != previous
+        && (repaired.is_some_and(|proof| proof.matches(path))
+            || proves_store_health(path, previous)))
+    .then_some(current)
+}
+
 /// Check the receipt's identity binding under the storage gate.
-pub(crate) fn matches_recovered_replacement(path: &Path, original: &str) -> bool {
+fn matches_recovered_replacement(path: &Path, original: &str) -> bool {
     super::recovery_receipt::matches(path, original)
 }
 
@@ -114,9 +128,9 @@ pub(super) fn recover_legacy_notice(
     key: Option<&str>,
     accept_healthy: bool,
     deadline: Instant,
-    staged: &Path,
+    staged: Option<&Path>,
 ) -> Option<serde_json::Value> {
-    attempt(home, code, key, accept_healthy, deadline, Some(staged)).map(|outcome| outcome.reply)
+    attempt(home, code, key, accept_healthy, deadline, staged).map(|outcome| outcome.reply)
 }
 
 fn attempt(
@@ -238,17 +252,12 @@ mod tests {
             .execute_batch("CREATE TABLE example (id INTEGER)")
             .unwrap();
         drop(crate::hook_evidence_store_gate::hold_storage_gate(&home, Duration::ZERO).unwrap());
-        let scratch = tempfile::Builder::new()
-            .prefix("sqlite-recovery-")
-            .tempdir_in(&home)
-            .unwrap();
         let request = |store_key: Option<&str>, accept_healthy: bool| {
             let bytes = serde_json::to_vec(&serde_json::json!({
                 "schema": "sqlite-store-probe.v1",
                 "op": "recover_evidence",
                 "path": path,
                 "guard_home": home,
-                "staged": scratch.path().join("guard.db"),
                 "wait_seconds": 5.0,
                 "evidence_recovery": {
                     "code": "native_guard_store_sqlite_io",
