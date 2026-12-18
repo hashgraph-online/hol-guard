@@ -189,6 +189,14 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
         calls.push("refused");
         return route.fulfill({ status: 403, json: { error: "approval_gate_required", message: "private-approval-canary" } });
       }
+      if (!calls.includes("busy")) {
+        calls.push("busy");
+        return route.fulfill({ status: 409, json: { error: "context_assistance_unavailable", code: "native_context_assistance_context_busy", message: "private-conflict-canary" } });
+      }
+      if (!calls.includes("timeout")) {
+        calls.push("timeout");
+        return route.fulfill({ status: 503, json: { error: "native_approval_gate_unavailable", message: "private-timeout-canary" } });
+      }
       calls.push("approve");
     }
     return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
@@ -385,6 +393,16 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await expect(page.getByText(/Enter your current approval credentials/)).toBeVisible();
   await expect(page.getByText("private-approval-canary")).toHaveCount(0);
   await page.getByRole("button", { name: "Retry approval" }).click();
+  await expect(page.getByText(/Guard is busy/)).toBeVisible();
+  await expect(page.getByText("private-conflict-canary")).toHaveCount(0);
+  await expect(note).toHaveValue("Edited check");
+  expect(calls).toEqual(["encrypt", "encrypt", "refused", "busy"]);
+  await page.getByRole("button", { name: "Retry approval" }).click();
+  await expect(page.getByText(/Check pending sends before you retry/)).toBeVisible();
+  await expect(page.getByText("private-timeout-canary")).toHaveCount(0);
+  await expect(note).toHaveValue("Edited check");
+  expect(calls).toEqual(["encrypt", "encrypt", "refused", "busy", "timeout"]);
+  await page.getByRole("button", { name: "Retry approval" }).click();
   await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Waiting for relay confirmation" })).toContainText("uaid:aid:peer");
   await expect(page.getByText(/Delivery deadline/)).toBeVisible();
@@ -420,5 +438,5 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await expect(page.getByRole("button", { name: "Check delivery" })).toHaveCount(0);
   await another.click();
   await expect(note).toHaveValue("");
-  expect(calls).toEqual(["encrypt", "encrypt", "refused", "approve", "unavailable", "unknown", "accepted", outcome]);
+  expect(calls).toEqual(["encrypt", "encrypt", "refused", "busy", "timeout", "approve", "unavailable", "unknown", "accepted", outcome]);
 }

@@ -239,8 +239,16 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
       const approved = await requestContextWorkspace("workspace-grant", {
         action: "approve_network_context_send", scope_id: workspace.scope_id, recipient_uaid: chosen.uaid, envelope: packet,
       }, proof).catch((failure: unknown) => {
-        if (failure instanceof Error && "code" in failure && failure.code === "approval_gate_required") {
-          throw new DraftError("Enter your current approval credentials and try again.");
+        if (failure instanceof Error && "code" in failure) {
+          if (failure.code === "approval_gate_required") {
+            throw new DraftError("Enter your current approval credentials and try again.");
+          }
+          if (failure.code === "native_context_assistance_context_busy" || failure.code === "native_context_assistance_busy") {
+            throw new DraftError("Guard is busy. Your draft is still here. Review the recipient and retry approval in a moment.");
+          }
+          if (failure.code === "native_approval_gate_unavailable") {
+            throw new DraftError("Guard couldn’t confirm approval in time. Check pending sends before you retry.");
+          }
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
       });
