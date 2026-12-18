@@ -102,6 +102,7 @@ pub(crate) struct StoreFatalSignal(Arc<Mutex<Option<PendingFatal>>>);
 struct PendingFatal {
     id: String,
     code: &'static str,
+    store_key: Option<String>,
 }
 
 /// Identifiers are unique within the process, and the counter alone is not
@@ -127,10 +128,15 @@ fn fatal_id_nonce() -> &'static str {
 }
 
 impl StoreFatalSignal {
+    #[cfg(test)]
+    pub(crate) fn record(&self, code: &'static str) {
+        self.record_with_key(code, None);
+    }
+
     /// Record `code` unless a failure is already waiting to be acknowledged.
     /// Recovery quarantines and rebuilds the whole store, so a second failure
     /// behind the first is handled by the recovery the first one asks for.
-    pub(crate) fn record(&self, code: &'static str) {
+    fn record_with_key(&self, code: &'static str, store_key: Option<String>) {
         let mut slot = self
             .0
             .lock()
@@ -140,6 +146,7 @@ impl StoreFatalSignal {
             *slot = Some(PendingFatal {
                 id: format!("fatal-{}-{id}", fatal_id_nonce()),
                 code,
+                store_key,
             });
         }
     }
@@ -150,10 +157,13 @@ impl StoreFatalSignal {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .as_ref()
-            .map_or(
-                Value::Null,
-                |pending| json!({ "id": pending.id, "code": pending.code }),
-            )
+            .map_or(Value::Null, |pending| {
+                let mut notice = json!({ "id": pending.id, "code": pending.code });
+                if let Some(key) = &pending.store_key {
+                    notice["store_key"] = json!(key);
+                }
+                notice
+            })
     }
 
     /// Take `other`'s pending failure when this signal has none.
@@ -258,7 +268,12 @@ impl NativeEvidenceStore {
         .map(|(payload, _)| payload)
         .map_err(|error| {
             if let Some(code) = fatal_store_code(&error) {
-                self.fatal.record(code);
+                let key = crate::sqlite_store_probe::evidence_store_key(
+                    &self.guard_home.join(STORE_FILE_NAME),
+                )
+                .ok()
+                .flatten();
+                self.fatal.record_with_key(code, key);
             }
             store_failure(method, &error)
         });

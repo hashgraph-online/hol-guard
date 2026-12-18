@@ -1,10 +1,13 @@
 //! Submit settled daemon evidence to the native resident.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, LazyLock, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::hook_evidence_writer_op::{
@@ -16,11 +19,40 @@ use crate::package_authority_op::request_digest_with_limit;
 
 const WRITER_TIMEOUT: Duration = Duration::from_secs(5);
 static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
+static RECOVERIES: LazyLock<Mutex<HashMap<String, Recovery>>> = LazyLock::new(Mutex::default);
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Eq)]
+struct RecoveryScope {
+    fatal_id: String,
+    store_key: String,
+}
+
+struct Recovery {
+    scope: RecoveryScope,
+    result: Option<mpsc::Receiver<bool>>,
+}
+
+fn poll_recovery(recoveries: &mut HashMap<String, Recovery>, home: &str) {
+    let Some(recovery) = recoveries.get_mut(home) else {
+        return;
+    };
+    let Some(result) = &recovery.result else {
+        return;
+    };
+    match result.try_recv() {
+        Ok(true) => recovery.result = None,
+        Ok(false) | Err(mpsc::TryRecvError::Disconnected) => {
+            recoveries.remove(home);
+        }
+        Err(mpsc::TryRecvError::Empty) => {}
+    }
+}
+
+#[derive(Deserialize)]
 pub(super) struct Fatal {
     pub(super) id: String,
-    code: String,
+    pub(super) code: String,
+    store_key: Option<String>,
 }
 
 pub(super) enum Outcome {
@@ -36,7 +68,7 @@ pub(super) enum Outcome {
 pub(super) struct Writer {
     guard_home: String,
     source: String,
-    fatal_ack: Option<String>,
+    observed_fatal: Option<RecoveryScope>,
 }
 
 impl Writer {
@@ -44,12 +76,91 @@ impl Writer {
         Self {
             guard_home: guard_home.to_owned(),
             source: source.to_owned(),
-            fatal_ack: None,
+            observed_fatal: None,
         }
     }
 
-    pub(super) fn acknowledge(&mut self, id: String) {
-        self.fatal_ack = Some(id);
+    pub(super) fn recover(&mut self, fatal: Fatal, timeout: Duration) {
+        self.recover_with(
+            fatal,
+            timeout,
+            crate::sqlite_store_probe::recover_evidence_store,
+        );
+    }
+
+    fn recover_with(
+        &mut self,
+        fatal: Fatal,
+        timeout: Duration,
+        recover: impl FnOnce(&Path, &str, &str, Duration) -> bool + Send + 'static,
+    ) {
+        let Some(store_key) = fatal.store_key else {
+            // Leave the notice pending in the resident. A prior observation
+            // cannot authorize this unidentified store's repair or ACK.
+            self.observed_fatal = None;
+            return;
+        };
+        let scope = RecoveryScope {
+            fatal_id: fatal.id,
+            store_key,
+        };
+        let mut recoveries = RECOVERIES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        poll_recovery(&mut recoveries, &self.guard_home);
+        let keep = recoveries
+            .get(&self.guard_home)
+            .is_some_and(|recovery| recovery.result.is_some() || recovery.scope == scope);
+        if keep {
+            self.observed_fatal = Some(scope);
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let home = self.guard_home.clone();
+        let key = scope.store_key.clone();
+        // Storage can stall inside an OS call. Never wait for it in the
+        // evidence drain. Keep the result until the resident confirms the ack.
+        if thread::Builder::new()
+            .name("guard-evidence-recovery".to_owned())
+            .spawn(move || {
+                let _ = sender.send(recover(Path::new(&home), &fatal.code, &key, timeout));
+            })
+            .is_ok()
+        {
+            recoveries.insert(
+                self.guard_home.clone(),
+                Recovery {
+                    scope: scope.clone(),
+                    result: Some(receiver),
+                },
+            );
+        }
+        self.observed_fatal = Some(scope);
+    }
+
+    fn fatal_ack(&self) -> Option<String> {
+        let scope = self.observed_fatal.as_ref()?;
+        let mut recoveries = RECOVERIES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        poll_recovery(&mut recoveries, &self.guard_home);
+        let recovery = recoveries.get(&self.guard_home)?;
+        (recovery.result.is_none() && &recovery.scope == scope).then(|| scope.fatal_id.clone())
+    }
+
+    fn acknowledge_recovery(&mut self) {
+        let Some(scope) = self.observed_fatal.take() else {
+            return;
+        };
+        let mut recoveries = RECOVERIES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if recoveries
+            .get(&self.guard_home)
+            .is_some_and(|recovery| recovery.result.is_none() && recovery.scope == scope)
+        {
+            recoveries.remove(&self.guard_home);
+        }
     }
 
     pub(super) fn submit(&mut self, call: &[u8]) -> Outcome {
@@ -65,7 +176,7 @@ impl Writer {
             ),
             guard_home: self.guard_home.clone(),
             source: self.source.clone(),
-            store_fatal_ack: self.fatal_ack.clone(),
+            store_fatal_ack: self.fatal_ack(),
             action,
         };
         let Ok(payload) = serde_json::to_vec(&json!({
@@ -87,7 +198,9 @@ impl Writer {
         match request_evidence_owner(&state, &payload, Instant::now() + WRITER_TIMEOUT) {
             Ok(reply) => match reply_outcome(&reply, &request.request_id, &digest) {
                 Ok(outcome) => {
-                    self.fatal_ack = None;
+                    if request.store_fatal_ack.is_some() {
+                        self.acknowledge_recovery();
+                    }
                     outcome
                 }
                 Err(code) => self.record_failure(code),
@@ -225,6 +338,101 @@ fn reply_outcome(reply: &[u8], request_id: &str, digest: &str) -> Result<Outcome
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_daemon_acknowledges_a_fatal_notice_only_after_native_recovery() {
+        let temporary = tempfile::tempdir().unwrap();
+        let home = temporary.path().canonicalize().unwrap();
+        let home_text = home.to_str().unwrap();
+        std::fs::write(home.join("guard.db"), b"not a SQLite database").unwrap();
+        let mut writer = Writer::new(home_text, "guard");
+        let fatal = || Fatal {
+            id: "fatal-fixture".to_owned(),
+            code: "native_guard_store_sqlite_corrupt".to_owned(),
+            store_key: crate::sqlite_store_probe::evidence_store_key(&home.join("guard.db"))
+                .unwrap(),
+        };
+        writer.recover(fatal(), WRITER_TIMEOUT);
+        assert_eq!(finish_recovery(&mut writer), None);
+
+        drop(crate::hook_evidence_store_gate::hold_storage_gate(&home, WRITER_TIMEOUT).unwrap());
+        writer.recover(fatal(), WRITER_TIMEOUT);
+        assert_eq!(
+            finish_recovery(&mut writer).as_deref(),
+            Some("fatal-fixture")
+        );
+    }
+
+    fn finish_recovery(writer: &mut Writer) -> Option<String> {
+        let deadline = Instant::now() + super::super::DISPATCH_TIMEOUT;
+        loop {
+            let ack = writer.fatal_ack();
+            let running = RECOVERIES
+                .lock()
+                .unwrap()
+                .get(&writer.guard_home)
+                .is_some_and(|recovery| recovery.result.is_some());
+            if !running {
+                return ack;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn a_stalled_recovery_leaves_submissions_free_and_survives_dispatcher_replacement() {
+        let temporary = tempfile::tempdir().unwrap();
+        let home = temporary.path().to_str().unwrap();
+        let mut writer = Writer::new(home, "guard");
+        let fatal = || Fatal {
+            id: "fatal-fixture".to_owned(),
+            code: "native_guard_store_sqlite_corrupt".to_owned(),
+            store_key: Some("fixture-store".to_owned()),
+        };
+        let (release, blocked) = mpsc::channel();
+        writer.recover_with(fatal(), WRITER_TIMEOUT, move |_, _, _, _| {
+            blocked.recv_timeout(WRITER_TIMEOUT).is_ok()
+        });
+        let call = crate::daemon_edge::library::call_body(
+            "hook.dispatch_evidence",
+            &json!({"method": "submit_post_tool_activity", "fields": {
+                "harness": "codex", "event": "PostToolUse", "payload": {},
+            }}),
+        )
+        .unwrap();
+        assert!(matches!(writer.submit(&call), Outcome::Forward));
+        assert!(writer.fatal_ack().is_none());
+
+        drop(writer);
+        let mut replacement = Writer::new(home, "guard");
+        let mut other_store = fatal();
+        other_store.store_key = Some("other-store".to_owned());
+        replacement.recover_with(other_store, WRITER_TIMEOUT, |_, _, _, _| {
+            panic!("the original recovery is still running")
+        });
+        release.send(()).unwrap();
+        assert_eq!(finish_recovery(&mut replacement), None);
+        drop(replacement);
+
+        let mut replacement = Writer::new(home, "guard");
+        replacement.recover_with(fatal(), WRITER_TIMEOUT, |_, _, _, _| {
+            panic!("the original recovery already completed")
+        });
+        assert_eq!(replacement.fatal_ack().as_deref(), Some("fatal-fixture"));
+        let mut keyless = fatal();
+        keyless.store_key = None;
+        replacement.recover_with(keyless, WRITER_TIMEOUT, |_, _, _, _| {
+            panic!("an unidentified store must not be repaired")
+        });
+        assert_eq!(replacement.fatal_ack(), None);
+        replacement.recover_with(fatal(), WRITER_TIMEOUT, |_, _, _, _| {
+            panic!("the scoped recovery remains available")
+        });
+        assert_eq!(replacement.fatal_ack().as_deref(), Some("fatal-fixture"));
+        replacement.acknowledge_recovery();
+        assert!(!RECOVERIES.lock().unwrap().contains_key(home));
+    }
 
     fn writer_action(method: &str, fields: Value) -> Value {
         let request = json!({"method": method, "fields": fields});

@@ -82,6 +82,7 @@ def test_worker_host_discards_a_poll_that_raced_with_a_local_wake(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = GuardStore(tmp_path)
+    store.path.touch()
     host = WorkerHost(store, home_dir=tmp_path)
     signal = ReviewEventWakeSignal()
     monkeypatch.setattr(host, "_cloud_review_sync", SimpleNamespace(wake_signal=signal))
@@ -94,9 +95,43 @@ def test_worker_host_discards_a_poll_that_raced_with_a_local_wake(
     host.answer_refresh_request()
     assert signal.generation() == 1
 
-    monkeypatch.setattr(store, "take_worker_refresh_state", lambda: (None, 13))
+    store.path.rename(tmp_path / "previous.db")
+    store.path.touch()
+    monkeypatch.setattr(store, "take_worker_refresh_state", lambda: (None, 12))
     host.answer_refresh_request()
     assert signal.generation() == 2
+    host.answer_refresh_request()
+    assert signal.generation() == 2
+
+
+def test_worker_host_wakes_review_when_recovery_reuses_the_generation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = GuardStore(tmp_path)
+    store.path.touch()
+    host = WorkerHost(store, home_dir=tmp_path)
+    signal = ReviewEventWakeSignal()
+    monkeypatch.setattr(host, "_cloud_review_sync", SimpleNamespace(wake_signal=signal))
+    monkeypatch.setattr(store, "take_worker_refresh_state", lambda: (None, 0))
+    host.answer_refresh_request()
+    assert signal.generation() == 1
+
+    store.path.rename(tmp_path / "previous.db")
+    store.path.touch()
+
+    def wake_during_poll() -> tuple[None, int]:
+        signal.notify()
+        return None, 0
+
+    monkeypatch.setattr(store, "take_worker_refresh_state", wake_during_poll)
+    host.answer_refresh_request()
+    assert signal.generation() == 2
+
+    monkeypatch.setattr(store, "take_worker_refresh_state", lambda: (None, 0))
+    host.answer_refresh_request()
+    assert signal.generation() == 3
+    host.answer_refresh_request()
+    assert signal.generation() == 3
 
 
 def test_an_unanswered_refresh_reports_nothing_running(tmp_path: Path) -> None:
