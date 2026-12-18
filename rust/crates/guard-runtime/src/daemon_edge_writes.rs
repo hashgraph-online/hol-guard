@@ -100,6 +100,7 @@ pub(super) fn respond(
                 | "/v1/agent-network/agents"
                 | "/v1/agent-network/recovery"
                 | "/v1/agent-network/key-package"
+                | "/v1/agent-network/invite-preview"
                 | "/v1/agent-network/members"
                 | "/v1/agent-network/members/remove"
                 | "/v1/agent-network/commits"
@@ -148,6 +149,8 @@ pub(super) fn respond(
         reads.report_activity();
         let answer = if request.path.ends_with("/networks") {
             crate::agent_network_local::create(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/invite-preview" {
+            crate::agent_network_local::preview_invite(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/key-package" {
             crate::agent_network_local::key_package(config.guard_home())
         } else if request.path == "/v1/agent-network/members" {
