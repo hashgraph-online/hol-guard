@@ -428,7 +428,7 @@ def native_runtime_status(
         remember_scoped_status(key, process)
         return process
     if cached_only:
-        return NativeRuntimeStatus(mode=native_mode(), available=False, compatible=False, reason="status_not_cached")
+        return NativeRuntimeStatus(mode=native_mode(), available=False, compatible=False, reason="native_unavailable")
     before = process_snapshot(candidates)
     status = _compute_runtime_status(
         candidates, deadline_monotonic=deadline_monotonic, backoff_on_probe_failure=backoff_on_probe_failure
