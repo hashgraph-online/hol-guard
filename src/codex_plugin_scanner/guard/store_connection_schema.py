@@ -315,6 +315,7 @@ class StoreConnectionSchemaMixin:
         quarantined_at = datetime.now(timezone.utc)
         stamp = quarantined_at.strftime("%Y%m%dT%H%M%S%fZ")
         quarantine_id = f"{stamp}-{uuid4().hex[:8]}"
+        close_idle_store_connections()
         try:
             current_stat = self.path.stat()
             current_identity = current_stat.st_dev, current_stat.st_ino
@@ -322,7 +323,6 @@ class StoreConnectionSchemaMixin:
             current_stat = None
             current_identity = None
         if current_stat is not None and current_identity == failed_identity:
-            close_idle_store_connections()
             device, inode = (current_stat.st_dev, current_stat.st_ino) if os.name == "posix" else (0, 0)
             selected, answer = recover_sqlite_store_natively(
                 self.guard_home,
@@ -449,6 +449,17 @@ class StoreConnectionSchemaMixin:
         if status not in ("reinitialized", "reinitialized_salvaged") or answer is None:
             return False
         self._last_sqlite_recovery = str(status)
+        if answer.get("forensics_write_failed") is True:
+            quarantine_id = answer.get("quarantine_id")
+            if (
+                isinstance(quarantine_id, str)
+                and 0 < len(quarantine_id) <= 64
+                and quarantine_id.isascii()
+                and quarantine_id.replace("-", "").isalnum()
+            ):
+                _store_logger.warning("Could not write SQLite recovery forensics for quarantine %s", quarantine_id)
+            else:
+                _store_logger.warning("Could not write SQLite recovery forensics")
         salvage = answer.get("salvage")
         if isinstance(salvage, dict):
             cloud_review = salvage.get("cloud_review") is True

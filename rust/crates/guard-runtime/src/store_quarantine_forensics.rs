@@ -87,10 +87,10 @@ pub(super) fn finish_native_recovery(
     id: &str,
     outcome: &str,
     salvage: Map<String, Value>,
-) {
+) -> std::io::Result<()> {
     let path = record_path(home, id);
     let payload = with_outcome(&path, id, outcome.to_owned(), Some(salvage));
-    let _ = write_owner_only(&path, &Value::Object(payload));
+    write_owner_only(&path, &Value::Object(payload))
 }
 
 pub(crate) fn is_command(command: &str) -> bool {

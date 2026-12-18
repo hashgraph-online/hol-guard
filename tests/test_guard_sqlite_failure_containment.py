@@ -85,7 +85,18 @@ def test_native_recovery_reconciles_a_lost_reply(
     before = wake.generation()
     resumed = []
 
-    def recover(*_args: object) -> tuple[bool, None]:
+    # Closing the last idle WAL connection can update the main database's mtime.
+    expected_mtime_ns = store.path.stat().st_mtime_ns - 1_000_000_000
+    close_idle = store_connection_schema.close_idle_store_connections
+
+    def close_with_checkpoint() -> None:
+        close_idle()
+        os.utime(store.path, ns=(expected_mtime_ns, expected_mtime_ns))
+
+    def recover(*args: object) -> tuple[bool, None]:
+        stamp = args[3]
+        assert isinstance(stamp, tuple)
+        assert stamp[3] == store.path.stat().st_mtime_ns == expected_mtime_ns
         if replaced:
             with store._stage_replacement_schema() as staged:
                 store.path.rename(quarantined)
@@ -96,6 +107,7 @@ def test_native_recovery_reconciles_a_lost_reply(
         resumed.append(home)
         return {"status": "ready"}
 
+    monkeypatch.setattr(store_connection_schema, "close_idle_store_connections", close_with_checkpoint)
     monkeypatch.setattr(store_connection_schema, "recover_sqlite_store_natively", recover)
     monkeypatch.setattr(store_connection_schema, "resume_interrupted_sqlite_recovery", resume)
 

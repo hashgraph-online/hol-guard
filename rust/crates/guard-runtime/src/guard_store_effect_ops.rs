@@ -48,7 +48,14 @@ pub(crate) struct StoreRelease {
     guard_home: PathBuf,
     unattended: bool,
     /// The Allow once answers spent on releases not yet settled, by digest.
-    spent: Mutex<HashMap<String, reviews::Spent>>,
+    spent: Mutex<HashMap<String, PendingSettlement>>,
+}
+
+#[derive(Debug)]
+struct PendingSettlement {
+    answer: reviews::Spent,
+    connection: Connection,
+    _gate: StorageGateHold,
 }
 
 impl StoreRelease {
@@ -81,7 +88,7 @@ impl StoreRelease {
 impl EffectRelease for StoreRelease {
     fn release(&self, effect: &HeldEffect) -> Release {
         // The store first: a releaser never creates a missing home.
-        let Some((_gate, connection)) = self.connect() else {
+        let Some((gate, connection)) = self.connect() else {
             return Release::Ask;
         };
         let Some(material) = material(&self.guard_home) else {
@@ -89,12 +96,17 @@ impl EffectRelease for StoreRelease {
         };
         let (saved, spent) = reviews::release(&connection, &material, &effect.binding)
             .unwrap_or((Release::Ask, None));
-        if let Some(spent) = spent {
+        if let Some(answer) = spent {
             let digest = effect.binding.digest.as_str().to_owned();
-            self.spent
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(digest, spent);
+            self.spent.lock().unwrap_or_else(|e| e.into_inner()).insert(
+                digest,
+                PendingSettlement {
+                    answer,
+                    connection,
+                    _gate: gate,
+                },
+            );
+            return saved;
         }
         if saved.releases() || effect.tier != EffectTier::HeldCrossing {
             return saved;
@@ -135,10 +147,9 @@ impl EffectRelease for StoreRelease {
         // copy is kept until the answer is back in the store, so a store that
         // could not be written loses nothing a later settle could restore.
         let restored = sent
-            || spent.get(digest).is_none_or(|answer| {
-                self.connect()
-                    .is_some_and(|(_gate, connection)| restore(&connection, answer).is_ok())
-            });
+            || spent
+                .get(digest)
+                .is_none_or(|entry| restore(&entry.connection, &entry.answer).is_ok());
         if restored {
             spent.remove(digest);
         }

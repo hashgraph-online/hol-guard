@@ -63,12 +63,20 @@ fn browser_port_writes_wait_for_completed_store_recovery() {
     let session = hex_digest("session");
     std::fs::write(&marker, []).unwrap();
 
-    record(home.path(), HARNESS, &session, &[9333], NOW);
+    assert!(!record(home.path(), HARNESS, &session, &[9333], NOW));
     assert!(!home.path().join(STORE_FILE_NAME).exists());
+    for command in [LAUNCH, READ] {
+        let decision = run(home.path(), &bash("session-a", command), "allow");
+        assert_eq!(decision.minimum_action, "review");
+        assert_eq!(decision.reason_code, DEBUG_PORT_REVIEW);
+    }
 
     std::fs::remove_file(marker).unwrap();
-    record(home.path(), HARNESS, &session, &[9333], NOW);
-    assert_eq!(recorded_ports(home.path(), HARNESS, &session, NOW), [9333]);
+    assert!(record(home.path(), HARNESS, &session, &[9333], NOW));
+    assert_eq!(
+        recorded_ports(home.path(), HARNESS, &session, NOW),
+        Some(vec![9333])
+    );
 }
 
 #[test]

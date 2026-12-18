@@ -103,7 +103,9 @@ pub(super) fn quarantine(
         }
         return Ok(json!({"status": "unproven"}));
     }
-    let salvage = salvage_recovery_state(&source, staged);
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let salvage_deadline = deadline - (remaining / 2).min(Duration::from_secs(2));
+    let salvage = salvage_recovery_state(&source, staged, Some(salvage_deadline));
     let Some(replacement) = publishable_replacement(guard_home, staged, deadline) else {
         return Ok(json!({"status": "replacement_unavailable"}));
     };
@@ -133,7 +135,8 @@ pub(super) fn quarantine(
             ),
             ("identity_stable".to_owned(), json!(proof.identity_stable)),
         ]);
-        let _ = record_native_recovery(guard_home, quarantine_id, facts, probe);
+        plan.forensics_initial_failed =
+            record_native_recovery(guard_home, quarantine_id, facts, probe).is_err();
     }
     plan.publish(guard_home)
         .map_err(|_| "sqlite_store_quarantine_journal_failed".to_owned())?;
@@ -204,7 +207,7 @@ fn prepared_replacement(home: &Path, staged: &Path, deadline: Instant) -> Option
     Some(key)
 }
 
-fn install(home: &Path, source: &Path, plan: MovePlan) -> Result<Value, String> {
+fn install(home: &Path, source: &Path, mut plan: MovePlan) -> Result<Value, String> {
     let journal_error = |_| "sqlite_store_quarantine_journal_failed".to_owned();
     sync_directory(home).map_err(journal_error)?;
     let staged = home.join(REPLACEMENT_FILE);
@@ -213,7 +216,7 @@ fn install(home: &Path, source: &Path, plan: MovePlan) -> Result<Value, String> 
     }
     rename_no_replace(&staged, source)
         .map_err(|_| "sqlite_store_quarantine_install_failed".to_owned())?;
-    record_outcome(home, &plan);
+    record_outcome(home, &mut plan);
     finish_plan(home).map_err(journal_error)?;
     Ok(installed(&plan))
 }
@@ -226,22 +229,27 @@ fn outcome(plan: &MovePlan) -> &'static str {
     }
 }
 
-fn record_outcome(home: &Path, plan: &MovePlan) {
+fn record_outcome(home: &Path, plan: &mut MovePlan) {
     let (cloud_review, local_cli) = plan.salvage;
     let salvage = serde_json::Map::from_iter([
         ("cloud_review".to_owned(), json!(cloud_review)),
         ("local_cli".to_owned(), json!(local_cli)),
     ]);
-    finish_native_recovery(home, &plan.quarantine_id, outcome(plan), salvage);
+    plan.forensics_outcome_failed =
+        finish_native_recovery(home, &plan.quarantine_id, outcome(plan), salvage).is_err();
 }
 
 fn installed(plan: &MovePlan) -> Value {
     let (cloud_review, local_cli) = plan.salvage;
-    json!({
+    let mut response = json!({
         "status": outcome(plan),
         "quarantine_id": plan.quarantine_id,
         "salvage": { "cloud_review": cloud_review, "local_cli": local_cli },
-    })
+    });
+    if plan.forensics_initial_failed || plan.forensics_outcome_failed {
+        response["forensics_write_failed"] = json!(true);
+    }
+    response
 }
 
 pub(super) fn planned_moves(source: &Path, target: &Path) -> io::Result<Vec<(PathBuf, PathBuf)>> {
@@ -275,6 +283,10 @@ struct MovePlan {
     replacement: Option<String>,
     #[serde(default)]
     salvage: (bool, bool),
+    #[serde(default)]
+    forensics_initial_failed: bool,
+    #[serde(skip)]
+    forensics_outcome_failed: bool,
 }
 
 impl MovePlan {
@@ -288,6 +300,8 @@ impl MovePlan {
             identities: [wal?, shm?, rollback?, Some(database)],
             replacement: None,
             salvage: (false, false),
+            forensics_initial_failed: false,
+            forensics_outcome_failed: false,
         })
     }
 
@@ -326,7 +340,7 @@ fn reconcile(home: &Path) -> io::Result<Reconciled> {
     if bytes.len() as u64 > PLAN_LIMIT {
         return Err(ErrorKind::InvalidData.into());
     }
-    let plan: MovePlan = serde_json::from_slice(&bytes)?;
+    let mut plan: MovePlan = serde_json::from_slice(&bytes)?;
     if plan.version != PLAN_VERSION
         || !quarantine_id_is_valid(&plan.quarantine_id)
         || plan.identities.last().is_none_or(Option::is_none)
@@ -366,7 +380,7 @@ fn reconcile(home: &Path) -> io::Result<Reconciled> {
         if file_key(&home.join(REPLACEMENT_FILE))?.is_some() {
             return Err(ErrorKind::InvalidData.into());
         }
-        record_outcome(home, &plan);
+        record_outcome(home, &mut plan);
         finish_plan(home)?;
         return Ok(Reconciled::Installed(plan));
     }

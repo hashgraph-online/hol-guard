@@ -96,9 +96,13 @@ fn interrupted_install_recognizes_only_the_recorded_replacement() {
     assert!(root.join(PENDING_FILE).exists());
     fs::remove_file(&source).unwrap();
     rename_no_replace(&prepared, &source).unwrap();
-    assert!(
-        matches!(reconcile(root).unwrap(), Reconciled::Installed(plan) if plan.quarantine_id == "fixture")
-    );
+    fs::create_dir(root.join("guard.db.corrupt-fixture.forensics.json")).unwrap();
+    let Reconciled::Installed(plan) = reconcile(root).unwrap() else {
+        panic!("the recorded replacement should still install");
+    };
+    let reply = installed(&plan);
+    assert_eq!(reply["quarantine_id"], "fixture");
+    assert_eq!(reply["forensics_write_failed"], true);
     assert!(!root.join(PENDING_FILE).exists());
     assert_eq!(fs::read(source).unwrap(), b"prepared");
     assert_eq!(fs::read(target).unwrap(), b"original");
