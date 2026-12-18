@@ -2082,20 +2082,22 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
     else if (!list.sessions.length) setError(list.guidance + " Refresh agents when a session is running to connect without paying again.");
     else setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
   }
-  async function connect(version, receipt, target) {
+  async function connect(version, receipt, target, selectProfile = false) {
     if (needsPairCheck()) return;
     pairing.current = "sending";
     const verified = await recoverNetworkIntent(receipt.intent_id, receipt.quote_id);
     if (version !== enrollmentVersion || needsPairCheck()) return;
     if (verified.confirmed !== true || verified.cancelled || verified.runtime_id !== target.runtime_id || !target.uaid || verified.connected !== void 0 && typeof verified.connected !== "boolean")
       throw new NetworkSelectionChanged();
-    const paired = await connectAgentNetworkEnrollment(receipt.intent_id, target.runtime_id, replacement);
-    if (version !== enrollmentVersion || needsPairCheck()) return;
-    if (paired.state !== "paired" || paired.runtime_id !== target.runtime_id || paired.relay_uaid !== target.uaid)
-      throw new NetworkSelectionChanged();
-    if (paired.journal_pending) {
-      reload();
-      return;
+    if (!verified.connected || selectProfile) {
+      const paired = await connectAgentNetworkEnrollment(receipt.intent_id, target.runtime_id, replacement);
+      if (version !== enrollmentVersion || needsPairCheck()) return;
+      if (paired.state !== "paired" || paired.runtime_id !== target.runtime_id || paired.relay_uaid !== target.uaid)
+        throw new NetworkSelectionChanged();
+      if (paired.journal_pending) {
+        reload();
+        return;
+      }
     }
     if (!remember()) setError("Connected. Guard could not remove the receipt from this tab.");
     setRuntime(void 0);
@@ -2176,7 +2178,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
         const target = { ...result2, registration: "registered", awaiting_credits: false };
         setSaved(linked);
         setRuntime(target);
-        if (remember(linked)) await connect(version, linked, target);
+        if (remember(linked)) await connect(version, linked, target, true);
         return;
       }
       let known = receipt.runtime_id ?? latest?.runtime_id;
