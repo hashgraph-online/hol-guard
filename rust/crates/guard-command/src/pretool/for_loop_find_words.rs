@@ -90,12 +90,18 @@ pub(super) fn expand(command: &str, cwd: Option<&str>) -> Option<String> {
 
 /// The rest of `cd DIR && REST` when DIR is a plain absolute path naming the
 /// same directory as `cwd`, so the `cd` leaves the shell where it was.
+///
+/// A `.` or `..` step is refused: the shell's `cd` drops `link/..` by text,
+/// while the path resolution here would follow `link` first, so the two
+/// could name different directories. Without such steps both follow every
+/// link the same way and reach the same directory.
 fn without_cd_to_cwd<'a>(command: &'a str, cwd: &Path) -> Option<&'a str> {
     let (target, rest) = command.strip_prefix("cd ")?.split_once(" && ")?;
     let plain_target = target.starts_with('/')
         && target
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b));
+            .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+        && target.split('/').all(|step| step != "." && step != "..");
     if !plain_target {
         return None;
     }
