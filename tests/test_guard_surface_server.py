@@ -20,6 +20,7 @@ from ci.guard_daemon_harness import GuardDaemonServer
 from ci.native_daemon_harness import NativeGuardDaemon
 from codex_plugin_scanner.guard import native_harness_ops as harness_ops
 from codex_plugin_scanner.guard.approvals import primary_approval_browser_url
+from codex_plugin_scanner.guard.cli import daemon_serve
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
@@ -200,6 +201,8 @@ class TestGuardSurfaceServer:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
+        # Exercise the containment library fallback used without a runtime fingerprint.
+        monkeypatch.setattr(daemon_serve, "_daemon_fingerprint", lambda: None)
         monkeypatch.setattr(
             GuardStore,
             "setup_policy_integrity",

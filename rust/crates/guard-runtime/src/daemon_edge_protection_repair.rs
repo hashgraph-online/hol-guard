@@ -63,6 +63,8 @@ pub(super) fn protection_repair(
     port: u64,
 ) -> Option<(u16, Value)> {
     let mut call = |name: &str, args: Value| match name {
+        "repair.containment_signals" => super::super::network::containment_repair_signals(config)
+            .map_or_else(|| library::call(config, name, args), Ok),
         "repair.daemon_registration" => Ok(repair_daemon_registration(config, reads, port)),
         "repair.decision_stream" => Ok(repair_command_evidence(config, reads)),
         _ => library::call(config, name, args),

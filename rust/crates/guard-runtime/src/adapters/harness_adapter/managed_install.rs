@@ -35,7 +35,8 @@ use super::{
 };
 use crate::runner_authority_op::KindResult;
 use crate::transition_files::{
-    with_owned, with_registered, Budget, OwnedFailure, OwnedSpec, Owner,
+    with_lifecycle_locks, with_owned, with_registered, Budget, HeldDirectory, OwnedFailure,
+    OwnedSpec, Owner,
 };
 
 #[path = "detected_harnesses.rs"]
@@ -62,6 +63,41 @@ pub(super) fn within<T>(
     target: &Path,
     work: impl FnOnce(&mut Owner) -> Owned<T>,
 ) -> Owned<T> {
+    within_install(ctx, fields, target, None, work)
+}
+
+pub(super) fn within_claude_refresh<T>(
+    ctx: &Ctx,
+    fields: &Map<String, Value>,
+    work: impl FnOnce(&mut Owner) -> Owned<T>,
+) -> Owned<T> {
+    if fields.get("owner").is_some_and(|owner| !owner.is_string())
+        || fields.get("held_dirs").is_some_and(|held| !held.is_array())
+    {
+        return Err(INVALID);
+    }
+    let held = HeldDirectory::parse(fields.get("held_dirs")).ok_or(INVALID)?;
+    within_install(
+        ctx,
+        fields,
+        &ctx.guard_home.join("managed"),
+        Some(&held),
+        work,
+    )
+}
+
+fn install_deadline(fields: &Map<String, Value>) -> Owned<Instant> {
+    let wait = Duration::from_millis(number(fields, "deadline_ms")?).min(MAX_WAIT);
+    Ok(Instant::now() + wait)
+}
+
+fn within_install<T>(
+    ctx: &Ctx,
+    fields: &Map<String, Value>,
+    target: &Path,
+    claude_lifecycle: Option<&[HeldDirectory]>,
+    work: impl FnOnce(&mut Owner) -> Owned<T>,
+) -> Owned<T> {
     let pid = u32::try_from(number(fields, "client_pid")?).map_err(|_| INVALID)?;
     let thread = number(fields, "thread")?;
     let budget = Budget::parse(
@@ -70,7 +106,10 @@ pub(super) fn within<T>(
             .and_then(|found| found.get("budget")),
     )
     .map_err(|_| INVALID)?;
-    let codex = codex_directories(ctx, fields);
+    let codex = match claude_lifecycle {
+        Some(_) => Vec::new(),
+        None => codex_directories(ctx, fields),
+    };
     // A Codex install or uninstall recovers an interrupted hook publication
     // first, as `CodexHarnessAdapter.install` did with `recover=True`, under
     // the Codex configuration locks it takes here.
@@ -84,11 +123,24 @@ pub(super) fn within<T>(
             if transition_pending(&ctx.guard_home) {
                 return Err(OwnedFailure::Transition("pending_transition"));
             }
+            if let Some(held) = claude_lifecycle {
+                return with_lifecycle_locks(
+                    owner,
+                    &[ctx.guard_home.as_path()],
+                    held,
+                    install_deadline(fields)?,
+                    work,
+                );
+            }
             // Its Codex adapter recovers once it holds the configuration locks.
             work(owner)
         });
     }
-    let wait = Duration::from_millis(number(fields, "deadline_ms")?).min(MAX_WAIT);
+    let deadline = install_deadline(fields)?;
+    let borrowed = claude_lifecycle
+        .map(|held| HeldDirectory::holds(&ctx.guard_home, held))
+        .transpose()?
+        .unwrap_or(false);
     let spec = OwnedSpec {
         guard_home: &ctx.guard_home,
         target,
@@ -96,14 +148,27 @@ pub(super) fn within<T>(
         process_identity: text(fields, "process_identity")?,
         pid,
         thread,
-        deadline: Instant::now() + wait,
+        deadline,
         // The lifecycle lock of the Guard home itself, as `config_path.parent`.
-        lock_dirs: vec![ctx.guard_home.clone()],
+        lock_dirs: if borrowed {
+            Vec::new()
+        } else {
+            vec![ctx.guard_home.clone()]
+        },
         exclusive_dirs: codex,
         check_pending: true,
         recover,
     };
-    with_owned(&spec, &budget, work)
+    with_owned(&spec, &budget, |owner| {
+        if borrowed {
+            // Verify the lease again after waiting on the installation lock.
+            HeldDirectory::require(&ctx.guard_home, claude_lifecycle.ok_or(INVALID)?, deadline)?;
+            if transition_pending(&ctx.guard_home) {
+                return Err(OwnedFailure::Transition("pending_transition"));
+            }
+        }
+        work(owner)
+    })
 }
 
 /// `codex_lifecycle_locks`: a Codex install or uninstall excludes every other
@@ -257,6 +322,8 @@ pub(super) fn adapter(op: &str, spec: &Spec, ctx: &Ctx, fields: &Map<String, Val
 pub(super) fn route(op: &str, ctx: &Ctx, fields: &Map<String, Value>) -> Option<KindResult> {
     Some(match op {
         "managed_install" => managed(ctx, fields),
+        "reconcile_managed_hooks" => answer(super::managed_repair::reconcile(ctx, fields)),
+        "repair_artifact_paths" => answer(super::repair_artifact_plan::paths(ctx, fields)),
         "hook_removal_target" => super::managed_hook_removal::run(ctx, fields),
         "hook_removal_workflow" => super::managed_hook_removal::workflow(ctx, fields),
         "managed_update" => managed_update::dispatch(ctx, fields),
@@ -265,9 +332,11 @@ pub(super) fn route(op: &str, ctx: &Ctx, fields: &Map<String, Value>) -> Option<
         "bounded_hook_scripts" => answer(update_bounded::scripts(ctx)),
         "remove_bounded_hook_script" => answer(update_bounded::remove(ctx, fields)),
         "shim_install" => standalone_install::shim(ctx, fields),
+        "shim_refresh" => super::guard_shim_refresh::refresh(ctx, fields),
         "profile_install" => standalone_install::profile(ctx, fields),
         "cursor_hooks_install" => standalone_install::cursor_hooks(ctx, fields),
         "cursor_hooks_rebind" => standalone_install::cursor_rebind(ctx, fields),
+        "cursor_hooks_reconcile" => standalone_install::cursor_reconcile(ctx, fields),
         "claude_refresh_owned" => standalone_install::claude_refresh(ctx, fields),
         "detected_harnesses" => answer(detected_harnesses::run(ctx, fields)),
         "guard_home_redirected" => answer(guard_home_redirect::run(ctx)),

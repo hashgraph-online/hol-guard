@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from codex_plugin_scanner.guard.catalog_delivery import lifecycle
-from codex_plugin_scanner.guard.extension_builder import listing_cli, listing_native
+from codex_plugin_scanner.guard.extension_builder import listing_cli, listing_native, offline_authoring_native
 from codex_plugin_scanner.guard.extension_builder.errors import BuilderError
 from codex_plugin_scanner.guard.extension_builder.listing import listing_template
 from codex_plugin_scanner.guard.extension_builder.models import Metadata
@@ -40,7 +40,7 @@ class NativeListingTests(unittest.TestCase):
             "rule_digest": "a" * 64,
             "features": [listing_native._FEATURE],
         }
-        stack.enter_context(patch.object(listing_native, "_NATIVE_PACKAGE", self.package))
+        stack.enter_context(patch.object(offline_authoring_native, "_NATIVE_PACKAGE", self.package))
         self.bound = stack.enter_context(
             patch.object(
                 lifecycle,
@@ -48,11 +48,11 @@ class NativeListingTests(unittest.TestCase):
                 return_value=nullcontext((self.manifest, self.executable)),
             )
         )
-        self.spawn = stack.enter_context(patch.object(listing_native, "_run_native_process"))
+        self.spawn = stack.enter_context(patch.object(offline_authoring_native, "_run_native_process"))
 
     def mark_bundled(self) -> None:
         # A marker controls presence; authority is represented only by the mocked verifier.
-        (self.package / listing_native._MANIFEST_NAME).touch()
+        (self.package / offline_authoring_native._MANIFEST_NAME).touch()
 
     def test_source_checkout_falls_back_without_probing_any_runtime(self) -> None:
         self.assertIsNone(listing_native.native_listing_template(self.metadata))
