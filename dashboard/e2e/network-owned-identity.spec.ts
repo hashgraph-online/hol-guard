@@ -139,7 +139,7 @@ test("free lookup can retry, page and distinguish names without buying", async (
   expect(calls).toEqual([]);
 });
 
-for (const outcome of ["success", "reconnect", "blur", "lost", "changed", "wrong runtime", "invalid status", "uncertain"]) test(`link and connect an owned identity without a purchase (${outcome})`, async ({ page }) => {
+for (const outcome of ["success", "reconnect", "wrong address", "blur", "lost", "changed", "wrong runtime", "invalid status", "uncertain"]) test(`link and connect an owned identity without a purchase (${outcome})`, async ({ page }) => {
   const lost = outcome === "lost";
   await page.setViewportSize({ width: 375, height: 800 });
   const { calls, openTab } = await openNetwork(page, "manual");
@@ -171,10 +171,14 @@ for (const outcome of ["success", "reconnect", "blur", "lost", "changed", "wrong
     expect(body).toEqual({ intent_id, quote_id: null, ...(body.check_link ? { check_link: true } : {}) });
     if (!linked) return route.fulfill({ json: { runtime_id: null, confirmed: true, expired: false } });
     const runtime_id = outcome === "changed" ? "42987862-f629-46d6-8242-66e7d74a8584" : runtimeId;
-    const connected = outcome === "invalid status" ? "false" : outcome === "reconnect";
+    const connected = outcome === "invalid status" ? "false" : outcome === "reconnect" || outcome === "wrong address";
     return route.fulfill({ json: { runtime_id, confirmed: true, expired: !lost, connected } });
   });
   let pairAttempts = 0;
+  if (outcome === "wrong address") await page.route("**/broker/pair", route => {
+    pairAttempts++;
+    return route.fulfill({ json: { state: "paired", runtime_id: runtimeId, relay_uaid: "uaid:aid:other" } });
+  });
   if (outcome === "wrong runtime") await page.route("**/broker/pair", route => route.fulfill({ json: {
     state: "paired", relay_uaid: uaid, runtime_id: "42987862-f629-46d6-8242-66e7d74a8584",
   } }));
@@ -203,9 +207,10 @@ for (const outcome of ["success", "reconnect", "blur", "lost", "changed", "wrong
     expect(await page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBeNull();
     return;
   }
-  if (["changed", "wrong runtime", "invalid status", "uncertain"].includes(outcome)) {
+  if (["changed", "wrong runtime", "wrong address", "invalid status", "uncertain"].includes(outcome)) {
     await expect(panel.getByRole("alert")).toContainText(outcome === "uncertain" ? "Connection unconfirmed" : "could not verify");
     await expect(panel.getByText(/Agent connected/)).toHaveCount(0);
+    if (outcome === "wrong address") expect(pairAttempts).toBe(1);
     if (outcome === "uncertain") {
       await panel.getByRole("button", { name: "Check saved registration" }).click();
       await expect(panel.getByText(/Agent connected/)).toBeVisible();
