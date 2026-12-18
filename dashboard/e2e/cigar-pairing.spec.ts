@@ -70,7 +70,7 @@ for (const limit of [1, 2]) {
     });
     await page.route("**/v1/context-assistance/workspace-access", async route => {
       const { input } = route.request().postDataJSON();
-      expect(input).toEqual({ action: "revoke", scope_id: "scope:cursor" });
+      expect(input).toEqual({ action: "revoke", scope_id: "scope:cursor", keep_scope_id: "scope:dashboard" });
       removed.push(input.scope_id);
       scopes.pop();
       failNextList = true;

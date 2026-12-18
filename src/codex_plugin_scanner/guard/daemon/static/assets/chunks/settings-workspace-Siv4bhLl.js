@@ -4414,24 +4414,19 @@ function ContextWorkspacesPanel({ ready, waking = false, generation, dirty, docu
         if (brief) setPrevious(brief.value);
       } else setPrevious(null);
       setBrief(null);
-      if (keepProject) {
-        const latest = await listContextWorkspaces(signal);
-        if (signal.aborted) return;
-        setScopes(latest);
-        if (!latest.some((scope) => scope.scope_id === scopeId) || !latest.some((scope) => !scope.revoked && scope.workspace === keepProject && scope.scope_id !== scopeId)) {
-          throw new Error("Project access changed. Review the list before removing an entry.");
-        }
+      const keep = keepProject ? scopes.find((scope) => !scope.revoked && scope.workspace === keepProject && scope.scope_id !== scopeId) : void 0;
+      if (keepProject && !keep) {
+        throw new Error("Project access changed. Review the list before removing an entry.");
       }
       let removed = false;
       try {
-        await manageContextWorkspace(action, scopeId, sourceId, signal);
+        await manageContextWorkspace(action, scopeId, sourceId, signal, keep?.scope_id);
         removed = action === "revoke";
-        if (removed && !signal.aborted) setScopes((values2) => values2.filter((scope) => scope.scope_id !== scopeId));
         const values = await listContextWorkspaces(signal);
         if (!signal.aborted) setScopes(values);
       } catch (cause) {
         if (signal.aborted || action !== "revoke") throw cause;
-        if (!removed) setScopes([]);
+        setScopes((values) => removed ? values.filter((scope) => scope.scope_id !== scopeId) : []);
         throw new Error("Guard couldn’t verify which projects are still open. Choose Refresh list before trying again.");
       }
       if (action === "revoke" || action === "clear" || action === "withdraw") setPrevious(null);
