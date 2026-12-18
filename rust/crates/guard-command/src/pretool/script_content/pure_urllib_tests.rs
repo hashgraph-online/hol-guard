@@ -167,6 +167,7 @@ fn a_socket_used_only_for_address_helpers_names_no_client() {
         "from socket import (\n    AF_INET,\n    inet_ntop,\n)\nprint(inet_ntop(AF_INET, b'\\x7f\\0\\0\\1'))\n",
         "import socket\nfamily = socket.AF_UNSPEC  # any family\n",
         "import socket\nprint(socket.inet_pton (socket.AF_INET6, '::1'))\n",
+        "from socket import inet_aton\nsocket_timeout = 1\nprint(inet_aton('127.0.0.1'))\n",
         "from socket import inet_aton\nprint(inet_aton ('127.0.0.1'))\n",
     ] {
         assert!(!python_network(code), "{code:?}");
@@ -198,6 +199,7 @@ fn a_socket_used_only_for_address_helpers_names_no_client() {
         "from socket import inet_aton, inet_ntoa\npacked = inet_aton('127.0.0.1')\ncallback = inet_ntoa\n",
         "from socket import inet_aton, inet_ntoa\npacked = inet_aton('127.0.0.1')\n",
         "import socket\nimport socket_pure\nprint(socket.gethostname())\n",
+        "import socket\nfrom socket import inet_ntoa\nfamily = socket.AF_INET\ncallback = inet_ntoa\n",
         concat!(
             "import socket\nimport timeit\nsocket.gethostname()\n",
             "timeit.timeit(\"\"\"\nimport socket\n(socket).socket().connect(('127.0.0.1', 80))\n\"\"\")\n",

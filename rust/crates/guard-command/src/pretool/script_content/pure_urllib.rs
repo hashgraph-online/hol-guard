@@ -75,7 +75,8 @@ static PURE_NAME: LazyLock<Regex> = LazyLock::new(|| {
 /// dynamic lookup, and code can reach the module in many spellings
 /// (`(socket).socket`, an attribute on the next line), so any other mention
 /// keeps counting, including a name already spelled `socket_pure`.
-static SOCKET_LEFT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bsocket").unwrap());
+static SOCKET_LEFT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(?:socket|socket_pure)\b").unwrap());
 
 /// Ways to reach a module without naming it in an import: `__import__` of
 /// `urllib.parse` returns the `urllib` package itself, a module table or
@@ -216,7 +217,11 @@ fn set_aside_pure_socket(code: &str) -> Cow<'_, str> {
     if SOCKET_LEFT.is_match(&strip_socket_code(code).replace("`socket`", "")) {
         return code.into();
     }
-    let imported_use = SOCKET_PURE_FROM.is_match(&text) && imported_names_used(&text);
+    let imports_names = SOCKET_PURE_FROM.is_match(&text);
+    if imports_names && !imported_names_used(&text) {
+        return code.into();
+    }
+    let imported_use = imports_names;
     if !SOCKET_PURE_USE.is_match(&text) && !imported_use {
         return code.into();
     }
