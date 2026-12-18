@@ -407,6 +407,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
   - Open: a confirmed publisher waits on a feed of clean verdicts, which is the only source that names one.
 - [ ] **GSB-T183** Ephemeral package runners take the same verdict path.
   - Open: a runner that downloads inside the box already meets the broker's verdict, and since 2026-12-17 the broker refuses what the hook route's supply-chain bundle blocks. The hook and `PATH` shim routes still answer from their own rules, and the broker's holds are not yet theirs.
+  - Hook route: with the broker in force for the harness and package verdicts on, `npx`, `bunx` and `bun x` fetching a plain registry package run in the workspace sandbox, so the broker's verdict and holds decide the download ([ADR 0029](adr/0029-package-verdicts-at-fetch.md)). Open: the `PATH` shim route.
 - [x] **GSB-T184** Bad-verdict block text for the agent and the person.
   - `broker_package_held`, `broker_package_blocked` and `broker_registry_write` each carry a refusal text that names what happened and what the person can do.
 - [ ] **GSB-T185** Gauntlet pairs. The eight existing package protection cases keep their outcome half (the install canary file is never written) and gain a broker verdict as the enforced mechanism. Add the benign halves the README says are missing: a lockfile-pinned install with matching integrity is silent, a first-party package is silent, and a custom registry source is covered both ways. The four vulnerable-runtime cases are unchanged.
