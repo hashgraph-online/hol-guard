@@ -7,6 +7,7 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::policy_store::PolicySnapshotStore;
 
 pub(crate) const CLI_FEATURE: &str = "native-hook-unavailable-event-v1";
+pub(crate) const CLI_VERDICT_FEATURE: &str = "native-hook-unavailable-verdict-v1";
 pub(crate) const FAILURE_REASON_FEATURE: &str = "hook-unavailable-failure-reason-v1";
 pub(crate) const CLI_COMMAND: &str = "hook-unavailable-event";
 const MAX_CLI_REQUEST_BYTES: usize = 64 * 1024;
@@ -17,6 +18,21 @@ const INVALID: &str = "native_hook_render_invalid";
 pub(crate) const UNAVAILABLE_REASON: &str =
     "HOL Guard could not check this action right now. Retry the same action once.";
 const REPAIR_REASON: &str = "HOL Guard's native runtime is not running and could not be restarted. Run `hol-guard repair` in a terminal, then retry.";
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Request {
+    Event(CliRequest),
+    Verdict(VerdictRequest),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VerdictRequest {
+    harness: String,
+    verdict: Map<String, Value>,
+    approval_url: Option<String>,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,8 +55,20 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
     if input.len() > MAX_CLI_REQUEST_BYTES {
         return Err("hook_unavailable_event_request_too_large".to_owned());
     }
-    let request: CliRequest =
-        serde_json::from_slice(input).map_err(|_| "hook_unavailable_event_request_invalid")?;
+    let request = match serde_json::from_slice(input)
+        .map_err(|_| "hook_unavailable_event_request_invalid")?
+    {
+        Request::Event(event) => event,
+        Request::Verdict(request) => {
+            return verdict_response(
+                &request.harness,
+                &request.verdict,
+                request.approval_url.as_deref(),
+            )
+            .map(Value::Object)
+            .map_err(str::to_owned);
+        }
+    };
     let mut params = Map::new();
     if let Some(value) = request.reason_code {
         params.insert("reason_code".to_owned(), Value::String(value));
@@ -60,6 +88,29 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
     render(&request.harness, &request.payload, &params, None)
         .map(Value::Object)
         .map_err(str::to_owned)
+}
+
+pub(super) fn verdict_response(
+    harness: &str,
+    verdict: &Map<String, Value>,
+    approval_url: Option<&str>,
+) -> Result<Map<String, Value>, &'static str> {
+    let redacted = approval_url.filter(|url| !url.is_empty()).and_then(|url| {
+        let reason = py_strip(verdict.get("reason")?.as_str()?);
+        reason.contains(url).then(|| {
+            let mut redacted = verdict.clone();
+            redacted.insert(
+                "reason".to_owned(),
+                Value::String(crate::native_review_link::without_raw_url(reason, url)),
+            );
+            redacted
+        })
+    });
+    guard_command::hook_responses::fail_closed::verdict_response(
+        harness,
+        redacted.as_ref().unwrap_or(verdict),
+    )
+    .map_err(|_| INVALID)
 }
 
 pub(super) fn availability_harness_response(

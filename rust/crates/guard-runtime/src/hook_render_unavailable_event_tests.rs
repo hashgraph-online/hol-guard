@@ -1,6 +1,40 @@
 use serde_json::{json, Map, Value};
 
 #[test]
+fn standalone_verdict_denies_and_redacts_unsigned_approval_links() {
+    let url = "http://127.0.0.1:8080/approval";
+    for (verdict, expected_reason) in [
+        (
+            json!({"decision": "allow", "minimum_action": "allow", "reason": "Allowed"}),
+            "HOL Guard could not complete native review safely.",
+        ),
+        (
+            json!({"decision": "deny", "minimum_action": "review", "reason": format!("Approve it here: {url}.")}),
+            "Approve it here.",
+        ),
+    ] {
+        let input = json!({"harness": "codex", "verdict": verdict, "approval_url": url});
+        let output = super::cli(&serde_json::to_vec(&input).unwrap()).unwrap();
+        assert_eq!(output["policy_action"], "block");
+        assert_eq!(output["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert_eq!(
+            output["hookSpecificOutput"]["permissionDecisionReason"],
+            expected_reason
+        );
+        assert!(!output.to_string().contains(url));
+    }
+}
+
+#[test]
+fn standalone_request_rejects_mixed_event_and_verdict_fields() {
+    let input = br#"{"harness":"codex","payload":{},"verdict":{},"watch_continue":true}"#;
+    assert_eq!(
+        super::cli(input).unwrap_err(),
+        "hook_unavailable_event_request_invalid"
+    );
+}
+
+#[test]
 fn cli_outage_resolves_the_missing_worker_destination() {
     let params = Map::from_iter([
         ("event_name".into(), json!("PostToolUse")),

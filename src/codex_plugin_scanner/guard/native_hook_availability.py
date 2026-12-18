@@ -15,6 +15,7 @@ _UNAVAILABLE_REASON = "HOL Guard could not check this action right now. Retry th
 _CLI_AVAILABILITY_FEATURE = "native-hook-availability-v1"
 _CLI_AVAILABILITY_COMMAND = "hook-availability"
 _CLI_UNAVAILABLE_EVENT_FEATURE = "native-hook-unavailable-event-v1"
+_CLI_UNAVAILABLE_VERDICT_FEATURE = "native-hook-unavailable-verdict-v1"
 _CLI_UNAVAILABLE_EVENT_COMMAND = "hook-unavailable-event"
 _EVENT_FIELDS = ("event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName")
 _WORKER_ROUTE_REQUEST = "worker_route_request"
@@ -188,6 +189,37 @@ def standalone_unavailable_event(
         output_limit=64 * 1024,
         timeout_seconds=1.0,
         deadline=deadline,
+    )
+
+
+def standalone_fail_closed_verdict(
+    harness: str,
+    verdict: Mapping[str, object],
+    *,
+    approval_url: str | None,
+    deadline: float | None,
+) -> dict[str, object] | None:
+    """Render a fixed deny without a running resident."""
+    from .mdm.runtime_request import runtime_answer
+
+    request: dict[str, object] = {
+        "harness": harness,
+        "verdict": {
+            key: value
+            for key in ("decision", "minimum_action", "reason", "reason_code")
+            if isinstance(value := verdict.get(key), str)
+        },
+    }
+    if approval_url:
+        request["approval_url"] = approval_url
+    probe_deadline = monotonic() + 0.25
+    return runtime_answer(
+        _CLI_UNAVAILABLE_VERDICT_FEATURE,
+        _CLI_UNAVAILABLE_EVENT_COMMAND,
+        request,
+        output_limit=64 * 1024,
+        deadline=probe_deadline if deadline is None else min(deadline, probe_deadline),
+        bounded_input=True,
     )
 
 

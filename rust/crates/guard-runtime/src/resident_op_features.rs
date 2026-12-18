@@ -393,6 +393,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_evidence_writer_op::contained_failure::RECORD_FEATURE,
     crate::hook_evidence_writer_op::contained_failure::RECORD_DIAGNOSIS_FEATURE,
     crate::hook_render_op::unavailable_event::CLI_FEATURE,
+    crate::hook_render_op::unavailable_event::CLI_VERDICT_FEATURE,
     crate::hook_removal_sweep::DISCOVERY_FEATURE,
     crate::hook_removal_sweep::PLAN_FEATURE,
     crate::hook_removal_sweep::PREFLIGHT_FEATURE,
