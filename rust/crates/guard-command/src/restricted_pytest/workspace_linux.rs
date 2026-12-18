@@ -257,6 +257,7 @@ fn overlay_argv(lower: &str, upper: &Path, work: &Path) -> Vec<String> {
 
 #[path = "workspace_linux_masks.rs"]
 mod masks;
+use super::profiles::workspace_profile::links::linked_protected_aliases;
 use masks::{credential_masks, Unreadable};
 
 fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
@@ -303,8 +304,15 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         .filter(|root| !root.starts_with(&input.workspace))
         .cloned()
         .collect();
+    // A hard link names the same file as the credential it was made from, so
+    // a mask over the credential's own name leaves the link readable. Every
+    // other name is masked as well.
+    let mut link_roots = vec![input.workspace.as_path()];
+    link_roots.extend(shared.as_ref().map(|(linked, _, _)| linked.checkout()));
+    let aliases = linked_protected_aliases(&link_roots)?;
     let mut masks =
         credential_masks(&input.workspace, Unreadable::Refuse).ok_or_else(uninspected)?;
+    masks.extend(aliases.into_iter().map(|alias| (alias, false)));
     if let Some((linked, _, _)) = shared {
         masks.extend(
             credential_masks(linked.checkout(), Unreadable::Refuse).ok_or_else(uninspected)?,

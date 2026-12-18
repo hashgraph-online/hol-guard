@@ -29,7 +29,7 @@ pub(crate) struct Facts {
 }
 
 fn exact_weight_units(weight: f64) -> Option<u64> {
-    if !weight.is_finite() || !(0.0 < weight && weight <= 1.0) {
+    if weight == 0.0 || !(0.0..=1.0).contains(&weight) {
         return None;
     }
     let units = (weight * WEIGHT_UNITS as f64).round() as u64;
@@ -141,7 +141,11 @@ mod tests {
     #[test]
     fn rejects_nonrepresentable_weights_and_preserves_valid_scale() {
         assert_eq!(exact_weight_units(f64::NAN), None);
+        assert_eq!(exact_weight_units(f64::INFINITY), None);
+        assert_eq!(exact_weight_units(f64::NEG_INFINITY), None);
         assert_eq!(exact_weight_units(0.0), None);
+        assert_eq!(exact_weight_units(-0.0), None);
+        assert_eq!(exact_weight_units(1.0), Some(800));
         assert_eq!(exact_weight_units(1.25), None);
         assert_eq!(exact_weight_units(0.3333), None);
         assert_eq!(exact_weight_units(0.1875), Some(150));
