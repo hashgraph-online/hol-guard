@@ -367,6 +367,13 @@ pub(crate) fn acknowledge_current_drained_fatal(guard_home: &Path, id: &str) -> 
     .unwrap_or(false)
 }
 
+pub(crate) fn recovered_drained_fatal_matches(guard_home: &Path, id: &str, db: &Path) -> bool {
+    with_drained_writer(guard_home, |writer| {
+        writer.is_some_and(|writer| writer.fatal.recovered_matches(id, db))
+    })
+    .unwrap_or(false)
+}
+
 pub(crate) fn refresh_corrupt_store_key(guard_home: &Path, id: &str, key: String) {
     with_drained_writer(guard_home, |writer| {
         if let Some(writer) = writer {
@@ -391,15 +398,25 @@ pub(super) fn install_unwatched_test_writer(guard_home: &Path, source: &str) {
 
 #[cfg(all(test, unix))]
 pub(crate) fn seed_drained_fatal(guard_home: &Path) -> Value {
-    with_writer(&canonical_home(guard_home), "fixture", |writer| {
-        let key =
-            crate::sqlite_store_probe::evidence_store_key(&guard_home.join("guard.db")).unwrap();
-        writer
-            .fatal
-            .record_with_key("native_guard_store_sqlite_corrupt", key);
-        writer.fatal.peek()
-    })
-    .unwrap()
+    let home = canonical_home(guard_home);
+    let slot = slot(&home);
+    let mut held = slot
+        .writer
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let writer = held.get_or_insert_with(|| {
+        build(&home, "fixture", StoreFatalSignal::default()).expect("fixture writer")
+    });
+    let key = crate::sqlite_store_probe::evidence_store_key(&home.join("guard.db")).unwrap();
+    writer
+        .fatal
+        .record_with_key("native_guard_store_sqlite_corrupt", key);
+    writer.fatal.peek()
+}
+
+#[cfg(all(test, unix))]
+pub(crate) fn start_test_run_watcher(guard_home: &Path) {
+    assert!(run_watch::ensure_watching(guard_home));
 }
 
 fn with_drained_writer<T>(

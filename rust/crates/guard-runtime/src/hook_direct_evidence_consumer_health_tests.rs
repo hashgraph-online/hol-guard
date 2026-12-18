@@ -7,7 +7,7 @@ use super::super::super::commit_page;
 use super::super::tests::{ack_path, bind, managed_fixture, write_ack, FIRST, GENERATION, SECOND};
 use super::*;
 use crate::hook_evidence_store_gate::hold_storage_gate;
-use crate::hook_evidence_writer_op::seed_drained_fatal;
+use crate::hook_evidence_writer_op::{seed_drained_fatal, start_test_run_watcher};
 use crate::sqlite_store_probe::evidence_store_key;
 
 #[test]
@@ -173,6 +173,53 @@ fn native_recovery_scheduler_repairs_an_idle_writer_after_publication() {
         observe_store_health(&database, deadline),
         ObservedStoreHealth::Healthy
     ));
+}
+
+#[test]
+fn consumer_can_confirm_watcher_recovery_for_the_exact_healthy_store() {
+    let fixture = managed_fixture("evidence-store-watcher-repair");
+    let _lease = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let store = &fixture.store;
+    let home = store.guard_home();
+    let database = home.join(STORE_FILE_NAME);
+    fs::write(&database, [b'x'; 4096]).unwrap();
+    drop(hold_storage_gate(home, Duration::from_secs(1)).unwrap());
+    let fatal = seed_drained_fatal(home);
+    let id = fatal["id"].as_str().unwrap();
+    let expected = FatalAcknowledgement {
+        epoch: store.direct_evidence().epoch.clone(),
+        id: id.to_owned(),
+    };
+    start_test_run_watcher(home);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while drained_fatal(home) != Some(Value::Null) {
+        assert!(Instant::now() < deadline, "watcher did not finish recovery");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    let saved = home.join("recovered.db");
+    let gate = hold_storage_gate(home, Duration::from_secs(1)).unwrap();
+    fs::rename(&database, &saved).unwrap();
+    Connection::open(&database)
+        .unwrap()
+        .execute_batch("CREATE TABLE unrelated (value INTEGER);")
+        .unwrap();
+    drop(gate);
+    let verify = || {
+        check_and_recover(
+            store,
+            FIRST,
+            &expected,
+            &Mutex::new(None),
+            &mut None,
+            false,
+            Instant::now() + Duration::from_secs(1),
+        )
+    };
+    assert!(matches!(verify(), Outcome::Pending));
+    fs::rename(&saved, &database).unwrap();
+    assert!(matches!(verify(), Outcome::Acknowledged(ack) if ack == id));
 }
 
 #[test]

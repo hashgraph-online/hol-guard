@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use super::super::FatalAcknowledgement;
 use crate::hook_evidence_store_gate::{try_exclusive_storage_gate, QUARANTINE_PENDING_FILE};
 use crate::hook_evidence_writer_op::{
-    acknowledge_current_drained_fatal, drained_fatal, refresh_corrupt_store_key,
+    acknowledge_current_drained_fatal, drained_fatal, recovered_drained_fatal_matches,
+    refresh_corrupt_store_key,
 };
 use crate::local_store_read::STORE_FILE_NAME;
 use crate::policy_store::{policy_store_direct_lane::DirectLaneBinding, PolicySnapshotStore};
@@ -233,10 +234,6 @@ fn check_authorized<'a>(
             .unwrap_or(Outcome::Pending);
     }
     let home = store.guard_home();
-    let matches_current = || current_failure(home, id).is_some();
-    if !matches_current() {
-        return Outcome::Pending;
-    }
     // Resolve the already bound home, including system aliases such as
     // /var on macOS. SQLite must still refuse a linked database leaf.
     let Ok(storage_home) = home.canonicalize() else {
@@ -246,6 +243,13 @@ fn check_authorized<'a>(
         return Outcome::Pending;
     };
     let database = storage_home.join(STORE_FILE_NAME);
+    let matches_current = || current_failure(home, id).is_some();
+    // A writer may finish recovery before the drain processes its notice.
+    // Confirm its proof against the current store under the same gate.
+    let recovered_here = || recovered_drained_fatal_matches(home, id, &database);
+    if !matches_current() && !recovered_here() {
+        return Outcome::Pending;
+    }
     let health = observe_store_health(&database, deadline.min(Instant::now() + CHECK_LIMIT));
     authority
         .with_current(store, || {
@@ -254,7 +258,9 @@ fn check_authorized<'a>(
             }
             match health {
                 ObservedStoreHealth::Healthy => {
-                    if prove_store(&database, health) && acknowledge_current_drained_fatal(home, id)
+                    if recovered_here()
+                        || (prove_store(&database, health)
+                            && acknowledge_current_drained_fatal(home, id))
                     {
                         *acknowledged = Some(id.to_owned());
                         Outcome::Acknowledged(id)

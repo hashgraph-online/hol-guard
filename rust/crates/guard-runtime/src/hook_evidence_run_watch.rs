@@ -112,10 +112,10 @@ fn schedule_recovery(home: &Path, resident: &ResidentWriter) {
         };
         let db = home.join("guard.db");
         match observe_store_health(&db, Instant::now() + WATCH_INTERVAL) {
-            ObservedStoreHealth::Healthy
-                if proof.as_ref().is_some_and(|proof| proof.matches(&db)) =>
-            {
-                signal.acknowledge(&notice.id);
+            ObservedStoreHealth::Healthy => {
+                if let Some(proof) = proof.filter(|proof| proof.matches(&db)) {
+                    signal.record_recovery(notice.id, proof);
+                }
             }
             ObservedStoreHealth::Corrupt => {
                 if let Some(current) = refreshed_corrupt_store_key(&db, &key, proof.as_ref()) {

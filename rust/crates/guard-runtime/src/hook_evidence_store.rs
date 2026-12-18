@@ -44,6 +44,7 @@ use crate::hook_evidence_store_wire::{
     request_correlation, store_failure, validated_invocation_preview,
 };
 use crate::local_store_read::STORE_FILE_NAME;
+use crate::sqlite_store_probe::RecoveredStore;
 
 /// The largest `busy_timeout_ms` `guard_store_op::evaluate` accepts.
 const MAX_BUSY_TIMEOUT_MS: u64 = 600_000;
@@ -96,7 +97,13 @@ impl Drop for PolicyBarrier<'_> {
 /// once-per-failure because the identifier a later request acknowledges is
 /// the one the client already handled.
 #[derive(Clone, Default)]
-pub(crate) struct StoreFatalSignal(Arc<Mutex<Option<PendingFatal>>>);
+pub(crate) struct StoreFatalSignal(Arc<Mutex<FatalState>>);
+
+#[derive(Default)]
+struct FatalState {
+    pending: Option<PendingFatal>,
+    recovered: Option<(String, RecoveredStore)>,
+}
 
 /// A reported failure and the identifier that clears it.
 #[derive(Clone)]
@@ -133,6 +140,7 @@ impl StoreFatalSignal {
         self.0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .pending
             .clone()
     }
 
@@ -149,8 +157,9 @@ impl StoreFatalSignal {
             .0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if slot.is_none() {
-            *slot = Some(new_pending_fatal(code, store_key));
+        if slot.pending.is_none() {
+            slot.recovered = None;
+            slot.pending = Some(new_pending_fatal(code, store_key));
         }
     }
 
@@ -159,8 +168,8 @@ impl StoreFatalSignal {
             .0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(pending) = slot.as_ref().filter(|pending| pending.id == id) {
-            *slot = Some(new_pending_fatal(pending.code, Some(key)));
+        if let Some(pending) = slot.pending.as_ref().filter(|pending| pending.id == id) {
+            slot.pending = Some(new_pending_fatal(pending.code, Some(key)));
         }
     }
 
@@ -169,6 +178,7 @@ impl StoreFatalSignal {
         self.0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .pending
             .as_ref()
             .map_or(Value::Null, |pending| {
                 let mut notice = json!({ "id": pending.id, "code": pending.code });
@@ -186,11 +196,38 @@ impl StoreFatalSignal {
             .0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if slot.as_ref().is_some_and(|pending| pending.id == id) {
-            *slot = None;
+        if slot
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.id == id)
+        {
+            slot.pending = None;
             return true;
         }
         false
+    }
+
+    /// Retain one proof so a drain already holding the notice can confirm
+    /// autonomous recovery. The caller must hold the storage gate.
+    pub(super) fn record_recovery(&self, id: String, proof: RecoveredStore) {
+        let mut slot = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        if slot
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.id == id)
+        {
+            slot.pending = None;
+            slot.recovered = Some((id, proof));
+        }
+    }
+
+    pub(super) fn recovered_matches(&self, id: &str, database: &Path) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .recovered
+            .as_ref()
+            .is_some_and(|(recovered_id, proof)| recovered_id == id && proof.matches(database))
     }
 }
 
