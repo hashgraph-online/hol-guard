@@ -1,9 +1,11 @@
 //! `hol-guard sandbox entry`: turn contained entry on or off per harness.
 //!
 //! With contained entry on, a local command Guard cannot prove safe runs in
-//! the workspace sandbox as issued instead of asking the person. The gate is
-//! off by default and lives in the Guard home (`guard_command::contained_entry`),
-//! where the hook and the sink both read it. This module only edits that file.
+//! the workspace sandbox as issued instead of asking the person. It is on by
+//! default only for a harness whose pair with this platform passed
+//! conformance. The gate lives in the Guard home
+//! (`guard_command::contained_entry`), where the hook and the sink both read
+//! it. This module only edits that file.
 //! `hol-guard sandbox mode` is handed to `sandbox_mode_cli`.
 
 use std::collections::BTreeSet;
@@ -254,15 +256,12 @@ fn execute(options: &Options, host: &Host, out: &mut dyn Write, err: &mut dyn Wr
 
 /// Apply the action and return the harnesses contained entry is on for.
 /// `status` only reads: the gate is replaced by rename, so a read needs no
-/// lock. A Guard home that is not there has no gate, so contained entry is
-/// already off there and `off` has nothing to change.
+/// lock. A Guard home that is not there has no gate, so `off` has nothing to
+/// change there. `on` clears a harness's earlier decline; `off` records one,
+/// so a harness the user turned off stays off when its pair later qualifies.
 fn apply(options: &Options, home: &Path) -> std::io::Result<BTreeSet<String>> {
     match options.action {
-        Some(Action::Status) | None => {
-            return Ok(contained_entry::read(home)
-                .map(|gate| gate.harnesses)
-                .unwrap_or_default());
-        }
+        Some(Action::Status) | None => return Ok(contained_entry::enabled_harnesses(home)),
         Some(Action::Off)
             if std::fs::symlink_metadata(home)
                 .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
@@ -271,12 +270,30 @@ fn apply(options: &Options, home: &Path) -> std::io::Result<BTreeSet<String>> {
         }
         _ => {}
     }
-    contained_entry::update(home, |current| match options.action {
-        Some(Action::On) => Some(current.union(&options.harnesses).cloned().collect()),
-        Some(Action::Off) if options.harnesses.is_empty() => Some(BTreeSet::new()),
-        Some(Action::Off) => Some(current.difference(&options.harnesses).cloned().collect()),
-        _ => None,
-    })
+    let named: BTreeSet<String> = if options.harnesses.is_empty() {
+        HARNESSES
+            .iter()
+            .map(|harness| (*harness).to_owned())
+            .collect()
+    } else {
+        options.harnesses.clone()
+    };
+    contained_entry::update(home, |current| {
+        let mut next = current.clone();
+        match options.action {
+            Some(Action::On) => {
+                next.harnesses.extend(named.iter().cloned());
+                next.declined.retain(|harness| !named.contains(harness));
+            }
+            Some(Action::Off) => {
+                next.harnesses.retain(|harness| !named.contains(harness));
+                next.declined.extend(named.iter().cloned());
+            }
+            _ => return None,
+        }
+        Some(next)
+    })?;
+    Ok(contained_entry::enabled_harnesses(home))
 }
 
 #[cfg(test)]

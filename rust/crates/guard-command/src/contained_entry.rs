@@ -2,20 +2,25 @@
 //!
 //! Contained entry sends a local command Guard could not prove safe into the
 //! workspace sandbox as the agent issued it, instead of asking the user. It
-//! stays off until the user turns it on for a harness, and it takes effect
-//! for that harness only on a host where the workspace sandbox runs. Every
-//! other harness keeps the review model unchanged.
+//! takes effect for a harness only on a host where the workspace sandbox
+//! runs. Every other harness keeps the review model unchanged.
+//!
+//! A harness is on when the user turned it on, or when its pair with this
+//! platform passed conformance ([`crate::enforcement_mode::QUALIFIED_PAIRS`],
+//! GSB-T233) and the user has not turned it off. Turning a harness off records
+//! it as declined, so a later qualification never turns it back on.
 //!
 //! The gate is one small file in the Guard home, `contained-entry-v1.json`:
 //!
 //! ```json
-//! {"schema": "guard.contained-entry.v1", "harnesses": ["claude-code"]}
+//! {"schema": "guard.contained-entry.v1", "harnesses": ["claude-code"], "declined": ["codex"]}
 //! ```
 //!
 //! The sandbox denies the Guard home to every contained run, and the file is
-//! read without following links. A file that is missing, linked, larger than
-//! the cap, writable by another user, owned by another user, or malformed
-//! reads as off, so a damaged gate never widens what runs.
+//! read without following links. A missing file leaves every harness at its
+//! default. A file that is linked, larger than the cap, writable by another
+//! user, owned by another user, or malformed reads as off for every harness,
+//! so a damaged gate never widens what runs.
 
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
@@ -58,20 +63,61 @@ pub const HARNESSES: [&str; 9] = [
 #[serde(deny_unknown_fields)]
 pub struct Gate {
     pub schema: String,
+    /// Harnesses the user turned on.
     pub harnesses: BTreeSet<String>,
+    /// Harnesses the user turned off, which stay off when their pair qualifies.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub declined: BTreeSet<String>,
 }
 
 impl Gate {
-    /// A gate that names `harnesses`, or `None` when one is not a routed harness.
+    /// A gate that turns `harnesses` on, or `None` when one is not a routed harness.
     pub fn new(harnesses: BTreeSet<String>) -> Option<Self> {
-        harnesses
-            .iter()
-            .all(|harness| HARNESSES.contains(&harness.as_str()))
-            .then(|| Self {
+        Self::with_declined(harnesses, BTreeSet::new())
+    }
+
+    /// A gate that turns `harnesses` on and keeps `declined` off, or `None`
+    /// when a name is not a routed harness or sits in both sets.
+    pub fn with_declined(harnesses: BTreeSet<String>, declined: BTreeSet<String>) -> Option<Self> {
+        let routed = |set: &BTreeSet<String>| {
+            set.iter()
+                .all(|harness| HARNESSES.contains(&harness.as_str()))
+        };
+        (routed(&harnesses) && routed(&declined) && harnesses.is_disjoint(&declined)).then(|| {
+            Self {
                 schema: GATE_SCHEMA.to_owned(),
                 harnesses,
-            })
+                declined,
+            }
+        })
     }
+
+    /// Whether this gate leaves contained entry on for `harness`, given
+    /// whether the harness is on by default here.
+    #[must_use]
+    pub fn turns_on(&self, harness: &str, on_by_default: bool) -> bool {
+        self.harnesses.contains(harness) || (on_by_default && !self.declined.contains(harness))
+    }
+}
+
+/// Whether contained entry is on for `harness` when the user has not chosen:
+/// its pair with this platform passed conformance.
+#[must_use]
+pub fn on_by_default(harness: &str) -> bool {
+    crate::enforcement_mode::current_platform().is_some_and(|platform| {
+        qualified_on(harness, platform, &crate::enforcement_mode::QUALIFIED_PAIRS)
+    })
+}
+
+/// Whether `pairs` lists `harness` on `platform`.
+pub(crate) fn qualified_on(
+    harness: &str,
+    platform: guard_contracts::HarnessPlatform,
+    pairs: &[(&str, guard_contracts::HarnessPlatform)],
+) -> bool {
+    pairs
+        .iter()
+        .any(|(qualified, on)| *qualified == harness && *on == platform)
 }
 
 /// The Guard home as it sits inside `workspace`, when it does. The workspace
@@ -94,15 +140,37 @@ pub fn read(guard_home: &Path) -> Option<Gate> {
     let text = read_private(&gate_path(guard_home), MAX_GATE_BYTES)?;
     let gate: Gate = serde_json::from_str(&text).ok()?;
     (gate.schema == GATE_SCHEMA).then_some(())?;
-    Gate::new(gate.harnesses)
+    Gate::with_declined(gate.harnesses, gate.declined)
+}
+
+/// The gate that applies under `guard_home`: the stored one, an empty one when
+/// no file is there, or `None` when a file is there but fails a check.
+pub fn effective(guard_home: &Path) -> Option<Gate> {
+    match std::fs::symlink_metadata(gate_path(guard_home)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Gate::default()),
+        _ => read(guard_home),
+    }
 }
 
 /// Whether contained entry is on for `harness` under `guard_home`. A missing
-/// Guard home, as in a literal context, reads as off.
+/// Guard home, as in a literal context, and a damaged gate read as off.
 pub fn enabled(guard_home: Option<&Path>, harness: &str) -> bool {
     guard_home
-        .and_then(read)
-        .is_some_and(|gate| gate.harnesses.contains(harness))
+        .and_then(effective)
+        .is_some_and(|gate| gate.turns_on(harness, on_by_default(harness)))
+}
+
+/// Every harness contained entry is on for under `guard_home`.
+pub fn enabled_harnesses(guard_home: &Path) -> BTreeSet<String> {
+    effective(guard_home)
+        .map(|gate| {
+            HARNESSES
+                .iter()
+                .filter(|harness| gate.turns_on(harness, on_by_default(harness)))
+                .map(|harness| (*harness).to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Store `gate` under `guard_home`, readable and writable by the owner only.
@@ -135,15 +203,15 @@ pub fn write(guard_home: &Path, gate: &Gate) -> std::io::Result<()> {
     }
 }
 
-/// Read the gate's harnesses, let `change` compute the next set, then store it,
-/// clearing the gate when the set is empty, all under one lock beside the
-/// gate. Two processes changing different harnesses therefore never lose
-/// one another's update. `change` returning `None` leaves the gate as it is.
-/// The set the gate holds afterwards is returned.
+/// Read the gate, let `change` compute the next one, then store it, clearing
+/// the gate when it names no harness, all under one lock beside the gate. Two
+/// processes changing different harnesses therefore never lose one another's
+/// update. `change` returning `None` leaves the gate as it is. The gate as it
+/// stands afterwards is returned.
 pub fn update(
     guard_home: &Path,
-    change: impl FnOnce(&BTreeSet<String>) -> Option<BTreeSet<String>>,
-) -> std::io::Result<BTreeSet<String>> {
+    change: impl FnOnce(&Gate) -> Option<Gate>,
+) -> std::io::Result<Gate> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
@@ -154,20 +222,18 @@ pub fn update(
     let lock = options.open(guard_home.join(format!(".{GATE_FILE}.lock")))?;
     owner_only(&lock)?;
     fs2::FileExt::lock_exclusive(&lock)?;
-    let current = read(guard_home)
-        .map(|gate| gate.harnesses)
-        .unwrap_or_default();
+    let current = read(guard_home).unwrap_or_default();
     let Some(next) = change(&current) else {
         return Ok(current);
     };
-    if next.is_empty() {
+    let gate = Gate::with_declined(next.harnesses, next.declined)
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+    if gate.harnesses.is_empty() && gate.declined.is_empty() {
         clear(guard_home)?;
     } else {
-        let gate = Gate::new(next.clone())
-            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
         write(guard_home, &gate)?;
     }
-    Ok(next)
+    Ok(gate)
 }
 
 /// Set the file's mode to owner read and write through its descriptor. The

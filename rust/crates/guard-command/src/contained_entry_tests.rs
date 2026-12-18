@@ -144,9 +144,9 @@ fn concurrent_updates_to_different_harnesses_are_all_kept() {
                 update(&path, |current| {
                     let mut next = current.clone();
                     if harness == "codex" {
-                        next.remove(&harness);
+                        next.harnesses.remove(&harness);
                     } else {
-                        next.insert(harness);
+                        next.harnesses.insert(harness);
                     }
                     Some(next)
                 })
@@ -164,9 +164,63 @@ fn concurrent_updates_to_different_harnesses_are_all_kept() {
         .collect();
     assert_eq!(read(home.path()).unwrap().harnesses, expected);
     // Emptying the set clears the gate; `None` leaves it untouched.
-    assert!(update(home.path(), |_| Some(BTreeSet::new()))
+    assert!(update(home.path(), |_| Some(Gate::default()))
         .unwrap()
+        .harnesses
         .is_empty());
     assert!(read(home.path()).is_none());
-    assert!(update(home.path(), |_| None).unwrap().is_empty());
+    assert!(update(home.path(), |_| None).unwrap().harnesses.is_empty());
+}
+
+/// GSB-T233: a qualified pair is on until the user turns it off, and a
+/// decline holds against the default. A turned-on harness needs no default.
+#[test]
+fn a_qualified_pair_is_on_by_default_until_the_user_declines_it() {
+    use guard_contracts::HarnessPlatform::{Linux, Macos};
+    let pairs = [("claude-code", Macos)];
+    assert!(qualified_on("claude-code", Macos, &pairs));
+    assert!(!qualified_on("claude-code", Linux, &pairs));
+    assert!(!qualified_on("codex", Macos, &pairs));
+
+    let unset = Gate::default();
+    assert!(unset.turns_on("claude-code", true));
+    assert!(!unset.turns_on("codex", false));
+    let declined = Gate::with_declined(BTreeSet::new(), names(&["claude-code"])).unwrap();
+    assert!(!declined.turns_on("claude-code", true));
+    let chosen = Gate::new(names(&["codex"])).unwrap();
+    assert!(chosen.turns_on("codex", false));
+    assert!(chosen.turns_on("claude-code", true));
+}
+
+#[test]
+fn a_harness_cannot_be_both_on_and_declined() {
+    assert!(Gate::with_declined(names(&["codex"]), names(&["codex"])).is_none());
+    assert!(Gate::with_declined(BTreeSet::new(), names(&["example-harness"])).is_none());
+    let home = tempfile::tempdir().unwrap();
+    let path = gate_path(home.path());
+    std::fs::write(
+        &path,
+        r#"{"schema":"guard.contained-entry.v1","harnesses":["codex"],"declined":["codex"]}"#,
+    )
+    .unwrap();
+    restrict(&path);
+    assert!(read(home.path()).is_none());
+    assert!(
+        effective(home.path()).is_none(),
+        "a damaged gate is not the default"
+    );
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(effective(home.path()), Some(Gate::default()));
+}
+
+/// No pair has qualified yet, so with no gate every harness stays off and
+/// the shipped behaviour is unchanged until a pair is listed.
+#[test]
+fn no_harness_is_on_by_default_while_no_pair_has_qualified() {
+    assert!(crate::enforcement_mode::QUALIFIED_PAIRS.is_empty());
+    let home = tempfile::tempdir().unwrap();
+    assert!(enabled_harnesses(home.path()).is_empty());
+    for harness in HARNESSES {
+        assert!(!on_by_default(harness), "{harness}");
+    }
 }
