@@ -1,3 +1,4 @@
+pub(crate) use crate::resident_ops::evaluate_resident_bytes;
 use guard_command::CommandModelRequestV1;
 use guard_contracts::{
     ApplyStoredPackagePolicyRequestV1, ApprovalBulkEligibilityRequestV1,
@@ -38,7 +39,6 @@ use guard_contracts::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-pub(crate) use crate::resident_ops::evaluate_resident_bytes;
 
 pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     let mut features = vec![
