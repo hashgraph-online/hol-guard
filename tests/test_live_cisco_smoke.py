@@ -16,6 +16,7 @@ from scripts.scanner_calibration import run_calibration
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
+
 @pytest.mark.skipif(
     importlib.util.find_spec("skill_scanner") is None,
     reason="cisco-ai-skill-scanner is not installed in this environment",
@@ -44,7 +45,7 @@ def cisco_mcp_installed() -> None:
 
 @pytest.mark.usefixtures("cisco_mcp_installed")
 def test_live_cisco_mcp_scan_on_bad_plugin() -> None:
-    assert importlib_metadata.version("litellm") == "1.93.2"
+    assert importlib_metadata.version("litellm") == "1.112.4"
 
     result = scan_plugin(FIXTURES / "bad-plugin", ScanOptions(cisco_mcp_scan="on"))
 
