@@ -1,4 +1,4 @@
-//! Submit settled daemon evidence to the existing native resident.
+//! Submit settled daemon evidence to the native resident.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -11,7 +11,7 @@ use crate::hook_evidence_writer_op::{
     HookEvidenceWriterActionV1, HookEvidenceWriterRequestV1, HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
     HOOK_EVIDENCE_WRITER_RESULT_SCHEMA, MAX_REQUEST_BYTES,
 };
-use crate::managed_resident::{request_existing_owner, EVIDENCE_SUBMISSION_UNCERTAIN};
+use crate::managed_resident::{request_evidence_owner, EVIDENCE_SUBMISSION_UNCERTAIN};
 use crate::package_authority_op::request_digest_with_limit;
 
 const WRITER_TIMEOUT: Duration = Duration::from_secs(5);
@@ -36,7 +36,6 @@ pub(super) enum Outcome {
 pub(super) struct Writer {
     guard_home: String,
     source: String,
-    state_dir: PathBuf,
     fatal_ack: Option<String>,
 }
 
@@ -45,7 +44,6 @@ impl Writer {
         Self {
             guard_home: guard_home.to_owned(),
             source: source.to_owned(),
-            state_dir: Path::new(guard_home).join("native-runtime"),
             fatal_ack: None,
         }
     }
@@ -80,15 +78,14 @@ impl Writer {
         if payload.len() > MAX_REQUEST_BYTES {
             return split_post_tool(call).map_or(Outcome::Forward, Outcome::Split);
         }
-        let Ok(state) = std::fs::canonicalize(&self.state_dir) else {
+        let Some(state) = state_directory(Path::new(&self.guard_home)) else {
             return Outcome::Forward;
         };
         let Ok(digest) = request_digest_with_limit(&request, MAX_REQUEST_BYTES) else {
             return Outcome::Forward;
         };
-        match request_existing_owner(&state, &payload, Instant::now() + WRITER_TIMEOUT) {
-            Ok(None) => Outcome::Forward,
-            Ok(Some(reply)) => match reply_outcome(&reply, &request.request_id, &digest) {
+        match request_evidence_owner(&state, &payload, Instant::now() + WRITER_TIMEOUT) {
+            Ok(reply) => match reply_outcome(&reply, &request.request_id, &digest) {
                 Ok(outcome) => {
                     self.fatal_ack = None;
                     outcome
@@ -110,6 +107,12 @@ impl Writer {
         );
         Outcome::Complete
     }
+}
+
+fn state_directory(home: &Path) -> Option<PathBuf> {
+    let state = home.canonicalize().ok()?.join("native-runtime");
+    let metadata = state.symlink_metadata().ok()?;
+    metadata.is_dir().then_some(state)
 }
 
 fn effect(call: &[u8]) -> Option<Value> {
@@ -377,6 +380,41 @@ mod tests {
             crate::daemon_edge::library::call_body("hook.dispatch_evidence", &effect).unwrap();
         let mut writer = Writer::new(home.path().to_str().unwrap(), "guard");
         assert!(matches!(writer.submit(&call), Outcome::Forward));
+    }
+
+    #[test]
+    fn an_unprovisioned_owner_falls_back_before_startup() {
+        let home = tempfile::tempdir().unwrap();
+        let state = crate::resident_state::ensure_private_directory(
+            &home.path().join("native-runtime"),
+            true,
+        )
+        .unwrap();
+        let effect = json!({"method": "submit_post_tool_activity", "fields": {
+            "harness": "claude-code",
+            "event": "PostToolUse",
+            "payload": {},
+        }});
+        let call =
+            crate::daemon_edge::library::call_body("hook.dispatch_evidence", &effect).unwrap();
+        let mut writer = Writer::new(home.path().to_str().unwrap(), "guard");
+        assert!(matches!(writer.submit(&call), Outcome::Forward));
+        assert!(
+            crate::resident_state::discover_home_states_prefer(&state, None)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn state_cannot_redirect_startup_to_another_home() {
+        let home = tempfile::tempdir().unwrap();
+        let other_home = tempfile::tempdir().unwrap();
+        let other_state = other_home.path().join("native-runtime");
+        std::fs::create_dir(&other_state).unwrap();
+        std::os::unix::fs::symlink(&other_state, home.path().join("native-runtime")).unwrap();
+        assert!(state_directory(home.path()).is_none());
     }
 }
 
