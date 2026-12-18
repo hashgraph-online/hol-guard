@@ -315,9 +315,10 @@ class StoreConnectionSchemaMixin:
         quarantined_at = datetime.now(timezone.utc)
         stamp = quarantined_at.strftime("%Y%m%dT%H%M%S%fZ")
         quarantine_id = f"{stamp}-{uuid4().hex[:8]}"
-        close_idle_store_connections()
         try:
-            current_stat = self.path.stat()
+            with self._hold_storage_gate(exclusive=False):
+                close_idle_store_connections(self.path)
+                current_stat = self.path.stat()
             current_identity = current_stat.st_dev, current_stat.st_ino
         except OSError:
             current_stat = None
@@ -357,7 +358,7 @@ class StoreConnectionSchemaMixin:
                 return True
         with self._hold_storage_gate(exclusive=True):
             # Kept connections still hold the failed file open.
-            close_idle_store_connections()
+            close_idle_store_connections(self.path)
             # Another process may already have replaced the failed store.
             try:
                 current_stat = self.path.stat()
@@ -449,6 +450,8 @@ class StoreConnectionSchemaMixin:
         if status not in ("reinitialized", "reinitialized_salvaged") or answer is None:
             return False
         self._last_sqlite_recovery = str(status)
+        if answer.get("wal_enable_failed") is True:
+            _store_logger.warning("SQLite recovery installed the replacement in rollback-journal mode")
         if answer.get("forensics_write_failed") is True:
             quarantine_id = answer.get("quarantine_id")
             if (

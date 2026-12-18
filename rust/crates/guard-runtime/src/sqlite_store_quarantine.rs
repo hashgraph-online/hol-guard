@@ -158,10 +158,14 @@ fn publishable_replacement(home: &Path, staged: &Path, deadline: Instant) -> Opt
     )
     .ok()?;
     connection.busy_timeout(Duration::ZERO).ok()?;
+    // Publish without WAL so even readers that do not use the gate cannot
+    // create active sidecars while reconciliation still owns the file.
     if connection
-        .query_row("pragma journal_mode=WAL", [], |row| row.get::<_, String>(0))
+        .query_row("pragma journal_mode=DELETE", [], |row| {
+            row.get::<_, String>(0)
+        })
         .ok()?
-        != "wal"
+        != "delete"
     {
         return None;
     }
@@ -216,9 +220,30 @@ fn install(home: &Path, source: &Path, mut plan: MovePlan) -> Result<Value, Stri
     }
     rename_no_replace(&staged, source)
         .map_err(|_| "sqlite_store_quarantine_install_failed".to_owned())?;
-    record_outcome(home, &mut plan);
-    finish_plan(home).map_err(journal_error)?;
+    finish_install(home, source, &mut plan).map_err(journal_error)?;
     Ok(installed(&plan))
+}
+
+fn finish_install(home: &Path, source: &Path, plan: &mut MovePlan) -> io::Result<()> {
+    record_outcome(home, plan);
+    finish_plan(home)?;
+    plan.wal_enable_failed = enable_replacement_wal(source).is_none();
+    Ok(())
+}
+
+/// Only change the published file's identity after the plan is durably gone.
+/// An unsuccessful mode change leaves a usable store in rollback-journal mode.
+fn enable_replacement_wal(path: &Path) -> Option<()> {
+    let connection = Connection::open_with_flags(
+        canonical_parent_path(path)?,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .ok()?;
+    connection.busy_timeout(Duration::ZERO).ok()?;
+    let mode = connection
+        .query_row("pragma journal_mode=WAL", [], |row| row.get::<_, String>(0))
+        .ok()?;
+    (mode == "wal").then_some(())
 }
 
 fn outcome(plan: &MovePlan) -> &'static str {
@@ -248,6 +273,9 @@ fn installed(plan: &MovePlan) -> Value {
     });
     if plan.forensics_initial_failed || plan.forensics_outcome_failed {
         response["forensics_write_failed"] = json!(true);
+    }
+    if plan.wal_enable_failed {
+        response["wal_enable_failed"] = json!(true);
     }
     response
 }
@@ -287,6 +315,8 @@ struct MovePlan {
     forensics_initial_failed: bool,
     #[serde(skip)]
     forensics_outcome_failed: bool,
+    #[serde(skip)]
+    wal_enable_failed: bool,
 }
 
 impl MovePlan {
@@ -302,6 +332,7 @@ impl MovePlan {
             salvage: (false, false),
             forensics_initial_failed: false,
             forensics_outcome_failed: false,
+            wal_enable_failed: false,
         })
     }
 
@@ -380,8 +411,7 @@ fn reconcile(home: &Path) -> io::Result<Reconciled> {
         if file_key(&home.join(REPLACEMENT_FILE))?.is_some() {
             return Err(ErrorKind::InvalidData.into());
         }
-        record_outcome(home, &mut plan);
-        finish_plan(home)?;
+        finish_install(home, &source, &mut plan)?;
         return Ok(Reconciled::Installed(plan));
     }
     if committed {

@@ -89,8 +89,11 @@ def test_native_recovery_reconciles_a_lost_reply(
     expected_mtime_ns = store.path.stat().st_mtime_ns - 1_000_000_000
     close_idle = store_connection_schema.close_idle_store_connections
 
-    def close_with_checkpoint() -> None:
-        close_idle()
+    def close_with_checkpoint(path: Path) -> None:
+        assert path == store.path
+        with store_storage_gate.try_hold_storage_gate(store.guard_home, exclusive=True) as held:
+            assert not held
+        close_idle(path)
         os.utime(store.path, ns=(expected_mtime_ns, expected_mtime_ns))
 
     def recover(*args: object) -> tuple[bool, None]:

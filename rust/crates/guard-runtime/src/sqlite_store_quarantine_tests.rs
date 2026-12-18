@@ -109,6 +109,51 @@ fn interrupted_install_recognizes_only_the_recorded_replacement() {
 }
 
 #[test]
+fn an_ordinary_reader_cannot_prevent_recovery_of_an_installed_replacement() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let source = root.join("guard.db");
+    let target = root.join("guard.db.corrupt-fixture");
+    let stage = root.join("sqlite-recovery-fixture");
+    fs::create_dir(&stage).unwrap();
+    let staged = stage.join("guard.db");
+    let connection = Connection::open(&staged).unwrap();
+    connection
+        .execute_batch("create table ready (id integer)")
+        .unwrap();
+    drop(connection);
+    drop(crate::hook_evidence_store_gate::hold_storage_gate(root, Duration::ZERO).unwrap());
+    fs::write(&source, b"original").unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut plan = MovePlan::from_source(&source, "fixture").unwrap();
+    plan.replacement = Some(publishable_replacement(root, &staged, deadline).unwrap());
+    plan.publish(root).unwrap();
+    move_store(&planned_moves(&source, &target).unwrap()).unwrap();
+    rename_no_replace(&staged, &source).unwrap();
+    let reader = Connection::open_with_flags(&source, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let mode = reader
+        .query_row("pragma journal_mode", [], |row| row.get::<_, String>(0))
+        .unwrap();
+    assert_eq!(mode, "delete");
+    reader
+        .query_row("select count(*) from ready", [], |row| row.get::<_, i64>(0))
+        .unwrap();
+    drop(reader);
+    assert!(!suffixed(&source, "-wal").exists());
+    assert!(!suffixed(&source, "-shm").exists());
+
+    let reply = resume(root).unwrap();
+    assert_eq!(reply["status"], "reinitialized");
+    assert!(!root.join(PENDING_FILE).exists());
+    let reader = Connection::open_with_flags(&source, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let mode = reader
+        .query_row("pragma journal_mode", [], |row| row.get::<_, String>(0))
+        .unwrap();
+    assert_eq!(mode, "wal");
+}
+
+#[test]
 fn an_interrupted_move_will_not_overwrite_a_replacement() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();

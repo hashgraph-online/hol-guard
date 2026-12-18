@@ -54,8 +54,7 @@ pub(crate) struct StoreRelease {
 #[derive(Debug)]
 struct PendingSettlement {
     answer: reviews::Spent,
-    connection: Connection,
-    _gate: StorageGateHold,
+    store: Option<(Connection, StorageGateHold)>,
 }
 
 impl StoreRelease {
@@ -102,8 +101,7 @@ impl EffectRelease for StoreRelease {
                 digest,
                 PendingSettlement {
                     answer,
-                    connection,
-                    _gate: gate,
+                    store: Some((connection, gate)),
                 },
             );
             return saved;
@@ -147,9 +145,17 @@ impl EffectRelease for StoreRelease {
         // copy is kept until the answer is back in the store, so a store that
         // could not be written loses nothing a later settle could restore.
         let restored = sent
-            || spent
-                .get(digest)
-                .is_none_or(|entry| restore(&entry.connection, &entry.answer).is_ok());
+            || spent.get_mut(digest).is_none_or(|entry| {
+                // A failed restore keeps the signed answer available for
+                // another settlement. It must give up the gate meanwhile.
+                let store = entry
+                    .store
+                    .take()
+                    .or_else(|| self.connect().map(|(gate, connection)| (connection, gate)));
+                store
+                    .as_ref()
+                    .is_some_and(|(connection, _gate)| restore(connection, &entry.answer).is_ok())
+            });
         if restored {
             spent.remove(digest);
         }
