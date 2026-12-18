@@ -179,3 +179,28 @@ fn the_subcommand_is_found_after_the_forwarded_guard_home() {
     assert_eq!(subcommand_index(&entry), Some(3));
     assert_eq!(subcommand_index(&args(&["--guard-home", "x"])), None);
 }
+
+/// A gate that fails its checks still holds the user's declines, so a change
+/// is refused and the file is left as it was instead of being replaced.
+#[cfg(unix)]
+#[test]
+fn a_gate_that_fails_its_checks_is_left_in_place() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    run_in(home.path(), &["entry", "off", "--harness", "claude-code"]);
+    let path = contained_entry::gate_path(home.path());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o620)).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let (code, out) = run_in(
+        home.path(),
+        &["entry", "off", "--harness", "codex", "--json"],
+    );
+    assert_eq!(code, 1);
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["code"], "contained_entry_gate_invalid");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let gate = contained_entry::read(home.path()).unwrap();
+    assert!(gate.declined.contains("claude-code"));
+    assert!(!gate.declined.contains("codex"));
+}

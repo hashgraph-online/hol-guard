@@ -240,7 +240,14 @@ fn execute(options: &Options, host: &Host, out: &mut dyn Write, err: &mut dyn Wr
                 writeln!(
                     out,
                     "{}",
-                    json!({"schema": SCHEMA, "status": "error", "code": "contained_entry_write_failed"})
+                    json!({"schema": SCHEMA, "status": "error", "code": error_code(&error)})
+                )
+            } else if error.kind() == std::io::ErrorKind::InvalidData {
+                writeln!(
+                    err,
+                    "hol-guard sandbox: the saved setting failed its checks, so it was left \
+unchanged. Make {} a private file you own, or remove it, then try again.",
+                    contained_entry::GATE_FILE
                 )
             } else {
                 writeln!(
@@ -251,6 +258,15 @@ fn execute(options: &Options, host: &Host, out: &mut dyn Write, err: &mut dyn Wr
             };
             1
         }
+    }
+}
+
+/// The JSON error code for a failed change.
+fn error_code(error: &std::io::Error) -> &'static str {
+    if error.kind() == std::io::ErrorKind::InvalidData {
+        "contained_entry_gate_invalid"
+    } else {
+        "contained_entry_write_failed"
     }
 }
 

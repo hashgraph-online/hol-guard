@@ -229,7 +229,8 @@ pub fn write(guard_home: &Path, gate: &Gate) -> std::io::Result<()> {
 /// the gate when it names no harness, all under one lock beside the gate. Two
 /// processes changing different harnesses therefore never lose one another's
 /// update. `change` returning `None` leaves the gate as it is. The gate as it
-/// stands afterwards is returned.
+/// stands afterwards is returned. A gate that is there but fails a check is
+/// an `InvalidData` error and is left in place.
 pub fn update(
     guard_home: &Path,
     change: impl FnOnce(&Gate) -> Option<Gate>,
@@ -244,7 +245,14 @@ pub fn update(
     let lock = options.open(guard_home.join(format!(".{GATE_FILE}.lock")))?;
     owner_only(&lock)?;
     fs2::FileExt::lock_exclusive(&lock)?;
-    let current = read(guard_home).unwrap_or_default();
+    // A gate that is there but fails a check still holds the user's choices;
+    // replacing it would drop a recorded decline, so the change is refused.
+    let current = effective(guard_home).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "contained entry gate failed its checks",
+        )
+    })?;
     let Some(next) = change(&current) else {
         return Ok(current);
     };
