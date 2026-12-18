@@ -343,6 +343,8 @@ pub(crate) fn isolated_python(args: &Value) -> KindResult {
     answer(isolated_python::dispatch(args_object(args)?))
 }
 
+pub(crate) use cursor_files::accepts_frozen_cursor_script;
+
 pub(crate) fn dispatch(args: &Value) -> KindResult {
     let fields = args_object(args)?;
     let op = fields

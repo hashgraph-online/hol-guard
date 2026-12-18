@@ -25,8 +25,10 @@ struct Claim {
     owner_operation_id: String,
     owner_pid: u64,
     deadline: f64,
+    write_until: Instant,
     retire: Instant,
     publication: Option<f64>,
+    manifest_applied: bool,
 }
 
 static CLAIMS: Mutex<Option<HashMap<String, Claim>>> = Mutex::new(None);
@@ -64,9 +66,10 @@ pub(super) fn claim(call: &mut Call<'_>) -> Step<Value> {
         .ok_or(INVALID)?;
     let deadline = number(call, "deadline")?;
     // The grant retires at `retirement`; `now` is the caller's clock as it asks.
-    let retire_ms = (number(call, "retirement")? - number(call, "now")?).max(0.0) * 1000.0;
+    let caller_now = number(call, "now")?;
+    let remaining = |until: f64| Duration::from_secs_f64((until - caller_now).clamp(0.0, 86_400.0));
     let now = Instant::now();
-    let retire = now + Duration::from_secs_f64((retire_ms / 1000.0).min(86_400.0));
+    let retire = now + remaining(number(call, "retirement")?);
     let mut guard = CLAIMS.lock().unwrap_or_else(PoisonError::into_inner);
     let claims = guard.get_or_insert_with(HashMap::new);
     claims.retain(|_, claim| claim.retire > now);
@@ -83,8 +86,10 @@ pub(super) fn claim(call: &mut Call<'_>) -> Step<Value> {
             owner_operation_id,
             owner_pid,
             deadline,
+            write_until: now + remaining(deadline),
             retire,
             publication: None,
+            manifest_applied: false,
         },
     );
     Ok(Value::Null)
@@ -179,6 +184,32 @@ pub(super) fn publish_once(call: &Call<'_>, subject: Option<&str>) -> Step<Value
     }
     claim.publication = Some(publication);
     Ok(Value::Null)
+}
+
+pub(super) fn claim_manifest_write(call: &Call<'_>, subject: &str) -> Step<()> {
+    let grant = grant(call)?;
+    let publication = number(call, "publication")?;
+    let deadline = number(call, "deadline")?;
+    let mut guard = CLAIMS.lock().unwrap_or_else(PoisonError::into_inner);
+    let claim = guard
+        .as_mut()
+        .and_then(|claims| claims.get_mut(&grant))
+        .ok_or(INVALID)?;
+    if claim.subject != subject
+        || Some(claim.owner_operation_id.as_str())
+            != call.args.get("owner_operation_id").and_then(Value::as_str)
+        || Some(claim.owner_pid) != call.args.get("owner_pid").and_then(Value::as_u64)
+        || claim.deadline != deadline
+        || claim.publication != Some(publication)
+        || claim.write_until.min(claim.retire) <= Instant::now()
+    {
+        return Err(INVALID);
+    }
+    if claim.manifest_applied {
+        return Err(Fault::Transition("authority_repair_publication_claimed"));
+    }
+    claim.manifest_applied = true;
+    Ok(())
 }
 
 #[cfg(test)]

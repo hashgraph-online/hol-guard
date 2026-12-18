@@ -95,6 +95,10 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
   const sendEpoch = selectedNetwork?.mls_epoch;
+  // Keep the draft mounted through a failed refresh. Only live status supplies
+  // recipients and the epoch, so a stale review cannot start delivery.
+  const contextNetwork = activeTab === "context" ? savedNetwork : undefined;
+  const contextUnavailable = !!contextNetwork && statusUnavailable;
   const [destination, setDestination] = useState('');
   const registrationNetwork = routeNetworkId ? selectedNetwork : localNetworks.find(network => network.network_id === destination);
   let roster = agents;
@@ -463,12 +467,12 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
           loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />
       </section>
     )}
-    {!firstUse && activeTab !== 'swarm' && (!routeNetworkId || selectedNetwork) && (
-    <section className="rounded-2xl border border-brand-dark/10 bg-white p-3 sm:p-6">
+    {!firstUse && activeTab !== 'swarm' && (!routeNetworkId || selectedNetwork || contextUnavailable) && (
+    <section hidden={contextUnavailable} inert={contextUnavailable} className="rounded-2xl border border-brand-dark/10 bg-white p-3 sm:p-6">
       <SectionLabel>{tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity"}</SectionLabel>
       <h2 className="mt-2 text-xl font-semibold text-brand-dark">{sectionTitle}</h2>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{sectionDescription}</p>
-      {activeTab === "context" && selectedNetwork && <NetworkContextPanel epoch={sendEpoch} rekeyRequired={selectedNetwork.mls_epoch_update_required} key={`${enrollmentScope}:${selectedNetwork.network_id}`} proposals={proposals} networkId={selectedNetwork.network_id} recipients={selectedNetwork.context_recipients ?? []} pendingSends={selectedNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
+      {contextNetwork && <NetworkContextPanel epoch={sendEpoch} rekeyRequired={contextNetwork.mls_epoch_update_required} key={`${enrollmentScope}:${contextNetwork.network_id}`} proposals={proposals} networkId={contextNetwork.network_id} recipients={selectedNetwork?.context_recipients ?? []} pendingSends={contextNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
       <NetworkWorkPanel key={routeNetworkId ?? ""} networkId={routeNetworkId} onNavigate={props.onNavigate} active={activeTab === 'work' && (!routeNetworkId || !!selectedNetwork)} />
     </section>
     )}

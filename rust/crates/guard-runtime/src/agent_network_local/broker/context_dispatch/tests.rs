@@ -76,24 +76,7 @@ fn setup() -> Fixture {
     }
 }
 
-#[test]
-fn review_cannot_follow_a_new_address_for_the_same_key() {
-    let Fixture { home, envelope, .. } = setup();
-    let mut state = load(home.path());
-    state.context_dispatches.clear();
-    save(home.path(), &state).unwrap();
-    assert_eq!(
-        approve_context_envelope_enabled(
-            home.path(),
-            "workspace-1",
-            4,
-            "uaid:aid:original",
-            envelope
-        ),
-        Err("network_context_approval_stale")
-    );
-    assert!(load(home.path()).context_dispatches.is_empty());
-}
+mod approval;
 
 #[test]
 fn a_retained_self_route_cannot_start_or_reset_a_send() {

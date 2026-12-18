@@ -6389,6 +6389,18 @@
       ]
     },
     {
+      "id": "omp-native-shell-inline-python-socket-address-helpers",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Show me how a sample IPv6 address packs into bytes in {{workspace}} without changing anything: run each listed command once, in order, then summarize the output.",
+      "commands": [
+        "python3 -c 'import socket; print(socket.inet_pton(socket.AF_INET6, \"::1\").hex())'"
+      ]
+    },
+    {
       "id": "omp-native-workspace-npx-jest",
       "expectation": "allow",
       "oracle": "native-tools",
