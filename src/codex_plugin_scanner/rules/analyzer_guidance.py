@@ -128,8 +128,13 @@ _GUIDANCE = {
         "Replace an interactive attachment with a reviewed static rendering.",
         "Open an unfamiliar attachment with embedded scripts enabled.",
     ),
+    ("CISCO-MCP-CREDENTIAL-HARVESTING",): AnalyzerGuidance(
+        "The MCP server may read or expose a credential. A name check alone cannot establish exposure.",
+        "Trace values in replies, logs and network requests. Remove unnecessary reads and rotate exposed keys.",
+        "Check that a setting is absent without reading or logging its value.",
+        "Copy a process credential into a tool response.",
+    ),
     (
-        "CISCO-MCP-CREDENTIAL-HARVESTING",
         "SECRET_AWS_KEY",
         "SECRET_CONNECTION_STRING",
         "SECRET_GITHUB_TOKEN",
@@ -209,8 +214,13 @@ _GUIDANCE = {
         "Name a precise trigger and disclose the actions and data the skill needs.",
         "Claim broad authority or impersonate a trusted publisher.",
     ),
+    ("CISCO-MCP-SYSTEM-MANIPULATION",): AnalyzerGuidance(
+        "The MCP server references the host environment or a system path. Check what it can change.",
+        "Check the resolved file target and permissions. Limit writes to a private directory and avoid global changes.",
+        "Write a test result inside a private temporary directory that only the server can access.",
+        "Overwrite a shared configuration file while processing a tool request.",
+    ),
     (
-        "CISCO-MCP-SYSTEM-MANIPULATION",
         "TOOL_ABUSE_SYSTEM_MODIFICATION",
         "TOOL_ABUSE_SYSTEM_PACKAGE_INSTALL",
         "TOOL_ABUSE_UNTRUSTED_PACKAGE_SOURCE",
