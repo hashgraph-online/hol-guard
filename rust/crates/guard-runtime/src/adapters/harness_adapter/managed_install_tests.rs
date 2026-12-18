@@ -205,6 +205,73 @@ fn managed_hook_reconciliation_verifies_the_installed_artifacts_and_is_idempoten
 }
 
 #[test]
+fn daemon_hook_repair_selects_active_rows_and_rejects_facts_for_another_home() {
+    use std::time::{Duration, Instant};
+
+    let home = Home::new();
+    let other = Home::new();
+    fs::create_dir_all(home.guard().join("bin")).unwrap();
+    let store =
+        rusqlite::Connection::open(home.guard().join(crate::local_store_read::STORE_FILE_NAME))
+            .unwrap();
+    store
+        .execute_batch(
+            "create table managed_installs (
+               harness text primary key, active integer not null, workspace text,
+               manifest_json text not null, updated_at text not null);
+             create table sync_state (
+               state_key text primary key, payload_json text not null, updated_at text);
+             create table guard_review_outbox_events (payload_hash text not null);
+             insert into managed_installs values ('antigravity', 1, null, '{}', 't');
+             insert into managed_installs values ('claude-code', 0, null, '{}', 't');",
+        )
+        .unwrap();
+    let mut selected = Vec::new();
+    let result = super::super::repair_daemon_hooks(
+        &home.guard(),
+        Instant::now() + Duration::from_secs(5),
+        |harness, workspace| {
+            assert_eq!(workspace, None);
+            selected.push(harness.to_owned());
+            Some(json!({"context": other.context(json!({"PATH": ""}))}))
+        },
+    );
+    assert_eq!(selected, ["antigravity"]);
+    assert_eq!(result.failed, ["antigravity"]);
+    assert!(result.repaired.is_empty());
+    assert!(result.has_active && !result.unknown);
+    assert!(journal(&home).is_empty());
+    assert!(journal(&other).is_empty());
+
+    let result = super::super::repair_daemon_hooks(
+        &home.guard(),
+        Instant::now() + Duration::from_secs(5),
+        |harness, workspace| {
+            let context = home.context(json!({"PATH": ""}));
+            Some(json!({
+                "context": context,
+                "verification_context": context,
+                "interpreter": {"current": "/opt/python/bin/python3"},
+                "source": "test",
+                "now": "2026-11-18T00:00:00+00:00",
+                "candidate": {"harness": harness, "workspace": workspace, "facts": {
+                    "owner": "expired-rendering-owner",
+                    "interpreter": interpreter(),
+                    "transition": {"package_roots": [], "budget": null}
+                }}
+            }))
+        },
+    );
+    assert!(result.failed.is_empty());
+    assert_eq!(result.repaired, ["antigravity"]);
+    assert!(result.has_active && !result.unknown);
+    assert!(home.guard().join("bin/guard-antigravity").is_file());
+    assert!(operations(&home)
+        .iter()
+        .any(|operation| operation == "publish"));
+}
+
+#[test]
 fn an_owner_token_that_python_never_registered_is_refused() {
     let home = Home::new();
     let answer = home.ask(

@@ -131,6 +131,56 @@ def _scan_interpreter(guard_home: Path) -> dict[str, object]:
     return interpreter
 
 
+def _managed_hook_repair_target(
+    context: HarnessContext, verification: HarnessContext, harness: str, workspace: str | None
+) -> tuple[str, dict[str, Any]]:
+    from .codex_harness_client import live_hook_fields
+    from .native_harness_client import canonical_harness
+    from .native_install_facts import install_facts
+
+    name = harness
+    facts = None
+    with suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+        scoped = replace(
+            context,
+            workspace_dir=Path(workspace).expanduser().resolve() if workspace is not None else None,
+            workspace_override_explicit=workspace is not None,
+        )
+        name = canonical_harness(harness)
+        facts = install_facts(scoped, (name,))
+    fields: dict[str, Any] = {}
+    if name == "codex":
+        with suppress(ImportError, OSError, RuntimeError, TypeError, ValueError):
+            fields["codex"], _ = live_hook_fields(verification)
+    if name in {"pi", "omp"}:
+        from .extension_runtime import extension_runtime
+
+        with suppress(OSError, RuntimeError, TypeError, ValueError, KeyError):
+            fields["runtime"] = extension_runtime()
+    fields["candidate"] = {"harness": harness, "workspace": workspace, "facts": facts}
+    return name, fields
+
+
+def managed_hook_repair_facts(
+    store: GuardStore, harness: str, workspace: str | None, *, home_dir: Path | None = None
+) -> dict[str, object]:
+    """Collect the library process facts for one target selected by the native daemon."""
+    from .native_harness_client import wire_context
+
+    context = _runtime_context(store, home_dir=home_dir)
+    verification = HarnessContext(home_dir=Path.home().resolve(), workspace_dir=None, guard_home=context.guard_home)
+    _, fields = _managed_hook_repair_target(context, verification, harness, workspace)
+    return {
+        **fields,
+        "context": wire_context(context),
+        "verification_context": wire_context(verification),
+        "now": datetime.now(timezone.utc).isoformat(),
+        "source": store.guard_source,
+        "interpreter": _scan_interpreter(context.guard_home),
+        "runtime_digest": _current_durable_runtime_digest(),
+    }
+
+
 def repair_failing_managed_harness_hooks(
     store: GuardStore,
     *,
@@ -138,9 +188,7 @@ def repair_failing_managed_harness_hooks(
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Send this process's rendering facts for native hook reconciliation."""
     from .cli.native_managed_install import managed_install_timeout
-    from .codex_harness_client import live_hook_fields
-    from .native_harness_client import ask, canonical_harness, wire_context
-    from .native_install_facts import install_facts
+    from .native_harness_client import ask, wire_context
     from .native_owned import owner_request
 
     context = _runtime_context(store, home_dir=home_dir)
@@ -159,33 +207,15 @@ def repair_failing_managed_harness_hooks(
             continue
         stored = install.get("workspace")
         workspace = stored if isinstance(stored, str) and stored else None
-        name = harness
-        facts = None
-        with suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
-            scoped = replace(
-                context,
-                workspace_dir=Path(workspace).expanduser().resolve() if workspace is not None else None,
-                workspace_override_explicit=workspace is not None,
-            )
-            name = canonical_harness(harness)
-            facts = install_facts(scoped, (name,))
-        fields: dict[str, Any] = owner_request(context.guard_home, actor="managed.install")
-        if name == "codex":
-            with suppress(ImportError, OSError, RuntimeError, TypeError, ValueError):
-                fields["codex"], _ = live_hook_fields(verification)
-        if name in {"pi", "omp"}:
-            from .extension_runtime import extension_runtime
-
-            with suppress(OSError, RuntimeError, TypeError, ValueError, KeyError):
-                fields["runtime"] = extension_runtime()
+        name, fields = _managed_hook_repair_target(context, verification, harness, workspace)
         try:
             answer = ask(
                 "reconcile_managed_hooks",
                 context,
                 timeout_seconds=managed_install_timeout((name,)),
+                **owner_request(context.guard_home, actor="managed.install"),
                 **fields,
                 verification_context=verification_context,
-                candidate={"harness": harness, "workspace": workspace, "facts": facts},
                 now=datetime.now(timezone.utc).isoformat(),
                 source=store.guard_source,
                 interpreter=interpreter,
