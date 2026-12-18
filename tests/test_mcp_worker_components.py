@@ -8,6 +8,7 @@ from types import ModuleType
 import pytest
 
 from codex_plugin_scanner.integrations import cisco_mcp_scanner as scanner
+from codex_plugin_scanner.integrations.cisco_mcp_worker import _load_worker_components
 
 
 @pytest.fixture
@@ -48,7 +49,7 @@ def test_worker_loads_installed_rules_and_relative_imports(sdk, tmp_path, monkey
     target.mkdir()
     (target / "mcpscanner.py").write_text("raise AssertionError('workspace import')")
     monkeypatch.syspath_prepend(str(target))
-    components = scanner._load_worker_components(target)
+    components = _load_worker_components(target)
     assert list(components) == ["YaraAnalyzer"]
     assert components["YaraAnalyzer"]().source == "installed"
     assert Path(sys.modules["mcpscanner"].__file__).parent == sdk
@@ -66,7 +67,7 @@ def test_full_sdk_still_handles_other_configurations(sdk, tmp_path, monkeypatch,
         monkeypatch.setenv(mode, "configured")
     seen = []
     monkeypatch.setattr(scanner, "_load_mcp_scanner_components", lambda *, blocked_root: seen.append(blocked_root))
-    scanner._load_worker_components(tmp_path)
+    _load_worker_components(tmp_path)
     assert seen == [tmp_path]
 
 
@@ -89,4 +90,4 @@ def test_worker_rejects_ambiguous_local_analyzer(sdk, tmp_path, monkeypatch, cas
     else:
         analyzer.write_text("YaraAnalyzer = None")
     with pytest.raises(ImportError):
-        scanner._load_worker_components(target)
+        _load_worker_components(target)
