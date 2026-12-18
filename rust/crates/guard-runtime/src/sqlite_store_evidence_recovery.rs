@@ -87,7 +87,12 @@ impl RecoveredStore {
 /// Called under the storage gate after the active store passes a health check.
 pub(crate) fn proves_store_health(path: &Path, original: &str) -> bool {
     RecoveredStore::from_key(original).is_some_and(|proof| proof.matches(path))
-        || super::recovery_receipt::matches(path, original)
+        || matches_recovered_replacement(path, original)
+}
+
+/// Check the receipt's identity binding under the storage gate.
+pub(crate) fn matches_recovered_replacement(path: &Path, original: &str) -> bool {
+    super::recovery_receipt::matches(path, original)
 }
 
 pub(crate) fn recover_evidence_store_identity(

@@ -137,12 +137,72 @@ fn resident_acknowledges_a_replacement_verified_by_another_recovery_worker() {
         Duration::from_secs(5),
     ));
     write_ack(&fixture, FIRST);
-    assert!(fixture
-        .store
-        .direct_evidence()
-        .consumer
-        .tick(&fixture.store));
+    wait_for_resident_recovery(&fixture.store);
     assert!(drained_fatal(home).as_ref().is_none_or(Value::is_null));
+}
+
+#[test]
+fn a_corrupt_replacement_gets_a_fresh_failure_and_is_repaired() {
+    let fixture = managed_fixture("evidence-store-failed-replacement");
+    let _lease = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let store = &fixture.store;
+    let home = store.guard_home();
+    let database = home.join(STORE_FILE_NAME);
+    fs::write(&database, [b'x'; 4096]).unwrap();
+    drop(hold_storage_gate(home, Duration::from_secs(1)).unwrap());
+    let fatal = seed_drained_fatal(home);
+    let expected = FatalAcknowledgement {
+        epoch: store.direct_evidence().epoch.clone(),
+        id: fatal["id"].as_str().unwrap().to_owned(),
+    };
+    let proof = recover_evidence_store_identity(
+        &home.canonicalize().unwrap(),
+        fatal["code"].as_str().unwrap(),
+        fatal["store_key"].as_str().unwrap(),
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    fs::write(&database, [b'z'; 4096]).unwrap();
+    let (_, completion) = mpsc::channel();
+    let mut recovery = Some(Recovery {
+        id: expected.id.clone(),
+        completion,
+        repaired: Some(proof),
+    });
+    assert!(matches!(
+        check_and_recover(
+            store,
+            FIRST,
+            &expected,
+            &Mutex::new(None),
+            &mut recovery,
+            false,
+            Instant::now() + Duration::from_secs(5),
+        ),
+        Outcome::Pending
+    ));
+    assert!(recovery.is_none());
+    let newer = drained_fatal(home).unwrap();
+    assert_ne!(newer["id"], fatal["id"]);
+    assert_eq!(
+        newer["store_key"],
+        evidence_store_key(&database).unwrap().unwrap()
+    );
+    assert!(!acknowledge_current_drained_fatal(home, &expected.id));
+    wait_for_resident_recovery(store);
+    assert!(drained_fatal(home).as_ref().is_none_or(Value::is_null));
+}
+
+fn wait_for_resident_recovery(store: &PolicySnapshotStore) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !store.direct_evidence().consumer.tick(store) {
+        assert!(
+            Instant::now() < deadline,
+            "evidence recovery did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[derive(Clone, Copy)]

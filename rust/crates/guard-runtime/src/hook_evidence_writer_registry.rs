@@ -352,6 +352,14 @@ pub(crate) fn acknowledge_current_drained_fatal(guard_home: &Path, id: &str) -> 
     .unwrap_or(false)
 }
 
+pub(crate) fn replace_recovered_store_key(guard_home: &Path, id: &str, key: String) {
+    with_drained_writer(guard_home, |writer| {
+        if let Some(writer) = writer {
+            writer.fatal.replace_recovered_store_key(id, key);
+        }
+    });
+}
+
 /// Install a fresh writer for tests that need a stable read of its slot.
 /// Unlike `with_writer`, this fixture does not start the contained-run watcher.
 #[cfg(test)]

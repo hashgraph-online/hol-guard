@@ -6,12 +6,15 @@ use std::time::{Duration, Instant};
 
 use super::super::FatalAcknowledgement;
 use crate::hook_evidence_store_gate::{try_exclusive_storage_gate, QUARANTINE_PENDING_FILE};
-use crate::hook_evidence_writer_op::{acknowledge_current_drained_fatal, drained_fatal};
+use crate::hook_evidence_writer_op::{
+    acknowledge_current_drained_fatal, drained_fatal, replace_recovered_store_key,
+};
 use crate::local_store_read::STORE_FILE_NAME;
 use crate::policy_store::{policy_store_direct_lane::DirectLaneBinding, PolicySnapshotStore};
 use crate::sqlite_store_probe::{
-    observe_store_health, proves_store_health, recover_evidence_store_identity,
-    start_evidence_store_recovery, ObservedStoreHealth, RecoveredStore,
+    evidence_store_key, matches_recovered_replacement, observe_store_health, proves_store_health,
+    recover_evidence_store_identity, start_evidence_store_recovery, ObservedStoreHealth,
+    RecoveredStore,
 };
 
 const CHECK_LIMIT: Duration = Duration::from_secs(1);
@@ -113,9 +116,24 @@ pub(super) fn recover_authorized<'a>(
         expected,
         cached_ack,
         deadline,
-        |database| {
-            repaired.is_some_and(|proof| proof.matches(database))
-                || key.is_some_and(|key| proves_store_health(database, key))
+        |database, health| {
+            let repaired_here = || repaired.is_some_and(|proof| proof.matches(database));
+            if health == ObservedStoreHealth::Healthy {
+                return repaired_here()
+                    || key.is_some_and(|key| proves_store_health(database, key));
+            }
+            let Some(previous) = key else { return false };
+            let Some(current) = evidence_store_key(database).ok().flatten() else {
+                return false;
+            };
+            if current != previous
+                && (repaired_here() || matches_recovered_replacement(database, previous))
+            {
+                // Give the newly observed failure its own ID so an old
+                // acknowledgement cannot clear it.
+                replace_recovered_store_key(home, &expected.id, current);
+            }
+            false
         },
     );
     if matches!(first, Outcome::Acknowledged(_)) {
@@ -126,6 +144,9 @@ pub(super) fn recover_authorized<'a>(
             *recovery = None;
         }
         return first;
+    }
+    if matches!(first, Outcome::Corrupt(_)) && repaired.is_some() {
+        *recovery = None;
     }
     if recovery.is_some()
         || Instant::now() >= deadline
@@ -190,7 +211,7 @@ pub(super) fn check<'a>(
         expected,
         cached_ack,
         deadline,
-        prove_store,
+        |database, health| health == ObservedStoreHealth::Healthy && prove_store(database),
     )
 }
 
@@ -200,7 +221,7 @@ fn check_authorized<'a>(
     expected: &'a FatalAcknowledgement,
     cached_ack: &Mutex<Option<String>>,
     deadline: Instant,
-    prove_store: impl FnOnce(&Path) -> bool,
+    prove_store: impl FnOnce(&Path, ObservedStoreHealth) -> bool,
 ) -> Outcome<'a> {
     if expected.epoch != store.direct_evidence().epoch || Instant::now() >= deadline {
         return Outcome::Pending;
@@ -236,13 +257,19 @@ fn check_authorized<'a>(
                 return Outcome::Pending;
             }
             match health {
-                ObservedStoreHealth::Healthy
-                    if prove_store(&database) && acknowledge_current_drained_fatal(home, id) =>
-                {
-                    *acknowledged = Some(id.to_owned());
-                    Outcome::Acknowledged(id)
+                ObservedStoreHealth::Healthy => {
+                    if prove_store(&database, health) && acknowledge_current_drained_fatal(home, id)
+                    {
+                        *acknowledged = Some(id.to_owned());
+                        Outcome::Acknowledged(id)
+                    } else {
+                        Outcome::Pending
+                    }
                 }
-                ObservedStoreHealth::Corrupt if matches_current() => Outcome::Corrupt(id),
+                ObservedStoreHealth::Corrupt if matches_current() => {
+                    prove_store(&database, health);
+                    Outcome::Corrupt(id)
+                }
                 _ => Outcome::Pending,
             }
         })

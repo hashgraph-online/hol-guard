@@ -41,7 +41,7 @@ pub(super) fn publish(
     Ok(())
 }
 
-/// The caller must have verified database health under the storage gate.
+/// Validate the identities under the storage gate. Health is checked separately.
 pub(super) fn matches(path: &Path, original: &str) -> bool {
     let Some(home) = path.parent() else {
         return false;

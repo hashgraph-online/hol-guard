@@ -50,6 +50,22 @@ fn drain_health_accepts_a_healthy_wal_without_another_open_connection() {
 }
 
 #[test]
+fn drain_health_accepts_first_read_of_a_closed_wal_store() {
+    let (_dir, root) = tempdir();
+    let database = root.join("guard.db");
+    healthy_store(&database);
+    let writer = Connection::open(&database).unwrap();
+    writer.execute_batch("pragma journal_mode=WAL;").unwrap();
+    drop(writer);
+    assert!(!suffixed(&database, "-wal").exists());
+    assert!(!suffixed(&database, "-shm").exists());
+    assert_eq!(
+        observe_store_health(&database, Instant::now() + WAIT),
+        ObservedStoreHealth::Healthy
+    );
+}
+
+#[test]
 fn drain_health_distinguishes_in_place_shm_updates_from_replacement() {
     let (_dir, root) = tempdir();
     let database = root.join("guard.db");
