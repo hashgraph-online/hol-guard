@@ -325,6 +325,10 @@ def package_shim_dashboard_status(context: HarnessContextLike) -> dict[str, obje
     return _object("dashboard_status", context)
 
 
+def reconcile_package_shims(context: HarnessContextLike) -> dict[str, object]:
+    return _object("reconcile", context)
+
+
 def package_shim_protection(context: HarnessContextLike) -> dict[str, object]:
     """The resident's package-manager protection projection.
 
