@@ -181,7 +181,7 @@ def test_process_exit_keeps_only_inverse_not_forward_replay(prepared_repair, pha
         with codex_install_transaction(context.guard_home, config, actor=CODEX_AUTHORITY_REPAIR_ACTION) as owner:
             authorization = _authorize(prepared, owner)
             if phase == "prepared":
-                repair.atomic_write_bytes = lambda *args, **kwargs: os._exit(0)
+                repair._publish_repair_manifest = lambda *args, **kwargs: os._exit(0)
             repair.publish_codex_hook_repair(authorization)
             os._exit(0)
 
