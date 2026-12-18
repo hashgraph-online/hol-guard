@@ -23,32 +23,39 @@ def _absence_check(content: str) -> str | None:
         statements = ast.parse(content).body
     except (SyntaxError, ValueError, RecursionError):
         return None
-    imported = False
+    # Account for the whole module. Even an unrelated-looking statement
+    # could reach a value through an alias or a dynamic import.
+    imports: set[str] = set()
+    checked = False
     for node in statements:
-        if isinstance(node, ast.Import):
+        if isinstance(node, ast.Import) and not checked:
             for alias in node.names:
-                if alias.asname == "os":
+                if alias.asname or alias.name not in {"os", "sys"}:
                     return None
-                if alias.name == "os" and not alias.asname:
-                    imported = True
-            continue
-        if not imported or not isinstance(node, ast.Assert) or node.msg is not None:
-            return None
-        if sum(isinstance(item, ast.Name) and item.id == "os" for stmt in statements for item in ast.walk(stmt)) != 1:
-            return None
-        test = node.test
-        if (
-            isinstance(test, ast.Compare)
-            and isinstance(test.left, ast.Constant)
-            and isinstance(test.left.value, str)
-            and re.fullmatch("[A-Z_][A-Z_0-9]{0,127}", test.left.value)
-            and len(test.ops) == 1
-            and isinstance(test.ops[0], ast.NotIn)
-            and ast.get_source_segment(content, test.comparators[0]) == "os.environ"
+                imports.add(alias.name)
+        elif isinstance(node, ast.Assert) and not checked and "os" in imports:
+            test = node.test
+            if not (
+                node.msg is None
+                and isinstance(test, ast.Compare)
+                and isinstance(test.left, ast.Constant)
+                and isinstance(test.left.value, str)
+                and re.fullmatch("[A-Z_][A-Z_0-9]{0,127}", test.left.value)
+                and len(test.ops) == 1
+                and isinstance(test.ops[0], ast.NotIn)
+                and ast.get_source_segment(content, test.comparators[0]) == "os.environ"
+            ):
+                return None
+            checked = True
+        elif not (
+            checked
+            and node is statements[-1]
+            and "sys" in imports
+            and isinstance(node, ast.Expr)
+            and ast.get_source_segment(content, node) == "sys.stdin.read()"
         ):
-            return content.replace("os.environ", "__________")
-        return None
-    return None
+            return None
+    return content.replace("os.environ", "__________") if checked else None
 
 
 def _valid_severity(finding: object) -> bool:
