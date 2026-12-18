@@ -1142,7 +1142,7 @@ function currentWork(proposal, work) {
   return !!work && work.network_id === proposal.verified_source?.network_id && work.sender_key_id === proposal.verified_source.sender_key_id && work.source_digest === proposal.package.source_digest && (work.mode === "plan" || work.mode === "run") && Number.isSafeInteger(work.budget_units) && work.budget_units > 0 && /^[a-f0-9]{64}$/.test(work.capability_pack_digest) && Date.parse(work.deadline_at) > Date.now() && Date.parse(work.deadline_at) <= Date.parse(proposal.package.expires_at);
 }
 function projectLabel(scope) {
-  const app = scope.app === "dashboard" ? "Every app" : harnessDisplayName(scope.app);
+  const app = scope.app === "dashboard" ? "Project prompts" : harnessDisplayName(scope.app);
   return scope.workspace + " · " + (app === "Unknown app" ? scope.app : app);
 }
 function matchesSource(review, proposal) {

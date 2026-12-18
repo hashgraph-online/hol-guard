@@ -14,7 +14,8 @@ function savedDiagnostic(savedEnabled: boolean, resting: boolean) {
   return resting ? "runtime_resting" : "runtime_not_verified";
 }
 
-export async function fixture(page: Page, registered = true, savedEnabled = false, documents = false, resting = false, pairing = false) {
+export async function fixture(page: Page, registered = true, savedEnabled = false, documents = false, resting = false, pairing = false,
+  limit = ready.preferences.limits.max_active_workspaces) {
   const calls: Call[] = [];
   const sources = { ...ready.preferences.sources, ...(documents ? { workspace_documents: true, source_set_id: "selected-workspaces" } : {}) };
   let status = { ...ready, availability: savedEnabled ? "unavailable" : "off", requested_enabled: savedEnabled, effective_enabled: false,
@@ -23,7 +24,8 @@ export async function fixture(page: Page, registered = true, savedEnabled = fals
     effective_preferences: { ...ready.effective_preferences, sources, enabled: savedEnabled, runtime_id: savedEnabled ? installation.runtime_id : "" },
     installation_options: null };
   if (pairing) {
-    const preferences = { ...status.preferences, features: { ...ready.preferences.features, agent_context: true, shared_agents: true } };
+    const preferences = { ...status.preferences, limits: { ...status.preferences.limits, max_active_workspaces: limit },
+      features: { ...ready.preferences.features, agent_context: true, shared_agents: true } };
     status = { ...status, availability: "ready", effective_enabled: true, diagnostic: null, runtime: { ...ready.runtime, shared_compile_verified: true },
       preferences, effective_preferences: preferences };
   }
