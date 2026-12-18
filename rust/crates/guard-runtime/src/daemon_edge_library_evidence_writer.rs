@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::hook_evidence_writer_op::{
@@ -17,10 +17,10 @@ use crate::package_authority_op::request_digest_with_limit;
 const WRITER_TIMEOUT: Duration = Duration::from_secs(5);
 static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
 pub(super) struct Fatal {
     pub(super) id: String,
-    code: String,
+    pub(super) code: String,
 }
 
 pub(super) enum Outcome {
@@ -225,6 +225,25 @@ fn reply_outcome(reply: &[u8], request_id: &str, digest: &str) -> Result<Outcome
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_daemon_acknowledges_a_fatal_notice_only_after_native_recovery() {
+        let temporary = tempfile::tempdir().unwrap();
+        let home = temporary.path().canonicalize().unwrap();
+        let home_text = home.to_str().unwrap();
+        std::fs::write(home.join("guard.db"), b"not a SQLite database").unwrap();
+        let mut writer = Writer::new(home_text, "guard");
+        let fatal = || Fatal {
+            id: "fatal-fixture".to_owned(),
+            code: "native_guard_store_sqlite_corrupt".to_owned(),
+        };
+        super::super::recover(home_text, &mut writer, fatal(), WRITER_TIMEOUT);
+        assert_eq!(writer.fatal_ack, None);
+
+        drop(crate::hook_evidence_store_gate::hold_storage_gate(&home, WRITER_TIMEOUT).unwrap());
+        super::super::recover(home_text, &mut writer, fatal(), WRITER_TIMEOUT);
+        assert_eq!(writer.fatal_ack.as_deref(), Some("fatal-fixture"));
+    }
 
     fn writer_action(method: &str, fields: Value) -> Value {
         let request = json!({"method": method, "fields": fields});

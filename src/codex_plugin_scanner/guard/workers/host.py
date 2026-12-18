@@ -94,6 +94,7 @@ class WorkerHost:
         self._policy_wake = threading.Event()
         self._command_queue: Any = None
         self._cloud_review_sync: Any = None
+        self._review_store_identity: tuple[int, int] | None = None
         self._lock = threading.Lock()
         self._threads: list[threading.Thread] = []
         self._hook_worker: Any = None
@@ -138,10 +139,21 @@ class WorkerHost:
         sync = self._cloud_review_sync
         wake = sync.wake_signal if sync is not None else None
         observed_wake_generation = wake.generation() if wake is not None else None
+        identity = None
+        if wake is not None:
+            with contextlib.suppress(OSError):
+                stat = self.store.path.stat()
+                identity = (stat.st_dev, stat.st_ino)
         nonce, outbox_generation = self.store.take_worker_refresh_state()
         if wake is not None and outbox_generation is not None:
+            store_replaced = False
+            if identity is not None:
+                store_replaced = self._review_store_identity is not None and self._review_store_identity != identity
+                self._review_store_identity = identity
             # A local write may already have published a newer generation while the poll ran.
-            wake.notify_if_outbox_changed(outbox_generation, observed_wake_generation=observed_wake_generation)
+            wake.notify_if_outbox_changed(
+                outbox_generation, observed_wake_generation=observed_wake_generation, store_replaced=store_replaced
+            )
         if nonce is None:
             return
         running, sync_running = self.refresh_queues()

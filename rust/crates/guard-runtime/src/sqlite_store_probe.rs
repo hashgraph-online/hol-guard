@@ -460,7 +460,10 @@ fn suffixed(path: &Path, suffix: &str) -> PathBuf {
 #[path = "sqlite_store_probe_tests.rs"]
 mod tests;
 
+#[path = "sqlite_store_evidence_recovery.rs"]
+mod evidence_recovery;
 #[path = "sqlite_store_quarantine.rs"]
 mod quarantine;
+pub(crate) use evidence_recovery::recover_evidence_store;
 #[path = "sqlite_store_recovery_schema.rs"]
 mod recovery_schema;

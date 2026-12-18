@@ -1,5 +1,6 @@
 //! Ordered evidence from settled hooks, independent of their response waiters.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread;
@@ -116,9 +117,7 @@ fn dispatch_call(
                 let _ = library_call(resident, guard_home, current, timeout);
                 return;
             }
-            writer::Outcome::Recover(fatal) => {
-                recover(resident, guard_home, writer, fatal, timeout)
-            }
+            writer::Outcome::Recover(fatal) => recover(guard_home, writer, fatal, timeout),
             writer::Outcome::Complete => {}
             writer::Outcome::Split(_) => unreachable!("receipt has no activity"),
         }
@@ -132,23 +131,18 @@ fn dispatch_call(
             let _ = library_call(resident, guard_home, current, timeout);
         }
         writer::Outcome::Complete => {}
-        writer::Outcome::Recover(fatal) => recover(resident, guard_home, writer, fatal, timeout),
+        writer::Outcome::Recover(fatal) => recover(guard_home, writer, fatal, timeout),
         writer::Outcome::Split(_) => unreachable!("activity has no receipt"),
     }
 }
 
-fn recover(
-    resident: &Arc<Resident>,
-    guard_home: &str,
-    writer: &mut writer::Writer,
-    fatal: writer::Fatal,
-    timeout: Duration,
-) {
-    if let Some(call) = recovery_call(&fatal) {
-        let answer = library_call(resident, guard_home, call, timeout);
-        if answer.as_ref().and_then(serde_json::Value::as_str) == Some(fatal.id.as_str()) {
-            writer.acknowledge(fatal.id);
-        }
+fn recover(guard_home: &str, writer: &mut writer::Writer, fatal: writer::Fatal, timeout: Duration) {
+    if crate::sqlite_store_probe::recover_evidence_store(
+        Path::new(guard_home),
+        &fatal.code,
+        timeout,
+    ) {
+        writer.acknowledge(fatal.id);
     }
 }
 
@@ -170,13 +164,6 @@ fn library_call(
         }
         Err(mpsc::RecvTimeoutError::Disconnected) => None,
     }
-}
-
-fn recovery_call(fatal: &writer::Fatal) -> Option<Vec<u8>> {
-    super::call_body(
-        "hook.recover_evidence_store",
-        &serde_json::to_value(fatal).ok()?,
-    )
 }
 
 #[cfg(test)]

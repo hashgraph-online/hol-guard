@@ -35,11 +35,13 @@ class ReviewEventWakeSignal:
             self._generation += 1
             self._condition.notify_all()
 
-    def notify_if_outbox_changed(self, outbox_generation: int, *, observed_wake_generation: int | None = None) -> None:
+    def notify_if_outbox_changed(
+        self, outbox_generation: int, *, observed_wake_generation: int | None = None, store_replaced: bool = False
+    ) -> None:
         with self._condition:
             if observed_wake_generation is not None and self._generation != observed_wake_generation:
                 return
-            if self._outbox_generation == outbox_generation:
+            if self._outbox_generation == outbox_generation and not store_replaced:
                 return
             self._outbox_generation = outbox_generation
             self._generation += 1
