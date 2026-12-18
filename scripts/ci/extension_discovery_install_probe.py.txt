@@ -8,11 +8,17 @@ from importlib import import_module
 from pathlib import Path
 from unittest.mock import patch
 
+def milestone(phase, state):
+    print(f"discovery probe: {phase} {state}", file=sys.stderr, flush=True)
+
+
+milestone("imports", "start")
 from codex_plugin_scanner.cli import main
 
 discovery = import_module("codex_plugin_scanner.guard.extension_builder.discover")
 discovery_native = import_module("codex_plugin_scanner.guard.extension_builder.discovery_native")
 offline_authoring_native = import_module("codex_plugin_scanner.guard.extension_builder.offline_authoring_native")
+milestone("imports", "done")
 root = Path(sys.argv[1])
 universal = sys.argv[2] == "universal"
 sys.argv[0] = "hol-guard"
@@ -74,13 +80,18 @@ def files(directory):
 def compare(adapter, source, target, flags, route, expected_error=None):
     original = source.read_bytes()
     args = ["--from", adapter, "--input", str(source), "--output", str(target), *flags]
+    milestone(f"{adapter}-reference", "start")
     expected = run(args, "compatibility-oracle" if route == "native" else "python")
+    milestone(f"{adapter}-reference", "done")
     code, stdout, _ = expected
     if expected_error is not None:
         if code != 2 or json.loads(stdout)["error"]["code"] != expected_error or target.exists():
             raise AssertionError(f"{adapter}: compatibility result did not match the refusal contract")
-        if route == "native" and (run(args, "native") != expected or target.exists()):
-            raise AssertionError(f"{adapter}: native refusal changed diagnostics or output")
+        if route == "native":
+            milestone(f"{adapter}-native-refusal", "start")
+            if run(args, "native") != expected or target.exists():
+                raise AssertionError(f"{adapter}: native refusal changed diagnostics or output")
+            milestone(f"{adapter}-native-refusal", "done")
         if source.read_bytes() != original:
             raise AssertionError(f"{adapter}: refusal changed its source input")
         return json.loads(stdout)["error"]
@@ -91,8 +102,10 @@ def compare(adapter, source, target, flags, route, expected_error=None):
         raise AssertionError(f"{adapter}: missing discovery snapshot")
     if route == "native":
         shutil.rmtree(target)
+        milestone(f"{adapter}-native", "start")
         if run(args, "native") != expected or files(target) != before:
             raise AssertionError(f"{adapter}: native discovery changed CLI output or kit bytes")
+        milestone(f"{adapter}-native", "done")
     if source.read_bytes() != original:
         raise AssertionError(f"{adapter}: discovery changed its input")
     return before
@@ -177,8 +190,10 @@ if not universal:
         "cli", "fixture-docs", "Fixture Docs", "fixture", "Fixture",
         "https://example.test/guide", executable="fixture-docs",
     )
+    milestone("large-reference", "start")
     with patch.object(discovery, "native_discover", return_value=None):
         expected = discovery.discover("cli", source, metadata)
+    milestone("large-reference", "done")
     caps = []
     run_native = offline_authoring_native._run_native_process
 
@@ -188,6 +203,7 @@ if not universal:
             caps.append((kwargs["output_limit"], len(output.encode("utf-8"))))
         return output
 
+    milestone("large-native", "start")
     with (
         patch.object(discovery, "_discover_python", side_effect=AssertionError("Large native discovery fell back")),
         patch.object(offline_authoring_native, "_run_native_process", side_effect=track_process),
@@ -198,6 +214,7 @@ if not universal:
     rendered = canonical_json(actual.to_dict()).encode("utf-8")
     if rendered != canonical_json(expected.to_dict()).encode("utf-8") or source.read_bytes() != raw:
         raise AssertionError("Large installed native discovery changed the snapshot or input")
+    milestone("large-native", "done")
     result["largeTransport"] = {
         "inputBytes": len(raw), "replyBytes": caps[0][1],
         "snapshotSha256": hashlib.sha256(rendered).hexdigest(),

@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
@@ -29,9 +30,21 @@ def _environment(home: Path) -> dict[str, str]:
 def _run(
     command: list[str], root: Path, environment: dict[str, str], expected: int = 0, *, timeout: int = 120
 ) -> dict[str, object]:
-    completed = subprocess.run(
-        command, cwd=root, env=environment, capture_output=True, text=True, timeout=timeout, check=False
-    )
+    try:
+        completed = subprocess.run(
+            command, cwd=root, env=environment, capture_output=True, text=True, timeout=timeout, check=False
+        )
+    except subprocess.TimeoutExpired as error:
+        # TimeoutExpired can carry bytes even with text=True. Include only
+        # probe milestones rather than the invocation or captured CLI data.
+        stderr = error.stderr or b""
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("ascii", errors="replace")
+        progress = [
+            line for line in stderr.splitlines() if re.fullmatch(r"discovery probe: [a-z0-9-]{1,32} (start|done)", line)
+        ][-8:]
+        detail = "\n" + "\n".join(progress) if progress else ""
+        raise RuntimeError(f"Installed authoring check exceeded {timeout} seconds.{detail}") from None
     if completed.returncode != expected:
         raise RuntimeError(
             f"Installed authoring check exited {completed.returncode}, expected {expected}.\n"
