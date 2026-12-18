@@ -132,6 +132,7 @@ def _verdict_deny(
     harness: str,
     verdict: Mapping[str, object],
     *,
+    approval_url: str | None = None,
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
@@ -147,6 +148,7 @@ def _verdict_deny(
         native_render_fail_closed_verdict(
             harness,
             verdict,
+            approval_url=approval_url,
             guard_home=guard_home,
             deadline=deadline,
         )
@@ -155,6 +157,7 @@ def _verdict_deny(
     )
     if rendered is not None:
         return rendered
+    verdict = _without_approval_url(verdict, approval_url)
     if verdict.get("decision") == "allow" and verdict.get("minimum_action") in _ALLOW_FLOORS:
         return fail_closed_pre_tool(
             harness,
@@ -185,7 +188,7 @@ def _without_raw_url(reason: str, url: str) -> str:
     return joined.rstrip(" :;,")
 
 
-def _without_approval_url(verdict: Mapping[str, object], url: object) -> Mapping[str, object]:
+def _without_approval_url(verdict: Mapping[str, object], url: str | None) -> Mapping[str, object]:
     """``verdict`` with a raw approval URL removed from its reason.
 
     A fixed deny carries no signed link, so a URL the resident never reproduced
@@ -194,7 +197,7 @@ def _without_approval_url(verdict: Mapping[str, object], url: object) -> Mapping
     """
 
     reason = _verdict_text(verdict, "reason")
-    if not isinstance(url, str) or not url or reason is None or url not in reason:
+    if not url or reason is None or url not in reason:
         return verdict
     return {**verdict, "reason": _without_raw_url(reason, url) or RENDER_UNAVAILABLE_REASON}
 
@@ -266,7 +269,8 @@ def render_pre_tool_review(
     approval_url = None if approval is None else approval.get("approval_url")
     return _verdict_deny(
         harness,
-        _without_approval_url(verdict, approval_url),
+        verdict,
+        approval_url=approval_url if isinstance(approval_url, str) else None,
         guard_home=guard_home,
         deadline=deadline,
     )

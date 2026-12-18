@@ -194,12 +194,39 @@ fn render(
             harness, &verdict,
         ))));
     }
-    if request.kind == "fail_closed_verdict" {
+    if matches!(
+        request.kind.as_str(),
+        "fail_closed_verdict" | "fail_closed_review_verdict"
+    ) {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
         let verdict = object_of(params.get("verdict")).ok_or("native_hook_render_invalid")?;
-        let response =
-            guard_command::hook_responses::fail_closed::verdict_response(harness, verdict)
-                .map_err(|_| "native_hook_render_invalid")?;
+        let redacted = if request.kind == "fail_closed_review_verdict" {
+            let url = params
+                .get("approval_url")
+                .and_then(Value::as_str)
+                .filter(|url| !url.is_empty())
+                .ok_or("native_hook_render_invalid")?;
+            verdict
+                .get("reason")
+                .and_then(Value::as_str)
+                .map(crate::guard_store_json::py_strip)
+                .filter(|reason| reason.contains(url))
+                .map(|reason| {
+                    let mut redacted = verdict.clone();
+                    redacted.insert(
+                        "reason".to_owned(),
+                        Value::String(crate::native_review_link::without_raw_url(reason, url)),
+                    );
+                    redacted
+                })
+        } else {
+            None
+        };
+        let response = guard_command::hook_responses::fail_closed::verdict_response(
+            harness,
+            redacted.as_ref().unwrap_or(verdict),
+        )
+        .map_err(|_| "native_hook_render_invalid")?;
         return Ok(cli_payload(CliOutcome::Document(response)));
     }
     if request.kind == "claude_approval_copy" {
