@@ -14,8 +14,8 @@
 
 use std::path::{Component, Path};
 
-const MAX_PATCH_TARGETS: usize = 64;
-const BEGIN_PATCH: &str = "*** Begin Patch";
+pub(super) const MAX_PATCH_TARGETS: usize = 64;
+pub(super) const BEGIN_PATCH: &str = "*** Begin Patch";
 const END_PATCH: &str = "*** End Patch";
 const ADD_FILE: &str = "*** Add File: ";
 const UPDATE_FILE: &str = "*** Update File: ";
@@ -31,14 +31,14 @@ const AGENT_INSTRUCTION_FILE_NAMES: &[&str] = &[
 const PROTECTED_DIRECTORIES: &[&str] = &[".bzr", ".git", ".hg", ".jj", ".pijul", ".svn", "_darcs"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode {
+pub(super) enum Mode {
     Started,
     AddFile,
     UpdateFile,
     Ended,
 }
 
-enum Header<'a> {
+pub(super) enum Header<'a> {
     Add(&'a str),
     Update(&'a str),
     End,
@@ -47,7 +47,7 @@ enum Header<'a> {
     Content,
 }
 
-fn header(line: &str) -> Header<'_> {
+pub(super) fn header(line: &str) -> Header<'_> {
     if line == END_PATCH {
         Header::End
     } else if let Some(path) = line.strip_prefix(ADD_FILE) {

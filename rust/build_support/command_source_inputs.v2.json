@@ -389,6 +389,7 @@
       "src/pretool/agent_metadata_skill_context.rs",
       "src/pretool/agent_task_tools.rs",
       "src/pretool/apple_developer_tools.rs",
+      "src/pretool/apply_patch_split.rs",
       "src/pretool/apply_patch_writes.rs",
       "src/pretool/archive_listing.rs",
       "src/pretool/author_names.rs",
