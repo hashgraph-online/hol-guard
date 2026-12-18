@@ -491,3 +491,14 @@ fn a_broken_stderr_does_not_stop_a_notice_caller() {
     notify(&mut written, &notice);
     assert_eq!(String::from_utf8(written).unwrap(), format!("{notice}\n"));
 }
+
+#[test]
+fn the_browser_wait_ends_well_before_codex_gives_up_on_the_hook() {
+    let ready = Instant::now();
+    // Codex's 125 s PreToolUse budget less the bridge's 2 s grace.
+    let deadline = super::super::approval_deadline(ready, Duration::from_secs(123));
+    assert_eq!(deadline - ready, Duration::from_secs(103));
+    // A budget shorter than the margin still waits, for half of it.
+    let short = super::super::approval_deadline(ready, Duration::from_secs(8));
+    assert_eq!(short - ready, Duration::from_secs(4));
+}

@@ -42,6 +42,14 @@ const HOOK_TIMEOUT_GRACE_SECONDS: i64 = 2;
 pub(crate) const RPC_TIMEOUT: Duration = Duration::from_millis(8_500);
 const PROMPT_RPC_TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) const MAX_APPROVAL_WAIT_SECONDS: i64 = 600;
+/// How long before the hook's own deadline the browser wait gives up.
+///
+/// Codex lets a `PreToolUse` hook that outlives its timeout through, so the
+/// deny must reach Codex before that timer fires. Codex starts the timer when
+/// it launches the hook, before this process has read its input, and on a
+/// loaded host that launch gap plus a late wake-up has exceeded the two-second
+/// grace: the call ran after Guard had already refused it.
+const APPROVAL_WAIT_MARGIN: Duration = Duration::from_secs(20);
 pub(crate) const BROWSER_WAIT_PROCESS_KEY: &str = "guard_codex_browser_wait_process";
 pub(crate) const BROWSER_WAIT_TIMEOUT_KEY: &str = "guard_codex_browser_wait_timeout_seconds";
 const STATE_FILE: &str = "daemon-state.json";
@@ -384,6 +392,15 @@ pub(crate) fn route_hook(
     (route, Some(prepared))
 }
 
+/// When the browser wait stops: `APPROVAL_WAIT_MARGIN` before the hook's
+/// deadline, or halfway to it when the whole budget is shorter than that.
+pub(crate) fn approval_deadline(input_ready: Instant, timeout: Duration) -> Instant {
+    input_ready
+        + timeout
+            .saturating_sub(APPROVAL_WAIT_MARGIN)
+            .max(timeout / 2)
+}
+
 fn write_stdout(text: &str) {
     let mut stdout = io::stdout().lock();
     let _ = stdout
@@ -437,7 +454,7 @@ pub(crate) fn run(argv: &[String]) -> i32 {
                     Path::new(&config.state_path),
                     &pending,
                     &prepared.data,
-                    input_ready + prepared.timeout,
+                    approval_deadline(input_ready, prepared.timeout),
                 )
             });
             write_stdout(&if approved {

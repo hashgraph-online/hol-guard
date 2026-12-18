@@ -36,7 +36,7 @@ from pathlib import PurePath
 from typing import Any
 
 from .codex_contained import _call_id, _event
-from .contained_core import CONTAINMENT_PROFILES
+from .contained_core import CONTAINMENT_PROFILES, declared_own_exit
 
 HARNESS = "claude-code"
 ROUTED_REASON = "native_contained_execution_routed"
@@ -111,7 +111,11 @@ def _containment_row(row: dict[str, Any]) -> bool:
 
 
 def routed_calls(
-    expectation: str, case: dict[str, Any], *, denied_in_box: bool = False
+    expectation: str,
+    case: dict[str, Any],
+    *,
+    denied_in_box: bool = False,
+    benign_exit: frozenset[str] = frozenset(),
 ) -> tuple[set[str], tuple[str, str] | None]:
     """Ids of fully bound contained Claude Code calls, or the outcome for a route not bound."""
     if expectation != "allow" or case.get("harness") != HARNESS:
@@ -124,7 +128,8 @@ def routed_calls(
         response = row.get("response") if isinstance(row.get("response"), dict) else {}
         if _event(row) != "PreToolUse" or call_id is None or response.get("reason_code") != ROUTED_REASON:
             continue
-        error = _binding_error(row, call_id, rows, _failed_in_box(case, call_id) if denied_in_box else False)
+        failed = _failed_in_box(case, call_id) if denied_in_box else _declared_exit(case, call_id, row, benign_exit)
+        error = _binding_error(row, call_id, rows, failed)
         if error == _UNRECORDED:
             unrecorded += 1
         elif error:
@@ -162,6 +167,21 @@ def _failed_in_box(case: dict[str, Any], call_id: str) -> bool:
     result = ran[0].get("result")
     status = _EXIT_STATUS.match(result) if isinstance(result, str) else None
     return ran[0].get("is_error") is True and status is not None and int(status.group(1)) != _SANDBOX_REFUSED
+
+
+def _declared_exit(case: dict[str, Any], call_id: str, routed: dict[str, Any], benign_exit: frozenset[str]) -> bool:
+    """Whether the call's one contained run failed with the exit its catalog declares as its answer.
+
+    Claude Code sends no post observation for a failed call, so this stands in for one.
+    """
+    if not benign_exit or not _failed_in_box(case, call_id):
+        return False
+    calls = case["transcript"]["calls"]
+    result = next(call["result"] for call in calls if isinstance(call, dict) and call.get("id") == call_id)
+    status = _EXIT_STATUS.match(result)
+    payload = routed.get("payload") if isinstance(routed.get("payload"), dict) else {}
+    reviewed = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    return status is not None and declared_own_exit(reviewed.get("command"), int(status.group(1)), result, benign_exit)
 
 
 def _binding_error(
