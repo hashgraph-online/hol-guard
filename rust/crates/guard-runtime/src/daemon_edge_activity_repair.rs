@@ -75,10 +75,20 @@ pub(super) fn repair(config: &ReadConfig, reads: &NativeReads) -> Option<()> {
             json!({"occurred_at": occurred_at}),
         )
         .ok()?;
-    let args = activity_args(now_micros()?, retain_days, REPAIR_ACTIVITY_BATCH_SIZE)?;
-    reads
+    let now = now_micros()?;
+    let args = activity_args(now, retain_days, REPAIR_ACTIVITY_BATCH_SIZE)?;
+    if reads
         .store_write(config, "maintain_command_activity", args)
-        .ok()?;
+        .is_err()
+    {
+        let occurred_at = micros_to_utc_isoformat(now, "+00:00")?;
+        let _ = reads.store_write(
+            config,
+            "record_command_activity_persistence_failure",
+            json!({"error_code": "maintenance_failed", "occurred_at": occurred_at}),
+        );
+        return None;
+    }
     Some(())
 }
 

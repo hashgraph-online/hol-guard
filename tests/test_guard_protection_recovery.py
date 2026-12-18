@@ -400,14 +400,22 @@ def test_repair_clears_persistence_error_without_a_native_policy_evaluation(tmp_
     assert store.count_command_activities() == 0
 
 
-def test_native_decision_stream_repair_clears_health_only_after_a_successful_probe(tmp_path: Path) -> None:
+@pytest.mark.parametrize("fail_maintenance", [False, True], ids=["probe", "maintenance"])
+def test_native_decision_stream_repair_clears_health_only_after_success(tmp_path: Path, fail_maintenance: bool) -> None:
     store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
     store.record_command_activity_persistence_failure(error_code="pre_record_failed", occurred_at=_NOW)
     with store._connect() as connection:
-        connection.execute(
-            "create trigger fail_activity before insert on command_activity "
-            "begin select raise(abort, 'write failed'); end"
-        )
+        if fail_maintenance:
+            connection.execute(
+                "create trigger fail_activity before update of maintenance_error_active "
+                "on command_activity_health_active "
+                "when new.maintenance_error_active = 0 begin select raise(abort, 'maintenance failed'); end"
+            )
+        else:
+            connection.execute(
+                "create trigger fail_activity before insert on command_activity "
+                "begin select raise(abort, 'write failed'); end"
+            )
     daemon = NativeGuardDaemon(store)
     daemon.start()
     try:
@@ -422,7 +430,9 @@ def test_native_decision_stream_repair_clears_health_only_after_a_successful_pro
         with error.value as response:
             assert response.code == 409
             assert json.load(response)["check_reasons"] == {"decision_stream": "decision_stream_health_unavailable"}
-        assert store.get_command_activity_persistence_health().active_error_count == 1
+        health = store.get_command_activity_persistence_health()
+        assert health.active_error_count == 1
+        assert health.last_error_code == ("maintenance_failed" if fail_maintenance else "pre_record_failed")
 
         with store._connect() as connection:
             connection.execute("drop trigger fail_activity")
