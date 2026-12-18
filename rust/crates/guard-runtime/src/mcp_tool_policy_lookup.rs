@@ -19,7 +19,9 @@ use crate::local_store_read::require_store_path;
 use crate::mcp_tool_policy_flow::Stop;
 use crate::memory_pattern::{self, MemoryRequest};
 use crate::policy_bundle_store_identities::{lookup_bundle_authority, Identity};
-use crate::policy_decision_lookup_op::{evaluate_non_consuming, open_lookup_connection};
+use crate::policy_decision_lookup_op::{
+    evaluate_non_consuming, open_lookup_connection, LookupConnection,
+};
 
 pub(crate) const ERR_LOOKUP: &str = "native_mcp_tool_policy_decide_lookup_failed";
 const MAX_CANDIDATES: usize = 8;
@@ -105,7 +107,7 @@ struct Prober<'a> {
     input: &'a McpPolicyLookupInputV1,
     subject: &'a McpToolPolicySubjectV1,
     exact_match_context: Option<String>,
-    connection: Option<rusqlite::Connection>,
+    connection: Option<LookupConnection>,
     bundle_identities: Option<Vec<Identity>>,
     /// Shared by every probe, so the signed bundle is validated once per call.
     exception_bundle: guard_contracts::CloudExceptionBundle,
@@ -211,7 +213,7 @@ fn policy_lookup_candidates(
         require_store_path(&input.store_path, &input.guard_home).map_err(|_| ERR_LOOKUP)?;
         Some(open_lookup_connection(&input.store_path).map_err(|_| ERR_LOOKUP)?)
     };
-    let bundle_identities = bundle_identities(input, connection.as_ref())?;
+    let bundle_identities = bundle_identities(input, connection.as_deref())?;
     let prober = Prober {
         input,
         subject,

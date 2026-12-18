@@ -76,6 +76,32 @@ fn a_releaser_whose_store_cannot_open_holds_the_effect() {
 }
 
 #[test]
+fn failed_settlement_retains_the_answer_without_holding_the_recovery_gate() {
+    use crate::hook_evidence_store_gate::try_recovery_storage_gate;
+
+    let home = tempfile::tempdir().unwrap();
+    let releaser = StoreRelease::new(home.path());
+    let effect = held();
+    let digest = effect.binding.digest.as_str().to_owned();
+    let (gate, connection) = releaser.connect().unwrap();
+    releaser.spent.lock().unwrap().insert(
+        digest.clone(),
+        PendingSettlement {
+            answer: vec![rusqlite::types::Value::Integer(1)],
+            store: Some((connection, gate)),
+        },
+    );
+
+    assert!(try_recovery_storage_gate(home.path()).is_err());
+    releaser.settled(&effect, false);
+    let spent = releaser.spent.lock().unwrap();
+    assert!(spent
+        .get(&digest)
+        .is_some_and(|entry| entry.store.is_none()));
+    drop(try_recovery_storage_gate(home.path()).unwrap());
+}
+
+#[test]
 fn a_releaser_is_attended_unless_the_gate_marks_the_host_unattended() {
     // GSB-T125: the broker refuses instead of asking only when told to.
     let home = home("unattended");

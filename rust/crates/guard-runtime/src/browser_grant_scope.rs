@@ -39,6 +39,7 @@ use crate::browser_driver_ledger::{
 use crate::browser_grant_eligibility::{grant_tier, surface_clean};
 use crate::browser_session_schema::{ensure_browser_session_schema, is_digest};
 use crate::browser_site_grant::{site_scope, site_selector, site_targets};
+use crate::hook_evidence_store_gate::hold_storage_gate;
 use crate::local_store_read::STORE_FILE_NAME;
 #[cfg(test)]
 use crate::mcp_tool_policy_flow::Stop;
@@ -164,7 +165,9 @@ pub(crate) fn answer(
     }
     let hash = match (connection, guard_home) {
         (Some(connection), _) => covering(connection, need),
-        (None, Some(home)) => open(home).and_then(|connection| observe(&connection, need)),
+        (None, Some(home)) => hold_storage_gate(home, Duration::ZERO)
+            .ok()
+            .and_then(|_gate| observe(&open(home)?, need)),
         (None, None) => None,
     };
     Some(json!({ "driver_identity_hash": hash }))
@@ -212,6 +215,7 @@ pub(crate) fn record_catalog(
     if needs.is_empty() {
         return Some(0);
     }
+    let _gate = hold_storage_gate(guard_home, Duration::ZERO).ok()?;
     let store = open(guard_home)?;
     let pending: Vec<&Map<String, Value>> = needs
         .iter()

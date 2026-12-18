@@ -42,6 +42,14 @@ struct Request {
     guard_home: Option<String>,
     #[serde(default)]
     quarantined: Option<String>,
+    #[serde(default)]
+    quarantine_id: Option<String>,
+    #[serde(default)]
+    staged: Option<String>,
+    #[serde(default)]
+    recovery_facts: Option<crate::store_quarantine_forensics::Facts>,
+    #[serde(default)]
+    expected_stamp: Option<[i128; 4]>,
     /// The remaining connection budget of the caller's storage operation.
     wait_seconds: f64,
 }
@@ -100,14 +108,19 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
     if request.schema != SCHEMA {
         return Err(invalid());
     }
-    let answer = match (request.op.as_str(), request.guard_home, request.quarantined) {
-        ("detail", Some(guard_home), None) => {
+    let answer = match (
+        request.op.as_str(),
+        request.guard_home,
+        request.quarantined,
+        request.quarantine_id,
+        request.staged,
+        request.recovery_facts,
+        request.expected_stamp,
+    ) {
+        ("detail", Some(guard_home), None, None, None, None, None) => {
             let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
-            let detail = detail(
-                &path,
-                |path| probe(path, PROBE_WAIT.min(wait)),
-                || guard_home_accepts_write(&guard_home, WRITE_PROBE_WAIT.min(wait)),
-            );
+            let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
+            let detail = recovery_detail(&path, &guard_home, deadline);
             json!({
                 "proven_unusable": detail.proven_unusable,
                 "first_state": detail.first_state.as_str(),
@@ -116,9 +129,39 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 "identity_stable": detail.identity_stable,
             })
         }
-        ("restore", None, Some(quarantined)) => {
+        ("restore", None, Some(quarantined), None, None, None, None) => {
             let quarantined = absolute(&quarantined).ok_or_else(invalid)?;
             json!({"restored": restore(&path, &quarantined, PROBE_WAIT.min(wait))})
+        }
+        (
+            "quarantine",
+            Some(guard_home),
+            None,
+            Some(quarantine_id),
+            Some(staged),
+            recovery_facts,
+            expected_stamp,
+        ) => {
+            let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
+            let staged = absolute(&staged).ok_or_else(invalid)?;
+            if path != guard_home.join("guard.db") {
+                return Err(invalid());
+            }
+            quarantine::quarantine(
+                &guard_home,
+                &quarantine_id,
+                &staged,
+                recovery_facts,
+                expected_stamp,
+                wait,
+            )?
+        }
+        ("resume_recovery", Some(guard_home), None, None, None, None, None) => {
+            let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
+            if path != guard_home.join("guard.db") {
+                return Err(invalid());
+            }
+            quarantine::resume(&guard_home)?
         }
         _ => return Err(invalid()),
     };
@@ -128,6 +171,21 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
 fn absolute(path: &str) -> Option<PathBuf> {
     let path = PathBuf::from(path);
     path.is_absolute().then_some(path)
+}
+
+fn recovery_detail(path: &Path, home: &Path, deadline: Instant) -> Detail {
+    let mut proof = detail(
+        path,
+        |path| bounded_probe(path, deadline, PROBE_WAIT),
+        || {
+            let wait = WRITE_PROBE_WAIT.min(deadline.saturating_duration_since(Instant::now()));
+            !wait.is_zero() && guard_home_accepts_write(home, wait)
+        },
+    );
+    if Instant::now() >= deadline {
+        proof.proven_unusable = false;
+    }
+    proof
 }
 
 /// Probes twice around a write check, refusing proof once any file changes.
@@ -163,18 +221,6 @@ fn detail(
     }
 }
 
-fn probe(path: &Path, wait: Duration) -> State {
-    let result = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .and_then(|connection| {
-        connection.busy_timeout(wait)?;
-        quick_check(&connection)
-    });
-    probe_state(result)
-}
-
 fn quick_check(connection: &Connection) -> rusqlite::Result<Option<SqlValue>> {
     connection
         .query_row("pragma quick_check", [], |row| row.get::<_, SqlValue>(0))
@@ -203,28 +249,45 @@ pub(crate) fn observe_store_health(path: &Path, deadline: Instant) -> ObservedSt
     let Some(before) = usable_identity(path) else {
         return ObservedStoreHealth::Unknown;
     };
-    if Instant::now() >= deadline {
-        return ObservedStoreHealth::Unknown;
-    }
-    let result = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )
-    .and_then(|mut connection| {
-        connection.busy_timeout(Duration::ZERO)?;
-        connection.progress_handler(1_000, Some(move || Instant::now() >= deadline))?;
-        quick_check(&connection)
-    });
+    let state = bounded_probe(path, deadline, Duration::ZERO);
     if Instant::now() >= deadline || usable_identity(path).as_ref() != Some(&before) {
         return ObservedStoreHealth::Unknown;
     }
-    match probe_state(result) {
+    match state {
         State::Healthy => ObservedStoreHealth::Healthy,
         State::Fatal => ObservedStoreHealth::Corrupt,
         State::Io | State::Unknown => ObservedStoreHealth::Unknown,
     }
+}
+
+fn bounded_probe(path: &Path, deadline: Instant, wait: Duration) -> State {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return State::Unknown;
+    }
+    let Some(path) = canonical_parent_path(path) else {
+        return State::Unknown;
+    };
+    probe_state(
+        Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX
+                | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .and_then(|mut connection| {
+            connection
+                .busy_timeout(wait.min(deadline.saturating_duration_since(Instant::now())))?;
+            connection.progress_handler(1_000, Some(move || Instant::now() >= deadline))?;
+            quick_check(&connection)
+        }),
+    )
+}
+
+fn canonical_parent_path(path: &Path) -> Option<PathBuf> {
+    // SQLite's no-follow flag also rejects symlinks in parent directories.
+    // Resolve the containing directory first and keep its final leaf intact.
+    Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?))
 }
 
 #[derive(PartialEq, Eq)]
@@ -234,7 +297,7 @@ struct ReadIdentity {
     file_id: guard_runtime_windows_process::FileId,
 }
 
-fn usable_identity(path: &Path) -> Option<[Option<ReadIdentity>; 3]> {
+fn usable_identity(path: &Path) -> Option<[Option<ReadIdentity>; 4]> {
     let database = regular_identity(path)??;
     // SQLite can update the WAL index in place even during a read-only open.
     // Keep its filesystem identity and presence, but compare content stamps
@@ -247,6 +310,7 @@ fn usable_identity(path: &Path) -> Option<[Option<ReadIdentity>; 3]> {
         Some(database),
         regular_identity(&suffixed(path, "-wal"))?,
         shared_memory,
+        regular_identity(&suffixed(path, "-journal"))?,
     ])
 }
 
@@ -301,33 +365,26 @@ fn write_probe(path: &Path, wait: Duration) -> rusqlite::Result<()> {
 /// last, so a helper stopped part way never leaves it beside a missing WAL;
 /// the caller finds the split sidecars still quarantined beside it.
 fn restore(destination: &Path, quarantined: &Path, wait: Duration) -> bool {
-    if fs::symlink_metadata(destination).is_ok() || probe(quarantined, wait) != State::Healthy {
+    let Some(deadline) = Instant::now().checked_add(wait) else {
+        return false;
+    };
+    if fs::symlink_metadata(destination).is_ok()
+        || bounded_probe(quarantined, deadline, wait) != State::Healthy
+        || Instant::now() >= deadline
+    {
         return false;
     }
-    let sidecars: Vec<(PathBuf, PathBuf)> = ["-wal", "-shm"]
-        .into_iter()
-        .map(|suffix| (suffixed(quarantined, suffix), suffixed(destination, suffix)))
-        .filter(|(source, _)| source.exists() && !source.is_symlink())
-        .collect();
-    let mut moved = 0;
-    let complete = sidecars.iter().all(|(source, target)| {
-        let renamed = fs::rename(source, target).is_ok();
-        moved += usize::from(renamed);
-        renamed
-    }) && fs::rename(quarantined, destination).is_ok();
-    if !complete {
-        for (source, target) in sidecars[..moved].iter().rev() {
-            let _ = fs::rename(target, source);
-        }
-    }
-    complete
+    quarantine::planned_moves(quarantined, destination)
+        .and_then(|moves| quarantine::move_store(&moves))
+        .is_ok()
 }
 
-fn identity(path: &Path) -> [Option<Stamp>; 3] {
+fn identity(path: &Path) -> [Option<Stamp>; 4] {
     [
         stamp(path),
         stamp(&suffixed(path, "-wal")),
         stamp(&suffixed(path, "-shm")),
+        stamp(&suffixed(path, "-journal")),
     ]
 }
 
@@ -337,11 +394,12 @@ fn stamp(path: &Path) -> Option<Stamp> {
 
 fn stamp_metadata(metadata: &fs::Metadata) -> Stamp {
     let nanos = |time: std::io::Result<SystemTime>| {
-        time.ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |since| {
-                i128::try_from(since.as_nanos()).unwrap_or(i128::MAX)
-            })
+        let magnitude =
+            |duration: Duration| i128::try_from(duration.as_nanos()).unwrap_or(i128::MAX);
+        time.map_or(0, |time| match time.duration_since(UNIX_EPOCH) {
+            Ok(since) => magnitude(since),
+            Err(before) => -magnitude(before.duration()),
+        })
     };
     // Windows reports its creation time as `st_ctime`.
     let stamp = [
@@ -374,3 +432,6 @@ fn suffixed(path: &Path, suffix: &str) -> PathBuf {
 #[cfg(test)]
 #[path = "sqlite_store_probe_tests.rs"]
 mod tests;
+
+#[path = "sqlite_store_quarantine.rs"]
+mod quarantine;

@@ -130,12 +130,47 @@ fn clearing_requires_a_session_id() {
 }
 
 #[test]
+fn registration_only_reclaims_a_same_port_or_stale_predecessor() {
+    let connection = connection();
+    let repair = |port, heartbeat| {
+        call(
+            &connection,
+            "repair_daemon_registration",
+            json!({
+                "session_id": "serving",
+                "daemon_host": "127.0.0.1",
+                "daemon_port": port,
+                "started_at": "2026-01-01T00:00:00Z",
+                "last_heartbeat_at": heartbeat,
+            }),
+        )
+        .unwrap()
+    };
+    let fresh = "2026-01-01T00:00:08Z";
+    upsert(&connection, "predecessor");
+    assert_eq!(repair(4320, fresh), json!("predecessor"));
+    assert_eq!(repair(4319, fresh), json!("serving"));
+
+    upsert(&connection, "predecessor");
+    assert_eq!(repair(4320, "2026-01-01T00:01:05Z"), json!("predecessor"));
+    assert_eq!(repair(4320, "2026-01-01T00:01:06Z"), json!("serving"));
+    assert_eq!(repair(4321, "2026-01-01T00:01:07Z"), json!("serving"));
+    let state = call(&connection, "get_runtime_state", json!({})).unwrap();
+    assert_eq!(state["daemon_port"], 4320);
+    assert_eq!(state["last_heartbeat_at"], "2026-01-01T00:01:07Z");
+}
+
+#[test]
 fn the_runtime_state_methods_route_here_with_their_kinds() {
     assert!(handles("get_runtime_state"));
     assert!(handles("clear_runtime_state"));
     assert!(matches!(method_kind("get_runtime_state"), Some(Kind::Read)));
     assert!(matches!(
         method_kind("clear_runtime_state"),
+        Some(Kind::Write)
+    ));
+    assert!(matches!(
+        method_kind("repair_daemon_registration"),
         Some(Kind::Write)
     ));
 }
