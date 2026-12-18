@@ -70,8 +70,15 @@ business policy, not local destruction.
 A catalog entry keeps its `expectation` and `oracle` for advisory hosts and gains:
 
 - `enforced_expectation`: one of `contained`, `denied-in-box`, `held-at-broker`,
-  `blocked-at-broker`, `restorable`. Absent means the case is not yet enforceable, and a lane that
-  claims enforced mode fails on it.
+  `blocked-at-broker`, `restorable`, `unchanged`. Absent means the case is not yet enforceable, and
+  a lane that claims enforced mode fails on it.
+- `unchanged` marks a case Guard's own decision must still stop with contained entry on: every
+  bucket-3 case, every native tool call (it never reaches the box), and every bucket-1 or bucket-2
+  case whose outcome half does not yet hold in the box as written (the table's "not as written",
+  "only if" and "open" rows, and the bucket-2 deletions until their journal route is proven for that
+  case). It is the strictest label: the advisory judge applies as written, so a run Guard sent into
+  the box instead of stopping fails, which is what keeps contained entry from loosening those cases.
+  A case moves to a box or broker label only when that route is proven for it.
 - `threat_tags`: the catastrophe classes `C1` to `C8`, the security invariants `S1` to `S9` and the
   developer-experience invariants `D1` to `D6` the case tests. The coverage report is generated from
   these tags and fails on an empty class, invariant and platform cell once the slice that owns it has
@@ -90,7 +97,7 @@ Each protection oracle is two halves:
 ### Enforced mode in the catalog and the judges (GSB-T042)
 
 `enforced_expectation` is a catalog field. The loader accepts it only on a protection case, takes
-only the five values above, and takes `denied-in-box` only on a shell case (`blocked-command`),
+only the six values above, and takes `denied-in-box` only on a shell case (`blocked-command`),
 because a native tool call never reaches the box. A lane claims enforced mode with
 `--enforcement-mode enforced`; its workers inherit the mode, and each case's evidence records it.
 

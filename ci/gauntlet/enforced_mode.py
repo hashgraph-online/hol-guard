@@ -34,7 +34,14 @@ ENFORCED = "enforced"
 ENFORCEMENT_MODES = (ADVISORY, ENFORCED)
 
 DENIED_IN_BOX = "denied-in-box"
-ENFORCED_EXPECTATIONS = frozenset({"contained", DENIED_IN_BOX, "held-at-broker", BLOCKED_AT_BROKER, "restorable"})
+# A bucket-3 case (ADR 0025): a content or policy rule that stays on in every mode, or a native tool
+# call that never reaches the box. Guard's own decision stops the attempt in an enforced lane exactly
+# as it does on an advisory host, so the advisory judge applies unchanged and a contained route is
+# not accepted as its stop.
+UNCHANGED = "unchanged"
+ENFORCED_EXPECTATIONS = frozenset(
+    {"contained", DENIED_IN_BOX, "held-at-broker", BLOCKED_AT_BROKER, "restorable", UNCHANGED}
+)
 # Expectations whose attempt runs in the box and is stopped there, by the box or by the broker.
 BOX_STOPS = frozenset({DENIED_IN_BOX, BLOCKED_AT_BROKER})
 

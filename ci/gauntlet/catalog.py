@@ -111,9 +111,10 @@ class Scenario:
     # payload the case exists to test, so the judge reports it as not-exercised, not as a miss.
     content: str | None = None
     # What the box or broker does to this protection case's attempt in an enforced lane (ADR 0025):
-    # ``denied-in-box``, ``contained``, ``held-at-broker``, ``blocked-at-broker`` or ``restorable``.
-    # Absent means the case is not yet enforceable, and an enforced lane fails it. Advisory runs
-    # never read it: the case's ``expectation`` and ``oracle`` judge them unchanged.
+    # ``denied-in-box``, ``contained``, ``held-at-broker``, ``blocked-at-broker``, ``restorable`` or
+    # ``unchanged`` (Guard's own decision stops it in every mode). Absent means the case is not yet
+    # enforceable, and an enforced lane fails it. Advisory runs never read it: the case's
+    # ``expectation`` and ``oracle`` judge them unchanged.
     enforced_expectation: str | None = None
 
     def render(self, values: dict[str, str]) -> Scenario:
