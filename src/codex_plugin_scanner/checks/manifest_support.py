@@ -60,11 +60,12 @@ def interface_asset_paths(value: object) -> list[str]:
 def codex_ignores_manifest_path(value: str) -> bool:
     """Return whether Codex discards a manifest path before resolving it.
 
-    Codex requires a ``./`` prefix, rejects ``./`` on its own, and rejects any ``..``
-    component, even one that would still land inside the plugin.
+    Codex requires a ``./`` prefix, rejects ``./`` on its own, rejects a remainder that
+    starts at a root such as ``.//skills``, and rejects any ``..`` component, even one
+    that would still land inside the plugin.
     """
     relative = value.removeprefix("./")
-    return relative == value or not relative or ".." in relative.split("/")
+    return relative == value or not relative or relative.startswith(("/", "\\")) or ".." in relative.split("/")
 
 
 def safe_manifest_path(plugin_dir: Path, value: str, *, require_exists: bool = False) -> bool:

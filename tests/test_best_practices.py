@@ -218,7 +218,7 @@ class TestRunBestPracticeChecks:
         assert len(results) == 5
 
 
-@pytest.mark.parametrize("skills", ["./", "./skills/../skills"])
+@pytest.mark.parametrize("skills", ["./", "./skills/../skills", ".//skills"])
 def test_skills_directory_flags_paths_codex_ignores(tmp_path: Path, skills: str) -> None:
     (tmp_path / ".codex-plugin").mkdir()
     (tmp_path / "skills").mkdir()

@@ -244,6 +244,7 @@ class TestRunManifestChecks:
     [
         ("./", False),
         ("./skills/../skills", False),
+        (".//skills", False),
         ("skills", False),
         ("./skills/", True),
         ("./skills", True),
