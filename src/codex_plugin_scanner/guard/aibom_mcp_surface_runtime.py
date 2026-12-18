@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from .native_context import _BOUND_GUARD_HOME  # pyright: ignore[reportPrivateUsage]
+
+if TYPE_CHECKING:
+    from ..trust_mcp_scoring import McpSurfaceFacts
 
 
 @dataclass
@@ -67,3 +71,44 @@ def _probe(home: Path) -> bool:
         return supports_mcp_surface_claims(status, health)
     except (OSError, RuntimeError, ValueError):
         return False
+
+
+# Must match the dedicated aibom-mcp-surface-trust-claims-v1 arm.
+_MAX_SURFACE_LABEL_BYTES = 512
+_SURFACE_SCHEMA = "guard.aibom-mcp-surface-claims-result.v1"
+
+
+def bounded_mcp_surface_label(label: str) -> bool:
+    try:
+        return len(label.encode("utf-8")) <= _MAX_SURFACE_LABEL_BYTES
+    except UnicodeEncodeError:
+        return False
+
+
+def native_mcp_surface_claims(
+    surface: McpSurfaceFacts,
+    *,
+    captured_at: str,
+    cisco_layers: list[dict[str, object]],
+    security: dict[str, object] | None,
+    guard_home: Path,
+    send: Callable[..., dict[str, Any]],
+) -> dict[str, Any]:
+    from .native_runner_authority import NativeRunnerAuthorityError
+
+    answer = send(
+        "aibom_mcp_surface_trust_claims",
+        {"captured_at": captured_at, "surface": surface.to_wire(), "cisco_layers": cisco_layers, "security": security},
+        guard_home=guard_home,
+    )
+    resolution = answer.get("resolution")
+    metadata = resolution.get("metadata") if isinstance(resolution, dict) else None
+    if (
+        set(answer) != {"schema", "layers", "local_security", "resolution"}
+        or answer.get("schema") != _SURFACE_SCHEMA
+        or not isinstance(metadata, dict)
+        or metadata.get("trustDomain") != "mcp"
+        or not isinstance(answer.get("layers"), list)
+    ):
+        raise NativeRunnerAuthorityError("native_runner_authority_result_invalid")
+    return answer

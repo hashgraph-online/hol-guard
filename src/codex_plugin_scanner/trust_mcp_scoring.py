@@ -154,9 +154,13 @@ def mcp_surface_facts(
     # Run the legacy lexical predicate even for stdio; the legacy score gives
     # stdio precedence afterward, but the URL parser remains the same boundary.
     secure_endpoint = is_https_url(normalized_url)
-    classified: McpSurfaceTransport = (
-        "stdio" if normalized_transport == "stdio" else "other" if normalized_transport else ""
-    )
+    classified: McpSurfaceTransport
+    if normalized_transport == "stdio":
+        classified = "stdio"
+    elif normalized_transport:
+        classified = "other"
+    else:
+        classified = ""
     return McpSurfaceFacts(normalized_name, bool(normalized_command), bool(normalized_url), secure_endpoint, classified)
 
 

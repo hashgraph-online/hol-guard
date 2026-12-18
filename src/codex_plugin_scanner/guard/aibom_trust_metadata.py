@@ -24,15 +24,27 @@ from ..trust_mcp_scoring import (
 from ..trust_models import TrustDomainScore
 from ..trust_plugin_scoring import build_plugin_domain
 from ..trust_skill_scoring import build_skill_domain
-from .aibom_mcp_surface_runtime import mcp_surface_claims_home
+from .aibom_mcp_surface_runtime import (
+    bounded_mcp_surface_label,
+    mcp_surface_claims_home,
+    native_mcp_surface_claims,
+)
+from .aibom_scanner_attribution import (
+    _INSTRUCTION_BASELINE_ITEM_KINDS,
+    _MCP_ITEM_KINDS,
+    _cisco_layer_requests,
+    _cisco_run_target_path,
+    _matches_mcp_cisco_run,
+    _matches_skill_cisco_run,
+    _paths_related,
+    _trust_root_for_artifact,
+)
 from .native_context import _native_runtime_status_memo
 from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 from .trust_metadata_boundary import separate_untrusted_adapter_trust_metadata
 
 _INSTRUCTION_TRUST_FEATURE = "aibom-instruction-trust-claims-v2"
 _MAX_INSTRUCTION_BYTES = 256 * 1024
-# Must match the dedicated aibom-mcp-surface-trust-claims-v1 arm.
-_MAX_MCP_SURFACE_LABEL_BYTES = 512
 
 _INVENTORY_TRUST_SCAN_OPTIONS = ScanOptions(cisco_skill_scan="off")
 
@@ -71,8 +83,6 @@ _LOCAL_BASELINE_ITEM_KINDS = frozenset(
         "skill",
     }
 )
-_INSTRUCTION_BASELINE_ITEM_KINDS = frozenset({"agent", "daemon_plugin", "hook", "overlay", "policy", "prompt_pack"})
-_MCP_ITEM_KINDS = frozenset({"mcp_server", "mcp_tool"})
 # The scanner metadata the claims read; paths and other keys stay here.
 _RUN_METADATA_KEYS = (
     "analyzersUsed",
@@ -119,7 +129,7 @@ def apply_local_trust_metadata(
     mcp_surface: McpSurfaceFacts | None = None
     mcp_surface_home: Path | None = None
     if isinstance(domain, McpSurfaceFacts):
-        if _bounded_mcp_surface_label(domain.name):
+        if bounded_mcp_surface_label(domain.name):
             mcp_surface_home = mcp_surface_claims_home()
         if mcp_surface_home is None:
             domain = build_mcp_surface_domain_from_facts(domain)
@@ -135,6 +145,7 @@ def apply_local_trust_metadata(
         item_kind=item_kind,
         cisco_runs=cisco_runs,
         workspace_dir=workspace_dir,
+        render_run=_run_request,
     )
     security = _local_skill_security_request(
         artifact,
@@ -175,13 +186,6 @@ def apply_local_trust_metadata(
     if claims["layers"]:
         enriched["trustLayers"] = claims["layers"]
     return enriched
-
-
-def _bounded_mcp_surface_label(label: str) -> bool:
-    try:
-        return len(label.encode("utf-8")) <= _MAX_MCP_SURFACE_LABEL_BYTES
-    except UnicodeEncodeError:
-        return False
 
 
 def _supports_native_instruction_trust(facts: InstructionTrustInput) -> bool:
@@ -225,6 +229,18 @@ def _native_trust_claims(
 ) -> dict[str, Any]:
     from .inventory_contract import _normalize_inventory_datetime
 
+    if mcp_surface is not None:
+        if mcp_surface_home is None or domain is not None or instruction is not None:
+            raise NativeRunnerAuthorityError("native_runner_authority_result_invalid")
+        return native_mcp_surface_claims(
+            mcp_surface,
+            captured_at=_normalize_inventory_datetime(captured_at),
+            cisco_layers=cisco_layers or [],
+            security=security,
+            guard_home=mcp_surface_home,
+            send=native_runner_authority,
+        )
+
     kind = "aibom_trust_claims"
     args: dict[str, object] = {
         "captured_at": _normalize_inventory_datetime(captured_at),
@@ -235,23 +251,7 @@ def _native_trust_claims(
     if instruction is not None:
         kind = "aibom_instruction_trust_claims"
         args["instruction"] = {**asdict(instruction), "term_text": _instruction_term_text(instruction.text)}
-    if mcp_surface is not None:
-        if mcp_surface_home is None or domain is not None or instruction is not None:
-            raise NativeRunnerAuthorityError("native_runner_authority_result_invalid")
-        args.pop("domain")
-        args["surface"] = mcp_surface.to_wire()
-        answer = native_runner_authority("aibom_mcp_surface_trust_claims", args, guard_home=mcp_surface_home)
-        resolution = answer.get("resolution")
-        metadata = resolution.get("metadata") if isinstance(resolution, dict) else None
-        if (
-            set(answer) != {"schema", "layers", "local_security", "resolution"}
-            or answer.get("schema") != "guard.aibom-mcp-surface-claims-result.v1"
-            or not isinstance(metadata, dict)
-            or metadata.get("trustDomain") != "mcp"
-        ):
-            raise NativeRunnerAuthorityError("native_runner_authority_result_invalid")
-    else:
-        answer = native_runner_authority(kind, args)
+    answer = native_runner_authority(kind, args)
     if not isinstance(answer.get("layers"), list) or not all(key in answer for key in ("resolution", "local_security")):
         raise NativeRunnerAuthorityError("native_runner_authority_result_invalid")
     return answer
@@ -491,154 +491,3 @@ def _local_trust_domain_for_artifact(
         normalized_role = role if isinstance(role, str) and role else f"{item_kind}_config"
         return instruction_trust_input(trust_root, role=normalized_role, item_kind=item_kind)
     return None
-
-
-def _trust_root_for_artifact(
-    artifact: object,
-    *,
-    item_kind: InventoryItemKind,
-    workspace_dir: Path | None,
-) -> Path | None:
-    config_path = getattr(artifact, "config_path", None)
-    if not isinstance(config_path, str) or not config_path.strip():
-        return None
-    path = Path(config_path)
-    if not path.exists():
-        return None
-
-    if item_kind == "skill":
-        skill_dir = path.parent if path.name.lower() == "skill.md" else path
-        for candidate in (skill_dir, *skill_dir.parents):
-            if (candidate / ".codex-plugin" / "plugin.json").is_file():
-                return candidate
-            if path.name.lower() != "skill.md" and (candidate / "SKILL.md").is_file():
-                return candidate
-            if (
-                getattr(artifact, "artifact_type", None) == "skill_file"
-                and candidate.parent.name.lower() == "skills"
-                and ((candidate / "README.md").is_file() or (candidate / "SECURITY.md").is_file())
-                and _skill_file_name_matches_root(artifact, candidate)
-            ):
-                return candidate
-            if workspace_dir is not None and candidate.resolve() == workspace_dir.resolve():
-                break
-        return skill_dir if skill_dir.is_dir() else None
-
-    if item_kind in {"mcp_server", "mcp_tool"}:
-        if path.is_file():
-            return path.parent
-        return path if path.is_dir() else None
-
-    if item_kind == "plugin":
-        if path.is_dir():
-            return path
-        parent = path.parent
-        return parent if parent.is_dir() else None
-
-    if item_kind in _INSTRUCTION_BASELINE_ITEM_KINDS:
-        return path if path.is_file() else None
-
-    return None
-
-
-def _skill_file_name_matches_root(artifact: object, root: Path) -> bool:
-    root_name = root.name
-    name = getattr(artifact, "name", None)
-    if isinstance(name, str) and (name == root_name or name.startswith(f"{root_name}/")):
-        return True
-    artifact_id = getattr(artifact, "artifact_id", None)
-    return isinstance(artifact_id, str) and f":{root_name}:" in artifact_id
-
-
-def _cisco_layer_requests(
-    artifact: object,
-    *,
-    item_kind: InventoryItemKind,
-    cisco_runs: tuple[object, ...],
-    workspace_dir: Path | None,
-) -> list[dict[str, object]]:
-    layers: list[dict[str, object]] = []
-    for run in cisco_runs:
-        source = getattr(run, "source", None)
-        if (
-            source == "cisco-skill-scanner"
-            and item_kind in {"skill", "plugin"}
-            and _matches_skill_cisco_run(
-                artifact,
-                item_kind=item_kind,
-                run=run,
-                workspace_dir=workspace_dir,
-            )
-        ):
-            layers.append({"scanner": "skill", "run": _run_request(run)})
-        if source == "cisco-mcp-scanner" and item_kind in _MCP_ITEM_KINDS and _matches_mcp_cisco_run(artifact, run=run):
-            layers.append({"scanner": "mcp", "run": _run_request(run)})
-    return layers
-
-
-def _matches_skill_cisco_run(
-    artifact: object,
-    *,
-    item_kind: InventoryItemKind,
-    run: object,
-    workspace_dir: Path | None,
-) -> bool:
-    run_target = _cisco_run_target_path(run)
-    if run_target is None:
-        return False
-    trust_root = _trust_root_for_artifact(artifact, item_kind=item_kind, workspace_dir=workspace_dir)
-    if trust_root is None:
-        return False
-    return _paths_related(trust_root, run_target)
-
-
-def _matches_mcp_cisco_run(artifact: object, *, run: object) -> bool:
-    run_config_path = _cisco_run_config_path(run)
-    config_path = getattr(artifact, "config_path", None)
-    if not isinstance(config_path, str) or not config_path.strip():
-        return False
-    path = Path(config_path)
-    if run_config_path is not None:
-        return _paths_related(path, run_config_path)
-    run_target = _cisco_run_target_path(run)
-    if run_target is None:
-        return False
-    if path.is_file() and (_paths_related(path, run_target) or _paths_related(path.parent, run_target)):
-        return True
-    return _paths_related(path, run_target)
-
-
-def _paths_related(left: Path, right: Path) -> bool:
-    try:
-        left_resolved = left.resolve()
-        right_resolved = right.resolve()
-    except OSError:
-        return False
-    return (
-        left_resolved == right_resolved
-        or left_resolved in right_resolved.parents
-        or right_resolved in left_resolved.parents
-    )
-
-
-def _cisco_run_config_path(run: object) -> Path | None:
-    metadata = getattr(run, "metadata", None)
-    if not isinstance(metadata, dict):
-        return None
-    config_path = metadata.get("_configPath")
-    if not isinstance(config_path, str) or not config_path.strip():
-        return None
-    return Path(config_path)
-
-
-def _cisco_run_target_path(run: object) -> Path | None:
-    metadata = getattr(run, "metadata", None)
-    if not isinstance(metadata, dict):
-        return None
-    target = metadata.get("_targetPath")
-    if isinstance(target, str) and target.strip() and target != "missing":
-        return Path(target)
-    target = metadata.get("target")
-    if not isinstance(target, str) or not target.strip() or target == "missing":
-        return None
-    return Path(target)
