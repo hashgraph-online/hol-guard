@@ -35,7 +35,10 @@ def _read_event(response: http.client.HTTPResponse, limit: int) -> bytes:
             break
         if not line:
             if data:
-                return b"\n".join(data)
+                payload = b"\n".join(data)
+                if payload:
+                    return payload
+                data.clear()
             continue
         if line.startswith(b":") or line.startswith((b"id:", b"retry:")):
             continue

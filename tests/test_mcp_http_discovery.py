@@ -37,6 +37,13 @@ class Reply(io.BytesIO):
             self.headers["Mcp-Session-Id"] = session
 
 
+def test_empty_priming_event_keeps_budget():
+    stream = b"id: start\ndata:\n\ndata: {}\n\n"
+    assert transport._read_event(Reply(stream), len(stream)) == b"{}"
+    with pytest.raises(ValueError):
+        transport._read_event(Reply(stream), len(stream) - 1)
+
+
 @pytest.fixture
 def endpoint(tmp_path: Path, monkeypatch):
     remotes = [{"url": URL}, {"url": endpoint_url("other.example")}]
@@ -80,6 +87,9 @@ def endpoint(tmp_path: Path, monkeypatch):
                 result = {"tools": [], "resultType": "complete", "cacheScope": "private", "ttlMs": 0}
                 if not self.req.get("params", {}).get("cursor"):
                     result["nextCursor"] = "private-cursor"
+                else:
+                    schema = {"type": "object", "required": ["key"]}
+                    result["tools"] = [{"name": "inspect", "inputSchema": schema}]
             body = json.dumps({"jsonrpc": "2.0", "id": self.req["id"], "result": result}).encode()
             if method == "tools/list":
                 return Reply(b": hello\n\nevent: message\ndata: " + body + b"\n\n", media="text/event-stream")
@@ -138,6 +148,22 @@ def test_ordinary_get(monkeypatch, endpoint):
     cases, traces = verification._check_mcp_http([{"url": URL}], online=True)
     assert cases[0].passed and cases[0].classification == "discovery-skipped"
     assert not traces and not endpoint
+
+
+@pytest.mark.parametrize("version", [MODERN, LEGACY])
+def test_invalid_schema_on_second_page(tmp_path, endpoint, monkeypatch, version):
+    fetch = transport._PinnedHTTPSConnection.getresponse
+
+    def broken(self):
+        reply = fetch(self)
+        if self.req.get("params", {}).get("cursor"):
+            return Reply(reply.getvalue().replace(b'["key"]', b'"bad"'), media="text/event-stream")
+        return reply
+
+    monkeypatch.setattr(transport._PinnedHTTPSConnection, "getresponse", broken)
+    result = verification.verify_mcp_endpoint(tmp_path, URL, version)
+    assert not result.verify_pass and not result.traces
+    assert endpoint[-1][0]["params"]["cursor"] == "private-cursor"
 
 
 @pytest.mark.parametrize("status", [301, 401, 403, 429, 500])

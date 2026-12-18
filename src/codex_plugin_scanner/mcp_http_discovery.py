@@ -16,6 +16,7 @@ from .mcp_stdio_protocol import (
     _McpDiscoveryPages,
     _parse_mcp_messages,
 )
+from .mcp_tool_schema import SchemaAnalyzerUnavailableError, valid_tool_schemas
 from .verification_case import VerificationCase, VerificationResult
 
 _DISCOVERY_SECONDS = 12.0
@@ -64,7 +65,16 @@ def _discover(client: DiscoveryTransport, version: str) -> set[str]:
         if done or not outgoing:
             break
     messages = _parse_mcp_messages(bytes(transcript))
-    complete = pages.completed_fields(_mcp_responses_by_id(messages), messages)
+    replies = _mcp_responses_by_id(messages)
+    complete = pages.completed_fields(replies, messages)
+    if "tools" in complete:
+        tools = []
+        for request_id in pages.requests["tools"]:
+            result = replies[request_id]["result"]
+            assert isinstance(result, dict)
+            tools.extend(result["tools"])
+        if not valid_tool_schemas(tools):
+            raise ValueError
     if complete != advertised or time.monotonic() >= client.deadline:
         raise ValueError
     return complete
@@ -106,6 +116,8 @@ def verify_selected_endpoint(
         if 300 <= exc.status < 400:
             return report(False, "unsafe-redirect", "Discovery redirect refused.")
         return report(False, "transport", f"Unexpected discovery status {exc.status}.")
+    except SchemaAnalyzerUnavailableError:
+        return report(False, "protocol", "Tool schemas could not be checked. Install the scanner dependencies.")
     except TimeoutError:
         return report(False, "transport", "Discovery deadline exceeded.")
     except Exception:
