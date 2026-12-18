@@ -59,15 +59,12 @@ def scan():
     return comparison.PackageMeasurement(_REVISION, _PACKAGE, now - 30, now + 60)
 
 
-def test_disabled_comparison_neither_opens_server_nor_dispatches(monkeypatch):
+def test_missing_write_permission_neither_opens_server_nor_dispatches(monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("unexpected observation")
 
     monkeypatch.setattr(comparison, "runtime_answer", forbidden)
     measurement = comparison.PackageMeasurement(None, b"", 0, 0)
-    assert (
-        comparison.compare_runtime_effects(_summary({}), measurement, measurement, comparison.ObservedEffects()) is None
-    )
     assert asyncio.run(
         comparison.compare_disposable_write(
             forbidden,
@@ -75,7 +72,6 @@ def test_disabled_comparison_neither_opens_server_nor_dispatches(monkeypatch):
             measurement,
             launched_revision=None,
             launched_bytes=b"",
-            allow_disposable_write=True,
         )
     ) == ("unavailable", None)
 
@@ -104,7 +100,6 @@ def test_comparison_requires_two_current_independent_measurements(scan, change, 
             launched_revision=_REVISION,
             launched_bytes=_PACKAGE,
             allow_disposable_write=True,
-            enabled=True,
         )
     )
     assert outcome == "unavailable"
@@ -115,7 +110,6 @@ def test_comparison_requires_two_current_independent_measurements(scan, change, 
             left,
             right,
             comparison.ObservedEffects(write_confirmed=True),
-            enabled=True,
             complete=("writes",),
         )
         assert answer == {"schema": "guard.scanner-runtime-comparison.v1", "status": "unavailable", "reason": reason}
@@ -128,7 +122,6 @@ def test_missing_declarations_and_denied_requests_do_not_prove_mismatch(scan, ob
         scan,
         scan,
         comparison.ObservedEffects(write_confirmed=observed),
-        enabled=True,
         complete=("calls",),
     )
     assert answer["status"] == "unknown"
@@ -174,7 +167,6 @@ def test_verified_bytes_distinguish_an_undeclared_write_from_a_reply(
             launched_bytes=_PACKAGE,
             complete=("calls", "writes"),
             allow_disposable_write=True,
-            enabled=True,
         )
     )
     assert outcome == outcome_expected
@@ -212,7 +204,6 @@ def test_dry_run_directory_change_does_not_establish_a_tool_response(scan):
             launched_bytes=_PACKAGE,
             complete=("calls", "writes"),
             dry_run=True,
-            enabled=True,
             allow_disposable_write=True,
         )
     )
@@ -241,17 +232,14 @@ def test_reject_inconsistent_or_overdisclosing_reply(monkeypatch, mutation):
     monkeypatch.setattr(comparison, "runtime_answer", lambda *args, **kwargs: reply)
     measurement = comparison.PackageMeasurement(_REVISION, _PACKAGE, 1, 2)
     assert (
-        comparison.compare_runtime_effects(
-            _summary({}), measurement, measurement, comparison.ObservedEffects(), enabled=True
-        )
-        is None
+        comparison.compare_runtime_effects(_summary({}), measurement, measurement, comparison.ObservedEffects()) is None
     )
 
 
 def test_truncated_declarations_do_not_create_a_false_alarm(scan):
     package = replace(_summary({}), declared_capabilities=tuple(f"tools:t{i}" for i in range(512)))
     result = comparison.compare_runtime_effects(
-        package, scan, scan, comparison.ObservedEffects(tool_responses=("other",)), enabled=True, complete=("calls",)
+        package, scan, scan, comparison.ObservedEffects(tool_responses=("other",)), complete=("calls",)
     )
     assert result["reason"] == "incompleteDeclarations"
 
@@ -290,7 +278,6 @@ def test_scanned_stdio_package_declares_call_but_denies_write(scan, tmp_path):
                 launched_revision=_REVISION,
                 launched_bytes=launched,
                 complete=("calls", "writes"),
-                enabled=True,
                 allow_disposable_write=True,
             ),
             timeout=25,
@@ -346,7 +333,6 @@ def test_loopback_and_file_measurements_remain_local(scan, tmp_path):
             scan,
             scan,
             effects,
-            enabled=True,
             complete=("files", "egress"),
         )
         assert result["status"] == ("compared" if matches else "review")
