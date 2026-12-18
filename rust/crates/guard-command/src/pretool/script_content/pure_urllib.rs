@@ -221,6 +221,11 @@ fn set_aside_pure_socket(code: &str) -> Cow<'_, str> {
     if imports_names && !imported_names_used(&text) {
         return code.into();
     }
+    // A plain `import socket` needs a use of its own; a used `from socket
+    // import` line does not vouch for it.
+    if SOCKET_IMPORT.is_match(&text) && !SOCKET_PURE_USE.is_match(&text) {
+        return code.into();
+    }
     let imported_use = imports_names;
     if !SOCKET_PURE_USE.is_match(&text) && !imported_use {
         return code.into();
