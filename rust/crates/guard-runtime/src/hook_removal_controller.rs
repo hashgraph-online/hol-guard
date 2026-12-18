@@ -12,6 +12,10 @@ use super::progress::{
 };
 use super::{absolute, invalid};
 
+#[path = "hook_removal_controller_report.rs"]
+mod report;
+use report::display_report;
+
 pub(crate) const FEATURE: &str = "native-hook-removal-controller-v1";
 const TARGET_TIMEOUT: Duration = Duration::from_secs(60);
 const TARGET_LOST: &str = "native hook removal result unavailable";
@@ -109,7 +113,7 @@ impl Controller {
             };
             let report = receipt::interrupted(&interrupted)
                 .or_else(|_| self.read_only_report(workflow, Some(TARGET_LOST)))?;
-            return Ok(json!({"report": report}));
+            return Ok(json!({"report": display_report(report)}));
         }
         let finished = FinishWorkflow {
             workflow: workflow.clone(),
@@ -121,8 +125,10 @@ impl Controller {
             verify_report: false,
         };
         match finish(&finished) {
-            Ok(report) => Ok(json!({"report": report, "completed_workflow": workflow})),
-            Err(_) => Ok(json!({"report": self.read_only_report(workflow, None)?})),
+            Ok(report) => {
+                Ok(json!({"report": display_report(report), "completed_workflow": workflow}))
+            }
+            Err(_) => Ok(json!({"report": display_report(self.read_only_report(workflow, None)?)})),
         }
     }
 
@@ -155,7 +161,7 @@ impl Controller {
         report["removed_hook_count"] = Value::Null;
         report["affected_harness_count"] = Value::Null;
         report["remaining"] = Value::Null;
-        Ok(json!({"report": report}))
+        Ok(json!({"report": display_report(report)}))
     }
 
     fn receipt_request(&self, workflow: &Progress) -> receipt::RecoverWorkflow {
