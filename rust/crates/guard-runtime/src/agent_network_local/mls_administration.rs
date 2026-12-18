@@ -148,7 +148,7 @@ pub(in super::super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, V
     if state.mls_invite_receipts.len() >= MAX_NETWORK_INVITE_RECEIPTS {
         return (429, json!({"error":"network_invite_limit"}));
     }
-    let (invite_id, invite) = make_invite(
+    let (invite_id, mut invite) = make_invite(
         &state.device_secret,
         &network_id,
         &network.display_name,
@@ -181,8 +181,20 @@ pub(in super::super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, V
         if !group.contains_peer(peer.as_bytes()) {
             return (400, json!({"error":"network_membership_recipient_invalid"}));
         }
-        if let Err(answer) = attach_invited_peer(home, &mut state, &network_id, peer, uaid) {
-            return answer;
+        match attach_invited_peer(home, &mut state, &network_id, peer, uaid) {
+            Err(answer) => return answer,
+            Ok(None) => (),
+            Ok(Some(owner)) => {
+                let device = &state.device_key_id;
+                let signature = sign_owner_mls(
+                    &signer,
+                    &network_id,
+                    &reply_binding(&invite_id, device, &owner, uaid),
+                );
+                invite["reply_route"] = json!({
+                    "device":device, "owner":owner, "recipient":uaid, "signature":signature
+                });
+            }
         }
     }
     if let Some(network) = network_mut(&mut state, &network_id) {

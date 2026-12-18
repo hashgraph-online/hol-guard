@@ -15,7 +15,7 @@ pub(in crate::agent_network_local) fn attach_invited_peer(
     network_id: &str,
     peer: &str,
     uaid: &str,
-) -> Result<(), (u16, Value)> {
+) -> Result<Option<String>, (u16, Value)> {
     let existing = state
         .networks
         .iter()
@@ -50,7 +50,7 @@ pub(in crate::agent_network_local) fn attach_invited_peer(
         recipient_key_id: peer.to_owned(),
         recipient_uaid: uaid.to_owned(),
     });
-    Ok(())
+    Ok(grant.relay_uaid.clone())
 }
 
 pub(super) fn configure(home: &Path, body: &Value) -> Reply {

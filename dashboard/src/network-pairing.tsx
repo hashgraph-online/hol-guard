@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
 import { NetworkProfiles } from "./network-profiles";
 import { sha256 } from "./network-digest";
-import { joinAgentNetwork, maxInviteLength, NetworkInviteRejected, previewClusterInvite, readInvite } from "./network-enrollment-api";
+import { joinAgentNetwork, maxInviteLength, NetworkInviteProfileMismatch, NetworkInviteRejected, previewClusterInvite, readInvite } from "./network-enrollment-api";
 import type { GuardCloudUserProfile } from "./guard-types";
 
 import { ActionButton } from "./approval-center-primitives";
@@ -197,7 +197,9 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
       onJoined(await joinAgentNetwork(invite, invite.owner_fingerprint_sha256));
     } catch (reason) {
       setConfirmed(false);
-      if (reason instanceof NetworkInviteRejected) {
+      if (reason instanceof NetworkInviteProfileMismatch) {
+        setError("Reconnect the profile you used to request this invite, then try again. Your invite is still unused.");
+      } else if (reason instanceof NetworkInviteRejected) {
         setReceived(false);
         setRequest(null);
         setHasInvite(false);
