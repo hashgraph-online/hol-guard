@@ -212,6 +212,7 @@ pub(in crate::pretool) fn checkout_named_directory_allowed(
             false,
             false,
             false,
+            true,
         )
 }
 

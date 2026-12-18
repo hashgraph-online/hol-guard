@@ -6,6 +6,7 @@ fn quote_and_pair_require_opt_in_before_processing_credentials() {
     let expected = gate(home.path()).unwrap_err();
     assert_eq!(broker_quote(home.path(), &json!({})), expected);
     assert_eq!(broker_pair(home.path(), &json!({})), expected);
+    assert_eq!(preview_invite(home.path(), &json!({})), expected);
     assert_eq!(broker_register(home.path(), &json!({})), expected);
     assert_eq!(
         broker_registration_status(home.path(), &json!({})),

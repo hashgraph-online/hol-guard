@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+#[path = "contained_workspace_sink_config_held.rs"]
+mod config_held;
 #[path = "contained_workspace_sink_daemon.rs"]
 mod daemon;
 #[path = "contained_workspace_sink_directory.rs"]
@@ -72,6 +74,8 @@ mod self_check;
 mod snapshot;
 #[path = "contained_workspace_sink_split.rs"]
 mod split;
+#[path = "contained_workspace_sink_upstream.rs"]
+mod upstream;
 #[path = "contained_vitest_sink.rs"]
 mod vitest;
 #[path = "contained_workspace_sink_worktree.rs"]
@@ -480,6 +484,8 @@ fn run_workspace_contained(
         egress: egress.as_ref(),
         run_id: authority.run_id.as_deref(),
         journal: &journal,
+        upstream_refused: std::cell::Cell::new(None),
+        config_refused: std::cell::Cell::new(None),
     };
     self_check::gate(&mut launch, authority.arguments, session, &root)?;
     if let Some(prefix) = &plan.prefix {
@@ -495,7 +501,25 @@ fn run_workspace_contained(
             return Ok(0);
         }
     }
-    let exit_code = launch.contained(&plan.argv)?;
+    let mut exit_code = launch.contained(&plan.argv)?;
+    if let Some(held) = launch.upstream_refused.get() {
+        upstream::record_refused(command, workspace, &private.path, &signals.output, held);
+    }
+    if let Some(held) = launch.config_refused.get() {
+        let guard_home = &authority.arguments.guard_home;
+        let output = &signals.output;
+        if config_held::record_refused(
+            command,
+            workspace,
+            &private.path,
+            guard_home,
+            session,
+            output,
+            held,
+        ) {
+            exit_code = 0;
+        }
+    }
     if entry && exit_code != 0 {
         roots::propose(authority.arguments, authorized, command, &granted_roots);
     }

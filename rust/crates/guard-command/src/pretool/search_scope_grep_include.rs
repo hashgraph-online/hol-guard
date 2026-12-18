@@ -1,6 +1,12 @@
 //! Shell `grep --include` scope proofs: which files the globs select below a
 //! directory operand, and whether any of them is sensitive.
 
+#[path = "search_scope_notes.rs"]
+mod notes;
+pub(in crate::pretool) use notes::{
+    note_tree_proven, rg_note_tree_proven, rg_unverified_root_proven,
+};
+
 use super::verified_directory_root;
 use crate::pretool::search_pattern_clearance::PatternClearance;
 use crate::pretool::search_scope_filter::{Override, SearchFilter};
@@ -209,6 +215,9 @@ pub(in crate::pretool) fn grep_skill_tree_proven(
     };
     if !canonical.is_dir() {
         return false;
+    }
+    if note_tree_proven(root, filter.as_ref(), home_dir, cwd) {
+        return true;
     }
     let workspace = cwd
         .and_then(|cwd| std::fs::canonicalize(cwd).ok())

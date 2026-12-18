@@ -222,6 +222,11 @@ fn apply_relay_membership_enabled(
     if !signature_valid {
         return (403, json!({"error":"network_mls_commit_signature_invalid"}));
     }
+    // A preview never acknowledges delivery. Only a joined group with
+    // the same pinned owner can retire its encrypted invitation.
+    if envelope.epoch == 0 && network.mls_snapshot.is_some() {
+        return (202, json!({"mls_epoch":0}));
+    }
     let Ok(commit) = decode_wire(&envelope.ciphertext) else {
         return (400, json!({"error":"network_mls_commit_invalid"}));
     };
@@ -290,6 +295,17 @@ fn persist_membership_update(
     )
 }
 
+pub(super) fn pending_member(state: &State) -> Result<LocalMlsMember, (u16, Value)> {
+    let snapshot = state
+        .mls_member_snapshot
+        .as_deref()
+        .and_then(|value| decode(Some(&json!(value)), 8 * 1024 * 1024))
+        .map(Zeroizing::new)
+        .ok_or_else(|| (409, json!({"error":"network_mls_key_package_required"})))?;
+    LocalMlsMember::from_encrypted_snapshot(state.device_key_id.as_bytes(), &snapshot)
+        .map_err(|_| (409, json!({"error":"network_mls_identity_invalid"})))
+}
+
 pub(crate) fn join_material(
     state: &mut State,
     network_id: &str,
@@ -309,14 +325,7 @@ pub(crate) fn join_material(
             json!({"error":"network_mls_material_signature_invalid"}),
         ));
     }
-    let member_snapshot = state
-        .mls_member_snapshot
-        .as_deref()
-        .and_then(|value| decode(Some(&json!(value)), 8 * 1024 * 1024))
-        .ok_or_else(|| (409, json!({"error":"network_mls_key_package_required"})))?;
-    let member =
-        LocalMlsMember::from_encrypted_snapshot(state.device_key_id.as_bytes(), &member_snapshot)
-            .map_err(|_| (409, json!({"error":"network_mls_identity_invalid"})))?;
+    let member = pending_member(state)?;
     let group = member
         .accept_invitation(welcome, network_id.as_bytes(), tree)
         .map_err(|_| (403, json!({"error":"network_mls_welcome_invalid"})))?;

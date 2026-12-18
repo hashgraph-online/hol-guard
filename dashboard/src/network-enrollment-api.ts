@@ -2,6 +2,49 @@ import { fetchWithGuardAuth, type AgentNetworkJoinInvite } from "./guard-api";
 
 export class NetworkInviteRejected extends Error {}
 
+const inviteFields = {
+  network_id: 128,
+  display_name: 120,
+  invite_id: 128,
+  expires_at: 64,
+  owner_public_key: 64,
+  owner_fingerprint_sha256: 64,
+  signature: 128,
+  mls_welcome: 128 * 1024,
+  mls_ratchet_tree: 128 * 1024,
+  mls_material_signature: 128,
+} satisfies Record<keyof AgentNetworkJoinInvite, number>;
+export const maxInviteLength = 260 * 1024;
+
+export function readInvite(input: string): AgentNetworkJoinInvite | null {
+  if (input.length > maxInviteLength) return null;
+  try {
+    const value: unknown = JSON.parse(input);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+    const fields = value as Record<string, unknown>;
+    if (Object.keys(fields).length !== Object.keys(inviteFields).length) return null;
+    for (const [key, limit] of Object.entries(inviteFields)) {
+      const field = fields[key];
+      if (typeof field !== "string" || field.length === 0 || field.length > limit) return null;
+    }
+    const invite = value as AgentNetworkJoinInvite;
+    if (!/^[a-f0-9]{64}$/.test(invite.owner_fingerprint_sha256)) return null;
+    return invite;
+  } catch {
+    return null;
+  }
+}
+
+export async function previewClusterInvite(keyPackage: string, address: string): Promise<{ invite: AgentNetworkJoinInvite | null }> {
+  const response = await fetchWithGuardAuth("/v1/agent-network/invite-preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key_package: keyPackage, relay_uaid: address }),
+  });
+  if (!response.ok) throw new Error("Invite check failed");
+  return response.json();
+}
+
 export async function joinAgentNetwork(invite: AgentNetworkJoinInvite, confirmedOwnerFingerprint: string): Promise<string> {
   const response = await fetchWithGuardAuth("/v1/agent-network/join", {
     method: "POST",

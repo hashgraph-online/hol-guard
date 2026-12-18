@@ -13,34 +13,85 @@
 //! files read by any other harness keep their review: the files echo command
 //! output, which can hold secrets, and only the session that ran the command
 //! has already seen it.
+//!
+//! Grok does the same with a command's output, in
+//! `~/.grok/sessions/<folder>/<session id>/terminal/<call>.log`, and the same
+//! rule admits it during a Grok call. The chat history and prompts beside the
+//! `terminal` folder keep their review.
 
 use std::cell::RefCell;
 use std::path::{Component, Path};
 
 thread_local! {
-    /// The calling session's id while a Claude Code call is evaluated,
-    /// `None` otherwise.
-    static SESSION: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The calling session while a call from a harness that saves output is
+    /// evaluated, `None` otherwise.
+    static SESSION: RefCell<Option<Session>> = const { RefCell::new(None) };
 }
 
-/// Marks the evaluation on this thread as a Claude Code call from the session
-/// the payload names, until the guard drops. A nested scope restores the
+/// Where a harness saves the output of its own calls: below
+/// `~/<home>/<tree>/<project>/<session id>/<folder>`, under one of
+/// `extensions`.
+struct Store {
+    harness: &'static str,
+    /// The payload fields the harness names its session in.
+    session_fields: &'static [&'static str],
+    home: &'static str,
+    tree: &'static str,
+    folder: &'static str,
+    extensions: &'static [&'static str],
+}
+
+static STORES: [Store; 2] = [
+    Store {
+        harness: "claude-code",
+        session_fields: &["session_id"],
+        home: ".claude",
+        tree: "projects",
+        folder: "tool-results",
+        extensions: &["txt", "json"],
+    },
+    Store {
+        harness: "grok",
+        session_fields: &["sessionId", "session_id"],
+        home: ".grok",
+        tree: "sessions",
+        folder: "terminal",
+        extensions: &["log"],
+    },
+];
+
+#[derive(Clone)]
+struct Session {
+    store: &'static Store,
+    id: String,
+}
+
+/// Marks the evaluation on this thread as a call from the session the payload
+/// names, when its harness saves output this way, until the guard drops. A nested scope restores the
 /// outer one.
 pub(in crate::pretool) fn scope(harness: &str, payload: &serde_json::Value) -> Scope {
-    let session = (harness == "claude-code")
-        .then(|| {
-            payload
-                .get("session_id")
-                .and_then(serde_json::Value::as_str)
-        })
-        .flatten()
-        .filter(|id| plain_session_id(id))
-        .map(str::to_owned);
+    let session = STORES
+        .iter()
+        .find(|store| store.harness == harness)
+        .and_then(|store| {
+            // Two fields that name different sessions name none.
+            let mut named = store
+                .session_fields
+                .iter()
+                .filter_map(|field| payload.get(*field));
+            let id = named.next()?;
+            let agree = named.all(|other| other == id);
+            let id = id.as_str()?;
+            (agree && plain_session_id(id)).then(|| Session {
+                store,
+                id: id.to_owned(),
+            })
+        });
     Scope(SESSION.with(|current| current.replace(session)))
 }
 
 #[must_use]
-pub(in crate::pretool) struct Scope(Option<String>);
+pub(in crate::pretool) struct Scope(Option<Session>);
 
 impl Drop for Scope {
     fn drop(&mut self) {
@@ -49,7 +100,7 @@ impl Drop for Scope {
     }
 }
 
-/// A session id Claude Code uses as a directory name: letters, digits, `-`
+/// A session id a harness uses as a directory name: letters, digits, `-`
 /// and `_` only, so it can never spell a parent, a hidden entry or a
 /// separator.
 fn plain_session_id(id: &str) -> bool {
@@ -62,9 +113,9 @@ fn plain_session_id(id: &str) -> bool {
 }
 
 /// Whether `canonical`, a resolved path, is a regular file holding output that
-/// Claude Code saved for the calling session, read during a Claude Code call.
+/// the calling harness saved for the calling session.
 pub(in crate::pretool) fn own_output(canonical: &Path, home_dir: Option<&str>) -> bool {
-    let Some(own) = SESSION.with(|current| current.borrow().clone()) else {
+    let Some(Session { store, id }) = SESSION.with(|current| current.borrow().clone()) else {
         return false;
     };
     if !canonical.is_file() {
@@ -73,16 +124,17 @@ pub(in crate::pretool) fn own_output(canonical: &Path, home_dir: Option<&str>) -
     let Some(home) = home_dir.and_then(|home| std::fs::canonicalize(home).ok()) else {
         return false;
     };
-    // A linked `~/.claude` or `projects` could dress another tree as
-    // Claude Code's own, so both must resolve to themselves.
-    let projects = home.join(".claude").join("projects");
-    if [home.join(".claude"), projects.clone()]
+    // A linked harness home or session tree could dress another tree as the
+    // harness's own, so both must resolve to themselves.
+    let harness_home = home.join(store.home);
+    let tree = harness_home.join(store.tree);
+    if [&harness_home, &tree]
         .iter()
-        .any(|root| std::fs::canonicalize(root).ok().as_ref() != Some(root))
+        .any(|root| std::fs::canonicalize(root).ok().as_ref() != Some(*root))
     {
         return false;
     }
-    let Ok(relative) = canonical.strip_prefix(&projects) else {
+    let Ok(relative) = canonical.strip_prefix(&tree) else {
         return false;
     };
     let parts = relative
@@ -92,11 +144,15 @@ pub(in crate::pretool) fn own_output(canonical: &Path, home_dir: Option<&str>) -
             _ => None,
         })
         .collect::<Option<Vec<_>>>();
-    let Some([project, session, "tool-results", leaf]) = parts.as_deref() else {
+    let Some([project, session, folder, leaf]) = parts.as_deref() else {
         return false;
     };
     !project.starts_with('.')
-        && *session == own
+        && *session == id
+        && *folder == store.folder
         && !leaf.starts_with('.')
-        && (leaf.ends_with(".txt") || leaf.ends_with(".json"))
+        && Path::new(leaf)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| store.extensions.contains(&extension))
 }

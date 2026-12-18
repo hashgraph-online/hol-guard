@@ -345,8 +345,12 @@ pub(in crate::pretool) fn claude_grep_directory_scope_proven(
     let Some(root) = verified_directory_root(target, home_dir, cwd)
         .or_else(|| crate::pretool::search::committed_hidden_search_root(target, home_dir, cwd))
     else {
-        return SearchFilter::from_input(input).is_some()
-            && super::absent_search_root(target, home_dir, cwd);
+        return SearchFilter::from_input(input).is_some_and(|filter| {
+            super::absent_search_root(target, home_dir, cwd)
+                // Claude does not expand `~`, so that spelling names no note.
+                || (!target.starts_with('~')
+                    && super::note_tree_proven(target, Some(&filter), home_dir, cwd))
+        });
     };
     let typed = Path::new(target);
     let typed = if typed.is_absolute() {

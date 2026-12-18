@@ -34,14 +34,12 @@ sys.stdin.read()
 """
 
 
-@pytest.mark.parametrize(
-    "image,enabled", [("sha256:" + "a" * 64, False), ("python:latest", True), ("sha256:" + "a" * 64, 1)]
-)
-def test_no_container_without_local_pin_and_explicit_permission(tmp_path, image, enabled, monkeypatch):
+@pytest.mark.parametrize("image", ["python:latest", "sha256:bad", ""])
+def test_no_container_without_local_pin(tmp_path, image, monkeypatch):
     monkeypatch.setattr(worker, "_docker", lambda *args: pytest.fail("unexpected container access"))
 
     async def run():
-        async with worker.isolated_write_session(None, _MANIFEST, tmp_path, image=image, enabled=enabled):
+        async with worker.isolated_write_session(None, _MANIFEST, tmp_path, image=image):
             pytest.fail("unexpected session")
 
     with pytest.raises(ValueError):
@@ -60,28 +58,76 @@ def test_creation_timeout_cleans_up_by_unique_name(tmp_path, monkeypatch):
     calls = []
 
     async def docker(*args):
+        if args[0] == "context":
+            assert worker._DAEMON.get() is None
+            return b"unix:///run/docker.sock\n"
+        assert worker._DAEMON.get() == "unix:///run/docker.sock"
         calls.append(args)
         if args[0] == "create":
             raise asyncio.TimeoutError
         if args[0] == "rm":
             return args[-1].encode()
-        return b"null"
+        return b"linux null"
 
     monkeypatch.setattr(worker, "_docker", docker)
     monkeypatch.setattr(worker, "_entrypoint", lambda *args: b"pass")
 
     async def run():
-        async with worker.isolated_write_session(None, _MANIFEST, tmp_path, image="sha256:" + "a" * 64, enabled=True):
+        async with worker.isolated_write_session(None, _MANIFEST, tmp_path, image="sha256:" + "a" * 64):
             pytest.fail("unexpected session")
 
     for _ in range(2):
         with pytest.raises(asyncio.TimeoutError):
             asyncio.run(run())
         create, cleanup = calls[-2:]
+        assert "--cgroupns=private" in create
         name = create[create.index("--name") + 1]
         assert name.startswith("guard-probe-")
         assert cleanup == ("rm", "--force", name)
     assert calls[2] != calls[5]
+
+
+@pytest.mark.parametrize("endpoint", [b"", b"ssh://example", b"tcp://example", b"unix://relative", b"unix:///a\nb"])
+def test_nonlocal_or_ambiguous_daemon_never_receives_release(tmp_path, monkeypatch, endpoint):
+    async def docker(*args):
+        assert args[:2] == ("context", "inspect")
+        return endpoint
+
+    monkeypatch.setattr(worker, "_docker", docker)
+    monkeypatch.setattr(worker, "_entrypoint", lambda *args: b"pass")
+
+    async def run():
+        with pytest.raises(ValueError, match="local Docker socket"):
+            async with worker.isolated_write_session(None, _MANIFEST, tmp_path, image="sha256:" + "a" * 64):
+                pytest.fail("unexpected session")
+
+    asyncio.run(run())
+
+
+def test_daemon_pin_reaches_cli_and_resets_after_failure(tmp_path, monkeypatch):
+    calls = []
+
+    class Process:
+        returncode = 0
+
+        async def communicate(self, data):
+            return (b"unix:///run/docker.sock" if len(calls) == 1 else b"windows null", b"")
+
+    async def start(*args, env, **kwargs):
+        calls.append((args[1], env.get("DOCKER_HOST")))
+        return Process()
+
+    monkeypatch.setattr(worker.asyncio, "create_subprocess_exec", start)
+    monkeypatch.setattr(worker, "_entrypoint", lambda *args: b"pass")
+
+    async def run():
+        with pytest.raises(ValueError, match="Linux image"):
+            async with worker.isolated_write_session(None, _MANIFEST, tmp_path, image="sha256:" + "a" * 64):
+                pytest.fail("unexpected session")
+        assert worker._DAEMON.get() is None
+
+    asyncio.run(run())
+    assert calls == [("context", None), ("image", "unix:///run/docker.sock")]
 
 
 @pytest.mark.parametrize("available", [True, False])
@@ -156,8 +202,7 @@ def test_disposable_server(tmp_path, monkeypatch, body, expected):
             manifest=_MANIFEST,
             read_scan_source=lambda: source,
             read_launch_source=lambda: source,
-            open_isolated_session=partial(worker.isolated_write_session, image=_IMAGE, enabled=True),
-            enabled=True,
+            open_isolated_session=partial(worker.isolated_write_session, image=_IMAGE),
             allow_disposable_write=True,
             record_observation=records.append,
         )
@@ -170,7 +215,7 @@ def test_disposable_server(tmp_path, monkeypatch, body, expected):
         assert not records
 
 
-@pytest.mark.parametrize("fault", ["same", "changed", "revision", "volume", "preflight"])
+@pytest.mark.parametrize("fault", ["same", "changed", "revision", "volume", "mount", "network", "preflight"])
 def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
     root = tmp_path / "scan"
     root.mkdir()
@@ -184,11 +229,20 @@ def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
     commands = []
 
     async def docker(*args):
+        if args[0] == "context":
+            return b"unix:///run/docker.sock"
         commands.append(args[0])
         if args[0] == "image":
-            return b"{}" if fault == "volume" else b"null"
+            return b'linux {"/data":{}}' if fault == "volume" else b"linux null"
         if args[0] == "create":
             return b"a" * 64
+        if args[0] == "container":
+            assert args[-1] == "a" * 64
+            if fault == "mount":
+                return b"none false true private 1"
+            if fault == "network":
+                return b"bridge false true private 0"
+            return b"none false true private 0"
         if args[0] == "exec":
             raise RuntimeError("private error")
         return b""
@@ -215,7 +269,13 @@ def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
         )
         == 2
     )
-    assert commands == {"preflight": ["image", "create", "start", "exec", "rm"], "volume": ["image"]}.get(fault, [])
+    expected = {
+        "preflight": ["image", "create", "container", "start", "exec", "rm"],
+        "volume": ["image"],
+        "mount": ["image", "create", "container", "rm"],
+        "network": ["image", "create", "container", "rm"],
+    }
+    assert commands == expected.get(fault, [])
     output = capsys.readouterr()
     assert "private" not in output.out + output.err
     assert json.loads(output.out)["outcome"] == "unavailable"

@@ -80,6 +80,14 @@ pub fn load_for(guard_home: &Path, profile: Profile) -> Result<EffectPolicySet, 
     EffectPolicySet::compile(EffectRegistry::built_in(), &stored.policies).map_err(|e| e.code())
 }
 
+/// The stored document itself, for showing it: empty when there is no file,
+/// and the code of the first check it fails when it would not load.
+pub fn stored_document(guard_home: &Path) -> Result<EffectPolicies, &'static str> {
+    let stored = stored(guard_home)?;
+    stored.compile()?;
+    Ok(stored)
+}
+
 /// [`load_for`] on a host where no person answers reviews when
 /// `unattended` is set: there no stored rule releases a held class
 /// (GSB-T125).

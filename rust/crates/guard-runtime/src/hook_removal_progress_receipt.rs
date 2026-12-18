@@ -26,18 +26,18 @@ pub(crate) const UNAVAILABLE: &str = "hook_removal_progress_receipt_unavailable"
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RecoverWorkflow {
-    receipt_workflow: Progress,
-    receipt_id: String,
-    guard_home: String,
-    home: String,
-    workspace: Option<String>,
+    pub(in super::super) receipt_workflow: Progress,
+    pub(in super::super) receipt_id: String,
+    pub(in super::super) guard_home: String,
+    pub(in super::super) home: String,
+    pub(in super::super) workspace: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct InterruptedWorkflow {
-    interrupted_workflow: RecoverWorkflow,
-    transport_error: String,
+    pub(in super::super) interrupted_workflow: RecoverWorkflow,
+    pub(in super::super) transport_error: String,
 }
 
 #[derive(Deserialize)]
@@ -192,6 +192,14 @@ fn require_active(receipt: &Receipt, directory: &files::Directory) -> io::Result
 /// Reconcile the receipt with exactly the last acknowledged prefix. This
 /// never acquires a claim or continues the workflow.
 pub(crate) fn recover(work: &RecoverWorkflow) -> Result<Value, String> {
+    abandoned(&AbandonedWorkflow {
+        abandoned_workflow: acknowledged_successor(work)?,
+        guard_home: work.guard_home.clone(),
+        unanswered: None,
+    })
+}
+
+pub(in super::super) fn acknowledged_successor(work: &RecoverWorkflow) -> Result<Progress, String> {
     let state = &work.receipt_workflow;
     state.validate()?;
     if state.next_harness().is_none() {
@@ -211,11 +219,7 @@ pub(crate) fn recover(work: &RecoverWorkflow) -> Result<Value, String> {
     let directory = files::directory(&receipt, false).map_err(|_| UNAVAILABLE.to_owned())?;
     let record = read_record(&receipt, &directory)?;
     let mut advanced = state.clone().advance(record.answer)?;
-    abandoned(&AbandonedWorkflow {
-        abandoned_workflow: Progress::decode(advanced["workflow"].take())?,
-        guard_home: work.guard_home.clone(),
-        unanswered: None,
-    })
+    Progress::decode(advanced["workflow"].take())
 }
 
 /// A completed receipt wins over an unanswered write's transport error.
