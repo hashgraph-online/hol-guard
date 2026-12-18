@@ -46,6 +46,7 @@ webpki-root-certs = "=1.0.10"
 webpki-roots = "=1.0.10"
 ureq = { version = "=3.3.0", default-features = false, features = ["rustls"] }
 url = "=2.5.9"
+jsonschema = { version = "=0.33.0", default-features = false }
 unicode-normalization = "0.1.25"
 tree-sitter = "=0.25.10"
 tree-sitter-bash = "=0.25.1"
