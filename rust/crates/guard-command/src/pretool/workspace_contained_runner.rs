@@ -117,7 +117,7 @@ pub(super) fn installed_tools(
                 .is_ok_and(|metadata| metadata.is_file())
         };
         let found = bare && super::cd::first_from(&directory, workspace, installed).is_some();
-        if !found && !(fetches && fetching_runner(segment) && registry_package(tool)) {
+        if !found && (!fetches || !fetching_runner(segment) || !registry_package(tool)) {
             return None;
         }
         tools.push(tool.clone());
@@ -178,7 +178,7 @@ pub(super) fn intent_only_runs(intent: &PackageIntent, tools: &[String]) -> bool
         && intent.targets.iter().all(|target| {
             target.source_url.is_none()
                 && target.package_name.is_some()
-                && tools.iter().any(|tool| *tool == target.raw_spec)
+                && tools.contains(&target.raw_spec)
         })
 }
 
