@@ -130,8 +130,17 @@ fn apply_cursor_hooks(
         .ok_or(INVALID)
 }
 
-/// Refresh only a still-stale managed script. The caller's earlier probe may
-/// have raced another installer or a user replacing the script.
+/// A current or absent hook needs no installation owner. Probe again under
+/// the owner if a concurrent installer or user edit may have changed it.
+pub(super) fn cursor_reconcile(ctx: &Ctx, fields: &Map<String, Value>) -> KindResult {
+    let spec = describe::spec("cursor").ok_or(ERR_INVALID)?;
+    match route(spec, "rebind", ctx, &Map::new()) {
+        Ok(current) if current["install"] == true => cursor_rebind(ctx, fields),
+        current => answer(current),
+    }
+}
+
+/// Refresh only a still-stale managed script under the installation owner.
 pub(super) fn cursor_rebind(ctx: &Ctx, fields: &Map<String, Value>) -> KindResult {
     let spec = describe::spec("cursor").ok_or(ERR_INVALID)?;
     let target = ctx.guard_home.join("managed");
