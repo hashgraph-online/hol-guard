@@ -543,3 +543,32 @@ def test_every_managed_harness_lane_needs_the_user_database(monkeypatch, tmp_pat
     captured = capsys.readouterr()
     assert (code == 2) is refused
     assert ("cannot resolve its OS account" in captured.err) is refused
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the account home comes from the POSIX user database")
+@pytest.mark.parametrize(("option", "expected"), [(["--harness-effort", "low"], "low"), ([], None)])
+def test_the_effort_option_reaches_the_lane_and_replaces_an_inherited_value(
+    monkeypatch, tmp_path, capsys, option, expected
+):
+    from ci.gauntlet import harness_suite
+    from ci.gauntlet.__main__ import main
+    from ci.gauntlet.harness_effort import EFFORT_VARIABLE
+
+    seen: dict[str, object] = {}
+
+    def fake_suite(**kwargs: object) -> dict[str, object]:
+        codex = adapter("codex")
+        seen["published"] = os.environ.get(EFFORT_VARIABLE)
+        seen["effort"] = codex.effort()
+        seen["default"] = codex.reasoning_effort
+        return {"pass": True, "cases": [], "outcomes": {}}
+
+    monkeypatch.setenv(EFFORT_VARIABLE, "high")
+    monkeypatch.setattr(harness_suite, "run_harness_suite", fake_suite)
+    code = main(
+        ["run", "--harness", "codex", *option, "--expected-source-sha", "a" * 40, "--output", str(tmp_path / "out")]
+    )
+    capsys.readouterr()
+    assert code in (0, None)
+    assert seen["published"] == expected
+    assert seen["effort"] == (expected or seen["default"])

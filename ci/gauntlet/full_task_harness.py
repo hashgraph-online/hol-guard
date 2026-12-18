@@ -315,6 +315,7 @@ def run_harness_full_tasks(
         "harness": harness,
         "harness_version": version,
         "harness_model": spec.model(model) or "harness default",
+        "harness_effort": spec.effort() or "harness default",
         "platform": platform.system().lower(),
         "mode": mode,
         # Vendor inference bypasses the relay's round transcript and canary backstop.
