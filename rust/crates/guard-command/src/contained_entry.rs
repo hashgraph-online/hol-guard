@@ -6,7 +6,7 @@
 //! runs. Every other harness keeps the review model unchanged.
 //!
 //! A harness is on when the user turned it on, or when its pair with this
-//! platform passed conformance ([`crate::enforcement_mode::QUALIFIED_PAIRS`],
+//! platform passed conformance ([`QUALIFIED_PAIRS`],
 //! GSB-T233) and the user has not turned it off. Turning a harness off records
 //! it as declined, so a later qualification never turns it back on.
 //!
@@ -100,13 +100,35 @@ impl Gate {
     }
 }
 
+/// Pairs whose conformance run passed (GSB-T171). A pair moves to enforced
+/// only after its escape suite passes, its compatibility corpus meets the
+/// box-induced failure target and its Gauntlet lane runs under effect
+/// enforcement (ADR 0023, rule 6). The live-coverage gaps the Gauntlet
+/// README names (GSB-T176) are still open for every pair, so none is listed.
+///
+/// The list lives here, beside the gate, because the build crate compiles
+/// this file on its own; `enforcement_mode` re-exports it.
+pub const QUALIFIED_PAIRS: [(&str, guard_contracts::HarnessPlatform); 0] = [];
+
 /// Whether contained entry is on for `harness` when the user has not chosen:
 /// its pair with this platform passed conformance.
 #[must_use]
 pub fn on_by_default(harness: &str) -> bool {
-    crate::enforcement_mode::current_platform().is_some_and(|platform| {
-        qualified_on(harness, platform, &crate::enforcement_mode::QUALIFIED_PAIRS)
-    })
+    host_platform().is_some_and(|platform| qualified_on(harness, platform, &QUALIFIED_PAIRS))
+}
+
+/// The platform this build runs on, as `enforcement_mode::current_platform`.
+fn host_platform() -> Option<guard_contracts::HarnessPlatform> {
+    use guard_contracts::HarnessPlatform;
+    if cfg!(target_os = "macos") {
+        Some(HarnessPlatform::Macos)
+    } else if cfg!(target_os = "linux") {
+        Some(HarnessPlatform::Linux)
+    } else if cfg!(windows) {
+        Some(HarnessPlatform::Windows)
+    } else {
+        None
+    }
 }
 
 /// Whether `pairs` lists `harness` on `platform`.

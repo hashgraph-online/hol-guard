@@ -217,7 +217,7 @@ fn a_harness_cannot_be_both_on_and_declined() {
 /// the shipped behaviour is unchanged until a pair is listed.
 #[test]
 fn no_harness_is_on_by_default_while_no_pair_has_qualified() {
-    assert!(crate::enforcement_mode::QUALIFIED_PAIRS.is_empty());
+    assert!(QUALIFIED_PAIRS.is_empty());
     let home = tempfile::tempdir().unwrap();
     assert!(enabled_harnesses(home.path()).is_empty());
     for harness in HARNESSES {
