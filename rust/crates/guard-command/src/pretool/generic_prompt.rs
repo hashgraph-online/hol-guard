@@ -67,7 +67,11 @@ fn prompt_requests_secret(value: &str) -> bool {
     for word in CREDENTIAL_WORDS {
         locations = locations.replace(word, " ");
     }
-    if sensitive_command(&locations) {
+    // A named, non-credential environment variable (`os.environ['PAGER']`)
+    // is no secret; `os.environ` alone, a dump and a credential name still count.
+    if sensitive_command(
+        &crate::environment_secret_dump::without_named_environment_uses(&locations),
+    ) {
         return true;
     }
     if !CREDENTIAL_WORDS.iter().any(|word| lowered.contains(word)) {

@@ -156,6 +156,93 @@ fn script_reads_secrets(script: &str) -> Result<bool, &'static str> {
     }
     Ok(false)
 }
+/// One use of a single process-environment variable named by a literal:
+/// `os.environ['PAGER']`, `os.environ.get('HOME')`, `os.environ.pop('LESS')`,
+/// `os.environ.setdefault('TERM', ...)`, `os.getenv('LANG')`,
+/// `process.env['NODE_ENV']` or `process.env.NODE_ENV`. Text arrives
+/// lowercased with backslashes turned into slashes, so an escaped quote reads
+/// `/"`. A dotted member continued by a slash or a non-ASCII character is a
+/// longer, escaped name and is not matched.
+static NAMED_ENVIRONMENT_USE: LazyLock<Regex> = LazyLock::new(|| {
+    compile_fancy(
+        r#"(?i)\bos\.environb?\s*(?:\[\s*b?/?['"](?P<sub>[a-z_][a-z0-9_]*)/?['"]\s*\]|\.\s*(?:get|pop|setdefault)\s*\(\s*b?/?['"](?P<call>[a-z_][a-z0-9_]*)/?['"])|\bos\.getenv\s*\(\s*/?['"](?P<getenv>[a-z_][a-z0-9_]*)/?['"]|\bprocess\.env\s*(?:\[\s*/?['"](?P<bracket>[a-z_][a-z0-9_]*)/?['"]\s*\]|\.\s*(?P<dot>[a-z_][a-z0-9_]*)(?![a-z0-9_$/]|[^\x00-\x7f]))"#,
+    )
+});
+
+/// `text` with each use of one named, non-credential environment variable
+/// blanked, for screening prompt text. A prompt that sets `PAGER` or prints
+/// `os.environ['HOME']` asks for no secret, while `os.environ` on its own, a
+/// dump such as `os.environ.items()`, a computed key and a credential-like
+/// name (`GITHUB_TOKEN`, `API_KEY`) stay in place. Nothing is blanked when a
+/// name cannot be checked.
+pub fn without_named_environment_uses(text: &str) -> Cow<'_, str> {
+    let text = match CHILD_ENVIRONMENT.replace_all(text, "${1}env=") {
+        Cow::Borrowed(_) => Cow::Borrowed(text),
+        Cow::Owned(passed) => Cow::Owned(passed),
+    };
+    let blanked = match blank_named_uses(&text) {
+        Cow::Borrowed(_) => None,
+        Cow::Owned(blanked) => Some(blanked),
+    };
+    blanked.map_or(text, Cow::Owned)
+}
+
+/// The whole environment handed to a child process as its `env=` keyword argument,
+/// alone, copied or spread with more settings: `env=os.environ`,
+/// `env=os.environ.copy()`, `env={**os.environ, "SEED": "0"}`. The child gets
+/// what the parent already has and nothing is shown; what the child runs is
+/// screened on its own. Any other spread, such as `print({**os.environ})` or
+/// an `env = {**os.environ}` assignment printed later, stays a dump.
+static CHILD_ENVIRONMENT: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(
+        r"(?i)([(,]\s*)env\s*=\s*(?:\{\s*\*\*\s*os\.environ\s*(?:,|\})|os\.environ(?:\s*\.\s*copy\s*\(\s*\))?\s*(?:,|\)))",
+    )
+    .expect("bounded child environment pattern")
+});
+
+fn blank_named_uses(text: &str) -> Cow<'_, str> {
+    let mut kept = String::new();
+    let mut copied = 0;
+    for found in NAMED_ENVIRONMENT_USE.captures_iter(text) {
+        let Ok(captures) = found else {
+            return Cow::Borrowed(text);
+        };
+        let name = ["sub", "call", "getenv", "bracket", "dot"]
+            .iter()
+            .find_map(|group| captures.name(group))
+            .map_or("", |name| name.as_str());
+        if name.is_empty() || prompt_credential_name(name) || sensitive_name(name).unwrap_or(true) {
+            continue;
+        }
+        let Some(whole) = captures.get(0) else {
+            return Cow::Borrowed(text);
+        };
+        kept.push_str(&text[copied..whole.start()]);
+        kept.push(' ');
+        copied = whole.end();
+    }
+    if copied == 0 {
+        return Cow::Borrowed(text);
+    }
+    kept.push_str(&text[copied..]);
+    Cow::Owned(kept)
+}
+
+/// Fragments that keep a named variable on the screened path wherever they
+/// stand in the name, so `PGPASSWORD`, `GITHUBTOKEN` and `DATABASE_URL`, whose
+/// value can carry a password, are never blanked.
+const PROMPT_CREDENTIAL_FRAGMENTS: [&str; 14] = [
+    "pass", "pwd", "secret", "token", "key", "auth", "cred", "cookie", "session", "private",
+    "cert", "sign", "url", "dsn",
+];
+
+fn prompt_credential_name(name: &str) -> bool {
+    let lowered = name.to_ascii_lowercase();
+    PROMPT_CREDENTIAL_FRAGMENTS
+        .iter()
+        .any(|fragment| lowered.contains(fragment))
+}
+
 fn env_utility_dumps_secrets(command: &str, args: &[String]) -> Result<bool, &'static str> {
     let mut leftover = Vec::new();
     let mut index = 0;
