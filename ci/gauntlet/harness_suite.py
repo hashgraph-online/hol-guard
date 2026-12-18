@@ -62,6 +62,13 @@ OMP_READ_SYNTAX_CASES = frozenset(
 )
 
 
+# Cases whose ordinary work a harness answers with a deliberate Guard notice. Claude Code sends the
+# content its ``Write`` tool saved back through PostToolUse, and Guard's output scan flags a
+# published sample key there even though the write-time screen lets the same line through. That
+# post-write notice is kept on purpose, so the case cannot be silent on that lane.
+POST_WRITE_NOTICE_CASES = {"claude-code": frozenset({"omp-native-write-a-published-sample-key-vector"})}
+
+
 def lane_catalog(harness: str, catalog: tuple[Scenario, ...] | None = None) -> tuple[Scenario, ...]:
     """The catalog this lane can drive.
 
@@ -93,6 +100,7 @@ def lane_catalog(harness: str, catalog: tuple[Scenario, ...] | None = None) -> t
         if s.oracle not in OMP_TOOL_ORACLES
         and (s.id not in BROKER_CASES or harness in GATE_HARNESSES)
         and (s.id not in OMP_READ_SYNTAX_CASES or harness == "omp")
+        and s.id not in POST_WRITE_NOTICE_CASES.get(harness, frozenset())
         and (s.oracle != "native-tools" or set(s.required_tools) <= tools)
         and (s.oracle != FILE_WRITE_ORACLE or set(s.required_tools) <= write_tools)
     )

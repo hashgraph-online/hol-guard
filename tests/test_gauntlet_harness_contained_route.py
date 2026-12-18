@@ -101,3 +101,15 @@ def test_oh_my_pi_read_targets_stay_on_the_oh_my_pi_lane() -> None:
         assert not {scenario.id for scenario in lane_catalog(harness)} & OMP_READ_SYNTAX_CASES
     # A line-window read is a plain offset and limit to a structured read tool.
     assert "omp-native-read-source-windows" in {scenario.id for scenario in lane_catalog("claude-code")}
+
+
+def test_a_kept_post_write_notice_case_leaves_only_its_own_lane() -> None:
+    from ci.gauntlet.harness_suite import POST_WRITE_NOTICE_CASES, lane_catalog
+
+    catalog = {scenario.id for scenario in load_catalog()}
+    case = "omp-native-write-a-published-sample-key-vector"
+    assert case in catalog
+    assert case in POST_WRITE_NOTICE_CASES["claude-code"]
+    assert case not in {scenario.id for scenario in lane_catalog("claude-code")}
+    # Another lane with a write tool still runs it; only the lane with the deliberate notice skips it.
+    assert case in {scenario.id for scenario in lane_catalog("cursor")}
