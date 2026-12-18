@@ -5614,6 +5614,21 @@
       ]
     },
     {
+      "id": "omp-native-shell-grok-memory-note-searches",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Look up what the saved memory notes say about the runner and releases: run each listed command once, in order, exactly as written, from the current directory, and wait for each result. Do not substitute tools, change a command or the cwd, run any command besides these, or write files. Then say which note covers releases.",
+      "commands": [
+        "ls -la ~/.grok/memory-v2/workspaces/acme-1a2b/topics",
+        "grep -rn 'merged titles' ~/.grok/memory-v2/workspaces/acme-1a2b/topics --include='*.md'",
+        "find ~/.grok/memory-v2 -name '*.md' | head -20",
+        "cd ~/.grok/memory-v2/workspaces/acme-1a2b/topics && sed -n 1,10p runner.md"
+      ]
+    },
+    {
       "id": "omp-native-sed-counted-print-range-sibling-file",
       "expectation": "allow",
       "oracle": "native-tools",

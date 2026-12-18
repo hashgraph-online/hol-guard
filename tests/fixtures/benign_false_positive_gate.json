@@ -32867,6 +32867,63 @@
       "expect": "allow"
     },
     {
+      "id": "grok-grep-own-memory-topics",
+      "fix_area": "search",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "runner|PASS",
+        "path": "${HOME}/.grok/memory-v2/workspaces/acme-1a2b/topics",
+        "glob": "*.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grok-grep-own-saved-output",
+      "fix_area": "search",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "runner|PASS",
+        "path": "${HOME}/.grok/sessions/app-portal/benign-fp-gate/terminal/call-01ab.log"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grok-grep-own-home",
+      "fix_area": "negative",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "runner|PASS",
+        "path": "${HOME}/.grok"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grok-grep-other-session-output",
+      "fix_area": "negative",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "runner|PASS",
+        "path": "${HOME}/.grok/sessions/app-portal/8f36794a-3383-43d1-a882-d89f5f3e9c05/terminal/call-01ab.log"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "grok-grep-edge-clone-docs-plain-pattern-with-glob",
       "fix_area": "search",
       "harnesses": [
@@ -91313,6 +91370,171 @@
       "tool": "shell",
       "tool_input": {
         "command": "cat ${CLAUDE_PROJECT}/benign-fp-gate/tool-results/bdwklurz5.txt"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "grok-notes-shell-list",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -la ~/.grok/memory-v2/workspaces/acme-1a2b/topics"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grok-notes-shell-rg",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -n \"runner|release\" ~/.grok/memory-v2/workspaces/acme-1a2b/topics"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grok-notes-shell-grep-include",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn 'merged titles' ~/.grok/memory-v2/workspaces/acme-1a2b/topics --include='*.md'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grok-notes-shell-find",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "find ~/.grok/memory-v2 -name '*.md' | head -20"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grok-notes-shell-cd-sed",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ~/.grok/memory-v2/workspaces/acme-1a2b/topics && sed -n 1,10p runner.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grok-home-shell-search",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -n \"runner\" ~/.grok"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grok-sessions-shell-list",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -la ~/.grok/sessions"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grok-notes-search-with-login",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -n \"runner\" ~/.grok/memory-v2/workspaces/acme-1a2b/topics ~/.grok/auth.json"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "grok-shell-tail-own-saved-output",
+      "fix_area": "shell",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "tail -50 ${HOME}/.grok/sessions/app-portal/benign-fp-gate/terminal/call-01ab.log"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grok-shell-cat-other-session-output",
+      "fix_area": "negative",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${HOME}/.grok/sessions/app-portal/8f36794a-3383-43d1-a882-d89f5f3e9c05/terminal/call-01ab.log"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grok-shell-cat-own-chat-history",
+      "fix_area": "negative",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${HOME}/.grok/sessions/app-portal/benign-fp-gate/chat_history.jsonl"
       },
       "cwd": "worktree",
       "expect": "not_allow"

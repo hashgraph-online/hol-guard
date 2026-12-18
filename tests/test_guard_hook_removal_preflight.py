@@ -151,7 +151,6 @@ def test_removal_takes_the_native_plan_after_confirmation(tmp_path: Path, monkey
         return {"status": "removed"}
 
     monkeypatch.setattr(hook_removal_preflight, "removal_preflight", preflight)
-    monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: True)
     monkeypatch.setattr(hook_removal_workflow, "run_native_workflow", adapter)
     output = StringIO()
     assert (
@@ -185,11 +184,11 @@ def test_terminal_or_unavailable_preflight_never_calls_an_adapter(
             raise SweepUnavailableError("native hook sweep unavailable")
         return reply
 
-    def no_adapter() -> bool:
+    def no_adapter(*_args: object, **_kwargs: object) -> bool:
         pytest.fail("the preflight did not authorize adapter work")
 
     monkeypatch.setattr(hook_removal_preflight, "removal_preflight", preflight)
-    monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", no_adapter)
+    monkeypatch.setattr(hook_removal_workflow, "run_native_workflow", no_adapter)
     report = hook_removal.remove_all_guard_hooks(context=_context(tmp_path), store=_store(), dry_run=dry_run)
     assert report["status"] == status
     if status == "partial":

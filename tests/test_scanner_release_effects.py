@@ -13,8 +13,8 @@ from codex_plugin_scanner import release_binding as binding
 from tests.scanner_release_fixtures import _MANIFEST, _forbidden, _source
 
 
-@pytest.mark.parametrize("options", [{}, {"enabled": 1}, {"enabled": True, "runtime_max_age_hours": 0}])
-def test_release_effects_are_inert_without_explicit_opt_in(options):
+@pytest.mark.parametrize("options", [{"runtime_max_age_hours": 0}, {"runtime_max_age_hours": True}])
+def test_invalid_window_stops_before_collecting_effects(options):
     assert (
         asyncio.run(
             binding.compare_release_effects(
@@ -105,7 +105,6 @@ app.run(transport="stdio")
                     source, files=tuple((name, (tmp_path / name).read_bytes().decode()) for name, _ in source.files)
                 ),
                 observe=observe,
-                enabled=True,
             )
 
     result = asyncio.run(exercise())
@@ -146,7 +145,6 @@ def test_reject_invalid_observations(tmp_path, fields):
                 read_scan_source=lambda: source,
                 read_launch_source=lambda: replace(source),
                 observe=collect,
-                enabled=True,
             )
         )
         is None
@@ -175,7 +173,6 @@ def test_partial_declarations_and_private_collector_failure(tmp_path, capsys):
                 read_scan_source=lambda: source,
                 read_launch_source=lambda: replace(source),
                 observe=callback,
-                enabled=True,
             )
         )
 
@@ -214,7 +211,6 @@ def test_expiry_at_either_boundary_prevents_a_finding(tmp_path, monkeypatch, sta
             read_scan_source=lambda: source,
             read_launch_source=lambda: replace(source),
             observe=observe,
-            enabled=True,
         )
     )
     if stale_at == "before":
@@ -244,7 +240,6 @@ def test_full_observation_keeps_the_last_undeclared_call(tmp_path):
             read_scan_source=lambda: source,
             read_launch_source=lambda: replace(source),
             observe=collect,
-            enabled=True,
         )
     )
     assert result["effects"] == {
@@ -266,7 +261,6 @@ def test_wrong_release_never_opens_collector(tmp_path):
                 read_scan_source=lambda: source,
                 read_launch_source=lambda: changed,
                 observe=_forbidden,
-                enabled=True,
             )
         )
         is None
@@ -297,7 +291,6 @@ def test_ambiguous_targets_never_support_negative_claims(tmp_path, claims):
             read_scan_source=lambda: source,
             read_launch_source=lambda: replace(source),
             observe=collect,
-            enabled=True,
         )
     )
     assert result["effects"]["files"] == result["effects"]["egress"] == "unknown"
