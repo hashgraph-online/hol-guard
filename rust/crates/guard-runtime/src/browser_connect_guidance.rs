@@ -105,7 +105,8 @@ fn sentence_asks_for_browser(sentence: &str) -> bool {
 
 /// Whether `words` ask to connect browser tools, or to set up, install or
 /// enable a driver or an extension. `connectivity` is no connection, and a
-/// driver named only to say the work goes "without a driver" is not asked for.
+/// driver named only to say the work goes "without a driver" is not asked
+/// for; "no driver is installed, so install one" still asks.
 fn asks_to_attach_tools(words: &[&str]) -> bool {
     let connect = words
         .iter()
@@ -119,9 +120,7 @@ fn asks_to_attach_tools(words: &[&str]) -> bool {
         });
     let tool = words.iter().enumerate().any(|(at, word)| {
         matches!(*word, "driver" | "drivers" | "extension" | "extensions")
-            && !words[at.saturating_sub(3)..at]
-                .iter()
-                .any(|before| matches!(*before, "without" | "no"))
+            && !words[at.saturating_sub(3)..at].contains(&"without")
     });
     connect || (set_up && tool)
 }

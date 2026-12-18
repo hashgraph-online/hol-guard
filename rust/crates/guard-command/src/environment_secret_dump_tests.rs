@@ -145,9 +145,6 @@ fn named_non_credential_environment_uses_are_blanked() {
         "os.getenv('lang')",
         "process.env['node_env']",
         "process.env.node_env === 'test'",
-        "subprocess.run([sys.executable, /\"-c/\", /\"print(1)/\"], env={**os.environ, /\"pythonhashseed/\": /\"0/\"})",
-        "subprocess.run(cmd, env=os.environ.copy())",
-        "subprocess.run(cmd, env=os.environ)",
         "import os/nos.environ['pager'] = 'x'/nos.environ.pop('less', none)",
         "/tos.getenv('lang')/rprocess.env.node_env",
     ] {

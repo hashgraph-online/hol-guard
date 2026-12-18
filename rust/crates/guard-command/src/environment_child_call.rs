@@ -65,10 +65,12 @@ fn child_process_call(before: &str) -> bool {
 }
 
 /// The same proof for code carried inside one string: a shell `-c '...'`
-/// body or a JSON list of commands. That string must be the text's first
-/// quote, opened right after `-c` or `[`, and still open at the end of
-/// `before`. A single-quoted shell body has no escapes; a double-quoted one
-/// is read with its JSON escapes undone.
+/// body or an item of a JSON list of commands. The text's first quote must
+/// open that body right after `-c`, or open the list's first item right
+/// after `[`; each earlier item must close and be followed by `, "`. The body
+/// or item still open at the end of `before` is the code. A single-quoted
+/// shell body has no escapes; a double-quoted one is read with its JSON
+/// escapes undone.
 fn quoted_child_process_call(before: &str) -> bool {
     let Some(start) = before.find(['\'', '"', '`']) else {
         return false;
@@ -90,7 +92,42 @@ fn quoted_child_process_call(before: &str) -> bool {
     if quote == b'\'' {
         return !body.contains('\'') && child_process_call(body);
     }
-    unescaped(body).is_some_and(|code| child_process_call(&code))
+    open_item(body, head.ends_with('[') && !shell_body)
+        .and_then(unescaped)
+        .is_some_and(|code| child_process_call(&code))
+}
+
+/// The double-quoted string still open at the end of `body`, which starts
+/// just inside an opening quote. In a JSON list, closed items may come first,
+/// each followed by a comma and the next item's quote.
+fn open_item(mut body: &str, json_list: bool) -> Option<&str> {
+    const SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
+    loop {
+        let Some(close) = string_end(body) else {
+            return Some(body);
+        };
+        if !json_list {
+            return None;
+        }
+        let next = body[close + 1..]
+            .trim_start_matches(SPACE)
+            .strip_prefix(',')?;
+        body = next.trim_start_matches(SPACE).strip_prefix('"')?;
+    }
+}
+
+/// Where the double-quoted string whose body starts `body` closes.
+fn string_end(body: &str) -> Option<usize> {
+    let mut escaped = false;
+    for (index, character) in body.char_indices() {
+        match character {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => return Some(index),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// A double-quoted string's body with its escapes undone, or None when the

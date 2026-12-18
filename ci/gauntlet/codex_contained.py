@@ -275,17 +275,21 @@ def _windows_digest(wrapper: str) -> tuple[str | None, str | None]:
     return (argv[16], None) if argv is not None and not error else (None, error)
 
 
+def _plainly_quoted(command: str, argv: list[str]) -> bool:
+    """Whether `command` is `argv` joined by single spaces, each word bare or single-quoted."""
+    forms = ("|".join(re.escape(form) for form in {word, shlex.quote(word), f"'{word}'"}) for word in argv)
+    return re.fullmatch(" ".join(f"(?:{alternatives})" for alternatives in forms), command) is not None
+
+
 def native_sink_digest(command: str) -> tuple[str | None, str | None]:
     """The request digest of the native runtime's canonical Codex sink argv."""
     try:
         argv = shlex.split(command)
     except ValueError:
         return None, "contained wrapper command is not valid shell argv"
-    # Guard quotes the runtime path when it holds a space; every other word is bare.
-    rest = " ".join(argv[1:])
-    if command not in (f"{argv[0]} {rest}", f"{shlex.quote(argv[0])} {rest}") or len(argv) != 2 + 2 * len(
-        _NATIVE_FLAGS
-    ):
+    # Guard quotes a path that holds a space; redaction keeps those quotes around the
+    # placeholder that replaced the path, so each word may be bare or single-quoted.
+    if not _plainly_quoted(command, argv) or len(argv) != 2 + 2 * len(_NATIVE_FLAGS):
         return None, "contained wrapper command is not canonical"
     # The judge sees the operator's home redacted to its placeholder.
     rooted = Path(argv[0]).is_absolute() or argv[0].startswith(_OPERATOR_HOME)

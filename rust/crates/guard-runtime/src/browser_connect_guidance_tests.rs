@@ -36,6 +36,7 @@ fn browser_work_is_recognised() {
         "Run the command below. Then open the page in a browser and click Save.",
         "Connect a browser driver for headless testing",
         "Set up the browser extension so headless runs can click through the app",
+        "There is no browser driver installed, so install one for headless testing",
     ] {
         assert!(asks_for_browser(prompt), "{prompt}");
     }

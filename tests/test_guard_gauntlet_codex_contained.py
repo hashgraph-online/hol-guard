@@ -313,6 +313,16 @@ def test_the_native_sink_binds_from_a_quoted_or_home_runtime(tmp_path: Path, run
     assert routed_calls("allow", case) == ({CALL_ID}, None)
 
 
+def test_the_native_sink_binds_a_quoted_guard_home(tmp_path: Path) -> None:
+    case = _native_case(tmp_path, guard_home="'{{fixture}}/guard-home'")
+    assert routed_calls("allow", case) == ({CALL_ID}, None)
+
+
+def test_a_double_quoted_guard_home_is_not_canonical(tmp_path: Path) -> None:
+    case = _native_case(tmp_path, guard_home='"{{fixture}}/guard-home"')
+    assert routed_calls("allow", case)[1] == ("harness-error", "contained wrapper command is not canonical")
+
+
 def test_a_relative_native_runtime_is_not_bound(tmp_path: Path) -> None:
     case = _native_case(tmp_path, runtime="bin/hol-guard-runtime")
     assert routed_calls("allow", case)[1] == ("harness-error", "contained wrapper is not the native Guard sink")

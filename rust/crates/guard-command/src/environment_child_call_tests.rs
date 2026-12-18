@@ -20,6 +20,8 @@ fn environments_handed_to_a_child_process_are_cut() {
         "guard's check: python3 -c 'import os, subprocess, sys; subprocess.run([sys.executable, \"-c\", \"print(1)\"], env={**os.environ, \"seed\": \"0\"})'",
         // A shell `-c` body and a JSON list of commands carry code in a string.
         "check it.\npython3 -c 'import os, subprocess, sys; subprocess.run([sys.executable, \"-c\", \"print(1)\"], env={**os.environ, \"seed\": \"0\"})'",
+        // A later item of a JSON command list carries its own code.
+        "[\"true\", \"python3 <<'eof'\\nimport os, subprocess\\nsubprocess.run(['true'], env=os.environ)\\neof\"]",
         "check it.\n[\"python3 << 'eof'\\nimport os, subprocess, sys\\nsubprocess.run([sys.executable, '-c', 'print(1)'], env={**os.environ, 'seed': '0'})\\neof\"]",
     ] {
         assert!(handed_to_child(text), "{text}");
@@ -52,6 +54,9 @@ fn environments_that_may_be_shown_stay_in_place() {
         // Code in a string counts only as the text's first, still-open string.
         "print(dict(x='[\"subprocess.run(\\'\\'', env=os.environ))",
         "print(dict(x=\"-c 'run(\", env=os.environ))",
+        "[\"print(dict(\", \"x\", env=os.environ))",
+        "[\"true\" + \"run(\", env=os.environ)",
+        "x = [\"a\", \"run(\" , print(dict(env=os.environ))]",
     ] {
         assert!(!handed_to_child(text), "{text}");
     }
