@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard import resident_evidence_client
+from codex_plugin_scanner.guard import resident_evidence_client, sqlite_recovery
 from codex_plugin_scanner.guard.resident_evidence_client import (
     ResidentEvidenceClient,
     ResidentEvidenceUnavailableError,
@@ -105,6 +105,7 @@ def writer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ResidentEvidenceC
     monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: _Status())
     monkeypatch.setattr(resident_evidence_client, "native_record_resident_success", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(resident_evidence_client, "native_record_resident_failure", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(sqlite_recovery, "recover_sqlite_evidence_notice", lambda *_args, **_kwargs: (False, None))
     return ResidentEvidenceClient(store=_Store(tmp_path / "guard-home"))
 
 
@@ -354,6 +355,34 @@ def test_a_reported_fatal_store_runs_the_store_recovery_once(
     writer.stats()
     assert respond.sent[2]["store_fatal_ack"] is None
     assert len(writer._store.recovered) == 1
+
+
+def test_a_terminal_notice_keeps_its_key_and_waits_for_native_proof(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fatal = {**_FATAL, "store_key": "failed-file"}
+    stopped = _answer({"drained": True, "store_fatal": fatal})
+    _install(monkeypatch, stopped)
+    answers = iter((None, {"status": "reinitialized"}))
+
+    def recover(home: Path, code: str, key: str, *, accept_healthy: bool) -> tuple[bool, object]:
+        assert (home, code, key, accept_healthy) == (writer.guard_home, _FATAL["code"], "failed-file", True)
+        return True, next(answers)
+
+    monkeypatch.setattr(sqlite_recovery, "recover_sqlite_evidence_notice", recover)
+    monkeypatch.setattr(
+        writer._store, "_apply_native_sqlite_recovery", lambda answer, **_: answer is not None, raising=False
+    )
+    assert writer.stop()
+    assert writer._fatal_ack is None
+    assert writer._store.recovered == []
+
+    running = _answer({"running": True})
+    _install(monkeypatch, running)
+    writer.stats()
+    assert running.sent[0]["store_fatal_ack"] is None
+    assert writer._fatal_ack == _FATAL["id"]
+    assert writer._store.recovered == []
 
 
 @pytest.mark.parametrize("raises", [False, True])

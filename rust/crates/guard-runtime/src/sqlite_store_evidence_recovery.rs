@@ -101,19 +101,38 @@ pub(crate) fn recover_evidence_store_identity(
     key: &str,
     timeout: Duration,
 ) -> Option<RecoveredStore> {
+    let deadline = Instant::now().checked_add(timeout)?;
+    let outcome = attempt(home, code, Some(key), true, deadline, None)?;
+    RecoveredStore::from_key(outcome.verified_key.as_deref()?)
+}
+
+/// A legacy notice has no captured file identity. Bind it to the database
+/// under the recovery gate and require the same file through quarantine.
+pub(super) fn recover_legacy_notice(
+    home: &Path,
+    code: &str,
+    key: Option<&str>,
+    accept_healthy: bool,
+    deadline: Instant,
+    staged: &Path,
+) -> Option<serde_json::Value> {
+    attempt(home, code, key, accept_healthy, deadline, Some(staged)).map(|outcome| outcome.reply)
+}
+
+fn attempt(
+    home: &Path,
+    code: &str,
+    expected_key: Option<&str>,
+    accept_healthy: bool,
+    deadline: Instant,
+    staged: Option<&Path>,
+) -> Option<quarantine::RecoveryOutcome> {
     if !matches!(
         code,
         "native_guard_store_sqlite_corrupt" | "native_guard_store_sqlite_io"
     ) || !home.is_absolute()
+        || Instant::now() >= deadline
     {
-        return None;
-    }
-    let deadline = Instant::now().checked_add(timeout)?;
-    attempt(home, code, key, deadline)
-}
-
-fn attempt(home: &Path, code: &str, key: &str, deadline: Instant) -> Option<RecoveredStore> {
-    if Instant::now() >= deadline {
         return None;
     }
     // A previous attempt can have published the new database before clearing
@@ -122,45 +141,54 @@ fn attempt(home: &Path, code: &str, key: &str, deadline: Instant) -> Option<Reco
     if pending.symlink_metadata().is_ok() {
         let result = quarantine::resume(home, deadline).ok()?;
         if result.reply["status"] != "ready" {
-            return recovered(home, key, &result);
+            return recovered(home, expected_key, accept_healthy, result);
         }
     }
     let path = home.join("guard.db");
-    {
+    let key = {
         let _gate = hold_recovery_storage_gate(home, deadline).ok()?;
         if !matches!(pending.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
         {
             return None;
         }
-        if quarantine::file_key(&path).ok()?.as_deref() != Some(key) {
+        let key = quarantine::file_key(&path).ok()??;
+        if expected_key.is_some_and(|expected| expected != key) {
             return None;
         }
         if observe_store_health(&path, deadline) == ObservedStoreHealth::Healthy {
-            return (quarantine::file_key(&path).ok()?.as_deref() == Some(key))
-                .then(|| RecoveredStore::from_key(key))
-                .flatten();
+            return (accept_healthy
+                && quarantine::file_key(&path).ok()?.as_deref() == Some(key.as_str()))
+            .then(|| quarantine::RecoveryOutcome {
+                reply: serde_json::json!({"status": "healthy"}),
+                verified_key: Some(key),
+            });
         }
-    }
+        key
+    };
     if Instant::now() >= deadline {
         return None;
     }
 
-    let mut scratch = tempfile::Builder::new();
-    scratch.prefix("sqlite-recovery-").rand_bytes(12);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        scratch.permissions(std::fs::Permissions::from_mode(0o700));
-    }
-    let scratch = scratch.tempdir_in(home).ok()?;
-    let staged = scratch.path().join("guard.db");
+    let scratch;
+    let staged = match staged {
+        Some(staged) => staged.to_owned(),
+        None => {
+            let mut builder = tempfile::Builder::new();
+            builder.prefix("sqlite-recovery-").rand_bytes(12);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                builder.permissions(std::fs::Permissions::from_mode(0o700));
+            }
+            scratch = builder.tempdir_in(home).ok()?;
+            scratch.path().join("guard.db")
+        }
+    };
     recovery_schema::stage(home, &staged).ok()?;
     let now = chrono::Utc::now();
-    let nonce = scratch
-        .path()
-        .file_name()?
-        .to_str()?
-        .strip_prefix("sqlite-recovery-")?;
+    let mut nonce = [0u8; 8];
+    getrandom::fill(&mut nonce).ok()?;
+    let nonce = hex::encode(nonce);
     let quarantine_id = format!("{}-{nonce}", now.format("%Y%m%dT%H%M%S%6fZ"));
     let remaining = deadline.checked_duration_since(Instant::now())?;
     let result = quarantine::quarantine(
@@ -168,35 +196,86 @@ fn attempt(home: &Path, code: &str, key: &str, deadline: Instant) -> Option<Reco
         &quarantine_id,
         &staged,
         Some(Facts::evidence_writer_failure(code, now)),
-        Some(quarantine::ExpectedStore::Key(key)),
+        Some(quarantine::ExpectedStore::Key(&key)),
         remaining,
     )
     .ok()?;
-    recovered(home, key, &result)
+    recovered(home, Some(&key), accept_healthy, result)
 }
 
 fn recovered(
     home: &Path,
-    key: &str,
-    result: &quarantine::RecoveryOutcome,
-) -> Option<RecoveredStore> {
-    let installed_key = result.verified_key.as_deref()?;
+    key: Option<&str>,
+    accept_healthy: bool,
+    result: quarantine::RecoveryOutcome,
+) -> Option<quarantine::RecoveryOutcome> {
+    result.verified_key.as_ref()?;
     let path = match result.reply["status"].as_str() {
-        Some("healthy") => home.join("guard.db"),
+        Some("healthy") if accept_healthy => home.join("guard.db"),
         Some("reinitialized" | "reinitialized_salvaged") => {
             let id = result.reply["quarantine_id"].as_str()?;
             home.join(format!("guard.db.corrupt-{id}"))
         }
         _ => return None,
     };
-    (quarantine::file_key(&path).ok().flatten().as_deref() == Some(key))
-        .then(|| RecoveredStore::from_key(installed_key))
-        .flatten()
+    (key.is_none() || quarantine::file_key(&path).ok().flatten().as_deref() == key)
+        .then_some(result)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_legacy_command_verifies_the_notice_and_recovers_keyless_corruption() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let path = home.join("guard.db");
+        super::super::Connection::open(&path)
+            .unwrap()
+            .execute_batch("CREATE TABLE example (id INTEGER)")
+            .unwrap();
+        drop(crate::hook_evidence_store_gate::hold_storage_gate(&home, Duration::ZERO).unwrap());
+        let scratch = tempfile::Builder::new()
+            .prefix("sqlite-recovery-")
+            .tempdir_in(&home)
+            .unwrap();
+        let request = |store_key: Option<&str>, accept_healthy: bool| {
+            let bytes = serde_json::to_vec(&serde_json::json!({
+                "schema": "sqlite-store-probe.v1",
+                "op": "recover_evidence",
+                "path": path,
+                "guard_home": home,
+                "staged": scratch.path().join("guard.db"),
+                "wait_seconds": 5.0,
+                "evidence_recovery": {
+                    "code": "native_guard_store_sqlite_io",
+                    "store_key": store_key,
+                    "accept_healthy": accept_healthy,
+                },
+            }))
+            .unwrap();
+            let response = super::super::run_command(bytes.as_slice()).unwrap();
+            serde_json::from_slice::<serde_json::Value>(&response).unwrap()
+        };
+        assert_eq!(request(None, false)["status"], "unverified");
+        assert_eq!(request(None, true)["status"], "healthy");
+
+        let corrupt = b"not a SQLite database";
+        std::fs::write(&path, corrupt).unwrap();
+        assert_eq!(
+            request(Some("different-store"), true)["status"],
+            "unverified"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), corrupt);
+        let outcome = request(None, false);
+        assert_eq!(outcome["status"], "reinitialized");
+        let id = outcome["quarantine_id"].as_str().unwrap();
+        assert_eq!(
+            std::fs::read(home.join(format!("guard.db.corrupt-{id}"))).unwrap(),
+            corrupt
+        );
+    }
 
     #[test]
     fn a_healthy_store_only_acknowledges_its_own_failure_notice() {

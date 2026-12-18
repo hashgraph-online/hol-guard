@@ -14,12 +14,17 @@ from typing import Literal
 
 from .sqlite_deadline_connection import connect_sqlite_with_deadline
 from .sqlite_errors import sqlite_error_is_io
-from .sqlite_tuning import sqlite_connect_timeout_seconds, sqlite_operation_deadline_monotonic
+from .sqlite_tuning import (
+    sqlite_connect_timeout_seconds,
+    sqlite_operation_deadline,
+    sqlite_operation_deadline_monotonic,
+)
 
 SQLiteStoreProbe = Literal["fatal", "healthy", "io", "unknown"]
 _PROBE_FEATURE = "native-sqlite-store-probe-v1"
 _RECOVERY_FEATURE = "native-sqlite-store-recovery-v1"
 _RECOVERY_SCHEMA_FEATURE = "native-sqlite-store-recovery-schema-v1"
+_EVIDENCE_RECOVERY_FEATURE = "native-sqlite-evidence-recovery-v1"
 _PROBE_TIMEOUT_SECONDS = 10.0
 _PROBE_STATES: dict[object, SQLiteStoreProbe] = {state: state for state in ("fatal", "healthy", "io", "unknown")}
 
@@ -150,6 +155,54 @@ def recover_sqlite_store_natively(
                 "wait_seconds": wait,
                 "op": operation,
                 "staged": str(staged.absolute()),
+            }
+
+        answer = runtime_answer(
+            _PROBE_FEATURE, "sqlite-store-probe", RequestWithFeatures(build), output_limit=4096, deadline=deadline
+        )
+    return selected, answer
+
+
+def recover_sqlite_evidence_notice(
+    guard_home: Path, code: str, store_key: str | None, *, accept_healthy: bool
+) -> tuple[bool, dict[str, object] | None]:
+    """Hand a writer notice to the native storage transaction."""
+    from .mdm.runtime_request import RequestWithFeatures, runtime_answer
+    from .sqlite_connection_cache import close_idle_store_connections
+    from .store_storage_gate import hold_storage_gate
+
+    home = guard_home.absolute()
+    path = home / "guard.db"
+    selected = False
+    deadline = time.monotonic() + _SALVAGE_TIMEOUT_SECONDS
+    operation_deadline = sqlite_operation_deadline_monotonic()
+    if operation_deadline is not None:
+        deadline = min(deadline, operation_deadline)
+
+    with ExitStack() as stack:
+
+        def build(features: tuple[str, ...]) -> dict[str, object] | None:
+            nonlocal selected
+            if _EVIDENCE_RECOVERY_FEATURE not in features:
+                return None
+            selected = True
+            with sqlite_operation_deadline(deadline):
+                if sqlite_connect_timeout_seconds() <= 0:
+                    return None
+                with hold_storage_gate(home, exclusive=False):
+                    close_idle_store_connections(path)
+                directory = stack.enter_context(TemporaryDirectory(prefix="sqlite-recovery-", dir=home))
+                wait = sqlite_connect_timeout_seconds()
+            if wait <= 0:
+                return None
+            return {
+                "schema": "sqlite-store-probe.v1",
+                "op": "recover_evidence",
+                "path": str(path),
+                "guard_home": str(home),
+                "staged": str(Path(directory) / "guard.db"),
+                "wait_seconds": wait,
+                "evidence_recovery": {"code": code, "store_key": store_key, "accept_healthy": accept_healthy},
             }
 
         answer = runtime_answer(

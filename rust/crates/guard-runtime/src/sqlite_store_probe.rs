@@ -50,8 +50,18 @@ struct Request {
     recovery_facts: Option<crate::store_quarantine_forensics::Facts>,
     #[serde(default)]
     expected_stamp: Option<[i128; 4]>,
+    #[serde(default)]
+    evidence_recovery: Option<EvidenceRecovery>,
     /// The remaining connection budget of the caller's storage operation.
     wait_seconds: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EvidenceRecovery {
+    code: String,
+    store_key: Option<String>,
+    accept_healthy: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,8 +126,9 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
         request.staged,
         request.recovery_facts,
         request.expected_stamp,
+        request.evidence_recovery,
     ) {
-        ("detail", Some(guard_home), None, None, None, None, None) => {
+        ("detail", Some(guard_home), None, None, None, None, None, None) => {
             let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
             let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
             let detail = recovery_detail(&path, &guard_home, deadline);
@@ -129,7 +140,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 "identity_stable": detail.identity_stable,
             })
         }
-        ("restore", None, Some(quarantined), None, None, None, None) => {
+        ("restore", None, Some(quarantined), None, None, None, None, None) => {
             let quarantined = absolute(&quarantined).ok_or_else(invalid)?;
             json!({"restored": restore(&path, &quarantined, PROBE_WAIT.min(wait))})
         }
@@ -141,6 +152,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
             Some(staged),
             recovery_facts,
             expected_stamp,
+            None,
         ) => {
             let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
             let staged = absolute(&staged).ok_or_else(invalid)?;
@@ -165,6 +177,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
             Some(staged),
             recovery_facts,
             Some(expected_stamp),
+            None,
         ) => {
             let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
             let staged = absolute(&staged).ok_or_else(invalid)?;
@@ -185,13 +198,40 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
             )?
             .reply
         }
-        ("resume_recovery", Some(guard_home), None, None, None, None, None) => {
+        ("resume_recovery", Some(guard_home), None, None, None, None, None, None) => {
             let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
             if path != guard_home.join("guard.db") {
                 return Err(invalid());
             }
             let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
             quarantine::resume(&guard_home, deadline)?.reply
+        }
+        (
+            "recover_evidence",
+            Some(guard_home),
+            None,
+            None,
+            Some(staged),
+            None,
+            None,
+            Some(notice),
+        ) => {
+            let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
+            let staged = absolute(&staged).ok_or_else(invalid)?;
+            if path != guard_home.join("guard.db") {
+                return Err(invalid());
+            }
+            recovery_schema::validate_staging_path(&guard_home, &staged).ok_or_else(invalid)?;
+            let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
+            evidence_recovery::recover_legacy_notice(
+                &guard_home,
+                &notice.code,
+                notice.store_key.as_deref(),
+                notice.accept_healthy,
+                deadline,
+                &staged,
+            )
+            .unwrap_or_else(|| json!({"status": "unverified"}))
         }
         _ => return Err(invalid()),
     };
