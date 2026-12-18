@@ -6,13 +6,12 @@ import io
 import json
 import tempfile
 import unittest
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from codex_plugin_scanner.guard.catalog_delivery import lifecycle
-
 from codex_plugin_scanner.guard.extension_builder import listing_cli, listing_native
 from codex_plugin_scanner.guard.extension_builder.errors import BuilderError
 from codex_plugin_scanner.guard.extension_builder.listing import listing_template
@@ -21,7 +20,9 @@ from codex_plugin_scanner.guard.extension_builder.models import Metadata
 
 class NativeListingTests(unittest.TestCase):
     def setUp(self) -> None:
-        directory = self.enterContext(tempfile.TemporaryDirectory())
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        directory = stack.enter_context(tempfile.TemporaryDirectory())
         self.package = Path(directory)
         self.metadata = Metadata("cli", "fixture-tool", "Fixture", "fixture", "Fixture", "")
         self.executable = self.package / "private-verified"
@@ -39,15 +40,15 @@ class NativeListingTests(unittest.TestCase):
             "rule_digest": "a" * 64,
             "features": [listing_native._FEATURE],
         }
-        self.enterContext(patch.object(listing_native, "_NATIVE_PACKAGE", self.package))
-        self.bound = self.enterContext(
+        stack.enter_context(patch.object(listing_native, "_NATIVE_PACKAGE", self.package))
+        self.bound = stack.enter_context(
             patch.object(
                 lifecycle,
                 "verified_packaged_runtime",
                 return_value=nullcontext((self.manifest, self.executable)),
             )
         )
-        self.spawn = self.enterContext(patch.object(listing_native, "_run_native_process"))
+        self.spawn = stack.enter_context(patch.object(listing_native, "_run_native_process"))
 
     def mark_bundled(self) -> None:
         # A marker controls presence; authority is represented only by the mocked verifier.
