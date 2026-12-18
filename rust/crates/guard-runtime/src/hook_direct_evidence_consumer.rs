@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use super::batch_outcome::{commit_while, CommittedBatch};
 use super::{acknowledge, commit_queued, note_counters, Batch, ConsumerPublication};
 use crate::hook_evidence_writer_op::{drained_fatal, drained_writer_health, DrainedWriterHealth};
-use crate::policy_store::PolicySnapshotStore;
+use crate::policy_store::{policy_store_direct_lane::DirectLaneBinding, PolicySnapshotStore};
 
 #[path = "hook_direct_evidence_consumer_health.rs"]
 mod health;
@@ -252,6 +252,31 @@ impl NativeEvidenceConsumer {
             &self.healthy_ack,
             &mut state.recovery,
             true,
+            deadline,
+        ) {
+            health::Outcome::Acknowledged(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub(super) fn recover_legacy_shutdown<'a>(
+        &self,
+        store: &PolicySnapshotStore,
+        seal: Option<&std::sync::Arc<DirectLaneBinding>>,
+        batch: &'a Batch,
+        state: &mut ConsumerState,
+        deadline: Instant,
+    ) -> Option<&'a str> {
+        let expected = batch
+            .store_fatal_check
+            .as_ref()
+            .filter(|_| batch.recover_store)?;
+        match health::recover_authorized(
+            store,
+            health::Authority::SealedLegacy(seal),
+            expected,
+            &self.healthy_ack,
+            &mut state.recovery,
             deadline,
         ) {
             health::Outcome::Acknowledged(id) => Some(id),

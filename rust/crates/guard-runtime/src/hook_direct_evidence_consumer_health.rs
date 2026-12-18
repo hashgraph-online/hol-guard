@@ -1,14 +1,14 @@
 //! Prove a healthy store before acknowledging an observed drain failure.
 
 use std::path::Path;
-use std::sync::{mpsc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::super::FatalAcknowledgement;
 use crate::hook_evidence_store_gate::{try_exclusive_storage_gate, QUARANTINE_PENDING_FILE};
 use crate::hook_evidence_writer_op::{acknowledge_current_drained_fatal, drained_fatal};
 use crate::local_store_read::STORE_FILE_NAME;
-use crate::policy_store::PolicySnapshotStore;
+use crate::policy_store::{policy_store_direct_lane::DirectLaneBinding, PolicySnapshotStore};
 use crate::sqlite_store_probe::{
     evidence_store_key, observe_store_health, recover_evidence_store,
     start_evidence_store_recovery, ObservedStoreHealth,
@@ -33,6 +33,26 @@ pub(super) struct Recovery {
     repaired: bool,
 }
 
+pub(super) enum Authority<'a> {
+    Consumer(&'a Arc<DirectLaneBinding>, bool),
+    SealedLegacy(Option<&'a Arc<DirectLaneBinding>>),
+}
+
+impl Authority<'_> {
+    fn with_current<T>(
+        &self,
+        store: &PolicySnapshotStore,
+        effect: impl FnOnce() -> T,
+    ) -> Option<T> {
+        match self {
+            Self::Consumer(binding, withdrawn) => {
+                store.with_current_evidence_consumer(binding, *withdrawn, effect)
+            }
+            Self::SealedLegacy(seal) => store.with_legacy_evidence_seal(*seal, effect),
+        }
+    }
+}
+
 pub(super) fn check_and_recover<'a>(
     store: &PolicySnapshotStore,
     publication: &str,
@@ -40,6 +60,27 @@ pub(super) fn check_and_recover<'a>(
     cached_ack: &Mutex<Option<String>>,
     recovery: &mut Option<Recovery>,
     after_withdrawal: bool,
+    deadline: Instant,
+) -> Outcome<'a> {
+    let Some(binding) = store.evidence_consumer_binding(publication, after_withdrawal) else {
+        return Outcome::Pending;
+    };
+    recover_authorized(
+        store,
+        Authority::Consumer(&binding, after_withdrawal),
+        expected,
+        cached_ack,
+        recovery,
+        deadline,
+    )
+}
+
+pub(super) fn recover_authorized<'a>(
+    store: &PolicySnapshotStore,
+    authority: Authority<'_>,
+    expected: &'a FatalAcknowledgement,
+    cached_ack: &Mutex<Option<String>>,
+    recovery: &mut Option<Recovery>,
     deadline: Instant,
 ) -> Outcome<'a> {
     if expected.epoch != store.direct_evidence().epoch {
@@ -64,12 +105,11 @@ pub(super) fn check_and_recover<'a>(
     let repaired = recovery
         .as_ref()
         .is_some_and(|worker| worker.id == expected.id && worker.repaired);
-    let first = check(
+    let first = check_authorized(
         store,
-        publication,
+        &authority,
         expected,
         cached_ack,
-        after_withdrawal,
         deadline,
         |database| {
             repaired
@@ -93,11 +133,8 @@ pub(super) fn check_and_recover<'a>(
     {
         return Outcome::Pending;
     }
-    let Some(binding) = store.evidence_consumer_binding(publication, after_withdrawal) else {
-        return Outcome::Pending;
-    };
-    let Some((code, key)) = store
-        .with_current_evidence_consumer(&binding, after_withdrawal, || {
+    let Some((code, key)) = authority
+        .with_current(store, || {
             let fatal = current_failure(home, &expected.id)?;
             Some((
                 fatal["code"].as_str()?.to_owned(),
@@ -149,19 +186,39 @@ pub(super) fn check<'a>(
     deadline: Instant,
     prove_store: impl FnOnce(&Path) -> bool,
 ) -> Outcome<'a> {
+    let Some(binding) = store.evidence_consumer_binding(publication, after_withdrawal) else {
+        return Outcome::Pending;
+    };
+    check_authorized(
+        store,
+        &Authority::Consumer(&binding, after_withdrawal),
+        expected,
+        cached_ack,
+        deadline,
+        prove_store,
+    )
+}
+
+fn check_authorized<'a>(
+    store: &PolicySnapshotStore,
+    authority: &Authority<'_>,
+    expected: &'a FatalAcknowledgement,
+    cached_ack: &Mutex<Option<String>>,
+    deadline: Instant,
+    prove_store: impl FnOnce(&Path) -> bool,
+) -> Outcome<'a> {
     if expected.epoch != store.direct_evidence().epoch || Instant::now() >= deadline {
         return Outcome::Pending;
     }
     let Ok(mut acknowledged) = cached_ack.try_lock() else {
         return Outcome::Pending;
     };
-    let Some(binding) = store.evidence_consumer_binding(publication, after_withdrawal) else {
-        return Outcome::Pending;
-    };
     let id = expected.id.as_str();
     // The previous reply can be lost after the writer's exact failure clears.
     if acknowledged.as_deref() == Some(id) {
-        return Outcome::Acknowledged(id);
+        return authority
+            .with_current(store, || Outcome::Acknowledged(id))
+            .unwrap_or(Outcome::Pending);
     }
     let home = store.guard_home();
     let matches_current = || current_failure(home, id).is_some();
@@ -178,8 +235,8 @@ pub(super) fn check<'a>(
     };
     let database = storage_home.join(STORE_FILE_NAME);
     let health = observe_store_health(&database, deadline.min(Instant::now() + CHECK_LIMIT));
-    store
-        .with_current_evidence_consumer(&binding, after_withdrawal, || {
+    authority
+        .with_current(store, || {
             if Instant::now() >= deadline {
                 return Outcome::Pending;
             }

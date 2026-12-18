@@ -72,12 +72,22 @@ fn live_health_check_only_acknowledges_the_exact_failure_on_a_healthy_store() {
 
 #[test]
 fn live_native_recovery_quarantines_only_the_current_failure() {
-    verify_native_recovery("evidence-store-native-repair", false);
+    verify_native_recovery("evidence-store-native-repair", Drain::Live);
 }
 
 #[test]
 fn shutdown_native_recovery_requires_withdrawal_before_repair_and_quiescence() {
-    verify_native_recovery("evidence-store-native-shutdown-repair", true);
+    verify_native_recovery("evidence-store-native-shutdown-repair", Drain::Shutdown);
+}
+
+#[test]
+fn candidate_shutdown_recovers_the_accepted_native_consumer_after_a_lost_reply() {
+    verify_native_recovery("evidence-store-candidate-shutdown-repair", Drain::Candidate);
+}
+
+#[test]
+fn candidate_shutdown_recovers_a_sealed_legacy_drain_after_a_lost_reply() {
+    verify_native_recovery("evidence-store-legacy-shutdown-repair", Drain::SealedLegacy);
 }
 
 #[test]
@@ -111,10 +121,22 @@ fn native_recovery_scheduler_repairs_an_idle_writer_after_publication() {
     ));
 }
 
-fn verify_native_recovery(fixture_name: &str, shutdown: bool) {
+#[derive(Clone, Copy)]
+enum Drain {
+    Live,
+    Shutdown,
+    Candidate,
+    SealedLegacy,
+}
+
+fn verify_native_recovery(fixture_name: &str, drain: Drain) {
     let fixture = managed_fixture(fixture_name);
-    let lease = bind(&fixture, FIRST);
-    write_ack(&fixture, FIRST);
+    let lease = (!matches!(drain, Drain::SealedLegacy)).then(|| {
+        let lease = bind(&fixture, FIRST);
+        write_ack(&fixture, FIRST);
+        lease
+    });
+    let shutdown = !matches!(drain, Drain::Live);
     let home = fixture.store.guard_home();
     let database = home.join(STORE_FILE_NAME);
     let corrupt = vec![b'x'; 4096];
@@ -124,26 +146,28 @@ fn verify_native_recovery(fixture_name: &str, shutdown: bool) {
     let id = fatal["id"].as_str().unwrap();
     let epoch = fixture.store.direct_evidence().epoch.as_str();
     let submit = |epoch: &str, id: &str| {
-        let request = serde_json::from_value(json!({
-            "guard_home": home,
-            "batch": {
-                "budget_ms": 2000,
-                "shutdown": shutdown,
-                "consumer": {"resident_generation": GENERATION, "publication": FIRST},
-                "store_fatal_check": {"epoch": epoch, "id": id},
-                "recover_store": true,
-            },
-        }))
-        .unwrap();
+        let mut batch = json!({"budget_ms": 2000, "shutdown": shutdown,
+            "store_fatal_check": {"epoch": epoch, "id": id}, "recover_store": true});
+        match drain {
+            Drain::Live | Drain::Shutdown => {
+                batch["consumer"] =
+                    json!({"resident_generation": GENERATION, "publication": FIRST});
+            }
+            Drain::Candidate | Drain::SealedLegacy => {
+                batch["consumer_candidates"] =
+                    json!({"resident_generation": GENERATION, "attempted": FIRST});
+            }
+        }
+        let request = serde_json::from_value(json!({"guard_home": home, "batch": batch})).unwrap();
         commit_page(&request, &fixture.store)
     };
-    let lease = if shutdown {
+    let lease = if shutdown && lease.is_some() {
         assert!(submit(epoch, id).is_err());
         fs::remove_file(ack_path(&fixture)).unwrap();
         drop(lease);
         None
     } else {
-        Some(lease)
+        lease
     };
     let request = |epoch, id| serde_json::from_slice::<Value>(&submit(epoch, id).unwrap()).unwrap();
 
@@ -181,7 +205,9 @@ fn verify_native_recovery(fixture_name: &str, shutdown: bool) {
     };
     assert_eq!(recovered["store_fatal_ack"], id);
     assert!(recovered["store_fatal"].is_null());
-    if shutdown {
+    if matches!(drain, Drain::SealedLegacy) {
+        assert_eq!(recovered["legacy_quiesced"], true);
+    } else if shutdown {
         assert_eq!(recovered["consumer"]["quiesced"], true);
     }
     assert_eq!(request(epoch, id)["store_fatal_ack"], id);

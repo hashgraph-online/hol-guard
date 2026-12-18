@@ -167,15 +167,17 @@ def test_consumer_repair_does_not_start_after_shutdown_deadline(
     assert drain._pending_store_fatal == ("e1", "fatal")
 
 
-def test_shutdown_recovery_waits_for_the_native_ack(tmp_path: Path) -> None:
+@pytest.mark.parametrize("candidate", [False, True])
+def test_shutdown_recovery_waits_for_the_native_ack(tmp_path: Path, candidate: bool) -> None:
     executable = tmp_path / "runtime"
     host = _host(tmp_path)
     publisher = _publisher(executable, native_consumer=True)
     publisher._last_runtime_status.capabilities.features.append("hook-direct-evidence-shutdown-recovery-v1")
+    if candidate:
+        publisher.direct_evidence_consumer = lambda: None
+        publisher.direct_evidence_consumer_attempt = lambda: ("fixture-attempt", 7)
     host.policy_snapshot_publisher = publisher
-    host.activity_writer = SimpleNamespace(
-        recover_drain_store_fatal=lambda *_args, **_kwargs: pytest.fail("shutdown repair escaped the resident")
-    )
+    host.activity_writer = None
     fatal = {"id": "fatal", "code": "native_guard_store_sqlite_corrupt"}
     pending = {"epoch": "e1", "id": "fatal"}
     replies = iter(
@@ -194,6 +196,7 @@ def test_shutdown_recovery_waits_for_the_native_ack(tmp_path: Path) -> None:
     drain = ResidentEvidenceDrain(host, transport=lambda: (executable, client))
     assert drain.stop(timeout_seconds=1.0)
     assert all(request["shutdown"] for request in requests)
+    assert all(("consumer_candidates" in request) == candidate for request in requests)
     assert [request.get("store_fatal_check") for request in requests] == [None, pending, pending]
     assert [request.get("recover_store") for request in requests] == [None, True, True]
     assert all(request["observation"]["health"]["native_check"] for request in requests)

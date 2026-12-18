@@ -16,8 +16,8 @@ WINDOWS_EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-windows-v1"
 EVIDENCE_HEALTH_FEATURE = "hook-direct-evidence-health-v1"
 EVIDENCE_HEALTH_ACK_FEATURE = "hook-direct-evidence-health-ack-v1"
 _EVIDENCE_RECOVERY_FEATURE = "hook-direct-evidence-recovery-v1"
-_EVIDENCE_SCHEDULED_RECOVERY_FEATURE = "hook-direct-evidence-scheduled-recovery-v1"
-_EVIDENCE_SHUTDOWN_RECOVERY_FEATURE = "hook-direct-evidence-shutdown-recovery-v1"
+EVIDENCE_SCHEDULED_RECOVERY_FEATURE = "hook-direct-evidence-scheduled-recovery-v1"
+EVIDENCE_SHUTDOWN_RECOVERY_FEATURE = "hook-direct-evidence-shutdown-recovery-v1"
 _EVIDENCE_OBSERVATION_FEATURE = "hook-direct-evidence-observation-v1"
 _EVIDENCE_HEALTH_TRANSITION_FEATURE = "hook-direct-evidence-health-transition-v1"
 _EVIDENCE_POLL_FEATURE = "hook-direct-evidence-poll-v1"
@@ -177,20 +177,21 @@ class ResidentEvidenceDrain:
         scheduled_recovery = (
             not shutdown
             and consumer is not None
-            and self._supports_feature(executable, _EVIDENCE_SCHEDULED_RECOVERY_FEATURE)
+            and self._supports_feature(executable, EVIDENCE_SCHEDULED_RECOVERY_FEATURE)
         )
-        health_handoff = not scheduled_recovery and self._supports_health_handoff(executable)
+        native_shutdown_recovery = (
+            shutdown
+            and requires_consumer_proof
+            and self._supports_feature(executable, EVIDENCE_SHUTDOWN_RECOVERY_FEATURE)
+        )
+        health_handoff = not scheduled_recovery and (
+            native_shutdown_recovery or self._supports_health_handoff(executable)
+        )
         ack = self._store_fatal_ack if health_handoff else None
         native_health_ack = (
             health_handoff
             and requires_consumer_proof
             and self._supports_feature(executable, EVIDENCE_HEALTH_ACK_FEATURE)
-        )
-        native_shutdown_recovery = (
-            shutdown
-            and consumer is not None
-            and attempted is None
-            and self._supports_feature(executable, _EVIDENCE_SHUTDOWN_RECOVERY_FEATURE)
         )
         native_health = native_health_ack and (not shutdown or native_shutdown_recovery)
         check = self._pending_store_fatal if native_health_ack and ack is None else None
@@ -504,6 +505,8 @@ __all__ = [
     "EVIDENCE_BATCH_FEATURE",
     "EVIDENCE_CONSUMER_FEATURE",
     "EVIDENCE_HEALTH_FEATURE",
+    "EVIDENCE_SCHEDULED_RECOVERY_FEATURE",
+    "EVIDENCE_SHUTDOWN_RECOVERY_FEATURE",
     "WINDOWS_EVIDENCE_CONSUMER_FEATURE",
     "ResidentEvidenceDrain",
 ]
