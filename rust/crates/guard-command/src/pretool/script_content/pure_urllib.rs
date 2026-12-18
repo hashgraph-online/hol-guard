@@ -1,9 +1,10 @@
 //! `urllib.parse` and `urllib.error` only parse strings and define
 //! exceptions; they open no connection. Their names, as a module path or as
 //! `from urllib import parse`, are set aside so the `urllib` client name no
-//! longer reads as network use. So is a `socket` module that is imported only
-//! to call `socket.gethostname()`, which reads the local host name and opens
-//! no connection either.
+//! longer reads as network use. So is a `socket` module that is used only for
+//! `socket.gethostname()`, its address family constants (`AF_INET`) and its
+//! address conversions (`inet_pton`), none of which opens a connection:
+//! `boltons.urlutils` imports `socket` just to parse IPv6 hosts.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -31,10 +32,40 @@ static SOCKET_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)((?:^|[;:])[ \t]*import[ \t]+)socket([ \t]*(?:$|;|#))").unwrap()
 });
 
-/// `socket.gethostname(`, not reached through another name
-/// (`x.socket.gethostname(`).
-static SOCKET_HOSTNAME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(^|[^\w.])socket\.gethostname\(").unwrap());
+/// `socket` functions that read the host name or convert an address. They
+/// count only where called, so `f = socket.gethostname` still counts as an
+/// ordinary use of the module.
+const PURE_SOCKET_CALLS: &str = "gethostname|inet_pton|inet_ntop|inet_aton|inet_ntoa";
+/// `socket` constants that name an address family.
+const PURE_SOCKET_CONSTANTS: &str = "AF_INET6|AF_INET|AF_UNSPEC";
+
+/// A call of a pure `socket` function or a family constant, as
+/// `socket.<name>`, not reached through another name (`x.socket.inet_pton(`).
+static SOCKET_PURE_USE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"(^|[^\w.])socket\.((?:{PURE_SOCKET_CALLS})\(|(?:{PURE_SOCKET_CONSTANTS})\b)"
+    ))
+    .unwrap()
+});
+
+/// `from socket import inet_pton, AF_INET6`, also in parentheses across
+/// lines, with only pure names and no alias, at the start of a line (indented
+/// in a `try:` block too) or after `;` or the `:` of an inline block.
+static SOCKET_PURE_FROM: LazyLock<Regex> = LazyLock::new(|| {
+    let name = format!("(?:{PURE_SOCKET_CALLS}|{PURE_SOCKET_CONSTANTS})");
+    Regex::new(&format!(
+        r"(?m)((?:^|[;:])[ \t]*from[ \t]+)socket([ \t]+import[ \t]+(?:{name}(?:[ \t]*,[ \t]*{name})*|\(\s*{name}(?:\s*,\s*{name})*\s*,?\s*\))[ \t]*(?:$|;|#))"
+    ))
+    .unwrap()
+});
+
+/// A pure name used on its own, as `from socket import` leaves it.
+static BARE_PURE_USE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"(^|[^\w.])(?:(?:{PURE_SOCKET_CALLS})\(|(?:{PURE_SOCKET_CONSTANTS})\b)"
+    ))
+    .unwrap()
+});
 
 static SOCKET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bsocket\b").unwrap());
 
@@ -141,7 +172,7 @@ pub(super) fn set_aside_named(code: &str) -> Cow<'_, str> {
     if !code.is_ascii() {
         return code.into();
     }
-    let code = set_aside_hostname_socket(code);
+    let code = set_aside_pure_socket(code);
     if !URLLIB.is_match(&code) {
         return code;
     }
@@ -162,31 +193,38 @@ pub(super) fn set_aside_named(code: &str) -> Cow<'_, str> {
     renamed.into_owned().into()
 }
 
-/// `code` with a `socket` module renamed when it calls `socket.gethostname(`
-/// and every other mention is a plain `import socket`, or `code` itself when
-/// it makes no such call (a bare import still counts as network use) or any
-/// other mention remains: an alias, a `from socket import`, or any other
-/// attribute such as `socket.create_connection`.
-fn set_aside_hostname_socket(code: &str) -> Cow<'_, str> {
-    if !SOCKET_HOSTNAME.is_match(code)
-        || !executable_text(code).is_some_and(|text| SOCKET_HOSTNAME.is_match(&text))
-    {
+/// `code` with a `socket` module renamed when the code it runs uses it, and
+/// every other mention in that code is a plain `import socket` or a
+/// `from socket import` of pure names. A bare import with no such use still
+/// counts as network use, as does any other mention in code: an alias, an
+/// imported name outside the pure ones, or any other attribute such as
+/// `socket.create_connection`. Mentions in strings and comments are not run,
+/// and reaching code through a string needs a dynamic lookup, which
+/// [`set_aside`] checks before this.
+fn set_aside_pure_socket(code: &str) -> Cow<'_, str> {
+    let Some(text) = executable_text(code) else {
+        return code.into();
+    };
+    let imported_use = SOCKET_PURE_FROM.is_match(&text)
+        && BARE_PURE_USE.is_match(&SOCKET_PURE_FROM.replace_all(&text, ""));
+    if !SOCKET_PURE_USE.is_match(&text) && !imported_use {
         return code.into();
     }
     let mut renamed = code.to_owned();
     // A terminating `;` belongs to one match, as for `from urllib import`.
     for _ in 0..MAX_PASSES {
-        let next = SOCKET_IMPORT.replace_all(&renamed, "${1}socket_hostname${2}");
+        let next = SOCKET_IMPORT.replace_all(&renamed, "${1}socket_pure${2}");
+        let next = SOCKET_PURE_FROM.replace_all(&next, "${1}socket_pure${2}");
         if next == renamed {
             break;
         }
         renamed = next.into_owned();
     }
-    let renamed = SOCKET_HOSTNAME.replace_all(&renamed, "${1}socket_hostname.gethostname(");
-    if SOCKET.is_match(&renamed) {
-        return code.into();
+    let renamed = SOCKET_PURE_USE.replace_all(&renamed, "${1}socket_pure.${2}");
+    match executable_text(&renamed) {
+        Some(left) if !SOCKET.is_match(&left) => renamed.into_owned().into(),
+        _ => code.into(),
     }
-    renamed.into_owned().into()
 }
 
 #[cfg(test)]

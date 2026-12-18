@@ -140,3 +140,46 @@ fn a_socket_used_only_for_the_host_name_names_no_client() {
         assert!(python_names_network(code), "{code:?}");
     }
 }
+
+/// `boltons.urlutils` imports `socket` only for `AF_INET`, `AF_INET6` and
+/// `inet_pton`, to tell IPv6 hosts apart; a doctest that called into it was
+/// held for review as a script that uses the network. Address family
+/// constants and address conversions open no connection, so `socket` used
+/// only for them names no client. Any other use still counts, and so does a
+/// `from socket import` of a pure name the code never uses.
+#[test]
+fn a_socket_used_only_for_address_helpers_names_no_client() {
+    use super::super::python_names_network;
+    for code in [
+        "import socket\nprint(socket.inet_pton(socket.AF_INET6, '::1'))\n",
+        concat!(
+            "import re\nimport socket\n\n",
+            "try:\n    from socket import inet_pton\nexcept ImportError:\n    inet_pton = None\n\n",
+            "def parse_host(host):\n",
+            "    \"\"\"Parse a host.\n\n    >>> parse_host('[::1]') == (socket.AF_INET6, '::1')\n",
+            "    True\n\n    Uses :mod:`socket` constants.\n    \"\"\"\n",
+            "    if ':' in host:\n        inet_pton(socket.AF_INET6, host)\n",
+            "        return socket.AF_INET6, host\n",
+            "    return socket.AF_INET, host\n",
+        ),
+        "from socket import inet_aton\nprint(inet_aton('127.0.0.1'))\n",
+        "from socket import (\n    AF_INET,\n    inet_ntop,\n)\nprint(inet_ntop(AF_INET, b'\\x7f\\0\\0\\1'))\n",
+        "import socket\nfamily = socket.AF_UNSPEC  # any family\n",
+    ] {
+        assert!(!python_network(code), "{code:?}");
+        assert!(!python_names_network(code), "{code:?}");
+    }
+    for code in [
+        "from socket import inet_pton\n",
+        "from socket import inet_pton as p\nprint(p(2, '::1'))\n",
+        "from socket import inet_pton, socket\nprint(inet_pton(2, '1.2.3.4'))\n",
+        "import socket\nf = socket.inet_pton\n",
+        "import socket\nh = socket.AF_INET\ns = socket.socket(socket.AF_INET)\n",
+        "import socket\nsocket.inet_pton(socket.AF_INET, h)\nsocket.getaddrinfo(h, 80)\n",
+        "import socket\nh = socket.AF_INET6\nv = getattr(o, a)\n",
+    ] {
+        let named = !code.contains("getattr");
+        assert!(python_network(code), "{code:?}");
+        assert_eq!(python_names_network(code), named, "{code:?}");
+    }
+}

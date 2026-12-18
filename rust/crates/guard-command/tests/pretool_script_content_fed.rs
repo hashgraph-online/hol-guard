@@ -163,3 +163,62 @@ fn a_fed_probe_printing_through_an_imported_sys_keeps_the_sandbox() {
     let result = fixture.classify("omp", walked);
     assert_eq!(result.reason_code, REVIEW, "{}", result.reason);
 }
+
+/// Inline source that calls into a local URL library is routed on what the
+/// library names. `boltons.urlutils` imports `socket` only for its address
+/// family constants and `inet_pton`, which open no connection, so a doctest
+/// probe of `quote_path_part` runs in the sandbox instead of waiting for
+/// review. The same library opening a connection with `socket` keeps it.
+#[cfg(unix)]
+#[test]
+fn an_inline_probe_importing_an_address_helper_socket_library_keeps_the_sandbox() {
+    let fixture = Fixture::new();
+    fixture.write("src/pkg/__init__.py", "");
+    let library = |tail: &str| {
+        format!(
+            concat!(
+                "import re\n",
+                "import socket\n",
+                "\n",
+                "try:\n",
+                "    from socket import inet_pton\n",
+                "except ImportError:\n",
+                "    inet_pton = None\n",
+                "\n",
+                "def quote_path_part(text):\n",
+                "    return re.sub(' ', '%20', text)\n",
+                "\n",
+                "def parse_host(host):\n",
+                "    \"\"\"Return a :mod:`socket` family constant and the host.\"\"\"\n",
+                "    if ':' in host:\n",
+                "        inet_pton(socket.AF_INET6, host)\n",
+                "        return socket.AF_INET6, host\n",
+                "    return socket.AF_INET, host\n",
+                "{}"
+            ),
+            tail
+        )
+    };
+    fixture.write("src/pkg/urlutils.py", &library(""));
+    let command =
+        "python3 -c \"from src.pkg.urlutils import quote_path_part; print(repr(quote_path_part('a b')))\"";
+    for harness in ["omp", "claude-code", "codex"] {
+        let result = fixture.classify(harness, command);
+        assert_eq!(
+            result.minimum_action, "sandbox-required",
+            "{harness}: {}: {}",
+            result.reason_code, result.reason
+        );
+        assert!(
+            !result.reason.contains("uses the network"),
+            "{harness}: {}",
+            result.reason
+        );
+    }
+    fixture.write(
+        "src/pkg/urlutils.py",
+        &library("\ndef ping(host):\n    return socket.create_connection((host, 80))\n"),
+    );
+    let result = fixture.classify("omp", command);
+    assert_eq!(result.reason_code, REVIEW, "{}", result.reason);
+}
