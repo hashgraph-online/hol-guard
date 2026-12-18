@@ -225,6 +225,7 @@ export function ContextWorkspacesPanel({ ready, waking = false, generation, dirt
       maxActiveWorkspaces={maxActiveWorkspaces}
       active={scopes.filter((scope) => !scope.revoked).map((scope) => scope.workspace)} onGrant={grant} /> : null}
     <ContextAgentsPanel ready={ready} enabled={agentsAllowed} dirty={dirty} generation={generation} scopes={scopes} gate={gate}
+      managing={busy} maxActiveWorkspaces={maxActiveWorkspaces} onRemove={(id) => manage("revoke", id)} onRefresh={refreshScopes}
       sharingAllowed={sharingAllowed} onGranted={(scope) => setScopes((values) => [...values, scope])} />
   </div>;
 }

@@ -49,6 +49,60 @@ test("pairing a second connection uses the full project listing after a new gran
     .toEqual([grant.scope_id, grant.scope_id]);
 });
 
+for (const limit of [1, 2]) {
+  test("pairing explains capacity and preserves the selected project at limit " + limit, async ({ page, baseURL }) => {
+    const calls = await fixture(page, true, true, true, false, true, limit);
+    const workspace = "/Projects/team";
+    const project = { workspace, policy_revision: "a".repeat(64), retained_contexts: 0, revoked: false, sources: [],
+      sharing: { mode: "shared_broker", client_lease_seconds: 300, notes: { read: false, propose: false, documents: 0, revision: null } } };
+    const scopes = [{ ...project, app: "dashboard", scope_id: "scope:dashboard" },
+      { ...project, app: "cursor", scope_id: "scope:cursor" }].slice(0, limit);
+    const removed: string[] = [];
+    const respond = (result: unknown) => ({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result } });
+    await page.route("**/v1/context-assistance/workspace", async route => {
+      const agent_sessions = [{ session_id: "new", phase: "pending", scope_id: null, expires_in_seconds: 200 }];
+      await route.fulfill(respond(route.request().postDataJSON().input.action === "list_agents" ? { agent_sessions } : { scopes }));
+    });
+    await page.route("**/v1/context-assistance/workspace-access", async route => {
+      const { input } = route.request().postDataJSON();
+      expect(input).toEqual({ action: "revoke", scope_id: "scope:cursor" });
+      removed.push(input.scope_id);
+      scopes.pop();
+      await route.fulfill(respond({ revoked: true, scope_id: input.scope_id }));
+    });
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.goto(`/cigar?guardDaemon=${baseURL}&section=access`);
+    const panel = page.getByRole("region", { name: "App connection new" });
+    await chooseMenuOption(panel.getByRole("combobox", { name: "Which project?" }), workspace);
+    const app = panel.getByRole("combobox", { name: "Which app is this?" });
+    await chooseMenuOption(app, "cline");
+    const warning = panel.getByText(/A new app needs its own slot/);
+    await expect(warning).toBeVisible();
+    if (limit === 1) {
+      await expect(panel).toContainText("Custom limits");
+      await expect(panel.getByText("Review removal")).toHaveCount(0);
+      return;
+    }
+    await chooseMenuOption(app, "cursor");
+    await expect(warning).toHaveCount(0);
+    await chooseMenuOption(app, "cline");
+    const review = panel.getByText("Review removal of Cursor");
+    await review.click();
+    const remove = panel.getByRole("button", { name: "Remove this entry" });
+    await expect(remove).toBeVisible();
+    expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await review.click();
+    expect(removed).toEqual([]);
+    await review.click();
+    await remove.click();
+    await expect(warning).toHaveCount(0);
+    expect(removed).toEqual(["scope:cursor"]);
+    await panel.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Connect this app" })).toContainText(workspace);
+    expect(calls.some(call => call.path.endsWith("/workspace-grant"))).toBe(false);
+  });
+}
+
 for (const shared of [true, false]) {
   test("pairing reviews saved app access and binds approval to the grant, sharing " + shared, async ({ page, baseURL }) => {
     const calls = await fixture(page, true, true, true, false, true);
