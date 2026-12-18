@@ -15,16 +15,24 @@ from typing import Any, Literal
 from ..checks.skill_security import resolve_skill_security_context
 from ..models import ScanOptions, Severity
 from ..trust_instruction_scoring import InstructionTrustInput, instruction_trust_input, legacy_instruction_domain
-from ..trust_mcp_scoring import build_mcp_domain, build_mcp_surface_domain
+from ..trust_mcp_scoring import (
+    McpSurfaceFacts,
+    build_mcp_domain,
+    build_mcp_surface_domain_from_facts,
+    mcp_surface_facts,
+)
 from ..trust_models import TrustDomainScore
 from ..trust_plugin_scoring import build_plugin_domain
 from ..trust_skill_scoring import build_skill_domain
+from .aibom_mcp_surface_runtime import mcp_surface_claims_home
 from .native_context import _native_runtime_status_memo
 from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 from .trust_metadata_boundary import separate_untrusted_adapter_trust_metadata
 
 _INSTRUCTION_TRUST_FEATURE = "aibom-instruction-trust-claims-v2"
 _MAX_INSTRUCTION_BYTES = 256 * 1024
+# Must match the dedicated aibom-mcp-surface-trust-claims-v1 arm.
+_MAX_MCP_SURFACE_LABEL_BYTES = 512
 
 _INVENTORY_TRUST_SCAN_OPTIONS = ScanOptions(cisco_skill_scan="off")
 
@@ -108,6 +116,15 @@ def apply_local_trust_metadata(
             workspace_dir=workspace_dir,
         )
     instruction: InstructionTrustInput | None = None
+    mcp_surface: McpSurfaceFacts | None = None
+    mcp_surface_home: Path | None = None
+    if isinstance(domain, McpSurfaceFacts):
+        if _bounded_mcp_surface_label(domain.name):
+            mcp_surface_home = mcp_surface_claims_home()
+        if mcp_surface_home is None:
+            domain = build_mcp_surface_domain_from_facts(domain)
+        else:
+            mcp_surface, domain = domain, None
     if isinstance(domain, InstructionTrustInput):
         if _supports_native_instruction_trust(domain):
             instruction, domain = domain, None
@@ -131,7 +148,7 @@ def apply_local_trust_metadata(
         cisco_runs=cisco_runs,
         workspace_dir=workspace_dir,
     )
-    if domain is None and instruction is None and not cisco_layers and security is None:
+    if domain is None and instruction is None and mcp_surface is None and not cisco_layers and security is None:
         return enriched
 
     try:
@@ -139,19 +156,32 @@ def apply_local_trust_metadata(
             captured_at=captured_at,
             domain=domain,
             instruction=instruction,
+            mcp_surface=mcp_surface,
+            mcp_surface_home=mcp_surface_home,
             cisco_layers=cisco_layers,
             security=security,
         )
     except NativeRunnerAuthorityError:
         # One item's claims never abort the inventory; it ships without them.
         return enriched
-    if domain is not None or (instruction is not None and isinstance(claims["resolution"], dict)):
+    if (
+        domain is not None
+        or mcp_surface is not None
+        or (instruction is not None and isinstance(claims["resolution"], dict))
+    ):
         enriched["trustResolution"] = claims["resolution"]
     if claims["local_security"] is not None:
         enriched["localSecurity"] = claims["local_security"]
     if claims["layers"]:
         enriched["trustLayers"] = claims["layers"]
     return enriched
+
+
+def _bounded_mcp_surface_label(label: str) -> bool:
+    try:
+        return len(label.encode("utf-8")) <= _MAX_MCP_SURFACE_LABEL_BYTES
+    except UnicodeEncodeError:
+        return False
 
 
 def _supports_native_instruction_trust(facts: InstructionTrustInput) -> bool:
@@ -188,6 +218,8 @@ def _native_trust_claims(
     captured_at: str,
     domain: TrustDomainScore | None,
     instruction: InstructionTrustInput | None = None,
+    mcp_surface: McpSurfaceFacts | None = None,
+    mcp_surface_home: Path | None = None,
     cisco_layers: list[dict[str, object]] | None = None,
     security: dict[str, object] | None = None,
 ) -> dict[str, Any]:
@@ -203,7 +235,23 @@ def _native_trust_claims(
     if instruction is not None:
         kind = "aibom_instruction_trust_claims"
         args["instruction"] = {**asdict(instruction), "term_text": _instruction_term_text(instruction.text)}
-    answer = native_runner_authority(kind, args)
+    if mcp_surface is not None:
+        if mcp_surface_home is None or domain is not None or instruction is not None:
+            raise NativeRunnerAuthorityError("native_runner_authority_result_invalid")
+        args.pop("domain")
+        args["surface"] = mcp_surface.to_wire()
+        answer = native_runner_authority("aibom_mcp_surface_trust_claims", args, guard_home=mcp_surface_home)
+        resolution = answer.get("resolution")
+        metadata = resolution.get("metadata") if isinstance(resolution, dict) else None
+        if (
+            set(answer) != {"schema", "layers", "local_security", "resolution"}
+            or answer.get("schema") != "guard.aibom-mcp-surface-claims-result.v1"
+            or not isinstance(metadata, dict)
+            or metadata.get("trustDomain") != "mcp"
+        ):
+            raise NativeRunnerAuthorityError("native_runner_authority_result_invalid")
+    else:
+        answer = native_runner_authority(kind, args)
     if not isinstance(answer.get("layers"), list) or not all(key in answer for key in ("resolution", "local_security")):
         raise NativeRunnerAuthorityError("native_runner_authority_result_invalid")
     return answer
@@ -406,7 +454,7 @@ def _local_trust_domain_for_artifact(
     item_kind: InventoryItemKind,
     metadata: dict[str, object],
     workspace_dir: Path | None,
-) -> TrustDomainScore | InstructionTrustInput | None:
+) -> TrustDomainScore | InstructionTrustInput | McpSurfaceFacts | None:
     trust_root = _trust_root_for_artifact(artifact, item_kind=item_kind, workspace_dir=workspace_dir)
     if trust_root is None:
         return None
@@ -425,14 +473,14 @@ def _local_trust_domain_for_artifact(
                     return instruction_trust_input(file_path, role="skill_file", item_kind="skill")
         return None
     if item_kind == "mcp_server":
-        return build_mcp_domain(trust_root, ()) or build_mcp_surface_domain(
+        return build_mcp_domain(trust_root, ()) or mcp_surface_facts(
             name=getattr(artifact, "name", None),
             command=getattr(artifact, "command", None),
             url=getattr(artifact, "url", None),
             transport=getattr(artifact, "transport", None),
         )
     if item_kind == "mcp_tool":
-        return build_mcp_surface_domain(
+        return mcp_surface_facts(
             name=str(metadata.get("toolName") or metadata.get("title") or ""),
             command=_metadata_string(metadata, "serverCommand"),
             url=_metadata_string(metadata, "serverUrl"),
