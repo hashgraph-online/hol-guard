@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use super::{
     bounded_probe, canonical_parent_path, observe_store_health, recovery_detail, regular_identity,
-    suffixed, usable_identity, Connection, ObservedStoreHealth, OpenFlags, State,
+    suffixed, usable_identity, Connection, ObservedStoreHealth, OpenFlags, ReadIdentity, State,
 };
 use crate::hook_evidence_store_gate::{
     hold_recovery_storage_gate, open_storage_file, try_recovery_storage_gate,
@@ -27,16 +27,17 @@ const REPLACEMENT_FILE: &str = "guard.db.recovery-replacement";
 const PLAN_LIMIT: u64 = 4096;
 const PLAN_VERSION: u8 = 1;
 
-pub(super) fn resume(guard_home: &Path) -> Result<Value, String> {
+pub(super) fn resume(guard_home: &Path, deadline: Instant) -> Result<Value, String> {
     let Ok(_gate) = try_recovery_storage_gate(guard_home) else {
         return Ok(json!({"status": "gate_unavailable"}));
     };
     let source = guard_home.join("guard.db");
-    match reconcile(guard_home)
+    match reconcile(guard_home, deadline)
         .map_err(|_| "sqlite_store_quarantine_reconcile_failed".to_owned())?
     {
         Reconciled::Installed(plan) => Ok(installed(&plan)),
-        Reconciled::Quarantined(plan) => install(guard_home, &source, plan),
+        Reconciled::Quarantined(plan) => install(guard_home, &source, plan, deadline),
+        Reconciled::AwaitingValidation => Ok(json!({"status": "unproven"})),
         Reconciled::Ready => Ok(json!({"status": "ready"})),
     }
 }
@@ -46,7 +47,7 @@ pub(super) fn quarantine(
     quarantine_id: &str,
     staged: &Path,
     recovery_facts: Option<Facts>,
-    expected_stamp: Option<[i128; 4]>,
+    expected_store: Option<ExpectedStore<'_>>,
     wait: Duration,
 ) -> Result<Value, String> {
     if !quarantine_id_is_valid(quarantine_id) {
@@ -60,23 +61,29 @@ pub(super) fn quarantine(
     };
     let source = guard_home.join("guard.db");
     let target = guard_home.join(format!("guard.db.corrupt-{quarantine_id}"));
-    let interrupted =
-        reconcile(guard_home).map_err(|_| "sqlite_store_quarantine_reconcile_failed".to_owned())?;
+    let interrupted = reconcile(guard_home, deadline)
+        .map_err(|_| "sqlite_store_quarantine_reconcile_failed".to_owned())?;
     match interrupted {
         Reconciled::Installed(previous) => return Ok(installed(&previous)),
-        Reconciled::Quarantined(plan) => return install(guard_home, &source, plan),
+        Reconciled::Quarantined(plan) => return install(guard_home, &source, plan, deadline),
+        Reconciled::AwaitingValidation => return Ok(json!({"status": "unproven"})),
         Reconciled::Ready => {}
     }
     if Instant::now() >= deadline {
         return Ok(json!({"status": "unproven"}));
     }
-    if let Some(expected) = expected_stamp {
-        let fingerprint = regular_identity(&source)
+    let matches_expected = |identity: &ReadIdentity| match &expected_store {
+        Some(ExpectedStore::Stamp(stamp)) => identity.stamp[..4] == *stamp,
+        Some(ExpectedStore::Key(key)) => file_key_for(identity) == *key,
+        None => true,
+    };
+    if expected_store.is_some()
+        && !regular_identity(&source)
             .flatten()
-            .map(|identity| identity.stamp);
-        if fingerprint.is_none_or(|stamp| stamp[..4] != expected) {
-            return Ok(json!({"status": "changed"}));
-        }
+            .as_ref()
+            .is_some_and(matches_expected)
+    {
+        return Ok(json!({"status": "changed"}));
     }
     if prepared_replacement(guard_home, staged, deadline).is_none() {
         return Ok(json!({"status": "replacement_unavailable"}));
@@ -84,6 +91,14 @@ pub(super) fn quarantine(
     planned_moves(&source, &target)
         .map_err(|_| "sqlite_store_quarantine_preflight_failed".to_owned())?;
     let identity = usable_identity(&source);
+    if expected_store.is_some()
+        && !identity
+            .as_ref()
+            .and_then(|files| files[0].as_ref())
+            .is_some_and(matches_expected)
+    {
+        return Ok(json!({"status": "changed"}));
+    }
     let proof = recovery_detail(&source, guard_home, deadline);
     if !proof.proven_unusable {
         // A read-only WAL probe can create empty sidecars. Confirm health with
@@ -147,7 +162,7 @@ pub(super) fn quarantine(
         .and_then(|()| sync_directory(guard_home))
         .map_err(|_| "sqlite_store_quarantine_stage_failed".to_owned())?;
     move_store(&moves).map_err(|_| "sqlite_store_quarantine_move_failed".to_owned())?;
-    install(guard_home, &source, plan)
+    install(guard_home, &source, plan, deadline)
 }
 
 fn publishable_replacement(home: &Path, staged: &Path, deadline: Instant) -> Option<String> {
@@ -197,7 +212,12 @@ fn prepared_replacement(home: &Path, staged: &Path, deadline: Instant) -> Option
     Some(key)
 }
 
-fn install(home: &Path, source: &Path, mut plan: MovePlan) -> Result<Value, String> {
+fn install(
+    home: &Path,
+    source: &Path,
+    mut plan: MovePlan,
+    deadline: Instant,
+) -> Result<Value, String> {
     let journal_error = |_| "sqlite_store_quarantine_journal_failed".to_owned();
     sync_directory(home).map_err(journal_error)?;
     let staged = home.join(REPLACEMENT_FILE);
@@ -206,15 +226,32 @@ fn install(home: &Path, source: &Path, mut plan: MovePlan) -> Result<Value, Stri
     }
     rename_no_replace(&staged, source)
         .map_err(|_| "sqlite_store_quarantine_install_failed".to_owned())?;
-    finish_install(home, source, &mut plan).map_err(journal_error)?;
-    Ok(installed(&plan))
+    if finish_install(home, source, &mut plan, deadline).map_err(journal_error)? {
+        Ok(installed(&plan))
+    } else {
+        Ok(json!({"status": "unproven"}))
+    }
 }
 
-fn finish_install(home: &Path, source: &Path, plan: &mut MovePlan) -> io::Result<()> {
+fn finish_install(
+    home: &Path,
+    source: &Path,
+    plan: &mut MovePlan,
+    deadline: Instant,
+) -> io::Result<bool> {
+    // Keep the identity-bound plan until this exact replacement opens and
+    // passes SQLite's health check under the recovery gate. Retrying does
+    // not need to stage a new database or move the original again.
+    if bounded_probe(source, deadline, Duration::ZERO) != State::Healthy
+        || Instant::now() >= deadline
+        || file_key(source)? != plan.replacement
+    {
+        return Ok(false);
+    }
     record_outcome(home, plan);
     finish_plan(home)?;
     plan.wal_enable_failed = enable_replacement_wal(source).is_none();
-    Ok(())
+    Ok(true)
 }
 
 /// Only change the published file's identity after the plan is durably gone.
@@ -337,12 +374,13 @@ enum Reconciled {
     Ready,
     Quarantined(MovePlan),
     Installed(MovePlan),
+    AwaitingValidation,
 }
 
 /// Reconcile an interrupted move while the exclusive gate is held. A database
 /// at the active name rolls its moved sidecars back. A database at the target
 /// name commits the move only when every original sidecar is already there.
-fn reconcile(home: &Path) -> io::Result<Reconciled> {
+fn reconcile(home: &Path, deadline: Instant) -> io::Result<Reconciled> {
     let pending = match open_storage_file(&home.join(PENDING_FILE), false) {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Reconciled::Ready),
@@ -397,8 +435,11 @@ fn reconcile(home: &Path) -> io::Result<Reconciled> {
         if file_key(&home.join(REPLACEMENT_FILE))?.is_some() {
             return Err(ErrorKind::InvalidData.into());
         }
-        finish_install(home, &source, &mut plan)?;
-        return Ok(Reconciled::Installed(plan));
+        return if finish_install(home, &source, &mut plan, deadline)? {
+            Ok(Reconciled::Installed(plan))
+        } else {
+            Ok(Reconciled::AwaitingValidation)
+        };
     }
     if committed {
         return Ok(Reconciled::Quarantined(plan));
@@ -417,17 +458,24 @@ fn reconcile(home: &Path) -> io::Result<Reconciled> {
     Ok(Reconciled::Ready)
 }
 
-fn file_key(path: &Path) -> io::Result<Option<String>> {
+pub(super) enum ExpectedStore<'a> {
+    Stamp([i128; 4]),
+    Key(&'a str),
+}
+
+pub(crate) fn file_key(path: &Path) -> io::Result<Option<String>> {
     let identity = regular_identity(path).ok_or(ErrorKind::InvalidData)?;
-    Ok(identity.map(|identity| {
-        #[cfg(windows)]
-        let key = identity.file_id.to_hex();
-        #[cfg(not(windows))]
-        let key = format!("{}:{}", identity.stamp[0], identity.stamp[1]);
-        // Renaming may change ctime. Size and mtime remain tied to the
-        // bytes examined before the move.
-        format!("{key}:{}:{}", identity.stamp[2], identity.stamp[3])
-    }))
+    Ok(identity.as_ref().map(file_key_for))
+}
+
+fn file_key_for(identity: &ReadIdentity) -> String {
+    #[cfg(windows)]
+    let key = identity.file_id.to_hex();
+    #[cfg(not(windows))]
+    let key = format!("{}:{}", identity.stamp[0], identity.stamp[1]);
+    // Renaming may change ctime. Size and mtime remain tied to the
+    // bytes examined before the move.
+    format!("{key}:{}:{}", identity.stamp[2], identity.stamp[3])
 }
 
 fn finish_plan(home: &Path) -> io::Result<()> {
