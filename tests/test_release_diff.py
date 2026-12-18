@@ -11,6 +11,7 @@ from codex_plugin_scanner.release_diff import build_release_diff
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.scanner import scan_plugin
 from tests.release_diff_fixture import release_payload as _payload
+from tests.release_diff_fixture import snapshot
 
 
 def test_release_diff_reports_findings_score_and_capability_changes() -> None:
@@ -75,10 +76,9 @@ def test_release_diff_keeps_missing_capabilities_unknown() -> None:
 @pytest.mark.parametrize("static_baseline", [False, True])
 def test_release_diff_keeps_capability_changes_unknown_across_observation_modes(static_baseline):
     static = _payload(revision="static", score=80, findings=[], capabilities=[])
-    static["universal"]["capabilitySnapshot"]["declared"] = ["tools:fixture-reader"]
+    static["universal"]["capabilitySnapshot"] = snapshot([], ["tools:fixture-reader"])
     verified = _payload(revision="verified", score=80, findings=[], capabilities=["transport:stdio"])
-    verified["universal"]["capabilitySnapshot"]["declared"] = ["tools:fixture-reader"]
-    verified["universal"]["capabilitySnapshot"]["stdioDiscoveryVerified"] = True
+    verified["universal"]["capabilitySnapshot"] = snapshot(["transport:stdio"], ["tools:fixture-reader"])
     current, baseline = (verified, static) if static_baseline else (static, verified)
 
     diff = build_release_diff(current, baseline)
@@ -90,7 +90,8 @@ def test_release_diff_keeps_capability_changes_unknown_across_observation_modes(
 def test_release_diff_withholds_private_legacy_declarations(label: str) -> None:
     baseline = _payload(revision="old", score=80, findings=[], capabilities=[])
     current = _payload(revision="new", score=80, findings=[], capabilities=[])
-    baseline["universal"]["capabilitySnapshot"]["declared"] = [label]
+    baseline["universal"]["capabilitySnapshot"] = snapshot([], [label])
+    current["universal"]["capabilitySnapshot"] = snapshot([], ["tools:fixture-reader"])
 
     for left, right in ((current, baseline), (baseline, current)):
         diff = build_release_diff(left, right)
@@ -114,8 +115,8 @@ def test_private_observations_are_never_reported_as_changes() -> None:
 def test_release_diff_compares_two_declared_only_snapshots():
     baseline = _payload(revision="old", score=80, findings=[], capabilities=[])
     current = _payload(revision="new", score=80, findings=[], capabilities=[])
-    baseline["universal"]["capabilitySnapshot"]["declared"] = ["tools:fixture-reader"]
-    current["universal"]["capabilitySnapshot"]["declared"] = ["tools:fixture-search"]
+    baseline["universal"]["capabilitySnapshot"] = snapshot([], ["tools:fixture-reader"])
+    current["universal"]["capabilitySnapshot"] = snapshot([], ["tools:fixture-search"])
 
     diff = build_release_diff(current, baseline)
 
@@ -142,7 +143,7 @@ def test_release_diff_compares_two_declared_only_snapshots():
 def test_release_diff_does_not_report_capability_changes_from_incomplete_discovery(partial_baseline, evidence):
     complete = _payload(revision="complete", score=80, findings=[], capabilities=["capability:tools"])
     partial = _payload(revision="partial", score=80, findings=[], capabilities=[])
-    partial["universal"]["capabilitySnapshot"]["declared"] = ["declared:configuration"]
+    partial["universal"]["capabilitySnapshot"] = snapshot([], ["declared:configuration"])
     partial["universal"]["evidence"] = [evidence]
     current, baseline = (complete, partial) if partial_baseline else (partial, complete)
 

@@ -38,6 +38,7 @@ LANE_GATED = {
     "pi-exact-continuation",
     "cross-platform",
     "windows-native-runtime",
+    "windows-installed-discovery",
     "windows-shim-admin",
     "windows-packaged-daemon",
     "macos-native-runtime",
@@ -216,6 +217,22 @@ def test_python_plan_allows_platform_and_contract_provider_skips(gate: dict) -> 
         PLAN_PLATFORM_REQUIRED="false",
         PLAN_CONTRACT_ONLY="false",
     )
+
+
+@pytest.mark.parametrize("result", ["skipped", "failure", "cancelled", None])
+def test_full_plan_requires_installed_windows_discovery(gate: dict, result: str | None) -> None:
+    needs = _results(False)
+    if result is None:
+        needs.pop("windows-installed-discovery")
+    else:
+        needs["windows-installed-discovery"]["result"] = result
+    assert not _passes(gate, needs, False)
+
+
+def test_python_plan_can_skip_installed_windows_discovery(gate: dict) -> None:
+    needs = _results(False)
+    needs["windows-installed-discovery"]["result"] = "skipped"
+    assert _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false")
 
 
 def test_data_only_plan_allows_python_focused_to_skip(gate: dict) -> None:
