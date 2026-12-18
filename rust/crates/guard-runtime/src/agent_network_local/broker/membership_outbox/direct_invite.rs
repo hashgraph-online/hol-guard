@@ -174,13 +174,17 @@ fn encrypted_invitation_survives_restart_and_requires_confirmed_join() {
     invite["confirmed_owner_fingerprint_sha256"] = invite["owner_fingerprint_sha256"].clone();
     let mut guest_grant =
         read_grant(&mut EncryptedFileSecretStore::new(home), &grant.runtime_id).unwrap();
-    guest_grant.relay_uaid = Some("uaid:aid:other".into());
     let mut store = EncryptedFileSecretStore::new(guest.path());
+    guest_grant.relay_uaid = Some(address.into());
+    guest_grant.runtime_id = "368d96d2-ae26-44f9-a97d-18948313609d".into();
     store_grant(&mut store, &guest_grant).unwrap();
     relay_worker::record_membership_runtime(guest.path(), &guest_grant.runtime_id).unwrap();
-    assert_eq!(core::join_enabled(guest.path(), &invite).0, 409);
-    guest_grant.relay_uaid = Some(address.into());
-    store_grant(&mut store, &guest_grant).unwrap();
+    store_grant(&mut store, &grant).unwrap();
+    relay_worker::record_membership_runtime(guest.path(), &grant.runtime_id).unwrap();
+    let (code, error) = core::join_enabled(guest.path(), &invite);
+    assert_eq!(code, 409);
+    assert_eq!(error["error"], "network_reply_profile_mismatch");
+    relay_worker::record_membership_runtime(guest.path(), &guest_grant.runtime_id).unwrap();
     for field in ["device", "owner", "recipient", "signature"] {
         let mut altered = invite.clone();
         altered["reply_route"][field] = json!("uaid:aid:other");

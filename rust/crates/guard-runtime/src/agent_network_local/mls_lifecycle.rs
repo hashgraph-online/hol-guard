@@ -369,16 +369,14 @@ pub(crate) fn join_material(
             return Err(invalid());
         }
         // Never silently switch profiles while accepting an addressed invitation.
-        let local = super::broker::membership_outbox::attach_invited_peer(
+        super::broker::membership_outbox::attach_invited_peer(
             home,
             state,
             network_id,
             &route.device,
             &route.owner,
+            Some(&route.recipient),
         )?;
-        if local.as_deref() != Some(route.recipient.as_str()) {
-            return Err((409, json!({"error":"network_reply_profile_mismatch"})));
-        }
     }
     let remaining = Zeroizing::new(
         member

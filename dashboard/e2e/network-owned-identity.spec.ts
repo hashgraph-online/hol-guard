@@ -139,7 +139,7 @@ test("free lookup can retry, page and distinguish names without buying", async (
   expect(calls).toEqual([]);
 });
 
-for (const outcome of ["success", "blur", "lost", "changed", "wrong runtime", "invalid status", "uncertain"]) test(`link and connect an owned identity without a purchase (${outcome})`, async ({ page }) => {
+for (const outcome of ["success", "reconnect", "blur", "lost", "changed", "wrong runtime", "invalid status", "uncertain"]) test(`link and connect an owned identity without a purchase (${outcome})`, async ({ page }) => {
   const lost = outcome === "lost";
   await page.setViewportSize({ width: 375, height: 800 });
   const { calls, openTab } = await openNetwork(page, "manual");
@@ -171,7 +171,7 @@ for (const outcome of ["success", "blur", "lost", "changed", "wrong runtime", "i
     expect(body).toEqual({ intent_id, quote_id: null, ...(body.check_link ? { check_link: true } : {}) });
     if (!linked) return route.fulfill({ json: { runtime_id: null, confirmed: true, expired: false } });
     const runtime_id = outcome === "changed" ? "42987862-f629-46d6-8242-66e7d74a8584" : runtimeId;
-    const connected = outcome === "invalid status" ? "false" : false;
+    const connected = outcome === "invalid status" ? "false" : outcome === "reconnect";
     return route.fulfill({ json: { runtime_id, confirmed: true, expired: !lost, connected } });
   });
   let pairAttempts = 0;
@@ -197,7 +197,7 @@ for (const outcome of ["success", "blur", "lost", "changed", "wrong runtime", "i
   await expect(panel.getByText(/No credits will be spent/)).toBeVisible();
   expect(calls).toEqual([]);
   await panel.getByRole("button", { name: "Link and connect for free" }).click();
-  if (outcome === "success") {
+  if (outcome === "success" || outcome === "reconnect") {
     await expect(panel.getByText(/Agent connected/)).toBeVisible();
     expect(calls).toEqual([{ action: "pair", body: { intent_id, runtime_id: runtimeId } }]);
     expect(await page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBeNull();

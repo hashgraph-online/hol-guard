@@ -181,7 +181,7 @@ pub(in super::super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, V
         if !group.contains_peer(peer.as_bytes()) {
             return (400, json!({"error":"network_membership_recipient_invalid"}));
         }
-        match attach_invited_peer(home, &mut state, &network_id, peer, uaid) {
+        match attach_invited_peer(home, &mut state, &network_id, peer, uaid, None) {
             Err(answer) => return answer,
             Ok(None) => (),
             Ok(Some(owner)) => {

@@ -15,6 +15,7 @@ pub(in crate::agent_network_local) fn attach_invited_peer(
     network_id: &str,
     peer: &str,
     uaid: &str,
+    expected_local: Option<&str>,
 ) -> Result<Option<String>, (u16, Value)> {
     let existing = state
         .networks
@@ -26,6 +27,9 @@ pub(in crate::agent_network_local) fn attach_invited_peer(
         None => preferred_addressed_grant(home, state),
     }
     .ok_or_else(|| failure(409, "broker_pairing_required"))?;
+    if expected_local.is_some() && grant.relay_uaid.as_deref() != expected_local {
+        return Err(failure(409, "network_reply_profile_mismatch"));
+    }
     let network = state
         .networks
         .iter_mut()

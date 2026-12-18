@@ -1,4 +1,8 @@
-import { fetchWithGuardAuth, type AgentNetworkJoinInvite } from "./guard-api";
+import { fetchWithGuardAuth, type AgentNetworkJoinInvite as ManualInvite } from "./guard-api";
+
+type AgentNetworkJoinInvite = ManualInvite & {
+  reply_route?: { device: string; owner: string; recipient: string; signature: string };
+};
 
 export class NetworkInviteRejected extends Error {}
 export class NetworkInviteProfileMismatch extends Error {}
@@ -14,7 +18,7 @@ const inviteFields = {
   mls_welcome: 128 * 1024,
   mls_ratchet_tree: 128 * 1024,
   mls_material_signature: 128,
-} satisfies Record<keyof Omit<AgentNetworkJoinInvite, "reply_route">, number>;
+} satisfies Record<keyof ManualInvite, number>;
 
 function validFields(value: unknown, limits: Record<string, number>): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;

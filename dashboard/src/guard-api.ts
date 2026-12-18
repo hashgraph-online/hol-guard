@@ -2598,7 +2598,6 @@ export type AgentNetworkInvite = {
 };
 
 export type AgentNetworkJoinInvite = AgentNetworkInvite & {
-  reply_route?: { device: string; owner: string; recipient: string; signature: string };
   mls_welcome: string;
   mls_ratchet_tree: string;
   mls_material_signature: string;

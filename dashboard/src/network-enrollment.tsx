@@ -204,13 +204,12 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
     if (verified.confirmed !== true || verified.cancelled || verified.runtime_id !== target.runtime_id || !target.uaid ||
       (verified.connected !== undefined && typeof verified.connected !== "boolean"))
       throw new NetworkSelectionChanged();
-    if (!verified.connected) {
-      const paired = await connectAgentNetworkEnrollment(receipt.intent_id, target.runtime_id, replacement);
-      if (version !== enrollmentVersion || needsPairCheck()) return;
-      if (paired.state !== "paired" || paired.runtime_id !== target.runtime_id || paired.relay_uaid !== target.uaid)
-        throw new NetworkSelectionChanged();
-      if (paired.journal_pending) { reload(); return; }
-    }
+    // An explicit Connect also selects an already paired profile for invitations.
+    const paired = await connectAgentNetworkEnrollment(receipt.intent_id, target.runtime_id, replacement);
+    if (version !== enrollmentVersion || needsPairCheck()) return;
+    if (paired.state !== "paired" || paired.runtime_id !== target.runtime_id || paired.relay_uaid !== target.uaid)
+      throw new NetworkSelectionChanged();
+    if (paired.journal_pending) { reload(); return; }
     if (!remember()) setError("Connected. Guard could not remove the receipt from this tab.");
     setRuntime(undefined);
     setSaved(undefined);
