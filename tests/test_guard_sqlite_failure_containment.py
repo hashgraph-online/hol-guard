@@ -173,9 +173,8 @@ def test_evidence_recovery_dispatches_with_a_pending_journal(tmp_path: Path, mon
     monkeypatch.setattr(runtime_request, "runtime_answer", answer)
     monkeypatch.setattr(sqlite_connection_cache, "close_idle_store_connections", closed.append)
     corruption_code = "native_guard_store_sqlite_corrupt"
-    assert recover_sqlite_evidence_notice(
-        tmp_path, corruption_code, fixture_identity, accept_healthy=True
-    ) == (True, {"status": "reinitialized"})
+    result = recover_sqlite_evidence_notice(tmp_path, corruption_code, fixture_identity, accept_healthy=True)
+    assert result == (True, {"status": "reinitialized"})
     assert not pending.exists()
 
 
