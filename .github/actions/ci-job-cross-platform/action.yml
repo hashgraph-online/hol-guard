@@ -156,3 +156,10 @@ runs:
       uv pip install --no-deps --target $env:HOL_GUARD_PI_TEST_WHEEL_ROOT $wheel
       $env:PYTHONPATH = $env:HOL_GUARD_PI_TEST_WHEEL_ROOT
       uv run --no-sync python -m pytest tests/test_pi_windows_packaged_recovery.py --tb=short
+  - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    if: runner.os == 'Windows'
+    with:
+      name: windows-installed-discovery-wheel
+      path: ${{ runner.temp }}/hol-guard-pi-recovery-native-wheel/hol_guard-*-win_amd64.whl
+      if-no-files-found: error
+      retention-days: 1

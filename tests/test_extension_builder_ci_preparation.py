@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import runpy
 import shutil
 import subprocess
 import sys
@@ -10,7 +11,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-
 from scripts import refresh_extension_artifacts as refresh
 from scripts.ci import detect_pending_extension_regen as detector
 from tests.support.ci_workflow import expand_ci_job_actions
@@ -369,3 +369,30 @@ def test_native_builds_stage_shared_trust_before_compilation(workflow_name, job_
         assert "if" not in steps[trust]
         assert "continue-on-error" not in steps[trust]
     assert "continue-on-error" not in steps[setup]
+
+
+def test_installed_windows_discovery_shards_cover_each_fixture_once():
+    verifier = ROOT / "scripts/ci/verify_extension_builder_install.py"
+    shards = runpy.run_path(str(verifier))["DISCOVERY_SHARDS"]
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    job = jobs["windows-installed-discovery"]
+    assert list(shards) == job["strategy"]["matrix"]["discovery-shard"]
+    assert job["needs"] == ["plan", "cross-platform"]
+    required = next(job for job in jobs.values() if job.get("name") == "hol-guard / required")
+    assert "windows-installed-discovery" in required["needs"]
+    labels = [label for members in shards.values() for label in members]
+    assert len(labels) == len(set(labels))
+    assert set(labels) == {
+        "cli",
+        "help",
+        "click",
+        "oclif-colon",
+        "oclif-space",
+        "mcp",
+        "cli-schema",
+        "click-shape",
+        "mcp-shape",
+        "mcp-replay-binding",
+        "large-transport",
+    }
+    assert "mcp-replay-binding" in shards["mcp"]

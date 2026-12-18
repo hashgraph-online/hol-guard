@@ -1,0 +1,233 @@
+import hashlib
+import io
+import json
+import shutil
+import sys
+from contextlib import redirect_stderr, redirect_stdout
+from importlib import import_module
+from pathlib import Path
+from unittest.mock import patch
+
+def milestone(phase, state):
+    print(f"discovery probe: {phase} {state}", file=sys.stderr, flush=True)
+
+
+milestone("imports", "start")
+from codex_plugin_scanner.cli import main
+
+discovery = import_module("codex_plugin_scanner.guard.extension_builder.discover")
+discovery_native = import_module("codex_plugin_scanner.guard.extension_builder.discovery_native")
+offline_authoring_native = import_module("codex_plugin_scanner.guard.extension_builder.offline_authoring_native")
+milestone("imports", "done")
+root = Path(sys.argv[1])
+universal = sys.argv[2] == "universal"
+selected = json.loads(sys.argv[3])
+completed = set()
+
+
+def included(label):
+    return selected is None or label in selected
+sys.argv[0] = "hol-guard"
+if not Path(discovery.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()):
+    raise AssertionError("Discovery probe did not import the isolated wheel")
+if universal:
+    from codex_plugin_scanner.guard.extension_builder.native_source_compiler import (
+        _COMPILER_NAME, _MANIFEST_NAME, _NATIVE_PACKAGE,
+    )
+    for name in (_MANIFEST_NAME, _COMPILER_NAME, "runtime-manifest.json"):
+        try:
+            (_NATIVE_PACKAGE / name).lstat()
+        except FileNotFoundError:
+            continue
+        raise AssertionError("Universal wheel unexpectedly contains a packaged runtime")
+
+def run(args, route):
+    stdout, stderr = io.StringIO(), io.StringIO()
+    argv = ["extensions", "generate", *args, "--json"]
+    with redirect_stdout(stdout), redirect_stderr(stderr):
+        if route == "native":
+            with (
+                patch.object(discovery, "_discover_python", side_effect=AssertionError("Native discovery fell back")),
+                patch.object(discovery, "native_discover", wraps=discovery.native_discover) as dispatched,
+            ):
+                code = main(argv)
+            if dispatched.call_count != 1:
+                raise AssertionError("Expected one real bundled discovery dispatch")
+        elif route == "compatibility-oracle":
+            # This branch creates same-version Python reference bytes only.
+            with patch.object(discovery, "native_discover", return_value=None):
+                code = main(argv)
+        else:
+            # Actual product route, not a mock response. Fresh MCP must not
+            # enter the native adapter; on the universal wheel replay may
+            # probe capability but can only use Python after package absence.
+            is_fresh_mcp = args[:2] == ["--from", "mcp"]
+            if not is_fresh_mcp and not universal:
+                raise AssertionError("Unexpected request for installed Python routing")
+            with (
+                patch.object(discovery, "_discover_python", wraps=discovery._discover_python) as legacy,
+                patch.object(
+                    discovery_native, "offline_authoring_answer", wraps=discovery_native.offline_authoring_answer,
+                ) as transport,
+                patch.object(
+                    offline_authoring_native, "_run_native_process",
+                    side_effect=AssertionError("Compatibility discovery started a native process"),
+                ),
+            ):
+                code = main(argv)
+            if legacy.call_count != 1 or transport.call_count != (0 if is_fresh_mcp else 1):
+                raise AssertionError("Installed Python discovery selected the wrong transport route")
+    return code, stdout.getvalue(), stderr.getvalue()
+
+def files(directory):
+    return {p.relative_to(directory).as_posix(): p.read_bytes()
+            for p in directory.rglob("*") if p.is_file()}
+
+def compare(adapter, source, target, flags, route, expected_error=None):
+    original = source.read_bytes()
+    args = ["--from", adapter, "--input", str(source), "--output", str(target), *flags]
+    milestone(f"{adapter}-reference", "start")
+    expected = run(args, "compatibility-oracle" if route == "native" else "python")
+    milestone(f"{adapter}-reference", "done")
+    code, stdout, _ = expected
+    if expected_error is not None:
+        if code != 2 or json.loads(stdout)["error"]["code"] != expected_error or target.exists():
+            raise AssertionError(f"{adapter}: compatibility result did not match the refusal contract")
+        if route == "native":
+            milestone(f"{adapter}-native-refusal", "start")
+            if run(args, "native") != expected or target.exists():
+                raise AssertionError(f"{adapter}: native refusal changed diagnostics or output")
+            milestone(f"{adapter}-native-refusal", "done")
+        if source.read_bytes() != original:
+            raise AssertionError(f"{adapter}: refusal changed its source input")
+        return json.loads(stdout)["error"]
+    if code != 0 or not target.is_dir():
+        raise AssertionError(f"{adapter}: compatibility generation failed")
+    before = files(target)
+    if "discovery.json" not in before:
+        raise AssertionError(f"{adapter}: missing discovery snapshot")
+    if route == "native":
+        shutil.rmtree(target)
+        milestone(f"{adapter}-native", "start")
+        if run(args, "native") != expected or files(target) != before:
+            raise AssertionError(f"{adapter}: native discovery changed CLI output or kit bytes")
+        milestone(f"{adapter}-native", "done")
+    if source.read_bytes() != original:
+        raise AssertionError(f"{adapter}: discovery changed its input")
+    return before
+
+def hashes(contents):
+    return {name: hashlib.sha256(content).hexdigest() for name, content in contents.items()}
+
+def write(label, data):
+    p = root / f"{label}.input"
+    payload = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode("utf-8")
+    p.write_bytes(payload)
+    return p
+
+fixtures = [
+    ("cli", "cli", {"schemaVersion":"guard.cli-surface.v1","commands":[{"path":["docs","show"],
+        "description":"Read a café note."},{"path":["docs","list"]}]}, []),
+    ("help", "help", b"Usage: fixture-docs COMMAND\r\n\r\nCommands:\r\n  list  List notes\r\n", []),
+    ("click", "click", {"command":{"params":[],"commands":{"list":{"params":[]}}}}, []),
+    ("oclif-colon", "oclif", {"commands":{"docs:show":{"aliases":["docs:read"]},"docs:list":{}}},
+        ["--topic-separator", "colon"]),
+    ("oclif-space", "oclif", {"commands":{"docs:show":{"aliases":["docs:read"]},"docs:list":{}}},
+        ["--topic-separator", "space"]),
+    ("mcp", "mcp", {"tools":[{"name":"list_notes","inputSchema":{"type":"object",
+        "properties":{"sample":{"type":"integer","default":7**255}}},"annotations":{"readOnlyHint":True}}]}, []),
+]
+ident = ["--slug", "fixture-docs", "--publisher", "fixture", "--homepage", "https://example.test/guide"]
+cli_flags = [*ident, "--executable", "fixture-docs"]
+mcp_flags = [*ident, "--launcher", "npx", "--package", "@example/fixture-docs"]
+report = []
+refusals = [
+    ("cli-schema", "cli", {"schemaVersion":"fixture.unsupported.v1","commands":[]}, cli_flags, "cli_surface"),
+    ("click-shape", "click", {"command":{"commands":{}}}, cli_flags, "click_shape"),
+    ("mcp-shape", "mcp", {"tools":[{"name":"list_notes","inputSchema":{"type":"array"}}]}, mcp_flags, "mcp_schema"),
+]
+for label, adapter, data, flags in fixtures:
+    if not included(label) or (universal and adapter != "mcp"):
+        continue
+    src = write(label, data)
+    kit = root / f"{label}-kit"
+    fresh_route = "python" if adapter == "mcp" else "native"
+    replay_route = "python" if universal else "native"
+    contents = compare(adapter, src, kit, [*(mcp_flags if adapter == "mcp" else cli_flags), *flags], fresh_route)
+    replay = compare("snapshot", kit / "discovery.json", root / f"{label}-replay", [], replay_route)
+    if replay != contents:
+        raise AssertionError(f"{adapter}: replay changed the kit bytes")
+    report.append({
+        "example": label, "adapter": adapter, "files": len(contents),
+        "freshRoute": fresh_route, "replayRoute": replay_route,
+        "fileSha256": hashes(contents), "replayFileSha256": hashes(replay),
+    })
+    completed.add(label)
+    if adapter == "mcp":
+        altered = json.loads(contents["discovery.json"])
+        altered["digest"] = "0" * 64
+        refusals.append(("mcp-replay-binding", "snapshot", altered, [], "discovery_digest"))
+
+matched_refusals = {}
+for label, adapter, data, flags, code in refusals:
+    if not included(label) or (universal and adapter not in ("mcp", "snapshot")):
+        continue
+    route = "python" if universal or adapter == "mcp" else "native"
+    matched_refusals[label] = compare(adapter, write(label, data), root / f"{label}-kit", flags, route, code)
+    completed.add(label)
+result = {"examples": report, "matchedRefusals": matched_refusals}
+if not universal and included("large-transport"):
+    # Exercise the installed request and reply pipes independently of the kit
+    # compiler. Inventory sizes are documented; padding is a harmless label.
+    from codex_plugin_scanner.guard.extension_builder.io import MAX_INPUT_BYTES, canonical_json
+    from codex_plugin_scanner.guard.extension_builder.models import Metadata
+
+    inventory = {
+        "schemaVersion": "guard.cli-surface.v1",
+        "flags": [f"--flag-{index:03}-" + "x" * 53 for index in range(128)],
+        "commands": [{"path": [f"docs-{index}"]} for index in range(256)],
+    }
+    inventory["commands"][0]["description"] = ""
+    compact = lambda row: json.dumps(row, separators=(",", ":")).encode("ascii")
+    inventory["commands"][0]["description"] = "x" * (MAX_INPUT_BYTES - len(compact(inventory)))
+    raw = compact(inventory)
+    if len(raw) != MAX_INPUT_BYTES:
+        raise AssertionError("Discovery fixture did not fill its documented input budget")
+    source = write("large-discovery", raw)
+    metadata = Metadata(
+        "cli", "fixture-docs", "Fixture Docs", "fixture", "Fixture",
+        "https://example.test/guide", executable="fixture-docs",
+    )
+    milestone("large-reference", "start")
+    with patch.object(discovery, "native_discover", return_value=None):
+        expected = discovery.discover("cli", source, metadata)
+    milestone("large-reference", "done")
+    caps = []
+    run_native = offline_authoring_native._run_native_process
+
+    def track_process(path, args, **kwargs):
+        output = run_native(path, args, **kwargs)
+        if args == ("extension-discovery",) and output is not None:
+            caps.append((kwargs["output_limit"], len(output.encode("utf-8"))))
+        return output
+
+    milestone("large-native", "start")
+    with (
+        patch.object(discovery, "_discover_python", side_effect=AssertionError("Large native discovery fell back")),
+        patch.object(offline_authoring_native, "_run_native_process", side_effect=track_process),
+    ):
+        actual = discovery.discover("cli", source, metadata)
+    if len(caps) != 1 or not MAX_INPUT_BYTES < caps[0][1] <= caps[0][0]:
+        raise AssertionError("Large inventory did not exercise the bounded native reply pipe")
+    rendered = canonical_json(actual.to_dict()).encode("utf-8")
+    if rendered != canonical_json(expected.to_dict()).encode("utf-8") or source.read_bytes() != raw:
+        raise AssertionError("Large installed native discovery changed the snapshot or input")
+    milestone("large-native", "done")
+    result["largeTransport"] = {
+        "inputBytes": len(raw), "replyBytes": caps[0][1],
+        "snapshotSha256": hashlib.sha256(rendered).hexdigest(),
+    }
+    completed.add("large-transport")
+if selected is not None and completed != set(selected):
+    raise AssertionError("Installed discovery shard did not exercise its entire fixture set")
+print(json.dumps(result))
