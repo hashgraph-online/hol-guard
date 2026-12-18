@@ -394,14 +394,7 @@ fn client_request_with_deadline_inner(
     let request_result = observe(Phase::ClientSpawnWait, || {
         start_wait::wait_for_response(&mut spawned, deadline, ask_owner)
     });
-    // The child may already have accepted evidence. Leave it running to drain
-    // its queue and preserve the terminal delivery outcome for the caller.
-    if preserve_evidence_owner
-        && matches!(&request_result, Err(error) if error == super::EVIDENCE_SUBMISSION_UNCERTAIN)
-    {
-        return request_result;
-    }
-    start_wait::finish_request(request_result, || {
+    start_wait::finish_request(request_result, preserve_evidence_owner, || {
         containment::abort_spawned_managed(
             &mut spawned,
             &scope,

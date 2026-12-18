@@ -3,9 +3,10 @@
 use std::time::Instant;
 
 use super::{containment, CLIENT_RETRY_DELAY};
+use crate::managed_resident::EVIDENCE_SUBMISSION_UNCERTAIN;
 
 /// Wait for an authenticated response, not for a child that has already exited.
-/// Errors still pass through the caller's identity-bound generation cleanup.
+/// The caller finishes the request and decides whether to clean up the child.
 pub(super) fn wait_for_response(
     child: &mut containment::SpawnedManaged,
     deadline: Instant,
@@ -16,14 +17,18 @@ pub(super) fn wait_for_response(
     })
 }
 
-/// Finish the caller's spawn attempt. Successful replies need no cleanup;
-/// failed replies keep their original error only when cleanup proves containment.
+/// Preserve a writer that may have accepted evidence before losing its reply.
+/// Other failed requests retain their error after successful cleanup.
 pub(super) fn finish_request(
     request_result: Result<Vec<u8>, String>,
+    preserve_evidence_owner: bool,
     cleanup: impl FnOnce() -> Result<(), String>,
 ) -> Result<Vec<u8>, String> {
     match request_result {
         Ok(response) => Ok(response),
+        Err(error) if preserve_evidence_owner && error == EVIDENCE_SUBMISSION_UNCERTAIN => {
+            Err(error)
+        }
         Err(error) => {
             cleanup()?;
             Err(error)
@@ -210,7 +215,7 @@ mod tests {
             // Synchronize the fixture, avoiding a scheduler-dependent exit race.
             assert!(!child.wait().unwrap().success());
             let request_result = wait_for_response(&mut child, deadline(), || Ok(None));
-            let result = finish_request(request_result, || {
+            let result = finish_request(request_result, false, || {
                 containment::abort_spawned_managed(
                     &mut child,
                     scope,
@@ -235,6 +240,7 @@ mod tests {
         let mut cleanups = 0;
         let result = finish_request(
             Err("native_resident_managed_exit_failed".to_owned()),
+            true,
             || {
                 cleanups += 1;
                 Ok(())
@@ -247,9 +253,27 @@ mod tests {
     /// A valid response must not tear down the resident that supplied it.
     #[test]
     fn caller_returns_success_without_cleanup() {
-        let result = finish_request(Ok(b"authenticated response".to_vec()), || {
+        let result = finish_request(Ok(b"authenticated response".to_vec()), false, || {
             panic!("successful requests must not clean up the resident")
         });
         assert_eq!(result.unwrap(), b"authenticated response");
+    }
+
+    #[test]
+    fn cold_writer_keeps_running_after_accepting_evidence_without_a_reply() {
+        let mut submissions = 0;
+        let request_result = wait_with(
+            deadline(),
+            || {
+                submissions += 1;
+                Err(EVIDENCE_SUBMISSION_UNCERTAIN.to_owned())
+            },
+            || panic!("uncertain delivery must end startup polling"),
+        );
+        let result = finish_request(request_result, true, || {
+            panic!("the newly started writer must stay alive to drain its queue")
+        });
+        assert_eq!(result.unwrap_err(), EVIDENCE_SUBMISSION_UNCERTAIN);
+        assert_eq!(submissions, 1);
     }
 }
