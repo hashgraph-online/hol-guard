@@ -304,8 +304,9 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
             Ok(publication_repair_plan::verify_before(args, &ask))
         }
         "publication_repair_publish" if flag("prepare_inverse") => {
-            Ok(publication_repair_publish::dispatch(args, &ask))
+            Ok(publication_repair_publish::dispatch(args, &ask, false))
         }
+        "publication_repair_apply" => Ok(publication_repair_publish::dispatch(args, &ask, true)),
         "journal" => journal::dispatch(args),
         op if op.starts_with("owned_") => owned_ops::dispatch(op, args, &ask.budget),
         op @ ("lease_acquire" | "lease_release" | "lease_check") => lease::dispatch(op, args),
