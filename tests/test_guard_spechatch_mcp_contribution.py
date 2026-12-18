@@ -21,7 +21,7 @@ _MANIFEST = Path(__file__).resolve().parents[1] / "contributions/mcp-servers/mcp
 _CATALOG_ID = "command.mcp-spechatch"
 
 
-@pytest.mark.parametrize("review_tool", ("spechatch_verify", "spechatch_healthcheck"))
+@pytest.mark.parametrize("review_tool", ("spechatch_verify", "spechatch_doctor"))
 def test_spechatch_tool_review_requires_local_opt_in(
     mcp_policy_delivery, monkeypatch: pytest.MonkeyPatch, review_tool: str
 ) -> None:
@@ -33,9 +33,15 @@ def test_spechatch_tool_review_requires_local_opt_in(
     assert payload["trustClass"] == "external"
     assert payload["activation"] == "opt-in"
     assert all(row["state"] != "allow" for row in payload["tools"])
-    for tool in (review_tool, "spechatch_security_scan", "spechatch_test_run", "unlisted_future_tool"):
+    for tool in (
+        review_tool,
+        "spechatch_security",
+        "spechatch_spec_lifecycle",
+        "spechatch_test_run",
+        "unlisted_future_tool",
+    ):
         assert mcp_tool_state(payload, tool) == "review"
-    for tool in ("spechatch_context", "spechatch_list_specs"):
+    for tool in ("spechatch_context", "spechatch_epic"):
         assert mcp_tool_state(payload, tool) == "inherit"
 
     identity = build_mcp_server_identity(

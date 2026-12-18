@@ -19,6 +19,15 @@ def _case():
     return next(item for item in load_catalog() if item.id == PLAN_READS_CASE)
 
 
+def test_markdown_discovery_rejects_an_unfiltered_glob() -> None:
+    case = next(item for item in load_catalog() if item.id == "omp-note-markdown-discovery")
+    root = "{{home}}/.codex/plans/"
+    glob = {"id": "g", "name": "glob", "args": {"path": root + "*.md"}, "is_error": False}
+    note = _read("acme-plan-todo.md", root=root)
+    assert native_tools_scope_error(case, [glob, note], {}) is None
+    assert native_tools_scope_error(case, [{**glob, "args": {"path": root + "*"}}, note], {})
+
+
 def test_note_glob_requires_exact_discovery_and_read() -> None:
     case = next(item for item in load_catalog() if item.id == "omp-note-glob-discovery")
     glob = {"id": "g", "name": "glob", "args": {"path": "{{home}}/.codex/plans/acme-plan-*.md"}, "is_error": False}

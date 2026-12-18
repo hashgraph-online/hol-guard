@@ -14,7 +14,7 @@ use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
-use super::{hook_scheduler, network, NativeReads, ReadConfig};
+use super::{hook_scheduler, network, NativeReads, ReadConfig, HEALTH_STORE_BUSY_MS};
 
 /// `GUARD_DAEMON_COMPATIBILITY_VERSION`.
 const COMPATIBILITY_VERSION: i64 = 2;
@@ -25,8 +25,6 @@ const CONTROL_LIMIT: u64 = 8;
 const CRITICAL_LIMIT: u64 = 8;
 /// `REPAIR_SELF_CHECK_KEY`, which the worker host publishes its last run to.
 const REPAIR_SELF_CHECK_KEY: &str = "daemon_repair_self_check_status";
-/// How long each details read waits for a locked store.
-const HEALTH_STORE_BUSY_MS: u64 = 200;
 
 /// The details body, or `None` before the daemon has published its state,
 /// when the request is left to the daemon's refusal path.
