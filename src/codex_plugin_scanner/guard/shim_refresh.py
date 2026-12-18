@@ -31,8 +31,7 @@ def refresh_stale_harness_shims(
     workspaces = {
         harness: workspace
         for install in managed_installs or ()
-        if isinstance(harness := install.get("harness"), str)
-        and isinstance(workspace := install.get("workspace"), str)
+        if isinstance(harness := install.get("harness"), str) and isinstance(workspace := install.get("workspace"), str)
     }
     try:
         result = ask_managed("shim_refresh", context, [], actor="harness-shim.install", workspaces=workspaces)
