@@ -348,7 +348,7 @@ mod tests {
             let _ = finished.send(());
             recovered
         });
-        let call = super::super::call_body(
+        let call = crate::daemon_edge::library::call_body(
             "hook.dispatch_evidence",
             &json!({"method": "submit_post_tool_activity", "fields": {
                 "harness": "codex", "event": "PostToolUse", "payload": {},
