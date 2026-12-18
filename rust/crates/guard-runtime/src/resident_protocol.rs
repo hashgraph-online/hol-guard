@@ -38,7 +38,6 @@ use guard_contracts::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-// Keep the resident protocol call sites and approval contract tokens stable.
 pub(crate) use crate::resident_ops::evaluate_resident_bytes;
 
 pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
