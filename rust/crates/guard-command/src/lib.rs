@@ -340,6 +340,7 @@ use parser_xargs_edit::xargs_sed_edit;
 pub mod developer_inspection_authority;
 mod environment_name_filters;
 pub mod environment_secret_dump;
+mod extension_discovery;
 pub mod pretool;
 pub mod runtime_artifact_identity;
 #[cfg(test)]
@@ -526,7 +527,6 @@ mod shell_secret_read_support;
 pub mod shell_secret_reads;
 mod shell_structure;
 mod shell_template_reads;
-mod extension_discovery;
 pub mod source_cli;
 pub mod tool_action_identity;
 #[cfg(test)]

@@ -306,6 +306,27 @@ class StoreReceiptsRuntimeMixin:
             return False
         return True
 
+    def try_repair_runtime_state(
+        self, *, session_id: str, daemon_port: int, started_at: str, last_heartbeat_at: str
+    ) -> str | None:
+        with self._try_hold_storage_gate(exclusive=False) as gate_held:
+            if not gate_held:
+                return None
+            answer = self._native_store_call(
+                "repair_daemon_registration",
+                {
+                    "session_id": session_id,
+                    "daemon_host": "127.0.0.1",
+                    "daemon_port": daemon_port,
+                    "started_at": started_at,
+                    "last_heartbeat_at": last_heartbeat_at,
+                },
+                busy_timeout_seconds=1.0,
+            )
+        if answer is not None and not isinstance(answer, str):
+            raise RuntimeError("native repair_daemon_registration returned an invalid session")
+        return answer
+
     def get_runtime_state(self) -> dict[str, object] | None:
         answer = self._native_store_call("get_runtime_state", {})
         if answer is None:
