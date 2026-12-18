@@ -27,6 +27,13 @@ test("a default on another device never substitutes a different public work name
   await picker.selectOption({ label: "Studio" });
   await expect(name).toHaveValue("Studio");
   await expect(quote).toBeEnabled();
+  await page.route("**/broker/quote", route => route.fulfill({
+    status: 503, json: { error: "broker_network_unavailable" }
+  }), { times: 1 });
+  await quote.click();
+  await expect(panel.getByRole("alert")).toContainText("Clusters service is unavailable");
+  await expect(name).toHaveValue("Studio");
+  await expect(quote).toBeEnabled();
   await panel.getByRole("button", { name: "Use another name" }).click();
   await expect(name).toHaveValue("Draft");
   expect(calls).toEqual([]);

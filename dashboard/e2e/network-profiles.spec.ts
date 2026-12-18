@@ -316,8 +316,9 @@ for (const changed of [false, true]) test(`${retry} rechecks a pending profile b
   await openNetwork(page, "manual");
   await mockConsent(page);
   const writes: unknown[] = [];
-  await page.route("**/broker/pair", route => {
+  await page.route("**/broker/pair", async route => {
     const input = route.request().postDataJSON();
+    if (retry === "Check availability" && input.action === "list" && writes.length) await page.evaluate(switchTabs);
     if (input.action === "create") {
       writes.push(input);
       const error = changed ? changedError : initialError;

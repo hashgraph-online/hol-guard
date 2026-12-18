@@ -339,7 +339,8 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
         await findReplacement(version);
         return;
       }
-      const accessChanged = reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired || reason instanceof NetworkAccessError;
+      const accessChanged = reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired ||
+        (reason instanceof NetworkAccessError && reason.reason === "alpha");
       if (accessChanged) {
         if (profileScope) setName("");
         setSaved(undefined); setRuntime(undefined); setQuote(undefined);

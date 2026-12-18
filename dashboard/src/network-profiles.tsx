@@ -92,11 +92,11 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   }, [pending, onInviteSetup]);
   useEffect(() => {
     // Access errors hide the list and draft until we recheck the account.
-    if (consent || error instanceof NetworkAccessError) return;
+    if (consent || error instanceof NetworkAccessError || (pending && resume.current)) return;
     const hide = () => { if (document.hidden) close(); };
     document.addEventListener("visibilitychange", hide);
     return () => document.removeEventListener("visibilitychange", hide);
-  }, [consent, error]);
+  }, [consent, error, pending]);
 
   async function run(input: ProfileAction = { action: "list" }) {
     if (active.current || inviteExpired) return;
@@ -111,6 +111,10 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
     try {
       const result = await deviceProfiles(input);
       if (ticket !== generation.current) return;
+      if (resume.current && document.hidden) {
+        setError("Refresh profiles when you return to Guard to verify your account.");
+        return;
+      }
       setPage(result);
       const saved = resume.current;
       resume.current = undefined;
