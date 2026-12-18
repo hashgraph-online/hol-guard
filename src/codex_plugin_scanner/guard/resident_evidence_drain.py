@@ -16,6 +16,7 @@ WINDOWS_EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-windows-v1"
 EVIDENCE_HEALTH_FEATURE = "hook-direct-evidence-health-v1"
 EVIDENCE_HEALTH_ACK_FEATURE = "hook-direct-evidence-health-ack-v1"
 _EVIDENCE_RECOVERY_FEATURE = "hook-direct-evidence-recovery-v1"
+_EVIDENCE_SCHEDULED_RECOVERY_FEATURE = "hook-direct-evidence-scheduled-recovery-v1"
 _EVIDENCE_SHUTDOWN_RECOVERY_FEATURE = "hook-direct-evidence-shutdown-recovery-v1"
 _EVIDENCE_OBSERVATION_FEATURE = "hook-direct-evidence-observation-v1"
 _EVIDENCE_HEALTH_TRANSITION_FEATURE = "hook-direct-evidence-health-transition-v1"
@@ -173,7 +174,12 @@ class ResidentEvidenceDrain:
         budget_ms = max(1, int(remaining * 1_000))
         # Give the final page and the reply time before the client times out.
         batch_budget_ms = budget_ms - min(250, budget_ms // 4)
-        health_handoff = self._supports_health_handoff(executable)
+        scheduled_recovery = (
+            not shutdown
+            and consumer is not None
+            and self._supports_feature(executable, _EVIDENCE_SCHEDULED_RECOVERY_FEATURE)
+        )
+        health_handoff = not scheduled_recovery and self._supports_health_handoff(executable)
         ack = self._store_fatal_ack if health_handoff else None
         native_health_ack = (
             health_handoff
@@ -262,7 +268,7 @@ class ResidentEvidenceDrain:
         batch = _decode_batch(
             output,
             None
-            if native_health_transition
+            if scheduled_recovery or native_health_transition
             else lambda epoch, fatal, repair_id: self._recover_writer_store(
                 epoch,
                 fatal,
@@ -281,7 +287,10 @@ class ResidentEvidenceDrain:
                 decoded = json.loads(output)
             except (TypeError, ValueError):
                 decoded = None
-        if native_health_transition:
+        if scheduled_recovery:
+            self._pending_store_fatal = None
+            self._store_fatal_ack = None
+        elif native_health_transition:
             if not isinstance(decoded, dict) or not self._apply_health_transition(
                 decoded, deadline_monotonic, native_health, ack
             ):

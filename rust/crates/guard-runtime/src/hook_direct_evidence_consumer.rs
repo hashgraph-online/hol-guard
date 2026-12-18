@@ -319,24 +319,48 @@ impl NativeEvidenceConsumer {
 
     #[cfg(any(unix, windows))]
     fn tick(&self, store: &PolicySnapshotStore) -> bool {
-        if store.direct_evidence().pending_len() == 0 {
+        if !self.running.load(Ordering::Acquire) {
             return false;
         }
-        let Ok(state) = self.try_exclusive() else {
+        let Ok(mut state) = self.try_exclusive() else {
             return false;
         };
+        let DrainedWriterHealth::Observed(fatal) = drained_writer_health(store.guard_home()) else {
+            return false;
+        };
+        let fatal = fatal.as_ref().filter(|fatal| !fatal.is_null());
+        if fatal.is_none() && store.direct_evidence().pending_len() == 0 {
+            return false;
+        }
         let Some(publication) = store.evidence_consumer_publication() else {
             return false;
         };
-        if state.retired.as_deref() == Some(&publication)
-            || !matches!(
-                drained_writer_health(store.guard_home()),
-                DrainedWriterHealth::Observed(fatal) if fatal.as_ref().is_none_or(Value::is_null)
-            )
-        {
+        if state.retired.as_deref() == Some(&publication) {
             return false;
         }
-        let outcome = self.commit(store, &publication, false, Instant::now() + POLL);
+        let deadline = Instant::now() + POLL;
+        if let Some(fatal) = fatal {
+            let Some(id) = fatal["id"].as_str() else {
+                return false;
+            };
+            let expected = super::FatalAcknowledgement {
+                epoch: store.direct_evidence().epoch.clone(),
+                id: id.to_owned(),
+            };
+            return matches!(
+                health::check_and_recover(
+                    store,
+                    &publication,
+                    &expected,
+                    &self.healthy_ack,
+                    &mut state.recovery,
+                    false,
+                    deadline,
+                ),
+                health::Outcome::Acknowledged(_)
+            );
+        }
+        let outcome = self.commit(store, &publication, false, deadline);
         note_counters(store.guard_home(), store.direct_evidence());
         outcome.is_ok_and(|batch| {
             batch.record_count > 0 && batch.failure.is_none() && batch.store_fatal.is_none()

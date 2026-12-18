@@ -34,6 +34,8 @@ pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE: &str =
 pub(crate) const HOOK_DIRECT_EVIDENCE_RECOVERY_FEATURE: &str = "hook-direct-evidence-recovery-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_SHUTDOWN_RECOVERY_FEATURE: &str =
     "hook-direct-evidence-shutdown-recovery-v1";
+pub(crate) const HOOK_DIRECT_EVIDENCE_SCHEDULED_RECOVERY_FEATURE: &str =
+    "hook-direct-evidence-scheduled-recovery-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_OBSERVATION_FEATURE: &str =
     "hook-direct-evidence-observation-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE: &str =

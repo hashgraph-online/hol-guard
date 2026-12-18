@@ -198,3 +198,27 @@ def test_shutdown_recovery_waits_for_the_native_ack(tmp_path: Path) -> None:
     assert [request.get("recover_store") for request in requests] == [None, True, True]
     assert all(request["observation"]["health"]["native_check"] for request in requests)
     assert drain._pending_store_fatal is None
+
+
+def test_live_scheduler_does_not_dispatch_python_repair(tmp_path: Path) -> None:
+    executable = tmp_path / "runtime"
+    host = _host(tmp_path)
+    publisher = _publisher(executable, native_consumer=True)
+    publisher._last_runtime_status.capabilities.features.append("hook-direct-evidence-scheduled-recovery-v1")
+    host.policy_snapshot_publisher = publisher
+    host.activity_writer = SimpleNamespace(
+        recover_drain_store_fatal=lambda *_args, **_kwargs: pytest.fail("live repair escaped the resident"),
+        stats=lambda: pytest.fail("live repair fell back to the legacy writer"),
+    )
+    fatal = {"id": "fatal", "code": "native_guard_store_sqlite_corrupt"}
+    requests: list[dict[str, object]] = []
+
+    def client(*, payload: bytes, **_kwargs: object) -> bytes:
+        requests.append(json.loads(payload)["request"]["batch"])
+        return _observed_batch({"epoch": "e1", "id": "fatal"}, recover=True, store_fatal=fatal)
+
+    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, client))
+    assert drain.drain_once() is False
+    assert drain._pending_store_fatal is None
+    assert "health" not in requests[0]["observation"]
+    assert "store_fatal_check" not in requests[0]

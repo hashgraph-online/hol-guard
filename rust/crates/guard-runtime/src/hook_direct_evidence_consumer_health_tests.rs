@@ -80,6 +80,37 @@ fn shutdown_native_recovery_requires_withdrawal_before_repair_and_quiescence() {
     verify_native_recovery("evidence-store-native-shutdown-repair", true);
 }
 
+#[test]
+fn native_recovery_scheduler_repairs_an_idle_writer_after_publication() {
+    let fixture = managed_fixture("evidence-store-scheduled-repair");
+    let _lease = bind(&fixture, FIRST);
+    let home = fixture.store.guard_home();
+    let database = home.join(STORE_FILE_NAME);
+    let corrupt = vec![b'z'; 4096];
+    fs::write(&database, &corrupt).unwrap();
+    let fatal = seed_drained_fatal(home);
+    let queue = fixture.store.direct_evidence();
+    assert_eq!(queue.pending_len(), 0);
+    assert!(!queue.consumer.tick(&fixture.store));
+    assert_eq!(drained_fatal(home), Some(fatal));
+    assert_eq!(fs::read(&database).unwrap(), corrupt);
+
+    write_ack(&fixture, FIRST);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !queue.consumer.tick(&fixture.store) {
+        assert!(
+            Instant::now() < deadline,
+            "idle writer recovery did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(drained_fatal(home).as_ref().is_none_or(Value::is_null));
+    assert!(matches!(
+        observe_store_health(&database, deadline),
+        ObservedStoreHealth::Healthy
+    ));
+}
+
 fn verify_native_recovery(fixture_name: &str, shutdown: bool) {
     let fixture = managed_fixture(fixture_name);
     let lease = bind(&fixture, FIRST);
