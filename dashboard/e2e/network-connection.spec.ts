@@ -124,7 +124,7 @@ for (const stage of ["encrypt", "workspace-grant"]) {
   });
 }
 
-test("a local approval deadline keeps the draft and never submits a late reply", async ({ page }) => {
+for (const offline of [false, true]) test(`a local approval deadline keeps the draft and never submits a late reply (offline: ${offline})`, async ({ page }) => {
   await page.clock.install();
   const { calls, note, send, envelope, binding } = await openDraft(page);
   await page.route("**/agent-network/encrypt", route => route.fulfill({ json: { envelope } }));
@@ -139,12 +139,20 @@ test("a local approval deadline keeps the draft and never submits a late reply",
       pending_context_sends: [{ message_id: envelope.message_id, recipient_uaid: "uaid:aid:peer",
         state: "approved", can_cancel: true, binding }] }],
   } }));
+  if (offline) await page.route("**/v1/agent-network/status", route => route.abort(), { times: 1 });
   await page.clock.fastForward(12_100);
-  await expect(page.getByText(/Check pending sends before you retry/)).toBeVisible();
+  if (offline) {
+    await expect(page.getByText("Guard could not refresh local Clusters.")).toBeVisible();
+    await expect(note).toBeHidden();
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(page.getByText(/Check pending sends and choose the recipient again/)).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Recipient" })).toHaveValue("");
+    await expect(send).toBeDisabled();
+  } else await expect(page.getByText(/Check pending sends before you retry/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel send" })).toBeVisible();
   await grant.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
     result: { binding, status: { message_id: envelope.message_id } } } });
-  await expect(page.getByRole("button", { name: "Retry approval" })).toBeEnabled();
+  if (!offline) await expect(page.getByRole("button", { name: "Retry approval" })).toBeEnabled();
   await expect(note).toHaveValue("Edited check");
   expect(calls).toEqual([]);
 });

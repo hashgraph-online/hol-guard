@@ -109,8 +109,9 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
     setSender(undefined);
     resetSend();
     setReview(null);
-    setError("Recipient changed. Choose who should receive your draft again.");
-  }, [recipient, chosen, binding, busy]);
+    setError(recipients.length ? "Recipient changed. Choose who should receive your draft again." :
+      "Guard couldn’t verify the recipient. Check pending sends and choose the recipient again.");
+  }, [recipient, recipients.length, chosen, binding, busy]);
   const workspace = workspaces.find((scope) => sameProject(scope, project));
   const currentProject = useRef(workspace);
   useLayoutEffect(() => {
