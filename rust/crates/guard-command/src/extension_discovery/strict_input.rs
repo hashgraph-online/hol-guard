@@ -36,6 +36,7 @@ pub fn parse_exact_diagnostic(raw: &str) -> Result<PyVal, InputFailure> {
     }
     let parsed = parse_strict_unique(raw, MAX_INTEGER_DIGITS).map_err(|failure| match failure {
         StrictJsonFailure::NonfiniteConstant => InputFailure::Nonfinite,
+        StrictJsonFailure::ParserNestingLimit => InputFailure::Code("parser_nesting_limit"),
         StrictJsonFailure::Json(JsonFailure::Duplicate) => InputFailure::Code("duplicate_json_key"),
         StrictJsonFailure::Json(JsonFailure::IntegerLimit) => InputFailure::Code("integer_limit"),
         StrictJsonFailure::Json(JsonFailure::Syntax | JsonFailure::Unrepresentable) => {
@@ -85,5 +86,25 @@ pub(super) fn snapshot_shape(value: &PyVal) -> Value {
                 .map(|(key, value)| (text(key), snapshot_shape(value)))
                 .collect(),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn authoring_structure_budget_does_not_mask_invalid_json() {
+        let valid = |depth: usize| format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
+        assert!(parse_exact_diagnostic(&valid(32)).is_ok());
+        assert_eq!(
+            parse_exact_diagnostic(&valid(33)),
+            Err(InputFailure::Code("structure_limit")),
+        );
+        let malformed = format!("{}0,{}", "[".repeat(33), "]".repeat(33));
+        assert_eq!(
+            parse_exact_diagnostic(&malformed),
+            Err(InputFailure::Code("invalid_json")),
+        );
     }
 }

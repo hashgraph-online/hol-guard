@@ -1,5 +1,4 @@
 //! Exact typed source evidence never uses the metaschema projection.
-use guard_contracts::python_float_repr;
 use guard_runtime_pyjson::{escaped_code_points, PyVal};
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
@@ -28,6 +27,49 @@ fn string(value: &str, out: &mut String) {
     out.push('"');
 }
 
+/// CPython chooses the even decimal on equal-distance shortest ties. The
+/// pinned serde_json finite-f64 writer supplies those digits; Rust's Display
+/// and lower-exponential formatters choose other digits on some ties.
+fn discovery_float_repr(value: f64) -> String {
+    let sign = if value.is_sign_negative() { "-" } else { "" };
+    if value == 0.0 {
+        return format!("{sign}0.0");
+    }
+
+    let shortest = serde_json::to_string(&value.abs()).expect("finite f64 serializes");
+    let (coefficient, exponent) = shortest
+        .split_once('e')
+        .map_or((shortest.as_str(), 0), |(coefficient, exponent)| {
+            (coefficient, exponent.parse::<i32>().expect("f64 exponent"))
+        });
+    let raw: String = coefficient.chars().filter(|c| *c != '.').collect();
+    let significant = raw.trim_start_matches('0');
+    let digits = significant.trim_end_matches('0');
+    let point = coefficient.find('.').unwrap_or(coefficient.len()) as i32 + exponent
+        - (raw.len() - significant.len()) as i32;
+
+    if point <= -4 || point > 16 {
+        let mantissa = if digits.len() == 1 {
+            digits.to_owned()
+        } else {
+            format!("{}.{}", &digits[..1], &digits[1..])
+        };
+        let exponent = point - 1;
+        let exponent_sign = if exponent < 0 { "-" } else { "+" };
+        format!("{sign}{mantissa}e{exponent_sign}{:02}", exponent.abs())
+    } else if point <= 0 {
+        format!("{sign}0.{}{}", "0".repeat((-point) as usize), digits)
+    } else if point as usize >= digits.len() {
+        format!(
+            "{sign}{digits}{}.0",
+            "0".repeat(point as usize - digits.len())
+        )
+    } else {
+        let point = point as usize;
+        format!("{sign}{}.{}", &digits[..point], &digits[point..])
+    }
+}
+
 fn indent(out: &mut String, depth: usize) {
     out.extend(std::iter::repeat_n(' ', 2 * depth));
 }
@@ -40,7 +82,7 @@ fn write(value: &PyVal, out: &mut String, depth: usize) -> Result<(), &'static s
         PyVal::Null => out.push_str("null"),
         PyVal::Bool(v) => out.push_str(if *v { "true" } else { "false" }),
         PyVal::Int(v) => out.push_str(v),
-        PyVal::Float(v) if v.is_finite() => out.push_str(&python_float_repr(*v)),
+        PyVal::Float(v) if v.is_finite() => out.push_str(&discovery_float_repr(*v)),
         PyVal::Float(_) => return Err("invalid_json"),
         PyVal::Str(v) => string(v, out),
         PyVal::List(v) if v.is_empty() => out.push_str("[]"),
@@ -125,4 +167,26 @@ pub(crate) fn object(fields: impl IntoIterator<Item = (&'static str, PyVal)>) ->
 }
 pub(crate) fn strings(values: &[String]) -> PyVal {
     PyVal::List(values.iter().cloned().map(PyVal::Str).collect())
+}
+
+#[cfg(test)]
+mod float_tests {
+    use super::discovery_float_repr;
+
+    #[test]
+    fn exact_python_shortest_float_ties_and_notation() {
+        for (value, expected) in [
+            (1_000_000_000_000_000.0 + 0.25, "1000000000000000.2"),
+            (-(1_000_000_000_000_000.0 + 0.25), "-1000000000000000.2"),
+            (1.25, "1.25"),
+            (-0.0, "-0.0"),
+            (f64::from_bits(1), "5e-324"),
+            (1e-5, "1e-05"),
+            (1e-4, "0.0001"),
+            (1e15, "1000000000000000.0"),
+            (1e16, "1e+16"),
+        ] {
+            assert_eq!(discovery_float_repr(value), expected);
+        }
+    }
 }

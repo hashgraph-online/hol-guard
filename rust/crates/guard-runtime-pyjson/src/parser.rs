@@ -11,6 +11,7 @@ pub(super) struct Parser<'a> {
     unique: bool,
     pub(super) strict: bool,
     pub(super) rejected_nonfinite_constant: bool,
+    pub(super) hit_nesting_limit: bool,
     saw_lone_surrogate: bool,
     /// What a lone surrogate escape in a value decodes to.
     lone_surrogate: char,
@@ -37,6 +38,7 @@ impl<'a> Parser<'a> {
             unique,
             strict: false,
             rejected_nonfinite_constant: false,
+            hit_nesting_limit: false,
             saw_lone_surrogate: false,
             lone_surrogate,
             map_surrogates,
@@ -261,6 +263,7 @@ impl<'a> Parser<'a> {
 
     fn array(&mut self, depth: usize) -> Result<PyVal, JsonFailure> {
         if depth >= MAX_DEPTH {
+            self.hit_nesting_limit = true;
             return Err(JsonFailure::Unrepresentable);
         }
         self.position += 1;
@@ -288,6 +291,7 @@ impl<'a> Parser<'a> {
 
     fn object(&mut self, depth: usize) -> Result<PyVal, JsonFailure> {
         if depth >= MAX_DEPTH {
+            self.hit_nesting_limit = true;
             return Err(JsonFailure::Unrepresentable);
         }
         self.position += 1;

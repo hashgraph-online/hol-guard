@@ -266,6 +266,7 @@ pub fn parse_unique_naming(text: &str) -> Result<PyVal, (JsonFailure, Option<Str
 pub enum StrictJsonFailure {
     Json(JsonFailure),
     NonfiniteConstant,
+    ParserNestingLimit,
 }
 
 /// Unique-key authoring JSON with exact integer digits and lossless string
@@ -281,6 +282,8 @@ pub fn parse_strict_unique(text: &str, integer_digits: usize) -> Result<PyVal, S
     result.map_err(|failure| {
         if parser.rejected_nonfinite_constant {
             StrictJsonFailure::NonfiniteConstant
+        } else if parser.hit_nesting_limit {
+            StrictJsonFailure::ParserNestingLimit
         } else {
             StrictJsonFailure::Json(failure)
         }

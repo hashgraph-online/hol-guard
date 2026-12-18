@@ -45,6 +45,7 @@ fn input_error(error: strict_input::InputFailure) -> Diagnostic {
             Diagnostic::new(code, "Input exceeds the documented structure budget.")
         }
         "input_limit" => BAD_BYTES,
+        "parser_nesting_limit" => Diagnostic::new(code, ""),
         _ => BAD_WIRE,
     }
 }
@@ -60,7 +61,7 @@ fn decode(request: &Request) -> Result<Vec<u8>, Diagnostic> {
     Ok(bytes)
 }
 
-fn apply(request: Request) -> Result<Value, Diagnostic> {
+fn apply(mut request: Request) -> Result<Value, Diagnostic> {
     let adapter = request.adapter.as_str();
     let separator = match &request.separator {
         Value::Null => None,
@@ -75,6 +76,14 @@ fn apply(request: Request) -> Result<Value, Diagnostic> {
             ));
         }
     } else {
+        // Python's Metadata.to_dict omits explicitly empty optional fields.
+        if let Some(metadata) = request.metadata.as_object_mut() {
+            for field in ["license", "description"] {
+                if metadata.get(field).and_then(Value::as_str) == Some("") {
+                    metadata.remove(field);
+                }
+            }
+        }
         let kind = request.metadata["kind"].as_str();
         if request.metadata.is_null() {
             return Err(Diagnostic::new(
@@ -127,7 +136,7 @@ fn apply(request: Request) -> Result<Value, Diagnostic> {
             } else {
                 256
             };
-    snapshot(Fixture {
+    let discovery = snapshot(Fixture {
         metadata: request.metadata,
         adapter: request.adapter,
         source_sha256: format!("{:x}", Sha256::digest(bytes)),
@@ -140,7 +149,9 @@ fn apply(request: Request) -> Result<Value, Diagnostic> {
         } else {
             Diagnostic::operation(code)
         }
-    })
+    })?;
+    replay::validate_snapshot_shape(&discovery)?;
+    Ok(discovery)
 }
 
 pub(crate) fn evaluate(frame: &[u8]) -> Result<Value, &'static str> {
@@ -153,6 +164,10 @@ pub(crate) fn evaluate(frame: &[u8]) -> Result<Value, &'static str> {
     }
     match apply(request) {
         Ok(discovery) => Ok(json!({"schemaVersion":ANSWER,"discovery":discovery})),
+        Err(error) if error.code == "parser_nesting_limit" => Ok(json!({
+            "schemaVersion":ANSWER,
+            "compatibility":"parser_nesting_diagnostic_v1"
+        })),
         Err(error) => Ok(json!({
             "schemaVersion":ANSWER,
             "error":{"code":error.code,"message":error.message}
@@ -187,6 +202,26 @@ mod tests {
             "launcher": "",
             "package": "",
         })
+    }
+
+    #[test]
+    fn fresh_metadata_is_canonical_and_replayable() {
+        let input = br#"{"schemaVersion":"guard.cli-surface.v1","commands":[{"path":["list"]}]}"#;
+        let mut metadata = cli_metadata();
+        metadata["description"] = json!("");
+        metadata["license"] = json!("");
+        let fresh = evaluate(&request("cli", input, metadata.clone())).unwrap();
+        let expected = evaluate(&request("cli", input, cli_metadata())).unwrap();
+        assert_eq!(fresh, expected);
+        assert!(fresh["discovery"]["metadata"].get("description").is_none());
+        assert!(fresh["discovery"]["metadata"].get("license").is_none());
+        let serialized = serde_json::to_vec(&fresh["discovery"]).unwrap();
+        let replayed = evaluate(&request("snapshot", &serialized, Value::Null)).unwrap();
+        assert_eq!(fresh, replayed);
+
+        metadata["extra"] = json!("unexpected");
+        let invalid = evaluate(&request("cli", input, metadata)).unwrap();
+        assert_eq!(invalid["error"]["code"], "invalid_contract");
     }
 
     #[test]

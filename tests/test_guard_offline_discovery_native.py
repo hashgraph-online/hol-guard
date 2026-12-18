@@ -75,6 +75,43 @@ class NativeDiscoveryTests(unittest.TestCase):
                 module.discover("oclif", self.path, self.metadata, topic_separator=separator)
             self.assertEqual(failed.exception.code, "oclif_separator")
 
+    def test_nesting_compatibility_recovers_only_diagnostic_on_original_bytes(self) -> None:
+        def answer(_operation, request):
+            request()
+            return {"schemaVersion": native._REPLY, "compatibility": "parser_nesting_diagnostic_v1"}
+
+        for raw, code in (
+            (b"[" * 32 + b"0" + b"]" * 32, "discovery_native"),
+            (b"[" * 33 + b"0" + b"]" * 33, "structure_limit"),
+            (b"[" * 33 + b"0," + b"]" * 33, "invalid_json"),
+        ):
+            with (
+                self.subTest(code=code),
+                patch.object(native, "read_bytes", return_value=raw) as read,
+                patch.object(native, "parse_json", wraps=native.parse_json) as diagnostic,
+                patch.object(native, "offline_authoring_answer", side_effect=answer),
+                patch.object(module, "_discover_python", side_effect=AssertionError("unexpected full fallback")),
+                self.assertRaises(BuilderError) as failed,
+            ):
+                module.discover("cli", self.path, self.metadata)
+            self.assertEqual(failed.exception.code, code)
+            read.assert_called_once_with(self.path)
+            diagnostic.assert_called_once_with(raw)
+
+    def test_help_cannot_request_nesting_diagnostic(self) -> None:
+        def answer(_operation, request):
+            request()
+            return {"schemaVersion": native._REPLY, "compatibility": "parser_nesting_diagnostic_v1"}
+
+        with (
+            patch.object(native, "offline_authoring_answer", side_effect=answer),
+            patch.object(native, "parse_json") as diagnostic,
+            self.assertRaises(BuilderError) as failed,
+        ):
+            module.discover("help", self.path, self.metadata)
+        self.assertEqual(failed.exception.code, "discovery_native")
+        diagnostic.assert_not_called()
+
     def test_unknown_answer_is_not_a_fallback(self) -> None:
         def answer(_operation, request):
             request()

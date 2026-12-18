@@ -36,10 +36,16 @@ struct Input {
     digest: String,
 }
 
-pub fn replay_diagnostic(value: Value) -> Result<Value, Diagnostic> {
-    if !SCHEMA.is_valid(&value) {
-        return Err(Diagnostic::contract());
+pub(super) fn validate_snapshot_shape(value: &Value) -> Result<(), Diagnostic> {
+    if SCHEMA.is_valid(value) {
+        Ok(())
+    } else {
+        Err(Diagnostic::contract())
     }
+}
+
+pub fn replay_diagnostic(value: Value) -> Result<Value, Diagnostic> {
+    validate_snapshot_shape(&value)?;
     let root: Input = serde_json::from_value(value).map_err(|_| Diagnostic::contract())?;
     crate::extension_discovery::metadata::validate(&root.metadata)
         .map_err(|code| Diagnostic::metadata(code, root.metadata["kind"].as_str()))?;

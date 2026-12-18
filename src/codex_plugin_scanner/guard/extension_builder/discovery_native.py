@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from .errors import BuilderError
-from .io import MAX_INPUT_BYTES, read_bytes, sha256
+from .io import MAX_INPUT_BYTES, parse_json, read_bytes, sha256
 from .models import Discovery, Metadata, load_discovery, validate_metadata
 from .offline_authoring_native import OfflineAuthoringOperation, offline_authoring_answer
 
@@ -53,12 +53,14 @@ def native_discover(
     if adapter == "mcp":
         return None
     submitted_digest: str | None = None
+    submitted_raw: bytes | None = None
 
     def request() -> dict[str, object]:
-        nonlocal submitted_digest
+        nonlocal submitted_digest, submitted_raw
         # Preserve input read ordering and origin; the native process sees no path.
         check_request(adapter, metadata, topic_separator)
         raw = read_bytes(source)
+        submitted_raw = raw
         submitted_digest = sha256(raw)
         # Only direct Python callers can supply other separators. Keep the
         # Rust adapter's parse-before-separator diagnostic without encoding
@@ -78,6 +80,17 @@ def native_discover(
     if answer is None:
         return None
     if submitted_digest is None or answer.get("schemaVersion") != _REPLY:
+        raise _OPERATION.failure()
+    if set(answer) == {"schemaVersion", "compatibility"}:
+        if (
+            answer["compatibility"] != "parser_nesting_diagnostic_v1"
+            or adapter not in {"snapshot", "cli", "click", "oclif"}
+            or submitted_raw is None
+        ):
+            raise _OPERATION.failure()
+        # Native parsing reached its recursion ceiling before complete JSON
+        # validation. Only recover the established rejection for these bytes.
+        parse_json(submitted_raw)
         raise _OPERATION.failure()
     if set(answer) == {"schemaVersion", "error"}:
         fields = answer["error"]
