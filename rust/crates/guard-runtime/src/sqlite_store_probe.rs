@@ -156,6 +156,32 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 wait,
             )?
         }
+        (
+            "quarantine_fresh",
+            Some(guard_home),
+            None,
+            Some(quarantine_id),
+            None,
+            recovery_facts,
+            Some(expected_stamp),
+        ) => {
+            let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
+            if path != guard_home.join("guard.db")
+                || !crate::store_quarantine_forensics::quarantine_id_is_valid(&quarantine_id)
+            {
+                return Err(invalid());
+            }
+            let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
+            let (_directory, staged) = recovery_schema::stage(&guard_home)?;
+            quarantine::quarantine(
+                &guard_home,
+                &quarantine_id,
+                &staged,
+                recovery_facts,
+                Some(expected_stamp),
+                deadline.saturating_duration_since(Instant::now()),
+            )?
+        }
         ("resume_recovery", Some(guard_home), None, None, None, None, None) => {
             let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
             if path != guard_home.join("guard.db") {
@@ -435,3 +461,5 @@ mod tests;
 
 #[path = "sqlite_store_quarantine.rs"]
 mod quarantine;
+#[path = "sqlite_store_recovery_schema.rs"]
+mod recovery_schema;

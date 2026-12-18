@@ -20,6 +20,61 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.guard_sqlite_recovery_support import quarantined_databases, read_runtime_row, use_legacy_recovery
 
 
+def test_native_recovery_schema_matches_the_empty_store(tmp_path: Path) -> None:
+    from contextlib import closing
+
+    from scripts.generate_sqlite_recovery_schema import OUTPUT, export_recovery_schema
+
+    store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
+    with store._stage_replacement_schema() as staged, closing(sqlite3.connect(staged)) as connection:  # pyright: ignore[reportPrivateUsage]
+        assert OUTPUT.read_text(encoding="utf-8") == export_recovery_schema(connection)
+
+
+@pytest.mark.parametrize("native_schema", [False, True])
+def test_recovery_only_stages_a_python_schema_for_older_runtimes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_schema: bool
+) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.sqlite_recovery import recover_sqlite_store_natively
+
+    staged = tmp_path / "replacement.db"
+
+    @contextmanager
+    def stage() -> Iterator[Path]:
+        assert not native_schema
+        staged.touch()
+        try:
+            yield staged
+        finally:
+            staged.unlink()
+
+    def answer(
+        feature: str, command: str, request: runtime_request.RequestWithFeatures, **kwargs: object
+    ) -> dict[str, object]:
+        assert (feature, command) == ("native-sqlite-store-probe-v1", "sqlite-store-probe")
+        features = ("native-sqlite-store-recovery-v1",)
+        if native_schema:
+            features += ("native-sqlite-store-recovery-schema-v1",)
+        payload = request.build(features)
+        assert isinstance(payload, dict)
+        assert payload["expected_stamp"] == (1, 2, 3, 4)
+        if native_schema:
+            assert payload["op"] == "quarantine_fresh"
+            assert "staged" not in payload
+        else:
+            assert payload["op"] == "quarantine"
+            assert payload["staged"] == str(staged)
+            assert staged.is_file()
+        return {"status": "installed"}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    assert recover_sqlite_store_natively(tmp_path, "quarantine-id", {}, (1, 2, 3, 4), stage) == (
+        True,
+        {"status": "installed"},
+    )
+    assert not staged.exists()
+
+
 def _corrupt_store(path: Path) -> bytes:
     corrupt_bytes = b"not-a-sqlite-database\x00guard-recovery-fixture"
     path.write_bytes(corrupt_bytes)

@@ -18,6 +18,7 @@ from .sqlite_tuning import sqlite_connect_timeout_seconds, sqlite_operation_dead
 SQLiteStoreProbe = Literal["fatal", "healthy", "io", "unknown"]
 _PROBE_FEATURE = "native-sqlite-store-probe-v1"
 _RECOVERY_FEATURE = "native-sqlite-store-recovery-v1"
+_RECOVERY_SCHEMA_FEATURE = "native-sqlite-store-recovery-schema-v1"
 _PROBE_TIMEOUT_SECONDS = 10.0
 _PROBE_STATES: dict[object, SQLiteStoreProbe] = {state: state for state in ("fatal", "healthy", "io", "unknown")}
 
@@ -127,20 +128,22 @@ def recover_sqlite_store_natively(
             if _RECOVERY_FEATURE not in features:
                 return None
             selected = True
-            staged = stack.enter_context(stage_replacement())
+            replacement: dict[str, object] = {"op": "quarantine_fresh"}
+            if _RECOVERY_SCHEMA_FEATURE not in features:
+                staged = stack.enter_context(stage_replacement())
+                replacement = {"op": "quarantine", "staged": str(staged.absolute())}
             wait = min(sqlite_connect_timeout_seconds(), deadline - time.monotonic())
             if wait <= 0:
                 return None
             return {
                 "schema": "sqlite-store-probe.v1",
-                "op": "quarantine",
                 "path": str(home / "guard.db"),
                 "guard_home": str(home),
                 "quarantine_id": quarantine_id,
-                "staged": str(staged.absolute()),
                 "recovery_facts": facts,
                 "expected_stamp": expected_stamp,
                 "wait_seconds": wait,
+                **replacement,
             }
 
         answer = runtime_answer(
