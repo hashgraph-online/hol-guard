@@ -33,7 +33,14 @@ def _unique_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
 def _valid_effects(value: ObservedEffects) -> bool:
     if type(value) is not ObservedEffects or type(value.write_confirmed) is not bool:
         return False
-    groups = (value.connections, value.tool_responses, value.file_reads, value.file_writes)
+    groups = (
+        value.connections,
+        value.tool_responses,
+        value.file_reads,
+        value.file_writes,
+        value.child_programs,
+        value.environment_reads,
+    )
     if any(type(group) is not tuple or len(group) > 256 for group in groups):
         return False
     return all(type(item) is str and len(item) <= 512 for group in groups for item in group)
@@ -57,7 +64,7 @@ def _declarations(
     name, server = next(iter(servers.items()))
     allowed = {"command", "args", "tools", "write"}
     if targets is not None:
-        allowed.update(("read", "endpoints"))
+        allowed.update(("read", "endpoints", "subprocesses", "environmentVariables"))
     if not name.strip() or not isinstance(server, dict) or server.keys() - allowed:
         return None
     command = server.get("command")
@@ -81,7 +88,12 @@ def _declarations(
         return None
     package = PackageSummary("mcp", "mcp-server", ".", declared_capabilities=labels)
     if targets is not None:
-        targets.update({key: server[key] for key in ("read", "write", "tools", "endpoints") if key in server})
+        for key in ("subprocesses", "environmentVariables"):
+            if key in server:
+                names = server[key]
+                if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+                    return None
+        targets.update({key: server[key] for key in allowed - {"command", "args"} if key in server})
         return package, ()
     complete: list[Category] = []
     tools = server.get("tools")

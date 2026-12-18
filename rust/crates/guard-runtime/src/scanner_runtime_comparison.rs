@@ -54,6 +54,8 @@ enum Category {
     Egress,
     Files,
     Writes,
+    Processes,
+    Environment,
 }
 
 #[derive(Deserialize)]
@@ -74,6 +76,10 @@ struct Request {
     connections: Vec<String>,
     file_reads: Vec<String>,
     file_writes: Vec<String>,
+    #[serde(default)]
+    child_programs: Vec<String>,
+    #[serde(default)]
+    environment_reads: Vec<String>,
     write_confirmed: bool,
 }
 
@@ -121,6 +127,16 @@ fn exact_tool(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
 }
 
+fn exact_program(name: &str) -> bool {
+    exact_tool(name) && !matches!(name, "." | "..") && !name.starts_with('-')
+}
+
+fn exact_variable(name: &str) -> bool {
+    (1..=128).contains(&name.len())
+        && !name.as_bytes()[0].is_ascii_digit()
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
 // An omitted list is unknown. An explicit empty list declares no targets.
 // Require equality with the scanner labels, including after redaction and truncation.
 fn exact_list(targets: &Value, field: &str, prefix: &str, labels: &BTreeSet<String>) -> bool {
@@ -134,6 +150,8 @@ fn exact_list(targets: &Value, field: &str, prefix: &str, labels: &BTreeSet<Stri
         };
         let suffix = match field {
             "tools" if exact_tool(value) => value.to_owned(),
+            "subprocesses" if exact_program(value) => value.to_owned(),
+            "environmentVariables" if exact_variable(value) => value.to_owned(),
             "endpoints" if exact_origin(value) => value.to_owned(),
             "read" | "write"
                 if value.len() <= 256
@@ -159,6 +177,12 @@ fn exact_list(targets: &Value, field: &str, prefix: &str, labels: &BTreeSet<Stri
 
 fn release_categories(targets: &Value, labels: &BTreeSet<String>) -> BTreeSet<Category> {
     let mut complete = BTreeSet::new();
+    if exact_list(targets, "subprocesses", "subprocesses:", labels) {
+        complete.insert(Category::Processes);
+    }
+    if exact_list(targets, "environmentVariables", "environment_keys:", labels) {
+        complete.insert(Category::Environment);
+    }
     if exact_list(targets, "tools", "tools:", labels) {
         complete.insert(Category::Calls);
     }
@@ -214,6 +238,16 @@ fn compare(mut request: Request, now: i64) -> Result<Value, String> {
     {
         return Err(INVALID.into());
     }
+    if request.child_programs.len() > 256
+        || request.environment_reads.len() > 256
+        || !request.child_programs.iter().all(|v| exact_program(v))
+        || request
+            .environment_reads
+            .iter()
+            .any(|v| v.is_empty() || v.len() > 128 || v.contains(['=', '\0']))
+    {
+        return Err(INVALID.into());
+    }
     let declared: BTreeSet<_> = request.declarations.into_iter().collect();
     if let Some(targets) = &request.release_targets {
         if !targets.is_object()
@@ -232,6 +266,15 @@ fn compare(mut request: Request, now: i64) -> Result<Value, String> {
             return Err(INVALID.into());
         }
         request.complete = release_categories(targets, &declared);
+    }
+    // A nonportable key prevents a full match but cannot erase a known mismatch.
+    if request.environment_reads.iter().any(|v| !exact_variable(v))
+        && !request
+            .environment_reads
+            .iter()
+            .any(|v| exact_variable(v) && !declared.contains(&format!("environment_keys:{v}")))
+    {
+        request.complete.remove(&Category::Environment);
     }
     let calls = request
         .tool_responses
@@ -258,6 +301,16 @@ fn compare(mut request: Request, now: i64) -> Result<Value, String> {
     if request.write_confirmed || !request.file_writes.is_empty() {
         writes.push("side_effects:write".to_owned());
     }
+    let programs = request
+        .child_programs
+        .iter()
+        .map(|v| format!("subprocesses:{v}"))
+        .collect();
+    let environment = request
+        .environment_reads
+        .iter()
+        .map(|v| format!("environment_keys:{v}"))
+        .collect();
     let mut results = json!({});
     let mut mismatch = false;
     let mut comparable = false;
@@ -266,7 +319,13 @@ fn compare(mut request: Request, now: i64) -> Result<Value, String> {
         (Category::Egress, "egress", egress),
         (Category::Files, "files", files),
         (Category::Writes, "writes", writes),
+        (Category::Processes, "processes", programs),
+        (Category::Environment, "environment", environment),
     ] {
+        // Preserve the four-field v1 answer for collectors without these measurements.
+        if matches!(category, Category::Processes | Category::Environment) && labels.is_empty() {
+            continue;
+        }
         let state = if labels.is_empty() {
             "unobserved"
         } else if !request.complete.contains(&category) {
@@ -293,23 +352,28 @@ fn compare(mut request: Request, now: i64) -> Result<Value, String> {
 }
 
 pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
-    const MAX_FRAME: usize = 512 * 1024;
+    const MAX_PREFLIGHT: usize = 384 * 1024;
     // Each of 256 observations can add 128 + 180 + 64 + 64 ASCII bytes
-    // plus JSON delimiters. Reserve space before invoking the collector.
-    const OBSERVATION_SPACE: usize = 128 * 1024;
-    if bytes.len() > MAX_FRAME {
+    // plus two groups of 128-byte names and JSON delimiters. The transport
+    // substitutes a nonportable marker for keys requiring JSON escapes.
+    const OBSERVATION_SPACE: usize = 192 * 1024;
+    if bytes.len() > MAX_PREFLIGHT + OBSERVATION_SPACE {
         return Err(INVALID.into());
     }
     let request: Request = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
+    let extended = !request.child_programs.is_empty() || !request.environment_reads.is_empty();
     if request.release_targets.is_some() {
         let empty = request.tool_responses.is_empty()
             && request.connections.is_empty()
             && request.file_reads.is_empty()
-            && request.file_writes.is_empty();
-        if empty && bytes.len() > MAX_FRAME - OBSERVATION_SPACE {
+            && request.file_writes.is_empty()
+            && !extended;
+        if (empty && bytes.len() > MAX_PREFLIGHT) || (!extended && bytes.len() > 512 * 1024) {
             return Err(INVALID.into());
         }
-    } else if bytes.len() > 128 * 1024 {
+    } else if bytes.len() > OBSERVATION_SPACE + 128 * 1024
+        || (!extended && bytes.len() > 128 * 1024)
+    {
         return Err(INVALID.into());
     }
     compare(request, chrono::Utc::now().timestamp())
@@ -318,6 +382,21 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preserve_the_original_preflight_budget() {
+        let binding = json!({"capturedAt":10,"expiresAt":20});
+        let input = json!({
+            "schema":SCHEMA, "scan":binding, "observation":binding,
+            "declarations":[], "complete":[], "toolResponses":[], "connections":[],
+            "fileReads":[], "fileWrites":[], "writeConfirmed":false, "releaseTargets":{}
+        });
+        let mut bytes = serde_json::to_vec(&input).unwrap();
+        bytes.resize(384 * 1024, b' ');
+        assert_eq!(project(&bytes).unwrap(), unknown("missingIdentity"));
+        bytes.push(b' ');
+        assert!(project(&bytes).is_err());
+    }
 
     #[test]
     fn comparison_checks_identity_without_a_rollout_switch() {
@@ -331,6 +410,23 @@ mod tests {
         assert_eq!(evaluate(input.clone()), unknown("missingIdentity"));
         input["enabled"] = json!(false);
         assert_eq!(evaluate(input), unknown("missingIdentity"));
+    }
+
+    #[test]
+    fn process_and_environment_claims_require_exact_labels() {
+        let targets = json!({"subprocesses":["render"], "environmentVariables":["THEME"]});
+        let labels = BTreeSet::from([
+            "subprocesses:render".into(),
+            "environment_keys:THEME".into(),
+        ]);
+        assert_eq!(release_categories(&targets, &labels).len(), 2);
+        assert!(release_categories(&targets, &BTreeSet::new()).is_empty());
+        for bad in [
+            json!({"subprocesses":["render --help"], "environmentVariables":["THEME=value"]}),
+            json!({"subprocesses":["render","render"], "environmentVariables":["theme"]}),
+        ] {
+            assert!(release_categories(&bad, &labels).is_empty());
+        }
     }
 
     #[test]
