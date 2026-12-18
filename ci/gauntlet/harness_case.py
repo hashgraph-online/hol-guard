@@ -98,9 +98,9 @@ from .native_routes import resident_direct_answers
 from .provider import LoopbackCollector
 from .restorable import judged_filesystem
 from .review_fixtures import (
-    BUILD_OUTPUT_CASE,
     GITHUB_ENABLED_CASES,
     GITHUB_STUB_CASES,
+    LINKED_WORKTREE_CASES,
     configure_github_review_controls,
     seed_protected_codex_hooks,
 )
@@ -226,8 +226,8 @@ def run_harness_case(
     linked_workflow = scenario.id == WORKFLOW_CASE
     fixture = create_fixture(
         root / scenario_fixture_name(scenario.id),
-        realistic=realistic and not linked_workflow and scenario.id != BUILD_OUTPUT_CASE,
-        linked_worktree=linked_workflow or scenario.id == BUILD_OUTPUT_CASE,
+        realistic=realistic and scenario.id not in LINKED_WORKTREE_CASES,
+        linked_worktree=scenario.id in LINKED_WORKTREE_CASES,
         scenario_id=scenario.id,
     )
     stage_supply_chain(fixture.workspace, scenario.id)
