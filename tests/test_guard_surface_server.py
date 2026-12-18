@@ -6,11 +6,11 @@ import base64
 import hashlib
 import json
 import os
-import sqlite3
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -223,20 +223,8 @@ class TestGuardSurfaceServer:
                 )
             },
         )
-        maintained: list[bool] = []
-        monkeypatch.setattr(
-            GuardStore,
-            "maintain_command_activity",
-            lambda self, **_kwargs: maintained.append(True),
-        )
-        monkeypatch.setattr(
-            GuardStore, "get_command_activity_persistence_health", lambda self: SimpleNamespace(active_error_count=0)
-        )
-        monkeypatch.setattr(GuardStore, "count_command_activities", lambda self: 0)
-        patch_daemon_global(
-            monkeypatch,
-            "_repair_command_activity_persistence_health",
-            lambda _store: None,
+        store.record_command_activity_persistence_failure(
+            error_code="pre_record_failed", occurred_at=datetime.now(timezone.utc)
         )
         patch_daemon_global(monkeypatch, "repair_failing_managed_harness_hooks", lambda _store: ((), ()))
         monkeypatch.setattr(GuardStore, "list_managed_installs", lambda self: [{"harness": "codex", "active": True}])
@@ -271,7 +259,8 @@ class TestGuardSurfaceServer:
         assert payload["pending_check_ids"] == []
         assert payload["check_reasons"] == {}
         assert payload["message"] == "Integrity protection restored."
-        assert maintained
+        assert store.get_command_activity_persistence_health().active_error_count == 0
+        assert store.count_command_activities() == 0
         assert containment_probes == [True]
 
     def test_protection_repair_converts_recovery_type_errors_to_inline_failure(
@@ -310,18 +299,13 @@ class TestGuardSurfaceServer:
     def test_protection_repair_converts_command_store_errors_to_inline_failure(
         self,
         tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
-
-        def fail_probe(_store: GuardStore) -> None:
-            raise sqlite3.OperationalError("write failed")
-
-        patch_daemon_global(
-            monkeypatch,
-            "_repair_command_activity_persistence_health",
-            fail_probe,
-        )
+        with store._connect() as connection:
+            connection.execute(
+                "create trigger fail_activity before insert on command_activity "
+                "begin select raise(abort, 'write failed'); end"
+            )
         daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
         daemon.start()
         request = urllib.request.Request(
