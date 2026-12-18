@@ -133,8 +133,15 @@ test("a local approval deadline keeps the draft and never submits a late reply",
   await page.route("**/context-assistance/workspace-grant", hold);
   await send.click();
   const grant = await pending;
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
+      context_recipients: [{ key_id: "peer", uaid: "uaid:aid:peer" }],
+      pending_context_sends: [{ message_id: envelope.message_id, recipient_uaid: "uaid:aid:peer",
+        state: "approved", can_cancel: true, binding }] }],
+  } }));
   await page.clock.fastForward(12_100);
   await expect(page.getByText(/Check pending sends before you retry/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel send" })).toBeVisible();
   await grant.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
     result: { binding, status: { message_id: envelope.message_id } } } });
   await expect(page.getByRole("button", { name: "Retry approval" })).toBeEnabled();

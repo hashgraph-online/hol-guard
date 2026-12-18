@@ -824,6 +824,7 @@ function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, rec
           throw new DraftError("Guard is busy. Your draft is still here. Review the recipient and retry approval in a moment.");
         }
         if (failure instanceof Error && failure.name === "GuardOperationTimeoutError" || code2 === "native_approval_gate_unavailable") {
+          onOutboxChange?.();
           throw new DraftError("Guard couldn’t confirm approval in time. Check pending sends before you retry.");
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
