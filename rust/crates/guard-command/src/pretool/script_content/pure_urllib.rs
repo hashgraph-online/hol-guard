@@ -69,16 +69,13 @@ static PURE_NAME: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-/// `socket` written as code anywhere, strings included: an attribute, a call,
-/// an index, an import or an alias. A string handed to a runner such as
-/// `timeit` runs as code without any dynamic lookup, so these keep counting
-/// there; prose such as ":mod:`socket` constants" in a docstring does not.
-static SOCKET_AS_CODE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"\bsocket\b[ \t]*[.(\[]|\b(?:import|from)\s+socket\b|\bsocket\s+as\b|\bsocket_pure\b",
-    )
-    .unwrap()
-});
+/// A `socket` mention left anywhere, strings included, once the mentions
+/// this module renames and the prose form `` `socket` `` are taken out. A
+/// string handed to a runner such as `timeit` runs as code without any
+/// dynamic lookup, and code can reach the module in many spellings
+/// (`(socket).socket`, an attribute on the next line), so any other mention
+/// keeps counting, including a name already spelled `socket_pure`.
+static SOCKET_LEFT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bsocket").unwrap());
 
 /// Ways to reach a module without naming it in an import: `__import__` of
 /// `urllib.parse` returns the `urllib` package itself, a module table or
@@ -216,7 +213,7 @@ fn set_aside_pure_socket(code: &str) -> Cow<'_, str> {
     let Some(text) = executable_text(code) else {
         return code.into();
     };
-    if SOCKET_AS_CODE.is_match(&strip_socket_code(code)) {
+    if SOCKET_LEFT.is_match(&strip_socket_code(code).replace("`socket`", "")) {
         return code.into();
     }
     let imported_use = SOCKET_PURE_FROM.is_match(&text) && imported_names_used(&text);
@@ -250,9 +247,8 @@ fn set_aside_pure_socket(code: &str) -> Cow<'_, str> {
 }
 
 /// `code` with the `socket` mentions this module renames removed, so what
-/// [`SOCKET_AS_CODE`] finds is a mention left over: in a string a runner
-/// executes, or in code. A name already spelled `socket_pure` counts as left
-/// over, since the rename would hide an alias of that name.
+/// [`SOCKET_LEFT`] finds is a mention left over: in a string a runner
+/// executes, or in code.
 fn strip_socket_code(code: &str) -> String {
     let mut out = code.to_owned();
     for _ in 0..MAX_PASSES {

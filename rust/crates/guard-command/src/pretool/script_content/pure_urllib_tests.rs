@@ -185,8 +185,9 @@ fn a_socket_used_only_for_address_helpers_names_no_client() {
         assert!(python_network(code), "{code:?}");
         assert_eq!(python_names_network(code), named, "{code:?}");
     }
-    // Socket code in a string a runner executes, a pure name passed around
-    // as a value, and a name already spelled like the rename keep counting.
+    // Socket code in a string a runner executes, in any spelling, a pure name
+    // passed around as a value, a name already spelled like the rename, and
+    // any mention other than the prose `` `socket` `` keep counting.
     for code in [
         concat!(
             "import socket\nimport timeit\nsocket.gethostname()\n",
@@ -197,6 +198,15 @@ fn a_socket_used_only_for_address_helpers_names_no_client() {
         "from socket import inet_aton, inet_ntoa\npacked = inet_aton('127.0.0.1')\ncallback = inet_ntoa\n",
         "from socket import inet_aton, inet_ntoa\npacked = inet_aton('127.0.0.1')\n",
         "import socket\nimport socket_pure\nprint(socket.gethostname())\n",
+        concat!(
+            "import socket\nimport timeit\nsocket.gethostname()\n",
+            "timeit.timeit(\"\"\"\nimport socket\n(socket).socket().connect(('127.0.0.1', 80))\n\"\"\")\n",
+        ),
+        concat!(
+            "import socket\nimport timeit\nsocket.gethostname()\n",
+            "timeit.timeit(\"\"\"\nimport socket\n(socket\n.socket)().connect(('127.0.0.1', 80))\n\"\"\")\n",
+        ),
+        "\"\"\"Unlike socket.create_connection, this parses.\"\"\"\nimport socket\nprint(socket.inet_aton('1.2.3.4'))\n",
     ] {
         assert!(python_network(code), "{code:?}");
     }
