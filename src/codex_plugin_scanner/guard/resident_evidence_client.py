@@ -15,9 +15,7 @@ the store's compatibility recovery path.
 
 from __future__ import annotations
 
-import logging
 import re
-import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -31,6 +29,7 @@ from .native_resident_prerequisite_reason import prerequisite_unavailable_code
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 from .resident_evidence_edge import activity_response, post_tool_edge_request_too_large
+from .sqlite_recovery import apply_sqlite_evidence_recovery
 
 if TYPE_CHECKING:
     from .native_runtime import NativeRuntimeStatus
@@ -57,13 +56,10 @@ _TIMEOUT_SECONDS: Final = 5.0
 # waits for the writer it owns and this bounds the transport around that wait.
 _STOP_TRANSPORT_SLACK_SECONDS: Final = 5.0
 
-_FATAL_STORE_CODES: Final = frozenset({"native_guard_store_sqlite_corrupt", "native_guard_store_sqlite_io"})
 # The store client owns every `native_guard_store_*` code and maps it to the
 # exception the caller expects; the writer op's own codes are not store codes.
 _STORE_CODE_PREFIX: Final = "native_guard_store_"
 _CODE: Final = re.compile(r"[a-z0-9_]{1,64}")
-
-_LOGGER: Final = logging.getLogger(__name__)
 
 
 class ResidentEvidenceUnavailableError(RuntimeError):
@@ -435,8 +431,8 @@ class ResidentEvidenceClient:
         if not isinstance(identifier, str) or not isinstance(code, str):
             return None
         key = fatal.get("store_key")
-        recovered = self._try_recover_store(
-            code, store_key=key if isinstance(key, str) else None, accept_healthy=accept_healthy
+        recovered = apply_sqlite_evidence_recovery(
+            self._store, self._guard_home, code, key if isinstance(key, str) else None, accept_healthy=accept_healthy
         )
         return identifier if recovered else None
 
@@ -486,29 +482,8 @@ class ResidentEvidenceClient:
         if pending is None:
             return
         identifier, code, key = pending
-        if self._try_recover_store(code, store_key=key):
+        if apply_sqlite_evidence_recovery(self._store, self._guard_home, code, key):
             self._pending_fatal, self._fatal_ack = None, identifier
-
-    def _try_recover_store(self, code: str, *, store_key: str | None, accept_healthy: bool | None = None) -> bool:
-        if code in _FATAL_STORE_CODES:
-            from .sqlite_recovery import recover_sqlite_evidence_notice
-
-            try:
-                selected, answer = recover_sqlite_evidence_notice(
-                    self._guard_home, code, store_key, accept_healthy=accept_healthy is not False
-                )
-                if selected:
-                    return self._store._apply_native_sqlite_recovery(answer, accept_healthy=accept_healthy is not False)
-                try:
-                    _raise_for_code(code, None)
-                except sqlite3.DatabaseError as error:
-                    if accept_healthy is not None:
-                        return self._store._recover_fatal_sqlite_store(error, accept_healthy=accept_healthy)
-                    self._store._recover_fatal_sqlite_store(error)
-            except Exception:
-                _LOGGER.exception("Guard store recovery failed for %s.", code)
-                return False
-        return accept_healthy is None
 
 
 __all__ = [

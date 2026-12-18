@@ -120,9 +120,9 @@ pub(crate) fn recover_evidence_store_identity(
     RecoveredStore::from_key(outcome.verified_key.as_deref()?)
 }
 
-/// A legacy notice has no captured file identity. Bind it to the database
-/// under the recovery gate and require the same file through quarantine.
-pub(super) fn recover_legacy_notice(
+/// Settle a terminal evidence notice. Legacy notices without a captured
+/// identity bind to the active database under the recovery gate.
+pub(super) fn recover_evidence_notice(
     home: &Path,
     code: &str,
     key: Option<&str>,
@@ -167,19 +167,24 @@ fn attempt(
         }
         let key = quarantine::file_key(&path).ok()??;
         let exact = expected_key.is_none_or(|expected| expected == key);
-        let proven = accept_healthy
-            && (exact || expected_key.is_some_and(|expected| proves_store_health(&path, expected)));
-        if !exact && !proven {
+        let proven =
+            exact || expected_key.is_some_and(|expected| proves_store_health(&path, expected));
+        if !proven {
             return None;
         }
-        if observe_store_health(&path, deadline) == ObservedStoreHealth::Healthy {
-            return (proven && quarantine::file_key(&path).ok()?.as_deref() == Some(key.as_str()))
-                .then(|| quarantine::RecoveryOutcome {
-                    reply: serde_json::json!({"status": "healthy"}),
-                    verified_key: Some(key),
-                });
+        let health = observe_store_health(&path, deadline);
+        if quarantine::file_key(&path).ok()?.as_deref() != Some(key.as_str()) {
+            return None;
         }
-        exact.then_some(key)?
+        if health == ObservedStoreHealth::Healthy {
+            return accept_healthy.then(|| quarantine::RecoveryOutcome {
+                reply: serde_json::json!({"status": "healthy"}),
+                verified_key: Some(key),
+            });
+        }
+        // A terminal notice can race the live watcher's refresh. Rebind
+        // only after observing stable corruption in the proven file.
+        (exact || health == ObservedStoreHealth::Corrupt).then_some(key)?
     };
     if Instant::now() >= deadline {
         return None;
@@ -234,8 +239,10 @@ fn recovered(
         }
         _ => return None,
     };
-    (key.is_none() || quarantine::file_key(&path).ok().flatten().as_deref() == key)
-        .then_some(result)
+    key.is_none_or(|key| {
+        RecoveredStore::from_key(key).is_some_and(|original| original.matches(&path))
+    })
+    .then_some(result)
 }
 
 #[cfg(test)]
@@ -286,6 +293,44 @@ mod tests {
             std::fs::read(home.join(format!("guard.db.corrupt-{id}"))).unwrap(),
             corrupt
         );
+    }
+
+    #[test]
+    fn a_terminal_notice_recovers_its_changed_file_and_accepts_a_verified_retry() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let path = home.join("guard.db");
+        let unrelated = home.join("unrelated.db");
+        let timeout = Duration::from_secs(5);
+        drop(crate::hook_evidence_store_gate::hold_storage_gate(&home, timeout).unwrap());
+        std::fs::write(&path, b"first corrupt state").unwrap();
+        std::fs::write(&unrelated, b"another corrupt store").unwrap();
+        let original = quarantine::file_key(&path).unwrap().unwrap();
+        let foreign = quarantine::file_key(&unrelated).unwrap().unwrap();
+        let changed = b"different corruption in the original file";
+        std::fs::write(&path, changed).unwrap();
+        let recover = |key: &str, accept_healthy| {
+            recover_evidence_notice(
+                &home,
+                "native_guard_store_sqlite_corrupt",
+                Some(key),
+                accept_healthy,
+                Instant::now() + timeout,
+                None,
+            )
+        };
+        assert!(recover(&foreign, false).is_none());
+        assert_eq!(std::fs::read(&path).unwrap(), changed);
+        let result = recover(&original, false).unwrap();
+        assert_eq!(result["status"], "reinitialized");
+        let id = result["quarantine_id"].as_str().unwrap();
+        assert_eq!(
+            std::fs::read(home.join(format!("guard.db.corrupt-{id}"))).unwrap(),
+            changed
+        );
+        assert!(recover(&original, false).is_none());
+        assert_eq!(recover(&original, true).unwrap()["status"], "healthy");
+        assert!(recover(&foreign, true).is_none());
     }
 
     #[test]

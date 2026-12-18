@@ -68,8 +68,9 @@ fn a_live_writer_recovers_corruption_with_a_stale_key() {
         .map(|entry| entry.unwrap())
         .find(|entry| {
             let name = entry.file_name();
-            let name = name.to_string_lossy();
-            name.starts_with("guard.db.corrupt-") && !name.ends_with(".json")
+            name.to_string_lossy()
+                .strip_prefix("guard.db.corrupt-")
+                .is_some_and(crate::store_quarantine_forensics::quarantine_id_is_valid)
         })
         .unwrap();
     assert_eq!(std::fs::read(quarantined.path()).unwrap(), changed);

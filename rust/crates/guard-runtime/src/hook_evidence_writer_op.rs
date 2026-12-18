@@ -31,22 +31,9 @@
 //! caller can wake its own publishers. Rust still owns the write; Python only
 //! refreshes what it pushes.
 //!
-//! A fatal store failure is reported the same way. `_native_store_call`
-//! quarantines and rebuilds a store a probe has proven unusable, which the
-//! `GuardStore` object owns and this process has no handle on. The store seam
-//! records the failure instead and the caller runs
-//! `GuardStore._recover_fatal_sqlite_store` for it.
-//!
-//! Every reply carries that signal and the policy-mutation count, not only
-//! `stats` and `stop`. The writer drains on its own thread, so a store that
-//! fails there would otherwise wait for a read the daemon never has to make,
-//! and every later write would go to the same failed store. A submission is
-//! the one call the daemon always makes, so the signals ride back on it.
-//!
-//! Neither signal is cleared by the read that reports it. The reply can be
-//! lost in transport and the client's recovery can fail, so the resident
-//! holds the failure until the client acknowledges the identifier it
-//! recovered from in a later request.
+//! Replies carry the mutation count and any fatal store notice. The resident
+//! retries a live keyed failure. A notice without a live recovery owner stays
+//! pending until the client acknowledges its identifier after recovery.
 
 use std::io;
 use std::path::Path;

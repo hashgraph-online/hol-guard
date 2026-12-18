@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import time
@@ -10,7 +11,7 @@ from contextlib import AbstractContextManager, ExitStack, closing, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from .sqlite_deadline_connection import connect_sqlite_with_deadline
 from .sqlite_errors import sqlite_error_is_io
@@ -19,6 +20,12 @@ from .sqlite_tuning import (
     sqlite_operation_deadline,
     sqlite_operation_deadline_monotonic,
 )
+
+if TYPE_CHECKING:
+    from .store_connection_schema import GuardStore
+
+_LOGGER = logging.getLogger(__name__)
+_FATAL_STORE_CODES = frozenset({"native_guard_store_sqlite_corrupt", "native_guard_store_sqlite_io"})
 
 SQLiteStoreProbe = Literal["fatal", "healthy", "io", "unknown"]
 _PROBE_FEATURE = "native-sqlite-store-probe-v1"
@@ -161,6 +168,31 @@ def recover_sqlite_store_natively(
             _PROBE_FEATURE, "sqlite-store-probe", RequestWithFeatures(build), output_limit=4096, deadline=deadline
         )
     return selected, answer
+
+
+def apply_sqlite_evidence_recovery(
+    store: GuardStore, guard_home: Path, code: str, store_key: str | None, *, accept_healthy: bool | None = None
+) -> bool:
+    """Apply an evidence recovery reply, with compatibility for older runtimes."""
+    if code in _FATAL_STORE_CODES:
+        from .native_guard_store import _raise_for_code
+
+        try:
+            selected, answer = recover_sqlite_evidence_notice(
+                guard_home, code, store_key, accept_healthy=accept_healthy is not False
+            )
+            if selected:
+                return store._apply_native_sqlite_recovery(answer, accept_healthy=accept_healthy is not False)
+            try:
+                _raise_for_code(code, None)
+            except sqlite3.DatabaseError as error:
+                if accept_healthy is not None:
+                    return store._recover_fatal_sqlite_store(error, accept_healthy=accept_healthy)
+                store._recover_fatal_sqlite_store(error)
+        except Exception:
+            _LOGGER.exception("Guard store recovery failed for %s.", code)
+            return False
+    return accept_healthy is None
 
 
 def recover_sqlite_evidence_notice(
