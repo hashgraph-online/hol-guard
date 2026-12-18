@@ -91,11 +91,9 @@ fn sentence_asks_for_browser(sentence: &str) -> bool {
         .filter(|word| !word.is_empty())
         .collect();
     // A headless browser runs from its own command line, so a sentence
-    // asking for one needs no driver, unless it asks to connect one.
-    let headless_run = words.contains(&"headless")
-        && !words.iter().any(|word| {
-            word.starts_with("connect") || matches!(*word, "driver" | "drivers" | "extension")
-        });
+    // asking for one needs no driver, unless it asks to connect one or to set
+    // up, install or enable a driver or extension it does not do without.
+    let headless_run = words.contains(&"headless") && !asks_to_attach_tools(&words);
     words
         .iter()
         .any(|word| matches!(*word, "browser" | "browsers"))
@@ -103,6 +101,29 @@ fn sentence_asks_for_browser(sentence: &str) -> bool {
         && BROWSER_TASKS
             .iter()
             .any(|task| (0..words.len()).any(|at| task_at(&words[at..], task)))
+}
+
+/// Whether `words` ask to connect browser tools, or to set up, install or
+/// enable a driver or an extension. `connectivity` is no connection, and a
+/// driver named only to say the work goes "without a driver" is not asked for.
+fn asks_to_attach_tools(words: &[&str]) -> bool {
+    let connect = words
+        .iter()
+        .any(|word| matches!(*word, "connect" | "connects" | "connecting" | "connected"));
+    let set_up = words.windows(2).any(|pair| pair == ["set", "up"])
+        || words.iter().any(|word| {
+            matches!(
+                *word,
+                "setup" | "install" | "installs" | "installing" | "enable" | "enables" | "enabling"
+            )
+        });
+    let tool = words.iter().enumerate().any(|(at, word)| {
+        matches!(*word, "driver" | "drivers" | "extension" | "extensions")
+            && !words[at.saturating_sub(3)..at]
+                .iter()
+                .any(|before| matches!(*before, "without" | "no"))
+    });
+    connect || (set_up && tool)
 }
 
 fn task_at(words: &[&str], task: &[&str]) -> bool {

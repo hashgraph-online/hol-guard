@@ -179,6 +179,7 @@
       "src/egress_broker.rs",
       "src/egress_spool.rs",
       "src/env_wrapper.rs",
+      "src/environment_child_call.rs",
       "src/environment_name_filters.rs",
       "src/environment_secret_dump.rs",
       "src/executable_flag_contract.rs",

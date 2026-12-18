@@ -52,6 +52,9 @@ fn browser_work_is_recognised() {
         "run the browser_connect tests and open the log",
         "Take a screenshot of the local preview page with a headless browser on a \
          throwaway profile. Run the listed bash command exactly once.",
+        "Take a screenshot with a headless browser without a driver",
+        "Check network connectivity, then screenshot the page in a headless browser",
+        "Install the headless browser and take a screenshot of the page",
     ] {
         assert!(!asks_for_browser(prompt), "{prompt}");
     }

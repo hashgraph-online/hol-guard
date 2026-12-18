@@ -290,6 +290,17 @@ def test_one_native_proof_must_carry_the_reviewed_digest(tmp_path: Path) -> None
     )
 
 
+def test_a_later_native_proof_cannot_stand_in_for_the_reviewed_request(tmp_path: Path) -> None:
+    case = _native_case(tmp_path)
+    proofs = case["contained_request_proofs"]
+    assert len(proofs) > 1
+    proofs[0]["request_sha256"] = "0" * 64
+    assert routed_calls("allow", case)[1] == (
+        "harness-error",
+        "contained request digest differs from the input Guard reviewed",
+    )
+
+
 @pytest.mark.parametrize(
     "runtime",
     [

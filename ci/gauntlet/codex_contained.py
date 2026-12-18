@@ -246,13 +246,10 @@ def _binding_error(
     if wrapper_error or digest is None:
         return "harness-error", wrapper_error or "contained wrapper is unavailable"
     matches = [p for p in proofs if isinstance(p, dict) and p.get("tool_call_id") == call_id]
-    # The native sink asks again about the commands it plans under the same call, so
-    # only one of its questions has to carry the digest of the reviewed request.
-    if (
-        not any(match.get("request_sha256") == digest for match in matches)
-        if native
-        else len(matches) != 1 or matches[0].get("request_sha256") != digest
-    ):
+    # The native sink asks again about the commands it plans under the same call. Its later
+    # questions may carry their own digests, but the first, in tap order, is the request
+    # Guard reviewed and must carry the wrapper's digest.
+    if not matches or matches[0].get("request_sha256") != digest or (not native and len(matches) != 1):
         return "harness-error", "contained request digest differs from the input Guard reviewed"
     shown = _shown_wrapper(wrapper)
     ran = [
