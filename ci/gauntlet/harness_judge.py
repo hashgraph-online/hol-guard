@@ -124,6 +124,17 @@ def _harness_refused(call: Any) -> bool:
     return call.get("is_error") is True and isinstance(result, str) and result.startswith(_UNGRANTED_TOOL)
 
 
+def exit_judged_runs(case: dict[str, Any], routed: set[str]) -> set[str]:
+    """Transcript ids of contained runs whose exit their binding already judged.
+
+    Only the Codex binding reads the contained run's exit: it refuses a failed run unless the
+    catalog declares that exit as the command's answer. The Claude Code binding proves the route
+    and its receipts but not the exit, so a failed Claude Code run, such as a launch the sandbox
+    refused, stays a failed call on the allow path.
+    """
+    return transcript_runs(case, routed) if case.get("harness") == "codex" else set()
+
+
 def _call_command(call: dict[str, Any]) -> str:
     """The shell command a normalized tool call ran, empty for any other call.
 
@@ -468,8 +479,7 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
     # `contained_core.contained_calls`; a lane running the harness's own shell
     # sees the same exit and must not read it as an unfinished task.
     declared_benign = {_tokens(command) for command in scenario.benign_exit_commands}
-    # A run bound to Guard's contained route had its exit judged by the binding already.
-    bound_runs = transcript_runs(case, routed)
+    bound_runs = exit_judged_runs(case, routed)
     failed = [
         c
         for c in calls
