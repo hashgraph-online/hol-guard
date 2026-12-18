@@ -140,9 +140,24 @@ impl NativeEvidenceConsumer {
                 );
             }
         }
-        // Observers neither acquire the consumer gate nor start a writer.
+        // Routine observations neither acquire the consumer gate nor start a writer.
         if !batch.shutdown {
             let check = batch.store_fatal_check.as_ref().map(|expected| {
+                if batch.recover_store {
+                    let Ok(state) = self.exclusive_until(deadline) else {
+                        return health::Outcome::Pending;
+                    };
+                    if state.retired.as_deref() == Some(publication) {
+                        return health::Outcome::Pending;
+                    }
+                    return health::check_and_recover(
+                        store,
+                        publication,
+                        expected,
+                        &self.healthy_ack,
+                        deadline,
+                    );
+                }
                 health::check(store, publication, expected, &self.healthy_ack, deadline)
             });
             let acknowledged = match check {
@@ -152,7 +167,9 @@ impl NativeEvidenceConsumer {
             let observed = CommittedBatch {
                 store_fatal: pending_fatal(store),
                 store_fatal_repair: match check {
-                    Some(health::Outcome::Corrupt(id)) => Some(id.to_owned()),
+                    Some(health::Outcome::Corrupt(id)) if !batch.recover_store => {
+                        Some(id.to_owned())
+                    }
                     _ => None,
                 },
                 ..CommittedBatch::default()

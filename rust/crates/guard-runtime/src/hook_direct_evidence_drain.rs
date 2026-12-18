@@ -31,6 +31,7 @@ const UNHANDLED: &str = "direct_hook_evidence_unhandled";
 pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE: &str = "hook-direct-evidence-health-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE: &str =
     "hook-direct-evidence-health-ack-v1";
+pub(crate) const HOOK_DIRECT_EVIDENCE_RECOVERY_FEATURE: &str = "hook-direct-evidence-recovery-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_OBSERVATION_FEATURE: &str =
     "hook-direct-evidence-observation-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE: &str =
@@ -61,6 +62,8 @@ struct Batch {
     store_fatal_ack: Option<FatalAcknowledgement>,
     #[serde(default)]
     store_fatal_check: Option<FatalAcknowledgement>,
+    #[serde(default)]
+    recover_store: bool,
     #[serde(default)]
     consumer: Option<ConsumerPublication>,
     #[serde(default)]
@@ -159,6 +162,11 @@ pub(crate) fn commit_page(
             || batch.store_fatal_ack.is_some())
     {
         return Err("direct_hook_evidence_health_check_invalid".to_owned());
+    }
+    if batch.recover_store
+        && (batch.shutdown || batch.consumer.is_none() || batch.store_fatal_check.is_none())
+    {
+        return Err("direct_hook_evidence_recovery_request_invalid".to_owned());
     }
     if batch.observe_only {
         store.require_guard_home(&request.guard_home)?;

@@ -71,6 +71,62 @@ fn live_health_check_only_acknowledges_the_exact_failure_on_a_healthy_store() {
 }
 
 #[test]
+fn live_native_recovery_quarantines_only_the_current_failure() {
+    let fixture = managed_fixture("evidence-store-native-repair");
+    let _lease = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let home = fixture.store.guard_home();
+    let database = home.join(STORE_FILE_NAME);
+    let corrupt = vec![b'x'; 4096];
+    fs::write(&database, &corrupt).unwrap();
+    let gate = hold_storage_gate(home, Duration::from_secs(1)).unwrap();
+    let fatal = seed_drained_fatal(home);
+    let id = fatal["id"].as_str().unwrap();
+    let epoch = fixture.store.direct_evidence().epoch.as_str();
+    let request = |epoch: &str, id: &str| {
+        let request = serde_json::from_value(json!({
+            "guard_home": home,
+            "batch": {
+                "budget_ms": 2000,
+                "shutdown": false,
+                "consumer": {"resident_generation": GENERATION, "publication": FIRST},
+                "store_fatal_check": {"epoch": epoch, "id": id},
+                "recover_store": true,
+            },
+        }))
+        .unwrap();
+        serde_json::from_slice::<Value>(&commit_page(&request, &fixture.store).unwrap()).unwrap()
+    };
+
+    let busy = request(epoch, id);
+    assert_eq!(busy["store_fatal"], fatal);
+    assert!(busy["store_fatal_repair"].is_null());
+    assert!(busy["store_fatal_ack"].is_null());
+    drop(gate);
+    for rejected in [request("old-epoch", id), request(epoch, "old-fatal")] {
+        assert_eq!(rejected["store_fatal"], fatal);
+        assert!(rejected["store_fatal_ack"].is_null());
+    }
+    assert_eq!(fs::read(&database).unwrap(), corrupt);
+
+    let recovered = request(epoch, id);
+    assert_eq!(recovered["store_fatal_ack"], id);
+    assert!(recovered["store_fatal"].is_null());
+    assert_eq!(request(epoch, id)["store_fatal_ack"], id);
+    let quarantined = fs::read_dir(home)
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("guard.db.corrupt-")
+        })
+        .unwrap();
+    assert_eq!(fs::read(quarantined.path()).unwrap(), corrupt);
+}
+
+#[test]
 fn live_health_check_cannot_finish_against_a_replaced_consumer() {
     let fixture = managed_fixture("evidence-store-health-replaced");
     let _first = bind(&fixture, FIRST);

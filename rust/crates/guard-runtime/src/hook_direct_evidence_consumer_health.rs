@@ -1,14 +1,17 @@
 //! Prove a healthy store before acknowledging an observed drain failure.
 
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use super::super::FatalAcknowledgement;
-use crate::hook_evidence_store_gate::try_exclusive_storage_gate;
+use crate::hook_evidence_store_gate::{try_exclusive_storage_gate, QUARANTINE_PENDING_FILE};
 use crate::hook_evidence_writer_op::{acknowledge_current_drained_fatal, drained_fatal};
 use crate::local_store_read::STORE_FILE_NAME;
 use crate::policy_store::PolicySnapshotStore;
-use crate::sqlite_store_probe::{observe_store_health, ObservedStoreHealth};
+use crate::sqlite_store_probe::{
+    observe_store_health, recover_evidence_store, ObservedStoreHealth,
+};
 
 const CHECK_LIMIT: Duration = Duration::from_secs(1);
 
@@ -22,6 +25,57 @@ pub(super) enum Outcome<'a> {
 #[cfg(all(test, unix))]
 #[path = "hook_direct_evidence_consumer_health_tests.rs"]
 mod tests;
+
+pub(super) fn check_and_recover<'a>(
+    store: &PolicySnapshotStore,
+    publication: &str,
+    expected: &'a FatalAcknowledgement,
+    cached_ack: &Mutex<Option<String>>,
+    deadline: Instant,
+) -> Outcome<'a> {
+    let probe = || check(store, publication, expected, cached_ack, deadline);
+    let first = probe();
+    if matches!(first, Outcome::Acknowledged(_)) {
+        return first;
+    }
+    let home = store.guard_home();
+    if expected.epoch != store.direct_evidence().epoch
+        || (!matches!(first, Outcome::Corrupt(_)) && !home.join(QUARANTINE_PENDING_FILE).is_file())
+    {
+        return Outcome::Pending;
+    }
+    let Some(binding) = store.evidence_consumer_binding(publication, false) else {
+        return Outcome::Pending;
+    };
+    let Some(code) = store
+        .with_current_evidence_consumer(&binding, || current_failure_code(home, &expected.id))
+        .flatten()
+    else {
+        return Outcome::Pending;
+    };
+    let Ok(home) = home.canonicalize() else {
+        return Outcome::Pending;
+    };
+    if recover_evidence_store(
+        &home,
+        &code,
+        deadline.saturating_duration_since(Instant::now()),
+    ) {
+        return probe();
+    }
+    Outcome::Pending
+}
+
+fn current_failure_code(home: &Path, id: &str) -> Option<String> {
+    let fatal = drained_fatal(home)?;
+    let code = fatal["code"].as_str()?;
+    (fatal["id"].as_str() == Some(id)
+        && matches!(
+            code,
+            "native_guard_store_sqlite_corrupt" | "native_guard_store_sqlite_io"
+        ))
+    .then(|| code.to_owned())
+}
 
 pub(super) fn check<'a>(
     store: &PolicySnapshotStore,
@@ -45,15 +99,7 @@ pub(super) fn check<'a>(
         return Outcome::Acknowledged(id);
     }
     let home = store.guard_home();
-    let matches_current = || {
-        drained_fatal(home).is_some_and(|fatal| {
-            fatal["id"].as_str() == Some(id)
-                && matches!(
-                    fatal["code"].as_str(),
-                    Some("native_guard_store_sqlite_corrupt" | "native_guard_store_sqlite_io")
-                )
-        })
-    };
+    let matches_current = || current_failure_code(home, id).is_some();
     if !matches_current() {
         return Outcome::Pending;
     }

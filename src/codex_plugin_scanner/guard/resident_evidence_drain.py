@@ -15,6 +15,7 @@ EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-v1"
 WINDOWS_EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-windows-v1"
 EVIDENCE_HEALTH_FEATURE = "hook-direct-evidence-health-v1"
 EVIDENCE_HEALTH_ACK_FEATURE = "hook-direct-evidence-health-ack-v1"
+_EVIDENCE_RECOVERY_FEATURE = "hook-direct-evidence-recovery-v1"
 _EVIDENCE_OBSERVATION_FEATURE = "hook-direct-evidence-observation-v1"
 _EVIDENCE_HEALTH_TRANSITION_FEATURE = "hook-direct-evidence-health-transition-v1"
 _EVIDENCE_POLL_FEATURE = "hook-direct-evidence-poll-v1"
@@ -226,6 +227,8 @@ class ResidentEvidenceDrain:
             batch_request["store_fatal_ack"] = {"epoch": ack[0], "id": ack[1]}
         if check is not None:
             batch_request["store_fatal_check"] = {"epoch": check[0], "id": check[1]}
+            if native_health and self._supports_feature(executable, _EVIDENCE_RECOVERY_FEATURE):
+                batch_request["recover_store"] = True
         payload = json.dumps(
             {
                 "operation": "hook_direct_evidence_commit",
