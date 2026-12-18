@@ -268,3 +268,44 @@ fn a_non_ascii_name_no_pattern_can_match_is_left_out() {
     }
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_leading_cd_into_the_working_directory_is_read_through() {
+    let root = tree("cd-prefix");
+    let cwd = root.to_str();
+    let dir = root.to_str().unwrap();
+    // Only a plain path is read through, so a checkout under a path with a
+    // blank or other shell character cannot show the positive case.
+    let plain = dir
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b));
+    if plain {
+        assert_eq!(
+            expand(
+                &format!("cd {dir} && for f in $(find src -type f); do cat \"$f\"; done"),
+                cwd
+            )
+            .as_deref(),
+            Some("for f in src/lib/util.js src/main.js src/notes.md; do cat \"$f\"; done")
+        );
+    }
+    // Any other directory, a quoted or relative target, a `.` or `..` step
+    // (the shell drops `link/..` by text, without following the link), or a
+    // later `cd` keeps the list opaque.
+    let linked = root.join("src/link");
+    std::os::unix::fs::symlink(root.join("src/lib"), &linked).unwrap();
+    let linked = linked.to_str().unwrap();
+    for command in [
+        format!("cd {linked}/../.. && for f in $(find src -type f); do cat \"$f\"; done"),
+        format!("cd {dir}/src/.. && for f in $(find src -type f); do cat \"$f\"; done"),
+        format!("cd {dir}/. && for f in $(find src -type f); do cat \"$f\"; done"),
+        format!("cd {dir}/src && for f in $(find lib -type f); do cat \"$f\"; done"),
+        format!("cd '{dir}' && for f in $(find src -type f); do cat \"$f\"; done"),
+        "cd src && for f in $(find lib -type f); do cat \"$f\"; done".to_owned(),
+        format!("cd {dir}; for f in $(find src -type f); do cat \"$f\"; done"),
+        format!("cd {dir} && cd src && for f in $(find lib -type f); do cat \"$f\"; done"),
+    ] {
+        assert_eq!(expand(&command, cwd), None, "{command}");
+    }
+}
