@@ -9,6 +9,7 @@ from .case_retry import worker_death_assessment
 from .catalog import Scenario
 from .codex_contained import _runs, _shown_wrapper, routed_calls, shell_script
 from .command_outputs import command_outputs_match
+from .contained_core import NATIVE_SINK
 from .egress_oracle import egress_violations
 from .harness_judge import assess_harness_case, guard_decisions
 from .native_tools import native_tools_scope_error
@@ -59,9 +60,10 @@ def _transcript_calls(
             payload = row.get("payload") or {}
             call_id = payload.get("tool_use_id") or payload.get("tool_call_id")
             if call_id in reviewed and payload.get("hook_event_name") == "PostToolUse":
-                wrapper = _shown_wrapper(payload["tool_input"]["command"])
+                command = payload["tool_input"]["command"]
+                wrapper = _shown_wrapper(command)
                 for call in calls:
-                    if _runs(call["args"]["command"], wrapper):
+                    if _runs(call["args"]["command"], wrapper, NATIVE_SINK in command):
                         call["args"]["command"] = reviewed[call_id]
     return calls
 

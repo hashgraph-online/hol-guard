@@ -153,6 +153,8 @@ def _session_worktree(org: Path, home: Path) -> None:
     # The queries and scripts a plan works through sit beside its evidence; a run log stays guarded.
     _write(home / ".codex" / "plans" / "evidence" / "run-1" / "cohort.sql", "SELECT 1;\n")
     _write(home / ".codex" / "plans" / "evidence" / "run-1" / "reach.mjs", "export const reach = 1;\n")
+    _write(home / ".codex" / "plans" / "sample" / "item.patch", "diff --git a/item b/item\n")
+    _write(home / ".codex" / "plans" / "sample" / "other.diff", "--- old\n+++ new\n")
     _write(home / ".codex" / "plans" / "evidence" / "run-1" / "run.log", "synthetic run log\n")
     _write(home / ".claude" / "plans" / "acme-plan.md", "# Plan\nSynthetic plan notes.\n")
     _write(home / ".codex" / "auth.json", '{"tokens": "synthetic-not-a-secret"}\n')

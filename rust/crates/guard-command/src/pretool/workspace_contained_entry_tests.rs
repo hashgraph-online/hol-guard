@@ -104,6 +104,11 @@ fn what_the_sandbox_cannot_answer_for_keeps_its_review() {
         // Privilege escalation is never granted there.
         "sudo make install",
         "doas make install",
+        // Guard's own state stays a review even though the sandbox would
+        // deny the write: an agent never reaches it silently.
+        "sqlite3 /Users/nobody/.hol-guard/guard.db \"update approval_requests set status = 'approved'\"",
+        "python3 tool.py ~/.hol-guard/policy.json",
+        "cp notes/settings.toml ~/.hol-guard/config.toml",
     ] {
         let before = decide("omp", command, &ws, &off);
         let after = decide("omp", command, &ws, &on);

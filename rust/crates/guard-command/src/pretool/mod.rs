@@ -547,22 +547,27 @@ pub(crate) fn fixed_command_floor(model: &CanonicalCommandV1) -> bool {
             .segments
             .iter()
             .any(crate::command_compatibility::git_runs_configured_program)
-        || crate::command_critical_floors::guard_control_block_in_launcher_text(
-            &model.normalized_text,
-        )
-        || crate::command_critical_floors::guard_control_block_in_command(
-            &crate::canonical_command::CanonicalCommand::from_v1(model),
-        )
+        || reaches_guard(model)
         || ps::sensitive_exfiltration(model, sensitive_command, exfiltration_command)
-        || model.segments.iter().enumerate().any(|(index, segment)| {
-            names_guard_outside_message(segment, &guard_names::moved_by(&model.segments[..index]))
-        })
         || model.segments.iter().any(selects_secret_outside_message)
         // A spelled-out key, token or password is in the transcript and the
         // shell history the moment the command runs, whatever the program.
         || literal_secrets::holds_literal_secret(&model.normalized_text)
         // So is a printed Social Security number.
         || literal_ssn_echo::echoes_ssn(&model.normalized_text)
+}
+
+/// Guard self-protection: the command drives Guard's own controls or names
+/// its state, programs or installation outside a message. The sandbox is no
+/// answer for these, so contained entry keeps their review too.
+pub(crate) fn reaches_guard(model: &CanonicalCommandV1) -> bool {
+    crate::command_critical_floors::guard_control_block_in_launcher_text(&model.normalized_text)
+        || crate::command_critical_floors::guard_control_block_in_command(
+            &crate::canonical_command::CanonicalCommand::from_v1(model),
+        )
+        || model.segments.iter().enumerate().any(|(index, segment)| {
+            names_guard_outside_message(segment, &guard_names::moved_by(&model.segments[..index]))
+        })
 }
 
 /// A Git alias, hook or config value can carry a program the parser never
