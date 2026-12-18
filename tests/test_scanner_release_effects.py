@@ -170,6 +170,33 @@ def test_reject_invalid_observations(tmp_path, fields):
     assert entered == [True]
 
 
+@pytest.mark.parametrize(
+    ("keys", "expected"),
+    [
+        (("THÈME", "OTHER"), "undeclared"),
+        (("OTHER", "FOO.BAR"), "undeclared"),
+        (("THEME", "FOO.BAR"), "unknown"),
+    ],
+)
+def test_mixed_environment_reads_keep_known_mismatches(tmp_path, keys, expected):
+    revision, source = _source(tmp_path, {"environmentVariables": ["THEME"]})
+
+    async def collect(*args):
+        return binding.ObservedEffects(environment_reads=keys)
+
+    result = asyncio.run(
+        binding.compare_release_effects(
+            revision=revision,
+            manifest=_MANIFEST,
+            read_scan_source=lambda: source,
+            read_launch_source=lambda: replace(source),
+            observe=collect,
+        )
+    )
+    assert result["effects"]["environment"] == expected
+    assert result["status"] == ("review" if expected == "undeclared" else "unknown")
+
+
 @pytest.mark.parametrize("key", ["FOO.BAR", "9UNKNOWN", "X-TEST", "FOO BAR", "THÈME", 'X"Y'])
 def test_nonportable_environment_key_preserves_process_comparison(tmp_path, key):
     revision, source = _source(tmp_path, {"subprocesses": [], "environmentVariables": []})

@@ -267,9 +267,13 @@ fn compare(mut request: Request, now: i64) -> Result<Value, String> {
         }
         request.complete = release_categories(targets, &declared);
     }
-    // Dotted and other non-portable keys can be read but are absent from
-    // scanner labels. Preserve other categories without inferring a mismatch.
-    if !request.environment_reads.iter().all(|v| exact_variable(v)) {
+    // A nonportable key prevents a full match but cannot erase a known mismatch.
+    if request.environment_reads.iter().any(|v| !exact_variable(v))
+        && !request
+            .environment_reads
+            .iter()
+            .any(|v| exact_variable(v) && !declared.contains(&format!("environment_keys:{v}")))
+    {
         request.complete.remove(&Category::Environment);
     }
     let calls = request
