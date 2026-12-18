@@ -140,7 +140,22 @@ impl Controller {
             };
             workflow = next;
         }
-        Ok(json!({"report": self.read_only_report(workflow, Some(TARGET_LOST))?}))
+        let mut report = self.read_only_report(workflow, Some(TARGET_LOST))?;
+        // The abandoned report includes only backups confirmed by both the
+        // receipt and the file check. A planned directory isn't a backup.
+        let has_backup = report["backups"]
+            .as_array()
+            .is_some_and(|backups| !backups.is_empty());
+        report["possible_backup_dir"] = if has_backup {
+            Value::Null
+        } else {
+            report["backup_dir"].take()
+        };
+        report["outcome_unconfirmed"] = json!(true);
+        report["removed_hook_count"] = Value::Null;
+        report["affected_harness_count"] = Value::Null;
+        report["remaining"] = Value::Null;
+        Ok(json!({"report": report}))
     }
 
     fn receipt_request(&self, workflow: &Progress) -> receipt::RecoverWorkflow {
@@ -204,6 +219,14 @@ mod tests {
         }))
         .unwrap();
 
+        let before = controller.recover().unwrap();
+        assert_eq!(before["report"]["outcome_unconfirmed"], true);
+        assert_eq!(before["report"]["backup_dir"], Value::Null);
+        assert_eq!(
+            before["report"]["possible_backup_dir"],
+            json!(guard.join("backups").join("hook-removal-20261217T000000Z"))
+        );
+
         let mut dispatched = Vec::new();
         let result = controller
             .drive(|harness, workflow| {
@@ -235,6 +258,12 @@ mod tests {
         let backup = report["backups"][0]["backup_path"].as_str().unwrap();
         assert_eq!(fs::read_to_string(backup).unwrap(), original);
         let recovered = controller.recover().unwrap();
+        assert_eq!(recovered["report"]["outcome_unconfirmed"], true);
+        assert_eq!(recovered["report"]["backup_dir"], report["backup_dir"]);
+        assert_eq!(recovered["report"]["possible_backup_dir"], Value::Null);
+        for key in ["removed_hook_count", "affected_harness_count", "remaining"] {
+            assert_eq!(recovered["report"][key], Value::Null);
+        }
         assert_eq!(recovered["report"]["backups"], report["backups"]);
         assert_eq!(recovered["report"]["harnesses"][1], report["harnesses"][1]);
         assert_eq!(fs::read_to_string(backup).unwrap(), original);

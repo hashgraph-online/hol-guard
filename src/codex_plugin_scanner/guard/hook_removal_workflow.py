@@ -96,9 +96,13 @@ def _recover_unconfirmed(
     try:
         recovered = _controller_report(recover_removal_controller(controller))
         if recovered["status"] == "partial":
+            if recovered.get("outcome_unconfirmed") is True:
+                return recovered
             report = recovered
     except (OSError, RuntimeError, ValueError):
         pass
+    # Older runtimes return a raw receipt report. If recovery gave no reply,
+    # the fallback can identify only the planned directory.
     confirmed_dir = _receipt_backup_dir(report)
     guard_home = controller.get("guard_home")
     possible_dir = None

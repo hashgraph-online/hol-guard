@@ -12,7 +12,7 @@ from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.store import GuardStore
 
 
-@pytest.mark.parametrize("outcome", ["refused", "recovered", "unverified_dir", "mismatched_copy", "lost"])
+@pytest.mark.parametrize("outcome", ["refused", "native", "recovered", "unverified_dir", "mismatched_copy", "lost"])
 def test_lost_controller_reply_reads_receipts_without_replaying_removal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
@@ -36,6 +36,20 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
         observed.append("recover")
         if outcome == "lost":
             raise TimeoutError("receipt recovery reply lost")
+        if outcome == "native":
+            return {
+                "report": {
+                    "status": "partial",
+                    "harnesses": [{"harness": "claude-code", "adapter_uninstall": "ok"}],
+                    "outcome_unconfirmed": True,
+                    "backup_dir": None,
+                    "possible_backup_dir": str(directory),
+                    "backups": [],
+                    "remaining": None,
+                    "removed_hook_count": None,
+                    "affected_harness_count": None,
+                }
+            }
         copy = {
             "recovered": directory / "copy",
             "mismatched_copy": tmp_path / "other" / "copy",
@@ -76,7 +90,10 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
     assert report["outcome_unconfirmed"] is True
     assert report["backup_dir"] == (str(directory) if outcome == "recovered" else None)
     assert report["possible_backup_dir"] == (
-        None if outcome == "recovered" else str(tmp_path / "backups" / "hook-removal-20261217T000000Z")
+        {
+            "native": str(directory),
+            "recovered": None,
+        }.get(outcome, str(tmp_path / "backups" / "hook-removal-20261217T000000Z"))
     )
     for field in ("remaining", "removed_hook_count", "affected_harness_count"):
         assert report[field] is None
