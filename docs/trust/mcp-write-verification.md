@@ -216,7 +216,7 @@ connections as lowercase origins with explicit ports such as
 `tcp://example.invalid:8080`, and file reads and writes as lowercase SHA-256
 hex digests of exact relative paths. Never infer activity from arguments.
 
-For child processes and environment reads, report up to 32 names each in
+For child processes and environment reads, report up to 256 names each in
 `child_programs` and `environment_reads`. Measure successful child launches
 and actual reads in the trusted collector. An inherited environment alone
 does not establish a read. Never include arguments, paths or variable values.
@@ -238,8 +238,8 @@ lists leave observed activity unknown. A write match alone establishes
 only that writes were declared. Check the files result for the target.
 
 The callback runs only after identity and freshness checks pass. The
-encoded preflight must fit in 384 KiB. The runtime reserves a further
-128 KiB for observations and never truncates a list to fit. Older
+encoded preflight must fit in 320 KiB. The runtime reserves a further
+192 KiB for observations and never truncates a list to fit. Older
 runtimes that reject the target lists return no result and skip the callback.
 The comparison checks freshness again after collection. The result contains
 category states only. No targets are published and no trust score changes.

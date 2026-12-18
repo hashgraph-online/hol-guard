@@ -134,7 +134,9 @@ app.run(transport="stdio")
         {"connections": None},
         {"child_programs": ("../render",)},
         {"environment_reads": ("THEME=value",)},
-        {"child_programs": ("render",) * 33},
+        {"child_programs": ("render",) * 257},
+        {"environment_reads": ("THEME",) * 257},
+        {"environment_reads": ("BAD\x00KEY",)},
         {"environment_reads": ("a" * 129,)},
         {"connections": ("tcp://0x7f000001:80",)},
         {"connections": ("https://example.invalid:443/private",)},
@@ -168,7 +170,7 @@ def test_reject_invalid_observations(tmp_path, fields):
     assert entered == [True]
 
 
-@pytest.mark.parametrize("key", ["FOO.BAR", "9UNKNOWN", "X-TEST"])
+@pytest.mark.parametrize("key", ["FOO.BAR", "9UNKNOWN", "X-TEST", "FOO BAR", "THÈME", 'X"Y'])
 def test_nonportable_environment_key_preserves_process_comparison(tmp_path, key):
     revision, source = _source(tmp_path, {"subprocesses": [], "environmentVariables": []})
 
@@ -273,8 +275,8 @@ def test_full_observation_keeps_the_last_undeclared_call(tmp_path):
             connections=(origin,) * 256,
             file_reads=("a" * 64,) * 256,
             file_writes=("b" * 64,) * 256,
-            child_programs=("c" * 128,) * 32,
-            environment_reads=("D" * 128,) * 32,
+            child_programs=("c" * 128,) * 256,
+            environment_reads=("D" * 128,) * 256,
         )
 
     result = asyncio.run(

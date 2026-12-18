@@ -238,10 +238,13 @@ fn compare(mut request: Request, now: i64) -> Result<Value, String> {
     {
         return Err(INVALID.into());
     }
-    if request.child_programs.len() > 32
-        || request.environment_reads.len() > 32
+    if request.child_programs.len() > 256
+        || request.environment_reads.len() > 256
         || !request.child_programs.iter().all(|v| exact_program(v))
-        || !request.environment_reads.iter().all(|v| exact_tool(v))
+        || request
+            .environment_reads
+            .iter()
+            .any(|v| v.is_empty() || v.len() > 128 || v.contains(['=', '\0']))
     {
         return Err(INVALID.into());
     }
@@ -347,8 +350,9 @@ fn compare(mut request: Request, now: i64) -> Result<Value, String> {
 pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
     const MAX_FRAME: usize = 512 * 1024;
     // Each of 256 observations can add 128 + 180 + 64 + 64 ASCII bytes
-    // plus JSON delimiters and 64 program or variable names of up to 128 bytes.
-    const OBSERVATION_SPACE: usize = 128 * 1024;
+    // plus two groups of 128-byte names and JSON delimiters. The transport
+    // substitutes a nonportable marker for keys requiring JSON escapes.
+    const OBSERVATION_SPACE: usize = 192 * 1024;
     if bytes.len() > MAX_FRAME {
         return Err(INVALID.into());
     }
@@ -363,7 +367,11 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
         if empty && bytes.len() > MAX_FRAME - OBSERVATION_SPACE {
             return Err(INVALID.into());
         }
-    } else if bytes.len() > 128 * 1024 {
+    } else if bytes.len() > OBSERVATION_SPACE + 128 * 1024
+        || (request.child_programs.is_empty()
+            && request.environment_reads.is_empty()
+            && bytes.len() > 128 * 1024)
+    {
         return Err(INVALID.into());
     }
     compare(request, chrono::Utc::now().timestamp())

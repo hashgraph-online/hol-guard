@@ -91,7 +91,17 @@ def compare_runtime_effects(
     if effects.child_programs or (release_targets and "subprocesses" in release_targets):
         activity["childPrograms"] = effects.child_programs
     if effects.environment_reads or (release_targets and "environmentVariables" in release_targets):
-        activity["environmentReads"] = effects.environment_reads
+        # Bound JSON expansion without making an escaped key look portable.
+        # A question mark is never an exact variable declaration.
+        names = effects.environment_reads
+        if len(names) > 256 or any(
+            not name or "=" in name or "\x00" in name or len(name.encode("utf-8", "replace")) > 128 for name in names
+        ):
+            return None
+        activity["environmentReads"] = tuple(
+            name if name.isascii() and name.isprintable() and '"' not in name and "\\" not in name else "?"
+            for name in names
+        )
     answer = runtime_answer(
         "native-scanner-runtime-comparison-v1",
         "scanner-runtime-comparison",
