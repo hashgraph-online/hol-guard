@@ -16,8 +16,8 @@ from .config import resolve_guard_home_for_user_home
 from .cursor_hook_ops import rebind_stale_cursor_hooks
 from .harness_context import HarnessContext
 from .native_harness_install_ops import prepare_install
+from .native_shim_admin import reconcile_package_shims
 from .shim_refresh import refresh_stale_harness_shims
-from .shims import package_shim_dashboard_status, package_shim_status, repair_package_shims
 from .store import GuardStore
 
 _LAUNCH_SCAN_TIMEOUT_SECONDS = 10.0
@@ -81,21 +81,6 @@ def _is_default_home(home_dir: Path, guard_home: Path, *, current_home: Path) ->
         return resolve_guard_home_for_user_home(current_home).resolve() == guard_home
     except (OSError, RuntimeError, ValueError):
         return False
-
-
-def _package_shim_reconciliation_status(context: HarnessContext) -> dict[str, object]:
-    """Use persisted shell activation for daemon health, not the daemon PATH.
-
-    The resident daemon intentionally does not source interactive shell profiles.
-    When the Guard shims are intact and their profile blocks are present, a
-    restart-required process PATH is expected and must not degrade protection.
-    Keep the raw status as the fallback for incomplete or damaged setup.
-    """
-
-    status = package_shim_status(context)
-    if status.get("path_status") == "restart_required" and status.get("shell_profile_configured") is True:
-        return package_shim_dashboard_status(context)
-    return status
 
 
 def _current_durable_runtime_digest() -> str | None:
@@ -425,48 +410,7 @@ def _names(value: object) -> tuple[str, ...]:
 
 
 def _package_shim_pass(context: HarnessContext) -> dict[str, object]:
-    """Repair the installed package shims and return what each step saw.
-
-    The runtime turns these into the pass's errors; a step that raised still
-    reports the manifest state it read first.
-    """
-
-    package: dict[str, object] = {}
     try:
-        shim_status = _package_shim_reconciliation_status(context)
-        installed_values = shim_status.get("installed_managers")
-        installed_managers = (
-            [manager for manager in installed_values if isinstance(manager, str)]
-            if isinstance(installed_values, list)
-            else []
-        )
-        manifest_state = shim_status.get("manifest_state")
-        package["initial"] = {
-            "manifest_state": manifest_state if isinstance(manifest_state, (str, bool)) else None,
-            "installed_managers": installed_managers,
-        }
-        if installed_managers:
-            package_result = repair_package_shims(context, managers=tuple(installed_managers))
-            repaired_values = package_result.get("repaired")
-            package["repaired"] = (
-                [manager for manager in repaired_values if isinstance(manager, str)]
-                if isinstance(repaired_values, list)
-                else []
-            )
-            details = _package_shim_reconciliation_status(context).get("manager_details")
-            package["verified"] = {
-                "manager_details": [
-                    {
-                        "manager": detail.get("manager"),
-                        "integrity": detail.get("integrity"),
-                        "path_active": detail.get("path_active"),
-                    }
-                    for detail in details
-                    if isinstance(detail, dict)
-                ]
-                if isinstance(details, list)
-                else None
-            }
+        return reconcile_package_shims(context)
     except (OSError, RuntimeError, TypeError, ValueError, json.JSONDecodeError):
-        package["failed"] = True
-    return package
+        return {"failed": True}
