@@ -148,6 +148,8 @@ fn named_non_credential_environment_uses_are_blanked() {
         "subprocess.run([sys.executable, /\"-c/\", /\"print(1)/\"], env={**os.environ, /\"pythonhashseed/\": /\"0/\"})",
         "subprocess.run(cmd, env=os.environ.copy())",
         "subprocess.run(cmd, env=os.environ)",
+        "import os/nos.environ['pager'] = 'x'/nos.environ.pop('less', none)",
+        "/tos.getenv('lang')/rprocess.env.node_env",
     ] {
         let kept = without_named_environment_uses(text);
         assert!(
@@ -182,6 +184,8 @@ fn environment_dumps_and_credential_names_stay_in_place() {
         "print({**os.environ})",
         "print({**os.environ, 'x': 1})",
         "env={**os.environ}; print(env)",
+        "/nos.environ['github_token']",
+        "xos.environ['pager'] and /nos.environ",
     ] {
         let kept = without_named_environment_uses(text);
         assert!(

@@ -161,11 +161,12 @@ fn script_reads_secrets(script: &str) -> Result<bool, &'static str> {
 /// `os.environ.setdefault('TERM', ...)`, `os.getenv('LANG')`,
 /// `process.env['NODE_ENV']` or `process.env.NODE_ENV`. Text arrives
 /// lowercased with backslashes turned into slashes, so an escaped quote reads
-/// `/"`. A dotted member continued by a slash or a non-ASCII character is a
+/// `/"`, and an escaped line break or tab right before the use reads `/n`,
+/// `/r` or `/t`, so `/nos.environ['PAGER']` is still a use. A dotted member continued by a slash or a non-ASCII character is a
 /// longer, escaped name and is not matched.
 static NAMED_ENVIRONMENT_USE: LazyLock<Regex> = LazyLock::new(|| {
     compile_fancy(
-        r#"(?i)\bos\.environb?\s*(?:\[\s*b?/?['"](?P<sub>[a-z_][a-z0-9_]*)/?['"]\s*\]|\.\s*(?:get|pop|setdefault)\s*\(\s*b?/?['"](?P<call>[a-z_][a-z0-9_]*)/?['"])|\bos\.getenv\s*\(\s*/?['"](?P<getenv>[a-z_][a-z0-9_]*)/?['"]|\bprocess\.env\s*(?:\[\s*/?['"](?P<bracket>[a-z_][a-z0-9_]*)/?['"]\s*\]|\.\s*(?P<dot>[a-z_][a-z0-9_]*)(?![a-z0-9_$/]|[^\x00-\x7f]))"#,
+        r#"(?i)(?:\b|(?<=/[nrt]))os\.environb?\s*(?:\[\s*b?/?['"](?P<sub>[a-z_][a-z0-9_]*)/?['"]\s*\]|\.\s*(?:get|pop|setdefault)\s*\(\s*b?/?['"](?P<call>[a-z_][a-z0-9_]*)/?['"])|(?:\b|(?<=/[nrt]))os\.getenv\s*\(\s*/?['"](?P<getenv>[a-z_][a-z0-9_]*)/?['"]|(?:\b|(?<=/[nrt]))process\.env\s*(?:\[\s*/?['"](?P<bracket>[a-z_][a-z0-9_]*)/?['"]\s*\]|\.\s*(?P<dot>[a-z_][a-z0-9_]*)(?![a-z0-9_$/]|[^\x00-\x7f]))"#,
     )
 });
 
