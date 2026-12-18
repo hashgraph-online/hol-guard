@@ -117,7 +117,7 @@ pub fn on_by_default(harness: &str) -> bool {
     host_platform().is_some_and(|platform| qualified_on(harness, platform, &QUALIFIED_PAIRS))
 }
 
-/// The platform this build runs on, as `enforcement_mode::current_platform`.
+/// The platform this build runs on, matching the enforcement mode resolver.
 fn host_platform() -> Option<guard_contracts::HarnessPlatform> {
     use guard_contracts::HarnessPlatform;
     if cfg!(target_os = "macos") {
