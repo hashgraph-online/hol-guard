@@ -179,6 +179,16 @@ def test_public_project_details_survive_projection():
         "Basic : Zml4dHVyZTphYmNk",
         "Basic: -zpw",
         "Basic: _zpw",
+        "glpat-ab_" + "s" * 17,
+        "hf_" + "s" * 34,
+        "glsa_" + "s" * 26,
+        "SG." + "s" * 16,
+        "dop_v1_" + "s" * 6,
+        "pypi-" + "AgEIcHlwaS5vcmc",
+        "AIza" + "s" * 35,
+        "ya29." + "s" * 48,
+        "CI_" + "ghp_" + "s" * 36,
+        "release-" + "glpat-ab_" + "s" * 17,
     ],
 )
 def test_credentials_do_not_reach_public_exports(tmp_path, credential):
@@ -206,6 +216,9 @@ def test_credentials_do_not_reach_public_exports(tmp_path, credential):
         "Basic: Setup",
         "Basic: DocumentationHelper",
         "Basic : " + "s" * 20,
+        "pypi-package-manager",
+        "hf_model_browser",
+        "SG.Tools",
     ],
 )
 def test_ordinary_labels_are_preserved(text):

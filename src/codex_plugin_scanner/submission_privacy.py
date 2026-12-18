@@ -16,6 +16,11 @@ _SENSITIVE = re.compile(
     r"(?:access|refresh|auth)[ _-]?token|cookie|client[ _-]?secret|(?:user|system)[ _-]?prompt|"
     r"(?:user|request)[ _-]?payload|prompt|payload|token|secret)\b\s*:"
     r"|(?:^|[^a-z0-9])(?:gh[pousr]_|github_pat_|npm_|sk[-_]|xox[baprs]-|AKIA|eyJ[\w-]{8,}\.)"
+    # Public display fields also reject recognizable credential fragments.
+    # Keep these publication rules separate from scored source findings.
+    r"|(?:glpat-|glsa_|hf_)[a-z0-9_-]{20,}"
+    r"|(?:sg\.|ya29\.)[a-z0-9_-]{16,}|AIza[a-z0-9_-]{35}"
+    r"|do[opr]_v1_[a-z0-9_-]{6,}|pypi-AgEI[a-z0-9_-]{10,}"
     r"|\b(?:localhost|(?:\d{1,3}\.){3}\d{1,3})\b"
     r"|\.(?:localhost|local|internal|lan|corp|home|arpa|onion)\b",
     re.I,
