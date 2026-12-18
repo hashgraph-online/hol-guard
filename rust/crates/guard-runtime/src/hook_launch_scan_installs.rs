@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 
 use super::{scan, Interpreter, Request, SCHEMA};
 
-const MAX_INSTALLS: usize = 64;
+pub(super) const MAX_INSTALLS: usize = 64;
 /// Bounds on one manifest's walk. Paths come back in manifest order, so the
 /// bound drops the last artifacts, never the hook launchers an adapter lists
 /// first.
