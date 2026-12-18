@@ -446,15 +446,19 @@ def test_stopping_sends_its_own_drain_budget_rather_than_either_default(
     assert respond.sent[0]["timeout_seconds"] == 0.5
 
 
+@pytest.mark.parametrize("raises", [False, True])
 def test_a_recovery_that_fails_is_retried_rather_than_acknowledged(
-    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, raises: bool
 ) -> None:
     attempts: list[BaseException] = []
 
-    def recover(error: BaseException, **_kwargs: Any) -> bool:
+    def recover(error: BaseException, *, accept_healthy: bool) -> bool:
+        assert accept_healthy
         attempts.append(error)
         if len(attempts) == 1:
-            raise OSError("quarantine failed")
+            if raises:
+                raise OSError("quarantine failed")
+            return False
         return True
 
     monkeypatch.setattr(writer._store, "_recover_fatal_sqlite_store", recover)

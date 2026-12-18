@@ -116,7 +116,7 @@ pub(crate) fn recover_evidence_store_identity(
     timeout: Duration,
 ) -> Option<RecoveredStore> {
     let deadline = Instant::now().checked_add(timeout)?;
-    let outcome = attempt(home, code, Some(key), true, deadline, None)?;
+    let outcome = attempt(home, code, Some(key), true, deadline, Staging::Resident)?;
     RecoveredStore::from_key(outcome.verified_key.as_deref()?)
 }
 
@@ -130,7 +130,20 @@ pub(super) fn recover_evidence_notice(
     deadline: Instant,
     staged: Option<&Path>,
 ) -> Option<serde_json::Value> {
-    attempt(home, code, key, accept_healthy, deadline, staged).map(|outcome| outcome.reply)
+    attempt(
+        home,
+        code,
+        key,
+        accept_healthy,
+        deadline,
+        Staging::Standalone(staged),
+    )
+    .map(|outcome| outcome.reply)
+}
+
+enum Staging<'a> {
+    Resident,
+    Standalone(Option<&'a Path>),
 }
 
 fn attempt(
@@ -139,7 +152,7 @@ fn attempt(
     expected_key: Option<&str>,
     accept_healthy: bool,
     deadline: Instant,
-    staged: Option<&Path>,
+    staging: Staging<'_>,
 ) -> Option<quarantine::RecoveryOutcome> {
     if !matches!(
         code,
@@ -191,9 +204,11 @@ fn attempt(
     }
 
     let scratch;
-    let staged = match staged {
-        Some(staged) => staged.to_owned(),
-        None => {
+    let staged = match staging {
+        // A standalone client may need to kill the command. Only its caller
+        // can clean up scratch files reliably, and a journal needs no new stage.
+        Staging::Standalone(staged) => staged?.to_owned(),
+        Staging::Resident => {
             let mut builder = tempfile::Builder::new();
             builder.prefix("sqlite-recovery-").rand_bytes(12);
             #[cfg(unix)]
@@ -259,12 +274,18 @@ mod tests {
             .execute_batch("CREATE TABLE example (id INTEGER)")
             .unwrap();
         drop(crate::hook_evidence_store_gate::hold_storage_gate(&home, Duration::ZERO).unwrap());
-        let request = |store_key: Option<&str>, accept_healthy: bool| {
+        let staging = tempfile::Builder::new()
+            .prefix("sqlite-recovery-")
+            .tempdir_in(&home)
+            .unwrap();
+        let staged_path = staging.path().join("guard.db");
+        let request = |store_key: Option<&str>, accept_healthy: bool, staged: Option<&Path>| {
             let bytes = serde_json::to_vec(&serde_json::json!({
                 "schema": "sqlite-store-probe.v1",
                 "op": "recover_evidence",
                 "path": path,
                 "guard_home": home,
+                "staged": staged,
                 "wait_seconds": 5.0,
                 "evidence_recovery": {
                     "code": "native_guard_store_sqlite_io",
@@ -276,17 +297,18 @@ mod tests {
             let response = super::super::run_command(bytes.as_slice()).unwrap();
             serde_json::from_slice::<serde_json::Value>(&response).unwrap()
         };
-        assert_eq!(request(None, false)["status"], "unverified");
-        assert_eq!(request(None, true)["status"], "healthy");
+        assert_eq!(request(None, false, None)["status"], "unverified");
+        assert_eq!(request(None, true, None)["status"], "healthy");
 
         let corrupt = b"not a SQLite database";
         std::fs::write(&path, corrupt).unwrap();
         assert_eq!(
-            request(Some("different-store"), true)["status"],
+            request(Some("different-store"), true, Some(&staged_path))["status"],
             "unverified"
         );
+        assert_eq!(request(None, false, None)["status"], "unverified");
         assert_eq!(std::fs::read(&path).unwrap(), corrupt);
-        let outcome = request(None, false);
+        let outcome = request(None, false, Some(&staged_path));
         assert_eq!(outcome["status"], "reinitialized");
         let id = outcome["quarantine_id"].as_str().unwrap();
         assert_eq!(
@@ -309,6 +331,11 @@ mod tests {
         let foreign = quarantine::file_key(&unrelated).unwrap().unwrap();
         let changed = b"different corruption in the original file";
         std::fs::write(&path, changed).unwrap();
+        let staging = tempfile::Builder::new()
+            .prefix("sqlite-recovery-")
+            .tempdir_in(&home)
+            .unwrap();
+        let staged = staging.path().join("guard.db");
         let recover = |key: &str, accept_healthy| {
             recover_evidence_notice(
                 &home,
@@ -316,7 +343,7 @@ mod tests {
                 Some(key),
                 accept_healthy,
                 Instant::now() + timeout,
-                None,
+                Some(&staged),
             )
         };
         assert!(recover(&foreign, false).is_none());

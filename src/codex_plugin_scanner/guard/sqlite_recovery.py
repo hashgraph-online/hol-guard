@@ -186,9 +186,7 @@ def apply_sqlite_evidence_recovery(
             try:
                 _raise_for_code(code, None)
             except sqlite3.DatabaseError as error:
-                if accept_healthy is not None:
-                    return store._recover_fatal_sqlite_store(error, accept_healthy=accept_healthy)
-                store._recover_fatal_sqlite_store(error)
+                return store._recover_fatal_sqlite_store(error, accept_healthy=accept_healthy is not False)
         except Exception:
             _LOGGER.exception("Guard store recovery failed for %s.", code)
             return False
@@ -211,36 +209,43 @@ def recover_sqlite_evidence_notice(
     if operation_deadline is not None:
         deadline = min(deadline, operation_deadline)
 
-    def build(features: tuple[str, ...]) -> dict[str, object] | None:
-        nonlocal selected
-        if _EVIDENCE_RECOVERY_FEATURE not in features:
-            return None
-        selected = True
-        with sqlite_operation_deadline(deadline):
-            if sqlite_connect_timeout_seconds() <= 0:
-                return None
-            try:
-                with hold_storage_gate(home, exclusive=False):
-                    close_idle_store_connections(path)
-            except StorageQuarantinePendingError:
-                # The failed entry released its lock. Close cached readers
-                # so the native transaction can resume its own journal.
-                close_idle_store_connections(path)
-            wait = sqlite_connect_timeout_seconds()
-        if wait <= 0:
-            return None
-        return {
-            "schema": "sqlite-store-probe.v1",
-            "op": "recover_evidence",
-            "path": str(path),
-            "guard_home": str(home),
-            "wait_seconds": wait,
-            "evidence_recovery": {"code": code, "store_key": store_key, "accept_healthy": accept_healthy},
-        }
+    with ExitStack() as stack:
 
-    answer = runtime_answer(
-        _PROBE_FEATURE, "sqlite-store-probe", RequestWithFeatures(build), output_limit=4096, deadline=deadline
-    )
+        def build(features: tuple[str, ...]) -> dict[str, object] | None:
+            nonlocal selected
+            if _EVIDENCE_RECOVERY_FEATURE not in features:
+                return None
+            selected = True
+            staged = None
+            with sqlite_operation_deadline(deadline):
+                if sqlite_connect_timeout_seconds() <= 0:
+                    return None
+                try:
+                    with hold_storage_gate(home, exclusive=False):
+                        close_idle_store_connections(path)
+                        # Keep the scratch directory owned by the caller across a helper timeout.
+                        with suppress(OSError):
+                            directory = stack.enter_context(TemporaryDirectory(prefix="sqlite-recovery-", dir=home))
+                            staged = str(Path(directory) / "guard.db")
+                except StorageQuarantinePendingError:
+                    # An existing journal can resume without spare space for a new stage.
+                    close_idle_store_connections(path)
+                wait = sqlite_connect_timeout_seconds()
+            if wait <= 0:
+                return None
+            return {
+                "schema": "sqlite-store-probe.v1",
+                "op": "recover_evidence",
+                "path": str(path),
+                "guard_home": str(home),
+                "staged": staged,
+                "wait_seconds": wait,
+                "evidence_recovery": {"code": code, "store_key": store_key, "accept_healthy": accept_healthy},
+            }
+
+        answer = runtime_answer(
+            _PROBE_FEATURE, "sqlite-store-probe", RequestWithFeatures(build), output_limit=4096, deadline=deadline
+        )
     return selected, answer
 
 
