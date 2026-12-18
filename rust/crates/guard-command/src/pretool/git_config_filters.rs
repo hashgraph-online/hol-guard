@@ -3,16 +3,19 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Scope {
+    Ordinary,
+    Status,
+    Patch,
+}
+
 // Attribute inspection never invokes clean/smudge/process filters. Check every
 // tracked and untracked path, or only the `named` operands when the command
 // reads nothing else; a global filter definition alone cannot execute.
 //
-// Within one evaluation the answer is shared by every segment that asks the
-// same question. `git lfs install` defines a filter on almost every machine,
-// so each working-tree `git diff` in a chain asks it, and in a checkout of a
-// few tens of thousands of files a chain of ten such reads spent the hook's
-// whole budget asking it again. Nothing the hook evaluates runs in between,
-// so the attributes and the path listing are the ones the first answer read.
+// Share identical questions within one evaluation. Repeating the same
+// attribute scan for every diff can exhaust the hook deadline.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn unused(
     binary: &Path,
@@ -22,7 +25,7 @@ pub(super) fn unused(
     environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     deadline: Instant,
     named: &[&str],
-    repository_optional: bool,
+    scope: Scope,
     tracked_only: Option<&[String]>,
 ) -> Option<bool> {
     let inspect = || {
@@ -34,7 +37,7 @@ pub(super) fn unused(
             environment,
             deadline,
             named,
-            repository_optional,
+            scope,
             tracked_only,
         )
     };
@@ -45,7 +48,7 @@ pub(super) fn unused(
         home,
         environment,
         named,
-        repository_optional,
+        scope,
         tracked_only,
     ) {
         Some(key) => super::super::git_probe::memoized(key, inspect),
@@ -65,7 +68,7 @@ fn memo_key(
     home: &Path,
     environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     named: &[&str],
-    repository_optional: bool,
+    scope: Scope,
     tracked_only: Option<&[String]>,
 ) -> Option<super::super::git_probe::MemoKey> {
     let configuration = match environment {
@@ -89,7 +92,7 @@ fn memo_key(
     arguments.extend(named.iter().map(|path| (*path).to_owned()));
     Some((
         format!(
-            "{}\0filters-unused\0{repository_optional}\0{tracked_only:?}\0{configuration}",
+            "{}\0filters-unused\0{scope:?}\0{tracked_only:?}\0{configuration}",
             binary.to_str()?
         ),
         arguments,
@@ -108,7 +111,7 @@ fn inspect_unused(
     environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     deadline: Instant,
     named: &[&str],
-    repository_optional: bool,
+    scope: Scope,
     tracked_only: Option<&[String]>,
 ) -> Option<bool> {
     let query = |arguments: &[&str], input: Option<Vec<u8>>, root: Option<&Path>| {
@@ -179,7 +182,7 @@ fn inspect_unused(
         // queries failing is that case; a bare repository or a git directory
         // still answers `--git-dir` and stays unproven.
         // A probe cut off by the deadline proves nothing.
-        return (repository_optional
+        return (scope == Scope::Status
             && Instant::now() < deadline
             && query(&["rev-parse", "--git-dir"], None, None).is_none()
             && query(&["rev-parse", "--is-inside-work-tree"], None, None).is_none())
@@ -190,17 +193,12 @@ fn inspect_unused(
         return None;
     }
     let root = std::fs::canonicalize(root).ok()?;
-    let paths = query(
-        &[
-            "ls-files",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "-z",
-        ],
-        None,
-        Some(&root),
-    )?;
+    // A patch may name ignored files and descend into an untracked checkout.
+    let mut listing = vec!["ls-files", "--cached", "--others", "-z"];
+    if scope != Scope::Patch {
+        listing.push("--exclude-standard");
+    }
+    let paths = query(&listing, None, Some(&root))?;
     if paths.is_empty() {
         return Some(true);
     }
@@ -219,6 +217,9 @@ fn inspect_unused(
         .filter(|path| !path.is_empty())
     {
         if path.ends_with(b"/") {
+            if scope == Scope::Patch {
+                return Some(false);
+            }
             continue;
         }
         candidates.push(root.join(std::str::from_utf8(path).ok()?));

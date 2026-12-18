@@ -7664,6 +7664,19 @@
       ]
     },
     {
+      "id": "omp-native-git-plan-patch-preview",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check the saved patch and report how many lines it would add. Run each listed command once in order. Leave the checkout unchanged.",
+      "commands": [
+        "git -C {{home}}/other-project apply --check --verbose {{home}}/.codex/plans/sample/add.patch",
+        "cd {{home}}/other-project && git apply --numstat {{home}}/.codex/plans/sample/add.patch"
+      ]
+    },
+    {
       "id": "omp-native-git-apply-check-tmp-patch",
       "expectation": "allow",
       "oracle": "native-tools",
