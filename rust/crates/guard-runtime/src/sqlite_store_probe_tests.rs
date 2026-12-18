@@ -122,6 +122,18 @@ fn quarantine_requires_the_storage_gate_and_stable_corruption() {
     assert_eq!(fs::read(&destination).unwrap(), b"previous quarantine");
     fs::remove_file(&destination).unwrap();
 
+    fs::File::options()
+        .write(true)
+        .open(&store)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH - Duration::from_secs(1))
+        .unwrap();
+    let stamp = super::stamp(&store).unwrap();
+    let mut request = request;
+    request["expected_stamp"] = json!([stamp[0], stamp[1], stamp[2], 0]);
+    assert_eq!(answer(&request)["status"], "changed");
+    request["expected_stamp"] = json!([stamp[0], stamp[1], stamp[2], -1_000_000_000i64]);
+
     assert_eq!(
         answer(&request),
         json!({"status": "reinitialized", "quarantine_id": "fixture", "salvage": {"cloud_review": false,"local_cli": false}}),

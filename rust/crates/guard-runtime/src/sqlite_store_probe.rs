@@ -394,11 +394,12 @@ fn stamp(path: &Path) -> Option<Stamp> {
 
 fn stamp_metadata(metadata: &fs::Metadata) -> Stamp {
     let nanos = |time: std::io::Result<SystemTime>| {
-        time.ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |since| {
-                i128::try_from(since.as_nanos()).unwrap_or(i128::MAX)
-            })
+        let magnitude =
+            |duration: Duration| i128::try_from(duration.as_nanos()).unwrap_or(i128::MAX);
+        time.map_or(0, |time| match time.duration_since(UNIX_EPOCH) {
+            Ok(since) => magnitude(since),
+            Err(before) => -magnitude(before.duration()),
+        })
     };
     // Windows reports its creation time as `st_ctime`.
     let stamp = [
