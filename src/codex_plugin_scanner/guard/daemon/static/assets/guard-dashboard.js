@@ -22278,7 +22278,7 @@ async function prepareAgentNetworkInvite(networkId, keyPackage, confirmedRelayUa
   if (!result.ok) {
     if (confirmedRelayUaid && result.status === 429) {
       const payload = await result.json();
-      if (isRecord$7(payload) && payload.error === "network_membership_outbox_full") return "queue_full";
+      if (payload && typeof payload === "object" && "error" in payload && payload.error === "network_membership_outbox_full") return "queue_full";
     }
     throw new Error("Invite failed");
   }
