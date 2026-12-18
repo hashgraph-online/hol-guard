@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import native_hook_availability
+from codex_plugin_scanner.guard import native_hook_availability, native_hook_render
 from codex_plugin_scanner.guard.hook_review import hook_fail_closed
 from codex_plugin_scanner.guard.hook_review.hook_fail_closed import (
     fail_closed_pre_tool,
@@ -91,6 +91,25 @@ def test_bound_fail_closed_pre_tool_prefers_the_native_renderer(
         "reason_code": "native_hook_worker_unavailable",
         "guard_home": tmp_path,
         "deadline": 12.0,
+    }
+
+
+def test_bound_fail_closed_pre_tool_uses_standalone_renderer_without_resident(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(native_hook_render, "native_render_cli", lambda *_args, **_kwargs: None)
+
+    def render(feature: str, command: str, request: dict[str, object], **kwargs: object) -> dict[str, object]:
+        assert feature == "native-hook-availability-response-v1"
+        assert command == "hook-unavailable-event"
+        assert request["event_name"] == "PreToolUse"
+        assert kwargs["bounded_input"] is True
+        return {"decision": "deny", "reason": request["reason"]}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", render)
+    assert fail_closed_pre_tool("pi", reason="Unavailable.", guard_home=tmp_path) == {
+        "decision": "deny",
+        "reason": "Unavailable.",
     }
 
 

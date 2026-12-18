@@ -300,18 +300,18 @@ def hook_event_is_permission_request(
     return permission_request if isinstance(permission_request, bool) else False
 
 
-def availability_harness_response(
-    *,
+def native_render_fail_closed_response(
     harness: str,
     event_name: str,
-    reason_code: str,
+    *,
     reason: str,
+    reason_code: str,
     prompt_reason: str | None = None,
     missing_worker: bool = False,
     guard_home: Path | None = None,
     deadline: float | None = None,
-) -> dict[str, object]:
-    """Render the fail-closed response through Rust, with the existing envelope fallback."""
+) -> dict[str, object] | None:
+    """Render a fixed outage response with the resident or standalone runtime."""
 
     from .native_hook_render import native_render_cli
 
@@ -329,6 +329,32 @@ def availability_harness_response(
         response = _standalone_unavailable_response(
             _CLI_AVAILABILITY_RESPONSE_FEATURE, {"harness": harness, **params}, deadline=deadline
         )
+    return response
+
+
+def availability_harness_response(
+    *,
+    harness: str,
+    event_name: str,
+    reason_code: str,
+    reason: str,
+    prompt_reason: str | None = None,
+    missing_worker: bool = False,
+    guard_home: Path | None = None,
+    deadline: float | None = None,
+) -> dict[str, object]:
+    """Render a fail-closed response and flatten the structured outage overlay."""
+
+    response = native_render_fail_closed_response(
+        harness,
+        event_name,
+        reason=reason,
+        reason_code=reason_code,
+        prompt_reason=prompt_reason,
+        missing_worker=missing_worker,
+        guard_home=guard_home,
+        deadline=deadline,
+    )
     if response is not None:
         if not missing_worker:
             return response
