@@ -121,7 +121,7 @@ pub(super) fn installed_tools(
             && (!fetches
                 || !fetching_runner(segment)
                 || !registry_package(tool)
-                || super::cd::first_from(&directory, workspace, registry_config).is_some())
+                || directory.ancestors().any(registry_config))
         {
             return None;
         }
@@ -130,12 +130,12 @@ pub(super) fn installed_tools(
     (!tools.is_empty()).then_some(tools)
 }
 
-/// Whether `segment` is a runner that downloads a tool it cannot find:
-/// `npx`, `bunx` or `bun x`, not a manager's `exec`, which never fetches.
 /// The registry settings files npm, npx and bun read beside a project. One
-/// in the run directory or above it inside the workspace can point the fetch
-/// at another registry than the one the broker judges, and the sandbox may
-/// hide the file from the run, so such a fetch keeps its review.
+/// in the run directory or any directory above it, inside the workspace or
+/// not, can point the fetch at another registry than the one the broker
+/// judges: npm reads the one at the project root, which can sit above the
+/// directory Guard treats as the workspace. The sandbox may hide the file
+/// from the run, so such a fetch keeps its review.
 const PROJECT_REGISTRY_CONFIG: [&str; 2] = [".npmrc", "bunfig.toml"];
 /// The same settings as the user's own files in the home folder.
 const USER_REGISTRY_CONFIG: [&str; 3] = [".npmrc", ".bunfig.toml", ".config/bunfig.toml"];
@@ -157,6 +157,8 @@ pub(in crate::pretool) fn user_registry_config_absent(home: Option<&str>) -> boo
     })
 }
 
+/// Whether `segment` is a runner that downloads a tool it cannot find:
+/// `npx`, `bunx` or `bun x`, not a manager's `exec`, which never fetches.
 fn fetching_runner(segment: &CommandSegmentV1) -> bool {
     match segment.executable.as_deref() {
         Some("npx" | "bunx") => true,
