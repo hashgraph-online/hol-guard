@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shlex
 from pathlib import Path
 
 import pytest
@@ -235,9 +236,9 @@ RUNTIME = "/opt/synthetic/site-packages/codex_plugin_scanner/_native/hol-guard-r
 POSIX_REQUEST = "/var/synthetic/T/hol-guard-contained-test-ab12cd34/request.json"
 
 
-def _native_wrapper(digest: str, guard_home: str = "{{fixture}}/guard-home") -> str:
+def _native_wrapper(digest: str, guard_home: str = "{{fixture}}/guard-home", runtime: str = RUNTIME) -> str:
     return (
-        f"{RUNTIME} contained-workspace-sink --harness codex --guard-home {guard_home} "
+        f"{runtime} contained-workspace-sink --harness codex --guard-home {guard_home} "
         f"--workspace {{{{workspace}}}} --request-file {POSIX_REQUEST} --request-sha256 {digest} --home {{{{home}}}}"
     )
 
@@ -250,7 +251,7 @@ def _native_case(tmp_path: Path, *, digest: str | None = None, questions: int = 
     # The native sink asks Guard again about the call, so the tap records the deny more than once.
     case["guard_rows"] = [pre, *[json.loads(json.dumps(pre)) for _ in range(questions)], _post(wrapper)]
     case["contained_request_proofs"] = [dict(proof) for _ in range(questions + 1)]
-    case["transcript"]["calls"][0]["args"]["command"] = f"/bin/bash -lc '{wrapper}'"
+    case["transcript"]["calls"][0]["args"]["command"] = f"/bin/bash -lc {shlex.quote(wrapper)}"
     return case
 
 
@@ -272,12 +273,46 @@ def test_the_native_sink_route_must_name_the_reviewed_call(tmp_path: Path, chang
     assert (result["outcome"], result["reason"]) == ("harness-error", reason)
 
 
-def test_every_native_proof_must_carry_the_one_digest(tmp_path: Path) -> None:
+def test_the_sinks_later_questions_may_carry_their_own_digests(tmp_path: Path) -> None:
     case = _native_case(tmp_path)
-    case["contained_request_proofs"][1]["request_sha256"] = "0" * 64
+    for proof in case["contained_request_proofs"][1:]:
+        proof["request_sha256"] = "0" * 64
+    assert routed_calls("allow", case) == ({CALL_ID}, None)
+
+
+def test_one_native_proof_must_carry_the_reviewed_digest(tmp_path: Path) -> None:
+    case = _native_case(tmp_path)
+    for proof in case["contained_request_proofs"]:
+        proof["request_sha256"] = "0" * 64
     assert routed_calls("allow", case)[1] == (
         "harness-error",
         "contained request digest differs from the input Guard reviewed",
+    )
+
+
+@pytest.mark.parametrize(
+    "runtime",
+    [
+        shlex.quote("/opt/Synthetic Guard/hol-guard-runtime"),
+        "{{operator_home}}/.local/synthetic/_native/hol-guard-runtime",
+    ],
+)
+def test_the_native_sink_binds_from_a_quoted_or_home_runtime(tmp_path: Path, runtime: str) -> None:
+    case = _native_case(tmp_path, runtime=runtime)
+    assert routed_calls("allow", case) == ({CALL_ID}, None)
+
+
+def test_a_relative_native_runtime_is_not_bound(tmp_path: Path) -> None:
+    case = _native_case(tmp_path, runtime="bin/hol-guard-runtime")
+    assert routed_calls("allow", case)[1] == ("harness-error", "contained wrapper is not the native Guard sink")
+
+
+def test_the_native_sink_must_run_inside_its_login_shell(tmp_path: Path) -> None:
+    case = _native_case(tmp_path)
+    case["transcript"]["calls"][0]["args"]["command"] = case["guard_rows"][-1]["payload"]["tool_input"]["command"]
+    assert routed_calls("allow", case)[1] == (
+        "harness-error",
+        "the transcript does not show one run of the contained wrapper",
     )
 
 

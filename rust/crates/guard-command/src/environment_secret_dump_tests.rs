@@ -229,6 +229,7 @@ fn environment_dumps_and_credential_names_stay_in_place() {
         // A call name inside a string is no call, however its quotes pair.
         "print(dict(a, 'run(', 'b', env=os.environ))",
         "print(dict('x run(' + 'y', env=os.environ))",
+        "print(dict(tag=\"run(/\"\", env=os.environ))",
     ] {
         let kept = without_named_environment_uses(text);
         assert!(

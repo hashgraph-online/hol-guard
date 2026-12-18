@@ -194,6 +194,7 @@ def test_a_denied_in_box_run_still_needs_its_own_failed_call() -> None:
     for transcript in (
         {"calls": []},
         _failed_run("Exit code 126\nsandbox refused to launch"),
+        _failed_run("spawn failed: synthetic launcher missing"),
         _failed_run("ok", is_error=False),
         _failed_run("Exit code 1", call="toolu_other"),
         {"calls": [_failed_run("Exit code 1")["calls"][0]] * 2},

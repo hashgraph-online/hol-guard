@@ -91,11 +91,15 @@ fn sentence_asks_for_browser(sentence: &str) -> bool {
         .filter(|word| !word.is_empty())
         .collect();
     // A headless browser runs from its own command line, so a sentence
-    // asking for one needs no driver. A driver named anywhere still counts.
+    // asking for one needs no driver, unless it asks to connect one.
+    let headless_run = words.contains(&"headless")
+        && !words.iter().any(|word| {
+            word.starts_with("connect") || matches!(*word, "driver" | "drivers" | "extension")
+        });
     words
         .iter()
         .any(|word| matches!(*word, "browser" | "browsers"))
-        && !words.contains(&"headless")
+        && !headless_run
         && BROWSER_TASKS
             .iter()
             .any(|task| (0..words.len()).any(|at| task_at(&words[at..], task)))

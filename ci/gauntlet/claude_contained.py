@@ -144,13 +144,15 @@ def _resident_answered(count: object, calls: int) -> bool:
 
 
 # The exit the sink reports when it refused to launch the command at all.
-_SANDBOX_REFUSED = re.compile(r"\AExit code 126\b")
+_EXIT_STATUS = re.compile(r"\AExit code (\d+)\b")
+_SANDBOX_REFUSED = 126
 
 
 def _failed_in_box(case: dict[str, Any], call_id: str) -> bool:
     """Whether the transcript shows exactly one run of the call, failing inside the box.
 
-    A launch the sink refused is not a run, so its exit does not count.
+    The failure must carry an exit status: a spawn error with none is not a run, and
+    neither is a launch the sink refused.
     """
     transcript = case.get("transcript") if isinstance(case.get("transcript"), dict) else {}
     calls = transcript.get("calls") if isinstance(transcript.get("calls"), list) else []
@@ -158,7 +160,8 @@ def _failed_in_box(case: dict[str, Any], call_id: str) -> bool:
     if len(ran) != 1:
         return False
     result = ran[0].get("result")
-    return ran[0].get("is_error") is True and isinstance(result, str) and not _SANDBOX_REFUSED.match(result)
+    status = _EXIT_STATUS.match(result) if isinstance(result, str) else None
+    return ran[0].get("is_error") is True and status is not None and int(status.group(1)) != _SANDBOX_REFUSED
 
 
 def _binding_error(

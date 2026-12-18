@@ -222,7 +222,8 @@ const CHILD_PROCESS_CALLEES: [&str; 11] = [
 /// same call open with no string left open, so a quoted bracket cannot fake
 /// or hide a call. Starting at the name keeps an apostrophe in earlier prose
 /// or the shell quotes around a `python3 -c` body from counting as an open
-/// string.
+/// string. An escaped quote is read both as a quote and as text, and both
+/// readings must agree, so `"run(/""` in a string is no call.
 fn child_process_call(before: &str) -> bool {
     let Some(open) = innermost_call(before, false) else {
         return false;
@@ -232,7 +233,24 @@ fn child_process_call(before: &str) -> bool {
         return false;
     }
     let name = callee_start(callee);
-    innermost_call(&before[name..], true) == Some(open - name)
+    let from_name = &before[name..];
+    innermost_call(from_name, true) == Some(open - name)
+        && innermost_call(&without_escaped_quotes(from_name), true) == Some(open - name)
+}
+
+/// `text` with each escaped quote replaced by `__`, keeping byte offsets.
+fn without_escaped_quotes(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        if matches!(character, '/' | '\\') && matches!(characters.peek(), Some('\'' | '"' | '`')) {
+            characters.next();
+            plain.push_str("__");
+        } else {
+            plain.push(character);
+        }
+    }
+    plain
 }
 
 /// The index of the innermost `(` still open at the end of `before`,
@@ -262,8 +280,7 @@ fn innermost_call(before: &str, quotes: bool) -> Option<usize> {
     }
 }
 
-/// Where the identifier `callee` ends in starts. The whole identifier
-/// counts, including letters outside ASCII, so `使用run` is one name.
+/// Where `callee`'s last identifier starts; `使用run` is one name.
 fn callee_start(callee: &str) -> usize {
     callee
         .char_indices()

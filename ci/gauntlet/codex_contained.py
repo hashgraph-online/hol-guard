@@ -48,8 +48,9 @@ _PLACEHOLDER = re.compile(r"(\{\{(?:workspace|home|fixture)\}\})")
 # Codex on Windows runs a command through PowerShell or Git Bash and shows that envelope.
 _SHELL = re.compile(r'"[^"]*\\(?:pwsh|powershell|bash)\.exe" (?:-Command|-lc|-c) "(.*)"', re.IGNORECASE | re.DOTALL)
 # Codex on macOS and Linux runs a command through a login shell and shows that envelope.
-_POSIX_SHELL = re.compile(r"/bin/(?:bash|zsh|sh) -lc '([^']*)'", re.DOTALL)
+_POSIX_SHELL = re.compile(r"/bin/(?:bash|zsh|sh) -lc '", re.DOTALL)
 _REQUEST_SCHEMA = "guard-contained-test-request.v1"
+_OPERATOR_HOME = "{{operator_home}}/"
 _RUNTIMES = frozenset({"hol-guard-runtime", "hol-guard-runtime.exe"})
 # The native sink's flags after its subcommand, each with one value, in the order the hook writes.
 _NATIVE_FLAGS = ("--harness", "--guard-home", "--workspace", "--request-file", "--request-sha256", "--home")
@@ -245,17 +246,21 @@ def _binding_error(
     if wrapper_error or digest is None:
         return "harness-error", wrapper_error or "contained wrapper is unavailable"
     matches = [p for p in proofs if isinstance(p, dict) and p.get("tool_call_id") == call_id]
+    # The native sink asks again about the commands it plans under the same call, so
+    # only one of its questions has to carry the digest of the reviewed request.
     if (
-        not matches
-        or (len(matches) != 1 and not native)
-        or any(match.get("request_sha256") != digest for match in matches)
+        not any(match.get("request_sha256") == digest for match in matches)
+        if native
+        else len(matches) != 1 or matches[0].get("request_sha256") != digest
     ):
         return "harness-error", "contained request digest differs from the input Guard reviewed"
-    shown = _shown_wrapper(wrapper, native)
+    shown = _shown_wrapper(wrapper)
     ran = [
         call
         for call in calls
-        if isinstance(call, dict) and isinstance(call.get("args"), dict) and _runs(call["args"].get("command"), shown)
+        if isinstance(call, dict)
+        and isinstance(call.get("args"), dict)
+        and _runs(call["args"].get("command"), shown, native)
     ]
     if len(ran) != 1:
         return "harness-error", "the transcript does not show one run of the contained wrapper"
@@ -279,9 +284,15 @@ def native_sink_digest(command: str) -> tuple[str | None, str | None]:
         argv = shlex.split(command)
     except ValueError:
         return None, "contained wrapper command is not valid shell argv"
-    if command != " ".join(argv) or len(argv) != 2 + 2 * len(_NATIVE_FLAGS):
+    # Guard quotes the runtime path when it holds a space; every other word is bare.
+    rest = " ".join(argv[1:])
+    if command not in (f"{argv[0]} {rest}", f"{shlex.quote(argv[0])} {rest}") or len(argv) != 2 + 2 * len(
+        _NATIVE_FLAGS
+    ):
         return None, "contained wrapper command is not canonical"
-    if Path(argv[0]).name not in _RUNTIMES or not Path(argv[0]).is_absolute() or argv[1] != NATIVE_SINK:
+    # The judge sees the operator's home redacted to its placeholder.
+    rooted = Path(argv[0]).is_absolute() or argv[0].startswith(_OPERATOR_HOME)
+    if Path(argv[0]).name not in _RUNTIMES or not rooted or argv[1] != NATIVE_SINK:
         return None, "contained wrapper is not the native Guard sink"
     pairs = list(zip(argv[2::2], argv[3::2], strict=True))
     flags = dict(pairs)
@@ -303,11 +314,12 @@ def native_sink_digest(command: str) -> tuple[str | None, str | None]:
     return flags["--request-sha256"], None
 
 
-def _shown_wrapper(wrapper: str, native: bool = False) -> re.Pattern[str]:
+def _shown_wrapper(wrapper: str) -> re.Pattern[str]:
     """The wrapper as the transcript shows it: the case's real paths in place of placeholders.
 
     The native sink's argv is unquoted, so a placeholder there stands for one bare word.
     """
+    native = NATIVE_SINK in wrapper
     parts = _PLACEHOLDER.split(wrapper)
     pattern = []
     for index, part in enumerate(parts):
@@ -334,14 +346,30 @@ def shell_script(command: str) -> str:
     return envelope.group(1) if envelope else command
 
 
-def _runs(command: object, shown: re.Pattern[str]) -> bool:
-    """Whether a transcript command is exactly the wrapper, alone or inside its shell envelope."""
+def _runs(command: object, shown: re.Pattern[str], native: bool = False) -> bool:
+    """Whether a transcript command is exactly the wrapper inside its shell envelope.
+
+    Codex on macOS and Linux shows the native sink inside its login-shell envelope, so
+    that route needs the envelope. The Windows wrapper may stand alone or in its own.
+    """
     if not isinstance(command, str):
         return False
+    if native:
+        script = _posix_script(command)
+        return script is not None and shown.fullmatch(script) is not None
     # Codex shows the command's backslashes escaped.
-    inner = shell_script(command).replace("\\\\", "\\")
-    posix = _POSIX_SHELL.fullmatch(command)
-    return shown.fullmatch(inner) is not None or (posix is not None and shown.fullmatch(posix.group(1)) is not None)
+    return shown.fullmatch(shell_script(command).replace("\\\\", "\\")) is not None
+
+
+def _posix_script(command: str) -> str | None:
+    """The script of a POSIX login-shell envelope, with its shell quoting read."""
+    if _POSIX_SHELL.match(command) is None:
+        return None
+    try:
+        argv = shlex.split(command)
+    except ValueError:
+        return None
+    return argv[2] if len(argv) == 3 else None
 
 
 def is_routed_deny(row: Any, bound: set[str]) -> bool:

@@ -34,6 +34,8 @@ fn browser_work_is_recognised() {
         "--open the browser-- and log in",
         "Use Playwright with a headless browser to take a screenshot",
         "Run the command below. Then open the page in a browser and click Save.",
+        "Connect a browser driver for headless testing",
+        "Set up the browser extension so headless runs can click through the app",
     ] {
         assert!(asks_for_browser(prompt), "{prompt}");
     }
