@@ -7,7 +7,7 @@ from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 
 from .artifact_graph import ArtifactGraphUnavailableError, public_capability_groups
-from .capabilities import public_observation
+from .capability_snapshot import valid_snapshot
 
 SCHEMA_VERSION = "release-diff.v1"
 
@@ -105,13 +105,9 @@ def _capabilities(payload: Mapping[str, object]) -> tuple[set[str], set[str]] | 
             ):
                 return None
     snapshot = _mapping(universal.get("capabilitySnapshot"))
-    if not snapshot:
+    if snapshot is None or not valid_snapshot(snapshot):
         return None
-    declared = snapshot.get("declared")
-    observed = snapshot.get("observed")
-    if not isinstance(declared, list) or not isinstance(observed, list) or not all(map(public_observation, observed)):
-        return None
-    return _string_set(declared), _string_set(observed)
+    return _string_set(snapshot["declared"]), _string_set(snapshot["observed"])
 
 
 def _tool_inventories(universal: Mapping[str, object]) -> list[str] | None:

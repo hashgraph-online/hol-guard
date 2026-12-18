@@ -82,6 +82,26 @@ fn a_store_peek_can_choose_the_pause_without_spending_or_taking_the_write_lock()
         let mut expected = reply["payload"].clone();
         expected["terminal_reuse"] = json!(true);
         assert_eq!(advertised["payload"], expected);
+        args["select_expired_retry"] = json!(true);
+        let expired = effect(&args);
+        assert_eq!(expired["status"], "ok", "{expired}");
+        assert_eq!(
+            expired["payload"],
+            json!({
+                "action": if block { "expired" } else { action },
+                "reuse": (!block && !saved).then_some("pending"),
+                "response": null,
+            })
+        );
+        args["terminal_selection"] = json!({"terminal_review": {}});
+        let invalid = effect(&args);
+        assert_eq!(invalid["status"], "error", "{invalid}");
+        args.as_object_mut().unwrap().remove("terminal_selection");
+        let mut plan_missing = args.clone();
+        plan_missing.as_object_mut().unwrap().remove("pause_plan");
+        let invalid = effect(&plan_missing);
+        assert_eq!(invalid["status"], "error", "{invalid}");
+        args.as_object_mut().unwrap().remove("select_expired_retry");
         args["select_without_spend"] = json!(true);
         let selected = effect(&args);
         assert_eq!(selected["status"], "ok", "{selected}");

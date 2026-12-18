@@ -13,6 +13,12 @@
 //! npx tsc` starts the very binary the root holds. The search is bounded at
 //! the workspace root, so the tool admitted here is always one the workspace
 //! itself installed.
+//!
+//! Where the egress broker judges package downloads for the harness
+//! (GSB-T183), `npx`, `bunx` and `bun x` naming a registry package the
+//! workspace does not hold are admitted too: the download then happens
+//! inside the sandbox, through the broker, which lets it through only on a
+//! lockfile pin or a cached verdict and holds or refuses anything else.
 use crate::package_intent_common::PackageIntent;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::Path;
@@ -53,11 +59,17 @@ pub(super) fn runner_arguments(segment: &CommandSegmentV1) -> Option<&[String]> 
 
 /// The tools the runners in `model` start, each a bare name installed in a
 /// `node_modules/.bin` the runner reads from the directory it runs in, at or
-/// above it and never above `workspace`. `None` when there is no
+/// above it and never above `workspace`, or, when `fetches`, a registry
+/// package an `npx`, `bunx` or `bun x` fetches through the broker. `None`
+/// when there is no
 /// runner, or any runner names a version or source, takes an unknown option,
 /// or runs where the leading `cd` steps cannot be followed. The caller's shape
 /// check still proves every `cd` stays inside `workspace`.
-pub(super) fn installed_tools(model: &CanonicalCommandV1, workspace: &Path) -> Option<Vec<String>> {
+pub(super) fn installed_tools(
+    model: &CanonicalCommandV1,
+    workspace: &Path,
+    fetches: bool,
+) -> Option<Vec<String>> {
     let mut directory = workspace.to_path_buf();
     let mut tools = Vec::new();
     for segment in &model.segments {
@@ -104,7 +116,13 @@ pub(super) fn installed_tools(model: &CanonicalCommandV1, workspace: &Path) -> O
             std::fs::metadata(probe.join("node_modules").join(".bin").join(tool))
                 .is_ok_and(|metadata| metadata.is_file())
         };
-        if !bare || super::cd::first_from(&directory, workspace, installed).is_none() {
+        let found = bare && super::cd::first_from(&directory, workspace, installed).is_some();
+        if !found
+            && (!fetches
+                || !fetching_runner(segment)
+                || !registry_package(tool)
+                || directory.ancestors().any(registry_config))
+        {
             return None;
         }
         tools.push(tool.clone());
@@ -112,20 +130,87 @@ pub(super) fn installed_tools(model: &CanonicalCommandV1, workspace: &Path) -> O
     (!tools.is_empty()).then_some(tools)
 }
 
+/// The registry settings files npm, npx and bun read beside a project. One
+/// in the run directory or any directory above it, inside the workspace or
+/// not, can point the fetch at another registry than the one the broker
+/// judges: npm reads the one at the project root, which can sit above the
+/// directory Guard treats as the workspace. The sandbox may hide the file
+/// from the run, so such a fetch keeps its review.
+const PROJECT_REGISTRY_CONFIG: [&str; 2] = [".npmrc", "bunfig.toml"];
+/// The same settings as the user's own files in the home folder.
+const USER_REGISTRY_CONFIG: [&str; 3] = [".npmrc", ".bunfig.toml", ".config/bunfig.toml"];
+
+fn registry_config(directory: &Path) -> bool {
+    PROJECT_REGISTRY_CONFIG
+        .iter()
+        .any(|name| std::fs::symlink_metadata(directory.join(name)).is_ok())
+}
+
+/// Whether no user registry settings file is present under `home`. An unknown
+/// home reads as present, so the fetch keeps its review.
+pub(in crate::pretool) fn user_registry_config_absent(home: Option<&str>) -> bool {
+    home.is_some_and(|home| {
+        USER_REGISTRY_CONFIG.iter().all(|name| {
+            std::fs::symlink_metadata(Path::new(home).join(name))
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        })
+    })
+}
+
+/// Whether `segment` is a runner that downloads a tool it cannot find:
+/// `npx`, `bunx` or `bun x`, not a manager's `exec`, which never fetches.
+fn fetching_runner(segment: &CommandSegmentV1) -> bool {
+    match segment.executable.as_deref() {
+        Some("npx" | "bunx") => true,
+        Some("bun") => segment.arguments.first().is_some_and(|verb| verb == "x"),
+        _ => false,
+    }
+}
+
+/// Whether `spec` names a package on the registry the runner reads, with an
+/// optional version: `name`, `@scope/name`, `name@1.2.3`. A path, URL, git
+/// source, alias or tag with any other character is not one.
+fn registry_package(spec: &str) -> bool {
+    let (scope, rest) = match spec.strip_prefix('@') {
+        Some(scoped) => match scoped.split_once('/') {
+            Some((scope, rest)) => (Some(scope), rest),
+            None => return false,
+        },
+        None => (None, spec),
+    };
+    let (name, version) = match rest.split_once('@') {
+        Some((name, version)) => (name, Some(version)),
+        None => (rest, None),
+    };
+    let part = |text: &str| {
+        !text.is_empty()
+            && text.len() <= 214
+            && !text.starts_with(['.', '_', '-'])
+            && text.chars().all(|c| {
+                c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-')
+            })
+    };
+    scope.is_none_or(part)
+        && part(name)
+        && version.is_none_or(|version| {
+            !version.is_empty()
+                && version.len() <= 64
+                && version
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+' | '^' | '~'))
+        })
+}
+
 /// Whether the package intent parsed from the command is only these runners
-/// starting their installed tools by name.
+/// starting their tools: an installed one by its bare name, or a registry
+/// package the broker judges, as it was spelled.
 pub(super) fn intent_only_runs(intent: &PackageIntent, tools: &[String]) -> bool {
     intent.intent_kind == "execute"
         && !intent.targets.is_empty()
         && intent.targets.iter().all(|target| {
             target.source_url.is_none()
-                && target
-                    .requested_specifier
-                    .as_deref()
-                    .is_none_or(str::is_empty)
-                && target.package_name.as_deref().is_some_and(|name| {
-                    name == target.raw_spec && tools.iter().any(|tool| tool == name)
-                })
+                && target.package_name.is_some()
+                && tools.contains(&target.raw_spec)
         })
 }
 
@@ -147,7 +232,7 @@ pub(in crate::pretool) fn runners_admitted(
     }) else {
         return false;
     };
-    let tools = installed_tools(&model, workspace);
+    let tools = installed_tools(&model, workspace, false);
     if tools.is_none() && model.segments.iter().any(|s| runner_arguments(s).is_some()) {
         return false;
     }

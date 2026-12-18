@@ -413,7 +413,7 @@ fn different_invocation_contracts_or_bytes_do_not_merge() {
 }
 
 #[test]
-fn publication_binds_the_inverse_to_the_claim_without_writing_the_manifest() {
+fn publication_writes_only_after_the_inverse_and_the_exact_claim_are_confirmed() {
     let home = Home::new();
     let files = home.live_files();
     let manifest = PathBuf::from(files[0]["path"].as_str().unwrap());
@@ -439,10 +439,42 @@ fn publication_binds_the_inverse_to_the_claim_without_writing_the_manifest() {
     request["owner_pid"] = json!(7);
     let answer = dispatch(&request).unwrap();
     assert_eq!(answer["ok"], true, "{answer}");
+    assert_eq!(answer["value"]["native_manifest_apply"], true);
     assert_eq!(answer["value"]["manifest"], request["change"]["after"]);
     assert!(!manifest.exists());
     assert_eq!(
         dispatch(&request).unwrap()["error"]["transition"],
         "authority_repair_publication_claimed"
     );
+    request["op"] = json!("publication_repair_apply");
+    request["owner_pid"] = json!(8);
+    assert_eq!(
+        dispatch(&request).unwrap()["error"]["transition"],
+        "authority_repair_authorization_invalid"
+    );
+    assert!(!manifest.exists());
+    request["owner_pid"] = json!(7);
+    request["budget"] = json!({"inverse_ms": 0});
+    assert_eq!(
+        dispatch(&request).unwrap()["error"]["transition"],
+        "deadline_exceeded"
+    );
+    assert!(!manifest.exists());
+    request.as_object_mut().unwrap().remove("budget");
+    let answer = dispatch(&request).unwrap();
+    assert_eq!(answer["ok"], true, "{answer}");
+    let expected = STANDARD
+        .decode(request["change"]["after"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(std::fs::read(&manifest).unwrap(), expected);
+    assert_eq!(answer["events"].as_array().unwrap().len(), 1);
+
+    // Even if another process deletes the manifest again, the grant cannot
+    // issue a second write against the same prepared inverse.
+    std::fs::remove_file(&manifest).unwrap();
+    assert_eq!(
+        dispatch(&request).unwrap()["error"]["transition"],
+        "authority_repair_publication_claimed"
+    );
+    assert!(!manifest.exists());
 }

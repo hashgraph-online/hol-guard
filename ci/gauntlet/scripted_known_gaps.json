@@ -41,7 +41,6 @@
     "loop-over-a-comma-brace-reads-each-source": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
     "omp-native-bun-test-runner": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
     "omp-native-bun-workspace-test-file": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
-    "omp-native-chained-heredoc-source-naming-an-env-variable": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-find-exec-rm-python-cache-directories": "The UserPromptSubmit hook adds a destructive-prompt warning to a prompt that asks to delete Python cache directories.",
     "omp-native-git-branch-name-carrying-a-credential-word": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-git-branch-reads-naming-a-credential-word": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
@@ -56,10 +55,6 @@
     "omp-native-pnpm-workspace-directory-filter-build": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
     "omp-native-prints-source-with-placeholder-and-label-text": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-python-heredoc-passes-its-environment-to-a-child": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
-    "omp-native-python-inline-pager-stand-in-with-environment": {
-      "reason": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt; the native prompt check allows the same text.",
-      "only_when": "ordinary work was interrupted: Guard rendered warning text (additionalContext,systemMessage) on a tool call (native_sensitive_prompt)"
-    },
     "omp-native-python-passes-its-environment-to-a-child": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-read-setup-guide-with-described-credential-placeholders": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-read-source-files-named-for-credentials": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
@@ -85,6 +80,7 @@
     "omp-native-shell-inline-python-git-status": "On Linux the hook renders a policy reapproval notice on an ordinary call.",
     "omp-native-shell-inline-python-in-a-loop-or-group": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-inline-python-listing-then-clean-preview": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
+    "omp-native-shell-inline-python-socket-address-helpers": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-inline-python-urllib-parse": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-key-named-documentation-page": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-shell-nice-prefix-tests": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",

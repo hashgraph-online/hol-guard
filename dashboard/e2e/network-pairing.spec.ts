@@ -225,6 +225,106 @@ test("the same request code reaches both devices and a failed check cannot admit
   }
 });
 
+test("checking a queued invite preserves its reply route across a profile mismatch", async ({ browser, page }) => {
+  const member = await browser.newPage();
+  try {
+    await openEnabledNetworks(member);
+    const request = { key_package: "fixture_package", relay_uaid: "uaid:first" };
+    const replyRoute = { device: "owner", owner: "uaid:second", recipient: request.relay_uaid, signature: "proof" };
+    await member.route("**/v1/agent-network/status", route => route.fulfill({ json: { enabled: true, networks: 0 } }));
+    await member.route("**/v1/agent-network/key-package", route => route.fulfill({ json: request }));
+    let invitation: unknown = null;
+    await member.route("**/v1/agent-network/invite-preview", route => {
+      expect(route.request().postDataJSON()).toEqual(request);
+      return route.fulfill({ json: { invite: invitation } });
+    });
+    await member.getByText("Browse Clusters", { exact: true }).click();
+    await member.getByRole("button", { name: "Join a Cluster", exact: true }).click();
+    await member.getByRole("button", { name: "Create join request" }).click();
+    const check = member.getByRole("button", { name: "Check for invite" });
+    await check.click();
+    await expect(member.getByText(/No invite yet/)).toBeVisible();
+    await openEnabledNetworks(page);
+    await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+      enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", can_invite: true }],
+    } }));
+    await page.route("**/v1/agent-network/members", route => {
+      expect(route.request().postDataJSON()).toEqual({
+        network_id: "team", key_package: request.key_package, confirmed_relay_uaid: request.relay_uaid, deliver_invite: true,
+      });
+      const invite = {
+        network_id: "team", display_name: "Team", invite_id: "test", expires_at: "2099-01-01T00:00:00Z",
+        owner_fingerprint_sha256: "d".repeat(64), owner_public_key: "fixture", signature: "signed",
+        reply_route: replyRoute,
+      };
+      invitation = { ...invite, mls_welcome: "hello", mls_ratchet_tree: "tree", mls_material_signature: "material" };
+      return route.fulfill({ json: {
+        invite, network_id: "team", welcome: "hello", ratchet_tree: "tree", mls_material_signature: "material",
+        commit: "existing-only", mls_commit_signature: "update", invite_queued: true, relay_enabled: true,
+      } });
+    });
+    await page.getByText("Browse Clusters", { exact: true }).click();
+    await page.getByRole("button", { name: "Team", exact: true }).click();
+    await page.locator('input[type="file"]').setInputFiles(file(await member.locator("#network-join-request").inputValue()));
+    await page.getByLabel("Send the encrypted invite", { exact: false }).check();
+    const approve = page.getByRole("button", { name: "Approve and send invite" });
+    await expect(approve).toBeDisabled();
+    await page.getByLabel("The full request code matches.").check();
+    await approve.click();
+    await expect(page.getByText(/Encrypted invite queued/)).toBeVisible();
+    await check.click();
+    await expect(member.getByText(/Unverified Cluster/)).toBeVisible();
+    const join = member.getByRole("button", { name: "Join verified Cluster" });
+    await expect(join).toBeDisabled();
+    await member.route("**/v1/agent-network/join", route => {
+      expect(route.request().postDataJSON().reply_route).toEqual(replyRoute);
+      return route.fulfill({ status: 409, json: { error: "network_reply_profile_mismatch" } });
+    });
+    const confirm = member.getByLabel("The full owner fingerprint matches.");
+    await confirm.check();
+    await join.click();
+    await expect(member.getByText(/Reconnect the profile/)).toBeVisible();
+    await expect(confirm).not.toBeChecked();
+    await expect(join).toBeDisabled();
+  } finally {
+    await member.close();
+  }
+});
+
+test("a full relay queue permits a separately verified manual invite", async ({ page }) => {
+  await openEnabledNetworks(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", can_invite: true }],
+  } }));
+  const attempts: unknown[] = [];
+  await page.route("**/v1/agent-network/members", route => {
+    attempts.push(route.request().postDataJSON());
+    if (attempts.length === 1) {
+      return route.fulfill({ status: 429, json: { error: "network_membership_outbox_full" } });
+    }
+    return route.fulfill({ json: {
+      invite: { expires_at: "2099-01-01T00:00:00Z", owner_fingerprint_sha256: "d".repeat(64) },
+      welcome: "manual", ratchet_tree: "tree", mls_material_signature: "signed", commit: "commit",
+    } });
+  });
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  await page.getByRole("button", { name: "Team", exact: true }).click();
+  const request = { key_package: "fixture_package", relay_uaid: "uaid:first" };
+  await page.locator('input[type="file"]').setInputFiles(file(JSON.stringify(request)));
+  await page.getByLabel("Send the encrypted invite").check();
+  const verify = page.getByLabel("The full request code matches.");
+  await verify.check();
+  await page.getByRole("button", { name: "Approve and send invite" }).click();
+  await expect(page.getByText(/The delivery queue is full/)).toBeVisible();
+  const manual = page.getByRole("button", { name: "Approve and create invite" });
+  await expect(manual).toBeDisabled();
+  expect(attempts).toHaveLength(1);
+  await verify.check();
+  await manual.click();
+  await expect(page.getByText(/Send this invite privately/)).toBeVisible();
+  expect(attempts[1]).toEqual({ network_id: "team", key_package: request.key_package });
+});
+
 test("an uncertain approval cannot be repeated after losing the response", async ({ page }) => {
   await openEnabledNetworks(page);
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {

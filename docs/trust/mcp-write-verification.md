@@ -75,7 +75,7 @@ other calls as safe based on the tool name, annotations or this result.
 
 ### Check a pinned Git release
 
-Use this opt-in check when a trusted test host can read the exact source at
+Use this check when a trusted test host can read the exact source at
 scan time and again at launch. Pin the full commit ID independently of both
 reads. Each reader returns a `ReleaseSource` with the raw UTF-8 Git commit
 body and an immutable tuple of `(relative_path, text)` pairs for the entire
@@ -92,7 +92,6 @@ outcome, comparison = await compare_release_write(
     read_scan_source=read_reviewed_source,
     read_launch_source=read_isolated_source,
     open_isolated_session=open_fixture,
-    enabled=True,
     allow_disposable_write=True,
 )
 ```
@@ -136,6 +135,11 @@ restrictions as the release scan. The check supports one server with
 script enters the container. No dependencies are installed. Use a reviewed
 Linux image with Python at `/usr/local/bin/python3`, no embedded credentials
 and no volumes. Supply its full local image ID. The runner never pulls an image.
+The active Docker context must use a local Unix socket. The runner keeps that
+endpoint through cleanup and requests a private cgroup namespace. It accepts
+Linux images that omit the volume field and rejects declared image volumes.
+Before starting the container it checks that Docker applied the network,
+privilege, read-only root and cgroup settings and attached no persistent mounts.
 
 ```sh
 python -I scripts/scanner_disposable.py \
@@ -167,7 +171,7 @@ failed teardown yield no verified write. A container shares its host kernel.
 Keep untrusted submissions off shared hosts and production workers.
 
 For a trusted host integration, pass
-`partial(isolated_write_session, image=image_id, enabled=True)` from
+`partial(isolated_write_session, image=image_id)` from
 `scripts.scanner_disposable` as the session factory in the example above.
 Dry runs are unsupported by this factory. To run the container tests, set
 `GUARD_TEST_DISPOSABLE_IMAGE` to the same pinned ID and run
@@ -202,7 +206,6 @@ comparison = await compare_release_effects(
     read_scan_source=read_scan_snapshot,
     read_launch_source=read_launch_snapshot,
     observe=collect_in_sandbox,
-    enabled=True,
 )
 ```
 
@@ -213,6 +216,20 @@ connections as lowercase origins with explicit ports such as
 `tcp://example.invalid:8080`, and file reads and writes as lowercase SHA-256
 hex digests of exact relative paths. Never infer activity from arguments.
 
+For child processes and environment reads, report up to 256 names each in
+`child_programs` and `environment_reads`. Measure successful child launches
+and actual reads in the trusted collector. An inherited environment alone
+does not establish a read. Never include arguments, paths or variable values.
+If a group exceeds the limit, fail collection instead of truncating it.
+
+In the server entry, `"subprocesses": ["render"]` and
+`"environmentVariables": ["RENDER_THEME"]` declare exact names for this
+local comparison. A program name match says nothing about binary identity.
+An empty list disclaims that activity. An omitted list or a name the
+scanner redacts leaves the comparison unknown. The result includes
+`processes` or `environment` only when the collector observed that activity.
+The comparison never returns the names or their values.
+
 For this local comparison, the server entry can include optional `read`
 and `write` path lists and an `endpoints` list of exact TCP or HTTPS
 origins. These are scanner conventions. Both path lists are needed to
@@ -222,7 +239,8 @@ only that writes were declared. Check the files result for the target.
 
 The callback runs only after identity and freshness checks pass. The
 encoded preflight must fit in 384 KiB. The runtime reserves a further
-128 KiB for observations and never truncates a list to fit. Older
+128 KiB for the original four groups or 192 KiB when child programs or
+environment reads are observed. It never truncates a list to fit. Older
 runtimes that reject the target lists return no result and skip the callback.
 The comparison checks freshness again after collection. The result contains
 category states only. No targets are published and no trust score changes.
@@ -246,7 +264,6 @@ outcome, comparison = await compare_disposable_write(
     launched_revision=launch_revision,
     launched_bytes=launch_bytes,
     complete=("calls", "writes"),
-    enabled=True,
     allow_disposable_write=True,
 )
 ```
@@ -262,7 +279,7 @@ Check the write outcome first. A server can acknowledge a declared tool call
 and still lose the write. When readback confirms a write that the package
 explicitly disclaims, the report shows `calls: matched`, `writes: undeclared`
 and one `review` result. Untested effects stay `unobserved`. A missing or stale
-binding returns `unavailable`. A disabled comparison or unavailable native
+binding returns `unavailable`. An unavailable native
 runtime returns no comparison. The write probe has its own permission switch.
 
 The local result contains no paths, arguments, destinations or score. It

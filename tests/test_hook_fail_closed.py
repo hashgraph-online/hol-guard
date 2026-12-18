@@ -285,3 +285,24 @@ def test_review_render_failure_drops_a_raw_approval_url(monkeypatch: pytest.Monk
     # The separator that introduced the link goes with it, the way the resident
     # strips the same text: no "keep this blocked: ." is left for the agent.
     assert rendered["reason"] == "Needs review. Open HOL Guard to approve or keep this blocked."
+
+
+def test_review_render_failure_uses_the_native_link_redaction(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_render
+
+    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
+    url = "/approvals/fixture"
+    verdict = {"decision": "deny", "reason": f"Needs review: {url}."}
+    response = {"decision": "deny", "reason": "Needs review."}
+
+    def render(kind, harness, params, *, guard_home, deadline):
+        assert kind == "fail_closed_review_verdict"
+        assert harness == "omp"
+        assert params == {"verdict": verdict, "approval_url": url}
+        assert guard_home == _HOME
+        assert deadline == 10
+        return "document", response
+
+    monkeypatch.setattr(native_hook_render, "native_render_cli", render)
+    actual = render_pre_tool_review("omp", verdict, approval={"approval_url": url}, guard_home=_HOME, deadline=10)
+    assert actual == response

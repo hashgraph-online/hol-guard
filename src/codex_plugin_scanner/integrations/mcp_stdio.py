@@ -1,6 +1,12 @@
 """Recognize a literal FastMCP stdio entry point for local rule confirmation."""
 
 import ast
+import re
+
+
+def has_source_encoding(source: str) -> bool:
+    """A coding declaration can make Python parse different text than the UTF-8 scanner."""
+    return any(re.match(r"^[ \t\f]*#.*?coding[:=]", line) for line in source.split("\n", 2)[:2])
 
 
 def _startup(source: str, *, discovery: bool) -> ast.Attribute | None:
@@ -88,6 +94,8 @@ def is_fastmcp_entry(source: str) -> bool:
 
 def mask_stdio_start(source: str) -> str | None:
     """Mask only the method token. Keep all comments, arguments and other code for rescanning."""
+    if has_source_encoding(source):
+        return None
     method = _startup(source, discovery=False)
     if method is None or method.end_lineno is None or method.end_col_offset is None:
         return None

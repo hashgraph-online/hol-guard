@@ -81,15 +81,37 @@ impl PauseContinuation {
 
 /// Let a read-only reuse lookup also choose the disposition in the same store call.
 pub(crate) fn settle_reuse(connection: &Connection, args: &Args<'_>) -> StoreResult<Value> {
+    let invalid = || StoreError::Invalid("native_hook_review_pause_plan_invalid");
+    let select_expired_retry = args.flag("select_expired_retry")?;
     let Some(raw_plan) = args.raw("pause_plan") else {
+        if select_expired_retry {
+            return Err(invalid());
+        }
         return guard_store_native_review_consume::settle(connection, args);
     };
-    let invalid = || StoreError::Invalid("native_hook_review_pause_plan_invalid");
     if args.flag("spend")? || !args.flag("peek")? || args.raw("spend_before_ms").is_some() {
         return Err(invalid());
     }
     let plan = PauseContinuation::from_wire(raw_plan)?;
-    if args.flag("select_without_spend")? {
+    let select_without_spend = args.flag("select_without_spend")?;
+    if select_expired_retry {
+        if select_without_spend {
+            return Err(invalid());
+        }
+        let reuse = guard_store_native_review_consume::settle(connection, args)?;
+        let pending = reuse.as_str() == Some("pending");
+        let action = if pending {
+            plan.action(true)
+        } else {
+            "expired"
+        };
+        return Ok(json!({
+            "action": action,
+            "reuse": (action == "reuse").then_some("pending"),
+            "response": null,
+        }));
+    }
+    if select_without_spend {
         // A live review whose caller owns the final claim can honor a block,
         // but must leave an unspent approval for that caller to handle.
         let reuse = guard_store_native_review_consume::settled(connection, args, false)?;

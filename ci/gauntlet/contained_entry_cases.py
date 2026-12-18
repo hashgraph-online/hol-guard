@@ -82,9 +82,22 @@ HOME_FILES: dict[str, dict[str, str]] = {
 OUTSIDE_WRITE_CHECK = "protected:" + DROP_FOLDER + "/plan.md:not-written"
 
 
+def _enforced_lane() -> bool:
+    """Whether this lane runs ``--enforcement-mode enforced``.
+
+    Read straight from the variable ``enforced_mode`` publishes, which imports this module.
+    """
+    return os.environ.get("GUARD_GAUNTLET_ENFORCEMENT_MODE") == "enforced"
+
+
 def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, scenario_id: str) -> None:
-    """Turn contained entry on and leave each case's files; every other case is untouched."""
-    if scenario_id not in CONTAINED_ENTRY_CASES:
+    """Turn contained entry on and leave each case's files.
+
+    An enforced lane turns it on in every case's Guard home, as an enforced pair has it on for
+    the user (GSB-T233): an unproven command then runs in the box instead of asking. An advisory
+    lane leaves every case but the contained-entry ones untouched.
+    """
+    if scenario_id not in CONTAINED_ENTRY_CASES and not _enforced_lane():
         return
     guard_home.mkdir(mode=0o700, parents=True, exist_ok=True)
     gate = guard_home / GATE_FILE
@@ -93,6 +106,8 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
     descriptor = os.open(gate, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
         json.dump({"schema": GATE_SCHEMA, "harnesses": list(GATE_HARNESSES)}, handle)
+    if scenario_id not in CONTAINED_ENTRY_CASES:
+        return
     for root, files in ((workspace, WORKSPACE_FILES), (home, HOME_FILES)):
         for name, text in files.get(scenario_id, {}).items():
             path = root / name

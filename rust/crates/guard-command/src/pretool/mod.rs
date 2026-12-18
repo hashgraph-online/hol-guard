@@ -110,6 +110,7 @@ mod claude_session_outputs;
 pub(crate) mod curl_reads;
 mod cursor_session_outputs;
 mod in_process_scope;
+pub mod package_broker;
 pub use curl_reads::bound_curl_read_destinations;
 
 /// Whether this host runs Guard's contained execution sink for a read-only
@@ -288,6 +289,7 @@ pub(crate) use git_routes::{
     git_dir_route_within_scope, git_route_within_workspace, git_route_without_repository,
     reads_without_repository,
 };
+mod apply_patch_split;
 mod apply_patch_writes;
 mod ci_workflow_writes;
 mod data_heredocs;
@@ -416,6 +418,9 @@ mod workspace_contained_package_tests;
 #[cfg(test)]
 #[path = "workspace_contained_qoder_tests.rs"]
 mod workspace_contained_qoder_tests;
+#[cfg(test)]
+#[path = "workspace_contained_runner_broker_tests.rs"]
+mod workspace_contained_runner_broker_tests;
 #[cfg(test)]
 #[path = "workspace_contained_runner_tests.rs"]
 mod workspace_contained_runner_tests;

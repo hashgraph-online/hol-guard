@@ -5,6 +5,9 @@ pub(super) fn write(
     busy: Duration,
     work: impl FnOnce(&Env<'_>) -> Result<Value, &'static str>,
 ) -> Result<Value, &'static str> {
+    let store_home = Path::new(&request.store_path).parent().ok_or(ERROR_STORE)?;
+    let _gate = crate::hook_evidence_store_gate::hold_storage_gate(store_home, Duration::ZERO)
+        .map_err(|_| ERROR_STORE)?;
     let connection =
         Connection::open_with_flags(&request.store_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
             .map_err(|_| ERROR_STORE)?;

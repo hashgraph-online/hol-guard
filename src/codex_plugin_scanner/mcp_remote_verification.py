@@ -12,7 +12,7 @@ from typing import Protocol
 
 from .mcp_oauth_metadata import MetadataProbe, probe_remote_authorization_metadata
 from .pinned_https import rate_limit_details
-from .verification_case import RemoteRateLimit, RuntimeTrace, VerificationCase, rate_limited_case
+from .verification_case import AuthorizationMetadata, RemoteRateLimit, RuntimeTrace, VerificationCase, rate_limited_case
 
 MCP_REMOTE_TIMEOUT_SECONDS = 3.0
 
@@ -42,6 +42,23 @@ def _remote_evidence_url(parsed: urllib.parse.ParseResult) -> str:
     except ValueError:
         port = ""
     return urllib.parse.urlunparse((parsed.scheme, f"{hostname}{port}", parsed.path, "", "", ""))
+
+
+def _authorization_metadata(details: dict[str, object]) -> AuthorizationMetadata:
+    """Summarize advertised configuration without claiming a token was tested."""
+    resource = details.get("metadataStatus")
+    if resource in ("invalid", "unsafe"):
+        return "resource-invalid"
+    if resource != "verified":
+        return "unverified"
+    if details.get("status") == "invalid":
+        return "issuer-invalid"
+    missing = details.get("unadvertisedScopeCount")
+    if type(missing) is int and missing > 0:
+        return "scope-gap"
+    if details.get("status") == "verified":
+        return "advertised"
+    return "unverified"
 
 
 def _remote_probe_trace(
@@ -84,6 +101,11 @@ def _remote_probe_trace(
         evidence_hash=evidence_hash,
         evidence_type="remote",
         remote_rate_limit=observed_limit,
+        authorization_metadata=(
+            _authorization_metadata(details)
+            if status in (401, 403) and details is not None and observed_limit is None
+            else None
+        ),
     )
 
 

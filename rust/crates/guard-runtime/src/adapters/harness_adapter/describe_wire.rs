@@ -7,6 +7,14 @@ use super::{
 };
 
 impl Spec {
+    pub(in crate::harness_adapter) fn legacy_launchers(&self) -> &'static [&'static str] {
+        match self.harness {
+            "cursor" => &["cursor"],
+            "claude-code" => &["claude-code"],
+            _ => &[],
+        }
+    }
+
     fn describe(&self) -> Value {
         let mut description = json!({
             "harness": self.harness,
@@ -64,11 +72,7 @@ impl Spec {
             // an uninstall also removes the older `cursor` launcher, and
             // Claude's the `claude-code` one.
             "absence_proves_uninstalled": self.harness != "cursor",
-            "legacy_launchers": match self.harness {
-                "cursor" => json!(["cursor"]),
-                "claude-code" => json!(["claude-code"]),
-                _ => json!([]),
-            },
+            "legacy_launchers": self.legacy_launchers(),
             "trusted_launcher": self.harness == "grok",
             // Paseo and the Pi family add to the generic doctor report.
             "diagnostics": matches!(self.harness, "paseo" | "pi" | "omp" | "claude-code" | "hermes"),
@@ -82,6 +86,10 @@ impl Spec {
         });
         if self.harness == "claude-code" {
             description["owned_refresh"] = json!(true);
+            description["owned_refresh_reentrant"] = json!(true);
+        }
+        if self.harness == "cursor" {
+            description["cursor_hooks_reconcile"] = json!(true);
         }
         description
     }
@@ -96,6 +104,7 @@ pub(crate) fn describe() -> Value {
         "adapters": SPECS.iter().map(Spec::describe).collect::<Vec<_>>(),
         "hook_removal_target": true,
         "hook_removal_workflow": true,
+        "hook_removal_workflow_receipts": true,
         "env_names": ENV_NAMES.as_slice(),
         "env_prefixes": ENV_PREFIXES,
     })

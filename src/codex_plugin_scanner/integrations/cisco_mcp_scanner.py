@@ -8,7 +8,7 @@ import json
 import os
 import sys
 import tempfile
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from importlib import metadata as importlib_metadata
 from importlib.machinery import ModuleSpec
 from importlib.metadata import Distribution
@@ -63,16 +63,8 @@ def cisco_runtime_unavailable_message() -> str | None:
 
 
 _CISCO_MCP_SUBPROCESS_SNIPPET = """
-from pathlib import Path
-import json
-import sys
-from codex_plugin_scanner.integrations.cisco_mcp_scanner import _run_cisco_mcp_scan_in_process, _summary_payload
-
-config_path = Path(sys.argv[3]) if sys.argv[3] else None
-summary = _run_cisco_mcp_scan_in_process(
-    Path(sys.argv[1]), mode=sys.argv[2], timeout_seconds=None, config_path=config_path
-)
-Path(sys.argv[4]).write_text(json.dumps(_summary_payload(summary)), encoding="utf-8")
+from codex_plugin_scanner.integrations.cisco_mcp_worker import main
+main()
 """.strip()
 
 
@@ -357,6 +349,8 @@ def _run_cisco_mcp_scan_in_process(
     mode: str = "auto",
     timeout_seconds: float | None = DEFAULT_CISCO_MCP_TIMEOUT_SECONDS,
     config_path: Path | None = None,
+    *,
+    component_loader: Callable[[Path], dict[str, _CiscoAnalyzerFactory]] | None = None,
 ) -> CiscoMcpScanSummary:
     """Run Cisco MCP scanner static analysis when available."""
 
@@ -378,12 +372,15 @@ def _run_cisco_mcp_scan_in_process(
             message=runtime_message,
         )
     try:
-        try:
-            components = _load_mcp_scanner_components(blocked_root=plugin_dir)
-        except TypeError as exc:
-            if "blocked_root" not in str(exc):
-                raise
-            components = _load_mcp_scanner_components()
+        if component_loader is not None:
+            components = component_loader(plugin_dir)
+        else:
+            try:
+                components = _load_mcp_scanner_components(blocked_root=plugin_dir)
+            except TypeError as exc:
+                if "blocked_root" not in str(exc):
+                    raise
+                components = _load_mcp_scanner_components()
     except ImportError:
         return _not_installed_summary(mode)
     except Exception:

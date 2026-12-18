@@ -2452,11 +2452,19 @@
   },
   {
    "verdict": "other-platform",
-   "note": "Windows locks the gate with `LockFileEx` in its own arm; elsewhere `Unsupported` fails closed, because the store's single-writer rule has no substitute.",
+   "note": "Windows opens the storage file without following reparse points in its own arm. Other platforms refuse the operation because they lack the supported storage lock.",
    "file": "rust/crates/guard-runtime/src/hook_evidence_store_gate.rs",
-   "item": "fn open_gate(_path: &Path, _create: bool) -> Result<File, io::Error>",
+   "item": "pub(super) fn open_storage_file(_path: &Path, _create: bool) -> Result<File, io::Error>",
    "cfg": "not(any(unix, windows))",
-   "body": "5c9b26254e52"
+   "body": "c002337fef51"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "A PID alone cannot prove the original Windows Job stopped. This arm reports no confirmed exits, so the launcher quarantine remains set. The non-Unix survivor response test asserts an empty stopped list.",
+   "file": "rust/crates/guard-runtime/src/hook_launch_cli.rs",
+   "item": "fn survivor_stopped -- cfg! expression",
+   "cfg": "unix",
+   "body": "d0cbeaf7a25f"
   },
   {
    "file": "rust/crates/guard-runtime/src/hook_process_spawn.rs",
@@ -3289,6 +3297,14 @@
    "item": "fn open_without_following(path: &Path) -> std::io::Result<fs::File>",
    "cfg": "not(unix)",
    "body": "532a900bb473"
+  },
+  {
+   "verdict": "posix-primitive",
+   "note": "Directory fsync is POSIX-only. The journal file itself is flushed before publication. The platform-neutral interrupted-move tests exercise recovery after a process stops between file moves.",
+   "file": "rust/crates/guard-runtime/src/sqlite_store_quarantine.rs",
+   "item": "fn sync_directory(_home: &Path) -> io::Result<()>",
+   "cfg": "not(unix)",
+   "body": "78a8dcc1ebcc"
   },
   {
    "verdict": "windows-permissive",
