@@ -124,10 +124,13 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
         (saved.action === "rename" && result.profiles.some(p =>
           p.thisDevice && p.id === saved.profile_id && p.name === saved.expected_name))
       );
-      if (restore && "name" in saved) {
+      const exists = saved && saved.scope === result.scope && "name" in saved &&
+        result.profiles.some(p => p.name.normalize("NFC") === saved.name.normalize("NFC"));
+      if (restore && !exists && "name" in saved) {
         setName(saved.name);
         setNotice("Review your work name and save again to finish.");
       } else {
+        if (exists) setNotice("A profile with this name already exists. Check the list before making changes.");
         setEdit(undefined);
         setName(undefined);
       }

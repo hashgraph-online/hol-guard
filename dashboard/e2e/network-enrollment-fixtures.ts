@@ -14,6 +14,21 @@ export function switchTabs(stayHidden: boolean | void = false) {
   document.dispatchEvent(new Event("visibilitychange"));
 }
 
+export async function mockConsent(page: Page) {
+  await page.route("**/v1/cloud/connect", async route => {
+    if (route.request().method() !== "POST") {
+      return route.fulfill({ json: { connect_required: false, connect_flow: null } });
+    }
+    expect(route.request().postDataJSON()).toEqual({ network_enrollment: true });
+    await page.evaluate(switchTabs);
+    return route.fulfill({ status: 202, json: { connect_required: true, connect_flow: {
+      purpose: "network_enrollment", state: "running", browser_opened: true,
+      connect_url: "https://hol.org/guard/connect", poll_after_ms: 250,
+      authorize_url: "https://hol.org/api/guard/oauth/authorize?network_enrollment=on",
+    } } });
+  });
+}
+
 export const profileRetries = [
   ["Refresh profiles", "network_authorization_unavailable"],
   ["Continue with Guard Cloud", "network_consent_required"],

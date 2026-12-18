@@ -2148,8 +2148,9 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
       }
       if (!saved && quote && profileScope) {
         const epoch = previewEpoch.current;
-        const current = await recheckWorkName().catch(() => false);
+        const current = await recheckWorkName().catch((reason) => reason instanceof NetworkAccessError && reason.reason === "service" ? reason : false);
         if (version !== enrollmentVersion || epoch !== previewEpoch.current) return;
+        if (current instanceof NetworkAccessError) throw current;
         if (!current) {
           setQuote(void 0);
           clearLookup();
@@ -2860,10 +2861,12 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
       const saved = resume.current;
       resume.current = void 0;
       const restore = saved && saved.scope === result.scope && (saved.action === "setup" && !result.profiles.length || saved.action === "create" && result.profiles[0]?.thisDevice || saved.action === "rename" && result.profiles.some((p) => p.thisDevice && p.id === saved.profile_id && p.name === saved.expected_name));
-      if (restore && "name" in saved) {
+      const exists = saved && saved.scope === result.scope && "name" in saved && result.profiles.some((p) => p.name.normalize("NFC") === saved.name.normalize("NFC"));
+      if (restore && !exists && "name" in saved) {
         setName(saved.name);
         setNotice("Review your work name and save again to finish.");
       } else {
+        if (exists) setNotice("A profile with this name already exists. Check the list before making changes.");
         setEdit(void 0);
         setName(void 0);
       }

@@ -254,8 +254,10 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
       }
       if (!saved && quote && profileScope) {
         const epoch = previewEpoch.current;
-        const current = await recheckWorkName().catch(() => false);
+        const current = await recheckWorkName().catch(reason =>
+          reason instanceof NetworkAccessError && reason.reason === "service" ? reason : false);
         if (version !== enrollmentVersion || epoch !== previewEpoch.current) return;
+        if (current instanceof NetworkAccessError) throw current;
         if (!current) {
           setQuote(undefined);
           clearLookup();
