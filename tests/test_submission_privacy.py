@@ -145,6 +145,10 @@ def test_direct_issue_and_registry_rebuild_public_fields(tmp_path):
         "Basic Zml4dHVyZTphYmNk",
         "Basic: Zml4dHVyZTphYmNk followed by other text",
         "Basic:dTpw",
+        "Basic: -zpw",
+        "Basic: +zpw",
+        "Basic _zpw",
+        "Basic : Zml4dHVyZTphYmNk",
         "prompt: private input",
         "Request payload: private data",
         "token: private value",
@@ -168,9 +172,16 @@ def test_public_project_details_survive_projection():
     assert public_link(url) == url
 
 
-@pytest.mark.parametrize("prefix", ["glpat-", "xapp-", "xoxe-", "xoxr-", "xoxb-", "Bearer: ", "bEaReR:", "Basic : "])
-def test_credentials_do_not_reach_public_exports(tmp_path, prefix):
-    credential = prefix + "s" * 20
+@pytest.mark.parametrize(
+    "credential",
+    [
+        *(prefix + "s" * 20 for prefix in ("glpat-", "xapp-", "xoxe-", "xoxr-", "xoxb-", "Bearer: ", "bEaReR:")),
+        "Basic : Zml4dHVyZTphYmNk",
+        "Basic: -zpw",
+        "Basic: _zpw",
+    ],
+)
+def test_credentials_do_not_reach_public_exports(tmp_path, credential):
     _sample(tmp_path)
     result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
     metadata = SubmissionMetadata(
@@ -193,6 +204,8 @@ def test_credentials_do_not_reach_public_exports(tmp_path, prefix):
         "A basic configuration helper",
         "Basic: A configuration helper",
         "Basic: Setup",
+        "Basic: DocumentationHelper",
+        "Basic : " + "s" * 20,
     ],
 )
 def test_ordinary_labels_are_preserved(text):

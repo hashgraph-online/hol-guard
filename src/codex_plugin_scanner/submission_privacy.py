@@ -11,7 +11,7 @@ from .checks.security_secret_patterns import SECRET_PATTERNS
 from .plugin_release_evidence import public_http_host
 
 _SENSITIVE = re.compile(
-    r"\bbearer\s+\S|\bbasic\s*:\s*[A-Za-z0-9+/]{16,}\s*$"
+    r"\bbearer\s+\S"
     r"|\b(?:authorization|bearer|password|(?:api|access|private)[ _-]?key|"
     r"(?:access|refresh|auth)[ _-]?token|cookie|client[ _-]?secret|(?:user|system)[ _-]?prompt|"
     r"(?:user|request)[ _-]?payload|prompt|payload|token|secret)\b\s*:"
@@ -26,10 +26,12 @@ _REPO = re.compile(r"[\w-]+/[\w.-]+", re.ASCII)
 def _unsafe(text: str) -> bool:
     if _SENSITIVE.search(text) or any(detector.pattern.search(text) for detector in SECRET_PATTERNS):
         return True
-    for match in re.finditer(r"\bbasic(?:\s*:\s*|\s+)([A-Za-z0-9+/]+)", text, re.I):
+    # A Basic value encodes the user and password separated by a colon.
+    # Length alone cannot distinguish an encoded value from a product name.
+    for match in re.finditer(r"\bbasic(?:\s*:\s*|\s+)([A-Za-z0-9+/_-]+)", text, re.I):
         encoded = match.group(1)
         try:
-            if b":" in base64.b64decode(encoded + "=" * (-len(encoded) % 4), validate=True):
+            if b":" in base64.b64decode(encoded + "=" * (-len(encoded) % 4), altchars=b"-_", validate=True):
                 return True
         except binascii.Error:
             continue
