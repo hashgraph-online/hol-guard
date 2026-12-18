@@ -142,49 +142,57 @@ def test_store_access_lets_native_recovery_resolve_its_journal(tmp_path: Path, m
     assert resumed == [store.guard_home]
 
 
-@pytest.mark.parametrize("pending_journal", [False, True])
+@pytest.mark.parametrize("journal", [None, "committed", "uncommitted"])
 def test_evidence_recovery_owns_staging_without_blocking_journal_resume(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pending_journal: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, journal: str | None
 ) -> None:
     from codex_plugin_scanner.guard import sqlite_connection_cache
     from codex_plugin_scanner.guard.mdm import runtime_request
     from codex_plugin_scanner.guard.sqlite_recovery import recover_sqlite_evidence_notice
 
     pending = tmp_path / "guard.db.quarantine-pending"
-    if pending_journal:
+    if journal is not None:
         pending.touch()
     closed: list[Path] = []
+    deadlines: list[object] = []
     fixture_identity = str(tmp_path / "guard.db")
+    observed_identity = "observed-store"
 
     def answer(
-        feature: str, command: str, request: runtime_request.RequestWithFeatures, **_kwargs: object
+        feature: str, command: str, request: runtime_request.RequestWithFeatures, **kwargs: object
     ) -> dict[str, object] | None:
         assert (feature, command) == ("native-sqlite-store-probe-v1", "sqlite-store-probe")
+        deadlines.append(kwargs["deadline"])
         payload = request.build(("native-sqlite-evidence-recovery-v1",))
         assert isinstance(payload, dict)
         assert payload["op"] == "recover_evidence"
         assert payload["evidence_recovery"] == {
             "code": "native_guard_store_sqlite_corrupt",
-            "store_key": fixture_identity,
+            "store_key": fixture_identity if len(deadlines) == 1 else observed_identity,
             "accept_healthy": True,
         }
-        assert closed == [tmp_path / "guard.db"]
-        if pending_journal:
+        assert closed == [tmp_path / "guard.db"] * len(deadlines)
+        if pending.exists():
             assert payload.get("staged") is None
-            assert pending.exists()
             pending.unlink()
+            if journal == "uncommitted":
+                return {"status": "staging_required", "store_key": observed_identity}
             return {"status": "reinitialized"}
         staged = Path(str(payload["staged"]))
         assert staged.parent.parent == tmp_path
         assert staged.parent.name.startswith("sqlite-recovery-")
         staged.write_bytes(b"partial staging after a timeout")
+        if journal == "uncommitted":
+            return {"status": "reinitialized"}
         return None
 
     monkeypatch.setattr(runtime_request, "runtime_answer", answer)
     monkeypatch.setattr(sqlite_connection_cache, "close_idle_store_connections", closed.append)
     corruption_code = "native_guard_store_sqlite_corrupt"
     result = recover_sqlite_evidence_notice(tmp_path, corruption_code, fixture_identity, accept_healthy=True)
-    assert result == (True, {"status": "reinitialized"} if pending_journal else None)
+    assert result == (True, {"status": "reinitialized"} if journal is not None else None)
+    assert len(deadlines) == (2 if journal == "uncommitted" else 1)
+    assert all(deadline == deadlines[0] for deadline in deadlines)
     assert not pending.exists()
     assert list(tmp_path.glob("sqlite-recovery-*")) == []
 

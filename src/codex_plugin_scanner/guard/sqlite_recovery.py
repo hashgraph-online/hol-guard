@@ -204,6 +204,7 @@ def recover_sqlite_evidence_notice(
     home = guard_home.absolute()
     path = home / "guard.db"
     selected = False
+    pending_journal = False
     deadline = time.monotonic() + _SALVAGE_TIMEOUT_SECONDS
     operation_deadline = sqlite_operation_deadline_monotonic()
     if operation_deadline is not None:
@@ -212,7 +213,7 @@ def recover_sqlite_evidence_notice(
     with ExitStack() as stack:
 
         def build(features: tuple[str, ...]) -> dict[str, object] | None:
-            nonlocal selected
+            nonlocal selected, pending_journal
             if _EVIDENCE_RECOVERY_FEATURE not in features:
                 return None
             selected = True
@@ -229,6 +230,7 @@ def recover_sqlite_evidence_notice(
                             staged = str(Path(directory) / "guard.db")
                 except StorageQuarantinePendingError:
                     # An existing journal can resume without spare space for a new stage.
+                    pending_journal = True
                     close_idle_store_connections(path)
                 wait = sqlite_connect_timeout_seconds()
             if wait <= 0:
@@ -243,9 +245,19 @@ def recover_sqlite_evidence_notice(
                 "evidence_recovery": {"code": code, "store_key": store_key, "accept_healthy": accept_healthy},
             }
 
-        answer = runtime_answer(
-            _PROBE_FEATURE, "sqlite-store-probe", RequestWithFeatures(build), output_limit=4096, deadline=deadline
-        )
+        def send() -> dict[str, object] | None:
+            return runtime_answer(
+                _PROBE_FEATURE, "sqlite-store-probe", RequestWithFeatures(build), output_limit=4096, deadline=deadline
+            )
+
+        answer = send()
+        if pending_journal and answer is not None and answer.get("status") == "staging_required":
+            # Rollback left the proved store in place. Bind one retry to it and
+            # keep the original deadline for both commands.
+            retry_key = answer.get("store_key")
+            if isinstance(retry_key, str) and retry_key and time.monotonic() < deadline:
+                store_key = retry_key
+                answer = send()
     return selected, answer
 
 

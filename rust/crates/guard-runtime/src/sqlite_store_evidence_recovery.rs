@@ -207,7 +207,13 @@ fn attempt(
     let staged = match staging {
         // A standalone client may need to kill the command. Only its caller
         // can clean up scratch files reliably, and a journal needs no new stage.
-        Staging::Standalone(staged) => staged?.to_owned(),
+        Staging::Standalone(Some(staged)) => staged.to_owned(),
+        Staging::Standalone(None) => {
+            return Some(quarantine::RecoveryOutcome {
+                reply: serde_json::json!({"status": "staging_required", "store_key": key}),
+                verified_key: None,
+            });
+        }
         Staging::Resident => {
             let mut builder = tempfile::Builder::new();
             builder.prefix("sqlite-recovery-").rand_bytes(12);
@@ -306,9 +312,12 @@ mod tests {
             request(Some("different-store"), true, Some(&staged_path))["status"],
             "unverified"
         );
-        assert_eq!(request(None, false, None)["status"], "unverified");
+        let without_stage = request(None, false, None);
+        assert_eq!(without_stage["status"], "staging_required");
+        let current_key = quarantine::file_key(&path).unwrap().unwrap();
+        assert_eq!(without_stage["store_key"], current_key);
         assert_eq!(std::fs::read(&path).unwrap(), corrupt);
-        let outcome = request(None, false, Some(&staged_path));
+        let outcome = request(Some(&current_key), false, Some(&staged_path));
         assert_eq!(outcome["status"], "reinitialized");
         let id = outcome["quarantine_id"].as_str().unwrap();
         assert_eq!(
