@@ -112,8 +112,59 @@
         "transport": {"type": ["string", "null"]},
         "capabilities": {"type": "array", "items": {"type": "string"}},
         "evidenceHash": {"type": ["string", "null"]},
-        "redacted": {"type": "boolean"}
+        "redacted": {"type": "boolean"},
+        "evidenceType": {"enum": ["behavior", "remote"]},
+        "capturedStdoutBytes": {"type": "integer", "minimum": 0},
+        "capturedStderrBytes": {"type": "integer", "minimum": 0},
+        "discoveryComplete": {"type": "boolean"},
+        "toolInventorySha256": {"$ref": "#/$defs/digest"},
+        "skillManifestSha256": {"$ref": "#/$defs/digest"},
+        "skillSnapshot": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["originSha256", "manifestSha256", "fileCount", "ttlMs", "cacheScope"],
+          "properties": {
+            "originSha256": {"$ref": "#/$defs/digest"},
+            "manifestSha256": {"$ref": "#/$defs/digest"},
+            "fileCount": {"type": "integer", "minimum": 0},
+            "ttlMs": {"type": "integer", "minimum": 0},
+            "cacheScope": {"type": "string"}
+          }
+        },
+        "authorizationMetadata": {
+          "enum": ["advertised", "resource-invalid", "issuer-invalid", "scope-gap", "unverified"]
+        },
+        "rateLimit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["stage"],
+          "properties": {
+            "stage": {"enum": ["endpoint", "resource-metadata", "issuer-metadata"]},
+            "retryAfterSeconds": {"type": "integer", "minimum": 0}
+          }
+        }
+      },
+      "dependentSchemas": {
+        "authorizationMetadata": {
+          "required": ["evidenceType"],
+          "properties": {
+            "returncode": {"enum": [401, 403]},
+            "evidenceType": {"const": "remote"},
+            "transport": {"const": "streamable-http"},
+            "timed_out": {"const": false},
+            "redacted": {"const": true}
+          },
+          "not": {"required": ["rateLimit"]}
+        },
+        "rateLimit": {
+          "required": ["evidenceType"],
+          "properties": {"transport": {"const": "streamable-http"}, "evidenceType": {"const": "remote"}},
+          "if": {"properties": {"rateLimit": {"properties": {"stage": {"const": "endpoint"}}}}},
+          "then": {"properties": {"returncode": {"const": 429}}},
+          "else": {"properties": {"returncode": {"enum": [401, 403]}}}
+        }
       }
-    }
+    },
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
   }
 }

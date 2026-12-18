@@ -88,7 +88,7 @@ pub(in crate::agent_network_local::broker) fn preview(
     let plaintext = member.open_invite(request, &binding(request, address), &sealed)?;
     let invite: Value = serde_json::from_slice(&plaintext).ok()?;
     let owner = invite["owner_public_key"].as_str()?;
-    if invite.as_object()?.len() != 10
+    if invite.as_object()?.len() != 10 + usize::from(invite.get("reply_route").is_some())
         || invite["network_id"] != envelope.network_id
         || invite["expires_at"] != envelope.expires_at
         || invite["owner_fingerprint_sha256"] != invite_public_key_fingerprint(owner)
@@ -172,7 +172,32 @@ fn encrypted_invitation_survives_restart_and_requires_confirmed_join() {
     assert_eq!(invite["display_name"], "Secret name");
     assert!(load(guest.path()).networks.is_empty());
     invite["confirmed_owner_fingerprint_sha256"] = invite["owner_fingerprint_sha256"].clone();
+    let mut guest_grant =
+        read_grant(&mut EncryptedFileSecretStore::new(home), &grant.runtime_id).unwrap();
+    let mut store = EncryptedFileSecretStore::new(guest.path());
+    guest_grant.relay_uaid = Some(address.into());
+    guest_grant.runtime_id = "368d96d2-ae26-44f9-a97d-18948313609d".into();
+    store_grant(&mut store, &guest_grant).unwrap();
+    relay_worker::record_membership_runtime(guest.path(), &guest_grant.runtime_id).unwrap();
+    store_grant(&mut store, &grant).unwrap();
+    relay_worker::record_membership_runtime(guest.path(), &grant.runtime_id).unwrap();
+    let (code, error) = core::join_enabled(guest.path(), &invite);
+    assert_eq!(code, 409);
+    assert_eq!(error["error"], "network_reply_profile_mismatch");
+    relay_worker::record_membership_runtime(guest.path(), &guest_grant.runtime_id).unwrap();
+    for field in ["device", "owner", "recipient", "signature"] {
+        let mut altered = invite.clone();
+        altered["reply_route"][field] = json!("uaid:aid:other");
+        assert_eq!(core::join_enabled(guest.path(), &altered).0, 403);
+    }
+    assert!(load(guest.path()).networks.is_empty());
     assert_eq!(core::join_enabled(guest.path(), &invite).0, 201);
+    let joined = load(guest.path());
+    let routes = joined.networks[0].membership_routing.as_ref().unwrap();
+    assert_eq!(
+        routes.context_address(&owner_state.device_key_id),
+        Some((guest_grant.runtime_id.as_str(), "uaid:aid:owner"))
+    );
     assert!(preview(&load(guest.path()), &request, address, envelope).is_none());
     envelope.expires_at = "2000-01-01T00:00:00Z".into();
     let id = envelope.message_id.clone();
