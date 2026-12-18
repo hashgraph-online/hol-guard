@@ -16407,6 +16407,36 @@
       "requires_sandbox": true
     },
     {
+      "id": "for-loop-over-grep-filtered-find-sed-rename",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for file in $(find src -type f \\( -name 'one.ts' -o -name 'two.ts' \\) -exec grep -l export {} \\;); do\n  sed -i 's/export const/export let/g' \"$file\"\ndone\n"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "for-loop-over-grep-filtered-find-sed-rename-gauntlet-command",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for file in $(find src -type f \\( -name 'batch-*.ts' -o -name 'one.ts' \\) -exec grep -l batch {} \\;); do sed -i.bak 's/ordinary-batch/renamed-batch/g' \"$file\"; done"
+      },
+      "cwd": "batch_rename",
+      "expect": "allow"
+    },
+    {
       "id": "find-exec-sed-in-place-rename-per-file",
       "fix_area": "shell",
       "harnesses": [
