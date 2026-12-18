@@ -477,7 +477,10 @@ class ResidentEvidenceClient:
         if isinstance(fatal, Mapping):
             identifier, code = fatal.get("id"), fatal.get("code")
             if isinstance(identifier, str) and isinstance(code, str):
-                self._pending_fatal = (identifier, code)
+                if fatal.get("recovery_owner") == "resident" and isinstance(fatal.get("store_key"), str):
+                    self._pending_fatal = None
+                else:
+                    self._pending_fatal = (identifier, code)
         self._recover_store()
 
     def _recover_store(self) -> None:

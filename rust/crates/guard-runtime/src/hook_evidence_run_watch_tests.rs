@@ -3,6 +3,33 @@ use std::cell::Cell;
 use super::*;
 
 #[test]
+fn a_keyed_store_notice_is_recovered_without_a_client_request() {
+    let home = tempfile::tempdir().unwrap();
+    let home = canonical_home(home.path());
+    drop(crate::hook_evidence_store_gate::hold_storage_gate(&home, Duration::ZERO).unwrap());
+    let db = home.join("guard.db");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch("CREATE TABLE fixture (id INTEGER)")
+        .unwrap();
+    let key = crate::sqlite_store_probe::evidence_store_key(&db)
+        .unwrap()
+        .unwrap();
+    let signal = super::super::with_writer(&home, "test", |writer| {
+        writer
+            .fatal
+            .record_with_key("native_guard_store_sqlite_io", Some(key));
+        writer.fatal.clone()
+    })
+    .unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while signal.pending().is_some() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(signal.pending().is_none());
+}
+
+#[test]
 fn a_home_with_no_writer_ends_the_watch_without_draining() {
     let home = tempfile::tempdir().unwrap();
     let drained = Cell::new(0);

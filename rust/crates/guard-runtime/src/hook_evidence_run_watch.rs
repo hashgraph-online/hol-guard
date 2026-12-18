@@ -1,4 +1,4 @@
-//! Record a home's finished contained runs once their denials settle.
+//! Record a home's finished contained runs and recover its live evidence store.
 //!
 //! The sink saves a finished run and never reaches the resident again; its
 //! copy waits a few seconds for the box's denials before it is due. The
@@ -11,6 +11,8 @@
 //! per interval and takes the writer slot only when a run is due, so the
 //! writer's other callers are not held up. It stops once the home has no live
 //! writer, and the next drain starts it again.
+//! SQLite recovery runs in a separate bounded worker, even when the writer
+//! has no new submissions.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -19,9 +21,11 @@ use std::time::Duration;
 
 use super::super::contained_failure::spool;
 use super::{canonical_home, slot, ResidentWriter};
+use crate::sqlite_store_probe::{recover_evidence_store_identity, start_evidence_store_recovery};
 
 /// How often a home's saved runs are read.
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
+const RECOVERY_BUDGET: Duration = Duration::from_secs(5);
 
 fn watched() -> &'static Mutex<HashSet<PathBuf>> {
     static WATCHED: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
@@ -29,14 +33,14 @@ fn watched() -> &'static Mutex<HashSet<PathBuf>> {
 }
 
 /// Start `home`'s run watcher unless one is running.
-pub(super) fn ensure_watching(home: &Path) {
+pub(super) fn ensure_watching(home: &Path) -> bool {
     let home = canonical_home(home);
     if !watched()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(home.clone())
     {
-        return;
+        return true;
     }
     let thread_home = home.clone();
     let spawned = std::thread::Builder::new()
@@ -48,7 +52,9 @@ pub(super) fn ensure_watching(home: &Path) {
         });
     if spawned.is_err() {
         forget(&home);
+        return false;
     }
+    true
 }
 
 fn forget(home: &Path) {
@@ -83,7 +89,27 @@ fn look(
     if ready {
         drain(home, resident.writer.as_ref());
     }
+    schedule_recovery(home, resident);
     true
+}
+
+fn schedule_recovery(home: &Path, resident: &ResidentWriter) {
+    let Some(notice) = resident.fatal.pending() else {
+        return;
+    };
+    let Some(key) = notice.store_key else {
+        return;
+    };
+    let signal = resident.fatal.clone();
+    let _ = start_evidence_store_recovery(home, move |home| {
+        let Some(proof) = recover_evidence_store_identity(home, notice.code, &key, RECOVERY_BUDGET)
+        else {
+            return;
+        };
+        if proof.matches(&home.join("guard.db")) {
+            signal.acknowledge(&notice.id);
+        }
+    });
 }
 
 fn live(resident: &ResidentWriter) -> bool {

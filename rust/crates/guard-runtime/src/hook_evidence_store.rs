@@ -99,10 +99,11 @@ impl Drop for PolicyBarrier<'_> {
 pub(crate) struct StoreFatalSignal(Arc<Mutex<Option<PendingFatal>>>);
 
 /// A reported failure and the identifier that clears it.
-struct PendingFatal {
-    id: String,
-    code: &'static str,
-    store_key: Option<String>,
+#[derive(Clone)]
+pub(crate) struct PendingFatal {
+    pub(crate) id: String,
+    pub(crate) code: &'static str,
+    pub(crate) store_key: Option<String>,
 }
 
 /// Identifiers are unique within the process, and the counter alone is not
@@ -128,6 +129,13 @@ fn fatal_id_nonce() -> &'static str {
 }
 
 impl StoreFatalSignal {
+    pub(crate) fn pending(&self) -> Option<PendingFatal> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
     #[cfg(test)]
     pub(crate) fn record(&self, code: &'static str) {
         self.record_with_key(code, None);
@@ -171,30 +179,6 @@ impl StoreFatalSignal {
             })
     }
 
-    /// Take `other`'s pending failure when this signal has none.
-    ///
-    /// A writer whose thread has exited is replaced, and the failure it was
-    /// still waiting to report would go with it. The replacement carries it
-    /// instead, identifier and all, so an acknowledgement the client is
-    /// already sending still clears the failure it recovered from.
-    pub(crate) fn adopt(&self, other: &StoreFatalSignal) {
-        let taken = other
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        let Some(pending) = taken else {
-            return;
-        };
-        let mut slot = self
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if slot.is_none() {
-            *slot = Some(pending);
-        }
-    }
-
     /// Drop the pending failure when `id` names it. An acknowledgement for a
     /// failure that has already been replaced leaves the newer one waiting.
     pub(crate) fn acknowledge(&self, id: &str) -> bool {
@@ -229,6 +213,11 @@ pub(crate) struct NativeEvidenceStore {
 }
 
 impl NativeEvidenceStore {
+    pub(crate) fn with_fatal_signal(mut self, fatal: StoreFatalSignal) -> Self {
+        self.fatal = fatal;
+        self
+    }
+
     pub(crate) fn new(
         guard_home: PathBuf,
         source: &str,
@@ -243,6 +232,7 @@ impl NativeEvidenceStore {
     }
 
     /// The seam's fatal-failure slot, shared with whoever reports it onward.
+    #[cfg(test)]
     pub(crate) fn fatal(&self) -> StoreFatalSignal {
         self.fatal.clone()
     }

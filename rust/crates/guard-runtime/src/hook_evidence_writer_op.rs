@@ -203,17 +203,21 @@ fn stop_timeout(value: f64) -> f64 {
 
 /// The two signals a reply carries whatever it was asked for: the provider
 /// policy mutations this caller must wake its publishers for, and the fatal
-/// store failure it must recover from.
+/// store failure with its live recovery owner when available.
 ///
 /// The mutation count is read and cleared, because a second reader waking the
 /// same publishers again is waste. The failure is read and left, because the
-/// client that must recover from it may never receive this reply, or may fail
-/// to recover; it clears the slot by acknowledging the identifier.
+/// responsible recovery worker can retry. The exact identifier clears the slot.
 fn signals(resident: &ResidentWriter) -> (u64, Value) {
-    (
-        resident.mutations.swap(0, Ordering::SeqCst),
-        resident.fatal.peek(),
-    )
+    let mut fatal = resident.fatal.peek();
+    if resident.watched.load(Ordering::Relaxed)
+        && !resident.writer.is_stopping()
+        && !resident.writer.has_exited()
+        && fatal["store_key"].is_string()
+    {
+        fatal["recovery_owner"] = json!("resident");
+    }
+    (resident.mutations.swap(0, Ordering::SeqCst), fatal)
 }
 
 /// No writer runs for this home, so there is nothing to report.
@@ -481,7 +485,8 @@ fn evaluate(request: &HookEvidenceWriterRequestV1) -> Result<Value, WriterError>
             // queueing onto a writer that will never run its thread again or
             // appending to the journal the draining writer still owns.
             let drained = resident.writer.stop(stop_timeout(*timeout_seconds));
-            let (mutations, fatal) = signals(&resident);
+            let mutations = resident.mutations.swap(0, Ordering::SeqCst);
+            let fatal = resident.fatal.peek();
             if !drained && !resident.writer.has_exited() {
                 // The deadline passed with the worker still inside journal or
                 // store I/O. It owns the journal until it leaves, and it may

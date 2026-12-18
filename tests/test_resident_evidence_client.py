@@ -383,6 +383,20 @@ def test_drain_store_recovery_retries_locally_until_it_can_return_an_ack(
     assert all(isinstance(error, sqlite3.DatabaseError) for error in recovered)
 
 
+def test_a_live_resident_owns_its_keyed_recovery(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notice = {**_FATAL, "store_key": "fixture", "recovery_owner": "resident"}
+    respond = _answer({"running": True, "store_fatal": notice})
+    _install(monkeypatch, respond)
+
+    writer.stats()
+    writer.stats()
+
+    assert writer._store.recovered == []
+    assert all(request["store_fatal_ack"] is None for request in respond.sent)
+
+
 def test_an_ordinary_counter_read_never_recovers_the_store(
     writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

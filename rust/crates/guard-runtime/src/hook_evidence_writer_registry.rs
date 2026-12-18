@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, TryLockError};
 
 use guard_command::hook_evidence_writer::{
@@ -44,6 +44,7 @@ pub(super) struct ResidentWriter {
     pub(super) writer: Arc<RuntimeHookEvidenceWriter>,
     pub(super) mutations: Arc<AtomicU64>,
     pub(super) fatal: StoreFatalSignal,
+    pub(super) watched: AtomicBool,
 }
 
 /// One Guard home's writer slot. Holding the slot's lock serializes every
@@ -59,14 +60,18 @@ fn registry() -> &'static Mutex<HashMap<PathBuf, Arc<HomeSlot>>> {
     REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn build(guard_home: &Path, source: &str) -> Result<ResidentWriter, io::Error> {
+fn build(
+    guard_home: &Path,
+    source: &str,
+    fatal: StoreFatalSignal,
+) -> Result<ResidentWriter, io::Error> {
     let mutations = Arc::new(AtomicU64::new(0));
     let store = NativeEvidenceStore::new(
         guard_home.to_path_buf(),
         source,
         Box::new(MutationCounter(Arc::clone(&mutations))),
-    );
-    let fatal = store.fatal();
+    )
+    .with_fatal_signal(fatal.clone());
     // The journal validates the records it rewrites with the same pair the
     // writer validates submissions with, so both share one instance each.
     let receipts: Arc<dyn ReceiptValidationApi + Send + Sync> = Arc::new(NativeReceiptValidation);
@@ -94,6 +99,7 @@ fn build(guard_home: &Path, source: &str) -> Result<ResidentWriter, io::Error> {
         writer: Arc::new(writer),
         mutations,
         fatal,
+        watched: AtomicBool::new(false),
     })
 }
 
@@ -151,7 +157,13 @@ pub(super) fn with_writer<T>(
         carried = held.take();
     }
     if held.is_none() {
-        let fresh = match build(guard_home, source) {
+        // Reuse the signal across writer replacement so an in-flight recovery
+        // can still acknowledge the exact failure it repaired.
+        let fatal = carried
+            .as_ref()
+            .map(|writer| writer.fatal.clone())
+            .unwrap_or_default();
+        let fresh = match build(guard_home, source, fatal) {
             Ok(fresh) => fresh,
             Err(error) => {
                 // The replacement failed, so the exited writer goes back into
@@ -166,14 +178,15 @@ pub(super) fn with_writer<T>(
             fresh
                 .mutations
                 .fetch_add(gone.mutations.swap(0, Ordering::SeqCst), Ordering::SeqCst);
-            fresh.fatal.adopt(&gone.fatal);
         }
         *held = Some(fresh);
     }
     let resident = held.as_ref().expect("the writer was just built");
+    resident
+        .watched
+        .store(run_watch::ensure_watching(guard_home), Ordering::Relaxed);
     let acted = act(resident);
     super::contained_failure::spool::drain_due(guard_home, resident.writer.as_ref());
-    run_watch::ensure_watching(guard_home);
     Ok(acted)
 }
 
@@ -209,7 +222,9 @@ fn with_live<T>(guard_home: &Path, act: impl FnOnce(&ResidentWriter) -> T) -> Op
     let acted = act(resident);
     // Contained-run failures the sink saved while no writer took them.
     super::contained_failure::spool::drain_due(&home, resident.writer.as_ref());
-    run_watch::ensure_watching(&home);
+    resident
+        .watched
+        .store(run_watch::ensure_watching(&home), Ordering::Relaxed);
     Some(acted)
 }
 
@@ -371,7 +386,7 @@ pub(super) fn install_unwatched_test_writer(guard_home: &Path, source: &str) {
         held.is_none(),
         "the fixture home must have an empty writer slot"
     );
-    *held = Some(build(&home, source).expect("fixture writer"));
+    *held = Some(build(&home, source, StoreFatalSignal::default()).expect("fixture writer"));
 }
 
 #[cfg(all(test, unix))]
