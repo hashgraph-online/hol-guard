@@ -229,12 +229,13 @@ def _native_trust_claims(
 ) -> dict[str, Any]:
     from .inventory_contract import _normalize_inventory_datetime
 
+    captured = _normalize_inventory_datetime(captured_at)
     if mcp_surface is not None:
-        if mcp_surface_home is None or domain is not None or instruction is not None:
+        if mcp_surface_home is None or domain is not None or instruction is not None or not isinstance(captured, str):
             raise NativeRunnerAuthorityError("native_runner_authority_result_invalid")
         return native_mcp_surface_claims(
             mcp_surface,
-            captured_at=_normalize_inventory_datetime(captured_at),
+            captured_at=captured,
             cisco_layers=cisco_layers or [],
             security=security,
             guard_home=mcp_surface_home,
@@ -243,7 +244,7 @@ def _native_trust_claims(
 
     kind = "aibom_trust_claims"
     args: dict[str, object] = {
-        "captured_at": _normalize_inventory_datetime(captured_at),
+        "captured_at": captured,
         "domain": None if domain is None else _domain_request(domain),
         "cisco_layers": cisco_layers or [],
         "security": security,

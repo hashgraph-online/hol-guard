@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from importlib.resources import files
 
-from .trust_models import TrustAdapterSpec, TrustSpecDefinition
+from .trust_models import ContributionMode, TrustAdapterSpec, TrustSpecDefinition
 
 SKILL_TRUST_SPEC = TrustSpecDefinition(
     spec_id="HCS-28",
@@ -104,6 +104,29 @@ SKILL_TRUST_SPEC = TrustSpecDefinition(
 )
 
 
+def _mcp_spec_text(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("expected text in MCP trust specification")
+    return value
+
+
+def _mcp_spec_text_list(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise ValueError("expected an array of text in MCP trust specification")
+    return tuple(_mcp_spec_text(item) for item in value)
+
+
+def _mcp_spec_mode(value: object) -> ContributionMode:
+    mode = _mcp_spec_text(value)
+    if mode == "conditional":
+        return "conditional"
+    if mode == "universal":
+        return "universal"
+    if mode == "scoped":
+        return "scoped"
+    raise ValueError("invalid MCP adapter contribution mode")
+
+
 def _read_mcp_trust_spec() -> TrustSpecDefinition:
     def unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
         values: dict[str, object] = {}
@@ -113,31 +136,72 @@ def _read_mcp_trust_spec() -> TrustSpecDefinition:
             values[key] = value
         return values
 
-    with (
-        files(__package__)
-        .joinpath("guard", "contracts", "data", "trust", "mcp-baseline.v1.json")
-        .open("rb") as resource
-    ):
-        raw = resource.read(16_385)
+    resource = files("codex_plugin_scanner").joinpath("guard/contracts/data/trust/mcp-baseline.v1.json")
+    with resource.open("rb") as stream:
+        raw = stream.read(16_385)
     if len(raw) > 16_384:
         raise ValueError("MCP trust specification exceeds bound")
-    spec = json.loads(raw, object_pairs_hook=unique_pairs)
-    adapters = []
-    ids = set()
-    for row in spec["adapters"]:
+    spec: object = json.loads(raw, object_pairs_hook=unique_pairs)
+    if not isinstance(spec, dict) or set(spec) != {
+        "spec_id",
+        "version",
+        "label",
+        "spec_path",
+        "derived_from",
+        "profile_id",
+        "profile_version",
+        "adapters",
+    }:
+        raise ValueError("invalid MCP trust specification")
+    rows: object = spec["adapters"]
+    if not isinstance(rows, list):
+        raise ValueError("invalid MCP adapter list")
+    adapters: list[TrustAdapterSpec] = []
+    ids: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {
+            "adapter_id",
+            "label",
+            "weight",
+            "component_keys",
+            "contribution_mode",
+            "default_component_key",
+        }:
+            raise ValueError("invalid MCP adapter specification")
+        adapter_id = _mcp_spec_text(row["adapter_id"])
+        mode = _mcp_spec_mode(row["contribution_mode"])
+        weight: object = row["weight"]
+        keys = _mcp_spec_text_list(row["component_keys"])
+        default = _mcp_spec_text(row["default_component_key"])
         if (
-            not isinstance(row["adapter_id"], str)
-            or row["adapter_id"] in ids
-            or row["contribution_mode"] not in {"conditional", "universal", "scoped"}
-            or type(row["weight"]) not in {float, int}
-            or not 0.0 < row["weight"] <= 1.0
-            or not row["component_keys"]
-            or row["default_component_key"] not in row["component_keys"]
+            adapter_id in ids
+            or not isinstance(weight, (float, int))
+            or isinstance(weight, bool)
+            or not 0.0 < weight <= 1.0
+            or default not in keys
         ):
             raise ValueError("invalid MCP adapter spec")
-        ids.add(row["adapter_id"])
-        adapters.append(TrustAdapterSpec(**{**row, "component_keys": tuple(row["component_keys"])}))
-    return TrustSpecDefinition(**{**spec, "derived_from": tuple(spec["derived_from"]), "adapters": tuple(adapters)})
+        ids.add(adapter_id)
+        adapters.append(
+            TrustAdapterSpec(
+                adapter_id=adapter_id,
+                label=_mcp_spec_text(row["label"]),
+                weight=float(weight),
+                component_keys=keys,
+                contribution_mode=mode,
+                default_component_key=default,
+            )
+        )
+    return TrustSpecDefinition(
+        spec_id=_mcp_spec_text(spec["spec_id"]),
+        version=_mcp_spec_text(spec["version"]),
+        label=_mcp_spec_text(spec["label"]),
+        spec_path=_mcp_spec_text(spec["spec_path"]),
+        derived_from=_mcp_spec_text_list(spec["derived_from"]),
+        profile_id=_mcp_spec_text(spec["profile_id"]),
+        profile_version=_mcp_spec_text(spec["profile_version"]),
+        adapters=tuple(adapters),
+    )
 
 
 MCP_TRUST_SPEC = _read_mcp_trust_spec()
