@@ -58,6 +58,7 @@ for (const limit of [1, 2]) {
     const scopes = [{ ...project, app: "dashboard", scope_id: "scope:dashboard" },
       { ...project, app: "cursor", scope_id: "scope:cursor" }].slice(0, limit);
     const removed: string[] = [];
+    const approvals: string[] = [];
     let failNextList = false;
     const respond = (result: unknown) => ({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result } });
     await page.route("**/v1/context-assistance/workspace", async route => {
@@ -67,6 +68,15 @@ for (const limit of [1, 2]) {
         return route.fulfill({ status: 503, json: {} });
       }
       await route.fulfill(respond(route.request().postDataJSON().input.action === "list_agents" ? { agent_sessions } : { scopes }));
+    });
+    await page.route("**/v1/context-assistance/workspace-grant", async route => {
+      const { input } = route.request().postDataJSON();
+      approvals.push(input.action);
+      if (input.action !== "grant") return route.fallback();
+      expect(input).toMatchObject({ workspace, app: "cline", sources: [] });
+      const grant = { ...project, app: "cline", scope_id: "scope:cline" };
+      scopes.push(grant);
+      await route.fulfill(respond(grant));
     });
     await page.route("**/v1/context-assistance/workspace-access", async route => {
       const { input } = route.request().postDataJSON();
@@ -107,8 +117,15 @@ for (const limit of [1, 2]) {
     await expect(warning).toHaveCount(0);
     expect(removed).toEqual(["scope:cursor"]);
     await panel.getByRole("button", { name: "Connect", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Connect this app" })).toContainText(workspace);
-    expect(calls.some(call => call.path.endsWith("/workspace-grant"))).toBe(false);
+    const proof = page.getByRole("dialog", { name: "Connect this app" });
+    await expect(proof).toContainText(workspace);
+    expect(approvals).toEqual([]);
+    await proof.getByLabel("Approval password").fill("pair-test-proof");
+    await proof.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(proof).toHaveCount(0);
+    expect(approvals).toEqual(["grant", "authorize_agent"]);
+    expect(calls.find(call => call.body?.input?.action === "authorize_agent")?.body.input)
+      .toEqual({ action: "authorize_agent", scope_id: "scope:cline", session_id: "new" });
   });
 }
 
