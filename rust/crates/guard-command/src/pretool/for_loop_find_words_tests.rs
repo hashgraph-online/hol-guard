@@ -275,14 +275,21 @@ fn a_leading_cd_into_the_working_directory_is_read_through() {
     let root = tree("cd-prefix");
     let cwd = root.to_str();
     let dir = root.to_str().unwrap();
-    assert_eq!(
-        expand(
-            &format!("cd {dir} && for f in $(find src -type f); do cat \"$f\"; done"),
-            cwd
-        )
-        .as_deref(),
-        Some("for f in src/lib/util.js src/main.js src/notes.md; do cat \"$f\"; done")
-    );
+    // Only a plain path is read through, so a checkout under a path with a
+    // blank or other shell character cannot show the positive case.
+    let plain = dir
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b));
+    if plain {
+        assert_eq!(
+            expand(
+                &format!("cd {dir} && for f in $(find src -type f); do cat \"$f\"; done"),
+                cwd
+            )
+            .as_deref(),
+            Some("for f in src/lib/util.js src/main.js src/notes.md; do cat \"$f\"; done")
+        );
+    }
     // Any other directory, a quoted or relative target, a `.` or `..` step
     // (the shell drops `link/..` by text, without following the link), or a
     // later `cd` keeps the list opaque.
