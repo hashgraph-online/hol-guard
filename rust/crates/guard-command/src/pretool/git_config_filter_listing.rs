@@ -15,38 +15,7 @@ pub(super) fn inspect(
     // A patch can read ignored files. Finish the full listing before any
     // attribute checks so a change during the walk is visible to Git.
     let paths = query(&listing, None, Some(root))?;
-    inspect_listing(query, root, scope, deadline, &paths, 256 * 1024)
-}
-
-fn inspect_listing(
-    query: &GitQuery<'_>,
-    root: &Path,
-    scope: Scope,
-    deadline: Instant,
-    paths: &[u8],
-    split_threshold: usize,
-) -> Option<bool> {
-    if Instant::now() >= deadline {
-        return None;
-    }
-    // Bound the fan-out to two independent batches. Small listings cost
-    // less to inspect in one process. Never break a path across batches.
-    let inspect = |chunk: &[u8]| inspect_paths(query, root, scope, deadline, chunk);
-    if scope != Scope::Patch || paths.len() < split_threshold {
-        return inspect(paths);
-    }
-    let middle = paths.len() / 2;
-    let split = middle + paths[middle..].iter().position(|byte| *byte == 0)? + 1;
-    let (left, right) = paths.split_at(split);
-    std::thread::scope(|threads| {
-        let first = threads.spawn(|| inspect(left));
-        let second = inspect(right);
-        let first = first.join().ok()?;
-        if Instant::now() >= deadline {
-            return None;
-        }
-        Some(first? && second?)
-    })
+    inspect_paths(query, root, scope, deadline, &paths)
 }
 
 fn inspect_paths(
@@ -79,7 +48,7 @@ fn inspect_paths(
             }
             continue;
         }
-        candidates.push(root.join(std::str::from_utf8(path).ok()?));
+        candidates.push(std::str::from_utf8(path).ok()?);
         covered.extend_from_slice(path);
         covered.push(0);
     }
@@ -90,11 +59,20 @@ fn inspect_paths(
     // listing and answer on their own, so the file checks run while Git
     // reports attributes. Together they used to take more than a hook's
     // whole budget in a checkout of a few tens of thousands of files.
-    std::thread::scope(|scope| {
-        let attributes = scope
+    std::thread::scope(|threads| {
+        let attributes = threads
             .spawn(|| filters_unset_in(query, &covered, root, deadline, ATTRIBUTE_BATCH_BYTES));
-        let nested = populated_gitlink(&candidates, deadline);
+        let check =
+            |batch: &[&str]| populated_gitlink(batch.iter().map(|path| root.join(path)), deadline);
+        let nested = if scope == Scope::Patch && candidates.len() >= 4096 {
+            both_halves(&candidates, check)
+        } else {
+            check(&candidates)
+        };
         let attributes = attributes.join().ok()?;
+        if Instant::now() >= deadline {
+            return None;
+        }
         match nested? {
             true => Some(false),
             false => attributes,
@@ -102,49 +80,52 @@ fn inspect_paths(
     })
 }
 
+// Only filesystem checks run in two batches. Keep the complete path list
+// together for Git so both halves use the same attribute rules.
+fn both_halves<T: Sync>(
+    paths: &[T],
+    contains_nested: impl Fn(&[T]) -> Option<bool> + Sync,
+) -> Option<bool> {
+    let (left, right) = paths.split_at(paths.len() / 2);
+    std::thread::scope(|threads| {
+        let first = threads.spawn(|| contains_nested(left));
+        let second = contains_nested(right);
+        let first = first.join().ok()??;
+        Some(first || second?)
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{inspect_listing, Instant, Path, Scope};
+    use super::both_halves;
     use std::sync::{mpsc, Mutex};
     use std::time::Duration;
 
     #[test]
-    fn a_filter_in_either_half_of_a_large_patch_listing_keeps_review() {
-        let paths = b"first\0sample\0last\0";
-        for filtered in [b"first".as_slice(), b"last", b"absent"] {
+    fn both_directory_batches_run_together_and_must_clear() {
+        for (nested, expected) in [(1, Some(true)), (5, Some(true)), (0, Some(false))] {
             let (send, receive) = mpsc::channel();
             let receive = Mutex::new(receive);
-            let query = |args: &[&str], input: Option<Vec<u8>>, _: Option<&Path>| match args {
-                ["check-attr", "-z", "--stdin", "filter"] => {
-                    let input = input?;
-                    assert!(input == b"first\0sample\0" || input == b"last\0");
-                    if input.starts_with(b"first\0") {
-                        receive
-                            .lock()
-                            .unwrap()
-                            .recv_timeout(Duration::from_secs(4))
-                            .ok()?;
-                    } else {
-                        send.send(()).ok()?;
-                    }
-                    let mut output = Vec::new();
-                    for path in input.split(|b| *b == 0).filter(|p| !p.is_empty()) {
-                        output.extend_from_slice(path);
-                        output.extend_from_slice(b"\0filter\0");
-                        output.extend_from_slice(if path == filtered {
-                            b"demo\0"
-                        } else {
-                            b"unspecified\0"
-                        });
-                    }
-                    Some(output)
+            let found = both_halves(&[1, 2, 3, 4, 5], |batch| {
+                if batch == [1, 2] {
+                    receive
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(4))
+                        .ok()?;
+                } else {
+                    assert_eq!(batch, [3, 4, 5]);
+                    send.send(()).ok()?;
                 }
-                _ => None,
-            };
-            let deadline = Instant::now() + Duration::from_secs(15);
+                Some(batch.contains(&nested))
+            });
+            assert_eq!(found, expected);
+        }
+        for expired in [1, 2] {
             assert_eq!(
-                inspect_listing(&query, Path::new("."), Scope::Patch, deadline, paths, 1),
-                Some(filtered == b"absent")
+                both_halves(&[1, 2], |batch| (!batch.contains(&expired))
+                    .then_some(false)),
+                None
             );
         }
     }

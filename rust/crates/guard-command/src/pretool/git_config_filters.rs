@@ -198,11 +198,15 @@ fn inspect_unused(
 
 /// Whether any listed path is a directory holding its own `.git`, which a
 /// tracked gitlink checked out in place looks like. `None` past the deadline.
-fn populated_gitlink(candidates: &[std::path::PathBuf], deadline: Instant) -> Option<bool> {
+fn populated_gitlink(
+    candidates: impl IntoIterator<Item = impl AsRef<Path>>,
+    deadline: Instant,
+) -> Option<bool> {
     for candidate in candidates {
         if Instant::now() >= deadline {
             return None;
         }
+        let candidate = candidate.as_ref();
         if candidate.is_dir() && candidate.join(".git").exists() {
             return Some(true);
         }
