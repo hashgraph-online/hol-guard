@@ -67,6 +67,9 @@ def test_challenge_receipt(monkeypatch, case, expected, sample_scan):
     cases, traces = verification._check_mcp_http([{"url": base + "/mcp"}], online=True)
     assert paths and all(host == "orchard.example" and "private-" not in path for host, path in paths)
     result = verification.VerificationResult(all(c.passed for c in cases), tuple(cases), "sample", tuple(traces))
+    standalone = verification.build_verification_payload(result)
+    schema = json.loads((ROOT / "schemas/verify-result.v1.json").read_text(encoding="utf-8"))
+    Draft202012Validator(schema).validate(standalone)
     report = build_json_payload(sample_scan, verification=result)
     universal = report["universal"]
     entry = next(item for item in universal["evidence"] if item["type"] == "remote")
