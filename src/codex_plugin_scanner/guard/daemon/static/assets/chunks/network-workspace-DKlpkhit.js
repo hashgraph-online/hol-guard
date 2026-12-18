@@ -2832,13 +2832,13 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     return () => onInviteSetup(false);
   }, [pending, onInviteSetup]);
   reactExports.useEffect(() => {
-    if (consent || error instanceof NetworkAccessError || pending && resume.current) return;
+    if (consent || error instanceof NetworkAccessError) return;
     const hide = () => {
-      if (document.hidden) close();
+      if (document.hidden && !resume.current) close();
     };
     document.addEventListener("visibilitychange", hide);
     return () => document.removeEventListener("visibilitychange", hide);
-  }, [consent, error, pending]);
+  }, [consent, error]);
   async function run(input = { action: "list" }) {
     if (active.current || inviteExpired) return;
     active.current = true;

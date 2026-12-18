@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openNetwork, profileRetries, selection, confirmation, intent_id, runtimeId, uaid } from "./network-enrollment-fixtures";
+import { openNetwork, profileRetries, switchTabs, selection, confirmation, intent_id, runtimeId, uaid } from "./network-enrollment-fixtures";
 import { freeStateSnapshot } from "./fixture-states";
 
 const scope = "a".repeat(64);
@@ -172,13 +172,6 @@ test("work names stay private until a matching registration preview is confirmed
   await expect(name).toHaveValue("");
 });
 
-function switchTabs() {
-  Object.defineProperty(document, "hidden", { configurable: true, value: true });
-  document.dispatchEvent(new Event("visibilitychange"));
-  Reflect.deleteProperty(document, "hidden");
-  document.dispatchEvent(new Event("visibilitychange"));
-}
-
 async function mockConsent(page: Page) {
   await page.route("**/v1/cloud/connect", async route => {
     if (route.request().method() !== "POST") {
@@ -316,9 +309,10 @@ for (const changed of [false, true]) test(`${retry} rechecks a pending profile b
   await openNetwork(page, "manual");
   await mockConsent(page);
   const writes: unknown[] = [];
+  let hideDuringRetry = retry === "Check availability";
   await page.route("**/broker/pair", async route => {
     const input = route.request().postDataJSON();
-    if (retry === "Check availability" && input.action === "list" && writes.length) await page.evaluate(switchTabs);
+    if (hideDuringRetry && input.action === "list" && writes.length) await page.evaluate(switchTabs, true);
     if (input.action === "create") {
       writes.push(input);
       const error = changed ? changedError : initialError;
@@ -342,6 +336,12 @@ for (const changed of [false, true]) test(`${retry} rechecks a pending profile b
     await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
   }
   await panel.getByRole("button", { name: retry }).click();
+  if (hideDuringRetry) {
+    hideDuringRetry = false;
+    await expect(panel.getByRole("alert")).toContainText("when you return");
+    await page.evaluate(switchTabs);
+    await panel.getByRole("button", { name: "Refresh profiles" }).click({ timeout: 3000 });
+  }
   await expect(panel.getByText("River")).toBeVisible();
   expect(writes).toHaveLength(1);
   if (changed) {

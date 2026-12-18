@@ -91,12 +91,12 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
     return () => onInviteSetup(false);
   }, [pending, onInviteSetup]);
   useEffect(() => {
-    // Access errors hide the list and draft until we recheck the account.
-    if (consent || error instanceof NetworkAccessError || (pending && resume.current)) return;
-    const hide = () => { if (document.hidden) close(); };
+    if (consent || error instanceof NetworkAccessError) return;
+    // A suspended draft stays hidden until a foreground account check succeeds.
+    const hide = () => { if (document.hidden && !resume.current) close(); };
     document.addEventListener("visibilitychange", hide);
     return () => document.removeEventListener("visibilitychange", hide);
-  }, [consent, error, pending]);
+  }, [consent, error]);
 
   async function run(input: ProfileAction = { action: "list" }) {
     if (active.current || inviteExpired) return;
