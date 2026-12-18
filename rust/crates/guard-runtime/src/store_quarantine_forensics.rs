@@ -66,6 +66,25 @@ pub(super) struct Facts {
     process: Option<String>,
 }
 
+impl Facts {
+    pub(super) fn evidence_writer_failure(code: &str, now: chrono::DateTime<chrono::Utc>) -> Self {
+        Self {
+            store_path: None,
+            quarantined_at: now.to_rfc3339(),
+            error_class: "NativeEvidenceStoreError".to_owned(),
+            error_message: code.to_owned(),
+            sqlite_errorcode: None,
+            sqlite_errorname: None,
+            probe: None,
+            files: None,
+            pid: i64::from(std::process::id()),
+            guard_version: crate::PACKAGE_VERSION.to_owned(),
+            sqlite_version: rusqlite::version().to_owned(),
+            process: Some("guard-daemon".to_owned()),
+        }
+    }
+}
+
 pub(super) fn record_native_recovery(
     home: &Path,
     id: &str,

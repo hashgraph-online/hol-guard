@@ -152,7 +152,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 &quarantine_id,
                 &staged,
                 recovery_facts,
-                expected_stamp,
+                expected_stamp.map(quarantine::ExpectedStore::Stamp),
                 wait,
             )?
         }
@@ -179,7 +179,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 &quarantine_id,
                 &staged,
                 recovery_facts,
-                Some(expected_stamp),
+                Some(quarantine::ExpectedStore::Stamp(expected_stamp)),
                 deadline.saturating_duration_since(Instant::now()),
             )?
         }
@@ -188,7 +188,8 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
             if path != guard_home.join("guard.db") {
                 return Err(invalid());
             }
-            quarantine::resume(&guard_home)?
+            let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
+            quarantine::resume(&guard_home, deadline)?
         }
         _ => return Err(invalid()),
     };
@@ -460,7 +461,11 @@ fn suffixed(path: &Path, suffix: &str) -> PathBuf {
 #[path = "sqlite_store_probe_tests.rs"]
 mod tests;
 
+#[path = "sqlite_store_evidence_recovery.rs"]
+mod evidence_recovery;
 #[path = "sqlite_store_quarantine.rs"]
 mod quarantine;
+pub(crate) use evidence_recovery::recover_evidence_store;
+pub(crate) use quarantine::file_key as evidence_store_key;
 #[path = "sqlite_store_recovery_schema.rs"]
 mod recovery_schema;
