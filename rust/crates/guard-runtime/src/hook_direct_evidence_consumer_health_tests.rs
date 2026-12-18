@@ -109,7 +109,27 @@ fn live_native_recovery_quarantines_only_the_current_failure() {
     }
     assert_eq!(fs::read(&database).unwrap(), corrupt);
 
-    let recovered = request(epoch, id);
+    let saved = home.join("original-corrupt.db");
+    fs::rename(&database, &saved).unwrap();
+    Connection::open(&database)
+        .unwrap()
+        .execute_batch("CREATE TABLE unrelated (value INTEGER);")
+        .unwrap();
+    let unrelated = request(epoch, id);
+    assert_eq!(unrelated["store_fatal"], fatal);
+    assert!(unrelated["store_fatal_ack"].is_null());
+    fs::rename(&saved, &database).unwrap();
+
+    let scheduled = request(epoch, id);
+    assert!(scheduled["store_fatal_ack"].is_null());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let recovered = loop {
+        let observed = request(epoch, id);
+        if !observed["store_fatal_ack"].is_null() || Instant::now() >= deadline {
+            break observed;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
     assert_eq!(recovered["store_fatal_ack"], id);
     assert!(recovered["store_fatal"].is_null());
     assert_eq!(request(epoch, id)["store_fatal_ack"], id);

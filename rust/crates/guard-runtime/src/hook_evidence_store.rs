@@ -136,7 +136,7 @@ impl StoreFatalSignal {
     /// Record `code` unless a failure is already waiting to be acknowledged.
     /// Recovery quarantines and rebuilds the whole store, so a second failure
     /// behind the first is handled by the recovery the first one asks for.
-    fn record_with_key(&self, code: &'static str, store_key: Option<String>) {
+    pub(crate) fn record_with_key(&self, code: &'static str, store_key: Option<String>) {
         let mut slot = self
             .0
             .lock()

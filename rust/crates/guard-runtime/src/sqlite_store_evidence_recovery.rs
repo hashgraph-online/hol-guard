@@ -1,11 +1,56 @@
 //! Recover a store that the native evidence writer reported as unusable.
 
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{mpsc, LazyLock, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{observe_store_health, quarantine, recovery_schema, ObservedStoreHealth};
 use crate::hook_evidence_store_gate::{hold_recovery_storage_gate, QUARANTINE_PENDING_FILE};
 use crate::store_quarantine_forensics::Facts;
+
+static RECOVERING_HOMES: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
+struct RecoveryLease(PathBuf);
+
+impl RecoveryLease {
+    fn acquire(home: &Path) -> Option<Self> {
+        RECOVERING_HOMES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(home.to_owned())
+            .then(|| Self(home.to_owned()))
+    }
+}
+
+impl Drop for RecoveryLease {
+    fn drop(&mut self) {
+        RECOVERING_HOMES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.0);
+    }
+}
+
+/// Disk operations can stall inside the OS. Keep one worker per home and
+/// leave the caller free to submit work even if SQLite never returns.
+pub(crate) fn start_evidence_store_recovery<T: Send + 'static>(
+    home: &Path,
+    recover: impl FnOnce(&Path) -> T + Send + 'static,
+) -> Option<mpsc::Receiver<T>> {
+    let lease = RecoveryLease::acquire(home)?;
+    let (sender, receiver) = mpsc::channel();
+    thread::Builder::new()
+        .name("guard-evidence-recovery".to_owned())
+        .spawn(move || {
+            let result = recover(&lease.0);
+            drop(lease);
+            let _ = sender.send(result);
+        })
+        .ok()?;
+    Some(receiver)
+}
 
 pub(crate) fn recover_evidence_store(
     home: &Path,

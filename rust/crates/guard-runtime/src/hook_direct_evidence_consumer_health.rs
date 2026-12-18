@@ -1,7 +1,7 @@
 //! Prove a healthy store before acknowledging an observed drain failure.
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::super::FatalAcknowledgement;
@@ -10,7 +10,8 @@ use crate::hook_evidence_writer_op::{acknowledge_current_drained_fatal, drained_
 use crate::local_store_read::STORE_FILE_NAME;
 use crate::policy_store::PolicySnapshotStore;
 use crate::sqlite_store_probe::{
-    observe_store_health, recover_evidence_store, ObservedStoreHealth,
+    evidence_store_key, observe_store_health, recover_evidence_store,
+    start_evidence_store_recovery, ObservedStoreHealth,
 };
 
 const CHECK_LIMIT: Duration = Duration::from_secs(1);
@@ -26,20 +27,65 @@ pub(super) enum Outcome<'a> {
 #[path = "hook_direct_evidence_consumer_health_tests.rs"]
 mod tests;
 
+pub(super) struct Recovery {
+    id: String,
+    completion: mpsc::Receiver<bool>,
+    repaired: bool,
+}
+
 pub(super) fn check_and_recover<'a>(
     store: &PolicySnapshotStore,
     publication: &str,
     expected: &'a FatalAcknowledgement,
     cached_ack: &Mutex<Option<String>>,
+    recovery: &mut Option<Recovery>,
     deadline: Instant,
 ) -> Outcome<'a> {
-    let probe = || check(store, publication, expected, cached_ack, deadline);
-    let first = probe();
-    if matches!(first, Outcome::Acknowledged(_)) {
-        return first;
+    if expected.epoch != store.direct_evidence().epoch {
+        return Outcome::Pending;
     }
     let home = store.guard_home();
-    if expected.epoch != store.direct_evidence().epoch
+    let fatal = current_failure(home, &expected.id);
+    if let Some(worker) = recovery.as_mut() {
+        if worker.id != expected.id {
+            if fatal.is_some() {
+                *recovery = None;
+            }
+        } else if !worker.repaired {
+            match worker.completion.try_recv() {
+                Ok(true) => worker.repaired = true,
+                Ok(false) | Err(mpsc::TryRecvError::Disconnected) => *recovery = None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+    }
+    let key = fatal.as_ref().and_then(|fatal| fatal["store_key"].as_str());
+    let repaired = recovery
+        .as_ref()
+        .is_some_and(|worker| worker.id == expected.id && worker.repaired);
+    let first = check(
+        store,
+        publication,
+        expected,
+        cached_ack,
+        deadline,
+        |database| {
+            repaired
+                || key.is_some_and(|key| {
+                    evidence_store_key(database).ok().flatten().as_deref() == Some(key)
+                })
+        },
+    );
+    if matches!(first, Outcome::Acknowledged(_)) {
+        if recovery
+            .as_ref()
+            .is_some_and(|worker| worker.id == expected.id)
+        {
+            *recovery = None;
+        }
+        return first;
+    }
+    if recovery.is_some()
         || (!matches!(first, Outcome::Corrupt(_)) && !home.join(QUARANTINE_PENDING_FILE).is_file())
     {
         return Outcome::Pending;
@@ -47,8 +93,14 @@ pub(super) fn check_and_recover<'a>(
     let Some(binding) = store.evidence_consumer_binding(publication, false) else {
         return Outcome::Pending;
     };
-    let Some(code) = store
-        .with_current_evidence_consumer(&binding, || current_failure_code(home, &expected.id))
+    let Some((code, key)) = store
+        .with_current_evidence_consumer(&binding, || {
+            let fatal = current_failure(home, &expected.id)?;
+            Some((
+                fatal["code"].as_str()?.to_owned(),
+                fatal["store_key"].as_str()?.to_owned(),
+            ))
+        })
         .flatten()
     else {
         return Outcome::Pending;
@@ -56,17 +108,25 @@ pub(super) fn check_and_recover<'a>(
     let Ok(home) = home.canonicalize() else {
         return Outcome::Pending;
     };
-    if recover_evidence_store(
-        &home,
-        &code,
-        deadline.saturating_duration_since(Instant::now()),
-    ) {
-        return probe();
-    }
+    // The next health check will independently verify the repaired store
+    // and acknowledge the same failure while the consumer still owns it.
+    *recovery = start_evidence_store_recovery(&home, move |home| {
+        recover_evidence_store(
+            home,
+            &code,
+            &key,
+            deadline.saturating_duration_since(Instant::now()),
+        )
+    })
+    .map(|completion| Recovery {
+        id: expected.id.clone(),
+        completion,
+        repaired: false,
+    });
     Outcome::Pending
 }
 
-fn current_failure_code(home: &Path, id: &str) -> Option<String> {
+fn current_failure(home: &Path, id: &str) -> Option<serde_json::Value> {
     let fatal = drained_fatal(home)?;
     let code = fatal["code"].as_str()?;
     (fatal["id"].as_str() == Some(id)
@@ -74,7 +134,7 @@ fn current_failure_code(home: &Path, id: &str) -> Option<String> {
             code,
             "native_guard_store_sqlite_corrupt" | "native_guard_store_sqlite_io"
         ))
-    .then(|| code.to_owned())
+    .then_some(fatal)
 }
 
 pub(super) fn check<'a>(
@@ -83,6 +143,7 @@ pub(super) fn check<'a>(
     expected: &'a FatalAcknowledgement,
     cached_ack: &Mutex<Option<String>>,
     deadline: Instant,
+    prove_store: impl FnOnce(&Path) -> bool,
 ) -> Outcome<'a> {
     if expected.epoch != store.direct_evidence().epoch || Instant::now() >= deadline {
         return Outcome::Pending;
@@ -99,7 +160,7 @@ pub(super) fn check<'a>(
         return Outcome::Acknowledged(id);
     }
     let home = store.guard_home();
-    let matches_current = || current_failure_code(home, id).is_some();
+    let matches_current = || current_failure(home, id).is_some();
     if !matches_current() {
         return Outcome::Pending;
     }
@@ -111,17 +172,17 @@ pub(super) fn check<'a>(
     let Ok(_gate) = try_exclusive_storage_gate(&storage_home) else {
         return Outcome::Pending;
     };
-    let health = observe_store_health(
-        &storage_home.join(STORE_FILE_NAME),
-        deadline.min(Instant::now() + CHECK_LIMIT),
-    );
+    let database = storage_home.join(STORE_FILE_NAME);
+    let health = observe_store_health(&database, deadline.min(Instant::now() + CHECK_LIMIT));
     store
         .with_current_evidence_consumer(&binding, || {
             if Instant::now() >= deadline {
                 return Outcome::Pending;
             }
             match health {
-                ObservedStoreHealth::Healthy if acknowledge_current_drained_fatal(home, id) => {
+                ObservedStoreHealth::Healthy
+                    if prove_store(&database) && acknowledge_current_drained_fatal(home, id) =>
+                {
                     *acknowledged = Some(id.to_owned());
                     Outcome::Acknowledged(id)
                 }

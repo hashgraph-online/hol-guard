@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, LazyLock, Mutex};
+#[cfg(test)]
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -16,6 +17,7 @@ use crate::hook_evidence_writer_op::{
 };
 use crate::managed_resident::{request_evidence_owner, EVIDENCE_SUBMISSION_UNCERTAIN};
 use crate::package_authority_op::request_digest_with_limit;
+use crate::sqlite_store_probe::start_evidence_store_recovery;
 
 const WRITER_TIMEOUT: Duration = Duration::from_secs(5);
 static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
@@ -115,17 +117,13 @@ impl Writer {
             self.observed_fatal = Some(scope);
             return;
         }
-        let (sender, receiver) = mpsc::channel();
-        let home = self.guard_home.clone();
         let key = scope.store_key.clone();
         // Storage can stall inside an OS call. Never wait for it in the
         // evidence drain. Keep the result until the resident confirms the ack.
-        if thread::Builder::new()
-            .name("guard-evidence-recovery".to_owned())
-            .spawn(move || {
-                let _ = sender.send(recover(Path::new(&home), &fatal.code, &key, timeout));
+        if let Some(receiver) =
+            start_evidence_store_recovery(Path::new(&self.guard_home), move |home| {
+                recover(home, &fatal.code, &key, timeout)
             })
-            .is_ok()
         {
             recoveries.insert(
                 self.guard_home.clone(),

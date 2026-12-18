@@ -37,6 +37,7 @@ pub(crate) struct NativeEvidenceConsumer {
 #[derive(Default)]
 pub(super) struct ConsumerState {
     retired: Option<String>,
+    recovery: Option<health::Recovery>,
 }
 
 #[derive(Clone, Copy, Default, Serialize)]
@@ -144,7 +145,7 @@ impl NativeEvidenceConsumer {
         if !batch.shutdown {
             let check = batch.store_fatal_check.as_ref().map(|expected| {
                 if batch.recover_store {
-                    let Ok(state) = self.exclusive_until(deadline) else {
+                    let Ok(mut state) = self.exclusive_until(deadline) else {
                         return health::Outcome::Pending;
                     };
                     if state.retired.as_deref() == Some(publication) {
@@ -155,10 +156,18 @@ impl NativeEvidenceConsumer {
                         publication,
                         expected,
                         &self.healthy_ack,
+                        &mut state.recovery,
                         deadline,
                     );
                 }
-                health::check(store, publication, expected, &self.healthy_ack, deadline)
+                health::check(
+                    store,
+                    publication,
+                    expected,
+                    &self.healthy_ack,
+                    deadline,
+                    |_| true,
+                )
             });
             let acknowledged = match check {
                 Some(health::Outcome::Acknowledged(id)) => Some(id),
