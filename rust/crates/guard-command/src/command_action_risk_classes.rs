@@ -157,11 +157,11 @@ pub static COMMAND_ACTION_RISK_CLASSES: &[(&str, &[&str])] = &[
     ),
     (
         "ssh authorized key installation",
-        &["security_credential_provisioning", "network_egress"],
+        &["credential_access", "network_egress"],
     ),
     (
         "ssh known host key removal",
-        &["policy_bypass", "local_write"],
+        &["policy_bypass", "destructive_shell"],
     ),
     ("ssh agent identity removal", &["destructive_shell"]),
     (

@@ -333,8 +333,6 @@
             "network_exposure",
             "credential_access",
             "policy_bypass",
-            "security_credential_provisioning",
-            "local_write",
             "destructive_shell"
           ],
           "rules": [
@@ -597,20 +595,50 @@
                   "config": {
                     "executables": [
                       "awk",
+                      "base32",
                       "base64",
+                      "bash",
+                      "bzcat",
                       "cat",
+                      "column",
                       "curl",
+                      "cut",
                       "echo",
                       "envsubst",
+                      "find",
+                      "git",
+                      "grep",
+                      "gunzip",
                       "gzip",
                       "head",
                       "jq",
+                      "ls",
+                      "node",
+                      "openssl",
+                      "paste",
+                      "perl",
                       "printf",
+                      "python",
+                      "python3",
+                      "rev",
+                      "ruby",
                       "sed",
+                      "seq",
+                      "sh",
+                      "sort",
+                      "tac",
                       "tail",
+                      "tee",
+                      "tr",
                       "type",
+                      "uniq",
                       "wget",
-                      "zcat"
+                      "xxd",
+                      "xzcat",
+                      "yes",
+                      "zcat",
+                      "zsh",
+                      "zstdcat"
                     ],
                     "required_arguments": []
                   },
@@ -1290,8 +1318,7 @@
                       "required_key_values": [],
                       "value_keys": [
                         "forwardagent",
-                        "forwardx11",
-                        "forwardx11trusted"
+                        "forwardx11"
                       ]
                     },
                     "op": "option-value-key.v1"
@@ -1687,7 +1714,7 @@
               "native_capability": null,
               "permission_id": "command.remote.ssh.permission.authorized-key-install",
               "risk_classes": [
-                "security_credential_provisioning",
+                "credential_access",
                 "network_egress"
               ],
               "rule_id": "command.remote.ssh.authorized-key-install",
@@ -1707,53 +1734,100 @@
               "description": "Identifies ssh-keygen -R commands that delete a host's pinned key from known_hosts.",
               "family": null,
               "matcher": {
-                "config": {
-                  "excluded_first_arguments": [],
-                  "executables": [
-                    "ssh-keygen",
-                    "ssh-keygen.exe"
-                  ],
-                  "forbidden_flags": [],
-                  "minimum_operands": 1,
-                  "options_with_values": [
-                    "-C",
-                    "-D",
-                    "-E",
-                    "-F",
-                    "-I",
-                    "-J",
-                    "-K",
-                    "-M",
-                    "-N",
-                    "-O",
-                    "-P",
-                    "-S",
-                    "-V",
-                    "-W",
-                    "-Y",
-                    "-Z",
-                    "-a",
-                    "-b",
-                    "-f",
-                    "-j",
-                    "-m",
-                    "-n",
-                    "-r",
-                    "-t",
-                    "-w",
-                    "-z"
-                  ],
-                  "required_flags": [
-                    "-R"
-                  ]
-                },
-                "op": "operand-gated-flags.v1"
+                "config": {},
+                "matchers": [
+                  {
+                    "config": {
+                      "excluded_first_arguments": [],
+                      "executables": [
+                        "ssh-keygen",
+                        "ssh-keygen.exe"
+                      ],
+                      "forbidden_flags": [],
+                      "minimum_operands": 1,
+                      "options_with_values": [
+                        "-C",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-K",
+                        "-M",
+                        "-N",
+                        "-O",
+                        "-P",
+                        "-S",
+                        "-V",
+                        "-W",
+                        "-Y",
+                        "-Z",
+                        "-a",
+                        "-b",
+                        "-f",
+                        "-j",
+                        "-m",
+                        "-n",
+                        "-r",
+                        "-t",
+                        "-w",
+                        "-z"
+                      ],
+                      "required_flags": [
+                        "-R"
+                      ]
+                    },
+                    "op": "operand-gated-flags.v1"
+                  },
+                  {
+                    "config": {
+                      "executables": [
+                        "ssh-keygen",
+                        "ssh-keygen.exe"
+                      ],
+                      "options_with_values": [
+                        "-C",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-K",
+                        "-M",
+                        "-N",
+                        "-O",
+                        "-P",
+                        "-R",
+                        "-S",
+                        "-V",
+                        "-W",
+                        "-Y",
+                        "-Z",
+                        "-a",
+                        "-b",
+                        "-f",
+                        "-j",
+                        "-m",
+                        "-n",
+                        "-r",
+                        "-t",
+                        "-w",
+                        "-z"
+                      ],
+                      "required_flags": [
+                        "-R"
+                      ]
+                    },
+                    "op": "zero-operand-flags.v1"
+                  }
+                ],
+                "op": "any.v1"
               },
               "native_capability": null,
               "permission_id": "command.remote.ssh.permission.known-host-removal",
               "risk_classes": [
                 "policy_bypass",
-                "local_write"
+                "destructive_shell"
               ],
               "rule_id": "command.remote.ssh.known-host-removal",
               "rule_version": "1.0.0",
@@ -2393,6 +2467,20 @@
       "rule_id": "command.remote.ssh.configured-execution"
     },
     {
+      "command": "sort commands.txt | ssh web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0,
+        1
+      ],
+      "id": "ssh_stdin_sorted_file_into_shell",
+      "rule_id": "command.remote.ssh.stdin-execution"
+    },
+    {
       "command": "echo 'sudo reboot' | ssh web-1",
       "disabled_permissions": [],
       "enabled_extensions": [
@@ -2773,6 +2861,19 @@
       "rule_id": "command.remote.ssh.known-host-removal"
     },
     {
+      "command": "ssh-keygen -Rweb-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_keygen_remove_attached_host",
+      "rule_id": "command.remote.ssh.known-host-removal"
+    },
+    {
       "command": "ssh-keygen -f ~/.ssh/known_hosts -R '[web-1]:2222'",
       "disabled_permissions": [],
       "enabled_extensions": [
@@ -2949,6 +3050,17 @@
       "expected_action": "review",
       "expected_effective_segments": [],
       "id": "ssh_safe_agent_forwarding_off",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh -o ForwardX11=no -o ForwardX11Trusted=yes web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_x11_trusted_without_forwarding",
       "rule_id": "command.remote.ssh.credential-forwarding"
     },
     {

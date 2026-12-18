@@ -78,6 +78,11 @@ REMOTE_REVIEW_CASES: tuple[tuple[str, str, str], ...] = (
         "command.remote.ssh.stdin-execution",
     ),
     (
+        "sort commands.txt | ssh host.example",
+        "SSH remote execution command",
+        "command.remote.ssh.stdin-execution",
+    ),
+    (
         "mosh host.example -- docker ps",
         "SSH remote execution command",
         "command.remote.ssh.mosh-execution",
@@ -174,6 +179,11 @@ REMOTE_REVIEW_CASES: tuple[tuple[str, str, str], ...] = (
     ),
     (
         "ssh-keygen -R host.example",
+        "SSH known host key removal",
+        "command.remote.ssh.known-host-removal",
+    ),
+    (
+        "ssh-keygen -Rhost.example",
         "SSH known host key removal",
         "command.remote.ssh.known-host-removal",
     ),
@@ -395,6 +405,7 @@ REMOTE_SAFE_COMMANDS: tuple[str, ...] = (
     "ssh -o StrictHostKeyChecking=accept-new -T git@host.example",
     "ssh -o StrictHostKeyChecking=yes host.example",
     "ssh -o ForwardAgent=no host.example",
+    "ssh -o ForwardX11=no -o ForwardX11Trusted=yes host.example",
     "ssh -a -x -T host.example",
     "ssh -O check host.example",
     "ssh -J jump.example host.example",
