@@ -880,7 +880,7 @@ fn control_post(
         return Some((status, body, caller.cors_origin, false));
     }
     if request.path == "/v1/protection/repair" {
-        let (status, body) = protection_repair::protection_repair(&payload, config, port)?;
+        let (status, body) = protection_repair::protection_repair(&payload, config, reads, port)?;
         return Some((status, body, caller.cors_origin, false));
     }
     if let Some(answer) = headless::post(request.path, &payload, config, args) {
