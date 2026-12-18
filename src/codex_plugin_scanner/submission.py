@@ -11,6 +11,14 @@ from urllib.parse import quote, urlencode, urlparse
 from .checks.manifest import load_manifest
 from .github_request import github_request_json
 from .models import GRADE_LABELS, ScanResult
+from .submission_privacy import (
+    public_label,
+    public_link,
+    public_repository,
+    public_revision,
+    public_scanner_version,
+    public_workflow,
+)
 
 SUBMISSION_URL_MARKER_PREFIX = "<!-- plugin-scanner-plugin-url: "
 LEGACY_SUBMISSION_URL_MARKER_PREFIX = "<!-- codex-plugin-scanner-plugin-url: "
@@ -45,7 +53,9 @@ def normalize_github_api_base_url(
     if parsed.scheme != "https" or not parsed.netloc or parsed.params or parsed.query or parsed.fragment:
         raise ValueError("GITHUB_API_URL must be an HTTPS GitHub API URL.")
     if parsed.netloc != expected_parsed.netloc or parsed.path.rstrip("/") != expected_parsed.path.rstrip("/"):
-        raise ValueError(f'GITHUB_API_URL must match "{expected}"')
+        if expected == "https://api.github.com":
+            raise ValueError('GITHUB_API_URL must match "https://api.github.com"')
+        raise ValueError("GITHUB_API_URL must match the configured GitHub server.")
     return expected
 
 
@@ -125,37 +135,28 @@ def resolve_submission_metadata(
     interface_map = interface if isinstance(interface, dict) else {}
     manifest_author_map = manifest_author if isinstance(manifest_author, dict) else {}
 
-    resolved_name = (
-        (plugin_name or "").strip()
-        or str(interface_map.get("displayName") or "").strip()
-        or str(manifest.get("name") or "").strip()
-        or (github_repository.split("/")[-1] if github_repository else plugin_dir.name)
-    )
-    resolved_url = (
-        (plugin_url or "").strip()
-        or str(manifest.get("repository") or "").strip()
-        or str(manifest.get("homepage") or "").strip()
-        or (f"{github_server_url.rstrip('/')}/{github_repository}" if github_repository else "")
-    )
-    resolved_description = (
-        (description or "").strip()
-        or str(interface_map.get("shortDescription") or "").strip()
-        or str(manifest.get("description") or "").strip()
-        or f"{resolved_name} scored {result.score}/100 with plugin-scanner."
-    )
-    resolved_author = (
-        (author or "").strip()
-        or str(interface_map.get("developerName") or "").strip()
-        or str(manifest_author_map.get("name") or "").strip()
-        or (github_repository.split("/")[0] if github_repository else "")
-    )
-
+    repository = public_repository(github_repository)
+    owner, _, name = repository.partition("/")
+    # Never redirect a rejected destination to a different repository.
+    destination = f"{github_server_url.rstrip('/')}/{repository}" if repository else ""
+    for candidate in (plugin_url, manifest.get("repository"), manifest.get("homepage")):
+        if candidate is None or (isinstance(candidate, str) and not candidate.strip()):
+            continue
+        destination = candidate.strip() if isinstance(candidate, str) else ""
+        break
     return SubmissionMetadata(
-        plugin_name=resolved_name,
-        plugin_url=resolved_url,
-        description=resolved_description,
-        author=resolved_author,
-        category=category.strip() or "Community Plugins",
+        plugin_name=public_label(
+            plugin_name, interface_map.get("displayName"), manifest.get("name"), name, fallback="Plugin"
+        ),
+        plugin_url=public_link(destination),
+        description=public_label(
+            description,
+            interface_map.get("shortDescription"),
+            manifest.get("description"),
+            fallback=f"Scored {result.score} out of 100 with plugin-scanner.",
+        ),
+        author=public_label(author, interface_map.get("developerName"), manifest_author_map.get("name"), owner),
+        category=public_label(category, fallback="Community Plugins"),
     )
 
 
@@ -170,20 +171,21 @@ def build_submission_payload(
 ) -> dict[str, object]:
     """Build machine-readable submission metadata for downstream registry automation."""
 
+    repository = public_repository(source_repository)
     return {
-        "pluginName": metadata.plugin_name,
-        "pluginUrl": metadata.plugin_url,
-        "description": metadata.description,
-        "author": metadata.author,
-        "category": metadata.category,
+        "pluginName": public_label(metadata.plugin_name, fallback="Plugin"),
+        "pluginUrl": public_link(metadata.plugin_url),
+        "description": public_label(metadata.description),
+        "author": public_label(metadata.author),
+        "category": public_label(metadata.category, fallback="Community Plugins"),
         "score": result.score,
         "grade": result.grade,
         "gradeLabel": GRADE_LABELS.get(result.grade, "Unknown"),
         "findings": result.severity_counts,
-        "sourceRepository": source_repository,
-        "sourceSha": source_sha,
-        "workflowUrl": workflow_url,
-        "scannerVersion": scanner_version,
+        "sourceRepository": repository,
+        "sourceSha": public_revision(source_sha),
+        "workflowUrl": public_workflow(workflow_url, repository),
+        "scannerVersion": public_scanner_version(scanner_version),
         "timestamp": result.timestamp,
     }
 
@@ -191,8 +193,12 @@ def build_submission_payload(
 def build_submission_issue_title(metadata: SubmissionMetadata, prefix: str = "[Plugin]") -> str:
     """Build the awesome-list submission issue title."""
 
-    normalized_prefix = prefix.strip() or "[Plugin]"
-    return f"{normalized_prefix} {metadata.plugin_name}".strip()
+    raw_prefix = prefix.strip()
+    normalized_prefix = public_label(raw_prefix)
+    if raw_prefix.startswith("[") and raw_prefix.endswith("]"):
+        normalized_prefix = f"[{public_label(raw_prefix[1:-1], fallback='Plugin')}]"
+    name = public_label(metadata.plugin_name, fallback="Plugin")
+    return f"{normalized_prefix or '[Plugin]'} {name}"
 
 
 def build_submission_issue_body(
@@ -204,32 +210,45 @@ def build_submission_issue_body(
 ) -> str:
     """Render a human-readable and machine-readable submission issue body."""
 
+    def field(key: str) -> str:
+        value = payload.get(key)
+        return value if isinstance(value, str) else ""
+
+    # Rebuild from the scan so an old artifact cannot add fields or override the score.
+    payload = build_submission_payload(
+        metadata,
+        result,
+        source_repository=field("sourceRepository"),
+        source_sha=field("sourceSha"),
+        workflow_url=workflow_url or field("workflowUrl"),
+        scanner_version=field("scannerVersion"),
+    )
     lines = [
         "## Plugin Submission",
         "",
-        _submission_url_marker(metadata.plugin_url),
+        _submission_url_marker(field("pluginUrl")),
         "",
-        f"- Plugin Name: {metadata.plugin_name}",
-        f"- GitHub Repository URL: {metadata.plugin_url}",
-        f"- Description: {metadata.description}",
-        f"- Author: {metadata.author}",
-        f"- Category: {metadata.category}",
+        f"- Plugin Name: {field('pluginName')}",
+        f"- GitHub Repository URL: {field('pluginUrl')}",
+        f"- Description: {field('description')}",
+        f"- Author: {field('author')}",
+        f"- Category: {field('category')}",
         "",
         "## Scanner Verification",
         "",
         f"- Score: {result.score}/100",
         f"- Grade: {result.grade} - {GRADE_LABELS.get(result.grade, 'Unknown')}",
     ]
-    if workflow_url:
-        lines.append(f"- Workflow Run: {workflow_url}")
+    if field("workflowUrl"):
+        lines.append(f"- Workflow Run: {field('workflowUrl')}")
 
     lines += [
         "",
         "## Checklist",
         "",
-        "- [x] Plugin has a valid `.codex-plugin/plugin.json` manifest",
-        "- [x] Plugin is functional and well-documented",
-        "- [x] Repository is public",
+        "- [ ] Confirm the integration supports the listed AI ecosystem.",
+        "- [ ] Check the setup instructions and functionality.",
+        "- [ ] Confirm the repository is public.",
         "",
         "## Registry Payload",
         "",

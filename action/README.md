@@ -218,6 +218,17 @@ Use this only inside `hashgraph-online/hol-guard`, where the action can install 
 
 The registry payload mirrors the submission metadata used by HOL ecosystem automation, so the same scan can feed trust scoring, registry ingestion, badges, or awesome-list processing without reparsing the terminal output.
 
+Treat submission fields as public. Use a short display name and a single line
+of plain text for the description. The scanner skips structured values, local
+paths and recognizable credential patterns. Check the exported JSON before
+publishing, since free text can still contain private information.
+
+Use a public HTTPS repository link without credentials, query parameters,
+fragments or encoded paths. If the supplied link fails validation, the payload
+keeps the score and leaves `pluginUrl` empty. Set `submission_plugin_url` to
+the public link before opening an issue. The scanner never substitutes a
+different destination for a rejected link.
+
 ### Score 80+ and auto-file an awesome-list submission issue
 
 When the scan reaches `80+` and does not trip the configured severity gate, the action opens or reuses a submission issue in `hashgraph-online/awesome-codex-plugins`. The issue body includes a machine-readable registry payload so downstream registry automation can ingest the same submission event.
