@@ -11,28 +11,41 @@ pub(super) fn inspect(
     let mut listing = vec!["ls-files", "--cached", "--others", "-z"];
     if scope != Scope::Patch {
         listing.push("--exclude-standard");
-        return inspect_paths(
-            query,
-            root,
-            scope,
-            deadline,
-            &query(&listing, None, Some(root))?,
-        );
     }
-    // A patch can read ignored files. While Git walks the entire checkout,
-    // check the paths it can already list from the index. The full listing
-    // remains authoritative even if the index changes between queries.
+    // A patch can read ignored files. Finish the full listing before any
+    // attribute checks so a change during the walk is visible to Git.
+    let paths = query(&listing, None, Some(root))?;
+    inspect_listing(query, root, scope, deadline, &paths, 256 * 1024)
+}
+
+fn inspect_listing(
+    query: &GitQuery<'_>,
+    root: &Path,
+    scope: Scope,
+    deadline: Instant,
+    paths: &[u8],
+    split_threshold: usize,
+) -> Option<bool> {
+    if Instant::now() >= deadline {
+        return None;
+    }
+    // Bound the fan-out to two independent batches. Small listings cost
+    // less to inspect in one process. Never break a path across batches.
+    let inspect = |chunk: &[u8]| inspect_paths(query, root, scope, deadline, chunk);
+    if scope != Scope::Patch || paths.len() < split_threshold {
+        return inspect(paths);
+    }
+    let middle = paths.len() / 2;
+    let split = middle + paths[middle..].iter().position(|byte| *byte == 0)? + 1;
+    let (left, right) = paths.split_at(split);
     std::thread::scope(|threads| {
-        let full = threads.spawn(|| query(&listing, None, Some(root)));
-        let tracked = query(&["ls-files", "--cached", "-z"], None, Some(root))?;
-        if !inspect_paths(query, root, scope, deadline, &tracked)? {
-            return Some(false);
-        }
-        let all = full.join().ok()??;
+        let first = threads.spawn(|| inspect(left));
+        let second = inspect(right);
+        let first = first.join().ok()?;
         if Instant::now() >= deadline {
             return None;
         }
-        inspect_paths(query, root, scope, deadline, remaining(&all, &tracked))
+        Some(first? && second?)
     })
 }
 
@@ -89,60 +102,50 @@ fn inspect_paths(
     })
 }
 
-// Git normally prints other paths first. Only reuse complete path records:
-// a tracked "file" cannot vouch for an untracked "sub/file".
-fn remaining<'a>(all: &'a [u8], tracked: &[u8]) -> &'a [u8] {
-    all.strip_suffix(tracked)
-        .filter(|prefix| prefix.is_empty() || prefix.last() == Some(&0))
-        .unwrap_or(all)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{inspect, remaining, Instant, Path, Scope};
+    use super::{inspect_listing, Instant, Path, Scope};
     use std::sync::{mpsc, Mutex};
     use std::time::Duration;
 
     #[test]
-    fn tracked_attributes_are_checked_while_git_lists_ignored_paths() {
-        let (send, receive) = mpsc::channel();
-        let receive = Mutex::new(receive);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let query = |args: &[&str], input: Option<Vec<u8>>, _: Option<&Path>| match args {
-            ["ls-files", "--cached", "--others", "-z"] => {
-                receive
-                    .lock()
-                    .unwrap()
-                    .recv_timeout(Duration::from_secs(4))
-                    .ok()?;
-                Some(b"ignored\0tracked\0".to_vec())
-            }
-            ["ls-files", "--cached", "-z"] => Some(b"tracked\0".to_vec()),
-            ["check-attr", "-z", "--stdin", "filter"] => match input.as_deref()? {
-                b"tracked\0" => {
-                    send.send(()).ok()?;
-                    Some(b"tracked\0filter\0unspecified\0".to_vec())
+    fn a_filter_in_either_half_of_a_large_patch_listing_keeps_review() {
+        let paths = b"first\0sample\0last\0";
+        for filtered in [b"first".as_slice(), b"last", b"absent"] {
+            let (send, receive) = mpsc::channel();
+            let receive = Mutex::new(receive);
+            let query = |args: &[&str], input: Option<Vec<u8>>, _: Option<&Path>| match args {
+                ["check-attr", "-z", "--stdin", "filter"] => {
+                    let input = input?;
+                    assert!(input == b"first\0sample\0" || input == b"last\0");
+                    if input.starts_with(b"first\0") {
+                        receive
+                            .lock()
+                            .unwrap()
+                            .recv_timeout(Duration::from_secs(4))
+                            .ok()?;
+                    } else {
+                        send.send(()).ok()?;
+                    }
+                    let mut output = Vec::new();
+                    for path in input.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+                        output.extend_from_slice(path);
+                        output.extend_from_slice(b"\0filter\0");
+                        output.extend_from_slice(if path == filtered {
+                            b"demo\0"
+                        } else {
+                            b"unspecified\0"
+                        });
+                    }
+                    Some(output)
                 }
-                b"ignored\0" => Some(b"ignored\0filter\0demo\0".to_vec()),
                 _ => None,
-            },
-            _ => None,
-        };
-        assert_eq!(
-            inspect(&query, Path::new("."), Scope::Patch, deadline),
-            Some(false)
-        );
-    }
-
-    #[test]
-    fn only_complete_checked_records_are_skipped() {
-        let tracked = b"file\0other\0";
-        assert!(remaining(tracked, tracked).is_empty());
-        let all = b"ignored\0file\0other\0";
-        assert_eq!(remaining(all, tracked), b"ignored\0");
-        assert_eq!(remaining(all, b""), all);
-        assert_eq!(remaining(all, b"stale\0"), all);
-        let similar = b"sub/file\0other\0";
-        assert_eq!(remaining(similar, tracked), similar);
+            };
+            let deadline = Instant::now() + Duration::from_secs(15);
+            assert_eq!(
+                inspect_listing(&query, Path::new("."), Scope::Patch, deadline, paths, 1),
+                Some(filtered == b"absent")
+            );
+        }
     }
 }
