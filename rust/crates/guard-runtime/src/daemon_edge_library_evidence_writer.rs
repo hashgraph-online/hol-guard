@@ -1,6 +1,6 @@
 //! Submit settled daemon evidence to the native resident.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, LazyLock, Mutex};
@@ -19,26 +19,32 @@ use crate::package_authority_op::request_digest_with_limit;
 
 const WRITER_TIMEOUT: Duration = Duration::from_secs(5);
 static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
-static RECOVERING_HOMES: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+static RECOVERIES: LazyLock<Mutex<HashMap<String, Recovery>>> = LazyLock::new(Mutex::default);
 
-struct RecoveryLease(PathBuf);
-
-impl RecoveryLease {
-    fn acquire(home: &Path) -> Option<Self> {
-        RECOVERING_HOMES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(home.to_owned())
-            .then(|| Self(home.to_owned()))
-    }
+#[derive(Clone, PartialEq, Eq)]
+struct RecoveryScope {
+    fatal_id: String,
+    store_key: String,
 }
 
-impl Drop for RecoveryLease {
-    fn drop(&mut self) {
-        RECOVERING_HOMES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&self.0);
+struct Recovery {
+    scope: RecoveryScope,
+    result: Option<mpsc::Receiver<bool>>,
+}
+
+fn poll_recovery(recoveries: &mut HashMap<String, Recovery>, home: &str) {
+    let Some(recovery) = recoveries.get_mut(home) else {
+        return;
+    };
+    let Some(result) = &recovery.result else {
+        return;
+    };
+    match result.try_recv() {
+        Ok(true) => recovery.result = None,
+        Ok(false) | Err(mpsc::TryRecvError::Disconnected) => {
+            recoveries.remove(home);
+        }
+        Err(mpsc::TryRecvError::Empty) => {}
     }
 }
 
@@ -62,8 +68,7 @@ pub(super) enum Outcome {
 pub(super) struct Writer {
     guard_home: String,
     source: String,
-    fatal_ack: Option<String>,
-    recovery: Option<mpsc::Receiver<Option<String>>>,
+    observed_fatal: Option<RecoveryScope>,
 }
 
 impl Writer {
@@ -71,60 +76,88 @@ impl Writer {
         Self {
             guard_home: guard_home.to_owned(),
             source: source.to_owned(),
-            fatal_ack: None,
-            recovery: None,
+            observed_fatal: None,
         }
     }
 
     pub(super) fn recover(&mut self, fatal: Fatal, timeout: Duration) {
-        let Some(key) = fatal.store_key.clone() else {
-            return;
-        };
-        self.recover_with(fatal, timeout, move |home, code, timeout| {
-            crate::sqlite_store_probe::recover_evidence_store(home, code, &key, timeout)
-        });
+        self.recover_with(
+            fatal,
+            timeout,
+            crate::sqlite_store_probe::recover_evidence_store,
+        );
     }
 
     fn recover_with(
         &mut self,
         fatal: Fatal,
         timeout: Duration,
-        recover: impl FnOnce(&Path, &str, Duration) -> bool + Send + 'static,
+        recover: impl FnOnce(&Path, &str, &str, Duration) -> bool + Send + 'static,
     ) {
-        self.poll_recovery();
-        if self.recovery.is_some() || self.fatal_ack.as_ref() == Some(&fatal.id) {
-            return;
-        }
-        let Some(lease) = RecoveryLease::acquire(Path::new(&self.guard_home)) else {
+        let Some(store_key) = fatal.store_key else {
+            self.observed_fatal = None;
             return;
         };
+        let scope = RecoveryScope {
+            fatal_id: fatal.id,
+            store_key,
+        };
+        let mut recoveries = RECOVERIES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        poll_recovery(&mut recoveries, &self.guard_home);
+        let keep = recoveries
+            .get(&self.guard_home)
+            .is_some_and(|recovery| recovery.result.is_some() || recovery.scope == scope);
+        if keep {
+            self.observed_fatal = Some(scope);
+            return;
+        }
         let (sender, receiver) = mpsc::channel();
+        let home = self.guard_home.clone();
+        let key = scope.store_key.clone();
         // Storage can stall inside an OS call. Never wait for it in the
-        // evidence drain, and keep the lease across dispatcher replacement.
+        // evidence drain. Keep the result until the resident confirms the ack.
         if thread::Builder::new()
             .name("guard-evidence-recovery".to_owned())
             .spawn(move || {
-                let ack = recover(&lease.0, &fatal.code, timeout).then_some(fatal.id);
-                drop(lease);
-                let _ = sender.send(ack);
+                let _ = sender.send(recover(Path::new(&home), &fatal.code, &key, timeout));
             })
             .is_ok()
         {
-            self.recovery = Some(receiver);
+            recoveries.insert(
+                self.guard_home.clone(),
+                Recovery {
+                    scope: scope.clone(),
+                    result: Some(receiver),
+                },
+            );
         }
+        self.observed_fatal = Some(scope);
     }
 
-    fn poll_recovery(&mut self) {
-        let Some(recovery) = &self.recovery else {
+    fn fatal_ack(&self) -> Option<String> {
+        let scope = self.observed_fatal.as_ref()?;
+        let mut recoveries = RECOVERIES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        poll_recovery(&mut recoveries, &self.guard_home);
+        let recovery = recoveries.get(&self.guard_home)?;
+        (recovery.result.is_none() && &recovery.scope == scope).then(|| scope.fatal_id.clone())
+    }
+
+    fn acknowledge_recovery(&mut self) {
+        let Some(scope) = self.observed_fatal.take() else {
             return;
         };
-        match recovery.try_recv() {
-            Ok(ack) => {
-                self.fatal_ack = ack;
-                self.recovery = None;
-            }
-            Err(mpsc::TryRecvError::Disconnected) => self.recovery = None,
-            Err(mpsc::TryRecvError::Empty) => {}
+        let mut recoveries = RECOVERIES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if recoveries
+            .get(&self.guard_home)
+            .is_some_and(|recovery| recovery.result.is_none() && recovery.scope == scope)
+        {
+            recoveries.remove(&self.guard_home);
         }
     }
 
@@ -132,7 +165,6 @@ impl Writer {
         let Some(action) = action(call) else {
             return Outcome::Forward;
         };
-        self.poll_recovery();
         let request = HookEvidenceWriterRequestV1 {
             schema: HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA.to_owned(),
             request_id: format!(
@@ -142,7 +174,7 @@ impl Writer {
             ),
             guard_home: self.guard_home.clone(),
             source: self.source.clone(),
-            store_fatal_ack: self.fatal_ack.clone(),
+            store_fatal_ack: self.fatal_ack(),
             action,
         };
         let Ok(payload) = serde_json::to_vec(&json!({
@@ -164,7 +196,9 @@ impl Writer {
         match request_evidence_owner(&state, &payload, Instant::now() + WRITER_TIMEOUT) {
             Ok(reply) => match reply_outcome(&reply, &request.request_id, &digest) {
                 Ok(outcome) => {
-                    self.fatal_ack = None;
+                    if request.store_fatal_ack.is_some() {
+                        self.acknowledge_recovery();
+                    }
                     outcome
                 }
                 Err(code) => self.record_failure(code),
@@ -328,12 +362,20 @@ mod tests {
     }
 
     fn finish_recovery(writer: &mut Writer) -> Option<String> {
-        writer
-            .recovery
-            .take()
-            .unwrap()
-            .recv_timeout(super::super::DISPATCH_TIMEOUT)
-            .unwrap()
+        let deadline = Instant::now() + super::super::DISPATCH_TIMEOUT;
+        loop {
+            let ack = writer.fatal_ack();
+            let running = RECOVERIES
+                .lock()
+                .unwrap()
+                .get(&writer.guard_home)
+                .is_some_and(|recovery| recovery.result.is_some());
+            if !running {
+                return ack;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(1));
+        }
     }
 
     #[test]
@@ -347,11 +389,8 @@ mod tests {
             store_key: Some("fixture-store".to_owned()),
         };
         let (release, blocked) = mpsc::channel();
-        let (finished, done) = mpsc::channel();
-        writer.recover_with(fatal(), WRITER_TIMEOUT, move |_, _, _| {
-            let recovered = blocked.recv().is_ok();
-            let _ = finished.send(());
-            recovered
+        writer.recover_with(fatal(), WRITER_TIMEOUT, move |_, _, _, _| {
+            blocked.recv_timeout(WRITER_TIMEOUT).is_ok()
         });
         let call = crate::daemon_edge::library::call_body(
             "hook.dispatch_evidence",
@@ -361,21 +400,26 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(writer.submit(&call), Outcome::Forward));
-        assert!(writer.fatal_ack.is_none());
+        assert!(writer.fatal_ack().is_none());
 
-        let original = writer.recovery.take().unwrap();
         drop(writer);
         let mut replacement = Writer::new(home, "guard");
-        replacement.recover(fatal(), WRITER_TIMEOUT);
-        assert!(replacement.recovery.is_none());
+        let mut other_store = fatal();
+        other_store.store_key = Some("other-store".to_owned());
+        replacement.recover_with(other_store, WRITER_TIMEOUT, |_, _, _, _| {
+            panic!("the original recovery is still running")
+        });
         release.send(()).unwrap();
-        done.recv_timeout(WRITER_TIMEOUT).unwrap();
-        assert_eq!(
-            original.recv_timeout(WRITER_TIMEOUT).unwrap().as_deref(),
-            Some("fatal-fixture")
-        );
-        replacement.recover_with(fatal(), WRITER_TIMEOUT, |_, _, _| false);
         assert_eq!(finish_recovery(&mut replacement), None);
+        drop(replacement);
+
+        let mut replacement = Writer::new(home, "guard");
+        replacement.recover_with(fatal(), WRITER_TIMEOUT, |_, _, _, _| {
+            panic!("the original recovery already completed")
+        });
+        assert_eq!(replacement.fatal_ack().as_deref(), Some("fatal-fixture"));
+        replacement.acknowledge_recovery();
+        assert!(!RECOVERIES.lock().unwrap().contains_key(home));
     }
 
     fn writer_action(method: &str, fields: Value) -> Value {

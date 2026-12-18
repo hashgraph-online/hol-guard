@@ -146,11 +146,7 @@ class WorkerHost:
                 identity = (stat.st_dev, stat.st_ino)
         nonce, outbox_generation = self.store.take_worker_refresh_state()
         if wake is not None and outbox_generation is not None:
-            store_replaced = (
-                identity is not None
-                and self._review_store_identity is not None
-                and self._review_store_identity != identity
-            )
+            store_replaced = identity is not None and self._review_store_identity != identity
             # A local write may already have published a newer generation while the poll ran.
             accepted = wake.notify_if_outbox_changed(
                 outbox_generation, observed_wake_generation=observed_wake_generation, store_replaced=store_replaced
