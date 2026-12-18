@@ -124,6 +124,7 @@ fn an_ordinary_reader_cannot_prevent_recovery_of_an_installed_replacement() {
     drop(connection);
     drop(crate::hook_evidence_store_gate::hold_storage_gate(root, Duration::ZERO).unwrap());
     fs::write(&source, b"original").unwrap();
+    let original_key = file_key(&source).unwrap().unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut plan = MovePlan::from_source(&source, "fixture").unwrap();
@@ -143,8 +144,12 @@ fn an_ordinary_reader_cannot_prevent_recovery_of_an_installed_replacement() {
     assert!(!suffixed(&source, "-wal").exists());
     assert!(!suffixed(&source, "-shm").exists());
 
-    let reply = resume(root).unwrap();
-    assert_eq!(reply["status"], "reinitialized");
+    assert!(super::super::recover_evidence_store(
+        root,
+        "native_guard_store_sqlite_corrupt",
+        &original_key,
+        Duration::from_secs(5),
+    ));
     assert!(!root.join(PENDING_FILE).exists());
     let reader = Connection::open_with_flags(&source, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let mode = reader

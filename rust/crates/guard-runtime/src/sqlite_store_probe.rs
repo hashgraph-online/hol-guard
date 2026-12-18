@@ -152,7 +152,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 &quarantine_id,
                 &staged,
                 recovery_facts,
-                expected_stamp,
+                expected_stamp.map(quarantine::ExpectedStore::Stamp),
                 wait,
             )?
         }
@@ -179,7 +179,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 &quarantine_id,
                 &staged,
                 recovery_facts,
-                Some(expected_stamp),
+                Some(quarantine::ExpectedStore::Stamp(expected_stamp)),
                 deadline.saturating_duration_since(Instant::now()),
             )?
         }
@@ -465,5 +465,6 @@ mod evidence_recovery;
 #[path = "sqlite_store_quarantine.rs"]
 mod quarantine;
 pub(crate) use evidence_recovery::recover_evidence_store;
+pub(crate) use quarantine::file_key as evidence_store_key;
 #[path = "sqlite_store_recovery_schema.rs"]
 mod recovery_schema;

@@ -3,10 +3,16 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::{quarantine, recovery_schema, regular_identity};
+use super::{quarantine, recovery_schema};
+use crate::hook_evidence_store_gate::QUARANTINE_PENDING_FILE;
 use crate::store_quarantine_forensics::Facts;
 
-pub(crate) fn recover_evidence_store(home: &Path, code: &str, timeout: Duration) -> bool {
+pub(crate) fn recover_evidence_store(
+    home: &Path,
+    code: &str,
+    key: &str,
+    timeout: Duration,
+) -> bool {
     if !matches!(
         code,
         "native_guard_store_sqlite_corrupt" | "native_guard_store_sqlite_io"
@@ -17,19 +23,33 @@ pub(crate) fn recover_evidence_store(home: &Path, code: &str, timeout: Duration)
     let Some(deadline) = Instant::now().checked_add(timeout) else {
         return false;
     };
-    attempt(home, code, deadline).unwrap_or(false)
+    attempt(home, code, key, deadline).unwrap_or(false)
 }
 
-fn attempt(home: &Path, code: &str, deadline: Instant) -> Option<bool> {
+fn attempt(home: &Path, code: &str, key: &str, deadline: Instant) -> Option<bool> {
     if Instant::now() >= deadline {
         return Some(false);
     }
-    let Some(identity) = regular_identity(&home.join("guard.db"))? else {
+    // A previous attempt can have published the new database before clearing
+    // its marker. Finish the plan even when no space remains to stage again.
+    if home
+        .join(QUARANTINE_PENDING_FILE)
+        .symlink_metadata()
+        .is_ok()
+    {
         let result = quarantine::resume(home).ok()?;
-        return Some(recovered(&result));
-    };
+        if result["status"] != "ready" {
+            return Some(recovered(home, key, &result));
+        }
+    }
+    if quarantine::file_key(&home.join("guard.db"))
+        .ok()?
+        .as_deref()
+        != Some(key)
+    {
+        return Some(false);
+    }
 
-    let expected_stamp = identity.stamp[..4].try_into().ok()?;
     let mut scratch = tempfile::Builder::new();
     scratch.prefix("sqlite-recovery-").rand_bytes(12);
     #[cfg(unix)]
@@ -53,16 +73,23 @@ fn attempt(home: &Path, code: &str, deadline: Instant) -> Option<bool> {
         &quarantine_id,
         &staged,
         Some(Facts::evidence_writer_failure(code, now)),
-        Some(expected_stamp),
+        Some(quarantine::ExpectedStore::Key(key)),
         remaining,
     )
     .ok()?;
-    Some(recovered(&result))
+    Some(recovered(home, key, &result))
 }
 
-fn recovered(result: &serde_json::Value) -> bool {
-    matches!(
-        result.get("status").and_then(serde_json::Value::as_str),
-        Some("healthy" | "reinitialized" | "reinitialized_salvaged")
-    )
+fn recovered(home: &Path, key: &str, result: &serde_json::Value) -> bool {
+    let path = match result["status"].as_str() {
+        Some("healthy") => home.join("guard.db"),
+        Some("reinitialized" | "reinitialized_salvaged") => {
+            let Some(id) = result["quarantine_id"].as_str() else {
+                return false;
+            };
+            home.join(format!("guard.db.corrupt-{id}"))
+        }
+        _ => return false,
+    };
+    quarantine::file_key(&path).ok().flatten().as_deref() == Some(key)
 }

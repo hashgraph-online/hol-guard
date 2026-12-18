@@ -113,10 +113,20 @@ def test_worker_host_wakes_review_when_recovery_reuses_the_generation(
 
     store.path.rename(tmp_path / "previous.db")
     store.path.touch()
+
+    def wake_during_poll() -> tuple[None, int]:
+        signal.notify()
+        return None, 0
+
+    monkeypatch.setattr(store, "take_worker_refresh_state", wake_during_poll)
     host.answer_refresh_request()
     assert signal.generation() == 2
+
+    monkeypatch.setattr(store, "take_worker_refresh_state", lambda: (None, 0))
     host.answer_refresh_request()
-    assert signal.generation() == 2
+    assert signal.generation() == 3
+    host.answer_refresh_request()
+    assert signal.generation() == 3
 
 
 def test_an_unanswered_refresh_reports_nothing_running(tmp_path: Path) -> None:

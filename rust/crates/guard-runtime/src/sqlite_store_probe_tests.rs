@@ -218,14 +218,22 @@ fn the_evidence_writer_recovers_only_a_proven_store_failure() {
     let store = root.join("guard.db");
     let corrupt = b"not a SQLite database";
     fs::write(&store, corrupt).unwrap();
-    let recover = |code| super::recover_evidence_store(&root, code, Duration::from_secs(5));
+    let key = super::evidence_store_key(&store).unwrap().unwrap();
+    let recover = |code| super::recover_evidence_store(&root, code, &key, Duration::from_secs(5));
     assert!(!recover("native_guard_store_sqlite_corrupt"));
     assert_eq!(fs::read(&store).unwrap(), corrupt);
     drop(hold_storage_gate(&root, WAIT).unwrap());
     assert!(!recover("native_guard_store_busy"));
     assert_eq!(fs::read(&store).unwrap(), corrupt);
     assert!(recover("native_guard_store_sqlite_corrupt"));
-    assert!(recover("native_guard_store_sqlite_io"));
+    assert!(!recover("native_guard_store_sqlite_io"));
+    let healthy_key = super::evidence_store_key(&store).unwrap().unwrap();
+    assert!(super::recover_evidence_store(
+        &root,
+        "native_guard_store_sqlite_io",
+        &healthy_key,
+        Duration::from_secs(5),
+    ));
     assert_eq!(
         bounded_probe(&store, Instant::now() + WAIT, WAIT),
         State::Healthy

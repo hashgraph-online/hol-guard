@@ -46,6 +46,7 @@ impl Drop for RecoveryLease {
 pub(super) struct Fatal {
     pub(super) id: String,
     pub(super) code: String,
+    store_key: Option<String>,
 }
 
 pub(super) enum Outcome {
@@ -76,11 +77,12 @@ impl Writer {
     }
 
     pub(super) fn recover(&mut self, fatal: Fatal, timeout: Duration) {
-        self.recover_with(
-            fatal,
-            timeout,
-            crate::sqlite_store_probe::recover_evidence_store,
-        );
+        let Some(key) = fatal.store_key.clone() else {
+            return;
+        };
+        self.recover_with(fatal, timeout, move |home, code, timeout| {
+            crate::sqlite_store_probe::recover_evidence_store(home, code, &key, timeout)
+        });
     }
 
     fn recover_with(
@@ -311,6 +313,8 @@ mod tests {
         let fatal = || Fatal {
             id: "fatal-fixture".to_owned(),
             code: "native_guard_store_sqlite_corrupt".to_owned(),
+            store_key: crate::sqlite_store_probe::evidence_store_key(&home.join("guard.db"))
+                .unwrap(),
         };
         writer.recover(fatal(), WRITER_TIMEOUT);
         assert_eq!(finish_recovery(&mut writer), None);
@@ -340,6 +344,7 @@ mod tests {
         let fatal = || Fatal {
             id: "fatal-fixture".to_owned(),
             code: "native_guard_store_sqlite_corrupt".to_owned(),
+            store_key: Some("fixture-store".to_owned()),
         };
         let (release, blocked) = mpsc::channel();
         let (finished, done) = mpsc::channel();

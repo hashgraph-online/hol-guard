@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use super::{
     bounded_probe, canonical_parent_path, observe_store_health, recovery_detail, regular_identity,
-    suffixed, usable_identity, Connection, ObservedStoreHealth, OpenFlags, State,
+    suffixed, usable_identity, Connection, ObservedStoreHealth, OpenFlags, ReadIdentity, State,
 };
 use crate::hook_evidence_store_gate::{
     hold_recovery_storage_gate, open_storage_file, try_recovery_storage_gate,
@@ -46,7 +46,7 @@ pub(super) fn quarantine(
     quarantine_id: &str,
     staged: &Path,
     recovery_facts: Option<Facts>,
-    expected_stamp: Option<[i128; 4]>,
+    expected_store: Option<ExpectedStore<'_>>,
     wait: Duration,
 ) -> Result<Value, String> {
     if !quarantine_id_is_valid(quarantine_id) {
@@ -70,13 +70,18 @@ pub(super) fn quarantine(
     if Instant::now() >= deadline {
         return Ok(json!({"status": "unproven"}));
     }
-    if let Some(expected) = expected_stamp {
-        let fingerprint = regular_identity(&source)
+    let matches_expected = |identity: &ReadIdentity| match &expected_store {
+        Some(ExpectedStore::Stamp(stamp)) => identity.stamp[..4] == *stamp,
+        Some(ExpectedStore::Key(key)) => file_key_for(identity) == *key,
+        None => true,
+    };
+    if expected_store.is_some()
+        && !regular_identity(&source)
             .flatten()
-            .map(|identity| identity.stamp);
-        if fingerprint.is_none_or(|stamp| stamp[..4] != expected) {
-            return Ok(json!({"status": "changed"}));
-        }
+            .as_ref()
+            .is_some_and(matches_expected)
+    {
+        return Ok(json!({"status": "changed"}));
     }
     if prepared_replacement(guard_home, staged, deadline).is_none() {
         return Ok(json!({"status": "replacement_unavailable"}));
@@ -84,6 +89,14 @@ pub(super) fn quarantine(
     planned_moves(&source, &target)
         .map_err(|_| "sqlite_store_quarantine_preflight_failed".to_owned())?;
     let identity = usable_identity(&source);
+    if expected_store.is_some()
+        && !identity
+            .as_ref()
+            .and_then(|files| files[0].as_ref())
+            .is_some_and(matches_expected)
+    {
+        return Ok(json!({"status": "changed"}));
+    }
     let proof = recovery_detail(&source, guard_home, deadline);
     if !proof.proven_unusable {
         // A read-only WAL probe can create empty sidecars. Confirm health with
@@ -417,17 +430,24 @@ fn reconcile(home: &Path) -> io::Result<Reconciled> {
     Ok(Reconciled::Ready)
 }
 
-fn file_key(path: &Path) -> io::Result<Option<String>> {
+pub(super) enum ExpectedStore<'a> {
+    Stamp([i128; 4]),
+    Key(&'a str),
+}
+
+pub(crate) fn file_key(path: &Path) -> io::Result<Option<String>> {
     let identity = regular_identity(path).ok_or(ErrorKind::InvalidData)?;
-    Ok(identity.map(|identity| {
-        #[cfg(windows)]
-        let key = identity.file_id.to_hex();
-        #[cfg(not(windows))]
-        let key = format!("{}:{}", identity.stamp[0], identity.stamp[1]);
-        // Renaming may change ctime. Size and mtime remain tied to the
-        // bytes examined before the move.
-        format!("{key}:{}:{}", identity.stamp[2], identity.stamp[3])
-    }))
+    Ok(identity.as_ref().map(file_key_for))
+}
+
+fn file_key_for(identity: &ReadIdentity) -> String {
+    #[cfg(windows)]
+    let key = identity.file_id.to_hex();
+    #[cfg(not(windows))]
+    let key = format!("{}:{}", identity.stamp[0], identity.stamp[1]);
+    // Renaming may change ctime. Size and mtime remain tied to the
+    // bytes examined before the move.
+    format!("{key}:{}:{}", identity.stamp[2], identity.stamp[3])
 }
 
 fn finish_plan(home: &Path) -> io::Result<()> {
