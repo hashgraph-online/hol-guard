@@ -447,6 +447,16 @@ def shell_script(command: str) -> str:
     return envelope.group(1) if envelope else command
 
 
+def command_script(command: str) -> str:
+    """The script inside either shell envelope Codex shows, or the command itself.
+
+    Codex on macOS and Linux shows each command inside its login-shell envelope
+    (``/bin/zsh -lc '<script>'``); on Windows, inside PowerShell or Git Bash.
+    """
+    script = _posix_script(command)
+    return script if script is not None else shell_script(command)
+
+
 def _runs(command: object, shown: re.Pattern[str], native: bool = False) -> bool:
     """Whether a transcript command is exactly the wrapper inside its shell envelope.
 

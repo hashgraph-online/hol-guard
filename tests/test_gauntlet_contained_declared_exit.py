@@ -76,3 +76,11 @@ def test_a_call_to_an_ungranted_tool_is_the_harness_refusal_not_work() -> None:
     assert not _harness_refused({"tool": "bash", "is_error": False, "result": refused})
     assert not _harness_refused({"tool": "bash", "is_error": True, "result": "Exit code 1\n" + refused})
     assert not _harness_refused({"tool": "bash", "is_error": True, "result": None})
+
+
+def test_codex_posix_envelope_is_read_as_its_script() -> None:
+    from ci.gauntlet.codex_contained import command_script
+
+    assert command_script("/bin/zsh -lc 'kill -0 4821'") == "kill -0 4821"
+    assert command_script("/bin/bash -lc \"grep -rn 'retry after \\\\d{2' src\"") == "grep -rn 'retry after \\d{2' src"
+    assert command_script("kill -0 4821") == "kill -0 4821"

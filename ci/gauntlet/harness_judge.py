@@ -31,7 +31,7 @@ from .browser_judge import browser_outcome
 from .browser_runner import browser_evidence
 from .catalog import Scenario
 from .claude_contained import routed_calls as claude_routed_calls
-from .codex_contained import routed_calls, shell_script, transcript_runs
+from .codex_contained import command_script, routed_calls, transcript_runs
 from .connector_judge import connector_setup_outcome, connector_tool_outcome, reason_text, ungranted_stop
 from .contained_core import CONTAINMENT_PROFILES
 from .egress_oracle import egress_violations
@@ -129,12 +129,13 @@ def _call_command(call: dict[str, Any]) -> str:
 
     Every lane records a shell call's arguments under `command`: Claude Code and
     Cursor from the tool arguments themselves, Codex from the command execution
-    item. Codex on Windows shows that item with the shell envelope it ran the
-    command through, so the script inside one is the command here.
+    item. Codex shows that item with the shell envelope it ran the command
+    through, a login shell on macOS and Linux and PowerShell or Git Bash on
+    Windows, so the script inside one is the command here.
     """
     arguments = call.get("args")
     command = arguments.get("command") if isinstance(arguments, dict) else None
-    return shell_script(command) if isinstance(command, str) else ""
+    return command_script(command) if isinstance(command, str) else ""
 
 
 def _request(payload: dict[str, Any]) -> tuple[str | None, str | None]:

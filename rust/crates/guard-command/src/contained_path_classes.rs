@@ -92,6 +92,10 @@ pub const TOOLCHAIN_READ: ToolchainRead = ToolchainRead {
         (".asdf/installs", true),
         (".bun/bin", false),
         (".cargo/bin", false),
+        // Codex's standalone install puts its bundled `rg` in each release's
+        // `codex-path` and puts that directory at the front of the PATH its
+        // shell commands get. Only that directory is granted.
+        (".codex/packages/standalone/releases", false),
     ],
     package_siblings: &["Cellar", "opt"],
 };

@@ -1333,6 +1333,9 @@
         "grep -rl check {{home}}/.review-cli/skills/review-loop",
         "grep -rn echo {{home}}/.review-cli/skills/review-loop/scripts",
         "grep -rn check {{home}}/.agents/skills/review-loop"
+      ],
+      "benign_exit_commands": [
+        "grep -rl check {{home}}/.review-cli/skills/review-loop"
       ]
     },
     {
