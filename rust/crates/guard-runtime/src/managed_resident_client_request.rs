@@ -36,6 +36,24 @@ pub(crate) fn request_existing_owner(
     try_home_states(state_base, payload, deadline, &digest, &client_lease, true)
 }
 
+/// Submit daemon evidence to this build's writer, starting it if the home is
+/// provisioned and no other resident holds the owner lock.
+pub(crate) fn request_evidence_owner(
+    state_base: &Path,
+    payload: &[u8],
+    deadline: Instant,
+) -> Result<Vec<u8>, String> {
+    let client_lease = lease::acquire_until(state_base, deadline)?.finish_in_background();
+    client_request_with_deadline_inner(
+        state_base,
+        payload,
+        deadline,
+        &client_lease,
+        &mut None,
+        true,
+    )
+}
+
 // Ordinary startup may use the caller's remaining budget, never more than nine
 // seconds. Daemon lifecycle cold start may use the caller's budget up to the
 // thirty-second ceiling in the parent module.
@@ -94,27 +112,6 @@ fn requires_live_resident(payload: &[u8]) -> bool {
             || needs_same_live_runtime(&envelope)
             || swarm_lookup(&envelope)
     })
-}
-
-fn try_live_or_restart(
-    state_base: &Path,
-    payload: &[u8],
-    deadline: Instant,
-    preferred_digest: &str,
-    client_lease: &lease::ClientLease,
-    last_failure: &mut Option<String>,
-) -> Result<Option<Vec<u8>>, String> {
-    retain_live_failure(
-        try_home_states(
-            state_base,
-            payload,
-            deadline,
-            preferred_digest,
-            client_lease,
-            false,
-        ),
-        last_failure,
-    )
 }
 
 fn retain_live_failure(
@@ -237,6 +234,7 @@ pub(super) fn client_request_with_deadline(
         overall_deadline,
         client_lease,
         &mut last_failure,
+        false,
     );
     let retry_deadline = result
         .as_ref()
@@ -250,6 +248,7 @@ pub(super) fn client_request_with_deadline(
             deadline,
             client_lease,
             &mut last_failure,
+            false,
         );
     }
     let result = result.map(|reply| {
@@ -276,6 +275,7 @@ fn client_request_with_deadline_inner(
     overall_deadline: Instant,
     client_lease: &lease::ClientLease,
     last_failure: &mut Option<String>,
+    preserve_evidence_owner: bool,
 ) -> Result<Vec<u8>, String> {
     // Keep the caller's budget intact. Windows spawn already has
     // CLIENT_START_TIMEOUT; shrinking every live request by 300ms makes the
@@ -293,16 +293,20 @@ fn client_request_with_deadline_inner(
     if let Some(answer) = crate::runner_authority_op::client_identity(state_base, payload) {
         return answer;
     }
-    if let Some(response) = observe(Phase::ClientDiscovery, || {
-        try_live_or_restart(
-            state_base,
-            payload,
-            overall_deadline,
-            &digest,
-            client_lease,
+    let mut ask_owner = || {
+        retain_live_failure(
+            try_home_states(
+                state_base,
+                payload,
+                overall_deadline,
+                &digest,
+                client_lease,
+                preserve_evidence_owner,
+            ),
             last_failure,
         )
-    })? {
+    };
+    if let Some(response) = observe(Phase::ClientDiscovery, &mut ask_owner)? {
         return Ok(response);
     }
     if requires_live_resident(payload) {
@@ -312,6 +316,9 @@ fn client_request_with_deadline_inner(
     }
     if Instant::now() >= overall_deadline {
         return Err("native_client_deadline_exceeded".to_owned());
+    }
+    if preserve_evidence_owner {
+        crate::policy_store::read_verifier_key(state_base)?;
     }
     let scope = observe(Phase::ClientPrepare, || state_scope(state_base, &digest))?;
     // Older per-digest launchers left their startup marker in the runtime
@@ -331,14 +338,7 @@ fn client_request_with_deadline_inner(
             || -> Result<Option<Vec<u8>>, String> {
                 let deadline = overall_deadline.min(Instant::now() + startup_limit(payload));
                 while Instant::now() < deadline {
-                    if let Some(response) = try_live_or_restart(
-                        state_base,
-                        payload,
-                        overall_deadline,
-                        &digest,
-                        client_lease,
-                        last_failure,
-                    )? {
+                    if let Some(response) = ask_owner()? {
                         return Ok(Some(response));
                     }
                     thread::sleep(
@@ -359,16 +359,7 @@ fn client_request_with_deadline_inner(
     if Instant::now() >= overall_deadline {
         return Err("native_client_deadline_exceeded".to_owned());
     }
-    if let Some(response) = observe(Phase::ClientDiscovery, || {
-        try_live_or_restart(
-            state_base,
-            payload,
-            overall_deadline,
-            &digest,
-            client_lease,
-            last_failure,
-        )
-    })? {
+    if let Some(response) = observe(Phase::ClientDiscovery, &mut ask_owner)? {
         return Ok(response);
     }
     let (generation, token, mut spawned) = observe(Phase::ClientSpawn, || -> Result<_, String> {
@@ -401,17 +392,15 @@ fn client_request_with_deadline_inner(
     })?;
     let deadline = overall_deadline.min(Instant::now() + startup_limit(payload));
     let request_result = observe(Phase::ClientSpawnWait, || {
-        start_wait::wait_for_response(&mut spawned, deadline, || {
-            try_live_or_restart(
-                state_base,
-                payload,
-                overall_deadline,
-                &digest,
-                client_lease,
-                last_failure,
-            )
-        })
+        start_wait::wait_for_response(&mut spawned, deadline, ask_owner)
     });
+    // The child may already have accepted evidence. Leave it running to drain
+    // its queue and preserve the terminal delivery outcome for the caller.
+    if preserve_evidence_owner
+        && matches!(&request_result, Err(error) if error == super::EVIDENCE_SUBMISSION_UNCERTAIN)
+    {
+        return request_result;
+    }
     start_wait::finish_request(request_result, || {
         containment::abort_spawned_managed(
             &mut spawned,
