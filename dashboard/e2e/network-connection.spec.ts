@@ -124,6 +124,24 @@ for (const stage of ["encrypt", "workspace-grant"]) {
   });
 }
 
+test("a local approval deadline keeps the draft and never submits a late reply", async ({ page }) => {
+  await page.clock.install();
+  const { calls, note, send, envelope, binding } = await openDraft(page);
+  await page.route("**/agent-network/encrypt", route => route.fulfill({ json: { envelope } }));
+  let hold!: (route: Route) => void;
+  const pending = new Promise<Route>(resolve => { hold = resolve; });
+  await page.route("**/context-assistance/workspace-grant", hold);
+  await send.click();
+  const grant = await pending;
+  await page.clock.fastForward(12_100);
+  await expect(page.getByText(/Check pending sends before you retry/)).toBeVisible();
+  await grant.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
+    result: { binding, status: { message_id: envelope.message_id } } } });
+  await expect(page.getByRole("button", { name: "Retry approval" })).toBeEnabled();
+  await expect(note).toHaveValue("Edited check");
+  expect(calls).toEqual([]);
+});
+
 test("rotating keys during approval stops relay submission", async ({ page }) => {
   const { calls, note, send, envelope, binding } = await openDraft(page);
   await page.route("**/agent-network/encrypt", route => route.fulfill({ json: { envelope } }));
