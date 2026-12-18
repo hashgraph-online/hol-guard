@@ -182,6 +182,14 @@ def apply_sqlite_evidence_recovery(
                 guard_home, code, store_key, accept_healthy=accept_healthy is not False
             )
             if selected:
+                if answer is None:
+                    from .review_event_wake import review_event_wake_signal
+
+                    # The helper may have committed before losing its reply.
+                    # Wake the outbox reader to check durable state, but keep
+                    # the writer notice unacknowledged without recovery proof.
+                    review_event_wake_signal(store.path).notify()
+                    return False
                 return store._apply_native_sqlite_recovery(answer, accept_healthy=accept_healthy is not False)
             try:
                 _raise_for_code(code, None)

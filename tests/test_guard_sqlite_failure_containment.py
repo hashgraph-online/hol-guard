@@ -197,6 +197,22 @@ def test_evidence_recovery_owns_staging_without_blocking_journal_resume(
     assert list(tmp_path.glob("sqlite-recovery-*")) == []
 
 
+def test_lost_evidence_recovery_reply_wakes_review_without_acknowledging_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import sqlite_recovery
+
+    store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
+    wake = review_event_wake_signal(store.path)
+    before = wake.generation()
+    monkeypatch.setattr(sqlite_recovery, "recover_sqlite_evidence_notice", lambda *args, **kwargs: (True, None))
+
+    assert not sqlite_recovery.apply_sqlite_evidence_recovery(
+        store, store.guard_home, "native_guard_store_sqlite_corrupt", None, accept_healthy=False
+    )
+    assert wake.generation() == before + 1
+
+
 @pytest.mark.parametrize("replaced", [False, True])
 def test_native_recovery_reconciles_a_lost_reply(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replaced: bool
