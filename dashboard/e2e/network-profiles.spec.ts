@@ -311,7 +311,7 @@ test("leaving for Cloud consent resumes the preview without creating a profile",
   expect(actions).toEqual(["list", "list"]);
 });
 
-for (const retry of ["Refresh profiles", "Continue with Guard Cloud", "Check alpha access"])
+for (const retry of ["Refresh profiles", "Continue with Guard Cloud", "Check alpha access", "Check availability"])
 for (const changed of [false, true]) test(`${retry} rechecks a pending profile before resubmission (changed=${changed})`, async ({ page }) => {
   await openNetwork(page, "manual");
   await mockConsent(page);
@@ -322,6 +322,7 @@ for (const changed of [false, true]) test(`${retry} rechecks a pending profile b
       writes.push(input);
       const consent = retry === "Continue with Guard Cloud";
       const error = consent ? "network_consent_required" : retry === "Refresh profiles" ? "network_authorization_unavailable"
+        : retry === "Check availability" ? "broker_network_unavailable"
         : changed ? "alpha_capability_unavailable" : "alpha_capability_invalid";
       if (writes.length === 1) return route.fulfill({ status: consent ? 401 : 503, json: { error } });
     }
@@ -336,8 +337,9 @@ for (const changed of [false, true]) test(`${retry} rechecks a pending profile b
   const field = panel.getByLabel("Work name");
   await field.fill("Planning");
   await field.press("Enter");
-  if (retry === "Check alpha access") {
-    await expect(panel.getByRole("alert")).toContainText("renew access for this build");
+  if (retry === "Check alpha access" || retry === "Check availability") {
+    await expect(panel.getByRole("alert")).toContainText(retry === "Check availability"
+      ? "Clusters service is unavailable" : "renew access for this build");
     await page.evaluate(switchTabs);
     await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
   }

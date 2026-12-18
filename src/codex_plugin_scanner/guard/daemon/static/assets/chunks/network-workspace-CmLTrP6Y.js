@@ -550,10 +550,12 @@ class NetworkConsentRequired extends Error {
 }
 class NetworkAuthorizationUnavailable extends Error {
 }
-class NetworkAlphaAccessRequired extends Error {
-  constructor() {
-    super("This device needs current Clusters alpha access. Ask your alpha administrator to renew access for this build, then try again.");
+class NetworkAccessError extends Error {
+  constructor(reason) {
+    super(reason === "service" ? "The Clusters service is unavailable. Try again later. If this continues, ask your administrator to check service access for this build." : "This device needs current Clusters alpha access. Ask your alpha administrator to renew access for this build, then try again.");
+    this.reason = reason;
   }
+  reason;
 }
 class NetworkSelectionChanged extends Error {
 }
@@ -571,7 +573,8 @@ async function enrollmentRequest(action, payload) {
   const reason = (await response.json().catch(() => null))?.error;
   if (reason === "network_consent_required") throw new NetworkConsentRequired();
   if (reason === "network_authorization_unavailable") throw new NetworkAuthorizationUnavailable();
-  if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAlphaAccessRequired();
+  if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAccessError("alpha");
+  if (reason === "broker_network_unavailable") throw new NetworkAccessError("service");
   if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
   if (reason === "network_run_ended") throw new NetworkRunEnded();
   if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();
@@ -1617,7 +1620,7 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
     }).catch((reason) => {
       if (!current) return;
       setLookupFailed(true);
-      if (reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired) failure(reason);
+      if (reason instanceof NetworkConsentRequired || reason instanceof NetworkAccessError) failure(reason);
       else setError(lookupError);
     });
     return () => {
@@ -1974,7 +1977,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
     if (reason instanceof NetworkConsentRequired) {
       setNeedsConsent(true);
       setError("Choose Clusters when you connect Guard Cloud. You’ll confirm any fee separately.");
-    } else if (reason instanceof NetworkAlphaAccessRequired) {
+    } else if (reason instanceof NetworkAccessError) {
       setError(reason.message);
     } else if (reason instanceof NetworkSelectionChanged) {
       setError("Check your Cloud workspace and the selected agent. Guard could not verify this registration.");
@@ -2231,7 +2234,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
         await findReplacement(version);
         return;
       }
-      const accessChanged = reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired;
+      const accessChanged = reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired || reason instanceof NetworkAccessError;
       if (accessChanged) {
         if (profileScope) setName("");
         setSaved(void 0);
@@ -2829,7 +2832,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     return () => onInviteSetup(false);
   }, [pending, onInviteSetup]);
   reactExports.useEffect(() => {
-    if (consent || error instanceof NetworkAlphaAccessRequired) return;
+    if (consent || error instanceof NetworkAccessError) return;
     const hide = () => {
       if (document.hidden) close();
     };
@@ -2873,7 +2876,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     } catch (reason) {
       if (ticket !== generation.current) return;
       setPage(void 0);
-      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable || reason instanceof NetworkAlphaAccessRequired) && "name" in input) resume.current = input;
+      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable || reason instanceof NetworkAccessError) && "name" in input) resume.current = input;
       if (reason instanceof NetworkConsentRequired) {
         setConsent(true);
         return;
@@ -2882,7 +2885,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
         setEdit(void 0);
         setName(void 0);
       }
-      if (reason instanceof NetworkAlphaAccessRequired) setError(reason);
+      if (reason instanceof NetworkAccessError) setError(reason);
       else if (reason instanceof NetworkAuthorizationUnavailable) {
         setError("Guard couldn’t verify your sign-in. Check your connection, unlock your device if needed, then refresh profiles.");
       } else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
@@ -2912,7 +2915,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
       consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void run() }),
       error && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: typeof error === "string" ? error : error.message }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void run(), children: error instanceof NetworkAlphaAccessRequired ? "Check alpha access" : "Refresh profiles" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void run(), children: typeof error === "string" ? "Refresh profiles" : error.reason === "service" ? "Check availability" : "Check alpha access" })
       ] }),
       page && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-slate-600", children: [

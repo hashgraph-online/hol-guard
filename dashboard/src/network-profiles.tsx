@@ -5,7 +5,7 @@ import { ActionButton } from "./approval-center-primitives";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { ProfileDevices } from "./network-profile-devices";
 import { profileLabels } from "./network-choice-labels";
-import { deviceProfiles, NetworkAlphaAccessRequired, NetworkAuthorizationUnavailable, NetworkConsentRequired,
+import { deviceProfiles, NetworkAccessError, NetworkAuthorizationUnavailable, NetworkConsentRequired,
   type DeviceProfilePage, type ProfileAction } from "./network-enrollment-api";
 
 // A missing snapshot during reconnect is not a sign-out. Keep the last known
@@ -39,7 +39,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   const returnFocus = useRef<HTMLButtonElement | HTMLAnchorElement | null>(null);
   const resultNotice = useRef<HTMLParagraphElement>(null);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | NetworkAlphaAccessRequired>("");
+  const [error, setError] = useState<string | NetworkAccessError>("");
   const [consent, setConsent] = useState(false);
   const [notice, setNotice] = useState("");
   const generation = useRef(0);
@@ -91,9 +91,8 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
     return () => onInviteSetup(false);
   }, [pending, onInviteSetup]);
   useEffect(() => {
-    // Both recovery screens hide the profile list and draft. Let the user
-    // switch tabs to sign in or request renewal before rechecking scope.
-    if (consent || error instanceof NetworkAlphaAccessRequired) return;
+    // Access errors hide the list and draft until we recheck the account.
+    if (consent || error instanceof NetworkAccessError) return;
     const hide = () => { if (document.hidden) close(); };
     document.addEventListener("visibilitychange", hide);
     return () => document.removeEventListener("visibilitychange", hide);
@@ -143,7 +142,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
     } catch (reason) {
       if (ticket !== generation.current) return;
       setPage(undefined);
-      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable || reason instanceof NetworkAlphaAccessRequired)
+      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable || reason instanceof NetworkAccessError)
         && "name" in input) resume.current = input;
       if (reason instanceof NetworkConsentRequired) {
         setConsent(true);
@@ -153,7 +152,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
         setEdit(undefined);
         setName(undefined);
       }
-      if (reason instanceof NetworkAlphaAccessRequired) setError(reason);
+      if (reason instanceof NetworkAccessError) setError(reason);
       else if (reason instanceof NetworkAuthorizationUnavailable) {
         setError("Guard couldn’t verify your sign-in. Check your connection, unlock your device if needed, then refresh profiles.");
       }
@@ -190,7 +189,8 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
       {error && <>
         <p role="alert">{typeof error === "string" ? error : error.message}</p>
         <ActionButton variant="quiet" onClick={() => void run()}>
-          {error instanceof NetworkAlphaAccessRequired ? "Check alpha access" : "Refresh profiles"}
+          {typeof error === "string" ? "Refresh profiles" :
+            error.reason === "service" ? "Check availability" : "Check alpha access"}
         </ActionButton>
       </>}
       {page && <>

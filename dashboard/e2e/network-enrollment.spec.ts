@@ -112,7 +112,7 @@ test("Swarm offers enrollment only for managed runs and keeps the selection on d
   }
 });
 
-test("missing or expired alpha access preserves the draft without another sign-in or purchase", async ({ page }) => {
+test("missing alpha access or unavailable service preserves the draft without another sign-in or purchase", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page);
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
@@ -120,10 +120,11 @@ test("missing or expired alpha access preserves the draft without another sign-i
   await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name").fill("Research");
   const quote = panel.getByRole("button", { name: "Get registration quote" });
-  for (const error of ["alpha_capability_unavailable", "alpha_capability_invalid"]) {
+  for (const error of ["alpha_capability_unavailable", "alpha_capability_invalid", "broker_network_unavailable"]) {
     await page.route("**/broker/quote", route => route.fulfill({ status: 503, json: { error } }), { times: 1 });
     await quote.click();
-    await expect(panel.getByRole("alert")).toContainText("renew access for this build");
+    await expect(panel.getByRole("alert")).toContainText(error === "broker_network_unavailable"
+      ? "Clusters service is unavailable" : "renew access for this build");
     await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
     await expect(panel.getByLabel("Agent name")).toHaveValue("Research");
     expect(calls).toEqual([]);
