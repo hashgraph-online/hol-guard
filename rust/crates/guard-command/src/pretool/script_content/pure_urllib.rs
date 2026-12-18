@@ -49,12 +49,15 @@ static SOCKET_PURE_USE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// `from socket import inet_pton, AF_INET6`, also in parentheses across
-/// lines, with only pure names and no alias, at the start of a line (indented
-/// in a `try:` block too) or after `;` or the `:` of an inline block.
+/// lines with comments, with only pure names and no alias, at the start of a
+/// line (indented in a `try:` block too) or after `;` or the `:` of an
+/// inline block.
 static SOCKET_PURE_FROM: LazyLock<Regex> = LazyLock::new(|| {
     let name = format!("(?:{PURE_SOCKET_CALLS}|{PURE_SOCKET_CONSTANTS})");
+    // Space, line breaks and `# ...` comments inside the parentheses.
+    let gap = r"(?:\s|#[^\n]*)*";
     Regex::new(&format!(
-        r"(?m)((?:^|[;:])[ \t]*from[ \t]+)socket([ \t]+import[ \t]+(?:{name}(?:[ \t]*,[ \t]*{name})*|\(\s*{name}(?:\s*,\s*{name})*\s*,?\s*\))[ \t]*(?:$|;|#))"
+        r"(?m)((?:^|[;:])[ \t]*from[ \t]+)socket([ \t]+import[ \t]+(?:{name}(?:[ \t]*,[ \t]*{name})*|\({gap}{name}(?:{gap},{gap}{name})*{gap},?{gap}\))[ \t]*(?:$|;|#))"
     ))
     .unwrap()
 });

@@ -168,6 +168,7 @@ fn a_socket_used_only_for_address_helpers_names_no_client() {
         "import socket\nfamily = socket.AF_UNSPEC  # any family\n",
         "import socket\nprint(socket.inet_pton (socket.AF_INET6, '::1'))\n",
         "from socket import inet_aton\nsocket_timeout = 1\nprint(inet_aton('127.0.0.1'))\n",
+        "\"\"\"Parse addresses.\"\"\"\nfrom socket import (\n    inet_aton,  # IPv4 parser\n)\nprint(inet_aton('127.0.0.1'))\n",
         "from socket import inet_aton\nprint(inet_aton ('127.0.0.1'))\n",
     ] {
         assert!(!python_network(code), "{code:?}");
