@@ -388,6 +388,7 @@ impl LocalMlsGroup {
 }
 
 mod invitation;
+mod invite_delivery;
 #[path = "agent_network_mls_membership.rs"]
 mod membership;
 

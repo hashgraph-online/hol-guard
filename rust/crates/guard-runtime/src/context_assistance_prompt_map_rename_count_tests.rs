@@ -64,10 +64,11 @@ fn a_partial_rename_list_counts_the_files_left_out() {
     );
 }
 
-/// A file read whose lines all miss the list's limit is counted among the
-/// files left out, not among the files listed.
+/// One file naming the old name on more lines than the list holds no longer
+/// pushes the other files out: they keep their lines, the busy file gives up
+/// the room they need, and the title counts both files as listed.
 #[test]
-fn a_file_cut_by_the_line_limit_counts_as_left_out() {
+fn a_busy_file_leaves_the_other_files_their_rename_lines() {
     let big = "def _old_name():\n    return 1\n".to_owned() + &"_old_name()\n".repeat(60);
     let list = files(&[
         ("src/core.py", big.as_str()),
@@ -96,12 +97,17 @@ fn a_file_cut_by_the_line_limit_counts_as_left_out() {
         .text;
     assert!(
         text.contains(
-            "Lines naming `_old_name` in 1 of the 3 project files holding it; \
-             the other 2 also need the rename:"
+            "Lines naming `_old_name` in 2 of the 3 project files holding it; \
+             the other 1 also need the rename:"
         ),
         "{text}"
     );
-    assert!(!text.contains("tests/test_core.py:2:"), "{text}");
+    assert!(
+        text.contains("tests/test_core.py:2:    assert _old_name() == 1"),
+        "{text}"
+    );
+    assert!(text.contains("src/core.py:40:_old_name()"), "{text}");
+    assert!(!text.contains("src/core.py:41:"), "{text}");
 }
 
 /// A rename title counts its rows before the note is rendered. A quoted row's

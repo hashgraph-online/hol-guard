@@ -13,6 +13,7 @@
 //! - `guard_cli_command`, `daemon_start_command` build the isolated fallback
 //!   commands, `hook_environment` keeps the allowlisted part of an environment, `private_runtime_cwd` validates a manifest directory and
 //!   `system_executable` names a Windows System32 program.
+//! - `check_survivors` confirms which previously reported POSIX processes have exited.
 //!
 //! The answer is one JSON object on stdout; a failure is `{"error": "..."}`.
 
@@ -94,6 +95,9 @@ enum Request {
     },
     SystemExecutable {
         filename: String,
+    },
+    CheckSurvivors {
+        pids: Vec<u32>,
     },
     /// Put a running process (the caller's own bootstrap) in a kill-on-close
     /// job this holder owns. The answer line is written once the process is
@@ -269,7 +273,18 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
             Ok(path) => json!({ "path": path.to_string_lossy() }),
             Err(message) => json!({ "error": message }),
         },
+        Request::CheckSurvivors { pids } => json!({
+            "stopped": pids.into_iter().filter(|pid| survivor_stopped(*pid)).collect::<Vec<_>>(),
+        }),
     }
+}
+
+fn survivor_stopped(pid: u32) -> bool {
+    // The existing quarantine only confirms survivors on POSIX. Keep the
+    // Windows latch set when the original Job Object can no longer be queried.
+    cfg!(unix)
+        && (1..=i32::MAX as u32).contains(&pid)
+        && crate::resident_process_identity::process_is_definitively_gone(pid) == Ok(true)
 }
 
 #[cfg(windows)]

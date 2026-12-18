@@ -35,6 +35,23 @@ def test_request_codec_classification_does_not_allow_archive_io(path, operation,
 
 
 @pytest.mark.parametrize(
+    ("operation", "category"),
+    [
+        ("process.stdout.read()", "transport_reply"),
+        ("json.loads(payload)", "transport_reply"),
+        ("file.read()", "unclassified_python_io"),
+        ("Path(source).read_bytes()", "unclassified_python_io"),
+    ],
+)
+def test_launcher_reply_classification_does_not_allow_file_io(operation: str, category: str) -> None:
+    path = "src/codex_plugin_scanner/guard/hook_launcher_transport.py"
+    tree = ast.parse(f"def reply(process, payload, file, source):\n    return {operation}\n")
+    (record,) = MODULE._functions(tree, path)
+
+    assert [observation.category for observation in MODULE._observations(record)] == [category]
+
+
+@pytest.mark.parametrize(
     ("source", "category"),
     [
         ("event_file", "unclassified_python_io"),
