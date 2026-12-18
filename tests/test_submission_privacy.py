@@ -170,6 +170,33 @@ def test_public_project_details_survive_projection():
     assert public_label("Outils de sécurité") == "Outils de sécurité"
     url = "https://github.com/example/password-manager/tree/main/skills"
     assert public_link(url) == url
+    assert public_link("https://docs.example.org/plugin") == "https://docs.example.org/plugin"
+    pinned = url + "/" + "0123456789abcdef" * 4
+    assert public_link(pinned) == pinned
+
+
+@pytest.mark.parametrize(
+    "suffix", ["svc", "svc.cluster", "intranet", "test", "invalid", "example", "localdomain", "private"]
+)
+def test_internal_destinations_are_not_display_text_or_links(suffix):
+    host = f"marker.{suffix}"
+    assert not public_label(f"See {host} for more")
+    assert not public_link(f"https://{host}./repo")
+    assert not public_link(f"https://{host}:443/repo")
+
+
+@pytest.mark.parametrize("name", ["sk-learn", "npm_tools", "sk-tools", "sk_helper", "AkiaTools"])
+def test_repository_prefixes_preserve_submission_links(tmp_path, name):
+    _sample(tmp_path)
+    result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+    repo = f"example/{name}"
+    url = f"https://github.com/{repo}"
+    workflow = f"{url}/actions/runs/123"
+    metadata = SubmissionMetadata(name, url, "Example", "Example", "Tools")
+    payload = build_submission_payload(metadata, result, source_repository=repo, workflow_url=workflow)
+    assert payload["sourceRepository"] == repo
+    assert payload["pluginUrl"] == url
+    assert payload["workflowUrl"] == workflow
 
 
 @pytest.mark.parametrize(
@@ -189,6 +216,17 @@ def test_public_project_details_survive_projection():
         "ya29." + "s" * 48,
         "CI_" + "ghp_" + "s" * 36,
         "release-" + "glpat-ab_" + "s" * 17,
+        "glpat-" + "s" * 9 + "_" + "s" * 10,
+        "sk-" + "s" * 24,
+        "sk_live_" + "s" * 24,
+        "npm_" + "s" * 36,
+        "AKIA" + "A" * 16,
+        "ASIA" + "A" * 16,
+        *(
+            prefix + "s" * 24
+            for prefix in ("gldt-", "glrt-", "GR1348941", "shpat_", "rk_live_", "dckr_pat_", "AIza", "xox-")
+        ),
+        "unknown_" + "ABCDEF1234567890ghijklmn" * 2,
     ],
 )
 def test_credentials_do_not_reach_public_exports(tmp_path, credential):
@@ -214,6 +252,8 @@ def test_credentials_do_not_reach_public_exports(tmp_path, credential):
         "A basic configuration helper",
         "Basic: A configuration helper",
         "Basic: Setup",
+        "Basic: pre-Open",
+        "Basic Open source",
         "Basic: DocumentationHelper",
         "Basic : " + "s" * 20,
         "pypi-package-manager",
