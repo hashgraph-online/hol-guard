@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use super::super::FatalAcknowledgement;
 use crate::hook_evidence_store_gate::{try_exclusive_storage_gate, QUARANTINE_PENDING_FILE};
 use crate::hook_evidence_writer_op::{
-    acknowledge_current_drained_fatal, drained_fatal, replace_recovered_store_key,
+    acknowledge_current_drained_fatal, drained_fatal, refresh_corrupt_store_key,
 };
 use crate::local_store_read::STORE_FILE_NAME;
 use crate::policy_store::{policy_store_direct_lane::DirectLaneBinding, PolicySnapshotStore};
@@ -127,11 +127,14 @@ pub(super) fn recover_authorized<'a>(
                 return false;
             };
             if current != previous
-                && (repaired_here() || matches_recovered_replacement(database, previous))
+                && (repaired_here()
+                    || RecoveredStore::from_key(previous)
+                        .is_some_and(|original| original.matches(database))
+                    || matches_recovered_replacement(database, previous))
             {
                 // Give the newly observed failure its own ID so an old
                 // acknowledgement cannot clear it.
-                replace_recovered_store_key(home, &expected.id, current);
+                refresh_corrupt_store_key(home, &expected.id, current);
             }
             false
         },

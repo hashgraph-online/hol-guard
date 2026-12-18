@@ -146,7 +146,7 @@ impl StoreFatalSignal {
         }
     }
 
-    pub(super) fn replace_recovered_store_key(&self, id: &str, key: String) {
+    pub(super) fn refresh_corrupt_store_key(&self, id: &str, key: String) {
         let mut slot = self
             .0
             .lock()

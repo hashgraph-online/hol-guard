@@ -143,7 +143,16 @@ fn resident_acknowledges_a_replacement_verified_by_another_recovery_worker() {
 
 #[test]
 fn a_corrupt_replacement_gets_a_fresh_failure_and_is_repaired() {
-    let fixture = managed_fixture("evidence-store-failed-replacement");
+    verify_newly_observed_corruption("evidence-store-failed-replacement", true);
+}
+
+#[test]
+fn corruption_refreshes_a_stale_key_for_the_original_file() {
+    verify_newly_observed_corruption("evidence-store-modified-original", false);
+}
+
+fn verify_newly_observed_corruption(fixture_name: &str, replace_first: bool) {
+    let fixture = managed_fixture(fixture_name);
     let _lease = bind(&fixture, FIRST);
     write_ack(&fixture, FIRST);
     let store = &fixture.store;
@@ -156,20 +165,22 @@ fn a_corrupt_replacement_gets_a_fresh_failure_and_is_repaired() {
         epoch: store.direct_evidence().epoch.clone(),
         id: fatal["id"].as_str().unwrap().to_owned(),
     };
-    let proof = recover_evidence_store_identity(
-        &home.canonicalize().unwrap(),
-        fatal["code"].as_str().unwrap(),
-        fatal["store_key"].as_str().unwrap(),
-        Duration::from_secs(5),
-    )
-    .unwrap();
-    fs::write(&database, [b'z'; 4096]).unwrap();
-    let (_, completion) = mpsc::channel();
-    let mut recovery = Some(Recovery {
-        id: expected.id.clone(),
-        completion,
-        repaired: Some(proof),
+    let mut recovery = replace_first.then(|| {
+        let proof = recover_evidence_store_identity(
+            &home.canonicalize().unwrap(),
+            fatal["code"].as_str().unwrap(),
+            fatal["store_key"].as_str().unwrap(),
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        let (_, completion) = mpsc::channel();
+        Recovery {
+            id: expected.id.clone(),
+            completion,
+            repaired: Some(proof),
+        }
     });
+    fs::write(&database, [b'z'; 8192]).unwrap();
     assert!(matches!(
         check_and_recover(
             store,
