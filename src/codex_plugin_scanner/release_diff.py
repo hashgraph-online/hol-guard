@@ -190,13 +190,13 @@ def _side(
     findings = budget.sequence(_finding_rows(payload)) if with_findings else None
     evidence, permit_public_projection = _evidence(u.get("evidence"), budget)
     snapshot = _mapping(u.get("capabilitySnapshot"))
-    declared = budget.sequence(snapshot.get("declared"))
-    observed = budget.sequence(snapshot.get("observed"))
     public_labels = None
     public_observed = None
-    if permit_public_projection and declared is not None and observed is not None and valid_snapshot(snapshot):
-        public_labels = sorted(set(cast(list[str], declared)))
-        public_observed = cast(list[str], observed)
+    if permit_public_projection and valid_snapshot(snapshot):
+        declared = cast(list[str], snapshot["declared"])
+        public_observed = cast(list[str], snapshot["observed"])
+        budget.take(len(declared) + len(public_observed))
+        public_labels = sorted(set(declared))
     return (
         {
             "artifact": identity,

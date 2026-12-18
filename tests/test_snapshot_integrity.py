@@ -18,6 +18,8 @@ from tests.release_diff_fixture import release_payload, snapshot
         {"digest": "0" * 64},
         {"digest": None},
         {"declared": [None]},
+        {"declared": ["tools:search"] * 4097},
+        {"observed": ["capability:tools"] * 4097},
         {"stdioDiscoveryVerified": False},
     ],
 )
