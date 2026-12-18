@@ -1,6 +1,5 @@
 //! Ordered evidence from settled hooks, independent of their response waiters.
 
-use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread;
@@ -117,7 +116,7 @@ fn dispatch_call(
                 let _ = library_call(resident, guard_home, current, timeout);
                 return;
             }
-            writer::Outcome::Recover(fatal) => recover(guard_home, writer, fatal, timeout),
+            writer::Outcome::Recover(fatal) => writer.recover(fatal, timeout),
             writer::Outcome::Complete => {}
             writer::Outcome::Split(_) => unreachable!("receipt has no activity"),
         }
@@ -131,18 +130,8 @@ fn dispatch_call(
             let _ = library_call(resident, guard_home, current, timeout);
         }
         writer::Outcome::Complete => {}
-        writer::Outcome::Recover(fatal) => recover(guard_home, writer, fatal, timeout),
+        writer::Outcome::Recover(fatal) => writer.recover(fatal, timeout),
         writer::Outcome::Split(_) => unreachable!("activity has no receipt"),
-    }
-}
-
-fn recover(guard_home: &str, writer: &mut writer::Writer, fatal: writer::Fatal, timeout: Duration) {
-    if crate::sqlite_store_probe::recover_evidence_store(
-        Path::new(guard_home),
-        &fatal.code,
-        timeout,
-    ) {
-        writer.acknowledge(fatal.id);
     }
 }
 

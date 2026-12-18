@@ -1,7 +1,10 @@
 //! Submit settled daemon evidence to the native resident.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, LazyLock, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -16,6 +19,28 @@ use crate::package_authority_op::request_digest_with_limit;
 
 const WRITER_TIMEOUT: Duration = Duration::from_secs(5);
 static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
+static RECOVERING_HOMES: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
+struct RecoveryLease(PathBuf);
+
+impl RecoveryLease {
+    fn acquire(home: &Path) -> Option<Self> {
+        RECOVERING_HOMES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(home.to_owned())
+            .then(|| Self(home.to_owned()))
+    }
+}
+
+impl Drop for RecoveryLease {
+    fn drop(&mut self) {
+        RECOVERING_HOMES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.0);
+    }
+}
 
 #[derive(Deserialize)]
 pub(super) struct Fatal {
@@ -37,6 +62,7 @@ pub(super) struct Writer {
     guard_home: String,
     source: String,
     fatal_ack: Option<String>,
+    recovery: Option<mpsc::Receiver<Option<String>>>,
 }
 
 impl Writer {
@@ -45,17 +71,66 @@ impl Writer {
             guard_home: guard_home.to_owned(),
             source: source.to_owned(),
             fatal_ack: None,
+            recovery: None,
         }
     }
 
-    pub(super) fn acknowledge(&mut self, id: String) {
-        self.fatal_ack = Some(id);
+    pub(super) fn recover(&mut self, fatal: Fatal, timeout: Duration) {
+        self.recover_with(
+            fatal,
+            timeout,
+            crate::sqlite_store_probe::recover_evidence_store,
+        );
+    }
+
+    fn recover_with(
+        &mut self,
+        fatal: Fatal,
+        timeout: Duration,
+        recover: impl FnOnce(&Path, &str, Duration) -> bool + Send + 'static,
+    ) {
+        self.poll_recovery();
+        if self.recovery.is_some() || self.fatal_ack.as_ref() == Some(&fatal.id) {
+            return;
+        }
+        let Some(lease) = RecoveryLease::acquire(Path::new(&self.guard_home)) else {
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        // Storage can stall inside an OS call. Never wait for it in the
+        // evidence drain, and keep the lease across dispatcher replacement.
+        if thread::Builder::new()
+            .name("guard-evidence-recovery".to_owned())
+            .spawn(move || {
+                let ack = recover(&lease.0, &fatal.code, timeout).then_some(fatal.id);
+                drop(lease);
+                let _ = sender.send(ack);
+            })
+            .is_ok()
+        {
+            self.recovery = Some(receiver);
+        }
+    }
+
+    fn poll_recovery(&mut self) {
+        let Some(recovery) = &self.recovery else {
+            return;
+        };
+        match recovery.try_recv() {
+            Ok(ack) => {
+                self.fatal_ack = ack;
+                self.recovery = None;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => self.recovery = None,
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
     }
 
     pub(super) fn submit(&mut self, call: &[u8]) -> Outcome {
         let Some(action) = action(call) else {
             return Outcome::Forward;
         };
+        self.poll_recovery();
         let request = HookEvidenceWriterRequestV1 {
             schema: HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA.to_owned(),
             request_id: format!(
@@ -237,12 +312,65 @@ mod tests {
             id: "fatal-fixture".to_owned(),
             code: "native_guard_store_sqlite_corrupt".to_owned(),
         };
-        super::super::recover(home_text, &mut writer, fatal(), WRITER_TIMEOUT);
-        assert_eq!(writer.fatal_ack, None);
+        writer.recover(fatal(), WRITER_TIMEOUT);
+        assert_eq!(finish_recovery(&mut writer), None);
 
         drop(crate::hook_evidence_store_gate::hold_storage_gate(&home, WRITER_TIMEOUT).unwrap());
-        super::super::recover(home_text, &mut writer, fatal(), WRITER_TIMEOUT);
-        assert_eq!(writer.fatal_ack.as_deref(), Some("fatal-fixture"));
+        writer.recover(fatal(), WRITER_TIMEOUT);
+        assert_eq!(
+            finish_recovery(&mut writer).as_deref(),
+            Some("fatal-fixture")
+        );
+    }
+
+    fn finish_recovery(writer: &mut Writer) -> Option<String> {
+        writer
+            .recovery
+            .take()
+            .unwrap()
+            .recv_timeout(super::super::DISPATCH_TIMEOUT)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_stalled_recovery_leaves_submissions_free_and_survives_dispatcher_replacement() {
+        let temporary = tempfile::tempdir().unwrap();
+        let home = temporary.path().to_str().unwrap();
+        let mut writer = Writer::new(home, "guard");
+        let fatal = || Fatal {
+            id: "fatal-fixture".to_owned(),
+            code: "native_guard_store_sqlite_corrupt".to_owned(),
+        };
+        let (release, blocked) = mpsc::channel();
+        let (finished, done) = mpsc::channel();
+        writer.recover_with(fatal(), WRITER_TIMEOUT, move |_, _, _| {
+            let recovered = blocked.recv().is_ok();
+            let _ = finished.send(());
+            recovered
+        });
+        let call = super::super::call_body(
+            "hook.dispatch_evidence",
+            &json!({"method": "submit_post_tool_activity", "fields": {
+                "harness": "codex", "event": "PostToolUse", "payload": {},
+            }}),
+        )
+        .unwrap();
+        assert!(matches!(writer.submit(&call), Outcome::Forward));
+        assert!(writer.fatal_ack.is_none());
+
+        let original = writer.recovery.take().unwrap();
+        drop(writer);
+        let mut replacement = Writer::new(home, "guard");
+        replacement.recover(fatal(), WRITER_TIMEOUT);
+        assert!(replacement.recovery.is_none());
+        release.send(()).unwrap();
+        done.recv_timeout(WRITER_TIMEOUT).unwrap();
+        assert_eq!(
+            original.recv_timeout(WRITER_TIMEOUT).unwrap().as_deref(),
+            Some("fatal-fixture")
+        );
+        replacement.recover_with(fatal(), WRITER_TIMEOUT, |_, _, _| false);
+        assert_eq!(finish_recovery(&mut replacement), None);
     }
 
     fn writer_action(method: &str, fields: Value) -> Value {
