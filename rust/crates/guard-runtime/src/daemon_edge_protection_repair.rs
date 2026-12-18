@@ -2,8 +2,8 @@
 //! time and says which checks it confirmed, which failed and why.
 //!
 //! The daemon decides the checks, their order, the containment confirmation
-//! retries, the per-check reasons and the reply. It repairs registration in
-//! the store directly and invokes the library for the remaining checks.
+//! retries, the per-check reasons and the reply. It repairs registration and
+//! command evidence directly and invokes the library for the remaining checks.
 //! An incomplete repair is written to the daemon log as
 //! `protection_repair_incomplete` with stable `check:reason` pairs.
 
@@ -14,7 +14,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
-use super::super::super::library::{self, CallError};
+use super::super::super::{
+    activity_repair,
+    library::{self, CallError},
+};
 use super::super::{NativeReads, ReadConfig};
 use super::DROPPED;
 
@@ -63,6 +66,7 @@ pub(super) fn protection_repair(
         "repair.containment_signals" => super::super::network::containment_repair_signals(config)
             .map_or_else(|| library::call(config, name, args), Ok),
         "repair.daemon_registration" => Ok(repair_daemon_registration(config, reads, port)),
+        "repair.decision_stream" => Ok(repair_command_evidence(config, reads)),
         "repair.harness_hooks" => repair_harness_hooks(config),
         _ => library::call(config, name, args),
     };
@@ -133,6 +137,16 @@ fn repair_daemon_registration(config: &ReadConfig, reads: &NativeReads, port: u6
         answer.ok()
     })();
     json!({"session_id": current, "expected": expected})
+}
+
+fn repair_command_evidence(config: &ReadConfig, reads: &NativeReads) -> Value {
+    let repair = || {
+        activity_repair::repair(config, reads)?;
+        let health = activity_repair::persistence_health(config, reads, config.busy_timeout_ms)?;
+        let active_error_count = health.get("active_error_count")?.as_u64()?;
+        Some(json!({"unavailable": false, "active_error_count": active_error_count}))
+    };
+    repair().unwrap_or_else(|| json!({"unavailable": true}))
 }
 
 fn run(

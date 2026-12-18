@@ -17,11 +17,11 @@ from typing import Any
 
 import pytest
 
+from ci.command_activity_wire import activity_wire
 from codex_plugin_scanner.guard import native_guard_store, store_review_event_outbox
 from codex_plugin_scanner.guard.runtime.command_activity_contract import CommandActivity
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_command_activity_maintenance import CommandActivityMaintenanceResult
-from codex_plugin_scanner.guard.store_command_activity_wire import activity_wire
 from tests import native_store_shims
 
 # pyright: reportAny=false, reportPrivateUsage=false, reportUnknownMemberType=false

@@ -1,8 +1,4 @@
-"""Wire shapes exchanged with the native resident for command activity.
-
-Python serializes its frozen dataclasses into the exact column values the
-resident binds. Nothing here recalculates a verdict or a persisted fact.
-"""
+"""Serialize test fixtures into the native resident's command-activity wire shape."""
 
 # pyright: reportAny=false
 
@@ -10,12 +6,12 @@ from __future__ import annotations
 
 from enum import Enum
 
-from .runtime.command_activity_contract import (
+from codex_plugin_scanner.guard.runtime.command_activity_contract import (
     CommandActivity,
     CommandActivityEvidence,
     CorrelationHandle,
 )
-from .runtime.command_shadow_evaluation import CommandShadowObservation
+from codex_plugin_scanner.guard.runtime.command_shadow_evaluation import CommandShadowObservation
 
 
 def handle_wire(handle: CorrelationHandle | None) -> dict[str, str] | None:
