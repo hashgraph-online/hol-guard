@@ -176,7 +176,8 @@ def test_a_runtime_without_the_scan_skips_it(
 def test_a_launcher_beyond_the_path_bound_is_still_read(tmp_path: Path) -> None:
     store, launcher = _cline_store(tmp_path, _FOREIGN)
     elsewhere = []
-    for index in range(reconciliation._MANIFEST_SCAN_MAX_PATHS + 4):
+    # The scan bounds the manifest walk to sixteen paths.
+    for index in range(20):
         extra = tmp_path / f"artifact-{index}"
         extra.write_text("x", encoding="utf-8")
         elsewhere.append(str(extra))
