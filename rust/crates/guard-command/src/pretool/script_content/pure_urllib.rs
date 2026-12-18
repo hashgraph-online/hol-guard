@@ -220,9 +220,18 @@ fn set_aside_pure_socket(code: &str) -> Cow<'_, str> {
         }
         renamed = next.into_owned();
     }
-    let renamed = SOCKET_PURE_USE.replace_all(&renamed, "${1}socket_pure.${2}");
+    // A match takes the character before `socket`, which may be the `(` that
+    // ended the previous call (`f(socket.AF_INET6)`), so each pass renames
+    // what the last one skipped.
+    for _ in 0..MAX_PASSES {
+        let next = SOCKET_PURE_USE.replace_all(&renamed, "${1}socket_pure.${2}");
+        if next == renamed {
+            break;
+        }
+        renamed = next.into_owned();
+    }
     match executable_text(&renamed) {
-        Some(left) if !SOCKET.is_match(&left) => renamed.into_owned().into(),
+        Some(left) if !SOCKET.is_match(&left) => renamed.into(),
         _ => code.into(),
     }
 }
