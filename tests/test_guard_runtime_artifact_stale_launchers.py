@@ -93,8 +93,7 @@ def test_a_runtime_without_a_repair_result_fails_closed(
     monkeypatch.setattr(native_install_facts, "install_facts", lambda *_args: {})
     monkeypatch.setattr(native_harness_client, "ask", lambda *_args, **_fields: {})
 
-    with pytest.raises(ValueError, match="invalid result"):
-        reconciliation.repair_failing_managed_harness_hooks(store, home_dir=tmp_path / "home")
+    assert reconciliation.repair_failing_managed_harness_hooks(store, home_dir=tmp_path / "home") == ((), ("cline",))
 
 
 def test_a_launcher_beyond_the_path_bound_is_still_read(tmp_path: Path) -> None:

@@ -75,8 +75,7 @@ def test_cursor_reconcile_reports_unsupported_runtime(tmp_path: Path, monkeypatc
     monkeypatch.setattr(native_managed_install, "ask_managed", unexpected_install)
     assert cursor_client.rebind_stale_cursor_hooks(ctx.guard_home, home_dir=ctx.home_dir) == {
         "rebound": False,
-        "reason": "cursor_hook_script_rebind_failed",
-        "error": "Native runtime does not support Cursor hook reconciliation",
+        "reason": "cursor_hook_reconciliation_unsupported",
     }
 
 
