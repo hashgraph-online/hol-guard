@@ -129,6 +129,7 @@ mod managed_install;
 mod managed_install_target;
 mod managed_record;
 mod managed_repair;
+pub(crate) use managed_repair::{reconcile_daemon_artifact, repair_daemon_hooks};
 mod managed_servers;
 mod managed_store;
 mod managed_update;
