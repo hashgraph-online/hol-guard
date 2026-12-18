@@ -152,8 +152,35 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 &quarantine_id,
                 &staged,
                 recovery_facts,
-                expected_stamp,
+                expected_stamp.map(quarantine::ExpectedStore::Stamp),
                 wait,
+            )?
+        }
+        (
+            "quarantine_fresh",
+            Some(guard_home),
+            None,
+            Some(quarantine_id),
+            Some(staged),
+            recovery_facts,
+            Some(expected_stamp),
+        ) => {
+            let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
+            let staged = absolute(&staged).ok_or_else(invalid)?;
+            if path != guard_home.join("guard.db")
+                || !crate::store_quarantine_forensics::quarantine_id_is_valid(&quarantine_id)
+            {
+                return Err(invalid());
+            }
+            let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
+            recovery_schema::stage(&guard_home, &staged)?;
+            quarantine::quarantine(
+                &guard_home,
+                &quarantine_id,
+                &staged,
+                recovery_facts,
+                Some(quarantine::ExpectedStore::Stamp(expected_stamp)),
+                deadline.saturating_duration_since(Instant::now()),
             )?
         }
         ("resume_recovery", Some(guard_home), None, None, None, None, None) => {
@@ -161,7 +188,8 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
             if path != guard_home.join("guard.db") {
                 return Err(invalid());
             }
-            quarantine::resume(&guard_home)?
+            let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
+            quarantine::resume(&guard_home, deadline)?
         }
         _ => return Err(invalid()),
     };
@@ -433,5 +461,11 @@ fn suffixed(path: &Path, suffix: &str) -> PathBuf {
 #[path = "sqlite_store_probe_tests.rs"]
 mod tests;
 
+#[path = "sqlite_store_evidence_recovery.rs"]
+mod evidence_recovery;
 #[path = "sqlite_store_quarantine.rs"]
 mod quarantine;
+pub(crate) use evidence_recovery::recover_evidence_store;
+pub(crate) use quarantine::file_key as evidence_store_key;
+#[path = "sqlite_store_recovery_schema.rs"]
+mod recovery_schema;

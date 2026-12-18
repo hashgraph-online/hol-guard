@@ -23,7 +23,7 @@ type Action = "admitted" | "rejected" | "reported";
 type Review = { packageId: string; digest: string; sender: string; epoch?: number | null };
 
 function projectLabel(scope: ContextWorkspaceScope) {
-  const app = scope.app === "dashboard" ? "Every app" : harnessDisplayName(scope.app);
+  const app = scope.app === "dashboard" ? "Project prompts" : harnessDisplayName(scope.app);
   return scope.workspace + " · " + (app === "Unknown app" ? scope.app : app);
 }
 

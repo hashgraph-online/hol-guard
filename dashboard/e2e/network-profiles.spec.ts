@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openNetwork, selection, confirmation, intent_id, runtimeId, uaid } from "./network-enrollment-fixtures";
+import { mockConsent, openNetwork, profileRetries, switchTabs, selection, confirmation, intent_id, runtimeId, uaid } from "./network-enrollment-fixtures";
 import { freeStateSnapshot } from "./fixture-states";
 
 const scope = "a".repeat(64);
@@ -105,6 +105,11 @@ for (const change of ["renamed", "unlinked", "replaced", "unavailable", "workspa
     await panel.getByRole("button", { name: "Get registration quote" }).click();
     await expect(panel.getByText(/publish “River”/)).toBeVisible();
     confirming = true;
+    await page.route("**/broker/pair", route => route.fulfill({ status: 503, json: { error: "broker_unavailable" } }), { times: 1 });
+    await panel.getByRole("button", { name: "Register for 7 credits" }).click();
+    await expect(panel.getByRole("alert")).toContainText("Clusters service is unavailable");
+    await expect(panel.getByText(/publish “River”/)).toBeVisible();
+    expect(calls).toEqual([]);
     await panel.getByRole("button", { name: "Register for 7 credits" }).click();
     await expect(panel.getByRole("alert")).toContainText("Choose your work name again");
     await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("");
@@ -171,28 +176,6 @@ test("work names stay private until a matching registration preview is confirmed
   await panel.getByRole("button", { name: "Register another agent" }).click();
   await expect(name).toHaveValue("");
 });
-
-function switchTabs() {
-  Object.defineProperty(document, "hidden", { configurable: true, value: true });
-  document.dispatchEvent(new Event("visibilitychange"));
-  Reflect.deleteProperty(document, "hidden");
-  document.dispatchEvent(new Event("visibilitychange"));
-}
-
-async function mockConsent(page: Page) {
-  await page.route("**/v1/cloud/connect", async route => {
-    if (route.request().method() !== "POST") {
-      return route.fulfill({ json: { connect_required: false, connect_flow: null } });
-    }
-    expect(route.request().postDataJSON()).toEqual({ network_enrollment: true });
-    await page.evaluate(switchTabs);
-    return route.fulfill({ status: 202, json: { connect_required: true, connect_flow: {
-      purpose: "network_enrollment", state: "running", browser_opened: true,
-      connect_url: "https://hol.org/guard/connect", poll_after_ms: 250,
-      authorize_url: "https://hol.org/api/guard/oauth/authorize?network_enrollment=on",
-    } } });
-  });
-}
 
 async function refreshRuntime(page: Page) {
   const response = page.waitForResponse(r => new URL(r.url()).pathname === "/v1/runtime");
@@ -311,22 +294,24 @@ test("leaving for Cloud consent resumes the preview without creating a profile",
   expect(actions).toEqual(["list", "list"]);
 });
 
-for (const retry of ["Refresh profiles", "Continue with Guard Cloud", "Check alpha access"])
-for (const changed of [false, true]) test(`${retry} rechecks a pending profile before resubmission (changed=${changed})`, async ({ page }) => {
+for (const [retry, initialError, changedError = initialError] of profileRetries)
+for (const outcome of ["unchanged", "changed", "created"]) test(`${retry} rechecks a pending profile after ${initialError} (${outcome})`, async ({ page }) => {
+  const changed = outcome === "changed";
   await openNetwork(page, "manual");
   await mockConsent(page);
   const writes: unknown[] = [];
-  await page.route("**/broker/pair", route => {
+  let hideDuringRetry = retry === "Check availability";
+  await page.route("**/broker/pair", async route => {
     const input = route.request().postDataJSON();
+    if (hideDuringRetry && input.action === "list" && writes.length) await page.evaluate(switchTabs, true);
     if (input.action === "create") {
       writes.push(input);
-      const consent = retry === "Continue with Guard Cloud";
-      const error = consent ? "network_consent_required" : retry === "Refresh profiles" ? "network_authorization_unavailable"
-        : changed ? "alpha_capability_unavailable" : "alpha_capability_invalid";
-      if (writes.length === 1) return route.fulfill({ status: consent ? 401 : 503, json: { error } });
+      const error = changed ? changedError : initialError;
+      if (writes.length === 1) return route.fulfill({ status: error === "network_consent_required" ? 401 : 503, json: { error } });
     }
     return route.fulfill({ json: { account, scope: writes.length && changed ? "b".repeat(64) : scope,
-      profiles: [profile, { ...profile, name: "Studio", isDefault: false, id: "2d3c00a1-0f17-4c53-b014-7c736a2ec84c" }] } });
+      profiles: [profile, { ...profile, name: writes.length && outcome === "created" ? "Planning" : "Studio",
+        isDefault: false, id: "2d3c00a1-0f17-4c53-b014-7c736a2ec84c" }] } });
   });
   const panel = page.getByRole("region", { name: "Device profiles" });
   await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
@@ -336,15 +321,26 @@ for (const changed of [false, true]) test(`${retry} rechecks a pending profile b
   const field = panel.getByLabel("Work name");
   await field.fill("Planning");
   await field.press("Enter");
-  if (retry === "Check alpha access") {
-    await expect(panel.getByRole("alert")).toContainText("renew access for this build");
+  if (retry === "Check alpha access" || retry === "Check availability") {
+    await expect(panel.getByRole("alert")).toContainText(retry === "Check availability"
+      ? "Clusters service is unavailable" : "renew access for this build");
     await page.evaluate(switchTabs);
     await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
   }
   await panel.getByRole("button", { name: retry }).click();
+  if (hideDuringRetry) {
+    hideDuringRetry = false;
+    await expect(panel.getByRole("alert")).toContainText("when you return");
+    await page.evaluate(switchTabs);
+    await panel.getByRole("button", { name: "Refresh profiles" }).click({ timeout: 3000 });
+  }
   await expect(panel.getByText("River")).toBeVisible();
   expect(writes).toHaveLength(1);
-  if (changed) {
+  if (outcome === "created") {
+    await expect(panel.getByRole("status")).toContainText("already exists");
+    await expect(field).toHaveCount(0);
+    await expect(add).toBeEnabled();
+  } else if (changed) {
     await add.click();
     await expect(field).toHaveValue("");
   } else {

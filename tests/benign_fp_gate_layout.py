@@ -164,6 +164,8 @@ class BenignFixture:
             # A folder that only holds checkouts: no project marker of its own.
             "code_folder": self.home / "Code",
             "org_app": self.org / "app-portal",
+            # The Gauntlet workspace's batch sources, for its rename loops.
+            "batch_rename": self.home / "Code" / "batch-rename",
             # The docs folder of a sibling checkout whose design folder commits a design tool's dot-folder.
             "docs_site_docs": self.org / "docs-site" / "docs",
             # The same checkout's tools, one with a project `.config` folder.

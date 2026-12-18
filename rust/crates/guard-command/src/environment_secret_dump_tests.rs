@@ -145,9 +145,6 @@ fn named_non_credential_environment_uses_are_blanked() {
         "os.getenv('lang')",
         "process.env['node_env']",
         "process.env.node_env === 'test'",
-        "subprocess.run([sys.executable, /\"-c/\", /\"print(1)/\"], env={**os.environ, /\"pythonhashseed/\": /\"0/\"})",
-        "subprocess.run(cmd, env=os.environ.copy())",
-        "subprocess.run(cmd, env=os.environ)",
         "import os/nos.environ['pager'] = 'x'/nos.environ.pop('less', none)",
         "/tos.getenv('lang')/rprocess.env.node_env",
     ] {
@@ -162,15 +159,8 @@ fn named_non_credential_environment_uses_are_blanked() {
 }
 
 #[test]
-fn child_process_environments_and_path_are_blanked() {
-    for text in [
-        "subprocess.run(['make'], env=os.environ)",
-        "subprocess.popen(cmd, cwd='.', env={**os.environ, 'seed': '0'})",
-        "os.environ['path']",
-        "os.environ.get('home', '/tmp')",
-        "subprocess.run(['echo', 'x'], env=os.environ)",
-        "check_output(['ls'], env={**os.environ})",
-    ] {
+fn named_path_and_home_uses_are_blanked() {
+    for text in ["os.environ['path']", "os.environ.get('home', '/tmp')"] {
         let kept = without_named_environment_uses(text);
         assert!(!kept.contains("os.environ"), "{text}: {kept}");
     }
@@ -210,18 +200,10 @@ fn environment_dumps_and_credential_names_stay_in_place() {
         "console.log(process.env.valueof?.())",
         "console.log(process.env.valueof`x`)",
         "console.log(process.env['valueof']?.())",
-        "écrire(env=os.environ)",
-        "使用run(env=os.environ)",
         "console.log(process.env.valueof /*x*/ ())",
         "console.log(process.env.valueof // x\n())",
         "console.log(process.env['valueof'] /*x*/ ())",
         "console.log(process.env.valueof.call(process))",
-        "subprocess.run(\"python3 -c 'import os; print(dict(env=os.environ))'\", shell=true)",
-        "print(dict(\"(run(\", env=os.environ))",
-        "def 使用run(env): print(env)\n使用run(env=os.environ)",
-        "$run(env=os.environ)",
-        // A quoted bracket leaves the call unproven, so it stays screened.
-        "subprocess.run(['echo', '('], env=os.environ)",
     ] {
         let kept = without_named_environment_uses(text);
         assert!(

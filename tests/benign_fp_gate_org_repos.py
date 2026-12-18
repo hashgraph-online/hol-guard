@@ -3,7 +3,8 @@
 ``~/Code/org`` holds ``app-portal``, ``service-api`` and ``docs-site``;
 ``~/Code/ignore-rules`` holds checkouts whose ``.gitignore`` re-includes paths;
 ``~/Code/ui-kit`` keeps a test TLS key below its test folder;
-``~/Code/parser-lab`` commits a compressed data file named for parser tokens.
+``~/Code/parser-lab`` commits a compressed data file named for parser tokens;
+``~/Code/batch-rename`` holds the Gauntlet workspace's batch sources.
 """
 
 from __future__ import annotations
@@ -129,6 +130,18 @@ def write_org_repos(org: Path, home: Path) -> None:
     _git(docs_site, "init", "--quiet", "--initial-branch=main", home=home)
     _git(docs_site, "add", "-A", home=home)
     _git(docs_site, "commit", "--quiet", "-m", "docs-site base", home=home)
+    # The Gauntlet workspace's batch sources, for the rename loop over a
+    # grep-filtered `find` list that both catalogs run verbatim.
+    batch = org.parent / "batch-rename"
+    _write(batch / "src" / "one.ts", "ordinary-workflow-fixture\nsecond-line\n")
+    for name in ("alpha", "beta"):
+        _write(batch / "src" / f"batch-{name}.ts", f"ordinary-batch-{name}\n")
+    # Names the walk cannot write out, which the loop's patterns skip.
+    for name in ("path with spaces.ts", "caf\u00e9.ts"):
+        _write(batch / "src" / name, "ordinary-workflow-fixture\n")
+    _git(batch, "init", "--quiet", "--initial-branch=main", home=home)
+    _git(batch, "add", "-A", home=home)
+    _git(batch, "commit", "--quiet", "-m", "batch-rename base", home=home)
 
 
 def write_ignore_rule_repos(home: Path) -> None:

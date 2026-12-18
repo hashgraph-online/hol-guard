@@ -41,6 +41,10 @@ function accessChanged() {
   return new ContextAssistanceApiError("context_access_changed", "Project access changed. Refresh the page and review access again.");
 }
 type Props = {
+  maxActiveWorkspaces?: number;
+  managing: boolean;
+  onRemove: (scopeId: string, keepProject: string) => void;
+  onRefresh: () => void;
   ready: boolean; enabled: boolean; dirty: boolean; generation: string | null; scopes: ContextWorkspaceScope[];
   gate: GuardApprovalGatePublicConfig | null; sharingAllowed?: boolean;
   /** A project connected to one app for the first time becomes its own entry in the list. */
@@ -59,7 +63,8 @@ export function pickedFiles(scopes: ContextWorkspaceScope[], workspace: string):
   return picked ? picked.sources.map((source) => source.path) : [];
 }
 
-export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, sharingAllowed = false, onGranted }: Props) {
+export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, sharingAllowed = false, onGranted,
+  maxActiveWorkspaces, managing, onRemove, onRefresh }: Props) {
   const [sessions, setSessions] = useState<ContextAgentSession[]>([]);
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [confirm, setConfirm] = useState<Review | null>(null);
@@ -117,6 +122,7 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
     setBusy(true); setError(null);
+    let granting = false;
     try {
       if (!review) await revokeContextAgentSession(session.session_id, controller.signal);
       else {
@@ -130,8 +136,10 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
             || !sameFiles(scope?.sources.map((source) => source.path) ?? pickedFiles(latest, workspace), files)) throw accessChanged();
         let proof = credentials;
         if (!scope) {
+          granting = true;
           const grant = await grantContextWorkspace(workspace, files, credentials, controller.signal, app,
             sharingAllowed ? { read, propose } : undefined);
+          granting = false;
           // Only the list response includes the Cluster permissions needed for the next pairing.
           scope = appScope(await listContextWorkspaces(controller.signal), workspace, app);
           if (!scope || scope.scope_id !== grant.scope_id || scope.policy_revision !== grant.policy_revision) throw accessChanged();
@@ -145,6 +153,10 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
       }
       if (revision.current === id) setConfirm(null);
     } catch (failure) {
+      if (revision.current === id && granting && failure instanceof ContextAssistanceApiError && failure.code.endsWith("context_resource_limit")) {
+        setConfirm(null);
+        onRefresh();
+      }
       if (revision.current === id) setError(failure instanceof ContextAssistanceApiError ? failure.message
         : "Guard did not confirm that change. Refresh, then try again.");
     } finally {
@@ -172,6 +184,8 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
       {sessions.length === 0 ? <p className={empty}>No app is asking to connect right now.</p> : <ul className="space-y-3">{sessions.map((session) => {
         const current = choice(session);
         const review = reviewFor(session);
+        // The native grant can reclaim temporary entries, so the count is advisory.
+        const full = review && !review.saved && maxActiveWorkspaces !== undefined && scopes.length >= maxActiveWorkspaces;
         const connected = scopes.find((scope) => scope.scope_id === session.scope_id);
         return <li key={session.session_id}><section aria-label={`App connection ${session.session_id}`}
           className={"space-y-3 rounded-2xl border p-4 sm:p-5 " + (session.phase === "pending" ? "border-brand-blue/25 bg-brand-blue/[0.03]" : "border-brand-dark/10 bg-white")}>
@@ -206,7 +220,27 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
               <label className="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" className="size-4 accent-brand-blue" checked={current.propose} disabled={busy || dirty || !current.read}
                 onChange={(event) => choose(session, { propose: event.target.checked })} />Let it suggest new notes for you to review</label>
             </div>}
-            <button className={versionPrimary} type="button" disabled={busy || dirty || !review}
+            {full && <div key={JSON.stringify([review.workspace, review.app])} className="space-y-2 rounded-xl border border-brand-dark/10 bg-white p-3 text-sm">
+              <p role="status">{maxActiveWorkspaces === 1 ? "Your only workspace slot is in use." : `All ${maxActiveWorkspaces} workspace slots are in use.`} A new app needs its own slot, even for the same folder.</p>
+              <p>Guard can reuse temporary slots. If all entries are saved, remove one you no longer use or choose an app already connected to this project.</p>
+              <ul className="divide-y divide-brand-dark/10">{scopes.map(scope => {
+                const keep = !scope.revoked && scope.workspace === review.workspace
+                  && !scopes.some(other => other !== scope && !other.revoked && other.workspace === review.workspace);
+                const name = scope.app === "dashboard" ? "Project prompts" : harnessDisplayName(scope.app);
+                return <li className="break-all py-2" key={scope.scope_id}>
+                  <strong>{name}</strong> · {scope.workspace}
+                  {keep ? <span className="block text-brand-dark/70">Keep this entry to share the project.</span> : <details>
+                    <summary className="cursor-pointer py-2 font-semibold">Review removal<span className="sr-only"> of {name} for {scope.workspace}</span></summary>
+                    <p>Remove this saved entry and stop access through it? Your files stay on this computer.</p>
+                    <button className={versionQuiet + " text-red-700"} type="button" disabled={busy || dirty || managing}
+                      onClick={() => onRemove(scope.scope_id, review.workspace)}>Remove this entry</button>
+                  </details>}
+                </li>;
+              })}</ul>
+              {maxActiveWorkspaces === 1 && <p>To keep this project and add another app, allow two active workspaces under Custom limits.</p>}
+              <button type="button" className={versionQuiet} disabled={busy || managing} onClick={onRefresh}>Check available slots</button>
+            </div>}
+            <button className={versionPrimary} type="button" disabled={busy || managing || dirty || !review}
               onClick={() => { if (!review) return; if (gate?.enabled) setConfirm(review); else void perform(session, review); }}>Connect</button>
           </> : <p className="break-all text-sm text-brand-dark/75">{connected ? `${harnessDisplayName(connected.app)} · ${folderName(connected.workspace)}` : "This project is gone. Disconnect, then connect the app again."}</p>}
           <button className={versionQuiet + " text-red-700 hover:bg-red-50 hover:text-red-800"} type="button" disabled={busy} onClick={() => void perform(session)}>
