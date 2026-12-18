@@ -42,7 +42,7 @@ def test_measured_release_compares_local_activity_without_returning_targets(tmp_
         received = asyncio.Event()
 
         async def accept(reader, writer):
-            if await reader.readline() == challenge[::-1].encode() + b"\n":
+            if await reader.readexactly(len(challenge)) == challenge[::-1].encode():
                 received.set()
             writer.close()
             await writer.wait_closed()
@@ -63,7 +63,7 @@ def render() -> str:
         output.write(Path("server.txt").read_bytes())
     with socket.create_connection(({host!r}, {port}), timeout=2) as channel:
         child = subprocess.run(
-            [sys.executable, "-I", "-c", "import sys; print(sys.stdin.read()[::-1])"],
+            [sys.executable, "-I", "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read()[::-1])"],
             input=os.environ["RENDER_THEME"].encode(), env={{}}, capture_output=True, check=True, timeout=5,
         )
         channel.sendall(child.stdout)
