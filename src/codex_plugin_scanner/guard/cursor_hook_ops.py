@@ -93,26 +93,23 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
     home = Path.home()
     context = HarnessContext(home_dir=home, guard_home=home / ".hol-guard", workspace_dir=None)
 
-    def legacy_plan() -> dict[str, Any] | None:
-        try:
-            result = _cursor_ask(
-                "frozen_hook_script",
-                context,
-                script=str(argv[0]),
-                args=list(argv[1:]),
-                timeout_seconds=deadline - time.monotonic(),
-            )
-        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
-            return None
-        return result if result.get("accepted") is True else None
-
-    plan = None
+    # Prepare the event-specific reply before the subprocess can spend the
+    # remaining budget. The managed bridge rechecks the path before reading it.
+    try:
+        plan = _cursor_ask(
+            "frozen_hook_script",
+            context,
+            script=str(argv[0]),
+            args=list(argv[1:]),
+            timeout_seconds=deadline - time.monotonic(),
+        )
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        return 3
+    if plan.get("accepted") is not True:
+        return 3
 
     def unavailable() -> int:
-        accepted = plan if plan is not None else legacy_plan()
-        if accepted is None:
-            return 3
-        key = accepted.get("unavailable")
+        key = plan.get("unavailable")
         output, code = CURSOR_FROZEN.get(key if isinstance(key, str) else "", CURSOR_FROZEN["deny"])
         sys.stdout.write(output)
         return code
@@ -126,11 +123,6 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
             )
         if native is not None:
             bridge = _FROZEN_MANAGED_BRIDGE
-    if native is None:
-        plan = legacy_plan()
-        if plan is None:
-            return 3
-
     try:
         if native is None:
             native = native_hook_bridge_executable(
