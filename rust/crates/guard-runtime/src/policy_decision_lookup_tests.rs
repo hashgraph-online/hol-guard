@@ -7,6 +7,8 @@ fn lookup_connection_keeps_recovery_fenced_until_the_store_closes() {
 
     let home = tempfile::tempdir().unwrap();
     let store = home.path().join("guard.db");
+    assert!(open_lookup_connection(store.to_str().unwrap()).is_err());
+    assert!(!store.exists());
     seed_store(&store);
     let store = store.to_str().unwrap();
     let connection = open_lookup_connection(store).unwrap();

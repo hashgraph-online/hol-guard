@@ -74,7 +74,7 @@ pub(super) fn quarantine(
         let fingerprint = regular_identity(&source)
             .flatten()
             .map(|identity| identity.stamp);
-        if !fingerprint.is_some_and(|stamp| stamp[..4] == expected) {
+        if fingerprint.is_none_or(|stamp| stamp[..4] != expected) {
             return Ok(json!({"status": "changed"}));
         }
     }

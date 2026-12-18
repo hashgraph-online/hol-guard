@@ -182,6 +182,7 @@ fn the_resident_lookup_reports_the_saved_decision_identifier() {
 #[test]
 fn a_store_without_a_schema_reports_the_lookup_error_on_the_result() {
     let home = temp_home("lookup-error-op");
+    drop(Connection::open(home.join("guard.db")).unwrap());
     let mut request = request_for(&home);
     let mut evaluation = base_evaluation();
     evaluation["decision"] = json!("review");
@@ -208,6 +209,7 @@ fn a_store_without_a_schema_reports_the_lookup_error_on_the_result() {
 #[test]
 fn a_store_the_lookup_cannot_query_reports_the_error_code() {
     let home = temp_home("lookup-error");
+    drop(Connection::open(home.join("guard.db")).unwrap());
     let store = ResidentSupplyChainStore::new(&home.join("guard.db"), &home);
     let lookup = store.resolve_policy_decision_lookup(
         "claude",
