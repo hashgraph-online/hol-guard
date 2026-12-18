@@ -8,6 +8,7 @@ use crate::policy_store::PolicySnapshotStore;
 
 pub(crate) const CLI_FEATURE: &str = "native-hook-unavailable-event-v1";
 pub(crate) const CLI_VERDICT_FEATURE: &str = "native-hook-unavailable-verdict-v1";
+pub(crate) const CLI_AVAILABILITY_FEATURE: &str = "native-hook-availability-response-v1";
 pub(crate) const FAILURE_REASON_FEATURE: &str = "hook-unavailable-failure-reason-v1";
 pub(crate) const CLI_COMMAND: &str = "hook-unavailable-event";
 const MAX_CLI_REQUEST_BYTES: usize = 64 * 1024;
@@ -24,6 +25,19 @@ const REPAIR_REASON: &str = "HOL Guard's native runtime is not running and could
 enum Request {
     Event(CliRequest),
     Verdict(VerdictRequest),
+    Availability(AvailabilityRequest),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AvailabilityRequest {
+    harness: String,
+    event_name: String,
+    reason: String,
+    reason_code: String,
+    prompt_reason: Option<String>,
+    #[serde(default)]
+    missing_worker: bool,
 }
 
 #[derive(Deserialize)]
@@ -64,6 +78,18 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
                 &request.harness,
                 &request.verdict,
                 request.approval_url.as_deref(),
+            )
+            .map(Value::Object)
+            .map_err(str::to_owned);
+        }
+        Request::Availability(request) => {
+            return render_availability(
+                &request.harness,
+                &request.event_name,
+                &request.reason,
+                &request.reason_code,
+                request.prompt_reason.as_deref(),
+                request.missing_worker,
             )
             .map(Value::Object)
             .map_err(str::to_owned);
@@ -130,6 +156,24 @@ pub(super) fn availability_harness_response(
         .and_then(Value::as_str)
         .ok_or(INVALID)?;
     let prompt_reason = params.get("prompt_reason").and_then(Value::as_str);
+    render_availability(
+        harness,
+        event,
+        reason,
+        reason_code,
+        prompt_reason,
+        params.get("missing_worker") == Some(&Value::Bool(true)),
+    )
+}
+
+fn render_availability(
+    harness: &str,
+    event: &str,
+    reason: &str,
+    reason_code: &str,
+    prompt_reason: Option<&str>,
+    missing_worker: bool,
+) -> Result<Map<String, Value>, &'static str> {
     let mut response = guard_command::hook_responses::fail_closed::response(
         harness,
         event,
@@ -138,7 +182,7 @@ pub(super) fn availability_harness_response(
         prompt_reason,
     )
     .map_err(|_| INVALID)?;
-    if params.get("missing_worker") == Some(&Value::Bool(true)) {
+    if missing_worker {
         let outage = crate::hook_direct::pi::outage_overlay(harness, event, None);
         response.insert("structured_outage".to_owned(), Value::Object(outage));
     }

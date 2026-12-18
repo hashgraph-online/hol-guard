@@ -49,6 +49,10 @@ fn cli_outage_resolves_the_missing_worker_destination() {
     let mut missing = params;
     missing.insert("missing_worker".to_owned(), json!(true));
     let mut rendered = super::availability_harness_response("pi-agent", &missing).unwrap();
+    let mut request = missing.clone();
+    request.insert("harness".to_owned(), json!("pi-agent"));
+    let input = serde_json::to_vec(&request).unwrap();
+    assert_eq!(super::cli(&input).unwrap(), json!(rendered));
     assert_eq!(
         rendered.remove("structured_outage").unwrap(),
         json!({

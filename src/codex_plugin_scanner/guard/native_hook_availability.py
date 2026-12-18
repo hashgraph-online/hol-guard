@@ -16,6 +16,7 @@ _CLI_AVAILABILITY_FEATURE = "native-hook-availability-v1"
 _CLI_AVAILABILITY_COMMAND = "hook-availability"
 _CLI_UNAVAILABLE_EVENT_FEATURE = "native-hook-unavailable-event-v1"
 _CLI_UNAVAILABLE_VERDICT_FEATURE = "native-hook-unavailable-verdict-v1"
+_CLI_AVAILABILITY_RESPONSE_FEATURE = "native-hook-availability-response-v1"
 _CLI_UNAVAILABLE_EVENT_COMMAND = "hook-unavailable-event"
 _EVENT_FIELDS = ("event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName")
 _WORKER_ROUTE_REQUEST = "worker_route_request"
@@ -200,8 +201,6 @@ def standalone_fail_closed_verdict(
     deadline: float | None,
 ) -> dict[str, object] | None:
     """Render a fixed deny without a running resident."""
-    from .mdm.runtime_request import runtime_answer
-
     request: dict[str, object] = {
         "harness": harness,
         "verdict": {
@@ -212,9 +211,17 @@ def standalone_fail_closed_verdict(
     }
     if approval_url:
         request["approval_url"] = approval_url
+    return _standalone_unavailable_response(_CLI_UNAVAILABLE_VERDICT_FEATURE, request, deadline=deadline)
+
+
+def _standalone_unavailable_response(
+    feature: str, request: Mapping[str, object], *, deadline: float | None
+) -> dict[str, object] | None:
+    from .mdm.runtime_request import runtime_answer
+
     probe_deadline = monotonic() + 0.25
     return runtime_answer(
-        _CLI_UNAVAILABLE_VERDICT_FEATURE,
+        feature,
         _CLI_UNAVAILABLE_EVENT_COMMAND,
         request,
         output_limit=64 * 1024,
@@ -317,8 +324,12 @@ def availability_harness_response(
     if missing_worker:
         params["missing_worker"] = True
     rendered = native_render_cli("availability_response", harness, params, guard_home=guard_home, deadline=deadline)
-    if rendered is not None and rendered[0] == "document" and rendered[1] is not None:
-        response = rendered[1]
+    response = rendered[1] if rendered is not None and rendered[0] == "document" else None
+    if response is None:
+        response = _standalone_unavailable_response(
+            _CLI_AVAILABILITY_RESPONSE_FEATURE, {"harness": harness, **params}, deadline=deadline
+        )
+    if response is not None:
         if not missing_worker:
             return response
         outage = response.pop("structured_outage", None)
