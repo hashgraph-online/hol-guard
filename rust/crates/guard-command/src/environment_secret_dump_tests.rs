@@ -168,9 +168,8 @@ fn child_process_environments_and_path_are_blanked() {
         "subprocess.popen(cmd, cwd='.', env={**os.environ, 'seed': '0'})",
         "os.environ['path']",
         "os.environ.get('home', '/tmp')",
-        "subprocess.run(['echo', '('], env=os.environ)",
-        "subprocess.run(['echo', ')'], env=os.environ)",
-        "使用run(env=os.environ)",
+        "subprocess.run(['echo', 'x'], env=os.environ)",
+        "check_output(['ls'], env={**os.environ})",
     ] {
         let kept = without_named_environment_uses(text);
         assert!(!kept.contains("os.environ"), "{text}: {kept}");
@@ -212,6 +211,17 @@ fn environment_dumps_and_credential_names_stay_in_place() {
         "console.log(process.env.valueof`x`)",
         "console.log(process.env['valueof']?.())",
         "écrire(env=os.environ)",
+        "使用run(env=os.environ)",
+        "console.log(process.env.valueof /*x*/ ())",
+        "console.log(process.env.valueof // x\n())",
+        "console.log(process.env['valueof'] /*x*/ ())",
+        "console.log(process.env.valueof.call(process))",
+        "subprocess.run(\"python3 -c 'import os; print(dict(env=os.environ))'\", shell=true)",
+        "print(dict(\"(run(\", env=os.environ))",
+        "def 使用run(env): print(env)\n使用run(env=os.environ)",
+        "$run(env=os.environ)",
+        // A quoted bracket leaves the call unproven, so it stays screened.
+        "subprocess.run(['echo', '('], env=os.environ)",
     ] {
         let kept = without_named_environment_uses(text);
         assert!(

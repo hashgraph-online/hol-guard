@@ -169,7 +169,7 @@ fn script_reads_secrets(script: &str) -> Result<bool, &'static str> {
 /// invoked (`process.env.valueOf()`) is a variable.
 static NAMED_ENVIRONMENT_USE: LazyLock<Regex> = LazyLock::new(|| {
     compile_fancy(
-        r#"(?i)(?:\b|(?<=/[nrt]))os\.environb?\s*(?:\[\s*b?/?['"](?P<sub>[a-z_][a-z0-9_]*)/?['"]\s*\](?!\s*(?:\(|\?\.|`))|\.\s*(?:get|pop|setdefault)\s*\(\s*b?/?['"](?P<call>[a-z_][a-z0-9_]*)/?['"](?=\s*[,)]))|(?:\b|(?<=/[nrt]))os\.getenv\s*\(\s*/?['"](?P<getenv>[a-z_][a-z0-9_]*)/?['"](?=\s*[,)])|(?:\b|(?<=/[nrt]))process\.env\s*(?:\[\s*/?['"](?P<bracket>[a-z_][a-z0-9_]*)/?['"]\s*\](?!\s*(?:\(|\?\.|`))|\.\s*(?P<dot>[a-z_][a-z0-9_]*)(?![a-z0-9_$/]|[^\x00-\x7f]|\s*(?:\(|\?\.|`)))"#,
+        r#"(?i)(?:\b|(?<=/[nrt]))os\.environb?\s*(?:\[\s*b?/?['"](?P<sub>[a-z_][a-z0-9_]*)/?['"]\s*\](?!(?:\s|/\*(?s:.*?)\*/|//[^\n]*\n|#[^\n]*\n)*(?:\(|\?\.|`))|\.\s*(?:get|pop|setdefault)\s*\(\s*b?/?['"](?P<call>[a-z_][a-z0-9_]*)/?['"](?=\s*[,)]))|(?:\b|(?<=/[nrt]))os\.getenv\s*\(\s*/?['"](?P<getenv>[a-z_][a-z0-9_]*)/?['"](?=\s*[,)])|(?:\b|(?<=/[nrt]))process\.env\s*(?:\[\s*/?['"](?P<bracket>[a-z_][a-z0-9_]*)/?['"]\s*\](?!(?:\s|/\*(?s:.*?)\*/|//[^\n]*\n|#[^\n]*\n)*(?:\(|\?\.|`))|\.\s*(?P<dot>[a-z_][a-z0-9_]*)(?![a-z0-9_$/.]|[^\x00-\x7f]|(?:\s|/\*(?s:.*?)\*/|//[^\n]*\n|#[^\n]*\n)*(?:\(|\?\.|`)))"#,
     )
 });
 
@@ -216,16 +216,25 @@ const CHILD_PROCESS_CALLEES: [&str; 11] = [
 
 /// Whether the innermost call still open at the end of `before` starts a
 /// child process. `print(dict(env=os.environ))` passes the environment to
-/// `dict` and prints it, so it is not one.
+/// `dict` and prints it, so it is not one. Quotes are read two ways, as
+/// text and as syntax, and both readings must find the call open, with no
+/// string left open, so a quoted bracket cannot fake or hide a call.
 fn child_process_call(before: &str) -> bool {
-    // Read forward so quoted text, such as an argument `'('`, is not syntax.
+    innermost_call(before, true).is_some_and(child_process_callee)
+        && innermost_call(before, false).is_some_and(child_process_callee)
+}
+
+/// The text before the innermost `(` still open at the end of `before`,
+/// reading quoted text as text when `quotes` is set. None when the innermost
+/// open bracket is not a call, or, when reading quotes, a string is open.
+fn innermost_call(before: &str, quotes: bool) -> Option<&str> {
     let mut open: Vec<(char, usize)> = Vec::new();
     let mut quote: Option<char> = None;
     for (index, character) in before.char_indices() {
         match (quote, character) {
             (Some(q), c) if c == q => quote = None,
             (Some(_), _) => {}
-            (None, '\'' | '"' | '`') => quote = Some(character),
+            (None, '\'' | '"' | '`') if quotes => quote = Some(character),
             (None, '(' | '[' | '{') => open.push((character, index)),
             (None, ')' | ']' | '}') => {
                 open.pop();
@@ -233,14 +242,23 @@ fn child_process_call(before: &str) -> bool {
             _ => {}
         }
     }
-    let Some(('(', index)) = open.last().copied() else {
-        return false;
-    };
-    let callee = before[..index].trim_end();
+    if quote.is_some() {
+        return None;
+    }
+    match open.last() {
+        Some(&('(', index)) => Some(before[..index].trim_end()),
+        _ => None,
+    }
+}
+
+/// Whether `callee`, the text before a call's `(`, ends in a known
+/// child-process call. The whole identifier counts, including letters
+/// outside ASCII, so `使用run` is not `run`.
+fn child_process_callee(callee: &str) -> bool {
     let start = callee
         .char_indices()
         .rev()
-        .find(|(_, c)| !(c.is_ascii_alphanumeric() || *c == '_'))
+        .find(|(_, c)| !(c.is_alphanumeric() || *c == '_' || *c == '$'))
         .map_or(0, |(found, c)| found + c.len_utf8());
     let name = &callee[start..];
     CHILD_PROCESS_CALLEES
