@@ -11,7 +11,7 @@ from .checks.security_secret_patterns import SECRET_PATTERNS
 from .plugin_release_evidence import public_http_host
 
 _SENSITIVE = re.compile(
-    r"\bbearer\s+\S|\b(?:authorization|password|(?:api|access|private)[ _-]?key|"
+    r"\bbearer\s+\S|\b(?:authorization|bearer|basic|password|(?:api|access|private)[ _-]?key|"
     r"(?:access|refresh|auth)[ _-]?token|cookie|client[ _-]?secret|(?:user|system)[ _-]?prompt|"
     r"(?:user|request)[ _-]?payload|prompt|payload|token|secret)\b\s*:"
     r"|(?:^|[^a-z0-9])(?:gh[pousr]_|github_pat_|npm_|sk[-_]|xox[baprs]-|AKIA|eyJ[\w-]{8,}\.)"

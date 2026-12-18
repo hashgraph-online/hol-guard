@@ -166,8 +166,8 @@ def test_public_project_details_survive_projection():
     assert public_link(url) == url
 
 
-@pytest.mark.parametrize("prefix", ["glpat-", "xapp-", "xoxe-", "xoxr-", "xoxb-"])
-def test_provider_credentials_do_not_reach_public_exports(tmp_path, prefix):
+@pytest.mark.parametrize("prefix", ["glpat-", "xapp-", "xoxe-", "xoxr-", "xoxb-", "Bearer: ", "bEaReR:", "Basic : "])
+def test_credentials_do_not_reach_public_exports(tmp_path, prefix):
     credential = prefix + "s" * 20
     _sample(tmp_path)
     result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
