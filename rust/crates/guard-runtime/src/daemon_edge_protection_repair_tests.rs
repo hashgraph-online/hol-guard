@@ -238,11 +238,20 @@ fn a_foreign_runtime_row_is_reported_not_overwritten() {
 fn registration_uses_the_published_identity_and_respects_the_storage_gate() {
     let temporary = tempfile::tempdir().unwrap();
     let home = temporary.path().canonicalize().unwrap();
+    let store_path = home.join("guard.db");
+    rusqlite::Connection::open(&store_path)
+        .unwrap()
+        .execute_batch(
+            "create table guard_runtime_state (state_key text primary key, session_id text not null, \
+             daemon_host text not null, daemon_port integer not null, started_at text not null, \
+             last_heartbeat_at text not null);",
+        )
+        .unwrap();
     let handshake = json!({
         "schema": HANDSHAKE_SCHEMA,
         "auth_token": "repair-test",
         "guard_home": home,
-        "store_path": home.join("guard.db"),
+        "store_path": store_path,
         "source": "default",
         "busy_timeout_ms": 1_000,
     });
