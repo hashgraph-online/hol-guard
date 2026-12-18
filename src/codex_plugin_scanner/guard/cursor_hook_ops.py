@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .harness_context import HarnessContext
-from .native_harness_client import ask
+from .native_harness_client import ask, supports_cursor_reconciliation
 
 _HARNESS = "cursor"
 _FROZEN_BRIDGE = "cursor-hook-frozen"
@@ -60,6 +60,12 @@ def rebind_stale_cursor_hooks(guard_home: Path, *, home_dir: Path) -> dict[str, 
 
     context = HarnessContext(home_dir=home_dir, guard_home=guard_home, workspace_dir=None)
     try:
+        if not supports_cursor_reconciliation():
+            return {
+                "rebound": False,
+                "reason": "cursor_hook_script_rebind_failed",
+                "error": "Native runtime does not support Cursor hook reconciliation",
+            }
         return ask_managed("cursor_hooks_reconcile", context, [], actor="cursor-hook-rebind")
     except (OSError, RuntimeError, ValueError, TransitionError) as error:
         return {"rebound": False, "reason": "cursor_hook_script_rebind_failed", "error": str(error)}

@@ -121,6 +121,12 @@ def supports_claude_owned_refresh(resident_home: Path, *, deadline_monotonic: fl
     return supported
 
 
+def supports_cursor_reconciliation() -> bool:
+    """Read the capability from the ambient resident used by managed install."""
+    capability = _description("cursor", _read_description()).get("cursor_hooks_reconcile")
+    return capability is True
+
+
 def request_environment() -> dict[str, str]:
     """The variables the runtime reads, and nothing else from this process."""
     description = describe()
