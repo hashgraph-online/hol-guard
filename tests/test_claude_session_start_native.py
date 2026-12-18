@@ -251,10 +251,23 @@ def test_refresh_negotiates_ownership_and_only_retries_a_facts_challenge(
     adapter = {"harness": "claude-code"}
     if mode != "old_peer":
         adapter["owned_refresh"] = "invalid" if mode == "malformed_capability" else True
+        adapter["owned_refresh_reentrant"] = True
     if mode == "registered_owner":
-        monkeypatch.setattr(native_owned, "owner_request", lambda *_args, **_kwargs: {"owner": "existing-owner"})
+        monkeypatch.setattr(
+            native_owned,
+            "owner_request",
+            lambda *_args, **_kwargs: {"owner": "existing-owner", "client_pid": 42, "thread": 12, "held_dirs": []},
+        )
     elif mode == "lifecycle_lease":
-        monkeypatch.setattr(native_owned, "owner_request", lambda *_args, **_kwargs: {"held_dirs": ["existing-lease"]})
+        owner_request = native_owned.owner_request
+
+        def leased_request(*args, **kwargs):
+            return {
+                **owner_request(*args, **kwargs),
+                "held_dirs": [{"identity": str(context.guard_home), "lease": "l1"}],
+            }
+
+        monkeypatch.setattr(native_owned, "owner_request", leased_request)
     description = {"adapters": [adapter]}
     monkeypatch.setattr(client, "describe", lambda: description)
     monkeypatch.setattr(client, "wire_context", lambda _context: {})
@@ -289,7 +302,9 @@ def test_refresh_negotiates_ownership_and_only_retries_a_facts_challenge(
 
     monkeypatch.setattr(native_owned, "codex_install_transaction", legacy_transaction)
     monkeypatch.setattr(authority, "native_runner_authority", answer)
-    serving = nullcontext() if mode == "resident_facts" else claude_hook_entry.serving_daemon_url("http://127.0.0.1:43123")
+    serving = (
+        nullcontext() if mode == "resident_facts" else claude_hook_entry.serving_daemon_url("http://127.0.0.1:43123")
+    )
     with serving:
         if mode == "write_failed":
             with pytest.raises(authority.NativeRunnerAuthorityError, match="unbound"):
@@ -308,8 +323,8 @@ def test_refresh_negotiates_ownership_and_only_retries_a_facts_challenge(
         assert ops == ["describe"]
     elif mode == "resident_facts":
         assert ops == ["describe", "claude_refresh_owned"]
-    elif mode in {"old_peer", "registered_owner", "lifecycle_lease"}:
-        assert ops == (["describe"] if mode == "old_peer" else []) + ["refresh", "refresh"]
+    elif mode == "old_peer":
+        assert ops == ["describe", "refresh", "refresh"]
         assert transactions == [
             (context.guard_home, context.guard_home / "managed", "adapter.claude-code.refresh_runtime_hook_urls", True)
         ]
@@ -320,6 +335,13 @@ def test_refresh_negotiates_ownership_and_only_retries_a_facts_challenge(
         assert 0 < second["deadline_ms"] <= first["deadline_ms"] <= 5000
         assert first_bounds["deadline_monotonic"] == second_bounds["deadline_monotonic"]
         assert first_bounds["guard_home"] == second_bounds["guard_home"] == resident_home
-        assert first["actor"] == second["actor"] == "adapter.claude-code.refresh_runtime_hook_urls"
-    if mode not in {"old_peer", "registered_owner", "lifecycle_lease"}:
+        if mode == "registered_owner":
+            assert first["owner"] == second["owner"] == "existing-owner"
+            assert first["client_pid"] == second["client_pid"] == 42
+            assert first["thread"] == second["thread"] == 12
+        else:
+            assert first["actor"] == second["actor"] == "adapter.claude-code.refresh_runtime_hook_urls"
+        if mode == "lifecycle_lease":
+            assert first["held_dirs"] == second["held_dirs"] == [{"identity": str(context.guard_home), "lease": "l1"}]
+    if mode != "old_peer":
         assert transactions == []
