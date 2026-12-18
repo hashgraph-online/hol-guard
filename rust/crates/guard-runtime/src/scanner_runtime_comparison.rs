@@ -352,29 +352,27 @@ fn compare(mut request: Request, now: i64) -> Result<Value, String> {
 }
 
 pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
-    const MAX_FRAME: usize = 512 * 1024;
+    const MAX_PREFLIGHT: usize = 384 * 1024;
     // Each of 256 observations can add 128 + 180 + 64 + 64 ASCII bytes
     // plus two groups of 128-byte names and JSON delimiters. The transport
     // substitutes a nonportable marker for keys requiring JSON escapes.
     const OBSERVATION_SPACE: usize = 192 * 1024;
-    if bytes.len() > MAX_FRAME {
+    if bytes.len() > MAX_PREFLIGHT + OBSERVATION_SPACE {
         return Err(INVALID.into());
     }
     let request: Request = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
+    let extended = !request.child_programs.is_empty() || !request.environment_reads.is_empty();
     if request.release_targets.is_some() {
         let empty = request.tool_responses.is_empty()
             && request.connections.is_empty()
             && request.file_reads.is_empty()
             && request.file_writes.is_empty()
-            && request.child_programs.is_empty()
-            && request.environment_reads.is_empty();
-        if empty && bytes.len() > MAX_FRAME - OBSERVATION_SPACE {
+            && !extended;
+        if (empty && bytes.len() > MAX_PREFLIGHT) || (!extended && bytes.len() > 512 * 1024) {
             return Err(INVALID.into());
         }
     } else if bytes.len() > OBSERVATION_SPACE + 128 * 1024
-        || (request.child_programs.is_empty()
-            && request.environment_reads.is_empty()
-            && bytes.len() > 128 * 1024)
+        || (!extended && bytes.len() > 128 * 1024)
     {
         return Err(INVALID.into());
     }
@@ -384,6 +382,21 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preserve_the_original_preflight_budget() {
+        let binding = json!({"capturedAt":10,"expiresAt":20});
+        let input = json!({
+            "schema":SCHEMA, "scan":binding, "observation":binding,
+            "declarations":[], "complete":[], "toolResponses":[], "connections":[],
+            "fileReads":[], "fileWrites":[], "writeConfirmed":false, "releaseTargets":{}
+        });
+        let mut bytes = serde_json::to_vec(&input).unwrap();
+        bytes.resize(384 * 1024, b' ');
+        assert_eq!(project(&bytes).unwrap(), unknown("missingIdentity"));
+        bytes.push(b' ');
+        assert!(project(&bytes).is_err());
+    }
 
     #[test]
     fn comparison_checks_identity_without_a_rollout_switch() {
