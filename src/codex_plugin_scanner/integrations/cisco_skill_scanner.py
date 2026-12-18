@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib
-import inspect
 import json
 import os
 import sys
@@ -17,6 +16,7 @@ from ..path_support import read_text_file_within_root, resolves_within_root
 from ..rules.analyzer_guidance import ANALYZER_GUIDANCE
 from .cisco_skill_coverage import extract_analyzer_gaps, extract_analyzers_used, report_findings
 from .cisco_skill_rule_ids import CISCO_SKILL_RULE_IDS
+from .cisco_skill_scanner_options import scanner_options
 from .scanner_subprocess import MAX_SCANNER_OUTPUT_BYTES, run_bounded_scanner_process, scrubbed_scanner_env
 
 DEFAULT_CISCO_SKILL_TIMEOUT_SECONDS = 30.0
@@ -91,26 +91,6 @@ def _build_unavailable_summary(message: str, *, status: CiscoIntegrationStatus) 
     )
 
 
-def _scanner_options(scanner_type: object, policy: object) -> dict[str, object]:
-    """Return constructor options that keep the vendor scanner in-process.
-
-    Cisco 2.1 and later compile their bundled CEL gates at construction by starting a
-    native helper, even when the policy turns CEL decisions off. The scanner runs in a
-    sandbox that denies process creation, so with CEL off pass an empty rule set: the
-    helper never starts and the findings are the same.
-    """
-    cel_mode = getattr(getattr(policy, "cel", None), "mode", None)
-    if getattr(cel_mode, "value", cel_mode) != "off":
-        return {}
-    try:
-        if not callable(scanner_type):
-            return {}
-        parameters = inspect.signature(scanner_type).parameters
-    except (TypeError, ValueError):
-        return {}
-    return {"cel_rules": []} if "cel_rules" in parameters else {}
-
-
 def _scan_directory_payload(skills_dir: Path, policy_name: str) -> dict[str, object]:
     _validate_skill_scanner_import()
     skill_module = importlib.import_module("skill_scanner")
@@ -119,7 +99,7 @@ def _scan_directory_payload(skills_dir: Path, policy_name: str) -> dict[str, obj
     policy_type = policy_module.ScanPolicy
 
     policy = policy_type(preset_base=policy_name)
-    scanner = scanner_type(policy=policy, **_scanner_options(scanner_type, policy))
+    scanner = scanner_type(policy=policy, **scanner_options(scanner_type, policy))
     report = scanner.scan_directory(skills_dir)
     # The vendor's directory scan starts at child directories and skips a root skill.
     manifest = skills_dir / "SKILL.md"
