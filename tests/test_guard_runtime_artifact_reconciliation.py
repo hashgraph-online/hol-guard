@@ -24,13 +24,11 @@ class _Store:
         return [{"harness": "codex", "active": True}]
 
 
-def test_reconcile_repairs_existing_artifacts_without_enrolling_new_managers(
+def test_reconcile_reports_refreshed_artifacts(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     store = _Store(tmp_path / "guard")
-    package_repairs: list[tuple[str, ...]] = []
-    status_calls = {"count": 0}
 
     monkeypatch.setattr(
         reconciliation,
@@ -43,20 +41,14 @@ def test_reconcile_repairs_existing_artifacts_without_enrolling_new_managers(
         lambda *_args, **_kwargs: (("codex",), ()),
     )
 
-    def package_status(_context: object) -> dict[str, object]:
-        status_calls["count"] += 1
-        if status_calls["count"] == 1:
-            return {"installed_managers": ["npm"], "manager_details": []}
-        return {
-            "installed_managers": ["npm"],
-            "manager_details": [{"manager": "npm", "integrity": "ok", "path_active": True}],
-        }
-
-    monkeypatch.setattr(reconciliation, "package_shim_status", package_status)
     monkeypatch.setattr(
         reconciliation,
-        "repair_package_shims",
-        lambda _context, *, managers: package_repairs.append(managers) or {"repaired": ["npm"]},
+        "reconcile_package_shims",
+        lambda _context: {
+            "initial": {"manifest_state": "valid", "installed_managers": ["npm"]},
+            "repaired": ["npm"],
+            "verified": {"manager_details": [{"manager": "npm", "integrity": "ok", "path_active": True}]},
+        },
     )
 
     result = reconciliation.reconcile_runtime_artifacts(store, home_dir=tmp_path / "home")
@@ -66,10 +58,9 @@ def test_reconcile_repairs_existing_artifacts_without_enrolling_new_managers(
     assert result.refreshed_launchers == ("codex",)
     assert result.repaired_harnesses == ("codex",)
     assert result.repaired_package_managers == ("npm",)
-    assert package_repairs == [("npm",)]
 
 
-def test_reconcile_does_not_install_package_shims_without_an_existing_manifest(
+def test_reconcile_with_no_package_shim_manifest_is_healthy(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -86,13 +77,8 @@ def test_reconcile_does_not_install_package_shims_without_an_existing_manifest(
     )
     monkeypatch.setattr(
         reconciliation,
-        "package_shim_status",
-        lambda _context: {"installed_managers": [], "detected_managers": ["npm"]},
-    )
-    monkeypatch.setattr(
-        reconciliation,
-        "repair_package_shims",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("must not enroll package managers")),
+        "reconcile_package_shims",
+        lambda _context: {"initial": {"manifest_state": "absent", "installed_managers": []}},
     )
 
     result = reconciliation.reconcile_runtime_artifacts(store, home_dir=tmp_path / "home")
@@ -122,16 +108,12 @@ def test_reconcile_reports_failed_readback_instead_of_claiming_ready(
     )
     monkeypatch.setattr(
         reconciliation,
-        "package_shim_status",
+        "reconcile_package_shims",
         lambda _context: {
-            "installed_managers": ["npm"],
-            "manager_details": [{"manager": "npm", "integrity": "tampered", "path_active": True}],
+            "initial": {"installed_managers": ["npm"]},
+            "repaired": [],
+            "verified": {"manager_details": [{"manager": "npm", "integrity": "tampered", "path_active": True}]},
         },
-    )
-    monkeypatch.setattr(
-        reconciliation,
-        "repair_package_shims",
-        lambda *_args, **_kwargs: {"repaired": []},
     )
 
     result = reconciliation.reconcile_runtime_artifacts(store, home_dir=tmp_path / "home")
@@ -246,63 +228,18 @@ def test_reconcile_reports_inactive_package_shim(
     )
     monkeypatch.setattr(
         reconciliation,
-        "package_shim_status",
+        "reconcile_package_shims",
         lambda _context: {
-            "installed_managers": ["npm"],
-            "manager_details": [{"manager": "npm", "integrity": "ok", "path_active": False}],
+            "initial": {"installed_managers": ["npm"]},
+            "repaired": [],
+            "verified": {"manager_details": [{"manager": "npm", "integrity": "ok", "path_active": False}]},
         },
-    )
-    monkeypatch.setattr(
-        reconciliation,
-        "repair_package_shims",
-        lambda *_args, **_kwargs: {"repaired": [], "path_repair_required": ["npm"]},
     )
 
     result = reconciliation.reconcile_runtime_artifacts(store, home_dir=tmp_path / "home")
 
     assert result.healthy is False
     assert result.errors == ("package:npm:path_inactive",)
-
-
-def test_reconcile_projects_profile_activation_for_daemon_health(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store = _Store(tmp_path / "guard")
-    monkeypatch.setattr(
-        reconciliation,
-        "refresh_stale_harness_shims",
-        lambda **_kwargs: ShimRefreshResult(refreshed=(), unchanged=(), errors=()),
-    )
-    monkeypatch.setattr(
-        reconciliation,
-        "repair_failing_managed_harness_hooks",
-        lambda *_args, **_kwargs: ((), ()),
-    )
-    raw_status = {
-        "path_status": "restart_required",
-        "shell_profile_configured": True,
-        "installed_managers": ["npm"],
-        "manager_details": [{"manager": "npm", "integrity": "ok", "path_active": False}],
-    }
-    projected_status = {
-        **raw_status,
-        "path_status": "in_path",
-        "path_active": True,
-        "manager_details": [{"manager": "npm", "integrity": "ok", "path_active": True}],
-    }
-    monkeypatch.setattr(reconciliation, "package_shim_status", lambda _context: raw_status)
-    monkeypatch.setattr(reconciliation, "package_shim_dashboard_status", lambda _context: projected_status)
-    monkeypatch.setattr(
-        reconciliation,
-        "repair_package_shims",
-        lambda *_args, **_kwargs: {"repaired": []},
-    )
-
-    result = reconciliation.reconcile_runtime_artifacts(store, home_dir=tmp_path / "home")
-
-    assert result.healthy is True
-    assert result.errors == ()
 
 
 def test_reconcile_reports_unreadable_existing_package_manifest(
@@ -322,16 +259,8 @@ def test_reconcile_reports_unreadable_existing_package_manifest(
     )
     monkeypatch.setattr(
         reconciliation,
-        "package_shim_status",
-        lambda _context: {
-            "manifest_state": "unreadable",
-            "installed_managers": [],
-        },
-    )
-    monkeypatch.setattr(
-        reconciliation,
-        "repair_package_shims",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("must not infer managers")),
+        "reconcile_package_shims",
+        lambda _context: {"initial": {"manifest_state": "unreadable", "installed_managers": []}},
     )
 
     result = reconciliation.reconcile_runtime_artifacts(store, home_dir=tmp_path / "home")

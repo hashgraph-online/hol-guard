@@ -7,7 +7,7 @@ import json
 import re
 from collections.abc import Mapping
 from datetime import datetime, timezone
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, get_args
 
 from .artifact_graph import project_artifact_graph
 from .capabilities import observed_capability_drift, public_observation
@@ -17,6 +17,7 @@ from .evidence_lifetime import evidence_expiry, evidence_freshness, parse_timest
 from .models import ScanResult
 from .scanner_analyzer_availability import analyzer_availability
 from .score_registry import ScoreCoverage, evaluate_security_score
+from .verification_case import AuthorizationMetadata
 from .verification_evidence import failed_stdio_case, redacted_verification_traces, successful_stdio_trace
 from .version import __version__
 
@@ -377,6 +378,15 @@ def build_universal_result(
                         "stage": stage,
                         **({"retryAfterSeconds": delay} if type(delay) is int and 0 <= delay < 2**53 else {}),
                     }
+                metadata = trace.get("authorizationMetadata")
+                if (
+                    status in (401, 403)
+                    and trace.get("timed_out") is False
+                    and rate_limit is None
+                    and isinstance(metadata, str)
+                    and metadata in get_args(AuthorizationMetadata)
+                ):
+                    receipt["authorizationMetadata"] = metadata
                 remote_receipts.append(receipt)
             else:
                 trace_complete = trace.get("discoveryComplete")

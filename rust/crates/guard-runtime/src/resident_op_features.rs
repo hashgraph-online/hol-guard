@@ -122,6 +122,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     "workspace-audit-batch-metadata-v1",
     guard_contracts::SUPPLY_CHAIN_EVAL_FEATURE,
     guard_contracts::SHIM_ADMIN_FEATURE,
+    "shim-admin-reconcile-v1",
     guard_contracts::PACKAGE_CONTEXT_BUILD_FEATURE,
     guard_contracts::MCP_STDIO_PROBE_FEATURE,
     guard_contracts::MCP_CLASSIFICATION_FEATURE,

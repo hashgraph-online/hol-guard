@@ -267,6 +267,7 @@ pub(super) fn route(op: &str, ctx: &Ctx, fields: &Map<String, Value>) -> Option<
         "bounded_hook_scripts" => answer(update_bounded::scripts(ctx)),
         "remove_bounded_hook_script" => answer(update_bounded::remove(ctx, fields)),
         "shim_install" => standalone_install::shim(ctx, fields),
+        "shim_refresh" => super::guard_shim_refresh::refresh(ctx, fields),
         "profile_install" => standalone_install::profile(ctx, fields),
         "cursor_hooks_install" => standalone_install::cursor_hooks(ctx, fields),
         "cursor_hooks_rebind" => standalone_install::cursor_rebind(ctx, fields),
