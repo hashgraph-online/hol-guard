@@ -195,7 +195,10 @@ fn managed_hook_reconciliation_verifies_the_installed_artifacts_and_is_idempoten
     assert_eq!(repaired["failed"], json!([]), "{repaired}");
     assert!(home.guard().join("bin/guard-antigravity").is_file());
     let completed = journal(&home);
-    assert!(completed.iter().any(|line| line["operation"] == "write"));
+    assert!(
+        completed.iter().any(|line| line["operation"] == "publish"),
+        "{completed:?}"
+    );
     let confirmed = home.ask("antigravity", "reconcile_managed_hooks", request);
     assert_eq!(confirmed, json!({"repaired": [], "failed": []}));
     assert_eq!(journal(&home), completed);
