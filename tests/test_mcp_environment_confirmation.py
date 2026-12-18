@@ -14,6 +14,9 @@ SOURCE = 'import os, sys\nassert "SAMPLE_SETTING" not in os.environ\nsys.stdin.r
 @pytest.mark.parametrize(
     "source",
     [
+        "# coding: utf-7\n" + SOURCE,
+        "#!/usr/bin/env python3\n# -*- coding=latin-1 -*-\n" + SOURCE,
+        "# coding: utf-8\n" + SOURCE,
         SOURCE.replace("not in", "in"),
         SOURCE.replace("assert ", "present = "),
         SOURCE.replace("os.environ", "os.environ.values()"),

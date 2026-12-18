@@ -10,7 +10,7 @@ from typing import Protocol
 from ..models import Finding
 from .cisco_mcp_inputs import InputCoverage, StaticScanTarget
 from .cisco_mcp_report import _empty_counts, _extract_rule_id, _normalize_finding
-from .mcp_stdio import mask_stdio_start
+from .mcp_stdio import has_source_encoding, mask_stdio_start
 
 _ENV_RULES = {"CISCO-MCP-CREDENTIAL-HARVESTING", "CISCO-MCP-SYSTEM-MANIPULATION"}
 
@@ -18,6 +18,8 @@ _ENV_RULES = {"CISCO-MCP-CREDENTIAL-HARVESTING", "CISCO-MCP-SYSTEM-MANIPULATION"
 def _absence_check(content: str) -> str | None:
     """Recognize a module-level isolation check without reading the environment."""
     if len(content) > 128 * 1024 or content.count("os.environ") != 1 or "not in os.environ" not in content:
+        return None
+    if has_source_encoding(content):
         return None
     try:
         statements = ast.parse(content).body
