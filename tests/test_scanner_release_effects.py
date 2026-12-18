@@ -135,7 +135,7 @@ app.run(transport="stdio")
         {"child_programs": ("../render",)},
         {"environment_reads": ("THEME=value",)},
         {"child_programs": ("render",) * 33},
-        {"environment_reads": ("9UNKNOWN",)},
+        {"environment_reads": ("a" * 129,)},
         {"connections": ("tcp://0x7f000001:80",)},
         {"connections": ("https://example.invalid:443/private",)},
         {"file_reads": ("private",)},
@@ -166,6 +166,28 @@ def test_reject_invalid_observations(tmp_path, fields):
         is None
     )
     assert entered == [True]
+
+
+@pytest.mark.parametrize("key", ["FOO.BAR", "9UNKNOWN", "X-TEST"])
+def test_nonportable_environment_key_preserves_process_comparison(tmp_path, key):
+    revision, source = _source(tmp_path, {"subprocesses": [], "environmentVariables": []})
+
+    async def collect(*args):
+        return binding.ObservedEffects(child_programs=("render",), environment_reads=(key,))
+
+    result = asyncio.run(
+        binding.compare_release_effects(
+            revision=revision,
+            manifest=_MANIFEST,
+            read_scan_source=lambda: source,
+            read_launch_source=lambda: replace(source),
+            observe=collect,
+        )
+    )
+    assert result["status"] == "review"
+    assert result["effects"]["processes"] == "undeclared"
+    assert result["effects"]["environment"] == "unknown"
+    assert key not in str(result)
 
 
 def test_partial_declarations_and_private_collector_failure(tmp_path, capsys):

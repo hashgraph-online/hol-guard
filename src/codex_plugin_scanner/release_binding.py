@@ -33,12 +33,14 @@ def _unique_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
 def _valid_effects(value: ObservedEffects) -> bool:
     if type(value) is not ObservedEffects or type(value.write_confirmed) is not bool:
         return False
-    groups = (value.connections, value.tool_responses, value.file_reads, value.file_writes)
-    for names in (value.child_programs, value.environment_reads):
-        if type(names) is not tuple or len(names) > 32:
-            return False
-        if not all(type(name) is str and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name) for name in names):
-            return False
+    groups = (
+        value.connections,
+        value.tool_responses,
+        value.file_reads,
+        value.file_writes,
+        value.child_programs,
+        value.environment_reads,
+    )
     if any(type(group) is not tuple or len(group) > 256 for group in groups):
         return False
     return all(type(item) is str and len(item) <= 512 for group in groups for item in group)
@@ -89,9 +91,7 @@ def _declarations(
         for key in ("subprocesses", "environmentVariables"):
             if key in server:
                 names = server[key]
-                if not isinstance(names, list) or not all(
-                    isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name) for name in names
-                ):
+                if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
                     return None
         targets.update({key: server[key] for key in allowed - {"command", "args"} if key in server})
         return package, ()

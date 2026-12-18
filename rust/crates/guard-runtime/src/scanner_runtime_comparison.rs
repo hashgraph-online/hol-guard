@@ -241,7 +241,7 @@ fn compare(mut request: Request, now: i64) -> Result<Value, String> {
     if request.child_programs.len() > 32
         || request.environment_reads.len() > 32
         || !request.child_programs.iter().all(|v| exact_program(v))
-        || !request.environment_reads.iter().all(|v| exact_variable(v))
+        || !request.environment_reads.iter().all(|v| exact_tool(v))
     {
         return Err(INVALID.into());
     }
@@ -263,6 +263,11 @@ fn compare(mut request: Request, now: i64) -> Result<Value, String> {
             return Err(INVALID.into());
         }
         request.complete = release_categories(targets, &declared);
+    }
+    // Dotted and other non-portable keys can be read but are absent from
+    // scanner labels. Preserve other categories without inferring a mismatch.
+    if !request.environment_reads.iter().all(|v| exact_variable(v)) {
+        request.complete.remove(&Category::Environment);
     }
     let calls = request
         .tool_responses
