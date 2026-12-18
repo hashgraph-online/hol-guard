@@ -33,6 +33,8 @@ LANE_GATED = {
     "dashboard",
     "dashboard-integration-wheel",
     "dashboard-integration",
+    "linux-installed-discovery",
+    "linux-installed-doctor-reliability",
     "gauntlet-scripted",
     "cisco-full",
     "pi-exact-continuation",
@@ -206,6 +208,8 @@ def test_python_plan_allows_platform_and_contract_provider_skips(gate: dict) -> 
         "dashboard",
         "dashboard-integration-wheel",
         "dashboard-integration",
+        "linux-installed-discovery",
+        "linux-installed-doctor-reliability",
         "gauntlet-scripted",
         "ci-contract-tests",
     ):
@@ -219,19 +223,25 @@ def test_python_plan_allows_platform_and_contract_provider_skips(gate: dict) -> 
     )
 
 
+@pytest.mark.parametrize(
+    "provider", ["linux-installed-discovery", "linux-installed-doctor-reliability", "windows-installed-discovery"]
+)
 @pytest.mark.parametrize("result", ["skipped", "failure", "cancelled", None])
-def test_full_plan_requires_installed_windows_discovery(gate: dict, result: str | None) -> None:
+def test_full_plan_requires_installed_smokes(gate: dict, provider: str, result: str | None) -> None:
     needs = _results(False)
     if result is None:
-        needs.pop("windows-installed-discovery")
+        needs.pop(provider)
     else:
-        needs["windows-installed-discovery"]["result"] = result
+        needs[provider]["result"] = result
     assert not _passes(gate, needs, False)
 
 
-def test_python_plan_can_skip_installed_windows_discovery(gate: dict) -> None:
+@pytest.mark.parametrize(
+    "provider", ["linux-installed-discovery", "linux-installed-doctor-reliability", "windows-installed-discovery"]
+)
+def test_python_plan_can_skip_installed_smokes(gate: dict, provider: str) -> None:
     needs = _results(False)
-    needs["windows-installed-discovery"]["result"] = "skipped"
+    needs[provider]["result"] = "skipped"
     assert _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false")
 
 
@@ -261,6 +271,8 @@ def test_ci_contract_plan_allows_optional_native_and_behavioral_jobs_to_skip(gat
         "dashboard",
         "dashboard-integration-wheel",
         "dashboard-integration",
+        "linux-installed-discovery",
+        "linux-installed-doctor-reliability",
         "gauntlet-scripted",
         "cisco-full",
         "pi-exact-continuation",

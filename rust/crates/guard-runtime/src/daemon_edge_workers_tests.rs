@@ -20,6 +20,44 @@ fn every_job_names_a_worker_call() {
 }
 
 #[test]
+fn artifact_reconciliation_falls_back_only_when_the_library_lacks_facts() {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let args = reconcile_args(Some("/fixture-home"), 8290);
+    let mut calls = Vec::new();
+    let result = reconcile_artifacts_with(
+        std::path::Path::new("/guard"),
+        deadline,
+        args.clone(),
+        |name, request| {
+            calls.push(name.to_owned());
+            assert_eq!(request, args);
+            match name {
+                "worker.artifact_facts" => {
+                    Err(library::CallError::Raised(serde_json::Map::from_iter([
+                        ("type".into(), json!("LibraryCallError")),
+                        ("message".into(), json!("unknown_call")),
+                    ])))
+                }
+                "worker.reconcile_artifacts" => Ok(json!({"ok": true})),
+                _ => panic!("unexpected worker call: {name}"),
+            }
+        },
+    );
+    assert_eq!(result, Ok(json!({"ok": true})));
+    assert_eq!(
+        calls,
+        ["worker.artifact_facts", "worker.reconcile_artifacts"]
+    );
+
+    let result =
+        reconcile_artifacts_with(std::path::Path::new("/guard"), deadline, args, |name, _| {
+            assert_eq!(name, "worker.artifact_facts");
+            Err(library::CallError::NoAnswer)
+        });
+    assert_eq!(result, Err(library::CallError::NoAnswer));
+}
+
+#[test]
 fn an_idle_daemon_without_a_handshake_stops_after_its_timeout() {
     let reads = NativeReads::new(None);
     reads.mark_standalone();

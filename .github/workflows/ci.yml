@@ -1283,10 +1283,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  dashboard-integration:
-    # Drives the committed dashboard bundle against a real, seeded Guard daemon
-    # in Chrome. No API mocks: every screen reads and writes through the daemon,
-    # installed from this checkout's native wheel the way a user installs it.
+  linux-installed-discovery:
+    # Match native and universal discovery on the same-checkout wheels.
     needs: [plan, dashboard-integration-wheel]
     if: >-
       !cancelled() &&
@@ -1324,6 +1322,105 @@ jobs:
           # The wheel carries its own runtime. Force mode fails the run on a
           # degraded native route instead of quietly testing a weaker one.
           echo "HOL_GUARD_NATIVE=force" >> "$GITHUB_ENV"
+      - name: Check installed CLI discovery, snapshot replay, and universal MCP compatibility
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          script="$GITHUB_WORKSPACE/scripts/ci/verify_extension_builder_install.py"
+          wheels="$RUNNER_TEMP/dashboard-integration-wheel"
+          evidence="$RUNNER_TEMP/guard-extension-discovery-install.json"
+          "$DASHBOARD_E2E_PYTHON" -I "$script" --python "$DASHBOARD_E2E_PYTHON" \
+            --wheel "$wheels"/hol_guard-*.whl --discovery-only --output "$evidence"
+          universal="$RUNNER_TEMP/guard-universal-venv"
+          uv venv --python "$DASHBOARD_E2E_PYTHON" "$universal"
+          uv pip install --python "$universal/bin/python" "$wheels"/pure/hol_guard-*-py3-none-any.whl
+          "$universal/bin/python" -I "$script" --python "$universal/bin/python" \
+            --wheel "$wheels"/pure/hol_guard-*-py3-none-any.whl \
+            --universal-discovery-baseline "$evidence" \
+            --output "$RUNNER_TEMP/guard-extension-discovery-universal-install.json"
+
+  linux-installed-doctor-reliability:
+    # Isolate the installed reliability report smoke from the browser budget.
+    needs: [plan, dashboard-integration-wheel]
+    if: >-
+      !cancelled() &&
+      needs.dashboard-integration-wheel.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: "0.9.26"
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dashboard-integration-wheel
+          path: ${{ runner.temp }}/dashboard-integration-wheel
+      - name: Install the wheel into an isolated interpreter
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/guard-venv"
+          # Any 3.12 patch release; this uv predates CI_PYTHON_VERSION.
+          uv venv --python 3.12 "$venv"
+          uv pip install --python "$venv/bin/python" "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
+          PYTHONPATH= "$venv/bin/python" -c 'import pathlib, codex_plugin_scanner as p; native = pathlib.Path(p.__file__).parent / "_native"; assert (native / "runtime-manifest.json").is_file(), native'
+          echo "DASHBOARD_E2E_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
+          # The wheel carries its own runtime. Force mode fails the run on a
+          # degraded native route instead of quietly testing a weaker one.
+          echo "HOL_GUARD_NATIVE=force" >> "$GITHUB_ENV"
+      - name: Check installed doctor reliability
+        working-directory: ${{ runner.temp }}
+        env:
+          HOL_GUARD_NATIVE: auto
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: >-
+          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_doctor_reliability.py"
+          "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
+
+  dashboard-integration:
+    # Drives the committed dashboard bundle against a real, seeded Guard daemon
+    # in Chrome. No API mocks: every screen reads and writes through the daemon,
+    # installed from this checkout's native wheel the way a user installs it.
+    needs: [plan, dashboard-integration-wheel]
+    if: >-
+      !cancelled() &&
+      needs.dashboard-integration-wheel.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: "0.9.26"
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dashboard-integration-wheel
+          path: ${{ runner.temp }}/dashboard-integration-wheel
+      - name: Install the wheel into an isolated interpreter
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/guard-venv"
+          # Any 3.12 patch release; this uv predates CI_PYTHON_VERSION.
+          uv venv --python 3.12 "$venv"
+          uv pip install --python "$venv/bin/python" "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
+          PYTHONPATH= "$venv/bin/python" -c 'import pathlib, codex_plugin_scanner as p; native = pathlib.Path(p.__file__).parent / "_native"; assert (native / "runtime-manifest.json").is_file(), native'
+          echo "DASHBOARD_E2E_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
+          # The wheel carries its own runtime. Force mode fails the run on a
+          # degraded native route instead of quietly testing a weaker one.
+          echo "HOL_GUARD_NATIVE=force" >> "$GITHUB_ENV"
       - name: Check installed daemon status
         working-directory: ${{ runner.temp }}
         env:
@@ -1346,23 +1443,6 @@ jobs:
           --wheel "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
           --listing-only
           --output "$RUNNER_TEMP/guard-extension-listing-install.json"
-      - name: Check installed CLI discovery, snapshot replay, and universal MCP compatibility
-        working-directory: ${{ runner.temp }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          script="$GITHUB_WORKSPACE/scripts/ci/verify_extension_builder_install.py"
-          wheels="$RUNNER_TEMP/dashboard-integration-wheel"
-          evidence="$RUNNER_TEMP/guard-extension-discovery-install.json"
-          "$DASHBOARD_E2E_PYTHON" -I "$script" --python "$DASHBOARD_E2E_PYTHON" \
-            --wheel "$wheels"/hol_guard-*.whl --discovery-only --output "$evidence"
-          universal="$RUNNER_TEMP/guard-universal-venv"
-          uv venv --python "$DASHBOARD_E2E_PYTHON" "$universal"
-          uv pip install --python "$universal/bin/python" "$wheels"/pure/hol_guard-*-py3-none-any.whl
-          "$universal/bin/python" -I "$script" --python "$universal/bin/python" \
-            --wheel "$wheels"/pure/hol_guard-*-py3-none-any.whl \
-            --universal-discovery-baseline "$evidence" \
-            --output "$RUNNER_TEMP/guard-extension-discovery-universal-install.json"
       - name: Check installed native app setup preview
         working-directory: ${{ runner.temp }}
         env:
@@ -1427,15 +1507,6 @@ jobs:
               sed -E 's/#[^ "'\'')]*//g' "$file"
               echo "::endgroup::"
             done
-      - name: Check installed doctor reliability
-        working-directory: ${{ runner.temp }}
-        env:
-          HOL_GUARD_NATIVE: auto
-          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
-        run: >-
-          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_doctor_reliability.py"
-          "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
-
   gauntlet-scripted:
     # Every Gauntlet case its own shell commands describe, issued unchanged
     # through the installed Claude Code hooks by a scripted stand-in with no
@@ -1734,7 +1805,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, gauntlet-scripted, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, gauntlet-scripted, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -1773,7 +1844,8 @@ jobs:
           platform_providers = ["native-runtime-test-archive", "native-workspace",
                                 "native-command-evaluators", "native-offline-previous",
                                 "native-offline-upgrade", "native-gates", "coverage", "dashboard",
-                                "dashboard-integration-wheel", "dashboard-integration", "gauntlet-scripted", "compatibility",
+                                "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability",
+                                "gauntlet-scripted", "compatibility",
                                 "scheduling-sensitive", "cisco-full", "pi-exact-continuation",
                                 "cross-platform", "windows-native-runtime", "windows-installed-discovery",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
@@ -1782,12 +1854,13 @@ jobs:
                                         "native-command-evaluators", "native-offline-previous",
                                         "native-offline-upgrade", "scheduling-sensitive", "compatibility",
                                         "pi-exact-continuation",
-                                        "dashboard", "dashboard-integration-wheel", "dashboard-integration",
+                                        "dashboard", "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability",
                                         "gauntlet-scripted", "cisco-full"]
           # Lane-gated required set: skipped is acceptable only on a data-only
           # plan; failure/cancelled always fails.
           required = ["python-focused","coverage","ci-contract-tests","compatibility","scheduling-sensitive",
-                      "dashboard","dashboard-integration-wheel","dashboard-integration","gauntlet-scripted","cisco-full","pi-exact-continuation","cross-platform",
+                      "dashboard","dashboard-integration-wheel","dashboard-integration", "linux-installed-discovery","linux-installed-doctor-reliability",
+                      "gauntlet-scripted","cisco-full","pi-exact-continuation","cross-platform",
                       "windows-native-runtime","windows-installed-discovery","windows-shim-admin","windows-packaged-daemon",
                       "macos-native-runtime","macos-skill-identity","macos-gates"]
           providers = always_on + data_only_providers + required
