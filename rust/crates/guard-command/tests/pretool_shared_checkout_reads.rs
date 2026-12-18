@@ -151,3 +151,38 @@ fn an_rg_files_listing_that_climbs_owes_what_the_directory_spelled_whole_owes() 
         ]),
     );
 }
+
+#[test]
+fn a_loop_over_the_files_a_grep_filtered_find_lists_is_judged_file_by_file() {
+    let (space, _cleanup) = space("shared-grep-loop");
+    write(
+        &space.project.join("src/batch.py"),
+        "def _reset():\n    pass\n",
+    );
+    write(
+        &space.project.join("docs/guide.rst"),
+        "Call _reset first.\n",
+    );
+    write(&space.project.join("src/other.py"), "x = 1\n");
+    write(&space.sibling.join("src/.env"), "SYNTHETIC_ONLY=_reset\n");
+    let sibling = space.sibling.display();
+    check_with(
+        decide_stamped,
+        &space,
+        &strings(&[
+            // The rename an agent ran across a small tree.
+            "for file in $(find . -type f \\( -name \"*.py\" -o -name \"*.rst\" \\) -exec grep -l \"_reset\" {} \\;); do\n  sed -i 's/_reset\\b/_reset_impl/g' \"$file\"\ndone\n",
+            "for file in $(find src -type f -name '*.py' -exec grep -lF _reset {} +); do sed -i.bak 's/_reset/_reset_impl/g' \"$file\"; done",
+            "for f in $(find docs -type f -exec grep -l _reset {} \\;); do cat \"$f\"; done",
+        ]),
+        &[
+            // A secret the filter lists keeps its review.
+            format!("for f in $(find {sibling}/src -type f -exec grep -l _reset {{}} \\;); do cat \"$f\"; done"),
+            // A grep the pass cannot read ahead stays opaque.
+            "for f in $(find src -type f -exec grep -l '_re.et' {} \\;); do sed -i 's/a/b/' \"$f\"; done".to_owned(),
+            "for f in $(find src -type f -exec grep -lr _reset {} \\;); do sed -i 's/a/b/' \"$f\"; done".to_owned(),
+            "for f in $(find src -type f -exec sh -c 'grep -l _reset \"$1\"' _ {} \\;); do cat \"$f\"; done".to_owned(),
+            "for f in $(find src -type f -exec grep -l _reset {} \\; -delete); do cat \"$f\"; done".to_owned(),
+        ],
+    );
+}

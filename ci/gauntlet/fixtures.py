@@ -572,7 +572,13 @@ def create_fixture(
 
 
 # Native-tools rename cases whose command must rewrite both seeded batch files.
-BATCH_RENAME_CASES = frozenset({"omp-native-xargs-sed-listed-rename", "omp-native-find-sed-name-choice-rename"})
+BATCH_RENAME_CASES = frozenset(
+    {
+        "omp-native-xargs-sed-listed-rename",
+        "omp-native-find-sed-name-choice-rename",
+        "omp-native-for-loop-grep-filtered-find-sed-rename",
+    }
+)
 
 
 def filesystem_checks(
