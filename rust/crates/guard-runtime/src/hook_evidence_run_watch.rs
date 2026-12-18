@@ -23,8 +23,8 @@ use super::super::contained_failure::spool;
 use super::{canonical_home, slot, ResidentWriter};
 use crate::hook_evidence_store_gate::try_exclusive_storage_gate;
 use crate::sqlite_store_probe::{
-    observe_store_health, recover_evidence_store_identity, start_evidence_store_recovery,
-    ObservedStoreHealth,
+    observe_store_health, recover_evidence_store_identity, refreshed_corrupt_store_key,
+    start_evidence_store_recovery, ObservedStoreHealth,
 };
 
 /// How often a home's saved runs are read.
@@ -106,19 +106,23 @@ fn schedule_recovery(home: &Path, resident: &ResidentWriter) {
     };
     let signal = resident.fatal.clone();
     let _ = start_evidence_store_recovery(home, move |home| {
-        let Some(proof) = recover_evidence_store_identity(home, notice.code, &key, RECOVERY_BUDGET)
-        else {
-            return;
-        };
+        let proof = recover_evidence_store_identity(home, notice.code, &key, RECOVERY_BUDGET);
         let Ok(_gate) = try_exclusive_storage_gate(home) else {
             return;
         };
         let db = home.join("guard.db");
-        if proof.matches(&db)
-            && observe_store_health(&db, Instant::now() + WATCH_INTERVAL)
-                == ObservedStoreHealth::Healthy
-        {
-            signal.acknowledge(&notice.id);
+        match observe_store_health(&db, Instant::now() + WATCH_INTERVAL) {
+            ObservedStoreHealth::Healthy
+                if proof.as_ref().is_some_and(|proof| proof.matches(&db)) =>
+            {
+                signal.acknowledge(&notice.id);
+            }
+            ObservedStoreHealth::Corrupt => {
+                if let Some(current) = refreshed_corrupt_store_key(&db, &key, proof.as_ref()) {
+                    signal.refresh_corrupt_store_key(&notice.id, current);
+                }
+            }
+            _ => {}
         }
     });
 }

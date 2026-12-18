@@ -12,8 +12,8 @@ use crate::hook_evidence_writer_op::{
 use crate::local_store_read::STORE_FILE_NAME;
 use crate::policy_store::{policy_store_direct_lane::DirectLaneBinding, PolicySnapshotStore};
 use crate::sqlite_store_probe::{
-    evidence_store_key, matches_recovered_replacement, observe_store_health, proves_store_health,
-    recover_evidence_store_identity, start_evidence_store_recovery, ObservedStoreHealth,
+    observe_store_health, proves_store_health, recover_evidence_store_identity,
+    refreshed_corrupt_store_key, start_evidence_store_recovery, ObservedStoreHealth,
     RecoveredStore,
 };
 
@@ -122,15 +122,8 @@ pub(super) fn recover_authorized<'a>(
                 return repaired_here()
                     || key.is_some_and(|key| proves_store_health(database, key));
             }
-            let Some(previous) = key else { return false };
-            let Some(current) = evidence_store_key(database).ok().flatten() else {
-                return false;
-            };
-            if current != previous
-                && (repaired_here()
-                    || RecoveredStore::from_key(previous)
-                        .is_some_and(|original| original.matches(database))
-                    || matches_recovered_replacement(database, previous))
+            if let Some(current) =
+                key.and_then(|previous| refreshed_corrupt_store_key(database, previous, repaired))
             {
                 // Give the newly observed failure its own ID so an old
                 // acknowledgement cannot clear it.

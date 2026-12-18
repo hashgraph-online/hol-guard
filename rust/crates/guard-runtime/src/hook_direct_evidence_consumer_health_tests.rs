@@ -8,6 +8,7 @@ use super::super::tests::{ack_path, bind, managed_fixture, write_ack, FIRST, GEN
 use super::*;
 use crate::hook_evidence_store_gate::hold_storage_gate;
 use crate::hook_evidence_writer_op::seed_drained_fatal;
+use crate::sqlite_store_probe::evidence_store_key;
 
 #[test]
 fn live_health_check_only_acknowledges_the_exact_failure_on_a_healthy_store() {

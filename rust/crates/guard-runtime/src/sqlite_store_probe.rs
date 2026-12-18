@@ -206,22 +206,20 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
             let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
             quarantine::resume(&guard_home, deadline)?.reply
         }
-        (
-            "recover_evidence",
-            Some(guard_home),
-            None,
-            None,
-            Some(staged),
-            None,
-            None,
-            Some(notice),
-        ) => {
+        ("recover_evidence", Some(guard_home), None, None, staged, None, None, Some(notice)) => {
             let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
-            let staged = absolute(&staged).ok_or_else(invalid)?;
             if path != guard_home.join("guard.db") {
                 return Err(invalid());
             }
-            recovery_schema::validate_staging_path(&guard_home, &staged).ok_or_else(invalid)?;
+            let staged = staged
+                .as_deref()
+                .map(|path| {
+                    let path = absolute(path).ok_or_else(invalid)?;
+                    recovery_schema::validate_staging_path(&guard_home, &path)
+                        .ok_or_else(invalid)?;
+                    Ok::<_, String>(path)
+                })
+                .transpose()?;
             let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
             evidence_recovery::recover_legacy_notice(
                 &guard_home,
@@ -229,7 +227,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 notice.store_key.as_deref(),
                 notice.accept_healthy,
                 deadline,
-                &staged,
+                staged.as_deref(),
             )
             .unwrap_or_else(|| json!({"status": "unverified"}))
         }
@@ -533,8 +531,8 @@ mod quarantine;
 #[path = "sqlite_store_recovery_receipt.rs"]
 mod recovery_receipt;
 pub(crate) use evidence_recovery::{
-    matches_recovered_replacement, proves_store_health, recover_evidence_store,
-    recover_evidence_store_identity, start_evidence_store_recovery, RecoveredStore,
+    proves_store_health, recover_evidence_store, recover_evidence_store_identity,
+    refreshed_corrupt_store_key, start_evidence_store_recovery, RecoveredStore,
 };
 pub(crate) use quarantine::file_key as evidence_store_key;
 #[path = "sqlite_store_recovery_schema.rs"]
