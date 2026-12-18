@@ -1273,8 +1273,13 @@ jobs:
           name: dashboard-integration-wheel
           path: |
             dashboard-integration-wheel/hol_guard-*.whl
-            dashboard-integration-wheel/pure/hol_guard-*-py3-none-any.whl
             dashboard-integration-wheel/release-assets/**
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dashboard-integration-universal-wheel
+          path: dashboard-integration-wheel/pure/hol_guard-*-py3-none-any.whl
           if-no-files-found: error
           retention-days: 1
 
@@ -1303,6 +1308,10 @@ jobs:
         with:
           name: dashboard-integration-wheel
           path: ${{ runner.temp }}/dashboard-integration-wheel
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dashboard-integration-universal-wheel
+          path: ${{ runner.temp }}/dashboard-integration-wheel/pure
       - name: Install the wheel into an isolated interpreter
         run: |
           set -euo pipefail
