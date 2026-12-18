@@ -29,6 +29,13 @@ fn repository_fixture(name: &str) -> (std::path::PathBuf, std::path::PathBuf, st
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&repository).unwrap();
     assert!(std::process::Command::new("git")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_COMMON_DIR")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_OBJECT_DIRECTORY")
+        .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+        .env_remove("GIT_TEMPLATE_DIR")
         .args(["init", "--quiet"])
         .arg(&repository)
         .status()
@@ -268,6 +275,10 @@ fn git_previews_only_screened_text_patches_in_notes() {
         body.replace("+++ b/widget.txt", "+++ b/other"),
         body.replace("100644", "120000"),
         edit.replace("100755", "120000"),
+        edit.replace(
+            "red",
+            &format!("tool --keystore-password \"{}{}\"", "wutch", "sayykay"),
+        ),
         edit.replace("-1 +1", "-1,2 +1"),
         format!("{body}--- a/other\n+++ b/other\n@@ -1 +1 @@\n-old\n+new\n"),
         format!("{body}GIT binary patch\n"),

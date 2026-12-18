@@ -145,6 +145,7 @@ fn safe_diff(text: &str, directory: &std::path::Path) -> bool {
     };
     if text.contains('\r')
         || changes.matches("\ndiff --git ").count() >= 128
+        || super::document_holds_literal_secret(text)
         || !guard_scanner::secret_detection::scan_secret_text(text, "", "patch", None, 1)
             .findings
             .is_empty()
