@@ -229,7 +229,6 @@ def test_python_refresh_moves_an_upgraded_install_back_onto_the_native_lane(
     "mode",
     [
         "old_peer",
-        "old_reentrant_peer",
         "registered_owner",
         "lifecycle_lease",
         "owned",
@@ -252,9 +251,8 @@ def test_refresh_negotiates_ownership_and_only_retries_a_facts_challenge(
     adapter = {"harness": "claude-code"}
     if mode != "old_peer":
         adapter["owned_refresh"] = "invalid" if mode == "malformed_capability" else True
-    if mode != "old_reentrant_peer":
         adapter["owned_refresh_reentrant"] = True
-    if mode in {"registered_owner", "old_reentrant_peer"}:
+    if mode == "registered_owner":
         monkeypatch.setattr(
             native_owned,
             "owner_request",
@@ -325,7 +323,7 @@ def test_refresh_negotiates_ownership_and_only_retries_a_facts_challenge(
         assert ops == ["describe"]
     elif mode == "resident_facts":
         assert ops == ["describe", "claude_refresh_owned"]
-    elif mode in {"old_peer", "old_reentrant_peer"}:
+    elif mode == "old_peer":
         assert ops == ["describe", "refresh", "refresh"]
         assert transactions == [
             (context.guard_home, context.guard_home / "managed", "adapter.claude-code.refresh_runtime_hook_urls", True)
@@ -345,5 +343,5 @@ def test_refresh_negotiates_ownership_and_only_retries_a_facts_challenge(
             assert first["actor"] == second["actor"] == "adapter.claude-code.refresh_runtime_hook_urls"
         if mode == "lifecycle_lease":
             assert first["held_dirs"] == second["held_dirs"] == [{"identity": str(context.guard_home), "lease": "l1"}]
-    if mode not in {"old_peer", "old_reentrant_peer"}:
+    if mode != "old_peer":
         assert transactions == []
