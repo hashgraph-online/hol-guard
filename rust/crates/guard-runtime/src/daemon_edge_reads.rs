@@ -203,6 +203,7 @@ pub(super) struct CodexOutboxWake {
 /// the socket that reports answered requests back.
 pub(super) struct NativeReads {
     config: RwLock<Option<Arc<ReadConfig>>>,
+    pub(super) activity_repair_schedule: Mutex<super::activity_repair::RepairSchedule>,
     pub(super) codex_live_outbox_wake: std::sync::OnceLock<Option<CodexOutboxWake>>,
     activity: Option<ActivitySocket>,
     last_activity: Mutex<Option<Instant>>,
@@ -239,6 +240,7 @@ impl NativeReads {
         });
         Self {
             config: RwLock::new(None),
+            activity_repair_schedule: Mutex::default(),
             codex_live_outbox_wake: std::sync::OnceLock::new(),
             activity,
             last_activity: Mutex::new(None),

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -430,6 +430,28 @@ def test_native_decision_stream_repair_clears_health_only_after_a_successful_pro
             assert response.status == 200
             assert json.load(response)["repaired"] is True
         assert store.get_command_activity_persistence_health().active_error_count == 0
+        assert store.count_command_activities() == 0
+    finally:
+        daemon.stop()
+
+
+@pytest.mark.parametrize(("age_minutes", "expected_errors"), [(0, 1), (11, 0)])
+def test_native_runtime_snapshot_repairs_evidence_after_the_quiet_period(
+    tmp_path: Path, age_minutes: int, expected_errors: int
+) -> None:
+    store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
+    occurred_at = datetime.now(timezone.utc) - timedelta(minutes=age_minutes)
+    store.record_command_activity_persistence_failure(error_code="pre_record_failed", occurred_at=occurred_at)
+    daemon = NativeGuardDaemon(store)
+    daemon.start()
+    try:
+        request = urllib.request.Request(
+            f"{daemon.base_url}/v1/runtime?include_receipts=false&include_items=false",
+            headers={"X-Guard-Token": daemon.auth_token},
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            assert response.status == 200
+        assert store.get_command_activity_persistence_health().active_error_count == expected_errors
         assert store.count_command_activities() == 0
     finally:
         daemon.stop()
