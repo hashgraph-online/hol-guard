@@ -29,6 +29,13 @@ fn repository_fixture(name: &str) -> (std::path::PathBuf, std::path::PathBuf, st
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&repository).unwrap();
     assert!(std::process::Command::new("git")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_COMMON_DIR")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_OBJECT_DIRECTORY")
+        .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+        .env_remove("GIT_TEMPLATE_DIR")
         .args(["init", "--quiet"])
         .arg(&repository)
         .status()
@@ -228,6 +235,102 @@ fn apply_check_reads_a_patch_kept_outside_the_checkout() {
             }
         }
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn git_previews_only_screened_text_patches_in_notes() {
+    let (root, home, repository) = repository_fixture("apply-notes");
+    let _cleanup = FixtureCleanup(root);
+    let notes = home.join(".codex/plans/changes");
+    std::fs::create_dir_all(&notes).unwrap();
+    let patch = notes.join("feature.patch");
+    let body = "diff --git a/widget.txt b/widget.txt\nnew file mode 100644\n--- /dev/null\n+++ b/widget.txt\n@@ -0,0 +1 @@\n+green\n";
+    let edit = "diff --git a/one b/one\nindex 1234567..abc1234 100755\n--- a/one\n+++ b/one\n@@ -1 +1 @@\n--- old comment\n+++ counter\n@@ -5,2 +5,2 @@ label\n context\n-red\n+blue\n";
+    std::fs::write(&patch, format!("{edit}{body}")).unwrap();
+    let path = patch.display();
+    let repo = repository.display();
+    for command in [
+        format!("git -C {repo} apply --check --verbose {path}"),
+        format!("git apply -v --check -- {path} 2>&1 | head -10"),
+        format!("git apply --numstat {path}"),
+    ] {
+        let (decision, reason) = decide("omp", &command, &home, &repository);
+        assert_eq!(decision, "allow", "{command}: {reason}");
+    }
+    for flags in [
+        "--check -p2",
+        "--check --apply",
+        "--check --unsafe-paths",
+        "--index",
+    ] {
+        let command = format!("git apply {flags} {path}");
+        assert_ne!(decide("omp", &command, &home, &repository).0, "allow");
+    }
+    let check = format!("git apply --check {path}");
+    for invalid in [
+        body.replace("widget.txt", ".env"),
+        body.replace("widget.txt", "secrets/config"),
+        body.replace("widget.txt", "../other"),
+        body.replace("+++ b/widget.txt", "+++ b/other"),
+        body.replace("100644", "120000"),
+        edit.replace("100755", "120000"),
+        edit.replace(
+            "red",
+            &format!("tool --keystore-password \"{}{}\"", "wutch", "sayykay"),
+        ),
+        edit.replace("-1 +1", "-1,2 +1"),
+        format!("{body}--- a/other\n+++ b/other\n@@ -1 +1 @@\n-old\n+new\n"),
+        format!("{body}GIT binary patch\n"),
+        format!("{body}\0"),
+    ] {
+        std::fs::write(&patch, format!("{edit}{invalid}")).unwrap();
+        assert_ne!(decide("omp", &check, &home, &repository).0, "allow");
+    }
+    let sub = repository.join("sub");
+    std::fs::create_dir_all(sub.join("sub")).unwrap();
+    std::fs::write(&patch, body.replace("widget.txt", "sub/widget.txt")).unwrap();
+    std::os::unix::fs::symlink(&patch, sub.join("sub/widget.txt")).unwrap();
+    assert_eq!(decide("omp", &check, &home, &sub).0, "allow");
+    std::os::unix::fs::symlink(&patch, sub.join("widget.txt")).unwrap();
+    assert_ne!(decide("omp", &check, &home, &sub).0, "allow");
+    std::fs::write(&patch, body).unwrap();
+    std::fs::write(
+        repository.join(".git/config"),
+        "[core]\nfsmonitor = helper\n",
+    )
+    .unwrap();
+    assert_ne!(decide("omp", &check, &home, &repository).0, "allow");
+    std::fs::write(repository.join(".git/config"), "").unwrap();
+    std::fs::hard_link(&patch, notes.join("copy.diff")).unwrap();
+    assert_ne!(decide("omp", &check, &home, &repository).0, "allow");
+}
+
+#[test]
+fn patch_checks_screen_filters_even_for_ignored_inputs() {
+    let (root, home, repository) = repository_fixture("patch-filters");
+    let _cleanup = FixtureCleanup(root);
+    std::fs::write(
+        repository.join(".git/config"),
+        "[filter \"sample\"]\nclean = ./synthetic-never-execute\n",
+    )
+    .unwrap();
+    std::fs::write(repository.join("item.txt"), "old\n").unwrap();
+    std::fs::write(repository.join(".gitignore"), "item.txt\n").unwrap();
+    let patch = "diff --git a/item.txt b/item.txt\n--- a/item.txt\n+++ b/item.txt\n@@ -1 +1 @@\n-old\n+new\n";
+    std::fs::write(repository.join("edit.patch"), patch).unwrap();
+    let saved = home.join(".codex/plans/edit.patch");
+    std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+    std::fs::write(&saved, patch).unwrap();
+    let check = |command: &str| decide("omp", command, &home, &repository).0;
+    assert_eq!(check("git apply --check edit.patch"), "allow");
+    std::fs::write(repository.join(".gitattributes"), "*.txt filter=sample\n").unwrap();
+    assert_ne!(check("git apply --check edit.patch"), "allow");
+    assert_ne!(
+        check(&format!("git apply -v --check {}", saved.display())),
+        "allow"
+    );
+    assert_eq!(check("git apply --numstat edit.patch"), "allow");
 }
 
 #[test]
