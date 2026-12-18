@@ -244,7 +244,9 @@ fn registration_uses_the_published_identity_and_respects_the_storage_gate() {
         .execute_batch(
             "create table guard_runtime_state (state_key text primary key, session_id text not null, \
              daemon_host text not null, daemon_port integer not null, started_at text not null, \
-             last_heartbeat_at text not null);",
+             last_heartbeat_at text not null); \
+             create table guard_review_outbox_events (\
+             stream_sequence integer primary key, payload_hash text not null default '');",
         )
         .unwrap();
     let handshake = json!({
