@@ -320,7 +320,7 @@ fn launch_target(payload: &Map<String, Value>) -> Result<String, HookDirectDefer
 pub(crate) fn storage_gate(guard_home: &Path) -> Result<StorageGateHold, HookDirectDefer> {
     let gate = open_no_follow(&guard_home.join(STORAGE_GATE_FILE_NAME))
         .ok_or(HookDirectDefer::SavedDecision)?;
-    StorageGateHold::try_shared(gate).map_err(|_| HookDirectDefer::SavedDecision)
+    StorageGateHold::try_shared(gate, guard_home).map_err(|_| HookDirectDefer::SavedDecision)
 }
 
 #[cfg(unix)]

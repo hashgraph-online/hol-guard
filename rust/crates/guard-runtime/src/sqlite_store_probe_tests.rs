@@ -7,8 +7,8 @@ use rusqlite::{ffi, Connection};
 use serde_json::{json, Value};
 
 use super::{
-    classify, detail, observe_store_health, probe, restore, run_command, suffixed, usable_identity,
-    Detail, ObservedStoreHealth, State,
+    bounded_probe, classify, detail, observe_store_health, restore, run_command, suffixed,
+    usable_identity, Detail, ObservedStoreHealth, State,
 };
 
 const WAIT: Duration = Duration::from_secs(1);
@@ -74,6 +74,65 @@ fn answer(request: &Value) -> Value {
 }
 
 #[test]
+fn quarantine_requires_the_storage_gate_and_stable_corruption() {
+    use crate::hook_evidence_store_gate::hold_storage_gate;
+
+    let (_dir, root) = tempdir();
+    let store = root.join("guard.db");
+    let destination = root.join("guard.db.corrupt-fixture");
+    let staged_dir = root.join("sqlite-recovery-fixture");
+    fs::create_dir(&staged_dir).unwrap();
+    let staged = staged_dir.join("guard.db");
+    healthy_store(&staged);
+    let request = json!({
+        "schema": "sqlite-store-probe.v1",
+        "op": "quarantine",
+        "path": text(&store),
+        "guard_home": text(&root),
+        "quarantine_id": "fixture",
+        "staged": text(&staged),
+        "wait_seconds": 1.0,
+    });
+    healthy_store(&store);
+    let shared = hold_storage_gate(&root, WAIT).unwrap();
+    assert_eq!(answer(&request)["status"], "gate_unavailable");
+    drop(shared);
+    assert_eq!(answer(&request)["status"], "healthy");
+    assert!(store.is_file());
+    assert!(!destination.exists());
+
+    fs::write(&store, b"not a SQLite database").unwrap();
+    let mut expired = request.clone();
+    expired["wait_seconds"] = json!(0.000_000_001);
+    assert_eq!(answer(&expired)["status"], "unproven");
+    assert!(store.is_file());
+    assert!(!destination.exists());
+
+    fs::write(&destination, b"previous quarantine").unwrap();
+    assert!(run_command(request.to_string().as_bytes()).is_err());
+    assert_eq!(fs::read(&destination).unwrap(), b"previous quarantine");
+    fs::remove_file(&destination).unwrap();
+
+    assert_eq!(
+        answer(&request),
+        json!({"status": "reinitialized", "quarantine_id": "fixture", "salvage": {"cloud_review": false,"local_cli": false}}),
+    );
+    assert_eq!(
+        bounded_probe(&store, Instant::now() + WAIT, WAIT),
+        State::Healthy
+    );
+    assert!(!staged.exists());
+    assert_eq!(
+        Connection::open(&store)
+            .unwrap()
+            .query_row("pragma journal_mode", [], |row| row.get::<_, String>(0))
+            .unwrap(),
+        "wal"
+    );
+    assert_eq!(fs::read(&destination).unwrap(), b"not a SQLite database");
+}
+
+#[test]
 fn routes_extended_codes_by_their_primary_byte() {
     assert_eq!(classify(ffi::SQLITE_CORRUPT), State::Fatal);
     assert_eq!(classify(ffi::SQLITE_NOTADB), State::Fatal);
@@ -94,7 +153,32 @@ fn probes_a_healthy_store_whose_path_carries_reserved_characters() {
     let path = home.join("guard.db");
     healthy_store(&path);
 
-    assert_eq!(probe(&path, WAIT), State::Healthy);
+    assert_eq!(
+        bounded_probe(&path, Instant::now() + WAIT, WAIT),
+        State::Healthy
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn follows_directory_aliases_but_rejects_database_symlinks() {
+    let (_dir, root) = tempdir();
+    let home = root.join("home");
+    fs::create_dir(&home).expect("home");
+    healthy_store(&home.join("guard.db"));
+    let alias = root.join("alias");
+    std::os::unix::fs::symlink(&home, &alias).expect("directory symlink");
+    std::os::unix::fs::symlink(home.join("guard.db"), home.join("linked.db"))
+        .expect("database symlink");
+
+    assert_eq!(
+        bounded_probe(&alias.join("guard.db"), Instant::now() + WAIT, WAIT),
+        State::Healthy
+    );
+    assert_eq!(
+        bounded_probe(&alias.join("linked.db"), Instant::now() + WAIT, WAIT),
+        State::Unknown
+    );
 }
 
 #[test]
@@ -103,13 +187,19 @@ fn probes_a_file_that_is_not_a_database_as_fatal() {
     let path = root.join("guard.db");
     fs::write(&path, b"not a sqlite database, padded past the header size").expect("write");
 
-    assert_eq!(probe(&path, WAIT), State::Fatal);
+    assert_eq!(
+        bounded_probe(&path, Instant::now() + WAIT, WAIT),
+        State::Fatal
+    );
 }
 
 #[test]
 fn probes_a_missing_store_as_unknown() {
     let (_dir, root) = tempdir();
-    assert_eq!(probe(&root.join("missing.db"), WAIT), State::Unknown);
+    assert_eq!(
+        bounded_probe(&root.join("missing.db"), Instant::now() + WAIT, WAIT),
+        State::Unknown
+    );
 }
 
 #[test]
@@ -283,7 +373,7 @@ fn never_restores_over_an_existing_store_or_a_corrupt_one() {
 }
 
 #[test]
-fn restore_rolls_back_when_a_sidecar_move_fails() {
+fn restore_keeps_both_stores_when_the_target_sidecar_already_exists() {
     let (_dir, root) = tempdir();
     let destination = root.join("guard.db");
     let quarantined = root.join("guard.db.corrupt-1");
@@ -292,16 +382,14 @@ fn restore_rolls_back_when_a_sidecar_move_fails() {
     fs::write(&wal, b"").expect("wal");
     let shm = suffixed(&quarantined, "-shm");
     fs::write(&shm, b"").expect("shm");
-    // A non-empty directory where the shared-memory file would land refuses
-    // the rename on every platform.
     let blocked = suffixed(&destination, "-shm");
-    fs::create_dir(&blocked).expect("blocked");
-    fs::write(blocked.join("keep"), b"").expect("keep");
+    fs::write(&blocked, b"existing sidecar").expect("blocked");
 
     assert!(!restore(&destination, &quarantined, WAIT));
 
     assert!(quarantined.is_file() && wal.exists() && shm.exists());
     assert!(!destination.exists() && !suffixed(&destination, "-wal").exists());
+    assert_eq!(fs::read(blocked).expect("sidecar"), b"existing sidecar");
 }
 
 #[test]

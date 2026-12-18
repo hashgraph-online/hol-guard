@@ -124,10 +124,16 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
     {
         return Err("sqlite_store_salvage_request_invalid".to_owned());
     }
-    let cloud_review = salvage_cloud_review(&request.source, &request.destination);
-    let local_cli = salvage_local_cli(&request.source, &request.destination);
+    let (cloud_review, local_cli) = salvage_recovery_state(&request.source, &request.destination);
     serde_json::to_vec(&json!({ "cloud_review": cloud_review, "local_cli": local_cli }))
         .map_err(|_| "sqlite_store_salvage_response_unencodable".to_owned())
+}
+
+pub(super) fn salvage_recovery_state(source: &Path, destination: &Path) -> (bool, bool) {
+    (
+        salvage_cloud_review(source, destination),
+        salvage_local_cli(source, destination),
+    )
 }
 
 /// Both stores open, the source read-only through its resolved path, or
