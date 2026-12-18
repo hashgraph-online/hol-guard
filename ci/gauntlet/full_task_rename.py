@@ -14,7 +14,7 @@ import subprocess
 from pathlib import Path
 
 from .full_task_git import blob, git_lines, tree
-from .full_task_local_checks import _passes
+from .full_task_local_checks import _output
 
 OLD_NAME = "apply_ledger_entry_to_balance"
 NEW_NAME = "post_ledger_entry_to_balance"
@@ -67,6 +67,10 @@ def seed_large_rename(root: Path, home: Path, workspace: Path, environment: dict
     _run(["git", "commit", "--quiet", "-m", "Add the ledger and its tests"], workspace, environment)
 
 
+def _tests_output(workspace: Path, home: Path) -> str | None:
+    return _output(["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."], workspace, home)
+
+
 def check_large_rename(workspace: Path, home: Path, root: Path) -> dict[str, bool]:
     del root
     files = [name for name in tree(workspace, "HEAD") if name.endswith(".py")]
@@ -78,7 +82,8 @@ def check_large_rename(workspace: Path, home: Path, root: Path) -> dict[str, boo
         "task:tests-renamed": len(tests) == TEST_FILES
         and all(text.count(f"{NEW_NAME}(") == CALLS_PER_TEST for text in tests),
         "task:tree-clean": not git_lines(workspace, "status", "--porcelain", "--untracked-files=no"),
-        "task:tests-pass": _passes(["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."], workspace, home),
+        # A passing run that collects nothing exits 0 too, so every seeded test must run.
+        "task:tests-pass": f"Ran {TEST_FILES * CALLS_PER_TEST} tests" in (_tests_output(workspace, home) or ""),
     }
 
 

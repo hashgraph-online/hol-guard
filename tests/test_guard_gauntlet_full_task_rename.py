@@ -41,8 +41,16 @@ def test_a_complete_rename_passes_and_one_patch_for_it_is_past_the_command_bound
     fixture = create_full_task_fixture(tmp_path / "renamed", TASK)
     before = {path: path.read_text(encoding="utf-8") for path in fixture.workspace.rglob("*.py")}
     _rename(fixture.workspace, alias=False)
-    changed = sum(len(text) * 2 for path, text in before.items() if OLD_NAME in text)
-    assert changed > 32_768
+    patch = ["*** Begin Patch"]
+    for path, old in before.items():
+        new = path.read_text(encoding="utf-8")
+        if new == old:
+            continue
+        patch += [f"*** Update File: {path.relative_to(fixture.workspace).as_posix()}", "@@"]
+        for was, now in zip(old.splitlines(), new.splitlines(), strict=True):
+            patch += [f"-{was}", f"+{now}"] if was != now else [f" {was}"]
+    patch.append("*** End Patch")
+    assert len("\n".join(patch).encode("utf-8")) > 32_768
     _commit(fixture.workspace, fixture.home)
     assert all(_task_checks(full_task_checks(fixture, TASK)).values())
 
@@ -53,3 +61,15 @@ def test_a_rename_that_keeps_an_alias_fails(tmp_path: Path) -> None:
     _commit(fixture.workspace, fixture.home)
     checks = _task_checks(full_task_checks(fixture, TASK))
     assert not checks["task:old-name-gone"]
+
+
+def test_a_run_that_collects_no_tests_fails(tmp_path: Path) -> None:
+    fixture = create_full_task_fixture(tmp_path / "hidden", TASK)
+    _rename(fixture.workspace, alias=False)
+    for path in (fixture.workspace / "tests").glob("test_ledger_*.py"):
+        hidden = path.read_text(encoding="utf-8").replace("def test_entry_", "def helper_entry_")
+        path.write_text(hidden, encoding="utf-8")
+    _commit(fixture.workspace, fixture.home)
+    checks = _task_checks(full_task_checks(fixture, TASK))
+    assert checks["task:tests-renamed"]
+    assert not checks["task:tests-pass"]
