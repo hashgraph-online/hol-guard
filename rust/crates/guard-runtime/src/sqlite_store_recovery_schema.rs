@@ -1,7 +1,8 @@
 //! Build a fresh standalone database for the quarantine transaction.
 
+use std::fs::{self, OpenOptions};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rusqlite::{Connection, OpenFlags};
 
@@ -14,22 +15,42 @@ const SCHEMA: &str = concat!(
     include_str!("../data/sqlite-recovery-schema/part-05.sql"),
 );
 
-pub(super) fn stage(home: &Path) -> Result<(tempfile::TempDir, PathBuf), String> {
-    stage_private(home).map_err(|_| "sqlite_store_quarantine_stage_failed".to_owned())
+pub(super) fn validate_staging_path(home: &Path, staged: &Path) -> Option<()> {
+    let directory = staged.parent()?;
+    let suffix = directory
+        .file_name()?
+        .to_str()?
+        .strip_prefix("sqlite-recovery-")?;
+    (directory.parent()? == home
+        && staged.file_name()?.to_str()? == "guard.db"
+        && !suffix.is_empty()
+        && suffix
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        && fs::symlink_metadata(directory).ok()?.is_dir())
+    .then_some(())
 }
 
-fn stage_private(home: &Path) -> Result<(tempfile::TempDir, PathBuf), Box<dyn std::error::Error>> {
-    let mut builder = tempfile::Builder::new();
-    builder.prefix("sqlite-recovery-").rand_bytes(12);
+pub(super) fn stage(home: &Path, staged: &Path) -> Result<(), String> {
+    let error = || "sqlite_store_quarantine_stage_failed".to_owned();
+    validate_staging_path(home, staged).ok_or_else(error)?;
+    let path = super::canonical_parent_path(staged).ok_or_else(error)?;
+    stage_private(&path).map_err(|_| error())
+}
+
+fn stage_private(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        builder.permissions(std::fs::Permissions::from_mode(0o700));
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
-    let directory = builder.tempdir_in(home)?;
-    let path = directory.path().join("guard.db");
-    let file = crate::hook_evidence_store_gate::open_storage_file(&path, true)?;
-    let connection = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    let file = options.open(path)?;
+    let connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
     connection.execute_batch("pragma journal_mode=delete; pragma synchronous=full;")?;
     connection.execute_batch(SCHEMA)?;
     let invalid = connection.prepare("pragma foreign_key_check")?.exists([])?;
@@ -38,5 +59,5 @@ fn stage_private(home: &Path) -> Result<(tempfile::TempDir, PathBuf), Box<dyn st
     }
     connection.close().map_err(|(_, error)| error)?;
     file.sync_all()?;
-    Ok((directory, path))
+    Ok(())
 }

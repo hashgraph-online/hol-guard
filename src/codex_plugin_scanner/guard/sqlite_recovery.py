@@ -9,6 +9,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack, closing, suppress
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal
 
 from .sqlite_deadline_connection import connect_sqlite_with_deadline
@@ -128,10 +129,14 @@ def recover_sqlite_store_natively(
             if _RECOVERY_FEATURE not in features:
                 return None
             selected = True
-            replacement: dict[str, object] = {"op": "quarantine_fresh"}
-            if _RECOVERY_SCHEMA_FEATURE not in features:
+            if _RECOVERY_SCHEMA_FEATURE in features:
+                # The caller owns this scratch directory even if the helper is killed.
+                directory = stack.enter_context(TemporaryDirectory(prefix="sqlite-recovery-", dir=home))
+                staged = Path(directory) / "guard.db"
+                operation = "quarantine_fresh"
+            else:
                 staged = stack.enter_context(stage_replacement())
-                replacement = {"op": "quarantine", "staged": str(staged.absolute())}
+                operation = "quarantine"
             wait = min(sqlite_connect_timeout_seconds(), deadline - time.monotonic())
             if wait <= 0:
                 return None
@@ -143,7 +148,8 @@ def recover_sqlite_store_natively(
                 "recovery_facts": facts,
                 "expected_stamp": expected_stamp,
                 "wait_seconds": wait,
-                **replacement,
+                "op": operation,
+                "staged": str(staged.absolute()),
             }
 
         answer = runtime_answer(

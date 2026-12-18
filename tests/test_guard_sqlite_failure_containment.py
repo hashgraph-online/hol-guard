@@ -31,13 +31,16 @@ def test_native_recovery_schema_matches_the_empty_store(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("native_schema", [False, True])
+@pytest.mark.parametrize("lost_reply", [False, True])
 def test_recovery_only_stages_a_python_schema_for_older_runtimes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_schema: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_schema: bool, lost_reply: bool
 ) -> None:
     from codex_plugin_scanner.guard.mdm import runtime_request
     from codex_plugin_scanner.guard.sqlite_recovery import recover_sqlite_store_natively
 
     staged = tmp_path / "replacement.db"
+    other_scratch = tmp_path / "sqlite-recovery-other"
+    other_scratch.mkdir()
 
     @contextmanager
     def stage() -> Iterator[Path]:
@@ -50,7 +53,7 @@ def test_recovery_only_stages_a_python_schema_for_older_runtimes(
 
     def answer(
         feature: str, command: str, request: runtime_request.RequestWithFeatures, **kwargs: object
-    ) -> dict[str, object]:
+    ) -> dict[str, object] | None:
         assert (feature, command) == ("native-sqlite-store-probe-v1", "sqlite-store-probe")
         features = ("native-sqlite-store-recovery-v1",)
         if native_schema:
@@ -60,19 +63,25 @@ def test_recovery_only_stages_a_python_schema_for_older_runtimes(
         assert payload["expected_stamp"] == (1, 2, 3, 4)
         if native_schema:
             assert payload["op"] == "quarantine_fresh"
-            assert "staged" not in payload
+            native_staged = Path(str(payload["staged"]))
+            assert native_staged.name == "guard.db"
+            assert native_staged.parent.parent.resolve() == tmp_path.resolve()
+            assert native_staged.parent.is_dir()
+            assert not native_staged.exists()
+            # The subprocess may leave partial output behind when it times out.
+            native_staged.write_bytes(b"native schema")
         else:
             assert payload["op"] == "quarantine"
             assert payload["staged"] == str(staged)
             assert staged.is_file()
-        return {"status": "installed"}
+        return None if lost_reply else {"status": "installed"}
 
     monkeypatch.setattr(runtime_request, "runtime_answer", answer)
     assert recover_sqlite_store_natively(tmp_path, "quarantine-id", {}, (1, 2, 3, 4), stage) == (
         True,
-        {"status": "installed"},
+        None if lost_reply else {"status": "installed"},
     )
-    assert not staged.exists()
+    assert list(tmp_path.iterdir()) == [other_scratch]
 
 
 def _corrupt_store(path: Path) -> bytes:

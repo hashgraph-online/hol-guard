@@ -155,10 +155,23 @@ fn quarantine_requires_the_storage_gate_and_stable_corruption() {
 
 #[test]
 fn a_fresh_replacement_is_created_and_published_by_the_recovery_command() {
+    use crate::hook_evidence_store_gate::hold_storage_gate;
+
     let (_dir, root) = tempdir();
     let store = root.join("guard.db");
     let corrupt = b"not a SQLite database";
     fs::write(&store, corrupt).unwrap();
+    drop(hold_storage_gate(&root, WAIT).unwrap());
+    let scratch = tempfile::Builder::new()
+        .prefix("sqlite-recovery-")
+        .tempdir_in(&root)
+        .unwrap();
+    let staged = scratch.path().join("guard.db");
+    assert!(super::recovery_schema::stage(&root, &store).is_err());
+    fs::write(&staged, b"existing scratch").unwrap();
+    assert!(super::recovery_schema::stage(&root, &staged).is_err());
+    assert_eq!(fs::read(&staged).unwrap(), b"existing scratch");
+    fs::remove_file(&staged).unwrap();
     let stamp = super::stamp(&store).unwrap();
     let request = json!({
         "schema": "sqlite-store-probe.v1",
@@ -166,6 +179,7 @@ fn a_fresh_replacement_is_created_and_published_by_the_recovery_command() {
         "path": text(&store),
         "guard_home": text(&root),
         "quarantine_id": "fresh",
+        "staged": text(&staged),
         "expected_stamp": &stamp[..4],
         "wait_seconds": 5,
     });
@@ -192,10 +206,8 @@ fn a_fresh_replacement_is_created_and_published_by_the_recovery_command() {
             .unwrap(),
         2
     );
-    assert!(!fs::read_dir(&root).unwrap().flatten().any(|entry| entry
-        .file_name()
-        .to_string_lossy()
-        .starts_with("sqlite-recovery-")));
+    assert!(!staged.exists());
+    assert!(scratch.path().is_dir());
 }
 
 #[test]
