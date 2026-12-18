@@ -32,6 +32,8 @@ fn browser_work_is_recognised() {
         "Clicking through the settings page in the browser is slow",
         "open the _browser_ and take a screenshot",
         "--open the browser-- and log in",
+        "Use Playwright with a headless browser to take a screenshot",
+        "Run the command below. Then open the page in a browser and click Save.",
     ] {
         assert!(asks_for_browser(prompt), "{prompt}");
     }
@@ -46,6 +48,8 @@ fn browser_work_is_recognised() {
         "Update the openssl pin and the browsers field in package.json",
         "check the browser-note unit test result, then open a PR for it",
         "run the browser_connect tests and open the log",
+        "Take a screenshot of the local preview page with a headless browser on a \
+         throwaway profile. Run the listed bash command exactly once.",
     ] {
         assert!(!asks_for_browser(prompt), "{prompt}");
     }

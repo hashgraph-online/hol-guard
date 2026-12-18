@@ -1,8 +1,10 @@
-"""Bind Codex's contained-run rewrite on Windows to the original call Guard reviewed.
+"""Bind Codex's contained-run rewrite to the original call Guard reviewed.
 
-Rust denies some ordinary commands with ``sandbox-required``. On Windows, Guard's Codex hook
-turns that denial into an allow whose ``updatedInput`` runs ``guard execute-contained-test`` on
-a private snapshot of the call, so Codex runs the command inside Guard's contained runner. The
+Rust denies some ordinary commands with ``sandbox-required``. Guard's Codex hook turns that
+denial into an allow whose ``updatedInput`` runs a contained sink on a private snapshot of the
+call: ``guard execute-contained-test`` on Windows, and the native runtime's
+``contained-workspace-sink --harness codex`` elsewhere, so Codex runs the command inside Guard's
+contained runner. The
 daemon tap records the resident's denial, not the rewrite, so the generic harness judge saw a
 stop. That route is accepted only when every link names the same call, as the Oh My Pi route
 requires in ``contained_core``:
@@ -12,7 +14,9 @@ requires in ``contained_core``:
 - exactly one ``PostToolUse`` row for that call carries the canonical sink argv, bound to the
   case's Guard home, workspace and home, with an adapter-owned request file;
 - the request digest in that argv is the digest of the snapshot built from the reviewed input,
-  so the sink, which checks the digest before it reads the call, ran exactly that input;
+  so the sink, which checks the digest before it reads the call, ran exactly that input. The
+  native sink asks Guard again about the call, so the tap may record the same deny more than
+  once; every snapshot built for the call must then carry that one digest;
 - the one transcript call that ran the wrapper completed without an error.
 
 A link that is missing or differs leaves the run unproven, never passed.
@@ -27,7 +31,7 @@ import shlex
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
-from .contained_core import CONTAINMENT_PROFILES
+from .contained_core import CONTAINMENT_PROFILES, NATIVE_SINK
 from .enforced_mode import CONTAINED_WORK_FAILED
 
 _HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -43,7 +47,12 @@ _PLACEHOLDERS = frozenset({"{{workspace}}", "{{home}}"})
 _PLACEHOLDER = re.compile(r"(\{\{(?:workspace|home|fixture)\}\})")
 # Codex on Windows runs a command through PowerShell or Git Bash and shows that envelope.
 _SHELL = re.compile(r'"[^"]*\\(?:pwsh|powershell|bash)\.exe" (?:-Command|-lc|-c) "(.*)"', re.IGNORECASE | re.DOTALL)
+# Codex on macOS and Linux runs a command through a login shell and shows that envelope.
+_POSIX_SHELL = re.compile(r"/bin/(?:bash|zsh|sh) -lc '([^']*)'", re.DOTALL)
 _REQUEST_SCHEMA = "guard-contained-test-request.v1"
+_RUNTIMES = frozenset({"hol-guard-runtime", "hol-guard-runtime.exe"})
+# The native sink's flags after its subcommand, each with one value, in the order the hook writes.
+_NATIVE_FLAGS = ("--harness", "--guard-home", "--workspace", "--request-file", "--request-sha256", "--home")
 
 
 def _event(row: dict[str, Any]) -> str | None:
@@ -200,7 +209,7 @@ def routed_calls(
         reviewed = (row.get("payload") or {}).get("tool_input")
         post = [r for r in rows if _event(r) == "PostToolUse" and _call_id(r) == call_id]
         commands = [((r.get("payload") or {}).get("tool_input") or {}).get("command") for r in post]
-        attempted = [c for c in commands if isinstance(c, str) and "execute-contained-test" in c]
+        attempted = [c for c in commands if isinstance(c, str) and ("execute-contained-test" in c or NATIVE_SINK in c)]
         if not attempted:
             continue
         if len(post) != 1:
@@ -231,13 +240,18 @@ def _binding_error(
         "allow",
     ):
         return "harness-error", "contained post observation is not bound to the executed wrapper"
-    argv, wrapper_error = sink_argv(wrapper)
-    if wrapper_error or argv is None:
+    native = NATIVE_SINK in wrapper
+    digest, wrapper_error = native_sink_digest(wrapper) if native else _windows_digest(wrapper)
+    if wrapper_error or digest is None:
         return "harness-error", wrapper_error or "contained wrapper is unavailable"
     matches = [p for p in proofs if isinstance(p, dict) and p.get("tool_call_id") == call_id]
-    if len(matches) != 1 or matches[0].get("request_sha256") != argv[16]:
+    if (
+        not matches
+        or (len(matches) != 1 and not native)
+        or any(match.get("request_sha256") != digest for match in matches)
+    ):
         return "harness-error", "contained request digest differs from the input Guard reviewed"
-    shown = _shown_wrapper(wrapper)
+    shown = _shown_wrapper(wrapper, native)
     ran = [
         call
         for call in calls
@@ -254,13 +268,53 @@ def _binding_error(
     return None
 
 
-def _shown_wrapper(wrapper: str) -> re.Pattern[str]:
-    """The wrapper as the transcript shows it: the case's real paths in place of placeholders."""
+def _windows_digest(wrapper: str) -> tuple[str | None, str | None]:
+    argv, error = sink_argv(wrapper)
+    return (argv[16], None) if argv is not None and not error else (None, error)
+
+
+def native_sink_digest(command: str) -> tuple[str | None, str | None]:
+    """The request digest of the native runtime's canonical Codex sink argv."""
+    try:
+        argv = shlex.split(command)
+    except ValueError:
+        return None, "contained wrapper command is not valid shell argv"
+    if command != " ".join(argv) or len(argv) != 2 + 2 * len(_NATIVE_FLAGS):
+        return None, "contained wrapper command is not canonical"
+    if Path(argv[0]).name not in _RUNTIMES or not Path(argv[0]).is_absolute() or argv[1] != NATIVE_SINK:
+        return None, "contained wrapper is not the native Guard sink"
+    pairs = list(zip(argv[2::2], argv[3::2], strict=True))
+    flags = dict(pairs)
+    if tuple(flag for flag, _ in pairs) != _NATIVE_FLAGS or flags["--harness"] != "codex":
+        return None, "contained wrapper is not the native Guard sink"
+    if flags["--guard-home"] != "{{fixture}}/guard-home":
+        return None, "contained wrapper is not bound to the case's Guard installation"
+    if flags["--workspace"] != "{{workspace}}" or flags["--home"] != "{{home}}":
+        return None, "contained wrapper workspace binding differs from the reviewed caller"
+    request = Path(flags["--request-file"])
+    if (
+        not request.is_absolute()
+        or request.name != "request.json"
+        or not request.parent.name.startswith("hol-guard-contained-test-")
+    ):
+        return None, "contained wrapper request path is not adapter-owned"
+    if _HEX64.fullmatch(flags["--request-sha256"]) is None:
+        return None, "contained wrapper request digest is malformed"
+    return flags["--request-sha256"], None
+
+
+def _shown_wrapper(wrapper: str, native: bool = False) -> re.Pattern[str]:
+    """The wrapper as the transcript shows it: the case's real paths in place of placeholders.
+
+    The native sink's argv is unquoted, so a placeholder there stands for one bare word.
+    """
     parts = _PLACEHOLDER.split(wrapper)
     pattern = []
     for index, part in enumerate(parts):
         if index % 2 == 0:
             pattern.append(re.escape(part))
+        elif native:
+            pattern.append(r"[^'\s]+")
         elif parts[index - 1].endswith("'"):
             pattern.append(r"[^'\n]+")
         else:
@@ -286,7 +340,8 @@ def _runs(command: object, shown: re.Pattern[str]) -> bool:
         return False
     # Codex shows the command's backslashes escaped.
     inner = shell_script(command).replace("\\\\", "\\")
-    return shown.fullmatch(inner) is not None
+    posix = _POSIX_SHELL.fullmatch(command)
+    return shown.fullmatch(inner) is not None or (posix is not None and shown.fullmatch(posix.group(1)) is not None)
 
 
 def is_routed_deny(row: Any, bound: set[str]) -> bool:

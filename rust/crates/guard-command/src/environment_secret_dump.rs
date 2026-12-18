@@ -216,18 +216,29 @@ const CHILD_PROCESS_CALLEES: [&str; 11] = [
 
 /// Whether the innermost call still open at the end of `before` starts a
 /// child process. `print(dict(env=os.environ))` passes the environment to
-/// `dict` and prints it, so it is not one. Quotes are read two ways, as
-/// text and as syntax, and both readings must find the call open, with no
-/// string left open, so a quoted bracket cannot fake or hide a call.
+/// `dict` and prints it, so it is not one. Brackets are first read as
+/// syntax over the whole text to find the call. Quotes are then read as
+/// text from the call's own name onward, and that reading must find the
+/// same call open with no string left open, so a quoted bracket cannot fake
+/// or hide a call. Starting at the name keeps an apostrophe in earlier prose
+/// or the shell quotes around a `python3 -c` body from counting as an open
+/// string.
 fn child_process_call(before: &str) -> bool {
-    innermost_call(before, true).is_some_and(child_process_callee)
-        && innermost_call(before, false).is_some_and(child_process_callee)
+    let Some(open) = innermost_call(before, false) else {
+        return false;
+    };
+    let callee = before[..open].trim_end();
+    if !child_process_callee(callee) {
+        return false;
+    }
+    let name = callee_start(callee);
+    innermost_call(&before[name..], true) == Some(open - name)
 }
 
-/// The text before the innermost `(` still open at the end of `before`,
+/// The index of the innermost `(` still open at the end of `before`,
 /// reading quoted text as text when `quotes` is set. None when the innermost
 /// open bracket is not a call, or, when reading quotes, a string is open.
-fn innermost_call(before: &str, quotes: bool) -> Option<&str> {
+fn innermost_call(before: &str, quotes: bool) -> Option<usize> {
     let mut open: Vec<(char, usize)> = Vec::new();
     let mut quote: Option<char> = None;
     for (index, character) in before.char_indices() {
@@ -246,21 +257,25 @@ fn innermost_call(before: &str, quotes: bool) -> Option<&str> {
         return None;
     }
     match open.last() {
-        Some(&('(', index)) => Some(before[..index].trim_end()),
+        Some(&('(', index)) => Some(index),
         _ => None,
     }
 }
 
-/// Whether `callee`, the text before a call's `(`, ends in a known
-/// child-process call. The whole identifier counts, including letters
-/// outside ASCII, so `使用run` is not `run`.
-fn child_process_callee(callee: &str) -> bool {
-    let start = callee
+/// Where the identifier `callee` ends in starts. The whole identifier
+/// counts, including letters outside ASCII, so `使用run` is one name.
+fn callee_start(callee: &str) -> usize {
+    callee
         .char_indices()
         .rev()
         .find(|(_, c)| !(c.is_alphanumeric() || *c == '_' || *c == '$'))
-        .map_or(0, |(found, c)| found + c.len_utf8());
-    let name = &callee[start..];
+        .map_or(0, |(found, c)| found + c.len_utf8())
+}
+
+/// Whether `callee`, the text before a call's `(`, ends in a known
+/// child-process call, so `使用run` is not `run`.
+fn child_process_callee(callee: &str) -> bool {
+    let name = &callee[callee_start(callee)..];
     CHILD_PROCESS_CALLEES
         .iter()
         .any(|known| known.eq_ignore_ascii_case(name))

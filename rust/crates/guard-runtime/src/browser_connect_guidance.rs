@@ -90,9 +90,12 @@ fn sentence_asks_for_browser(sentence: &str) -> bool {
         .map(|word| word.trim_matches(['-', '_']))
         .filter(|word| !word.is_empty())
         .collect();
+    // A headless browser runs from its own command line, so a sentence
+    // asking for one needs no driver. A driver named anywhere still counts.
     words
         .iter()
         .any(|word| matches!(*word, "browser" | "browsers"))
+        && !words.contains(&"headless")
         && BROWSER_TASKS
             .iter()
             .any(|task| (0..words.len()).any(|at| task_at(&words[at..], task)))

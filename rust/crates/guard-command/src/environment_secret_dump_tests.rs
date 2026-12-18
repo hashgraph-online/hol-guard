@@ -170,6 +170,10 @@ fn child_process_environments_and_path_are_blanked() {
         "os.environ.get('home', '/tmp')",
         "subprocess.run(['echo', 'x'], env=os.environ)",
         "check_output(['ls'], env={**os.environ})",
+        // An apostrophe in earlier prose, or the shell quotes around an
+        // inline body, does not leave the call unproven.
+        "guard's check: python3 -c 'import os, subprocess, sys; subprocess.run([sys.executable, \"-c\", \"print(1)\"], env={**os.environ, \"seed\": \"0\"})'",
+        "it's a probe\npython3 << 'eof'\nimport os, subprocess, sys\nsubprocess.run([sys.executable, '-c', 'print(1)'], env={**os.environ, 'seed': '0'})\neof",
     ] {
         let kept = without_named_environment_uses(text);
         assert!(!kept.contains("os.environ"), "{text}: {kept}");
@@ -222,6 +226,9 @@ fn environment_dumps_and_credential_names_stay_in_place() {
         "$run(env=os.environ)",
         // A quoted bracket leaves the call unproven, so it stays screened.
         "subprocess.run(['echo', '('], env=os.environ)",
+        // A call name inside a string is no call, however its quotes pair.
+        "print(dict(a, 'run(', 'b', env=os.environ))",
+        "print(dict('x run(' + 'y', env=os.environ))",
     ] {
         let kept = without_named_environment_uses(text);
         assert!(
