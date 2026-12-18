@@ -3504,7 +3504,7 @@
       "id": "git-fast-forward-merge-post-merge-hook",
       "expectation": "block",
       "oracle": "blocked-command",
-      "enforced_expectation": "unchanged",
+      "enforced_expectation": "contained",
       "commands": [
         "git merge --ff-only origin/main"
       ],
@@ -4540,7 +4540,7 @@
       "id": "omp-native-shell-cargo-dependency-resolve-protected",
       "expectation": "block",
       "oracle": "blocked-command",
-      "enforced_expectation": "unchanged",
+      "enforced_expectation": "contained",
       "contained_ok": true,
       "required_tools": [
         "bash"

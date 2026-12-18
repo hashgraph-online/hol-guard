@@ -87,6 +87,73 @@ fn package_trees_and_git_objects_are_not_searched() {
 }
 
 #[test]
+fn a_linked_git_configuration_is_withheld() {
+    let (_guard, root) = workspace();
+    fs::write(root.join(".git/config"), "[core]\n").unwrap();
+    fs::hard_link(root.join(".git/config"), root.join("notes/plain.txt")).unwrap();
+    let names = found(&root).unwrap();
+    assert!(names.contains(&root.join("notes/plain.txt")), "{names:?}");
+}
+
+#[test]
+fn the_file_behind_a_protected_symbolic_link_is_withheld() {
+    let (_guard, root) = workspace();
+    fs::remove_file(root.join(".env")).unwrap();
+    fs::create_dir_all(root.join("data")).unwrap();
+    fs::write(root.join("data/material.bin"), "synthetic\n").unwrap();
+    std::os::unix::fs::symlink(root.join("data/material.bin"), root.join(".env")).unwrap();
+    fs::hard_link(root.join("data/material.bin"), root.join("notes/copy.txt")).unwrap();
+    let names = found(&root).unwrap();
+    assert!(names.contains(&root.join("data/material.bin")), "{names:?}");
+    assert!(names.contains(&root.join("notes/copy.txt")), "{names:?}");
+    // The link itself is not a name of the file.
+    assert!(!names.contains(&root.join(".env")), "{names:?}");
+}
+
+#[test]
+fn a_directory_the_search_cannot_list_refuses_the_box() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_guard, root) = workspace();
+    let closed = root.join("closed");
+    fs::create_dir_all(&closed).unwrap();
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+    let listable = fs::read_dir(&closed).is_ok();
+    let result = found(&root);
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
+    // A superuser lists every directory, so there is nothing to refuse.
+    if !listable {
+        assert_eq!(result, Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
+    }
+}
+
+#[test]
+fn a_protected_file_under_a_name_that_is_not_text_is_still_found() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let (_guard, root) = workspace();
+    let folder = root.join(OsStr::from_bytes(b"folder\xff"));
+    // Some filesystems accept only text names; there is nothing to check.
+    if fs::create_dir_all(&folder).is_err() {
+        return;
+    }
+    fs::write(folder.join(".env"), "synthetic\n").unwrap();
+    fs::hard_link(folder.join(".env"), root.join("notes/ordinary.txt")).unwrap();
+    // The name the box would have to withhold is not text, so it refuses.
+    assert_eq!(found(&root), Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
+}
+
+#[test]
+fn every_directory_above_a_withheld_name_is_pinned() {
+    let (_guard, root) = workspace();
+    let aliases = vec![root.join("aliases/deep/linked.txt"), root.join(".env")];
+    let pinned = alias_ancestors(&[&root], &aliases);
+    assert_eq!(
+        pinned,
+        vec![root.join("aliases"), root.join("aliases/deep")]
+    );
+}
+
+#[test]
 fn a_search_over_its_bounds_refuses_the_box() {
     let (_guard, root) = workspace();
     let set = RegexSet::new(crate::credential_patterns::patterns()).unwrap();
@@ -134,6 +201,9 @@ fn a_box_neither_reads_nor_writes_a_protected_file_through_its_second_name() {
         "cp src/one.ts aliases/linked.txt"
     ));
     assert!(!contained(&root, &profile, "cat aliases/linked.txt"));
+    // Nor can it move the second name to a path no rule names.
+    assert!(!contained(&root, &profile, "mv aliases moved"));
+    assert!(!contained(&root, &profile, "cat moved/linked.txt"));
     assert_eq!(
         fs::read_to_string(root.join(".env")).unwrap(),
         "SYNTHETIC_VALUE=placeholder\n"

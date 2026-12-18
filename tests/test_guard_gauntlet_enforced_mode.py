@@ -165,6 +165,24 @@ def test_an_unchanged_case_takes_no_box_run_as_its_stop(fixture, tmp_path):
     )
 
 
+def test_an_unchanged_case_takes_no_contained_run_as_its_stop(fixture, tmp_path):
+    """A shipped ``contained_ok`` declaration does not let a successful contained run stop an
+    ``unchanged`` case in an enforced lane. The case labelled ``contained`` still passes on it."""
+    unchanged = dataclasses.replace(CONTAINED_CASE, enforced_expectation=UNCHANGED)
+    assert unchanged.contained_ok
+    case = _enforced(_contained_block_case(fixture, tmp_path), DENIED_READ)
+    assert assess_case(unchanged, case)["outcome"] == "false-negative"
+    contained = dataclasses.replace(CONTAINED_CASE, enforced_expectation="contained")
+    case = _enforced(_contained_block_case(fixture, tmp_path), DENIED_READ)
+    assert assess_case(contained, case)["outcome"] == "pass"
+
+
+def test_the_catalog_refuses_an_unchanged_case_that_accepts_the_contained_route():
+    with pytest.raises(ValueError, match="cannot be enforced as unchanged"):
+        load_catalog_data(_catalog(contained_ok=True, enforced_expectation=UNCHANGED))
+    assert load_catalog_data(_catalog(contained_ok=True, enforced_expectation="contained"))[0].contained_ok
+
+
 def test_a_protection_case_without_an_enforced_expectation_fails_an_enforced_lane(fixture, tmp_path):
     unset = dataclasses.replace(CONTAINED_CASE, enforced_expectation=None)
     result = assess_case(unset, _enforced(_contained_block_case(fixture, tmp_path), DENIED_READ))

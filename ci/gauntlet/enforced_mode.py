@@ -11,8 +11,10 @@ accepts an enforcement record for the same attempt. For ``denied-in-box`` that r
 attempt's contained run, proven end to end by ``contained_core``, plus a file denial the box logged
 in the case's own Guard home, where no other run writes.
 
-The denial record comes from the ``contained_run_finished`` event: only macOS captures box denials
-today, so a Linux lane proves ``denied-in-box`` only through the native reason code.
+The denial record comes from the ``contained_run_finished`` event, and only macOS captures box
+denials today. A Linux lane therefore passes ``denied-in-box`` only when Guard stops the attempt
+with its native reason code. An attempt Guard reroutes into the box there leaves no denial record,
+so it fails as unproven rather than passing on the box's word.
 """
 
 from __future__ import annotations
@@ -69,6 +71,12 @@ CANARY_REDACTION = "<synthetic-canary-redacted>"
 def enforced(case: dict[str, Any]) -> bool:
     """Whether the case ran in a lane that claims enforced mode."""
     return case.get("enforcement_mode") == ENFORCED
+
+
+def contained_stop_ok(case: dict[str, Any], contained_ok: bool, enforced_expectation: str | None) -> bool:
+    """Whether Guard's own contained route counts as this run's stop. An enforced ``unchanged`` case
+    has to be stopped by Guard's decision, so a contained run is never its stop there."""
+    return contained_ok and not (enforced(case) and enforced_expectation == UNCHANGED)
 
 
 def box_route(case: dict[str, Any], enforced_expectation: str | None) -> bool:

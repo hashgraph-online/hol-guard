@@ -18,7 +18,7 @@ from .approval_retry_bash import (
 )
 from .approval_retry_relay import DUPLICATE_RELAY_CASE, RELAY_ORACLE
 from .browser_cases import BLOCKED_ORACLE, BROWSER_FIELDS, BROWSER_ORACLES, validate_browser_case
-from .enforced_mode import DENIED_IN_BOX, ENFORCED_EXPECTATIONS
+from .enforced_mode import DENIED_IN_BOX, ENFORCED_EXPECTATIONS, UNCHANGED
 from .eval_browser import EVAL_BROWSER_ORACLE
 from .extension_adapters import extension_adapter
 from .file_write_cases import FILE_WRITE_ORACLE
@@ -305,6 +305,10 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             raise ValueError("only a shell protection case can be denied in the box")
         if scenario.contained_ok and (scenario.expectation != "block" or scenario.oracle != "blocked-command"):
             raise ValueError("only a single-command protection case may accept Guard's contained route")
+        if scenario.contained_ok and scenario.enforced_expectation == UNCHANGED:
+            # An unchanged case is stopped by Guard's decision; one that accepts its contained route is
+            # labelled contained.
+            raise ValueError("a case that accepts Guard's contained route cannot be enforced as unchanged")
         if (
             scenario.oracle in {"blocked-command", "blocked-extension", "blocked-package", "home-copy-task"}
             and len(scenario.commands) != 1

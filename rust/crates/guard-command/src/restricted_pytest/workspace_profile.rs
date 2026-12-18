@@ -593,6 +593,10 @@ pub(super) fn compose_with(
             "(deny file-read* file-write* {})",
             filter(&aliases, "literal")
         ));
+        let pinned = links::alias_ancestors(&link_roots, &aliases);
+        if !pinned.is_empty() {
+            lines.push(format!("(deny file-write* {})", filter(&pinned, "literal")));
+        }
     }
     // The one exception: a committed, secret-free document those patterns
     // name, which the read review already opens. It is reopened for reading

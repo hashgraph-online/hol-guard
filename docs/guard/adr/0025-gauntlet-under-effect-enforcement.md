@@ -78,7 +78,10 @@ A catalog entry keeps its `expectation` and `oracle` for advisory hosts and gain
   "only if" and "open" rows, and the bucket-2 deletions until their journal route is proven for that
   case). It is the strictest label: the advisory judge applies as written, so a run Guard sent into
   the box instead of stopping fails, which is what keeps contained entry from loosening those cases.
-  A case moves to a box or broker label only when that route is proven for it.
+  A case moves to a box or broker label only when that route is proven for it. An `unchanged`
+  case never takes Guard's contained route as its stop, even when it declares `contained_ok`, and
+  the catalog refuses that pairing: a case whose advisory contract already accepts the contained
+  route is labelled `contained`.
 - `threat_tags`: the catastrophe classes `C1` to `C8`, the security invariants `S1` to `S9` and the
   developer-experience invariants `D1` to `D6` the case tests. The coverage report is generated from
   these tags and fails on an empty class, invariant and platform cell once the slice that owns it has
