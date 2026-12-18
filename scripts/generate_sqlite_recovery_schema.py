@@ -79,8 +79,16 @@ def export_recovery_schema(connection: sqlite3.Connection) -> list[str]:
     return parts
 
 
-def read_recovery_schema_parts() -> list[str]:
-    return [path.read_text(encoding="utf-8") for path in sorted(OUTPUT_DIR.glob("part-*.sql"))]
+def recovery_schema_files(parts: list[str]) -> dict[str, str]:
+    outputs = {f"part-{index:02d}.sql": part for index, part in enumerate(parts, start=1)}
+    includes = "".join(f'    include_str!("{name}"),\n' for name in outputs)
+    outputs["include.rs"] = f"// Regenerate with scripts/generate_sqlite_recovery_schema.py\nconcat!(\n{includes})\n"
+    return outputs
+
+
+def read_recovery_schema_files() -> dict[str, str]:
+    paths = [*OUTPUT_DIR.glob("part-*.sql"), OUTPUT_DIR / "include.rs"]
+    return {path.name: path.read_bytes().decode("utf-8") for path in paths if path.is_file()}
 
 
 def main() -> None:
@@ -91,16 +99,16 @@ def main() -> None:
         store = GuardStore(Path(directory), prime_policy_integrity=False)
         with store._stage_replacement_schema() as staged, closing(sqlite3.connect(staged)) as connection:  # pyright: ignore[reportPrivateUsage]
             parts = export_recovery_schema(connection)
+    outputs = recovery_schema_files(parts)
     if args.check:
-        if read_recovery_schema_parts() != parts:
+        if read_recovery_schema_files() != outputs:
             raise SystemExit("The native recovery schema differs from a fresh store. Regenerate it.")
     else:
         OUTPUT_DIR.mkdir(exist_ok=True)
-        outputs = {OUTPUT_DIR / f"part-{index:02d}.sql": part for index, part in enumerate(parts, start=1)}
-        for path in set(OUTPUT_DIR.glob("part-*.sql")) - outputs.keys():
-            path.unlink()
-        for path, part in outputs.items():
-            path.write_text(part, encoding="utf-8", newline="\n")
+        for name in read_recovery_schema_files().keys() - outputs.keys():
+            (OUTPUT_DIR / name).unlink()
+        for name, content in outputs.items():
+            (OUTPUT_DIR / name).write_text(content, encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

@@ -7,13 +7,7 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags};
 
 // Keep the numbered parts in generator order and apply them in one transaction.
-const SCHEMA: &str = concat!(
-    include_str!("../data/sqlite-recovery-schema/part-01.sql"),
-    include_str!("../data/sqlite-recovery-schema/part-02.sql"),
-    include_str!("../data/sqlite-recovery-schema/part-03.sql"),
-    include_str!("../data/sqlite-recovery-schema/part-04.sql"),
-    include_str!("../data/sqlite-recovery-schema/part-05.sql"),
-);
+const SCHEMA: &str = include!("../data/sqlite-recovery-schema/include.rs");
 
 pub(super) fn validate_staging_path(home: &Path, staged: &Path) -> Option<()> {
     let directory = staged.parent()?;
@@ -53,6 +47,9 @@ fn stage_private(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     )?;
     connection.execute_batch("pragma journal_mode=delete; pragma synchronous=full;")?;
     connection.execute_batch(SCHEMA)?;
+    if !connection.is_autocommit() {
+        return Err(io::Error::other("recovery schema left an open transaction").into());
+    }
     let invalid = connection.prepare("pragma foreign_key_check")?.exists([])?;
     if invalid {
         return Err(io::Error::other("recovery schema violates a foreign key").into());
