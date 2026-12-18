@@ -94,8 +94,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         "edge-self-check-v1".into(),
         // The result and receipt echo the request ID from the envelope.
         crate::edge::REQUEST_BINDING_FEATURE.into(),
-        // The edge mediates a Pi or Oh My Pi `PostToolUse` against the managed
-        // structured-output policy the envelope carries.
+        // The edge applies the envelope's structured-output policy to Pi and Oh My Pi.
         "edge-structured-output-v1".into(),
         crate::edge_structured::DIRECT_LANE_FEATURE.into(),
         "git-execution-context-v1".into(),

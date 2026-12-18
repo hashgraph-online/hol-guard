@@ -17,6 +17,7 @@ on:
       - 'rust/crates/guard-runtime/src/hook_launch_cli.rs'
       - 'rust/crates/guard-runtime/src/hook_process_spawn.rs'
       - 'scripts/ci/verify_extension_builder_install.py'
+      - 'scripts/ci/extension_discovery_install_probe.py.txt'
       - 'scripts/build_native_hol_guard_wheel.py'
       - 'scripts/native_wheel_metadata.py'
       - 'scripts/native_wheel_provenance.py'
