@@ -93,6 +93,7 @@ def build_verification_payload(result: VerificationResult) -> dict[str, object]:
                 "evidenceType": trace.evidence_type,
                 **({"discoveryComplete": trace.discovery_complete} if trace.discovery_complete is not None else {}),
                 **({"rateLimit": trace.remote_rate_limit.to_payload()} if trace.remote_rate_limit else {}),
+                **({"authorizationMetadata": trace.authorization_metadata} if trace.authorization_metadata else {}),
             }
             for trace in result.traces
         ],

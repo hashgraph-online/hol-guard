@@ -128,6 +128,7 @@ def test_rate_limit_stops_metadata_fallback_and_same_origin_probes(monkeypatch, 
     remote = next(entry for entry in report["universal"]["evidence"] if entry["type"] == "remote")
     stage = {"/mcp": "endpoint", resource_path: "resource-metadata", issuer_path: "issuer-metadata"}[limited_path]
     assert remote["receipts"][0]["rateLimit"] == {"stage": stage, "retryAfterSeconds": 42}
+    assert "authorizationMetadata" not in remote["receipts"][0]
     assert remote["receipts"][0]["statusCode"] == (429 if limited_path == "/mcp" else 401)
     assert "rateLimit" not in remote["receipts"][1]
 
