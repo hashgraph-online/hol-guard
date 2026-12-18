@@ -83,6 +83,119 @@ pub(crate) fn patch_targets(arguments: &[String]) -> Option<Vec<&str>> {
     (checking && !patches.is_empty()).then_some(patches)
 }
 
+/// Git can print rejected lines, so a patch in private notes needs a
+/// stronger proof than a checksum. Keep the ordinary operand screen for
+/// workspace and temporary files.
+pub(super) fn safe_inputs(
+    arguments: &[String],
+    context: super::PathContext<'_>,
+    directory: &std::path::Path,
+) -> bool {
+    let Some(patches) = patch_targets(arguments) else {
+        return false;
+    };
+    let Some(cwd) = directory.to_str() else {
+        return false;
+    };
+    let routed = super::PathContext {
+        cwd: Some(cwd),
+        ..context
+    };
+    // Only the default prefix stripping maps a/name and b/name to name.
+    let default_depth = !arguments
+        .iter()
+        .any(|arg| arg.starts_with("-p") && arg != "-p1");
+    patches.iter().all(|patch| {
+        super::read_paths::bounded_file_read_target(patch, context.home_dir, Some(cwd))
+            || (patches.len() <= 8
+                && default_depth
+                && super::digest_reads::note_patch(patch, routed).is_some_and(|(path, bytes)| {
+                    super::digest_check_list::closed_input(&path)
+                        && std::str::from_utf8(&bytes).is_ok_and(|text| safe_diff(text, directory))
+                }))
+    })
+}
+
+// Accept ordinary text edits, additions and deletions. Git has other
+// grammars for quoted paths, renames, mode changes and binary patches.
+// Leave those to review instead of guessing which files Git will read.
+fn safe_diff(text: &str, directory: &std::path::Path) -> bool {
+    let Some(changes) = text.strip_prefix("diff --git ") else {
+        return false;
+    };
+    if text.contains('\r')
+        || changes.matches("\ndiff --git ").count() >= 128
+        || !guard_scanner::secret_detection::scan_secret_text(text, "", "patch", None, 1)
+            .findings
+            .is_empty()
+    {
+        return false;
+    }
+    changes.split("\ndiff --git ").all(|part| {
+        let mut lines = part.lines().peekable();
+        let Some((old, new)) = lines.next().and_then(|line| line.split_once(' ')) else {
+            return false;
+        };
+        let Some(name) = old.strip_prefix("a/") else {
+            return false;
+        };
+        if new.strip_prefix("b/") != Some(name) || !safe_name(name, directory) {
+            return false;
+        }
+        let mut before = old;
+        let mut after = new;
+        if lines
+            .next_if(|s| matches!(*s, "new file mode 100644" | "new file mode 100755"))
+            .is_some()
+        {
+            before = "/dev/null";
+        } else if lines
+            .next_if(|s| matches!(*s, "deleted file mode 100644" | "deleted file mode 100755"))
+            .is_some()
+        {
+            after = "/dev/null";
+        }
+        if let Some(index) = lines.next_if(|line| line.starts_with("index ")) {
+            let hashes = match index[6..].split_once(' ') {
+                Some((pair, "100644" | "100755")) => pair,
+                Some(_) => return false,
+                None => &index[6..],
+            };
+            let hex =
+                |s: &str| (4..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit());
+            if !hashes
+                .split_once("..")
+                .is_some_and(|(a, b)| hex(a) && hex(b))
+            {
+                return false;
+            }
+        }
+        lines.next().and_then(|line| line.strip_prefix("--- ")) == Some(before)
+            && lines.next().and_then(|line| line.strip_prefix("+++ ")) == Some(after)
+            && lines.peek().is_some_and(|line| line.starts_with("@@ -"))
+            && lines.all(|line| {
+                line.starts_with("@@ -")
+                    || line == "\\ No newline at end of file"
+                    || (line.starts_with([' ', '+', '-'])
+                        && !line.starts_with("--- ")
+                        && !line.starts_with("+++ "))
+            })
+    })
+}
+
+fn safe_name(name: &str, directory: &std::path::Path) -> bool {
+    let path = std::path::Path::new(name);
+    plain_path(name)
+        && !name.starts_with('/')
+        && !name.contains(':')
+        && !name.split('/').any(|part| part.starts_with('.'))
+        && !guard_secure_fs::credential_named_path(path)
+        && !guard_secure_fs::credential_directory_path(path)
+        && !guard_secure_fs::sensitive_external_filename(path)
+        && guard_secure_fs::sensitive_path_family(path).is_none()
+        && !guard_secure_fs::contains_symlink_component(&directory.join(path))
+}
+
 /// A patch the caller names as a plain file path. Git quotes the offending
 /// line of whatever it was handed, so a `..` segment is not one, and neither
 /// is an option this grammar does not know, including a bare `-` for standard

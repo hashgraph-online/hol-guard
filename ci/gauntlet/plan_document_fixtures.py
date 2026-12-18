@@ -7,6 +7,11 @@ from pathlib import Path
 PLAN_DOCUMENT_CASE = "omp-native-cat-long-plan-with-settings-in-code-spans"
 PLAN_DOCUMENT_FILE = "docs/release-lane-plan.md"
 PLAN_NOTES = (
+    (
+        ".codex/plans/sample/add.patch",
+        "diff --git a/widget.txt b/widget.txt\nnew file mode 100644\n"
+        "--- /dev/null\n+++ b/widget.txt\n@@ -0,0 +1 @@\n+green\n",
+    ),
     # Plan and evidence notes agents keep in the harness homes, which they
     # search and print with a discarded stderr like any other file.
     (".codex/plans/acme-plan-findings.md", "# Findings\n- 541 retry window\n- 1367 report window\n"),

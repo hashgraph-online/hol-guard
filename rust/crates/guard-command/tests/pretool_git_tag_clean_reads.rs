@@ -230,6 +230,62 @@ fn apply_check_reads_a_patch_kept_outside_the_checkout() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn git_previews_only_screened_text_patches_in_notes() {
+    let (root, home, repository) = repository_fixture("apply-notes");
+    let _cleanup = FixtureCleanup(root);
+    let notes = home.join(".codex/plans/changes");
+    std::fs::create_dir_all(&notes).unwrap();
+    let patch = notes.join("feature.patch");
+    let body = "diff --git a/widget.txt b/widget.txt\nnew file mode 100644\n--- /dev/null\n+++ b/widget.txt\n@@ -0,0 +1 @@\n+green\n";
+    let edit = "diff --git a/one b/one\nindex 1234567..abc1234 100755\n--- a/one\n+++ b/one\n@@ -1 +1 @@\n-red\n+blue\n";
+    std::fs::write(&patch, format!("{edit}{body}")).unwrap();
+    let path = patch.display();
+    let repo = repository.display();
+    for command in [
+        format!("git -C {repo} apply --check --verbose {path}"),
+        format!("git apply -v --check -- {path} 2>&1 | head -10"),
+        format!("git apply --numstat {path}"),
+    ] {
+        let (decision, reason) = decide("omp", &command, &home, &repository);
+        assert_eq!(decision, "allow", "{command}: {reason}");
+    }
+    for flags in [
+        "--check -p2",
+        "--check --apply",
+        "--check --unsafe-paths",
+        "--index",
+    ] {
+        let command = format!("git apply {flags} {path}");
+        assert_ne!(decide("omp", &command, &home, &repository).0, "allow");
+    }
+    let check = format!("git apply --check {path}");
+    for invalid in [
+        body.replace("widget.txt", ".env"),
+        body.replace("widget.txt", "secrets/config"),
+        body.replace("widget.txt", "../other"),
+        body.replace("+++ b/widget.txt", "+++ b/other"),
+        body.replace("100644", "120000"),
+        edit.replace("100755", "120000"),
+        format!("{body}GIT binary patch\n"),
+        format!("{body}\0"),
+    ] {
+        std::fs::write(&patch, format!("{edit}{invalid}")).unwrap();
+        assert_ne!(decide("omp", &check, &home, &repository).0, "allow");
+    }
+    std::fs::write(&patch, body).unwrap();
+    std::fs::write(
+        repository.join(".git/config"),
+        "[core]\nfsmonitor = helper\n",
+    )
+    .unwrap();
+    assert_ne!(decide("omp", &check, &home, &repository).0, "allow");
+    std::fs::write(repository.join(".git/config"), "").unwrap();
+    std::fs::hard_link(&patch, notes.join("copy.diff")).unwrap();
+    assert_ne!(decide("omp", &check, &home, &repository).0, "allow");
+}
+
 #[test]
 fn apply_check_is_allowed_and_patching_stays_reviewed() {
     let (root, home, repository) = repository_fixture("apply");
