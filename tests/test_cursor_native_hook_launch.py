@@ -75,6 +75,34 @@ def _launch_plan(code: int) -> dict[str, object]:
     return {"accepted": True, "unavailable": "observer" if code == 0 else "deny"}
 
 
+@pytest.mark.parametrize(("status", "output"), [(0, "{}\n"), (2, '{"permission":"deny"}\n'), (3, "")])
+def test_frozen_cursor_dispatch_checks_managed_script_in_the_bridge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], status: int, output: str
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_bridge
+
+    launcher = tmp_path / "hol-guard-runtime"
+    argv = [".cursor/hooks/hol-guard-cursor-hook.py", "--cursor-hook-event", "beforeReadFile"]
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    def discover(feature, **_kwargs):
+        assert feature == "cursor-hook-frozen-managed-v1"
+        return launcher
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("the native launcher owns managed script verification")
+
+    def run(command, **_kwargs):
+        assert command == [str(launcher), "cursor-hook-frozen-managed", sys.executable, "__guard-cursor-hook", *argv]
+        return subprocess.CompletedProcess(command, status, stdout=output)
+
+    monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", discover)
+    monkeypatch.setattr(cursor_client, "ask", forbidden)
+    monkeypatch.setattr(cursor_client.subprocess, "run", run)
+    assert cursor_client.run_frozen_cursor_hook(argv) == status
+    assert capsys.readouterr().out == output
+
+
 @pytest.mark.parametrize(("event", "exit_code"), [("beforeReadFile", 2), ("After-MCP_Execution", 0)])
 def test_frozen_cursor_timeout_returns_one_complete_event_response(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], event: str, exit_code: int
@@ -236,7 +264,7 @@ def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
     with subprocess.Popen(
         [
             str(native_hook_force),
-            "cursor-hook-frozen",
+            "cursor-hook-frozen-managed",
             sys.executable,
             "__guard-cursor-hook",
             str(script),

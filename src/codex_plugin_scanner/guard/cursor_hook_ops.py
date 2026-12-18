@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,8 @@ from .native_harness_client import ask, supports_cursor_reconciliation
 _HARNESS = "cursor"
 _FROZEN_BRIDGE = "cursor-hook-frozen"
 _FROZEN_BRIDGE_FEATURE = "cursor-hook-frozen-v1"
+_FROZEN_MANAGED_BRIDGE = "cursor-hook-frozen-managed"
+_FROZEN_MANAGED_FEATURE = "cursor-hook-frozen-managed-v1"
 _FROZEN_ENV_PREFIX = "HOL_GUARD_CURSOR_CAPTURED_"
 _FROZEN_CWD_ENV = "HOL_GUARD_CURSOR_FROZEN_CWD"
 _FROZEN_BUDGET_ENV = "HOL_GUARD_CURSOR_FROZEN_BUDGET_MS"
@@ -89,29 +92,50 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
     deadline = time.monotonic() + _HOOK_TIMEOUT_SECONDS
     home = Path.home()
     context = HarnessContext(home_dir=home, guard_home=home / ".hol-guard", workspace_dir=None)
-    try:
-        plan = _cursor_ask(
-            "frozen_hook_script",
-            context,
-            script=str(argv[0]),
-            args=list(argv[1:]),
-            timeout_seconds=deadline - time.monotonic(),
-        )
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
-        return 3
-    if plan.get("accepted") is not True:
-        return 3
+
+    def legacy_plan() -> dict[str, Any] | None:
+        try:
+            result = _cursor_ask(
+                "frozen_hook_script",
+                context,
+                script=str(argv[0]),
+                args=list(argv[1:]),
+                timeout_seconds=deadline - time.monotonic(),
+            )
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+            return None
+        return result if result.get("accepted") is True else None
+
+    plan = None
 
     def unavailable() -> int:
-        key = plan.get("unavailable")
+        accepted = plan if plan is not None else legacy_plan()
+        if accepted is None:
+            return 3
+        key = accepted.get("unavailable")
         output, code = CURSOR_FROZEN.get(key if isinstance(key, str) else "", CURSOR_FROZEN["deny"])
         sys.stdout.write(output)
         return code
 
+    native = None
+    bridge = _FROZEN_BRIDGE
+    if bool(getattr(sys, "frozen", False)):
+        with suppress(OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+            native = native_hook_bridge_executable(
+                _FROZEN_MANAGED_FEATURE, guard_home=context.guard_home, deadline_monotonic=deadline
+            )
+        if native is not None:
+            bridge = _FROZEN_MANAGED_BRIDGE
+    if native is None:
+        plan = legacy_plan()
+        if plan is None:
+            return 3
+
     try:
-        native = native_hook_bridge_executable(
-            _FROZEN_BRIDGE_FEATURE, guard_home=context.guard_home, deadline_monotonic=deadline
-        )
+        if native is None:
+            native = native_hook_bridge_executable(
+                _FROZEN_BRIDGE_FEATURE, guard_home=context.guard_home, deadline_monotonic=deadline
+            )
         if native is None:
             return unavailable()
         # The loader sees the isolated environment. The bridge reads the
@@ -125,7 +149,7 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
             return unavailable()
         environment[_FROZEN_BUDGET_ENV] = str(budget_ms)
         completed = subprocess.run(
-            [str(native), _FROZEN_BRIDGE, sys.executable, "__guard-cursor-hook", *argv],
+            [str(native), bridge, sys.executable, "__guard-cursor-hook", *argv],
             cwd=native.parent,
             env=environment,
             stdout=subprocess.PIPE,
@@ -135,6 +159,8 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
         )
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
         return unavailable()
+    if bridge == _FROZEN_MANAGED_BRIDGE and completed.returncode == 3 and not completed.stdout:
+        return 3
     if completed.returncode not in (0, 2):
         return unavailable()
     try:
