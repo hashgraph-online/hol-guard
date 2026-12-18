@@ -136,6 +136,9 @@ def write_org_repos(org: Path, home: Path) -> None:
     _write(batch / "src" / "one.ts", "ordinary-workflow-fixture\nsecond-line\n")
     for name in ("alpha", "beta"):
         _write(batch / "src" / f"batch-{name}.ts", f"ordinary-batch-{name}\n")
+    # Names the walk cannot write out, which the loop's patterns skip.
+    for name in ("path with spaces.ts", "caf\u00e9.ts"):
+        _write(batch / "src" / name, "ordinary-workflow-fixture\n")
     _git(batch, "init", "--quiet", "--initial-branch=main", home=home)
     _git(batch, "add", "-A", home=home)
     _git(batch, "commit", "--quiet", "-m", "batch-rename base", home=home)

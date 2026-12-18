@@ -243,3 +243,28 @@ fn the_substitution_ends_at_its_own_closing_parenthesis() {
     assert_eq!(substitution_end("$(find \"$(pwd)\")"), None);
     assert_eq!(substitution_end("$(find ."), None);
 }
+
+#[test]
+fn a_non_ascii_name_no_pattern_can_match_is_left_out() {
+    let root = tree("non-ascii");
+    let cwd = root.to_str();
+    std::fs::write(root.join("src/caf\u{e9}.js"), "x\n").unwrap();
+    assert_eq!(
+        expand(
+            r"for f in $(find src -type f -name 'main.*'); do cat $f; done",
+            cwd
+        )
+        .as_deref(),
+        Some("for f in src/main.js; do cat $f; done")
+    );
+    // A pattern that could match it, `?`, or no pattern keeps the list opaque.
+    for list in [
+        "find src -type f -name '*.js'",
+        "find src -type f -name 'caf?.js'",
+        "find src -type f",
+    ] {
+        let command = format!("for f in $({list}); do cat $f; done");
+        assert_eq!(expand(&command, cwd), None, "{list}");
+    }
+    let _ = std::fs::remove_dir_all(root);
+}

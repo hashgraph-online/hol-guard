@@ -293,13 +293,19 @@ fn walk(
         *budget = budget.checked_sub(1)?;
         let entry = entry.ok()?;
         let name = entry.file_name().into_string().ok()?;
+        let kind = entry.file_type().ok()?;
         // `find` matches `?` against one character of the locale, and this
         // matcher against one byte, so a name past ASCII ends the snapshot.
+        // Without `?`, an ASCII pattern matches UTF-8 bytes exactly as it
+        // matches characters, so a file no pattern matches is left out the
+        // way `find` leaves it out.
         if !name.is_ascii() {
-            return None;
+            if kind.is_dir() || !misses_every_pattern(&query.patterns, &name) {
+                return None;
+            }
+            continue;
         }
         let path = format!("{}/{name}", printed.trim_end_matches('/'));
-        let kind = entry.file_type().ok()?;
         if kind.is_dir() {
             walk(&entry.path(), &path, query, depth + 1, budget, found)?;
         } else if kind.is_file()
@@ -328,6 +334,15 @@ fn walk(
         }
     }
     Some(())
+}
+
+/// Whether `name` is a file name no pattern can match, judged byte by byte;
+/// only sound when no pattern holds `?` and at least one pattern is given.
+fn misses_every_pattern(patterns: &[String], name: &str) -> bool {
+    !patterns.is_empty()
+        && patterns
+            .iter()
+            .all(|pattern| !pattern.contains('?') && !matches(pattern.as_bytes(), name.as_bytes()))
 }
 
 /// `START -type f [-name PATTERN | \( -name A -o -name B ... \)]
