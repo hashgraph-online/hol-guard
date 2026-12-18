@@ -776,6 +776,13 @@ def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> Veri
     )
 
 
+def verify_mcp_endpoint(plugin_dir: Path, url: str, version: str) -> VerificationResult:
+    from .mcp_http_discovery import verify_selected_endpoint
+
+    payload = _read_json(plugin_dir, plugin_dir / ".mcp.json")
+    return verify_selected_endpoint(plugin_dir, payload, url, version, _validate_remote_url)
+
+
 def verify_mcp_skill(
     plugin_dir: Path,
     server_name: str,
