@@ -63,15 +63,16 @@ fn prompt_requests_secret(value: &str) -> bool {
     static VALUE_REQUEST: OnceLock<Regex> = OnceLock::new();
     static CLAUSE_BREAK: OnceLock<Regex> = OnceLock::new();
     let lowered = mask_credential_categories(&value.to_ascii_lowercase().replace('\\', "/"));
-    let mut locations = lowered.clone();
+    // A named, non-credential environment variable (`os.environ['PAGER']`)
+    // is no secret; `os.environ` alone, a dump and a credential name still
+    // count. Names are judged whole, before credential words are cut out, so
+    // `PGPASSWORD` is never mistaken for an ordinary `PG`.
+    let mut locations =
+        crate::environment_secret_dump::without_named_environment_uses(&lowered).into_owned();
     for word in CREDENTIAL_WORDS {
         locations = locations.replace(word, " ");
     }
-    // A named, non-credential environment variable (`os.environ['PAGER']`)
-    // is no secret; `os.environ` alone, a dump and a credential name still count.
-    if sensitive_command(
-        &crate::environment_secret_dump::without_named_environment_uses(&locations),
-    ) {
+    if sensitive_command(&locations) {
         return true;
     }
     if !CREDENTIAL_WORDS.iter().any(|word| lowered.contains(word)) {

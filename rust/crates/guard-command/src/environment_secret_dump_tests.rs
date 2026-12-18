@@ -162,6 +162,19 @@ fn named_non_credential_environment_uses_are_blanked() {
 }
 
 #[test]
+fn child_process_environments_and_path_are_blanked() {
+    for text in [
+        "subprocess.run(['make'], env=os.environ)",
+        "subprocess.popen(cmd, cwd='.', env={**os.environ, 'seed': '0'})",
+        "os.environ['path']",
+        "os.environ.get('home', '/tmp')",
+    ] {
+        let kept = without_named_environment_uses(text);
+        assert!(!kept.contains("os.environ"), "{text}: {kept}");
+    }
+}
+
+#[test]
 fn environment_dumps_and_credential_names_stay_in_place() {
     for text in [
         "os.environ",
@@ -186,6 +199,12 @@ fn environment_dumps_and_credential_names_stay_in_place() {
         "env={**os.environ}; print(env)",
         "/nos.environ['github_token']",
         "xos.environ['pager'] and /nos.environ",
+        "print(dict(env=os.environ))",
+        "print(os.environ.get('github' + '_token'))",
+        "os.getenv('aws_' + suffix)",
+        "console.log(process.env.valueof())",
+        "os.environ['github_pat']",
+        "os.environ['mongo_uri']",
     ] {
         let kept = without_named_environment_uses(text);
         assert!(

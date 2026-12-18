@@ -162,11 +162,14 @@ fn script_reads_secrets(script: &str) -> Result<bool, &'static str> {
 /// `process.env['NODE_ENV']` or `process.env.NODE_ENV`. Text arrives
 /// lowercased with backslashes turned into slashes, so an escaped quote reads
 /// `/"`, and an escaped line break or tab right before the use reads `/n`,
-/// `/r` or `/t`, so `/nos.environ['PAGER']` is still a use. A dotted member continued by a slash or a non-ASCII character is a
-/// longer, escaped name and is not matched.
+/// `/r` or `/t`, so `/nos.environ['PAGER']` is still a use. A dotted member
+/// continued by a slash or a non-ASCII character is a longer, escaped name
+/// and is not matched. A key literal must be the whole first argument, so a
+/// computed key such as `get('GITHUB' + '_TOKEN')` is not a use, and nothing
+/// invoked (`process.env.valueOf()`) is a variable.
 static NAMED_ENVIRONMENT_USE: LazyLock<Regex> = LazyLock::new(|| {
     compile_fancy(
-        r#"(?i)(?:\b|(?<=/[nrt]))os\.environb?\s*(?:\[\s*b?/?['"](?P<sub>[a-z_][a-z0-9_]*)/?['"]\s*\]|\.\s*(?:get|pop|setdefault)\s*\(\s*b?/?['"](?P<call>[a-z_][a-z0-9_]*)/?['"])|(?:\b|(?<=/[nrt]))os\.getenv\s*\(\s*/?['"](?P<getenv>[a-z_][a-z0-9_]*)/?['"]|(?:\b|(?<=/[nrt]))process\.env\s*(?:\[\s*/?['"](?P<bracket>[a-z_][a-z0-9_]*)/?['"]\s*\]|\.\s*(?P<dot>[a-z_][a-z0-9_]*)(?![a-z0-9_$/]|[^\x00-\x7f]))"#,
+        r#"(?i)(?:\b|(?<=/[nrt]))os\.environb?\s*(?:\[\s*b?/?['"](?P<sub>[a-z_][a-z0-9_]*)/?['"]\s*\](?!\s*\()|\.\s*(?:get|pop|setdefault)\s*\(\s*b?/?['"](?P<call>[a-z_][a-z0-9_]*)/?['"](?=\s*[,)]))|(?:\b|(?<=/[nrt]))os\.getenv\s*\(\s*/?['"](?P<getenv>[a-z_][a-z0-9_]*)/?['"](?=\s*[,)])|(?:\b|(?<=/[nrt]))process\.env\s*(?:\[\s*/?['"](?P<bracket>[a-z_][a-z0-9_]*)/?['"]\s*\](?!\s*\()|\.\s*(?P<dot>[a-z_][a-z0-9_]*)(?![a-z0-9_$/]|[^\x00-\x7f]|\s*\())"#,
     )
 });
 
@@ -177,7 +180,15 @@ static NAMED_ENVIRONMENT_USE: LazyLock<Regex> = LazyLock::new(|| {
 /// name (`GITHUB_TOKEN`, `API_KEY`) stay in place. Nothing is blanked when a
 /// name cannot be checked.
 pub fn without_named_environment_uses(text: &str) -> Cow<'_, str> {
-    let text = match CHILD_ENVIRONMENT.replace_all(text, "${1}env=") {
+    let passed = CHILD_ENVIRONMENT.replace_all(text, |captures: &regex::Captures<'_>| {
+        let lead = captures.get(1).map_or(0..0, |lead| lead.range());
+        if child_process_call(&text[..lead.start + 1]) {
+            format!("{}env=", &text[lead])
+        } else {
+            captures[0].to_owned()
+        }
+    });
+    let text = match passed {
         Cow::Borrowed(_) => Cow::Borrowed(text),
         Cow::Owned(passed) => Cow::Owned(passed),
     };
@@ -186,6 +197,47 @@ pub fn without_named_environment_uses(text: &str) -> Cow<'_, str> {
         Cow::Owned(blanked) => Some(blanked),
     };
     blanked.map_or(text, Cow::Owned)
+}
+
+/// Calls that start a child process and take its environment as `env=`.
+const CHILD_PROCESS_CALLEES: [&str; 11] = [
+    "run",
+    "popen",
+    "call",
+    "check_call",
+    "check_output",
+    "create_subprocess_exec",
+    "create_subprocess_shell",
+    "execve",
+    "execvpe",
+    "spawnve",
+    "spawnvpe",
+];
+
+/// Whether the innermost call still open at the end of `before` starts a
+/// child process. `print(dict(env=os.environ))` passes the environment to
+/// `dict` and prints it, so it is not one.
+fn child_process_call(before: &str) -> bool {
+    let mut depth = 0usize;
+    for (index, character) in before.char_indices().rev() {
+        match character {
+            ')' | ']' | '}' => depth += 1,
+            '(' | '[' | '{' if depth > 0 => depth -= 1,
+            '(' => {
+                let callee = before[..index].trim_end();
+                let start = callee
+                    .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .map_or(0, |found| found + 1);
+                let name = &callee[start..];
+                return CHILD_PROCESS_CALLEES
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(name));
+            }
+            '[' | '{' => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The whole environment handed to a child process as its `env=` keyword argument,
@@ -237,11 +289,18 @@ const PROMPT_CREDENTIAL_FRAGMENTS: [&str; 14] = [
     "cert", "sign", "url", "dsn",
 ];
 
+/// Credential parts that only count as a whole `_`-separated part, since as
+/// a fragment they would also match ordinary names (`pat` in `PATH`).
+const PROMPT_CREDENTIAL_PARTS: [&str; 3] = ["pat", "uri", "conn"];
+
 fn prompt_credential_name(name: &str) -> bool {
     let lowered = name.to_ascii_lowercase();
     PROMPT_CREDENTIAL_FRAGMENTS
         .iter()
         .any(|fragment| lowered.contains(fragment))
+        || lowered
+            .split('_')
+            .any(|part| PROMPT_CREDENTIAL_PARTS.contains(&part))
 }
 
 fn env_utility_dumps_secrets(command: &str, args: &[String]) -> Result<bool, &'static str> {
