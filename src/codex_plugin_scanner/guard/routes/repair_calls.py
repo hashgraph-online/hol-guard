@@ -17,7 +17,7 @@ from ..cloud_control.server_control_connect_flow import _repair_command_activity
 from ..config import load_guard_config
 from ..native_daemon_manage import current_guard_daemon_runtime_fingerprint
 from ..runtime.containment_health import containment_health_signals, probe_containment_health
-from ..runtime_artifact_reconciliation import repair_failing_managed_harness_hooks
+from ..runtime_artifact_reconciliation import managed_hook_repair_facts, repair_failing_managed_harness_hooks
 from ..store import GuardStore
 
 _EXPECTED_ERRORS = (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error)
@@ -86,6 +86,16 @@ def harness_hooks(store: GuardStore, args: Mapping[str, Any]) -> dict[str, objec
     return {"failures": failures, "unknown": unknown, "has_active_hooks": active}
 
 
+def harness_hook_facts(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
+    """Supply rendering facts while the daemon owns selection and repair."""
+    if not args:
+        return {"supported": True}
+    harness, workspace = args.get("harness"), args.get("workspace")
+    if not isinstance(harness, str) or (workspace is not None and not isinstance(workspace, str)):
+        raise KeyError("invalid_harness_facts")
+    return managed_hook_repair_facts(store, harness, workspace)
+
+
 def containment_signals(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     """Probes containment health now and returns its per-check signals."""
 
@@ -130,6 +140,7 @@ REPAIR_CALLS = {
     "repair.daemon_registration": daemon_registration,
     "repair.policy_integrity": policy_integrity,
     "repair.harness_hooks": harness_hooks,
+    "repair.harness_hook_facts": harness_hook_facts,
     "repair.containment_signals": containment_signals,
     "repair.decision_stream": decision_stream,
 }
