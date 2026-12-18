@@ -143,6 +143,8 @@ def test_direct_issue_and_registry_rebuild_public_fields(tmp_path):
     [
         "Authorization: Basic Zml4dHVyZTphYmNk",
         "Basic Zml4dHVyZTphYmNk",
+        "Basic: Zml4dHVyZTphYmNk followed by other text",
+        "Basic:dTpw",
         "prompt: private input",
         "Request payload: private data",
         "token: private value",
@@ -184,7 +186,14 @@ def test_credentials_do_not_reach_public_exports(tmp_path, prefix):
 
 
 @pytest.mark.parametrize(
-    "text", ["Prompt Engineering Toolkit", "Password manager for teams", "A basic configuration helper"]
+    "text",
+    [
+        "Prompt Engineering Toolkit",
+        "Password manager for teams",
+        "A basic configuration helper",
+        "Basic: A configuration helper",
+        "Basic: Setup",
+    ],
 )
 def test_ordinary_labels_are_preserved(text):
     assert public_label(text) == text

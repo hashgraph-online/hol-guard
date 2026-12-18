@@ -11,7 +11,8 @@ from .checks.security_secret_patterns import SECRET_PATTERNS
 from .plugin_release_evidence import public_http_host
 
 _SENSITIVE = re.compile(
-    r"\bbearer\s+\S|\b(?:authorization|bearer|basic|password|(?:api|access|private)[ _-]?key|"
+    r"\bbearer\s+\S|\bbasic\s*:\s*[A-Za-z0-9+/]{16,}\s*$"
+    r"|\b(?:authorization|bearer|password|(?:api|access|private)[ _-]?key|"
     r"(?:access|refresh|auth)[ _-]?token|cookie|client[ _-]?secret|(?:user|system)[ _-]?prompt|"
     r"(?:user|request)[ _-]?payload|prompt|payload|token|secret)\b\s*:"
     r"|(?:^|[^a-z0-9])(?:gh[pousr]_|github_pat_|npm_|sk[-_]|xox[baprs]-|AKIA|eyJ[\w-]{8,}\.)"
@@ -25,7 +26,7 @@ _REPO = re.compile(r"[\w-]+/[\w.-]+", re.ASCII)
 def _unsafe(text: str) -> bool:
     if _SENSITIVE.search(text) or any(detector.pattern.search(text) for detector in SECRET_PATTERNS):
         return True
-    for match in re.finditer(r"\bbasic\s+([A-Za-z0-9+/]+)", text, re.I):
+    for match in re.finditer(r"\bbasic(?:\s*:\s*|\s+)([A-Za-z0-9+/]+)", text, re.I):
         encoded = match.group(1)
         try:
             if b":" in base64.b64decode(encoded + "=" * (-len(encoded) % 4), validate=True):
