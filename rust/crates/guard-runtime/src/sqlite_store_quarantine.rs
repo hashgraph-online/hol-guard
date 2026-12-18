@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{
-    bounded_probe, canonical_parent_path, recovery_detail, regular_identity, suffixed,
-    usable_identity, Connection, OpenFlags, State,
+    bounded_probe, canonical_parent_path, observe_store_health, recovery_detail, regular_identity,
+    suffixed, usable_identity, Connection, ObservedStoreHealth, OpenFlags, State,
 };
 use crate::hook_evidence_store_gate::{
     hold_recovery_storage_gate, open_storage_file, try_recovery_storage_gate,
@@ -86,8 +86,18 @@ pub(super) fn quarantine(
     let identity = usable_identity(&source);
     let proof = recovery_detail(&source, guard_home, deadline);
     if !proof.proven_unusable {
-        if proof.identity_stable
-            && proof.second_state.unwrap_or(proof.first_state) == State::Healthy
+        // A read-only WAL probe can create empty sidecars. Confirm health with
+        // those files in place without weakening the proof required to move anything.
+        if proof.second_state.unwrap_or(proof.first_state) == State::Healthy
+            && Instant::now() < deadline
+            && (proof.identity_stable
+                || (identity
+                    .as_ref()
+                    .and_then(|files| files[0].as_ref())
+                    .is_some_and(|primary| {
+                        regular_identity(&source).flatten().as_ref() == Some(primary)
+                    })
+                    && observe_store_health(&source, deadline) == ObservedStoreHealth::Healthy))
         {
             return Ok(json!({"status": "healthy"}));
         }

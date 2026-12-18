@@ -23,6 +23,7 @@ import pytest
 
 from codex_plugin_scanner.guard.sqlite_tuning import sqlite_connect_timeout_override, sqlite_operation_deadline
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.guard_sqlite_recovery_support import use_legacy_recovery
 
 GUARD_PACKAGE = Path(__file__).resolve().parents[1] / "src" / "codex_plugin_scanner" / "guard"
 
@@ -235,6 +236,7 @@ def test_replacement_remains_exclusive_until_schema_is_ready(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
+    use_legacy_recovery(monkeypatch)
     store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
     store.path.write_bytes(b"not-a-sqlite-database\x00gate-test")
     initializing = threading.Event()

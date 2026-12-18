@@ -5,9 +5,19 @@ from __future__ import annotations
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from codex_plugin_scanner.guard import store_connection_schema
 from codex_plugin_scanner.guard.sqlite_connection_cache import close_idle_store_connections
 from codex_plugin_scanner.guard.store import GuardStore
+
+if TYPE_CHECKING:
+    import pytest
+
+
+def use_legacy_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Simulate a runtime without the native quarantine operation."""
+    monkeypatch.setattr(store_connection_schema, "recover_sqlite_store_natively", lambda *_args: (False, None))
 
 
 def read_runtime_row(store: GuardStore) -> object:

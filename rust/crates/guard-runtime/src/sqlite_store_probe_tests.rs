@@ -101,6 +101,15 @@ fn quarantine_requires_the_storage_gate_and_stable_corruption() {
     assert!(store.is_file());
     assert!(!destination.exists());
 
+    let writer = Connection::open(&store).unwrap();
+    writer.execute_batch("pragma journal_mode=WAL;").unwrap();
+    drop(writer);
+    assert!(!suffixed(&store, "-wal").exists());
+    assert!(!suffixed(&store, "-shm").exists());
+    assert_eq!(answer(&request)["status"], "healthy");
+    assert!(store.is_file());
+    assert!(!destination.exists());
+
     fs::write(&store, b"not a SQLite database").unwrap();
     let mut expired = request.clone();
     expired["wait_seconds"] = json!(0.000_000_001);

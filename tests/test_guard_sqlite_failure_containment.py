@@ -17,7 +17,7 @@ from codex_plugin_scanner.guard.local_cli_trust import utc_now
 from codex_plugin_scanner.guard.review_event_wake import review_event_wake_signal
 from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.guard_sqlite_recovery_support import quarantined_databases, read_runtime_row
+from tests.guard_sqlite_recovery_support import quarantined_databases, read_runtime_row, use_legacy_recovery
 
 
 def _corrupt_store(path: Path) -> bytes:
@@ -36,8 +36,7 @@ def _main_quarantined_databases(guard_home: Path) -> list[Path]:
 
 @pytest.fixture
 def legacy_recovery_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
-    # A runtime without native quarantine still lets Python handle the move.
-    monkeypatch.setattr(store_connection_schema, "recover_sqlite_store_natively", lambda *_args: (False, None))
+    use_legacy_recovery(monkeypatch)
 
 
 @pytest.mark.parametrize("exclusive", [False, True])
