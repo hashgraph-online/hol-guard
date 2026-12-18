@@ -240,7 +240,8 @@ pub(super) fn declared_paths(
     Check::new(NAME, 3, format!("Unsafe manifest paths detected: {}", unsafe_paths.join(", ")),
         unsafe_paths.into_iter().map(|entry| finding(
             "PLUGIN_JSON_UNSAFE_PATH", "Manifest declares an unsafe path",
-            format!(r#"The manifest path "{entry}" resolves outside the plugin directory or is absolute."#),
-            "Use only relative paths that stay within the plugin repository.", "medium",
+            format!(r#"The manifest path "{entry}" is absolute, leaves the plugin directory, or is a form Codex ignores (no "./" prefix, "./" alone, or a ".." component)."#),
+            r#"Use "./"-prefixed paths that name a file or directory inside the plugin repository."#,
+            "medium",
         )).collect())
 }

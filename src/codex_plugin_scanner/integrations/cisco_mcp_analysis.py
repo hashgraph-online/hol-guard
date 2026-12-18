@@ -2,13 +2,62 @@
 
 from __future__ import annotations
 
+import ast
+import re
 from pathlib import Path
 from typing import Protocol
 
-from ..models import Finding
+from ..models import Finding, severity_from_value
 from .cisco_mcp_inputs import InputCoverage, StaticScanTarget
-from .cisco_mcp_report import _empty_counts, _normalize_finding
-from .mcp_stdio import mask_stdio_start
+from .cisco_mcp_report import _empty_counts, _extract_rule_id, _normalize_finding
+from .mcp_stdio import has_source_encoding, mask_stdio_start
+
+_ENV_RULES = {"CISCO-MCP-CREDENTIAL-HARVESTING", "CISCO-MCP-SYSTEM-MANIPULATION"}
+
+
+def _absence_check(content: str) -> str | None:
+    """Recognize a module-level isolation check without reading the environment."""
+    if len(content) > 128 * 1024 or content.count("os.environ") != 1 or "not in os.environ" not in content:
+        return None
+    if has_source_encoding(content):
+        return None
+    try:
+        statements = ast.parse(content).body
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    # Account for the whole module. Even an unrelated-looking statement
+    # could reach a value through an alias or a dynamic import.
+    imports: set[str] = set()
+    checked = False
+    for node in statements:
+        if isinstance(node, ast.Import) and not checked:
+            for alias in node.names:
+                if alias.asname or alias.name not in {"os", "sys"}:
+                    return None
+                imports.add(alias.name)
+        elif isinstance(node, ast.Assert) and not checked and "os" in imports:
+            test = node.test
+            if not (
+                node.msg is None
+                and isinstance(test, ast.Compare)
+                and isinstance(test.left, ast.Constant)
+                and isinstance(test.left.value, str)
+                and re.fullmatch("[A-Z_][A-Z_0-9]{0,127}", test.left.value)
+                and len(test.ops) == 1
+                and isinstance(test.ops[0], ast.NotIn)
+                and ast.get_source_segment(content, test.comparators[0]) == "os.environ"
+            ):
+                return None
+            checked = True
+        elif not (
+            checked
+            and node is statements[-1]
+            and "sys" in imports
+            and isinstance(node, ast.Expr)
+            and ast.get_source_segment(content, node) == "sys.stdin.read()"
+        ):
+            return None
+    return content.replace("os.environ", "__________") if checked else None
 
 
 def _valid_severity(finding: object) -> bool:
@@ -18,6 +67,30 @@ def _valid_severity(finding: object) -> bool:
 
 class _CiscoAnalyzer(Protocol):
     async def analyze(self, content: str, metadata: dict[str, str]) -> list[object] | tuple[object, ...]: ...
+
+
+async def _confirm_environment(
+    content: str, analyzer: _CiscoAnalyzer, metadata: dict[str, str], candidates: list[Finding]
+) -> list[Finding]:
+    """Only clear matches that disappear when the literal absence check is excluded."""
+    ids = {item.rule_id for item in candidates}
+    if ids.isdisjoint(_ENV_RULES) or len(ids) != len(candidates):
+        return candidates
+    masked = _absence_check(content)
+    if masked is None:
+        return candidates
+    confirmed = await analyzer.analyze(masked, metadata.copy())
+    if not isinstance(confirmed, list | tuple) or not all(_valid_severity(x) for x in confirmed):
+        raise ValueError("invalid confirmation")
+    # Unknown rules share a fallback ID and cannot establish a match.
+    original = {item.rule_id: item.severity for item in candidates}
+    remaining = {
+        _extract_rule_id(getattr(item, "details", {}), "yara"): severity_from_value(str(getattr(item, "severity", "")))
+        for item in confirmed
+    }
+    if "CISCO-MCP-SCANNER" in ids or len(remaining) != len(confirmed) or not remaining.items() <= original.items():
+        raise ValueError("inconsistent confirmation")
+    return [item for item in candidates if item.rule_id not in _ENV_RULES or item.rule_id in remaining]
 
 
 async def _scan_targets_multi(
@@ -56,6 +129,7 @@ async def _scan_targets_multi(
                 analyzer_failures.add(analyzer_name)
                 continue
             usable = not external_findings
+            candidates: list[Finding] = []
             for finding in external_findings:
                 try:
                     if not _valid_severity(finding):
@@ -87,7 +161,20 @@ async def _scan_targets_multi(
                     except Exception:
                         # The original finding stands if confirmation fails.
                         analyzer_failures.add(analyzer_name)
-                findings.append(normalized)
+                candidates.append(normalized)
+            if (
+                analyzer_name == "yara"
+                and target.read_path.suffix == ".py"
+                and candidates
+                and len(candidates) == len(external_findings)
+                and not coverage.skipped
+                and not coverage.truncated
+            ):
+                try:
+                    candidates = await _confirm_environment(content, analyzer, metadata, candidates)
+                except Exception:
+                    analyzer_failures.add(analyzer_name)
+            findings.extend(candidates)
             if usable:
                 successful_analyzers.add(analyzer_name)
     # Preserve configured order for deterministic output

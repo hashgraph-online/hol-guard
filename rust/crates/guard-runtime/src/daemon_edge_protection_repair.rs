@@ -2,19 +2,20 @@
 //! time and says which checks it confirmed, which failed and why.
 //!
 //! The daemon decides the checks, their order, the containment confirmation
-//! retries, the per-check reasons and the reply. Each store step is one
-//! `repair.*` Guard library call (`routes/repair_calls.py`) that reports its
-//! outcome as data. An incomplete repair is written to the daemon log as
+//! retries, the per-check reasons and the reply. It repairs registration in
+//! the store directly and invokes the library for the remaining checks.
+//! An incomplete repair is written to the daemon log as
 //! `protection_repair_incomplete` with stable `check:reason` pairs.
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
 use super::super::super::library::{self, CallError};
-use super::super::ReadConfig;
+use super::super::{NativeReads, ReadConfig};
 use super::DROPPED;
 
 const INTEGRITY_CHECK_IDS: [&str; 3] = ["policy_engine", "rule_packs", "tamper_checks"];
@@ -55,9 +56,16 @@ fn step(repair: &mut Repair<'_, '_>, name: &str, args: Value) -> Step<Map<String
 pub(super) fn protection_repair(
     payload: &Map<String, Value>,
     config: &ReadConfig,
+    reads: &NativeReads,
     port: u64,
 ) -> Option<(u16, Value)> {
-    let mut call = |name: &str, args: Value| library::call(config, name, args);
+    let mut call = |name: &str, args: Value| match name {
+        "repair.containment_signals" => super::super::network::containment_repair_signals(config)
+            .map_or_else(|| library::call(config, name, args), Ok),
+        "repair.daemon_registration" => Ok(repair_daemon_registration(config, reads, port)),
+        "repair.harness_hooks" => repair_harness_hooks(config),
+        _ => library::call(config, name, args),
+    };
     run(
         payload,
         &mut Repair {
@@ -66,6 +74,65 @@ pub(super) fn protection_repair(
         },
         port,
     )
+}
+
+fn repair_harness_hooks(config: &ReadConfig) -> Result<Value, CallError> {
+    const FACTS: &str = "repair.harness_hook_facts";
+    let deadline = Instant::now() + library::CALL_TIMEOUT;
+    let call = |name, args| {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(CallError::NoAnswer);
+        }
+        library::call_resident_within(config, name, args, remaining)
+    };
+    match call(FACTS, json!({})) {
+        Ok(answer) if answer["supported"] == true => {}
+        // A retained library without the materializer still owns the old
+        // operation. This check runs before the daemon starts any repair.
+        Err(error) if error.is_unknown_call() => {
+            return call("repair.harness_hooks", json!({}));
+        }
+        Ok(_) => return Err(CallError::NoAnswer),
+        Err(error) => return Err(error),
+    }
+    let result = crate::harness_adapter::repair_daemon_hooks(
+        config.guard_home(),
+        deadline,
+        |harness, workspace| call(FACTS, json!({"harness": harness, "workspace": workspace})).ok(),
+    );
+    Ok(json!({
+        "failures": result.failed,
+        "unknown": result.unknown,
+        "has_active_hooks": result.has_active,
+    }))
+}
+
+fn repair_daemon_registration(config: &ReadConfig, reads: &NativeReads, port: u64) -> Value {
+    let expected = reads.state_id().unwrap_or_default();
+    let current = (|| {
+        let started_at = reads.published_state()?.get("started_at")?.as_str()?;
+        // Preserve the repair route's try-once gate and one-second SQLite cap.
+        let _gate =
+            crate::hook_evidence_store_gate::hold_storage_gate(config.guard_home(), Duration::ZERO)
+                .ok()?;
+        let args = Map::from_iter([
+            ("session_id".to_owned(), Value::from(expected)),
+            ("daemon_host".to_owned(), Value::from("127.0.0.1")),
+            ("daemon_port".to_owned(), Value::from(port)),
+            ("started_at".to_owned(), Value::from(started_at)),
+            (
+                "last_heartbeat_at".to_owned(),
+                Value::from(super::now_isoformat()?),
+            ),
+        ]);
+        let busy_timeout_ms = config.busy_timeout_ms.min(1_000);
+        let request =
+            reads.store_request(config, "repair_daemon_registration", args, busy_timeout_ms);
+        let (answer, _) = crate::guard_store_op::evaluate_committing(&request);
+        answer.ok()
+    })();
+    json!({"session_id": current, "expected": expected})
 }
 
 fn run(

@@ -9,6 +9,7 @@ from ..models import CheckResult, Finding, Severity
 from ..path_support import is_safe_relative_path
 from ..skill_frontmatter import read_skill_metadata, skill_field_issue
 from .manifest import load_manifest
+from .manifest_support import codex_ignores_manifest_path
 
 ENV_FILES = {".env", ".env.local", ".env.production"}
 
@@ -76,6 +77,32 @@ def check_skills_directory(plugin_dir: Path) -> CheckResult:
             message="Cannot check a skills directory outside the plugin.",
         )
     label = f'Skills directory "{skills}"' if report_name(skills) else "The declared skills directory"
+    if codex_ignores_manifest_path(skills):
+        return CheckResult(
+            name="Skills directory exists if declared",
+            passed=False,
+            points=0,
+            max_points=3,
+            message=f"{label} is ignored by Codex, which loads skills only from ./skills/ instead.",
+            findings=(
+                Finding(
+                    rule_id="SKILLS_PATH_IGNORED_BY_CODEX",
+                    severity=Severity.MEDIUM,
+                    category="best-practices",
+                    title="Codex ignores the declared skills path",
+                    description=(
+                        'Codex accepts a "skills" path only when it starts with "./", names a '
+                        'directory below the plugin root, and has no ".." component. It ignores '
+                        "any other value and falls back to the plugin's skills/ directory."
+                    ),
+                    remediation=(
+                        'Point "skills" at a subdirectory such as "./skills/" and keep each skill in '
+                        "its own folder with a SKILL.md inside it."
+                    ),
+                    file_path=".codex-plugin/plugin.json",
+                ),
+            ),
+        )
     if (plugin_dir / skills).is_dir():
         return CheckResult(
             name="Skills directory exists if declared",

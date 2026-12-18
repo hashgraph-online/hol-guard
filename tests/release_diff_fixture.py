@@ -1,5 +1,18 @@
 """Benign universal report fixtures shared by release comparison tests."""
 
+import hashlib
+import json
+
+
+def snapshot(observed: list[str], declared: list[str] | None = None) -> dict[str, object]:
+    labels = {"declared": declared or [], "observed": observed}
+    encoded = json.dumps(labels, sort_keys=True, separators=(",", ":")).encode()
+    return {
+        **labels,
+        "digest": hashlib.sha256(encoded).hexdigest(),
+        **({"stdioDiscoveryVerified": True} if "transport:stdio" in observed else {}),
+    }
+
 
 def release_payload(
     *,
@@ -31,10 +44,6 @@ def release_payload(
                 **({"coverageFingerprint": fingerprint} if fingerprint is not None else {}),
             },
             "findings": findings,
-            "capabilitySnapshot": {
-                "declared": [],
-                "observed": capabilities,
-                "digest": "digest",
-            },
+            "capabilitySnapshot": snapshot(capabilities),
         },
     }

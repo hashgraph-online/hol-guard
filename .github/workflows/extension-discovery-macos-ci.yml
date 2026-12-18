@@ -1,0 +1,120 @@
+name: Installed macOS discovery
+
+on:
+  pull_request:
+    branches: [main, release/3.0, release/3.2]
+    paths:
+      - '.github/workflows/extension-discovery-macos-ci.yml'
+      - '.github/actions/setup-rust/**'
+      - 'pyproject.toml'
+      - 'rust/Cargo.lock'
+      - 'rust/crates/guard-command/src/extension_discovery/**'
+      - 'rust/crates/guard-command/src/source_cli.rs'
+      - 'rust/crates/guard-contracts/src/canonical_json.rs'
+      - 'rust/crates/guard-runtime-pyjson/**'
+      - 'rust/crates/guard-runtime/src/lib.rs'
+      - 'rust/crates/guard-runtime/src/resident_protocol.rs'
+      - 'rust/crates/guard-runtime/src/hook_launch_cli.rs'
+      - 'rust/crates/guard-runtime/src/hook_process_spawn.rs'
+      - 'scripts/ci/verify_extension_builder_install.py'
+      - 'scripts/ci/extension_discovery_install_probe.py.txt'
+      - 'scripts/build_native_hol_guard_wheel.py'
+      - 'scripts/native_wheel_metadata.py'
+      - 'scripts/native_wheel_provenance.py'
+      - 'src/codex_plugin_scanner/guard/catalog_delivery/lifecycle.py'
+      - 'src/codex_plugin_scanner/guard/cli/extension_builder_commands.py'
+      - 'src/codex_plugin_scanner/guard/codex_hook_launch_runtime.py'
+      - 'src/codex_plugin_scanner/guard/hook_launcher_transport.py'
+      - 'src/codex_plugin_scanner/guard/launcher_input_pipe.py'
+      - 'src/codex_plugin_scanner/guard/native_runtime.py'
+      - 'src/codex_plugin_scanner/guard/native_runtime_values.py'
+      - 'src/codex_plugin_scanner/guard/extension_builder/discover.py'
+      - 'src/codex_plugin_scanner/guard/extension_builder/discovery_native.py'
+      - 'src/codex_plugin_scanner/guard/extension_builder/io.py'
+      - 'src/codex_plugin_scanner/guard/extension_builder/models.py'
+      - 'src/codex_plugin_scanner/guard/extension_builder/native_executable_root.py'
+      - 'src/codex_plugin_scanner/guard/extension_builder/native_source_compiler.py'
+      - 'src/codex_plugin_scanner/guard/extension_builder/offline_authoring_native.py'
+      - 'src/codex_plugin_scanner/guard/extension_builder/schemas.py'
+      - 'src/codex_plugin_scanner/guard/extension_builder/source_*.py'
+      - 'src/codex_plugin_scanner/guard/extension_builder/validation.py'
+
+permissions:
+  contents: read
+
+env:
+  CARGO_PROFILE_RELEASE_LTO: "false"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+
+concurrency:
+  group: installed-macos-discovery-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  macos-installed-discovery:
+    runs-on: macos-latest
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
+        with:
+          version: "0.9.26"
+          enable-cache: false
+      - uses: ./.github/actions/setup-rust
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
+        with:
+          version: v0.18.0
+      - name: Build the exactly stamped macOS runtime
+        env:
+          HOL_GUARD_BUILD_SHA: ${{ github.sha }}
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "on"
+          SCCACHE_GHA_VERSION: cross-platform-runtime
+          SCCACHE_GHA_RW_MODE: READ_ONLY
+          SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+          SCCACHE_IDLE_TIMEOUT: "0"
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/refresh_extension_artifacts.py --trust-only
+          export HOL_GUARD_PACKAGE_VERSION="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --bin hol-guard-runtime
+      - name: Check installed native discovery and snapshot replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_ARCH" in
+            ARM64) platform_tag=macosx_11_0_arm64 target=aarch64-apple-darwin ;;
+            X64) platform_tag=macosx_10_12_x86_64 target=x86_64-apple-darwin ;;
+            *) echo "Unsupported macOS wheel architecture: $RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          runtime="$GITHUB_WORKSPACE/rust/target/release/hol-guard-runtime"
+          caps="$("$runtime" capabilities --json)"
+          compiler="$("$runtime" compiler-info)"
+          test "$(jq -r '.build_sha' <<<"$caps")" = "$GITHUB_SHA"
+          export HOL_GUARD_BUILD_SOURCE_COMPILER="$runtime" HOL_GUARD_BUNDLE_SOURCE_SHA="$GITHUB_SHA"
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          uv build --wheel --out-dir "$work/pure"
+          pure=("$work"/pure/hol_guard-*-py3-none-any.whl)
+          test "${#pure[@]}" = 1
+          test -f "${pure[0]}"
+          program=$(python -c 'import json,sys,zipfile; print(json.loads(zipfile.ZipFile(sys.argv[1]).read("codex_plugin_scanner/guard/contracts/data/extensions/native-command-program.v1.json"))["program_digest"])' "${pure[0]}")
+          python scripts/build_native_hol_guard_wheel.py \
+            --wheel "${pure[0]}" --runtime "$runtime" --output-dir "$work/dist" \
+            --version "$(jq -r '.runtime_version' <<<"$caps")" --platform-tag "$platform_tag" --target "$target" \
+            --source-sha "$GITHUB_SHA" --rule-digest "$(jq -r '.rule_digest' <<<"$caps")" \
+            --implementation-digest "$(jq -r '.implementation_digest' <<<"$compiler")" --base-program-digest "$program"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          uv venv --python 3.12 "$work/venv"
+          installed="$work/venv/bin/python"
+          uv pip install --python "$installed" "${wheels[0]}"
+          "$installed" -I scripts/ci/verify_extension_builder_install.py \
+            --python "$installed" --wheel "${wheels[0]}" --discovery-only \
+            --output "$RUNNER_TEMP/hol-guard-extension-discovery-install.json"

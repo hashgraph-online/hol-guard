@@ -20,6 +20,65 @@ from codex_plugin_scanner.guard.native_hook_review_pause import (
 from codex_plugin_scanner.guard.sqlite_tuning import sqlite_operation_deadline_monotonic
 
 
+@pytest.mark.parametrize(
+    ("reply", "selection"),
+    [
+        ({"action": "reuse", "reuse": "pending", "response": None}, PauseSelection("reuse", "pending")),
+        ({"action": "saved_decision", "reuse": None, "response": None}, PauseSelection("saved_decision")),
+        ({"action": "custom_response", "reuse": None, "response": None}, PauseSelection("custom_response")),
+        ({"action": "expired", "reuse": None, "response": None}, PauseSelection("expired")),
+        ({"action": "reuse", "reuse": "allowed", "response": None}, None),
+        ({"action": "queue", "reuse": None, "response": None}, None),
+    ],
+)
+def test_expired_retry_selection_is_read_only(reply: dict[str, object], selection: PauseSelection | None) -> None:
+    class Store:
+        def native_review_pause_effect(self, *, action: str, method: str, args: Mapping[str, object]) -> object:
+            assert action == "reuse" and method == "settle_native_review_reuse"
+            assert args["select_expired_retry"] is True
+            assert args["peek"] is True and args["spend"] is False
+            assert "terminal_selection" not in args
+            return reply
+
+    def select() -> PauseSelection:
+        return select_review_pause(
+            Store(),
+            harness="codex",
+            facts={
+                "is_command": True,
+                "tool_name": "Bash",
+                "launch_target": "git status",
+                "artifact_id": "codex:bash",
+                "connector_candidate": False,
+                "receipt_only": False,
+                "package_review_reason": None,
+            },
+            workspace=None,
+            identity="bound-identity",
+            guard_home=Path("."),
+            deadline=time.monotonic() - 1,
+            claim_saved_approval=True,
+            claimed_saved_allow_hash=None,
+            claimed_approval_request_id=None,
+            saved=selection == PauseSelection("saved_decision"),
+            custom=selection == PauseSelection("custom_response"),
+            verdict={},
+            payload={},
+            relay_launch=None,
+            settle=lambda *_a, **_k: pytest.fail("resident already selected"),
+            standalone_plan=lambda *_a, **_k: pytest.fail("resident already selected"),
+        )
+
+    if selection is None:
+        with pytest.raises(NativeHookReviewPauseError, match="native_hook_review_pause_unavailable"):
+            select()
+    elif selection.disposition == "expired":
+        with pytest.raises(TimeoutError, match="Native approval review deadline expired"):
+            select()
+    else:
+        assert select() == selection
+
+
 @pytest.mark.parametrize("older", [False, True])
 def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> None:
     class Store:

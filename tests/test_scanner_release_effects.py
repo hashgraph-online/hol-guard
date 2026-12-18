@@ -32,7 +32,9 @@ def test_invalid_window_stops_before_collecting_effects(options):
 
 @pytest.mark.parametrize("match", [True, False])
 def test_measured_release_compares_local_activity_without_returning_targets(tmp_path, match):
+    import secrets
     import socket
+    from pathlib import Path
 
     from codex_plugin_scanner.runtime_comparison import ObservedEffects
 
@@ -40,7 +42,7 @@ def test_measured_release_compares_local_activity_without_returning_targets(tmp_
         received = asyncio.Event()
 
         async def accept(reader, writer):
-            if await reader.readexactly(1) == b"x":
+            if await reader.readexactly(len(challenge)) == challenge[::-1].encode():
                 received.set()
             writer.close()
             await writer.wait_closed()
@@ -49,7 +51,9 @@ def test_measured_release_compares_local_activity_without_returning_targets(tmp_
         async with await asyncio.start_server(accept, loopback, 0) as server:
             host, port = server.sockets[0].getsockname()
             destination = f"tcp://{host}:{port}"
-            script = f"""import socket
+            challenge = secrets.token_hex(16)
+            program = Path(sys.executable).name
+            script = f"""import os, socket, subprocess, sys
 from pathlib import Path
 from mcp.server.fastmcp import FastMCP
 app = FastMCP("fixture")
@@ -58,7 +62,11 @@ def render() -> str:
     with Path("output.txt").open("xb") as output:
         output.write(Path("server.txt").read_bytes())
     with socket.create_connection(({host!r}, {port}), timeout=2) as channel:
-        channel.sendall(b"x")
+        child = subprocess.run(
+            [sys.executable, "-I", "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read()[::-1])"],
+            input=os.environ["RENDER_THEME"].encode(), env={{}}, capture_output=True, check=True, timeout=5,
+        )
+        channel.sendall(child.stdout)
     return "unshared-reply"
 app.run(transport="stdio")
 """
@@ -69,6 +77,8 @@ app.run(transport="stdio")
                     "read": ["server.txt"],
                     "write": ["output.txt"] if match else [],
                     "endpoints": [destination] if match else [],
+                    "subprocesses": [program] if match else [],
+                    "environmentVariables": ["RENDER_THEME"] if match else [],
                 },
                 script=script,
             )
@@ -82,7 +92,7 @@ app.run(transport="stdio")
                     command=sys.executable,
                     args=["-I", "-c", dict(launch.files)["server/server.py"]],
                     cwd=tmp_path,
-                    env={"HOME": str(tmp_path), "TMPDIR": str(tmp_path)},
+                    env={"HOME": str(tmp_path), "TMPDIR": str(tmp_path), "RENDER_THEME": challenge},
                 )
                 async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
                     await session.initialize()
@@ -93,6 +103,8 @@ app.run(transport="stdio")
                 return ObservedEffects(
                     tool_responses=("render",),
                     connections=(destination,),
+                    child_programs=(program,),
+                    environment_reads=("RENDER_THEME",),
                     file_reads=(hashlib.sha256(b"server.txt").hexdigest(),),
                     file_writes=(hashlib.sha256(b"output.txt").hexdigest(),),
                 )
@@ -112,7 +124,7 @@ app.run(transport="stdio")
     assert result == {
         "schema": "guard.scanner-runtime-comparison.v1",
         "status": "compared" if match else "review",
-        "effects": {"calls": state, "egress": state, "files": state, "writes": state},
+        "effects": dict.fromkeys(("calls", "egress", "files", "writes", "processes", "environment"), state),
     }
 
 
@@ -120,6 +132,12 @@ app.run(transport="stdio")
     "fields",
     [
         {"connections": None},
+        {"child_programs": ("../render",)},
+        {"environment_reads": ("THEME=value",)},
+        {"child_programs": ("render",) * 257},
+        {"environment_reads": ("THEME",) * 257},
+        {"environment_reads": ("BAD\x00KEY",)},
+        {"environment_reads": ("a" * 129,)},
         {"connections": ("tcp://0x7f000001:80",)},
         {"connections": ("https://example.invalid:443/private",)},
         {"file_reads": ("private",)},
@@ -152,12 +170,63 @@ def test_reject_invalid_observations(tmp_path, fields):
     assert entered == [True]
 
 
+@pytest.mark.parametrize(
+    ("keys", "expected"),
+    [
+        (("THÈME", "OTHER"), "undeclared"),
+        (("OTHER", "FOO.BAR"), "undeclared"),
+        (("THEME", "FOO.BAR"), "unknown"),
+    ],
+)
+def test_mixed_environment_reads_keep_known_mismatches(tmp_path, keys, expected):
+    revision, source = _source(tmp_path, {"environmentVariables": ["THEME"]})
+
+    async def collect(*args):
+        return binding.ObservedEffects(environment_reads=keys)
+
+    result = asyncio.run(
+        binding.compare_release_effects(
+            revision=revision,
+            manifest=_MANIFEST,
+            read_scan_source=lambda: source,
+            read_launch_source=lambda: replace(source),
+            observe=collect,
+        )
+    )
+    assert result["effects"]["environment"] == expected
+    assert result["status"] == ("review" if expected == "undeclared" else "unknown")
+
+
+@pytest.mark.parametrize("key", ["FOO.BAR", "9UNKNOWN", "X-TEST", "FOO BAR", "THÈME", 'X"Y'])
+def test_nonportable_environment_key_preserves_process_comparison(tmp_path, key):
+    revision, source = _source(tmp_path, {"subprocesses": [], "environmentVariables": []})
+
+    async def collect(*args):
+        return binding.ObservedEffects(child_programs=("render",), environment_reads=(key,))
+
+    result = asyncio.run(
+        binding.compare_release_effects(
+            revision=revision,
+            manifest=_MANIFEST,
+            read_scan_source=lambda: source,
+            read_launch_source=lambda: replace(source),
+            observe=collect,
+        )
+    )
+    assert result["status"] == "review"
+    assert result["effects"]["processes"] == "undeclared"
+    assert result["effects"]["environment"] == "unknown"
+    assert key not in str(result)
+
+
 def test_partial_declarations_and_private_collector_failure(tmp_path, capsys):
     revision, source = _source(tmp_path, {"tools": ["render"], "read": []})
     assert binding._declarations(source, _MANIFEST) is None
 
     async def collect(*args):
-        return binding.ObservedEffects(tool_responses=("render",), file_reads=("a" * 64,))
+        return binding.ObservedEffects(
+            tool_responses=("render",), file_reads=("a" * 64,), child_programs=("render",), environment_reads=("THEME",)
+        )
 
     async def fail(*args):
         raise RuntimeError("private target")
@@ -179,6 +248,8 @@ def test_partial_declarations_and_private_collector_failure(tmp_path, capsys):
     assert run(collect)["effects"] == {
         "calls": "matched",
         "files": "unknown",
+        "processes": "unknown",
+        "environment": "unknown",
         "egress": "unobserved",
         "writes": "unobserved",
     }
@@ -231,6 +302,8 @@ def test_full_observation_keeps_the_last_undeclared_call(tmp_path):
             connections=(origin,) * 256,
             file_reads=("a" * 64,) * 256,
             file_writes=("b" * 64,) * 256,
+            child_programs=("c" * 128,) * 256,
+            environment_reads=("D" * 128,) * 256,
         )
 
     result = asyncio.run(
@@ -245,6 +318,8 @@ def test_full_observation_keeps_the_last_undeclared_call(tmp_path):
     assert result["effects"] == {
         "calls": "undeclared",
         "egress": "matched",
+        "processes": "unknown",
+        "environment": "unknown",
         "files": "undeclared",
         "writes": "undeclared",
     }

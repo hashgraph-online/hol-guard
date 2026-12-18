@@ -17,6 +17,7 @@ _START = 'app.run(transport="stdio")\n'
     "source",
     [
         _START,
+        "# coding: utf-7\n" + _HEADER + _START,
         _HEADER + "other." + _START,
         _HEADER + "app = other\n" + _START,
         _HEADER + "def change(_=(app := object())): pass\n" + _START,

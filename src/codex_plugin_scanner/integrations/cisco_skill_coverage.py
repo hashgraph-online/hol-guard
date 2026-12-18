@@ -2,16 +2,20 @@
 
 from ..models import Severity
 
-# Names assigned by the built-in analyzers in the pinned Skill Scanner package.
+# Names assigned by the built-in analyzers in the pinned Skill Scanner releases.
 _ANALYZER_NAMES = frozenset(
     {
         "aidefense_analyzer",
         "behavioral_analyzer",
         "bytecode",
+        "content_extractor",
+        "correlation",
         "cross_skill_scanner",
         "llm_analyzer",
         "meta_analyzer",
+        "osv_analyzer",
         "pipeline",
+        "skill_loader",
         "static_analyzer",
         "trigger_analyzer",
         "virustotal_analyzer",

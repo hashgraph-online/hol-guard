@@ -476,6 +476,7 @@ fn describe_names_the_cursor_and_claude_launcher_flags() {
     assert_eq!(cursor["absence_proves_uninstalled"], false);
     assert_eq!(cursor["legacy_launchers"], json!(["cursor"]));
     assert_eq!(cursor["executable"], "cursor-agent");
+    assert_eq!(cursor["cursor_hooks_reconcile"], true);
     let claude = spec("claude-code");
     assert_eq!(claude["legacy_launchers"], json!(["claude-code"]));
     assert_eq!(claude["absence_proves_uninstalled"], true);

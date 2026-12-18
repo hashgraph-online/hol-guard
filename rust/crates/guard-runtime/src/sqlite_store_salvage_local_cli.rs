@@ -4,12 +4,15 @@
 //! command and command-grant copies must all succeed so an allowed grant
 //! never restores without its scoped catalog.
 
+#[cfg(test)]
 use std::path::Path;
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::Connection;
 
-use super::{open_pair, placeholders, quote_columns, table_info};
+#[cfg(test)]
+use super::open_pair;
+use super::{placeholders, quote_columns, table_info};
 
 #[cfg(test)]
 #[path = "sqlite_store_salvage_local_cli_tests.rs"]
@@ -43,14 +46,15 @@ const ORPHAN_CAPABILITIES: &str = "delete from local_cli_grant_capability where 
      join local_cli_observation as observed on observed.cli_id = grant_row.cli_id \
      where grant_row.state = 'allowed' and observed.surface = 'cli')";
 
+#[cfg(test)]
 pub(super) fn salvage_local_cli(source: &Path, destination: &Path) -> bool {
-    let Some((src, mut dst)) = open_pair(source, destination) else {
+    let Some((src, mut dst)) = open_pair(source, destination, None) else {
         return false;
     };
     copy_local_cli(&src, &mut dst).unwrap_or(false)
 }
 
-fn copy_local_cli(src: &Connection, dst: &mut Connection) -> rusqlite::Result<bool> {
+pub(super) fn copy_local_cli(src: &Connection, dst: &mut Connection) -> rusqlite::Result<bool> {
     let transaction = dst.transaction()?;
     let mut copied = Vec::new();
     for table in LOCAL_CLI_TABLES {
