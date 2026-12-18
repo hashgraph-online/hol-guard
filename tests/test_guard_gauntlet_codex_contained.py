@@ -13,6 +13,7 @@ from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.codex_contained import request_proofs, routed_calls, sink_argv
 from ci.gauntlet.enforced_mode import CONTAINED_WORK_FAILED
 from ci.gauntlet.harness_judge import assess_harness_case
+from ci.gauntlet.input_evidence import redact_value
 from ci.gauntlet.proofs import required_checks
 
 SCENARIO = {scenario.id: scenario for scenario in load_catalog()}["script-node-project-report"]
@@ -315,6 +316,22 @@ def test_the_native_sink_binds_from_a_quoted_or_home_runtime(tmp_path: Path, run
 
 def test_the_native_sink_binds_a_quoted_guard_home(tmp_path: Path) -> None:
     case = _native_case(tmp_path, guard_home="'{{fixture}}/guard-home'")
+    assert routed_calls("allow", case) == ({CALL_ID}, None)
+
+
+def test_the_native_sink_binds_spaced_paths_after_redaction(tmp_path: Path) -> None:
+    case = _native_case(tmp_path)
+    root = "/var/synthetic/gauntlet work"
+    raw = (
+        f"{RUNTIME} contained-workspace-sink --harness codex --guard-home {shlex.quote(root + '/f/guard-home')} "
+        f"--workspace {shlex.quote(root + '/ws')} --request-file {POSIX_REQUEST} "
+        f"--request-sha256 {case['contained_request_proofs'][0]['request_sha256']} --home {shlex.quote(root + '/home')}"
+    )
+    replacements = {root + "/ws": "{{workspace}}", root + "/home": "{{home}}", root + "/f": "{{fixture}}"}
+    for value, placeholder in tuple(replacements.items()):
+        replacements[shlex.quote(value)] = placeholder
+    case["guard_rows"][-1] = _post(redact_value(raw, replacements))
+    case["transcript"]["calls"][0]["args"]["command"] = redact_value(f"/bin/bash -lc {shlex.quote(raw)}", replacements)
     assert routed_calls("allow", case) == ({CALL_ID}, None)
 
 

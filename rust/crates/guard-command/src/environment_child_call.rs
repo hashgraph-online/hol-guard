@@ -8,20 +8,56 @@
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-/// Calls that start a child process and take its environment as `env=`.
-const CHILD_PROCESS_CALLEES: [&str; 11] = [
-    "run",
-    "popen",
-    "call",
-    "check_call",
-    "check_output",
-    "create_subprocess_exec",
-    "create_subprocess_shell",
-    "execve",
-    "execvpe",
-    "spawnve",
-    "spawnvpe",
+/// Calls that start a child process and take its environment as `env=`, by
+/// the module that holds them. A bare name such as `run` could be any
+/// function, so a call counts only through its module.
+const CHILD_PROCESS_CALLEES: [(&str, &[&str]); 3] = [
+    (
+        "subprocess",
+        &["run", "popen", "call", "check_call", "check_output"],
+    ),
+    ("os", &["execve", "execvpe", "spawnve", "spawnvpe"]),
+    (
+        "asyncio",
+        &["create_subprocess_exec", "create_subprocess_shell"],
+    ),
 ];
+
+/// Python's escapes of any kind: a JSON string's `\n` or `\"`, or a
+/// backslash that continues a line.
+static ESCAPE: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"(?s)\\.").expect("bounded escape pattern"));
+
+/// A plain `import a, b.c` statement, which binds each module to its own name.
+static IMPORT_LIST: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\bimport[ \t]+[\w.]+(?:[ \t]*,[ \t]*[\w.]+)*")
+        .expect("bounded import pattern")
+});
+
+/// Text that may bind a child-process module, or one of its calls, to
+/// something else, which could then print what it is given:
+/// `import json as subprocess`, `subprocess = types`, `def f(os): ...`,
+/// `subprocess.run = print`, `setattr(...)`, `sys.modules`, a local
+/// `subprocess.py` or `PYTHONPATH` that shadows the module, and the like.
+static REBINDING: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(concat!(
+        r"(?i)(?:^|[^\w.$])\*{0,2}\s*(?:subprocess|os|asyncio)",
+        r"(?:\s*(?:[,)\]:]|(?:[-+*/%&|^@<>]|//|\*\*|<<|>>)?=(?:[^=]|$))|\s+(?:in|as)\b)",
+        r"|\b(?:as|def|class|for|global|nonlocal|del|lambda)\s+\(?\s*(?:subprocess|os|asyncio)\b",
+        r"|\bfrom\s+[\w.]+\s+import\s*(?:\*|\([\w\s,]*?\b(?:subprocess|os|asyncio)\b|[\w \t,]*?\b(?:subprocess|os|asyncio)\b)",
+        r"|\b(?:subprocess|os|asyncio)\s*\.\s*\w+\s*(?:[-+*/%&|^@]|//|\*\*|<<|>>)?=(?:[^=]|$)",
+        r"|\.\s*(?:run|popen|call|check_call|check_output|execve|execvpe|spawnve|spawnvpe|create_subprocess_exec|create_subprocess_shell)\s*(?:[-+*/%&|^@]|//|\*\*|<<|>>)?=(?:[^=]|$)",
+        r"|\b(?:setattr|delattr|globals|locals|vars|exec|eval|compile|__import__)\s*\(",
+        r"|\b(?:builtins|importlib|mock|monkeypatch|pythonpath|sitecustomize|usercustomize)\b",
+        r"|\bpatch\s*[.(]|\bsys\s*\.\s*(?:modules|path|meta_path)\b|\.pth\b",
+        r"|\b(?:subprocess|asyncio)\.py\b",
+    ))
+    .expect("bounded rebinding pattern")
+});
+
+/// A double-underscore name, which reaches past the module's plain calls.
+static DUNDER: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"__\w*?__").expect("bounded dunder pattern"));
 
 /// The whole environment handed to a child process as its `env=` keyword argument,
 /// alone, copied or spread with more settings: `env=os.environ`,
@@ -40,6 +76,9 @@ static CHILD_ENVIRONMENT: LazyLock<regex::Regex> = LazyLock::new(|| {
 /// a bare `env=`, so it no longer reads as a dump. `text` must still hold its
 /// backslashes.
 pub fn without_child_environment(text: &str) -> Cow<'_, str> {
+    if !CHILD_ENVIRONMENT.is_match(text) || may_rebind_child_process(text) {
+        return Cow::Borrowed(text);
+    }
     CHILD_ENVIRONMENT.replace_all(text, |captures: &regex::Captures<'_>| {
         let lead = captures.get(1).map_or(0..0, |lead| lead.range());
         let before = &text[..lead.start + 1];
@@ -207,18 +246,46 @@ fn innermost_call(before: &str, syntax: bool) -> Option<usize> {
     }
 }
 
-/// Whether `callee`, the text before a call's `(`, ends in a known
-/// child-process call. The whole identifier counts, including letters
-/// outside ASCII, so `使用run` is not `run`.
+/// Whether anything in `text` may bind a child-process module or call to
+/// something else. Python folds lookalike letters into an identifier, so
+/// text that is not ASCII, or that spells a character as `\u`, stays unproven.
+/// Escapes are read as spaces, so `\nos = x` still binds `os`.
+fn may_rebind_child_process(text: &str) -> bool {
+    if !text.is_ascii() || text.contains("\\u") || text.contains("\\x") {
+        return true;
+    }
+    let code = ESCAPE.replace_all(text, " ");
+    if DUNDER
+        .find_iter(&code)
+        .any(|name| !matches!(name.as_str(), "__name__" | "__main__" | "__file__"))
+    {
+        return true;
+    }
+    REBINDING.is_match(&IMPORT_LIST.replace_all(&code, " "))
+}
+
+/// Whether `callee`, the text before a call's `(`, is a known child-process
+/// call reached through its module, such as `subprocess.run`. The module
+/// must be a whole name of its own, so `tool.subprocess.run` and
+/// `使用subprocess.run` are not it.
 fn child_process_callee(callee: &str) -> bool {
-    let start = callee
+    let Some((qualifier, name)) = callee.rsplit_once('.') else {
+        return false;
+    };
+    let qualifier = qualifier.trim_end();
+    let start = qualifier
         .char_indices()
         .rev()
         .find(|(_, c)| !(c.is_alphanumeric() || *c == '_' || *c == '$'))
         .map_or(0, |(found, c)| found + c.len_utf8());
-    CHILD_PROCESS_CALLEES
-        .iter()
-        .any(|known| known.eq_ignore_ascii_case(&callee[start..]))
+    if qualifier[..start].trim_end().ends_with('.') {
+        return false;
+    }
+    let (module, name) = (&qualifier[start..], name.trim_start());
+    CHILD_PROCESS_CALLEES.iter().any(|(known, calls)| {
+        known.eq_ignore_ascii_case(module)
+            && calls.iter().any(|call| call.eq_ignore_ascii_case(name))
+    })
 }
 
 #[cfg(test)]

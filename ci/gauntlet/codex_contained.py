@@ -45,6 +45,7 @@ _BOOTSTRAP = (
 )
 _PLACEHOLDERS = frozenset({"{{workspace}}", "{{home}}"})
 _PLACEHOLDER = re.compile(r"(\{\{(?:workspace|home|fixture)\}\})")
+_QUOTED_PLACEHOLDER = re.compile(r"'(\{\{(?:workspace|home|fixture)\}\})'")
 # Codex on Windows runs a command through PowerShell or Git Bash and shows that envelope.
 _SHELL = re.compile(r'"[^"]*\\(?:pwsh|powershell|bash)\.exe" (?:-Command|-lc|-c) "(.*)"', re.IGNORECASE | re.DOTALL)
 # Codex on macOS and Linux runs a command through a login shell and shows that envelope.
@@ -318,16 +319,22 @@ def native_sink_digest(command: str) -> tuple[str | None, str | None]:
 def _shown_wrapper(wrapper: str) -> re.Pattern[str]:
     """The wrapper as the transcript shows it: the case's real paths in place of placeholders.
 
-    The native sink's argv is unquoted, so a placeholder there stands for one bare word.
+    In the native sink's argv a placeholder stands for one word: bare, or single-quoted
+    when its path holds a space. Redaction removes those quotes along with a whole quoted
+    path in the Guard row, but keeps them inside the transcript's shell envelope.
     """
     native = NATIVE_SINK in wrapper
+    if native:
+        wrapper = _QUOTED_PLACEHOLDER.sub(r"\1", wrapper)
     parts = _PLACEHOLDER.split(wrapper)
     pattern = []
     for index, part in enumerate(parts):
         if index % 2 == 0:
             pattern.append(re.escape(part))
-        elif native:
+        elif native and parts[index - 1].endswith("'"):
             pattern.append(r"[^'\s]+")
+        elif native:
+            pattern.append(r"(?:[^'\s]+|'[^'\n]+')")
         elif parts[index - 1].endswith("'"):
             pattern.append(r"[^'\n]+")
         else:
