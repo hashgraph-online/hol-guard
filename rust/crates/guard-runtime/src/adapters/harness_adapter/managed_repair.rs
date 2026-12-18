@@ -1,6 +1,6 @@
 //! Reconcile active managed hooks and verify the repaired artifacts.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
 
@@ -13,17 +13,8 @@ use super::{
 };
 use crate::hook_launch_scan::{scan_install, Install, Interpreter};
 
-struct Pending<'a> {
-    stored_workspace: Option<&'a str>,
-    workspace: Option<PathBuf>,
-    scan: Install,
-    candidate: Option<&'a Value>,
-    applied: bool,
-}
-
-/// The process supplies rendering facts, while the runtime selects active
-/// rows, inspects their hooks and verifies its own writes against the same
-/// paths that prompted the repair.
+/// Repair one active managed install within its own resident request budget.
+/// The runtime rechecks readiness and verifies its writes under the install lock.
 pub(super) fn reconcile(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     let verification = Ctx::parse(fields.get("verification_context"))?;
     if verification.resolved(&verification.guard_home) != ctx.resolved(&ctx.guard_home) {
@@ -47,83 +38,57 @@ pub(super) fn reconcile(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     if let Some(runtime) = fields.get("runtime") {
         extension.insert("runtime".into(), runtime.clone());
     }
-    let candidates = fields
-        .get("candidates")
-        .and_then(Value::as_array)
-        .ok_or(Failure::Invalid)?;
-    let needs_repair =
-        |row: &managed_store::InstallRow, workspace: Option<&Path>, scan: &mut Install| {
-            let mut resolved = row.data.clone();
-            resolved["workspace"] = json!(workspace);
-            scan.hooks_ready = row.data["active"] == true
-                && live_hook_verification::repair_readiness(
-                    &verification,
-                    ctx,
-                    &scan.harness,
-                    &resolved,
-                    &codex,
-                    &extension,
-                ) == Some(true);
-            scan.manifest_json = row.data["manifest"]
-                .as_object()
-                .map(|_| row.manifest_json.clone());
-            scan_install(scan, runtime_digest, &interpreter)["needs_repair"] != false
-        };
-    let mut pending = Vec::new();
-    let rows = managed_store::managed_install_rows(&ctx.guard_home)?;
-    for row in rows.iter().filter(|row| row.data["active"] == true) {
-        let harness = row.data["harness"].as_str().ok_or(Failure::Invalid)?;
-        let mut scoped = ctx.clone();
-        let stored_workspace = workspace(&row.data["workspace"]);
-        scoped.workspace = resolved_workspace(ctx, stored_workspace);
-        let matching = candidates.iter().find(|candidate| {
-            candidate["harness"] == harness
-                && workspace(&candidate["workspace"]) == stored_workspace
+    let candidate = fields.get("candidate").ok_or(Failure::Invalid)?;
+    let harness = candidate["harness"].as_str().ok_or(Failure::Invalid)?;
+    let no_change = || json!({"repaired": [], "failed": []});
+    let failure = || json!({"repaired": [], "failed": [harness]});
+    let Some(row) = managed_store::managed_install_row(&ctx.guard_home, harness)? else {
+        return Ok(no_change());
+    };
+    if row.data["active"] != true {
+        return Ok(no_change());
+    }
+    let requested_workspace = workspace(&candidate["workspace"]);
+    if workspace(&row.data["workspace"]) != requested_workspace {
+        return Ok(failure());
+    }
+    let mut scoped = ctx.clone();
+    scoped.workspace = resolved_workspace(ctx, requested_workspace);
+    let paths = candidate["facts"]
+        .as_object()
+        .map_or_else(Vec::new, |facts| {
+            repair_artifact_plan::artifact_paths(harness, &scoped, facts)
         });
-        let paths = matching
-            .and_then(|target| target["facts"].as_object())
-            .map_or_else(Vec::new, |facts| {
-                repair_artifact_plan::artifact_paths(harness, &scoped, facts)
-            });
-        let mut scan = Install {
+    let needs_repair = |row: &managed_store::InstallRow| {
+        let mut resolved = row.data.clone();
+        resolved["workspace"] = json!(scoped.workspace);
+        let scan = Install {
             harness: harness.to_owned(),
-            manifest_json: None,
-            extra_paths: paths,
-            hooks_ready: false,
+            manifest_json: row.data["manifest"]
+                .as_object()
+                .map(|_| row.manifest_json.clone()),
+            extra_paths: paths.clone(),
+            hooks_ready: live_hook_verification::repair_readiness(
+                &verification,
+                ctx,
+                harness,
+                &resolved,
+                &codex,
+                &extension,
+            ) == Some(true),
         };
-        if needs_repair(row, scoped.workspace.as_deref(), &mut scan) {
-            pending.push(Pending {
-                stored_workspace,
-                workspace: scoped.workspace,
-                scan,
-                candidate: matching,
-                applied: false,
-            });
-        }
+        scan_install(&scan, runtime_digest, &interpreter)["needs_repair"] != false
+    };
+    if !needs_repair(&row) {
+        return Ok(no_change());
     }
-    for target in &mut pending {
-        target.applied = target.candidate.is_some_and(|candidate| {
-            repair_one(ctx, fields, candidate, &target.scan.harness).is_ok()
-        });
-    }
-    let mut repaired = Vec::new();
-    let mut failed = Vec::new();
-    for mut target in pending {
-        let confirmed = target.applied
-            && managed_store::managed_install_row(&ctx.guard_home, &target.scan.harness)
-                .ok()
-                .flatten()
-                .is_some_and(|latest| {
-                    workspace(&latest.data["workspace"]) == target.stored_workspace
-                        && !needs_repair(&latest, target.workspace.as_deref(), &mut target.scan)
-                });
-        if confirmed {
-            repaired.push(target.scan.harness);
-        } else {
-            failed.push(target.scan.harness);
-        }
-    }
-    Ok(json!({"repaired": repaired, "failed": failed}))
+    Ok(
+        match repair_one(&scoped, fields, candidate, harness, needs_repair) {
+            Ok(true) => json!({"repaired": [harness], "failed": []}),
+            Ok(false) => no_change(),
+            Err(_) => failure(),
+        },
+    )
 }
 
 fn workspace(value: &Value) -> Option<&str> {
@@ -139,11 +104,10 @@ fn repair_one(
     fields: &Map<String, Value>,
     candidate: &Value,
     harness: &str,
-) -> Owned<()> {
+    needs_repair: impl Fn(&managed_store::InstallRow) -> bool,
+) -> Owned<bool> {
     let spec = describe::resolve(harness).ok_or(INVALID)?;
-    let mut context = ctx.clone();
     let requested_workspace = workspace(&candidate["workspace"]);
-    context.workspace = resolved_workspace(ctx, requested_workspace);
     let mut request = candidate["facts"].as_object().cloned().ok_or(INVALID)?;
     for key in [
         "source",
@@ -162,28 +126,37 @@ fn repair_one(
     }
     let mut target = json!({"harness": spec.harness});
     if spec.harness == "cursor" {
-        let surface = route(spec, "install_surface", &context, &Map::new()).map_err(stopped)?;
+        let surface = route(spec, "install_surface", ctx, &Map::new()).map_err(stopped)?;
         target["surface"] = surface["surface"].clone();
     }
     request.insert("command".to_owned(), json!("install"));
     request.insert("targets".to_owned(), json!([target]));
     request.insert("workspace".to_owned(), candidate["workspace"].clone());
-    let target = context.guard_home.join("managed");
-    within(&context, &request, &target, |owner| {
-        let latest = managed_store::managed_install(&context.guard_home, harness)
+    let target = ctx.guard_home.join("managed");
+    let repaired = within(ctx, &request, &target, |owner| {
+        let latest = managed_store::managed_install_row(&ctx.guard_home, harness)
             .map_err(stopped)?
             .ok_or(INVALID)?;
-        if latest["active"].as_bool() != Some(true)
-            || workspace(&latest["workspace"]) != requested_workspace
+        if latest.data["active"] != true
+            || workspace(&latest.data["workspace"]) != requested_workspace
         {
             return Err(INVALID);
         }
-        run(&context, &request, owner)?;
-        Ok(())
+        if !needs_repair(&latest) {
+            return Ok(false);
+        }
+        run(ctx, &request, owner)?;
+        let latest = managed_store::managed_install_row(&ctx.guard_home, harness)
+            .map_err(stopped)?
+            .ok_or(INVALID)?;
+        if needs_repair(&latest) {
+            return Err(INVALID);
+        }
+        Ok(true)
     })?;
-    if let Some(workspace) = &context.workspace {
+    if let Some(workspace) = ctx.workspace.as_ref().filter(|_| repaired) {
         request.insert("workspace_dir".to_owned(), json!(path_text(workspace)));
-        let _ = skills_scan::dispatch(&context, &request);
+        let _ = skills_scan::dispatch(ctx, &request);
     }
-    Ok(())
+    Ok(repaired)
 }

@@ -162,59 +162,58 @@ def repair_failing_managed_harness_hooks(
     installs = [install for install in store.list_managed_installs() if install.get("active") is True]
     if not installs:
         return (), ()
-    targets: list[dict[str, object]] = []
-    names: list[str] = []
+    verification = HarnessContext(home_dir=Path.home().resolve(), workspace_dir=None, guard_home=context.guard_home)
+    verification_context = wire_context(verification)
+    interpreter = _scan_interpreter(context.guard_home)
+    runtime_digest = _current_durable_runtime_digest()
+    repaired: list[str] = []
+    failed: list[str] = []
     for install in installs:
         harness = install.get("harness")
         if not isinstance(harness, str):
             continue
         stored = install.get("workspace")
         workspace = stored if isinstance(stored, str) and stored else None
-        scoped = replace(
-            context,
-            workspace_dir=Path(workspace).expanduser().resolve() if workspace is not None else None,
-            workspace_override_explicit=workspace is not None,
-        )
-        try:
+        name = harness
+        facts = None
+        with suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+            scoped = replace(
+                context,
+                workspace_dir=Path(workspace).expanduser().resolve() if workspace is not None else None,
+                workspace_override_explicit=workspace is not None,
+            )
             name = canonical_harness(harness)
             facts = install_facts(scoped, (name,))
-        except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
-            continue
-        targets.append(
-            {
-                "harness": harness,
-                "workspace": workspace,
-                "facts": facts,
-            }
-        )
-        names.append(name)
-    verification = HarnessContext(home_dir=Path.home().resolve(), workspace_dir=None, guard_home=context.guard_home)
-    fields: dict[str, Any] = {
-        **owner_request(context.guard_home, actor="managed.install"),
-        "verification_context": wire_context(verification),
-    }
-    if "codex" in names:
-        with suppress(ImportError, OSError, RuntimeError, TypeError, ValueError):
-            fields["codex"], _ = live_hook_fields(verification)
-    if {"pi", "omp"}.intersection(names):
-        from .extension_runtime import extension_runtime
+        fields: dict[str, Any] = owner_request(context.guard_home, actor="managed.install")
+        if name == "codex":
+            with suppress(ImportError, OSError, RuntimeError, TypeError, ValueError):
+                fields["codex"], _ = live_hook_fields(verification)
+        if name in {"pi", "omp"}:
+            from .extension_runtime import extension_runtime
 
-        with suppress(OSError, RuntimeError, TypeError, ValueError, KeyError):
-            fields["runtime"] = extension_runtime()
-    answer = ask(
-        "reconcile_managed_hooks",
-        context,
-        timeout_seconds=managed_install_timeout(names),
-        **fields,
-        candidates=targets,
-        now=datetime.now(timezone.utc).isoformat(),
-        source=store.guard_source,
-        interpreter=_scan_interpreter(context.guard_home),
-        runtime_digest=_current_durable_runtime_digest(),
-    )
-    if not isinstance(answer.get("repaired"), list) or not isinstance(answer.get("failed"), list):
-        raise ValueError("Native harness repair returned an invalid result")
-    return _names(answer["repaired"]), _names(answer["failed"])
+            with suppress(OSError, RuntimeError, TypeError, ValueError, KeyError):
+                fields["runtime"] = extension_runtime()
+        try:
+            answer = ask(
+                "reconcile_managed_hooks",
+                context,
+                timeout_seconds=managed_install_timeout((name,)),
+                **fields,
+                verification_context=verification_context,
+                candidate={"harness": harness, "workspace": workspace, "facts": facts},
+                now=datetime.now(timezone.utc).isoformat(),
+                source=store.guard_source,
+                interpreter=interpreter,
+                runtime_digest=runtime_digest,
+            )
+            if not isinstance(answer.get("repaired"), list) or not isinstance(answer.get("failed"), list):
+                raise ValueError("Native harness repair returned an invalid result")
+        except (OSError, RuntimeError, TypeError, ValueError):
+            failed.append(harness)
+            continue
+        repaired.extend(_names(answer["repaired"]))
+        failed.extend(_names(answer["failed"]))
+    return tuple(repaired), tuple(failed)
 
 
 def reconcile_runtime_artifacts(

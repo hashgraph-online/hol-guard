@@ -156,7 +156,7 @@ def test_managed_extension_refresh_supplies_the_rendering_runtime(
     def reconcile(op: str, context: HarnessContext, **fields: object) -> dict[str, object]:
         assert op == "reconcile_managed_hooks"
         assert context.home_dir == home
-        assert fields["candidates"] == [{"harness": harness, "workspace": None, "facts": {}}]
+        assert fields["candidate"] == {"harness": harness, "workspace": None, "facts": {}}
         assert fields["runtime"] == {"rendering": "current"}
         return {"repaired": [harness], "failed": []}
 
@@ -182,7 +182,7 @@ def test_harness_repair_preserves_stored_workspace_scope(
 
     def reconcile(op: str, _context: HarnessContext, **fields: object) -> dict[str, object]:
         assert op == "reconcile_managed_hooks"
-        assert fields["candidates"] == [{"harness": "codex", "workspace": str(workspace), "facts": {}}]
+        assert fields["candidate"] == {"harness": "codex", "workspace": str(workspace), "facts": {}}
         return {"repaired": ["codex"], "failed": []}
 
     monkeypatch.setattr(native_install_facts, "install_facts", facts)
@@ -197,6 +197,36 @@ def test_harness_repair_preserves_stored_workspace_scope(
     assert repaired == ("codex",)
     assert failed == ()
     assert observed == [workspace.resolve()]
+
+
+def test_managed_repair_keeps_each_harness_in_its_own_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = _Store(tmp_path / "guard")
+    store.list_managed_installs = lambda: [
+        {"harness": "antigravity", "active": True},
+        {"harness": "muse", "active": True},
+    ]
+    calls: list[tuple[str, float]] = []
+
+    def reconcile(op: str, _context: HarnessContext, *, timeout_seconds: float, **fields: object) -> dict[str, object]:
+        assert op == "reconcile_managed_hooks"
+        candidate = fields["candidate"]
+        assert isinstance(candidate, dict)
+        harness = candidate["harness"]
+        calls.append((harness, timeout_seconds))
+        if harness == "antigravity":
+            raise TimeoutError("resident did not respond")
+        return {"repaired": [harness], "failed": []}
+
+    from codex_plugin_scanner.guard.cli.native_managed_install import managed_install_timeout
+
+    monkeypatch.setattr(native_install_facts, "install_facts", lambda *_args: {})
+    monkeypatch.setattr(native_harness_client, "ask", reconcile)
+
+    assert reconciliation.repair_failing_managed_harness_hooks(store, home_dir=tmp_path) == (
+        ("muse",),
+        ("antigravity",),
+    )
+    assert calls == [(name, managed_install_timeout((name,))) for name in ("antigravity", "muse")]
 
 
 def test_reconcile_reports_inactive_package_shim(

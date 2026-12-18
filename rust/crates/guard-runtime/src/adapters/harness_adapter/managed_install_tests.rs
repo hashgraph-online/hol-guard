@@ -143,18 +143,22 @@ fn managed_hook_reconciliation_reports_only_active_rows_and_refuses_stale_facts(
              insert into managed_installs values ('antigravity', 1, '/new', '{}', 't');",
         )
         .unwrap();
-    let answer = home.ask(
-        "muse",
-        "reconcile_managed_hooks",
-        owned(json!({
-            "verification_context": home.context(json!({"PATH": ""})),
-            "interpreter": {"current": null, "guard_home": home.guard()},
-            "candidates": [
-                {"harness": "muse", "workspace": null, "facts": {"interpreter": interpreter()}},
-                {"harness": "antigravity", "workspace": "/old", "facts": {"interpreter": interpreter()}}
-            ]
-        })),
+    let ask = |harness: &str, workspace: Value| {
+        home.ask(
+            harness,
+            "reconcile_managed_hooks",
+            owned(json!({
+                "verification_context": home.context(json!({"PATH": ""})),
+                "interpreter": {"current": null, "guard_home": home.guard()},
+                "candidate": {"harness": harness, "workspace": workspace, "facts": {"interpreter": interpreter()}}
+            })),
+        )
+    };
+    assert_eq!(
+        ask("muse", Value::Null),
+        json!({"repaired": [], "failed": []})
     );
+    let answer = ask("antigravity", json!("/old"));
     assert_eq!(answer["repaired"], json!([]), "{answer}");
     assert_eq!(answer["failed"], json!(["antigravity"]), "{answer}");
     assert!(journal(&home).is_empty());
@@ -175,17 +179,16 @@ fn managed_hook_reconciliation_verifies_the_installed_artifacts_and_is_idempoten
                manifest_json text not null, updated_at text not null);
              create table sync_state (
                state_key text primary key, payload_json text not null, updated_at text);
+             create table guard_review_outbox_events (payload_hash text not null);
              insert into managed_installs values ('antigravity', 1, null, '{}', 't');",
         )
         .unwrap();
     let request = owned(json!({
         "verification_context": home.context(json!({"PATH": ""})),
         "interpreter": {"current": "/opt/python/bin/python3", "guard_home": home.guard()},
-        "candidates": [
-            {"harness": "antigravity", "workspace": null, "facts": {
+        "candidate": {"harness": "antigravity", "workspace": null, "facts": {
                 "interpreter": interpreter(), "transition": {"package_roots": [], "budget": null}
             }}
-        ]
     }));
     let repaired = home.ask("antigravity", "reconcile_managed_hooks", request.clone());
     assert_eq!(repaired["repaired"], json!(["antigravity"]), "{repaired}");
