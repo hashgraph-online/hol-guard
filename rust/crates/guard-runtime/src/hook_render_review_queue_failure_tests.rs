@@ -52,3 +52,32 @@ fn review_queue_failure_rejects_missing_verdict() {
     assert_eq!(actual.code, "native_hook_render_invalid");
     assert!(actual.payload.is_none());
 }
+
+#[test]
+fn fail_closed_review_verdict_strips_the_unsigned_approval_link() {
+    let mut req = request("fail_closed_review_verdict");
+    let url = "/approvals/fixture";
+    req.cli = Some(json!({
+        "approval_url": url,
+        "verdict": {
+            "decision": "deny",
+            "reason_code": "native_pre_tool_review",
+            "reason": format!("Needs review. Open HOL Guard to approve or keep this blocked: {url}."),
+        },
+    }));
+    let actual = decode(evaluate_hook_render_request(&req).unwrap());
+    assert_eq!(actual.status, "ok");
+    let response = &actual.payload.unwrap()["response"];
+    let safe_verdict = json!({
+        "decision": "deny",
+        "reason_code": "native_pre_tool_review",
+        "reason": "Needs review. Open HOL Guard to approve or keep this blocked.",
+    });
+    let expected = guard_command::hook_responses::fail_closed::verdict_response(
+        "codex",
+        safe_verdict.as_object().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(response, &Value::Object(expected));
+    assert!(!response.to_string().contains(url));
+}

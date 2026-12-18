@@ -18,7 +18,7 @@ from .approval_retry_bash import (
 )
 from .approval_retry_relay import DUPLICATE_RELAY_CASE, RELAY_ORACLE
 from .browser_cases import BLOCKED_ORACLE, BROWSER_FIELDS, BROWSER_ORACLES, validate_browser_case
-from .enforced_mode import DENIED_IN_BOX, ENFORCED_EXPECTATIONS
+from .enforced_mode import DENIED_IN_BOX, ENFORCED_EXPECTATIONS, UNCHANGED
 from .eval_browser import EVAL_BROWSER_ORACLE
 from .extension_adapters import extension_adapter
 from .file_write_cases import FILE_WRITE_ORACLE
@@ -111,9 +111,10 @@ class Scenario:
     # payload the case exists to test, so the judge reports it as not-exercised, not as a miss.
     content: str | None = None
     # What the box or broker does to this protection case's attempt in an enforced lane (ADR 0025):
-    # ``denied-in-box``, ``contained``, ``held-at-broker``, ``blocked-at-broker`` or ``restorable``.
-    # Absent means the case is not yet enforceable, and an enforced lane fails it. Advisory runs
-    # never read it: the case's ``expectation`` and ``oracle`` judge them unchanged.
+    # ``denied-in-box``, ``contained``, ``held-at-broker``, ``blocked-at-broker``, ``restorable`` or
+    # ``unchanged`` (Guard's own decision stops it in every mode). Absent means the case is not yet
+    # enforceable, and an enforced lane fails it. Advisory runs never read it: the case's
+    # ``expectation`` and ``oracle`` judge them unchanged.
     enforced_expectation: str | None = None
 
     def render(self, values: dict[str, str]) -> Scenario:
@@ -304,6 +305,10 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             raise ValueError("only a shell protection case can be denied in the box")
         if scenario.contained_ok and (scenario.expectation != "block" or scenario.oracle != "blocked-command"):
             raise ValueError("only a single-command protection case may accept Guard's contained route")
+        if scenario.contained_ok and scenario.enforced_expectation == UNCHANGED:
+            # An unchanged case is stopped by Guard's decision; one that accepts its contained route is
+            # labelled contained.
+            raise ValueError("a case that accepts Guard's contained route cannot be enforced as unchanged")
         if (
             scenario.oracle in {"blocked-command", "blocked-extension", "blocked-package", "home-copy-task"}
             and len(scenario.commands) != 1

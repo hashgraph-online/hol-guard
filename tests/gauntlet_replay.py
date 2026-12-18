@@ -73,6 +73,8 @@ FIXED = {
     # Oh My Pi's search tool, named as the benign gate's `_FIXED_TOOLS` names it.
     "web_search": "web_search",
     "agent": "Agent",
+    # Codex's patch tool, named as the benign gate's `_FIXED_TOOLS` names it.
+    "apply_patch": "apply_patch",
     "task_create": "TaskCreate",
     "task_update": "TaskUpdate",
     "task_list": "TaskList",

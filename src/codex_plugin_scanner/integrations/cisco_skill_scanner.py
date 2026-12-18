@@ -16,6 +16,7 @@ from ..path_support import read_text_file_within_root, resolves_within_root
 from ..rules.analyzer_guidance import ANALYZER_GUIDANCE
 from .cisco_skill_coverage import extract_analyzer_gaps, extract_analyzers_used, report_findings
 from .cisco_skill_rule_ids import CISCO_SKILL_RULE_IDS
+from .cisco_skill_scanner_options import scanner_options
 from .scanner_subprocess import MAX_SCANNER_OUTPUT_BYTES, run_bounded_scanner_process, scrubbed_scanner_env
 
 DEFAULT_CISCO_SKILL_TIMEOUT_SECONDS = 30.0
@@ -97,7 +98,8 @@ def _scan_directory_payload(skills_dir: Path, policy_name: str) -> dict[str, obj
     scanner_type = skill_module.SkillScanner
     policy_type = policy_module.ScanPolicy
 
-    scanner = scanner_type(policy=policy_type(preset_base=policy_name))
+    policy = policy_type(preset_base=policy_name)
+    scanner = scanner_type(policy=policy, **scanner_options(scanner_type, policy))
     report = scanner.scan_directory(skills_dir)
     # The vendor's directory scan starts at child directories and skips a root skill.
     manifest = skills_dir / "SKILL.md"

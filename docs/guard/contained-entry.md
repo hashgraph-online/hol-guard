@@ -2,7 +2,9 @@
 
 Contained entry sends a local command Guard cannot prove safe into the workspace sandbox as issued,
 instead of asking you about it. It is part of the [silent sandbox program](silent-sandbox-prd.md)
-(PR 3, GSB-T030 to GSB-T040) and is **off by default**. You turn it on per harness.
+(PR 3, GSB-T030 to GSB-T040). It is **off by default**, except for a harness whose pair with your
+platform has passed conformance (see [The plan to make it the default](#the-plan-to-make-it-the-default)).
+No pair has passed yet. You turn it on or off per harness.
 
 ```bash
 hol-guard sandbox entry on --harness claude-code
@@ -12,7 +14,9 @@ hol-guard sandbox entry off --harness claude-code   # or: entry off, for every h
 
 The setting is one file in the Guard home, `contained-entry-v1.json`. Guard reads it only when it
 is a regular file owned by you, not writable by group or others, and no larger than 4 KiB. A
-missing, linked, shared, damaged or unknown-version file reads as off.
+missing file leaves every harness at its default. A linked, shared, damaged or unknown-version file
+reads as off for every harness. Turning a harness off records it as declined in the same file, so
+it stays off if its pair qualifies later; turning it on again clears that record.
 
 ## What changes
 
@@ -196,7 +200,8 @@ Contained entry stays opt-in until two gates pass, in order:
    green, a live Gauntlet lane for that harness passes in enforced mode on that platform, and the
    external review is clear.
 
-A pair that passes both is labeled `enforced` in the harness profile table. Contained entry then
-becomes that pair's install default, as PRD open decision 6 recommends, written by `hol-guard install` and repair from the profile
-data, and `hol-guard sandbox entry off` stays the way to turn it off. Every other pair keeps the
-opt-in setting and its reviews. No pair is a default yet.
+A pair that passes both is listed in `QUALIFIED_PAIRS` (`guard-command`'s `enforcement_mode`) and
+labeled `enforced`. Contained entry is then on for that pair whenever you have not chosen, read from
+the same list by the hook and the sandbox (GSB-T233), and `hol-guard sandbox entry off` stays the
+way to turn it off for good. Every other pair keeps the opt-in setting and its reviews. No pair is
+listed yet.

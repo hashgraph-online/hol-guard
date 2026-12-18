@@ -57,7 +57,6 @@ from .store_policy_integrity_backend import (
     build_policy_integrity_secret_store as _build_policy_integrity_secret_store,
 )
 from .store_policy_integrity_runtime import StorePolicyIntegrityAdminMixin
-from .store_read_state import StoreReadStateMixin
 from .store_receipts import StoreReceiptsRuntimeMixin
 from .store_secret_policy_integrity import (
     StoreSecretPolicyIntegrityMixin,
@@ -121,7 +120,6 @@ class GuardStore(
     StoreSessionsMixin,
     StoreEvidenceMixin,
     StorePolicyDocumentMixin,
-    StoreReadStateMixin,
     StoreTemporaryMcpMixin,
     StoreWorkflowCapabilitiesMixin,
 ):

@@ -20,6 +20,8 @@ from ci.guard_daemon_harness import GuardDaemonServer
 from ci.native_daemon_harness import NativeGuardDaemon
 from codex_plugin_scanner.guard import native_harness_ops as harness_ops
 from codex_plugin_scanner.guard.approvals import primary_approval_browser_url
+from codex_plugin_scanner.guard.cli import daemon_serve
+from codex_plugin_scanner.guard.cli.install_commands import apply_managed_install, grok_hooks_protection_ready
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
@@ -200,6 +202,8 @@ class TestGuardSurfaceServer:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
+        # Exercise the containment library fallback used without a runtime fingerprint.
+        monkeypatch.setattr(daemon_serve, "_daemon_fingerprint", lambda: None)
         monkeypatch.setattr(
             GuardStore,
             "setup_policy_integrity",
@@ -238,22 +242,28 @@ class TestGuardSurfaceServer:
             "_repair_command_activity_persistence_health",
             lambda _store: None,
         )
-        patch_daemon_global(monkeypatch, "repair_failing_managed_harness_hooks", lambda _store: ((), ()))
-        monkeypatch.setattr(GuardStore, "list_managed_installs", lambda self: [{"harness": "codex", "active": True}])
+        home = tmp_path / "home"
+        monkeypatch.setattr(Path, "home", lambda: home)
+        monkeypatch.delenv("GROK_HOME", raising=False)
+        context = HarnessContext(home_dir=home, workspace_dir=None, guard_home=store.guard_home)
+        apply_managed_install("install", "grok", False, context, store, None, "2026-08-17T12:00:00+00:00")
         daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
         daemon.start()
-        request = urllib.request.Request(
-            f"http://127.0.0.1:{daemon.port}/v1/protection/repair",
-            data=json.dumps({"check_id": "all"}).encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "X-Guard-Token": daemon._server.auth_token,
-            },
-            method="POST",
-        )
         try:
+            (home / ".grok" / "config.toml").unlink()
+            assert not grok_hooks_protection_ready(context)
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{daemon.port}/v1/protection/repair",
+                data=json.dumps({"check_id": "all"}).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Guard-Token": daemon._server.auth_token,
+                },
+                method="POST",
+            )
             with urllib.request.urlopen(request, timeout=5) as response:
                 payload = json.loads(response.read().decode("utf-8"))
+            assert grok_hooks_protection_ready(context)
         finally:
             daemon.stop()
         assert payload["repaired"] is True

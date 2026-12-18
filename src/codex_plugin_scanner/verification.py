@@ -37,6 +37,7 @@ from .trust_helpers import has_required_skill_frontmatter
 from .verification_case import RuntimeTrace as RuntimeTrace
 from .verification_case import VerificationCase
 from .verification_case import VerificationResult as VerificationResult
+from .verification_payload import build_verification_payload as build_verification_payload
 
 MARKDOWN_LINK_RE = re.compile(r"\[[^]]+\]\(([^)]+)\)")
 INTERFACE_REQUIRED_FIELDS = (
@@ -46,79 +47,6 @@ INTERFACE_REQUIRED_FIELDS = (
     "category",
 )
 MAX_VALIDATED_HTTPS_ADDRESSES = 8
-
-
-def build_verification_payload(result: VerificationResult) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "verify_pass": result.verify_pass,
-        "workspace": result.workspace,
-        "scope": result.scope,
-        "cases": [
-            {
-                "component": case.component,
-                "name": case.name,
-                "passed": case.passed,
-                "message": case.message,
-                "classification": case.classification,
-            }
-            for case in result.cases
-        ],
-        "traces": [
-            {
-                "component": trace.component,
-                "name": trace.name,
-                "command": list(trace.command),
-                "returncode": trace.returncode,
-                "stdout": trace.stdout,
-                "stderr": trace.stderr,
-                **(
-                    {"capturedStdoutBytes": trace.captured_stdout_bytes}
-                    if trace.captured_stdout_bytes is not None
-                    else {}
-                ),
-                **(
-                    {"capturedStderrBytes": trace.captured_stderr_bytes}
-                    if trace.captured_stderr_bytes is not None
-                    else {}
-                ),
-                "timed_out": trace.timed_out,
-                "protocolVersion": trace.protocol_version,
-                "transport": trace.transport,
-                "capabilities": list(trace.capabilities),
-                "evidenceHash": trace.evidence_hash,
-                **({"skillManifestSha256": trace.skill_manifest_sha256} if trace.skill_manifest_sha256 else {}),
-                **({"skillSnapshot": trace.skill_snapshot.to_payload()} if trace.skill_snapshot else {}),
-                **({"toolInventorySha256": trace.tool_inventory_sha256} if trace.tool_inventory_sha256 else {}),
-                "redacted": trace.redacted,
-                "evidenceType": trace.evidence_type,
-                **({"discoveryComplete": trace.discovery_complete} if trace.discovery_complete is not None else {}),
-                **({"rateLimit": trace.remote_rate_limit.to_payload()} if trace.remote_rate_limit else {}),
-            }
-            for trace in result.traces
-        ],
-    }
-    if result.scope == "repository":
-        payload["repository"] = {
-            "marketplaceFile": result.marketplace_file,
-            "localPluginCount": len(result.plugin_results),
-        }
-        payload["plugins"] = [
-            {
-                "name": plugin.plugin_name,
-                "workspace": plugin.workspace,
-                "verify_pass": plugin.verify_pass,
-            }
-            for plugin in result.plugin_results
-        ]
-        payload["skippedTargets"] = [
-            {
-                "name": skipped.name,
-                "reason": skipped.reason,
-                "sourcePath": skipped.source_path,
-            }
-            for skipped in result.skipped_targets
-        ]
-    return payload
 
 
 def _read_json(plugin_dir: Path, path: Path) -> dict[str, object] | list[object] | None:
@@ -566,7 +494,7 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
                 "skills",
                 "skills directory",
                 False,
-                'Skills path must stay within the plugin and start with "./"',
+                'Skills path must start with "./", name a directory inside the plugin, and contain no ".."',
                 "schema",
             )
         ]

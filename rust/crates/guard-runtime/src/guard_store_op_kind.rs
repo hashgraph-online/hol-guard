@@ -383,6 +383,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "maintain_storage"
         | "managed_keyring_reconcile"
         | "upsert_runtime_state"
+        | "repair_daemon_registration"
         | "set_workspace_assessment_paused"
         | "enqueue_workspace_assessment"
         | "claim_workspace_assessment"

@@ -69,7 +69,7 @@ pub struct ShimAdminRequestV2 {
     pub request_id: String,
     /// `status` | `dashboard_status` | `protection_projection` |
     /// `cloud_coverage` | `path_order` |
-    /// `install` | `activate` | `repair` | `uninstall` | `probe_intercepts` |
+    /// `install` | `activate` | `repair` | `reconcile` | `uninstall` | `probe_intercepts` |
     /// `supported_managers` | `ensure_package_shim_profile` |
     /// `remove_guard_profile_blocks` | `record_audit` |
     /// `digest_binding_sink`.

@@ -1,3 +1,4 @@
+pub(crate) use crate::resident_ops::evaluate_resident_bytes;
 use guard_command::CommandModelRequestV1;
 use guard_contracts::{
     ApplyStoredPackagePolicyRequestV1, ApprovalBulkEligibilityRequestV1,
@@ -38,8 +39,6 @@ use guard_contracts::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-// Keep the resident protocol call sites and approval contract tokens stable.
-pub(crate) use crate::resident_ops::evaluate_resident_bytes;
 
 pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     let mut features = vec![
@@ -95,13 +94,14 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         "edge-self-check-v1".into(),
         // The result and receipt echo the request ID from the envelope.
         crate::edge::REQUEST_BINDING_FEATURE.into(),
-        // The edge mediates a Pi or Oh My Pi `PostToolUse` against the managed
-        // structured-output policy the envelope carries.
+        // The edge applies the envelope's structured-output policy to Pi and Oh My Pi.
         "edge-structured-output-v1".into(),
         crate::edge_structured::DIRECT_LANE_FEATURE.into(),
         "git-execution-context-v1".into(),
         "native-resident-client-v1".into(),
         "shell-helpers-v1".into(),
+        guard_command::source_cli::LISTING_METADATA_FEATURE.into(),
+        guard_command::source_cli::CLI_DISCOVERY_FEATURE.into(),
         "native-resident-lifecycle-v1".into(),
         "secrets-cli-v1".into(),
         crate::runtime_identity::FEATURE.into(),

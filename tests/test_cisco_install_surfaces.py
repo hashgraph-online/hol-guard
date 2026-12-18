@@ -34,8 +34,15 @@ def test_pyproject_keeps_cisco_mcp_scanner_optional() -> None:
     assert "cisco-ai-mcp-scanner" not in dependencies
     assert "cisco-ai-mcp-scanner" not in cisco_extra
     assert "cisco-ai-mcp-scanner==4.8.1" in cisco_mcp_group
-    assert "cisco-ai-skill-scanner~=2.0.12" in cisco_extra
-    assert "litellm==1.93.2" in cisco_extra
+    assert (
+        "cisco-ai-skill-scanner>=2.3.3,<3; python_version >= '3.11' and python_version < '3.15'"
+        in project["optional-dependencies"]["cisco"]
+    )
+    assert (
+        "cisco-ai-skill-scanner~=2.0.12; python_version < '3.11' or python_version >= '3.15'"
+        in project["optional-dependencies"]["cisco"]
+    )
+    assert "litellm==1.112.4" in cisco_extra
     assert "python_version < '3.15'" in cisco_extra
     assert "python_full_version >= '3.11.4'" in cisco_mcp_group
     assert "cisco-ai-skill-scanner" not in dependencies
@@ -44,12 +51,13 @@ def test_pyproject_keeps_cisco_mcp_scanner_optional() -> None:
     assert "cryptography>=50.0.0" in dependency_entries
     assert "aiohttp==3.14.4" in override_entries
     assert "click==8.4.1" in override_entries
-    assert "cisco-ai-skill-scanner==2.0.12" in override_entries
+    assert "cisco-ai-skill-scanner==2.3.3; python_version >= '3.11' and python_version < '3.15'" in override_entries
+    assert "cisco-ai-skill-scanner==2.0.12; python_version < '3.11' or python_version >= '3.15'" in override_entries
     assert "filelock==3.20.3; python_version < '3.11'" in override_entries
     assert "filelock>=4.2.1; python_version >= '3.11'" in override_entries
     assert "importlib-metadata==8.9.0" in override_entries
     assert "jsonschema==4.26.0" in override_entries
-    assert "litellm==1.93.2" in override_entries
+    assert "litellm==1.112.4" in override_entries
     assert "magika==1.0.3" in override_entries
     assert "openai==2.41.1" in override_entries
     assert "multidict>=6.9.1" in override_entries
@@ -74,7 +82,7 @@ def test_installed_metadata_constrains_optional_litellm_on_python_314() -> None:
         if requirement.name == "litellm" and "extra" in str(requirement.marker)
     ]
     assert len(optional_litellm) == 1
-    assert str(optional_litellm[0].specifier) == "==1.93.2"
+    assert str(optional_litellm[0].specifier) == "==1.112.4"
 
     python_314: dict[str, str] = default_environment() | {
         "python_full_version": "3.14.6",
@@ -153,7 +161,8 @@ def test_repo_controlled_surfaces_prefer_cisco_extra_where_supported() -> None:
     assert "aiohttp==3.14.4" in docker_requirements
     assert "cisco-ai-mcp-scanner==" in docker_requirements
     assert "importlib-metadata==8.9.0" in docker_requirements
-    assert "litellm==1.93.2" in docker_requirements
+    assert "cisco-ai-skill-scanner==2.3.3" in docker_requirements
+    assert "litellm==1.112.4" in docker_requirements
     assert "python-dotenv==1.2.2" in docker_requirements
     assert "python-multipart==0.0.32" in docker_requirements
     # The image installs these pins with --no-deps, so the patched versions

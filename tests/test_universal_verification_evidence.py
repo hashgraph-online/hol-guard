@@ -8,6 +8,7 @@ import pytest
 from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult, build_severity_counts
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.verification import RuntimeTrace, VerificationCase, VerificationResult
+from tests.release_diff_fixture import snapshot as release_snapshot
 
 TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
 
@@ -332,7 +333,7 @@ def test_capability_snapshot_and_drift_are_source_bound() -> None:
     changed = build_json_payload(
         result,
         verification=verification,
-        previous_capability_snapshot={"observed": ["capability:tools"]},
+        previous_capability_snapshot=release_snapshot(["capability:tools"]),
         now=TEST_NOW,
     )["universal"]
     assert changed["drift"]["status"] == "changed"

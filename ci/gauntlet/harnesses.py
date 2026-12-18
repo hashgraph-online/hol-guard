@@ -25,6 +25,7 @@ from pathlib import Path
 from .catalog import Scenario
 from .claude_tools import claude_tools
 from .fixture_keychain import KEYCHAIN_DIRECTORY, KEYCHAIN_NAME
+from .harness_effort import chosen_effort
 from .harness_transcript import read_transcript as read_transcript
 from .keychain_login import KeychainLogin
 
@@ -75,6 +76,15 @@ class Harness:
     def model(self, requested: str | None) -> str | None:
         """The model this lane runs: the operator's choice, else the lane default."""
         return requested or self.default_model
+
+    def effort(self) -> str | None:
+        """The reasoning effort this lane runs: ``--harness-effort``, else the lane default.
+
+        Cursor's CLI takes no effort, so it always runs its own default.
+        """
+        if self.name == "cursor":
+            return None
+        return chosen_effort() or self.reasoning_effort
 
     def home_environment(self, home: Path) -> dict[str, str]:
         return {key: str(home / relative) for key, relative in self.home_env.items()}
@@ -170,6 +180,8 @@ class Harness:
             if mcp_config is not None:
                 command += ["--mcp-config", str(mcp_config)]
             model = self.model(model)
+            if effort := self.effort():
+                command += ["--effort", effort]
             return command + (["--model", model] if model else [])
         if self.name == "codex":
             command = [
@@ -195,8 +207,8 @@ class Harness:
             model = self.model(model)
             if model:
                 command += ["-m", model]
-            if self.reasoning_effort:
-                command += ["-c", f"model_reasoning_effort={json.dumps(self.reasoning_effort)}"]
+            if effort := self.effort():
+                command += ["-c", f"model_reasoning_effort={json.dumps(effort)}"]
             # Developer instructions keep the fixture context out of the user prompt, as
             # Claude's system prompt does, so Guard's prompt review sees only the task.
             instructions = json.dumps(f"{context}\n{glossary}", ensure_ascii=False)

@@ -22,12 +22,7 @@ use serde::Serialize;
 
 use crate::harness_profile_set;
 
-/// Pairs whose conformance run passed (GSB-T171). A pair moves to enforced
-/// only after its escape suite passes, its compatibility corpus meets the
-/// box-induced failure target and its Gauntlet lane runs under effect
-/// enforcement (ADR 0023, rule 6). The live-coverage gaps the Gauntlet
-/// README names (GSB-T176) are still open for every pair, so none is listed.
-pub const QUALIFIED_PAIRS: [(&str, HarnessPlatform); 0] = [];
+pub use crate::contained_entry::QUALIFIED_PAIRS;
 
 /// What the box self-check last said for the harness on this host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
