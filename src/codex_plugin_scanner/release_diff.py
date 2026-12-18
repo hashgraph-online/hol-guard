@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import cast
 
 from .artifact_graph import ArtifactGraphUnavailableError, public_capability_groups
-from .capabilities import public_observation
+from .capability_snapshot import valid_snapshot
 from .guard.mdm.runtime_request import runtime_answer
 from .release_diff_batch import collect_findings, finding_frames
 from .release_diff_native_reply import valid_reply
@@ -192,13 +192,10 @@ def _side(
     snapshot = _mapping(u.get("capabilitySnapshot"))
     declared = budget.sequence(snapshot.get("declared"))
     observed = budget.sequence(snapshot.get("observed"))
-    public_labels = (
-        None
-        if not permit_public_projection or declared is None
-        else sorted({item for item in declared if isinstance(item, str) and item})
-    )
+    public_labels = None
     public_observed = None
-    if observed is not None and all(map(public_observation, observed)):
+    if permit_public_projection and declared is not None and observed is not None and valid_snapshot(snapshot):
+        public_labels = sorted(set(cast(list[str], declared)))
         public_observed = cast(list[str], observed)
     return (
         {

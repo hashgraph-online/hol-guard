@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 from collections.abc import Mapping
 from datetime import datetime, timezone
@@ -11,6 +9,7 @@ from typing import Any, NamedTuple, get_args
 
 from .artifact_graph import project_artifact_graph
 from .capabilities import observed_capability_drift, public_observation
+from .capability_snapshot import json_hash as _json_hash
 from .checks.operational_security import DEPENDENCY_LOCKFILE_CHECK
 from .dependency_declarations import dependency_source_counts
 from .evidence_lifetime import evidence_expiry, evidence_freshness, parse_timestamp, resolve_evidence_max_age_hours
@@ -22,11 +21,6 @@ from .verification_evidence import failed_stdio_case, redacted_verification_trac
 from .version import __version__
 
 UNIVERSAL_RESULT_SCHEMA_VERSION = "universal-scan-result.v1"
-
-
-def _json_hash(value: object) -> str:
-    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
 
 
 def _coverage(result: ScanResult, profile: str) -> ScoreCoverage:
