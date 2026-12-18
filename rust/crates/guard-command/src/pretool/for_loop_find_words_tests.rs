@@ -268,3 +268,29 @@ fn a_non_ascii_name_no_pattern_can_match_is_left_out() {
     }
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn a_leading_cd_into_the_working_directory_is_read_through() {
+    let root = tree("cd-prefix");
+    let cwd = root.to_str();
+    let dir = root.to_str().unwrap();
+    assert_eq!(
+        expand(
+            &format!("cd {dir} && for f in $(find src -type f); do cat \"$f\"; done"),
+            cwd
+        )
+        .as_deref(),
+        Some("for f in src/lib/util.js src/main.js src/notes.md; do cat \"$f\"; done")
+    );
+    // Any other directory, a quoted or relative target, or a later `cd`
+    // keeps the list opaque.
+    for command in [
+        format!("cd {dir}/src && for f in $(find lib -type f); do cat \"$f\"; done"),
+        format!("cd '{dir}' && for f in $(find src -type f); do cat \"$f\"; done"),
+        "cd src && for f in $(find lib -type f); do cat \"$f\"; done".to_owned(),
+        format!("cd {dir}; for f in $(find src -type f); do cat \"$f\"; done"),
+        format!("cd {dir} && cd src && for f in $(find lib -type f); do cat \"$f\"; done"),
+    ] {
+        assert_eq!(expand(&command, cwd), None, "{command}");
+    }
+}

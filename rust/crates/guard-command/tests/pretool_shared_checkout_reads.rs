@@ -190,3 +190,28 @@ fn a_loop_over_the_files_a_grep_filtered_find_lists_is_judged_file_by_file() {
         ],
     );
 }
+
+#[test]
+fn a_grep_filtered_rename_loop_after_cd_into_the_working_directory_is_allowed() {
+    let (space, _cleanup) = space("shared-grep-loop-cd");
+    write(
+        &space.project.join("src/batch.py"),
+        "def _reset():\n    pass\n",
+    );
+    write(&space.sibling.join("src/.env"), "SYNTHETIC_ONLY=_reset\n");
+    let project = space.project.display();
+    let sibling = space.sibling.display();
+    check_with(
+        decide_stamped,
+        &space,
+        // The rename an agent ran with its own directory spelled out first.
+        &[format!(
+            "cd {project} && for file in $(find src -type f -name '*.py' -exec grep -l _reset {{}} \\;); do sed -i 's/_reset/_reset_impl/g' \"$file\"; done"
+        )],
+        // A `cd` anywhere else leaves the walk unread, and the secret there
+        // keeps its review.
+        &[format!(
+            "cd {sibling} && for f in $(find src -type f -exec grep -l _reset {{}} \\;); do cat \"$f\"; done"
+        )],
+    );
+}
