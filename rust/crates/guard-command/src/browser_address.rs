@@ -123,10 +123,15 @@ pub(crate) fn address_flags(url: &str) -> Vec<BrowserSiteAddressFlagV1> {
     flags
 }
 
-/// The path of a `file:` address, percent-decoded, when it names one.
+fn is_local_file_authority(host: Option<&str>) -> bool {
+    host.is_none_or(|host| host.eq_ignore_ascii_case("localhost"))
+}
+
+/// The percent-decoded path of a local `file:` address. A host on a file URL
+/// does not establish that the path names a file on this computer.
 fn local_file_path(url: &str) -> Option<String> {
     let parsed = url::Url::parse(&browser_read(url)).ok()?;
-    if parsed.scheme() != "file" {
+    if parsed.scheme() != "file" || !is_local_file_authority(parsed.host_str()) {
         return None;
     }
     let decoded = percent_encoding::percent_decode_str(parsed.path())
@@ -138,7 +143,7 @@ fn local_file_path(url: &str) -> Option<String> {
 
 fn local_file_is_sensitive(url: &str, home: Option<&Path>) -> bool {
     let Some(path) = local_file_path(url) else {
-        // A file address the parser rejects cannot be shown as a path, so it is answered.
+        // Unparseable and nonlocal file addresses always require review.
         return true;
     };
     crate::sfrs_requests::classify_sensitive_path(&path, None, home).is_some()

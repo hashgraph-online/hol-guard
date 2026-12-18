@@ -130,3 +130,19 @@ fn view_source_classifies_the_normalized_inner_address() {
         None,
     );
 }
+
+#[test]
+fn ordinary_local_file_authorities_keep_their_display_paths() {
+    assert!(is_local_file_authority(None));
+    assert!(is_local_file_authority(Some("LOCALHOST")));
+    assert!(!is_local_file_authority(Some("fixture.example.test")));
+    for address in [
+        "file:///fixture/project/preview%20page.html",
+        "file://localhost/fixture/project/preview%20page.html",
+    ] {
+        assert_eq!(
+            local_file_path(address).as_deref(),
+            Some("/fixture/project/preview page.html"),
+        );
+    }
+}
