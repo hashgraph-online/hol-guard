@@ -296,6 +296,33 @@ fn git_previews_only_screened_text_patches_in_notes() {
 }
 
 #[test]
+fn patch_checks_screen_filters_even_for_ignored_inputs() {
+    let (root, home, repository) = repository_fixture("patch-filters");
+    let _cleanup = FixtureCleanup(root);
+    std::fs::write(
+        repository.join(".git/config"),
+        "[filter \"sample\"]\nclean = ./synthetic-never-execute\n",
+    )
+    .unwrap();
+    std::fs::write(repository.join("item.txt"), "old\n").unwrap();
+    std::fs::write(repository.join(".gitignore"), "item.txt\n").unwrap();
+    let patch = "diff --git a/item.txt b/item.txt\n--- a/item.txt\n+++ b/item.txt\n@@ -1 +1 @@\n-old\n+new\n";
+    std::fs::write(repository.join("edit.patch"), patch).unwrap();
+    let saved = home.join(".codex/plans/edit.patch");
+    std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+    std::fs::write(&saved, patch).unwrap();
+    let check = |command: &str| decide("omp", command, &home, &repository).0;
+    assert_eq!(check("git apply --check edit.patch"), "allow");
+    std::fs::write(repository.join(".gitattributes"), "*.txt filter=sample\n").unwrap();
+    assert_ne!(check("git apply --check edit.patch"), "allow");
+    assert_ne!(
+        check(&format!("git apply -v --check {}", saved.display())),
+        "allow"
+    );
+    assert_eq!(check("git apply --numstat edit.patch"), "allow");
+}
+
+#[test]
 fn apply_check_is_allowed_and_patching_stays_reviewed() {
     let (root, home, repository) = repository_fixture("apply");
     let _cleanup = FixtureCleanup(root);
