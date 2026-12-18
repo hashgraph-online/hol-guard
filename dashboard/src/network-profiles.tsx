@@ -166,6 +166,10 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   }
 
   if (inviteExpired && !open) return null;
+  let retryLabel = "Refresh profiles";
+  if (error instanceof NetworkAccessError) {
+    retryLabel = error.reason === "service" ? "Check availability" : "Check alpha access";
+  }
   return <section aria-label="Device profiles" className="rounded-2xl border border-brand-dark/15 bg-white p-5 text-sm text-brand-dark">
     <div className="flex flex-wrap items-center gap-3">
       <HiMiniComputerDesktop aria-hidden="true" className="size-6" />
@@ -189,8 +193,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
       {error && <>
         <p role="alert">{typeof error === "string" ? error : error.message}</p>
         <ActionButton variant="quiet" onClick={() => void run()}>
-          {typeof error === "string" ? "Refresh profiles" :
-            error.reason === "service" ? "Check availability" : "Check alpha access"}
+          {retryLabel}
         </ActionButton>
       </>}
       {page && <>

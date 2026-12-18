@@ -6,6 +6,12 @@ export const selection = { agent_ref: "sha256:" + "a".repeat(64), network_id: "a
 export const runtimeId = "68294d43-217b-4e5b-8fac-1ef6759653a8";
 export const uaid = "uaid:aid:fixture;uid=fixture;registry=hol;proto=a2a;nativeId=runtime%3Afixture";
 export const storageKey = "guard-network-enrollment-confirmation-v2";
+export const profileRetries = [
+  ["Refresh profiles", "network_authorization_unavailable"],
+  ["Continue with Guard Cloud", "network_consent_required"],
+  ["Check alpha access", "alpha_capability_invalid", "alpha_capability_unavailable"],
+  ["Check availability", "broker_network_unavailable"],
+] as const;
 export const confirmation = { intent_id,
   display_name: "Research agent",
   declared_provider: "other",

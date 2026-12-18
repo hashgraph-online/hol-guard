@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openNetwork, selection, confirmation, intent_id, runtimeId, uaid } from "./network-enrollment-fixtures";
+import { openNetwork, profileRetries, selection, confirmation, intent_id, runtimeId, uaid } from "./network-enrollment-fixtures";
 import { freeStateSnapshot } from "./fixture-states";
 
 const scope = "a".repeat(64);
@@ -311,7 +311,7 @@ test("leaving for Cloud consent resumes the preview without creating a profile",
   expect(actions).toEqual(["list", "list"]);
 });
 
-for (const retry of ["Refresh profiles", "Continue with Guard Cloud", "Check alpha access", "Check availability"])
+for (const [retry, initialError, changedError = initialError] of profileRetries)
 for (const changed of [false, true]) test(`${retry} rechecks a pending profile before resubmission (changed=${changed})`, async ({ page }) => {
   await openNetwork(page, "manual");
   await mockConsent(page);
@@ -320,11 +320,8 @@ for (const changed of [false, true]) test(`${retry} rechecks a pending profile b
     const input = route.request().postDataJSON();
     if (input.action === "create") {
       writes.push(input);
-      const consent = retry === "Continue with Guard Cloud";
-      const error = consent ? "network_consent_required" : retry === "Refresh profiles" ? "network_authorization_unavailable"
-        : retry === "Check availability" ? "broker_network_unavailable"
-        : changed ? "alpha_capability_unavailable" : "alpha_capability_invalid";
-      if (writes.length === 1) return route.fulfill({ status: consent ? 401 : 503, json: { error } });
+      const error = changed ? changedError : initialError;
+      if (writes.length === 1) return route.fulfill({ status: error === "network_consent_required" ? 401 : 503, json: { error } });
     }
     return route.fulfill({ json: { account, scope: writes.length && changed ? "b".repeat(64) : scope,
       profiles: [profile, { ...profile, name: "Studio", isDefault: false, id: "2d3c00a1-0f17-4c53-b014-7c736a2ec84c" }] } });
