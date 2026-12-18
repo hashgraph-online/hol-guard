@@ -57,6 +57,29 @@ const LAUNCH: &str =
 const READ: &str = "curl -s http://127.0.0.1:9333/json/version";
 
 #[test]
+fn browser_port_writes_wait_for_completed_store_recovery() {
+    let home = tempfile::tempdir().unwrap();
+    let marker = home.path().join("guard.db.quarantine-pending");
+    let session = hex_digest("session");
+    std::fs::write(&marker, []).unwrap();
+
+    assert!(!record(home.path(), HARNESS, &session, &[9333], NOW));
+    assert!(!home.path().join(STORE_FILE_NAME).exists());
+    for command in [LAUNCH, READ] {
+        let decision = run(home.path(), &bash("session-a", command), "allow");
+        assert_eq!(decision.minimum_action, "review");
+        assert_eq!(decision.reason_code, DEBUG_PORT_REVIEW);
+    }
+
+    std::fs::remove_file(marker).unwrap();
+    assert!(record(home.path(), HARNESS, &session, &[9333], NOW));
+    assert_eq!(
+        recorded_ports(home.path(), HARNESS, &session, NOW),
+        Some(vec![9333])
+    );
+}
+
+#[test]
 fn a_recorded_debugging_port_is_held_for_review() {
     let home = tempfile::tempdir().unwrap();
     let launch = run(home.path(), &bash("session-a", LAUNCH), "allow");

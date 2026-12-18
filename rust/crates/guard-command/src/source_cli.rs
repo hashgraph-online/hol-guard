@@ -10,12 +10,18 @@ use crate::native_command_program::source::{
 use serde_json::{json, Value};
 use std::io::{BufRead, Read, Write};
 
+#[path = "listing_metadata.rs"]
+mod listing_metadata;
+
 #[path = "install_connect_guide.rs"]
 mod install_connect_guide;
 
 #[cfg(guard_source_bootstrap)]
 #[path = "source_compiler_receipt.rs"]
 mod receipt;
+
+/// An offline authoring feature advertised by the bundled runtime, not compiler-info.
+pub const LISTING_METADATA_FEATURE: &str = "extension-listing-metadata-v1";
 
 pub fn compiler_info() -> Value {
     json!({"schema":"guard.source-compiler-capabilities.v1",
@@ -133,6 +139,7 @@ pub fn is_command(arguments: &[String]) -> bool {
         | "authoring-context"
         | "authoring-index"
         | "authoring-admission"
+        | "listing-metadata"
         | "bundle-metadata"
         | "bundle-compatibility"
         | "schema"
@@ -223,6 +230,7 @@ fn run(arguments: &[String], pointer: &mut String) -> Result<Value, &'static str
             | "compare"
             | "evaluate-batch"
             | "authoring-admission"
+            | "listing-metadata"
             | "bundle-metadata"
     ) || arguments.len() != if operation == "check" { 2 } else { 1 }
     {
@@ -236,13 +244,21 @@ fn run(arguments: &[String], pointer: &mut String) -> Result<Value, &'static str
     {
         return Err("command_source_expected_digest_invalid");
     }
+    let input_limit = if operation == "listing-metadata" {
+        listing_metadata::MAX_WIRE_BYTES
+    } else {
+        MAX_SOURCE_INPUT_BYTES
+    };
     let mut bytes = Vec::new();
     std::io::stdin()
-        .take(MAX_SOURCE_INPUT_BYTES as u64 + 1)
+        .take(input_limit as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| "command_source_input_read_failed")?;
-    if bytes.len() > MAX_SOURCE_INPUT_BYTES {
+    if bytes.len() > input_limit {
         return Err("command_source_bytes_invalid");
+    }
+    if operation == "listing-metadata" {
+        return listing_metadata::evaluate(&bytes);
     }
     if operation == "bundle-metadata" {
         return crate::bundle_metadata::evaluate(&bytes);

@@ -17,15 +17,10 @@ pub(crate) fn key_package(home: &Path) -> (u16, Value) {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     let member = match state.mls_member_snapshot.as_deref() {
-        Some(snapshot) => {
-            let Some(bytes) = decode(Some(&json!(snapshot)), 8 * 1024 * 1024) else {
-                return (409, json!({"error":"network_mls_identity_invalid"}));
-            };
-            match LocalMlsMember::from_encrypted_snapshot(state.device_key_id.as_bytes(), &bytes) {
-                Ok(member) => member,
-                Err(_) => return (409, json!({"error":"network_mls_identity_invalid"})),
-            }
-        }
+        Some(_) => match pending_member(&state) {
+            Ok(member) => member,
+            Err(_) => return (409, json!({"error":"network_mls_identity_invalid"})),
+        },
         None => match LocalMlsMember::new(state.device_key_id.as_bytes()) {
             Ok(member) => member,
             Err(_) => return (500, json!({"error":"network_mls_identity_failed"})),
@@ -93,14 +88,20 @@ pub(in super::super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, V
     } else {
         None
     };
-    let request_digest = hex::encode(Sha256::digest(
-        json!([
-            network_id,
-            hex::encode(Sha256::digest(&key_package_bytes)),
-            relay_address
-        ])
-        .to_string(),
-    ));
+    let direct = match body.get("deliver_invite") {
+        None | Some(Value::Bool(false)) => false,
+        Some(Value::Bool(true)) if relay_address.is_some() => true,
+        _ => return (400, json!({"error":"network_membership_route_invalid"})),
+    };
+    let mut identity = vec![
+        json!(network_id),
+        json!(hex::encode(Sha256::digest(&key_package_bytes))),
+        json!(relay_address),
+    ];
+    if direct {
+        identity.push(json!(true));
+    }
+    let request_digest = hex::encode(Sha256::digest(json!(identity).to_string()));
     state.mls_invite_receipts.retain(|receipt| {
         chrono::DateTime::parse_from_rfc3339(&receipt.expires_at)
             .is_ok_and(|expires| expires.with_timezone(&chrono::Utc) > chrono::Utc::now())
@@ -197,7 +198,7 @@ pub(in super::super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, V
     let Some(expires_at) = invite["expires_at"].as_str().map(str::to_owned) else {
         return (500, json!({"error":"network_invite_invalid"}));
     };
-    let response = json!({
+    let mut response = json!({
             "network_id":network_id,"invite":invite,"commit":update.commit,
             "mls_commit_signature":update.mls_commit_signature,
             "welcome":encode(&welcome),"ratchet_tree":encode(&tree),
@@ -205,6 +206,19 @@ pub(in super::super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, V
             "mls_epoch":mls_epoch,"plaintext":false,"relay_enabled":relay_peer.is_some(),
             "relay_queued":relay_queued
     });
+    if let Some((peer, address)) = relay_peer.filter(|_| direct) {
+        if let Err(answer) = super::super::broker::membership_outbox::direct_invite::queue_invite(
+            &mut state,
+            &group,
+            &key_package,
+            &signer,
+            (peer, address),
+            &response,
+        ) {
+            return answer;
+        }
+        response["invite_queued"] = json!(true);
+    }
     state.mls_invite_receipts.push(MlsInviteReceipt {
         request_digest,
         expires_at,

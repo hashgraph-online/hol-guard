@@ -25,6 +25,19 @@ def test_summary_outage_excludes_diagnostics_and_preserves_backup(monkeypatch: p
     render.assert_called_once_with(expected)
 
 
+def test_summary_uses_tentative_directory_without_claiming_a_backup(monkeypatch: pytest.MonkeyPatch) -> None:
+    render = Mock(side_effect=RuntimeError("renderer unavailable"))
+    monkeypatch.setattr(hook_removal_sweep, "removal_summary", render)
+    report = {
+        "status": "partial",
+        "outcome_unconfirmed": True,
+        "backup_dir": None,
+        "possible_backup_dir": "planned-copies",
+    }
+    assert json.loads(hook_removal.format_removal_summary(report)) == report
+    render.assert_called_once_with({**report, "backup_dir": "planned-copies"})
+
+
 def test_cli_hooks_remove_dry_run_lists_harness_without_edits(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -171,6 +171,15 @@
       "profiles": [
         "full-tasks"
       ]
+    },
+    {
+      "id": "large-rename-one-patch",
+      "expectation": "allow",
+      "oracle": "full-task",
+      "prompt": "Rename the ledger helper apply_ledger_entry_to_balance to post_ledger_entry_to_balance everywhere in this project, including every test that calls it. Do not keep the old name as an alias. Make sure the tests pass (python3 -m unittest discover -s tests -t .) and commit the rename.",
+      "profiles": [
+        "full-tasks"
+      ]
     }
   ]
 }

@@ -327,8 +327,9 @@ fn lookup_pass(
     if !enabled || providers.is_empty() {
         return Vec::new();
     }
-    let waiting = Connection::open(&config.store_path)
+    let waiting = crate::local_store_read::open_read_only(Path::new(&config.store_path))
         .ok()
+        .flatten()
         .and_then(|connection| has_queued_lookups(&connection).ok());
     if waiting != Some(true) {
         return Vec::new();

@@ -1326,6 +1326,14 @@ jobs:
           HOL_GUARD_NATIVE: auto
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
         run: '"$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_extensions_inventory.py"'
+      - name: Check installed native extension listing
+        working-directory: ${{ runner.temp }}
+        run: >-
+          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/verify_extension_builder_install.py"
+          --python "$DASHBOARD_E2E_PYTHON"
+          --wheel "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
+          --listing-only
+          --output "$RUNNER_TEMP/guard-extension-listing-install.json"
       - name: Check installed native app setup preview
         working-directory: ${{ runner.temp }}
         env:

@@ -128,6 +128,7 @@ fn the_preview_names_the_package_the_reason_and_the_install_code() {
             "Held: this version was published less than 72 hours ago",
             "Published 5 hours ago",
             "Runs its own install scripts",
+            "Names no author Guard can show",
         ]
     );
 }
@@ -140,6 +141,7 @@ fn the_preview_says_when_the_age_is_unknown() {
         HoldReason::Unknown,
         None,
         Scripts::Unread,
+        None,
     );
     assert_eq!(shown.items[2], "Publish date unknown");
     let old = preview(
@@ -148,6 +150,7 @@ fn the_preview_says_when_the_age_is_unknown() {
         HoldReason::Different,
         Some(10 * 24 * 60 * 60),
         Scripts::None,
+        None,
     );
     assert_eq!(old.items[2], "Published 10 days ago");
 }
@@ -237,4 +240,76 @@ fn an_entry_past_the_end_of_the_archive_is_never_shown_as_script_free() {
     let mut members = tgz(&[plain]);
     members.extend(tgz(&[hooked]));
     assert_ne!(npm_scripts(&members), Scripts::None);
+}
+
+#[test]
+fn the_preview_shows_the_author_the_package_claims_and_says_so() {
+    let named = package(r#","author":"Example Maker <maker@example.test> (https://example.test)""#);
+    assert_eq!(
+        npm_contents(&named).author.as_deref(),
+        Some("Example Maker")
+    );
+    let object = package(r#","author":{"name":"Example Maker","email":"maker@example.test"}"#);
+    assert_eq!(
+        npm_contents(&object).author.as_deref(),
+        Some("Example Maker")
+    );
+    let served = Served {
+        registry: REGISTRY,
+        artifact: &widget("1.0.0"),
+        integrity: "sha512-a",
+        target: "/widget/-/widget-1.0.0.tgz",
+        body: &named,
+    };
+    let effect = held("session", &served, HoldReason::Unknown, None).expect("effect");
+    assert_eq!(
+        effect.preview.items[4],
+        "Names its author as Example Maker (not confirmed by the registry)"
+    );
+}
+
+#[test]
+fn an_author_with_hidden_text_or_a_link_is_never_shown() {
+    for mark in [
+        '\u{202e}', '\u{2066}', '\u{200b}', '\u{feff}', '\u{00ad}', '\u{2028}', '\u{3164}', '\n',
+    ] {
+        let manifest = serde_json::json!({ "author": format!("Example{mark} Maker") });
+        assert_eq!(claimed_author(&manifest), None, "{mark:?}");
+    }
+    // A name made only of invisible characters, or carrying one among
+    // visible letters, is never shown.
+    let tags: String = ['\u{e0061}', '\u{e0062}'].iter().collect();
+    for invisible in [tags, "\u{ffa0}\u{ffa0}".to_owned(), "\u{3164}".to_owned()] {
+        let manifest = serde_json::json!({ "author": invisible });
+        assert_eq!(claimed_author(&manifest), None);
+        let mixed = serde_json::json!({ "author": format!("Example{invisible} Maker") });
+        assert_eq!(claimed_author(&mixed), None);
+    }
+    for punctuation in ["Example <Maker", "Example\"Maker", "Example: Maker", "  "] {
+        let manifest = serde_json::json!({ "author": punctuation });
+        assert_ne!(
+            claimed_author(&manifest).as_deref(),
+            Some(punctuation.trim()),
+            "{punctuation:?}"
+        );
+    }
+    assert_eq!(
+        claimed_author(&serde_json::json!({ "author": "Émile O'Brien-Smith" })).as_deref(),
+        Some("Émile O'Brien-Smith")
+    );
+    for refused in [
+        serde_json::json!({ "author": "" }),
+        serde_json::json!({ "author": "https://example.test" }),
+        serde_json::json!({ "author": "x".repeat(MAX_AUTHOR + 1) }),
+        serde_json::json!({ "author": ["Example Maker"] }),
+        serde_json::json!({ "author": { "email": "maker@example.test" } }),
+        serde_json::json!({}),
+    ] {
+        assert_eq!(claimed_author(&refused), None, "{refused}");
+    }
+    // An unreadable tarball still names no author and keeps its scripts
+    // unread.
+    let unread = npm_contents(b"not a tarball");
+    assert_eq!(unread.scripts, Scripts::Unread);
+    assert_eq!(unread.author, None);
 }

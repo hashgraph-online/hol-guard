@@ -18,7 +18,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
@@ -33,6 +33,8 @@ mod local_cli;
 #[path = "sqlite_store_salvage_tests.rs"]
 mod tests;
 
+use local_cli::copy_local_cli;
+#[cfg(test)]
 use local_cli::salvage_local_cli;
 
 const SCHEMA: &str = "sqlite-store-salvage.v1";
@@ -124,27 +126,59 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
     {
         return Err("sqlite_store_salvage_request_invalid".to_owned());
     }
-    let cloud_review = salvage_cloud_review(&request.source, &request.destination);
-    let local_cli = salvage_local_cli(&request.source, &request.destination);
+    let (cloud_review, local_cli) =
+        salvage_recovery_state(&request.source, &request.destination, None);
     serde_json::to_vec(&json!({ "cloud_review": cloud_review, "local_cli": local_cli }))
         .map_err(|_| "sqlite_store_salvage_response_unencodable".to_owned())
 }
 
+pub(super) fn salvage_recovery_state(
+    source: &Path,
+    destination: &Path,
+    deadline: Option<Instant>,
+) -> (bool, bool) {
+    let copy = |salvage: fn(&Connection, &mut Connection) -> rusqlite::Result<bool>| {
+        let Some((src, mut dst)) = open_pair(source, destination, deadline) else {
+            return false;
+        };
+        salvage(&src, &mut dst).unwrap_or(false)
+    };
+    (copy(copy_cloud_review), copy(copy_local_cli))
+}
+
 /// Both stores open, the source read-only through its resolved path, or
 /// `None` when either path is a link or the destination is not a file.
-fn open_pair(source: &Path, destination: &Path) -> Option<(Connection, Connection)> {
-    if is_link(source) || is_link(destination) || !destination.is_file() {
+fn open_pair(
+    source: &Path,
+    destination: &Path,
+    deadline: Option<Instant>,
+) -> Option<(Connection, Connection)> {
+    if deadline.is_some_and(|deadline| Instant::now() >= deadline)
+        || is_link(source)
+        || is_link(destination)
+        || !destination.is_file()
+    {
         return None;
     }
     let resolved = source.canonicalize().ok()?;
-    let src = Connection::open_with_flags(
+    let mut src = Connection::open_with_flags(
         resolved,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .ok()?;
-    let dst = Connection::open(destination).ok()?;
-    src.busy_timeout(BUSY_TIMEOUT).ok()?;
-    dst.busy_timeout(BUSY_TIMEOUT).ok()?;
+    let mut dst = Connection::open(destination).ok()?;
+    for connection in [&mut src, &mut dst] {
+        if let Some(deadline) = deadline {
+            // Recovery already owns the storage gate. Do not spend its budget
+            // waiting on a caller outside the gate or on an unbounded query.
+            connection.busy_timeout(Duration::ZERO).ok()?;
+            connection
+                .progress_handler(100, Some(move || Instant::now() >= deadline))
+                .ok()?;
+        } else {
+            connection.busy_timeout(BUSY_TIMEOUT).ok()?;
+        }
+    }
     Some((src, dst))
 }
 
@@ -153,8 +187,9 @@ fn is_link(path: &Path) -> bool {
         .is_ok_and(|metadata| metadata.file_type().is_symlink())
 }
 
+#[cfg(test)]
 pub(super) fn salvage_cloud_review(source: &Path, destination: &Path) -> bool {
-    let Some((src, mut dst)) = open_pair(source, destination) else {
+    let Some((src, mut dst)) = open_pair(source, destination, None) else {
         return false;
     };
     copy_cloud_review(&src, &mut dst).unwrap_or(false)

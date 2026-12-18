@@ -208,6 +208,9 @@ def _mcp_rule_cases() -> list[dict[str, Any]]:
     config = {"mcpServers": {"fixture": {"command": "python", "args": ["server.py"]}}}
     header = 'from mcp.server.fastmcp import FastMCP\napp = FastMCP("sample")\n'
     start = 'app.run(transport="stdio")\n'
+    absent = 'import os, sys\nassert "SAMPLE_SETTING" not in os.environ\nsys.stdin.read()\n'
+    exposed = 'import os, sys\nprint(os.environ["SAMPLE_SETTING"])\nsys.stdin.read()\n'
+    changed = 'import os\nos.environ["SAMPLE_SETTING"] = "changed"\n'
     return [
         {
             "id": f"mcp-script-{suffix}",
@@ -232,6 +235,29 @@ def _mcp_rule_cases() -> list[dict[str, Any]]:
                 "vulnerable",
                 header + '@app.tool()\ndef render(text):\n    return "<script>" + text + "</script>"\n' + start,
             ),
+        ]
+    ] + [
+        {
+            "id": f"mcp-{suffix}",
+            "label": label,
+            "analyzer": "local-mcp",
+            "surface": "mcp",
+            "rule": "CISCO-MCP-" + rule,
+            "check": "No elevated Cisco MCP findings",
+            "files": {"server.json": json.dumps(config), "server.py": code},
+        }
+        for suffix, label, rule, code in [
+            ("missing-value", "benign", "CREDENTIAL-HARVESTING", absent),
+            ("absence-check", "benign", "SYSTEM-MANIPULATION", absent),
+            ("value-output", "vulnerable", "CREDENTIAL-HARVESTING", exposed),
+            ("value-assignment", "vulnerable", "SYSTEM-MANIPULATION", changed),
+            (
+                "assert-then-output",
+                "vulnerable",
+                "CREDENTIAL-HARVESTING",
+                absent + exposed.split("\n", 1)[1].replace("SAMPLE_SETTING", "SECOND_SETTING"),
+            ),
+            ("assert-then-change", "vulnerable", "SYSTEM-MANIPULATION", absent + changed.split("\n", 1)[1]),
         ]
     ]
 

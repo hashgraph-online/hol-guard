@@ -41,6 +41,23 @@ def test_a_released_connection_is_reused_for_the_same_file(tmp_path: Path) -> No
     cache.release_store_connection(second, second_key, reusable=True)
 
 
+def test_closing_idle_connections_for_one_store_leaves_other_stores_cached(tmp_path: Path) -> None:
+    first_path = _database(tmp_path)
+    second_path = _database(tmp_path, "other.db")
+    first, first_key = cache.open_store_connection(first_path, timeout=1, factory=sqlite3.Connection)
+    second, second_key = cache.open_store_connection(second_path, timeout=1, factory=sqlite3.Connection)
+    cache.release_store_connection(first, first_key, reusable=True)
+    cache.release_store_connection(second, second_key, reusable=True)
+
+    cache.close_idle_store_connections(first_path)
+
+    with pytest.raises(sqlite3.ProgrammingError):
+        first.execute("select 1")
+    reused, reused_key = cache.open_store_connection(second_path, timeout=1, factory=sqlite3.Connection)
+    assert reused is second
+    cache.release_store_connection(reused, reused_key, reusable=True)
+
+
 def test_a_file_replaced_at_the_same_path_opens_fresh(tmp_path: Path) -> None:
     path = _database(tmp_path)
     first, key = cache.open_store_connection(path, timeout=1, factory=sqlite3.Connection)

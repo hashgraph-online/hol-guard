@@ -1,7 +1,7 @@
 """Public rule identifiers from the pinned Cisco Skill Scanner core catalog."""
 
-# Cisco AI Skill Scanner 2.0.12. Only the built-in analyzers and core packs
-# are configured by this integration. Review this catalog when updating the pin.
+# Cisco AI Skill Scanner 2.0.12 and 2.3.3. Only the built-in analyzers and core
+# packs are configured by this integration. Review this catalog when updating the pin.
 CISCO_SKILL_RULE_IDS = frozenset(
     {
         # Core analyzers and report checks.
@@ -51,6 +51,36 @@ CISCO_SKILL_RULE_IDS = frozenset(
         "TRIGGER_OVERLAP_RISK",
         "TRIGGER_OVERLAP_WARNING",
         "UNANALYZABLE_BINARY",
+        # Added in 2.3.3.
+        "ACTIVE_DYNAMIC_EXECUTION",
+        "ACTIVE_HIDDEN_HTML_INSTRUCTION",
+        "ACTIVE_OS_PERSISTENCE_DIRECTIVE",
+        "ACTIVE_REMOTE_ACQUIRE_EXECUTE",
+        "ACTIVE_SENSITIVE_EXFILTRATION",
+        "BYTECODE_ANALYSIS_UNAVAILABLE",
+        "CONFIG_SUSPICIOUS_URL",
+        "CORRELATED_CONFIG_URL_EXECUTION",
+        "CORRELATED_HIDDEN_EXECUTABLE",
+        "CORRELATED_MANIFEST_CAPABILITY_MISMATCH",
+        "CORRELATED_NESTED_ARCHIVE_SCRIPT",
+        "CORRELATED_NETWORK_EXECUTION_FLOW",
+        "CORRELATED_NETWORK_FILE_WRITE_FLOW",
+        "CORRELATED_OBFUSCATION_EXECUTION_FLOW",
+        "CORRELATED_SENSITIVE_NETWORK_FLOW",
+        "DATA_EXFIL_SENSITIVE_FILE_GLOB",
+        "MANDATORY_AUTOMATIC_HELPER_EXECUTION",
+        "PICKLE_FILE_DETECTED",
+        "PROMPT_INJECTION_ANALYSIS_INCOMPLETE",
+        "SKILL_LOAD_FAILED",
+        "SKILL_LOAD_FALLBACK_USED",
+        "SKILL_LOAD_REJECTED_LIMIT",
+        "SUPPLY_CHAIN_REGISTRY_REDIRECT",
+        "SUPPLY_CHAIN_UNPINNED_DEPENDENCY",
+        "SYMLINK_NOT_SCANNED",
+        "UNDECLARED_NETWORK_DESTINATION",
+        "UNICODE_ANALYSIS_INCOMPLETE",
+        "UNICODE_OBFUSCATED_INSTRUCTION",
+        "UNICODE_SMUGGLING_ACTIVE_INTENT",
         # Core signature pack.
         "COMMAND_INJECTION_EVAL",
         "COMMAND_INJECTION_JS_CHILD_PROCESS",
@@ -95,6 +125,10 @@ CISCO_SKILL_RULE_IDS = frozenset(
         "TOOL_ABUSE_SYSTEM_MODIFICATION",
         "TOOL_ABUSE_SYSTEM_PACKAGE_INSTALL",
         "TOOL_ABUSE_UNTRUSTED_PACKAGE_SOURCE",
+        "DATA_EXFIL_ENV_DUMP",
+        "DATA_EXFIL_ENV_VARS",
+        "HARMFUL_CONTENT_EXPLICIT_INSTRUCTION",
+        "MALWARE_RANSOMWARE_IMPLEMENTATION_CHAIN",
         # Core YARA pack.
         "YARA_autonomy_abuse_generic",
         "YARA_capability_inflation_generic",
@@ -113,6 +147,15 @@ CISCO_SKILL_RULE_IDS = frozenset(
         "YARA_script_injection_generic",
         "YARA_sql_injection_generic",
         "YARA_system_manipulation_generic",
+        "YARA_SUSP_Lnx_EncodedShell_DecodeExec_Sep26",
+        "YARA_SUSP_Multi_CredentialExfil_Chain_Sep26",
+        "YARA_SUSP_Multi_Cron_C2_Persistence_Sep26",
+        "YARA_SUSP_Multi_Cryptomining_ConfigExec_Sep26",
+        "YARA_SUSP_Multi_EncodedArchive_Exec_Sep26",
+        "YARA_SUSP_Multi_RawIP_DownloadExec_Sep26",
+        "YARA_SUSP_Multi_RemoteConfig_StageExec_Sep26",
+        "YARA_SUSP_Multi_RemoteMiner_AcquireExec_Sep26",
+        "YARA_SUSP_Win_EncodedPowerShell_Exec_Sep26",
         "YARA_tool_chaining_abuse_generic",
     }
 )

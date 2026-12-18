@@ -11,6 +11,8 @@ use std::time::Instant;
 pub(super) mod check;
 #[path = "context_assistance_prompt_map_rewrite.rs"]
 mod rewrite;
+#[path = "context_assistance_prompt_map_rename_share.rs"]
+mod share;
 pub(super) use rewrite::within;
 use rewrite::Rewrite;
 
@@ -222,7 +224,6 @@ fn every_line(
     let mut entries = Vec::new();
     let mut longer = Vec::new();
     let mut length = 0;
-    let mut whole = true;
     let mut fits = |entry: String, entries: &mut Vec<String>, count: usize| {
         let fit = count < MAX_RENAME_LINES && length + entry.len() <= MAX_RENAME_CHARS;
         if fit {
@@ -235,8 +236,7 @@ fn every_line(
     let mut building = Vec::new();
     let mut extended: Vec<String> = Vec::new();
     let mut holders: Vec<&File> = Vec::new();
-    // Files with a line in the list; one read whose lines missed the limit is left out.
-    let mut listed = 0;
+    let mut pending = Vec::new();
     for file in files {
         let found = naming(file, &item.text, exact, until)?;
         written = written.or(found.written);
@@ -244,14 +244,7 @@ fn every_line(
         if !found.lines.is_empty() {
             holders.push(file);
         }
-        let mut shown = false;
-        for number in found.lines {
-            let count = entries.len();
-            let fit = fits(line_entry(file, number), &mut entries, count);
-            whole &= fit;
-            shown |= fit;
-        }
-        listed += usize::from(shown);
+        pending.push((file, found.lines));
         others.extend(
             found
                 .longer
@@ -270,6 +263,13 @@ fn every_line(
             }
         }
     }
+    let (mut whole, mut listed) = share::shared(
+        pending,
+        MAX_RENAME_LINES,
+        line_entry,
+        &mut entries,
+        &mut fits,
+    );
     // A kept-out file's lines go by number alone, never with their text.
     let read = holders.len();
     for file in kept {

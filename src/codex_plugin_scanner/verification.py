@@ -566,7 +566,7 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
                 "skills",
                 "skills directory",
                 False,
-                'Skills path must stay within the plugin and start with "./"',
+                'Skills path must start with "./", name a directory inside the plugin, and contain no ".."',
                 "schema",
             )
         ]
