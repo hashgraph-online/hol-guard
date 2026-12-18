@@ -169,7 +169,7 @@ fn script_reads_secrets(script: &str) -> Result<bool, &'static str> {
 /// invoked (`process.env.valueOf()`) is a variable.
 static NAMED_ENVIRONMENT_USE: LazyLock<Regex> = LazyLock::new(|| {
     compile_fancy(
-        r#"(?i)(?:\b|(?<=/[nrt]))os\.environb?\s*(?:\[\s*b?/?['"](?P<sub>[a-z_][a-z0-9_]*)/?['"]\s*\](?!\s*\()|\.\s*(?:get|pop|setdefault)\s*\(\s*b?/?['"](?P<call>[a-z_][a-z0-9_]*)/?['"](?=\s*[,)]))|(?:\b|(?<=/[nrt]))os\.getenv\s*\(\s*/?['"](?P<getenv>[a-z_][a-z0-9_]*)/?['"](?=\s*[,)])|(?:\b|(?<=/[nrt]))process\.env\s*(?:\[\s*/?['"](?P<bracket>[a-z_][a-z0-9_]*)/?['"]\s*\](?!\s*\()|\.\s*(?P<dot>[a-z_][a-z0-9_]*)(?![a-z0-9_$/]|[^\x00-\x7f]|\s*\())"#,
+        r#"(?i)(?:\b|(?<=/[nrt]))os\.environb?\s*(?:\[\s*b?/?['"](?P<sub>[a-z_][a-z0-9_]*)/?['"]\s*\](?!\s*(?:\(|\?\.|`))|\.\s*(?:get|pop|setdefault)\s*\(\s*b?/?['"](?P<call>[a-z_][a-z0-9_]*)/?['"](?=\s*[,)]))|(?:\b|(?<=/[nrt]))os\.getenv\s*\(\s*/?['"](?P<getenv>[a-z_][a-z0-9_]*)/?['"](?=\s*[,)])|(?:\b|(?<=/[nrt]))process\.env\s*(?:\[\s*/?['"](?P<bracket>[a-z_][a-z0-9_]*)/?['"]\s*\](?!\s*(?:\(|\?\.|`))|\.\s*(?P<dot>[a-z_][a-z0-9_]*)(?![a-z0-9_$/]|[^\x00-\x7f]|\s*(?:\(|\?\.|`)))"#,
     )
 });
 
@@ -218,26 +218,34 @@ const CHILD_PROCESS_CALLEES: [&str; 11] = [
 /// child process. `print(dict(env=os.environ))` passes the environment to
 /// `dict` and prints it, so it is not one.
 fn child_process_call(before: &str) -> bool {
-    let mut depth = 0usize;
-    for (index, character) in before.char_indices().rev() {
-        match character {
-            ')' | ']' | '}' => depth += 1,
-            '(' | '[' | '{' if depth > 0 => depth -= 1,
-            '(' => {
-                let callee = before[..index].trim_end();
-                let start = callee
-                    .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-                    .map_or(0, |found| found + 1);
-                let name = &callee[start..];
-                return CHILD_PROCESS_CALLEES
-                    .iter()
-                    .any(|known| known.eq_ignore_ascii_case(name));
+    // Read forward so quoted text, such as an argument `'('`, is not syntax.
+    let mut open: Vec<(char, usize)> = Vec::new();
+    let mut quote: Option<char> = None;
+    for (index, character) in before.char_indices() {
+        match (quote, character) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"' | '`') => quote = Some(character),
+            (None, '(' | '[' | '{') => open.push((character, index)),
+            (None, ')' | ']' | '}') => {
+                open.pop();
             }
-            '[' | '{' => return false,
             _ => {}
         }
     }
-    false
+    let Some(('(', index)) = open.last().copied() else {
+        return false;
+    };
+    let callee = before[..index].trim_end();
+    let start = callee
+        .char_indices()
+        .rev()
+        .find(|(_, c)| !(c.is_ascii_alphanumeric() || *c == '_'))
+        .map_or(0, |(found, c)| found + c.len_utf8());
+    let name = &callee[start..];
+    CHILD_PROCESS_CALLEES
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(name))
 }
 
 /// The whole environment handed to a child process as its `env=` keyword argument,

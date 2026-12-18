@@ -168,6 +168,9 @@ fn child_process_environments_and_path_are_blanked() {
         "subprocess.popen(cmd, cwd='.', env={**os.environ, 'seed': '0'})",
         "os.environ['path']",
         "os.environ.get('home', '/tmp')",
+        "subprocess.run(['echo', '('], env=os.environ)",
+        "subprocess.run(['echo', ')'], env=os.environ)",
+        "使用run(env=os.environ)",
     ] {
         let kept = without_named_environment_uses(text);
         assert!(!kept.contains("os.environ"), "{text}: {kept}");
@@ -205,6 +208,10 @@ fn environment_dumps_and_credential_names_stay_in_place() {
         "console.log(process.env.valueof())",
         "os.environ['github_pat']",
         "os.environ['mongo_uri']",
+        "console.log(process.env.valueof?.())",
+        "console.log(process.env.valueof`x`)",
+        "console.log(process.env['valueof']?.())",
+        "écrire(env=os.environ)",
     ] {
         let kept = without_named_environment_uses(text);
         assert!(
