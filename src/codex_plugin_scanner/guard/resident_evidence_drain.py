@@ -10,6 +10,8 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Protocol, cast
 
+from .resident_evidence_batch import decode_batch as _decode_batch
+
 EVIDENCE_BATCH_FEATURE = "hook-direct-evidence-batch-v1"
 EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-v1"
 WINDOWS_EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-windows-v1"
@@ -21,7 +23,6 @@ EVIDENCE_SHUTDOWN_RECOVERY_FEATURE = "hook-direct-evidence-shutdown-recovery-v1"
 _EVIDENCE_OBSERVATION_FEATURE = "hook-direct-evidence-observation-v1"
 _EVIDENCE_HEALTH_TRANSITION_FEATURE = "hook-direct-evidence-health-transition-v1"
 _EVIDENCE_POLL_FEATURE = "hook-direct-evidence-poll-v1"
-_DRAIN_SCHEMA = "guard-hook-direct-evidence-batch.v1"
 _DRAIN_INTERVAL_SECONDS = 0.25
 # While the queue stays empty the poll interval doubles up to this. Each poll
 # is a resident request, and on a loaded host a steady four a second keeps a
@@ -40,45 +41,6 @@ class _DrainHost(Protocol):
 
     @property
     def activity_writer(self) -> object | None: ...
-
-
-def _decode_batch(
-    output: bytes | None,
-    on_store_fatal: Callable[[str, dict[str, object], object], object] | None = None,
-) -> tuple[int, int, bool, bool] | None:
-    """Read the resident's aggregate commit diagnostics."""
-
-    if not output:
-        return None
-    try:
-        page = json.loads(output)
-    except (TypeError, ValueError):
-        return None
-    if not isinstance(page, dict) or page.get("schema") != _DRAIN_SCHEMA:
-        return None
-    record_count = page.get("record_count")
-    pages = page.get("pages")
-    more = page.get("more")
-    failed = page.get("failed")
-    epoch = page.get("epoch")
-    if (
-        not isinstance(record_count, int)
-        or isinstance(record_count, bool)
-        or record_count < 0
-        or not isinstance(pages, int)
-        or isinstance(pages, bool)
-        or pages < 0
-        or not isinstance(more, bool)
-        or not isinstance(failed, bool)
-        or not isinstance(epoch, str)
-        or not epoch
-    ):
-        return None
-    fatal = page.get("store_fatal")
-    if on_store_fatal is not None and isinstance(fatal, dict):
-        with suppress(Exception):
-            on_store_fatal(epoch, fatal, page.get("store_fatal_repair"))
-    return pages, record_count, more, failed
 
 
 def _counts(value: object) -> tuple[int, int, int] | None:

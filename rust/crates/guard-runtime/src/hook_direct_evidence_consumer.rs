@@ -17,8 +17,11 @@ use super::{acknowledge, commit_queued, note_counters, Batch, ConsumerPublicatio
 use crate::hook_evidence_writer_op::{drained_fatal, drained_writer_health, DrainedWriterHealth};
 use crate::policy_store::{policy_store_direct_lane::DirectLaneBinding, PolicySnapshotStore};
 
+#[path = "hook_direct_evidence_consumer_handoff.rs"]
+mod handoff;
 #[path = "hook_direct_evidence_consumer_health.rs"]
 mod health;
+use self::handoff::{handed_off, Handoff};
 
 #[cfg(any(unix, windows))]
 const POLL: Duration = Duration::from_millis(250);
@@ -465,43 +468,6 @@ impl Drop for EvidenceWorker {
             let _ = worker.join();
         }
     }
-}
-
-/// How a withdrawn publication's shutdown drain hands off the queue.
-#[cfg_attr(not(unix), allow(dead_code))]
-enum Handoff {
-    /// A peer's live ACK attests the lane; that peer owns the queue.
-    LivePeer,
-    /// The peer the lane was handed to withdrew cleanly and left the queue
-    /// settled.
-    RetiredPeer,
-}
-
-/// Whether a withdrawn publication may hand off, and to what.
-#[cfg(unix)]
-fn handed_off(
-    store: &PolicySnapshotStore,
-    queue: &crate::hook_direct_evidence::DirectEvidenceQueue,
-    publication: &str,
-) -> Option<Handoff> {
-    if store.evidence_consumer_superseded(publication) {
-        Some(Handoff::LivePeer)
-    } else if !queue.has_unsettled_work() && store.evidence_consumer_peer_retired(publication) {
-        Some(Handoff::RetiredPeer)
-    } else {
-        None
-    }
-}
-
-/// Windows authorizes shutdown drains through its own ACK records
-/// (`policy_store_direct_lane_windows_evidence.rs`).
-#[cfg(not(unix))]
-fn handed_off(
-    _store: &PolicySnapshotStore,
-    _queue: &crate::hook_direct_evidence::DirectEvidenceQueue,
-    _publication: &str,
-) -> Option<Handoff> {
-    None
 }
 
 #[cfg(all(test, unix))]

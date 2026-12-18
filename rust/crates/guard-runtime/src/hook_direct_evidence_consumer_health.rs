@@ -15,6 +15,7 @@ use crate::sqlite_store_probe::{
 };
 
 const CHECK_LIMIT: Duration = Duration::from_secs(1);
+const RECOVERY_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy)]
 pub(super) enum Outcome<'a> {
@@ -149,15 +150,10 @@ pub(super) fn recover_authorized<'a>(
     let Ok(home) = home.canonicalize() else {
         return Outcome::Pending;
     };
-    // The next health check will independently verify the repaired store
-    // and acknowledge the same failure while the consumer still owns it.
+    // The detached worker gets its own storage deadline. The poll checks
+    // the result and acknowledges it only while the consumer still owns it.
     *recovery = start_evidence_store_recovery(&home, move |home| {
-        recover_evidence_store_identity(
-            home,
-            &code,
-            &key,
-            deadline.saturating_duration_since(Instant::now()),
-        )
+        recover_evidence_store_identity(home, &code, &key, RECOVERY_TIMEOUT)
     })
     .map(|completion| Recovery {
         id: expected.id.clone(),
