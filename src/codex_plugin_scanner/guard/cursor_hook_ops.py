@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .harness_context import HarnessContext
-from .native_harness_client import ask, supports_cursor_owned_reconcile
+from .native_harness_client import ask
 
 _HARNESS = "cursor"
 _FROZEN_BRIDGE = "cursor-hook-frozen"
@@ -59,20 +59,10 @@ def rebind_stale_cursor_hooks(guard_home: Path, *, home_dir: Path) -> dict[str, 
     from .runtime_transition import TransitionError
 
     context = HarnessContext(home_dir=home_dir, guard_home=guard_home, workspace_dir=None)
-    reconcile = supports_cursor_owned_reconcile()
-    if not reconcile:
-        answer = _cursor_ask("rebind", context)
-        if answer.get("install") is not True:
-            return answer
     try:
-        if reconcile:
-            return ask_managed("cursor_hooks_reconcile", context, [], actor="cursor-hook-rebind")
-        if answer.get("owned_rebind") is True:
-            return ask_managed("cursor_hooks_rebind", context, [], actor="cursor-hook-rebind")
-        install_cursor_hooks(context, actor="cursor-hook-rebind")
+        return ask_managed("cursor_hooks_reconcile", context, [], actor="cursor-hook-rebind")
     except (OSError, RuntimeError, ValueError, TransitionError) as error:
         return {"rebound": False, "reason": "cursor_hook_script_rebind_failed", "error": str(error)}
-    return {"rebound": True, "reason": "cursor_hook_script_rebound"}
 
 
 def cursor_native_hook_state(context: HarnessContext) -> dict[str, object]:

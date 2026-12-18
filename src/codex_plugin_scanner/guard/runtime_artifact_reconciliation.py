@@ -10,6 +10,7 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from .config import resolve_guard_home_for_user_home
 from .cursor_hook_ops import rebind_stale_cursor_hooks
@@ -188,7 +189,10 @@ def repair_failing_managed_harness_hooks(
         )
         names.append(name)
     verification = HarnessContext(home_dir=Path.home().resolve(), workspace_dir=None, guard_home=context.guard_home)
-    fields: dict[str, object] = {"verification_context": wire_context(verification)}
+    fields: dict[str, Any] = {
+        **owner_request(context.guard_home, actor="managed.install"),
+        "verification_context": wire_context(verification),
+    }
     if "codex" in names:
         with suppress(ImportError, OSError, RuntimeError, TypeError, ValueError):
             fields["codex"], _ = live_hook_fields(verification)
@@ -201,7 +205,6 @@ def repair_failing_managed_harness_hooks(
         "reconcile_managed_hooks",
         context,
         timeout_seconds=managed_install_timeout(names),
-        **owner_request(context.guard_home, actor="managed.install"),
         **fields,
         candidates=targets,
         now=datetime.now(timezone.utc).isoformat(),
