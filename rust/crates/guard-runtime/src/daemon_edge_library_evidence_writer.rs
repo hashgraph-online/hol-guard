@@ -95,6 +95,8 @@ impl Writer {
         recover: impl FnOnce(&Path, &str, &str, Duration) -> bool + Send + 'static,
     ) {
         let Some(store_key) = fatal.store_key else {
+            // Leave the notice pending in the resident. A prior observation
+            // cannot authorize this unidentified store's repair or ACK.
             self.observed_fatal = None;
             return;
         };
@@ -416,6 +418,16 @@ mod tests {
         let mut replacement = Writer::new(home, "guard");
         replacement.recover_with(fatal(), WRITER_TIMEOUT, |_, _, _, _| {
             panic!("the original recovery already completed")
+        });
+        assert_eq!(replacement.fatal_ack().as_deref(), Some("fatal-fixture"));
+        let mut keyless = fatal();
+        keyless.store_key = None;
+        replacement.recover_with(keyless, WRITER_TIMEOUT, |_, _, _, _| {
+            panic!("an unidentified store must not be repaired")
+        });
+        assert_eq!(replacement.fatal_ack(), None);
+        replacement.recover_with(fatal(), WRITER_TIMEOUT, |_, _, _, _| {
+            panic!("the scoped recovery remains available")
         });
         assert_eq!(replacement.fatal_ack().as_deref(), Some("fatal-fixture"));
         replacement.acknowledge_recovery();

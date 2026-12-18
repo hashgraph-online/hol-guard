@@ -3,7 +3,9 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::{observe_store_health, quarantine, recovery_schema, ObservedStoreHealth};
+use super::{
+    bounded_probe, observe_store_health, quarantine, recovery_schema, ObservedStoreHealth, State,
+};
 use crate::hook_evidence_store_gate::{hold_recovery_storage_gate, QUARANTINE_PENDING_FILE};
 use crate::store_quarantine_forensics::Facts;
 
@@ -36,7 +38,7 @@ fn attempt(home: &Path, code: &str, key: &str, deadline: Instant) -> Option<bool
     if pending.symlink_metadata().is_ok() {
         let result = quarantine::resume(home).ok()?;
         if result["status"] != "ready" {
-            return Some(recovered(home, key, &result));
+            return Some(recovered(home, key, &result, deadline));
         }
     }
     let path = home.join("guard.db");
@@ -84,12 +86,13 @@ fn attempt(home: &Path, code: &str, key: &str, deadline: Instant) -> Option<bool
         remaining,
     )
     .ok()?;
-    Some(recovered(home, key, &result))
+    Some(recovered(home, key, &result, deadline))
 }
 
-fn recovered(home: &Path, key: &str, result: &serde_json::Value) -> bool {
+fn recovered(home: &Path, key: &str, result: &serde_json::Value, deadline: Instant) -> bool {
+    let active = home.join("guard.db");
     let path = match result["status"].as_str() {
-        Some("healthy") => home.join("guard.db"),
+        Some("healthy") => active.clone(),
         Some("reinitialized" | "reinitialized_salvaged") => {
             let Some(id) = result["quarantine_id"].as_str() else {
                 return false;
@@ -98,7 +101,18 @@ fn recovered(home: &Path, key: &str, result: &serde_json::Value) -> bool {
         }
         _ => return false,
     };
-    quarantine::file_key(&path).ok().flatten().as_deref() == Some(key)
+    let Ok(_gate) = hold_recovery_storage_gate(home, deadline) else {
+        return false;
+    };
+    let Ok(Some(installed_key)) = quarantine::file_key(&active) else {
+        return false;
+    };
+    // A read-only SQLite connection can initialize WAL sidecars. Check the
+    // primary file on both sides of the probe while evidence writers are fenced.
+    bounded_probe(&active, deadline, Duration::ZERO) == State::Healthy
+        && Instant::now() < deadline
+        && quarantine::file_key(&active).ok().flatten().as_deref() == Some(&installed_key)
+        && quarantine::file_key(&path).ok().flatten().as_deref() == Some(key)
 }
 
 #[cfg(test)]
@@ -130,5 +144,28 @@ mod tests {
             quarantine::file_key(&path).unwrap().as_deref(),
             Some(key.as_str())
         );
+    }
+
+    #[test]
+    fn a_completed_quarantine_requires_a_healthy_active_store() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let active = home.join("guard.db");
+        let archived = home.join("guard.db.corrupt-fixture");
+        drop(crate::hook_evidence_store_gate::hold_storage_gate(&home, Duration::ZERO).unwrap());
+        std::fs::write(&archived, b"original corrupt store").unwrap();
+        let key = quarantine::file_key(&archived).unwrap().unwrap();
+        let result = serde_json::json!({"status": "reinitialized", "quarantine_id": "fixture"});
+        let deadline = Instant::now() + Duration::from_secs(5);
+        std::fs::write(&active, b"replacement became unreadable").unwrap();
+        assert!(!recovered(&home, &key, &result, deadline));
+
+        std::fs::remove_file(&active).unwrap();
+        let connection = super::super::Connection::open(&active).unwrap();
+        connection
+            .execute_batch("CREATE TABLE example (id INTEGER)")
+            .unwrap();
+        drop(connection);
+        assert!(recovered(&home, &key, &result, deadline));
     }
 }
