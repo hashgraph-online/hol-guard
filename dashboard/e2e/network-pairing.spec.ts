@@ -225,11 +225,12 @@ test("the same request code reaches both devices and a failed check cannot admit
   }
 });
 
-test("a queued invite can be checked on the requesting device without joining", async ({ browser, page }) => {
+test("checking a queued invite preserves its reply route across a profile mismatch", async ({ browser, page }) => {
   const member = await browser.newPage();
   try {
     await openEnabledNetworks(member);
     const request = { key_package: "fixture_package", relay_uaid: "uaid:first" };
+    const replyRoute = { device: "owner", owner: "uaid:second", recipient: request.relay_uaid, signature: "proof" };
     await member.route("**/v1/agent-network/status", route => route.fulfill({ json: { enabled: true, networks: 0 } }));
     await member.route("**/v1/agent-network/key-package", route => route.fulfill({ json: request }));
     let invitation: unknown = null;
@@ -254,6 +255,7 @@ test("a queued invite can be checked on the requesting device without joining", 
       const invite = {
         network_id: "team", display_name: "Team", invite_id: "test", expires_at: "2099-01-01T00:00:00Z",
         owner_fingerprint_sha256: "d".repeat(64), owner_public_key: "fixture", signature: "signed",
+        reply_route: replyRoute,
       };
       invitation = { ...invite, mls_welcome: "hello", mls_ratchet_tree: "tree", mls_material_signature: "material" };
       return route.fulfill({ json: {
@@ -272,7 +274,18 @@ test("a queued invite can be checked on the requesting device without joining", 
     await expect(page.getByText(/Encrypted invite queued/)).toBeVisible();
     await check.click();
     await expect(member.getByText(/Unverified Cluster/)).toBeVisible();
-    await expect(member.getByRole("button", { name: "Join verified Cluster" })).toBeDisabled();
+    const join = member.getByRole("button", { name: "Join verified Cluster" });
+    await expect(join).toBeDisabled();
+    await member.route("**/v1/agent-network/join", route => {
+      expect(route.request().postDataJSON().reply_route).toEqual(replyRoute);
+      return route.fulfill({ status: 409, json: { error: "network_reply_profile_mismatch" } });
+    });
+    const confirm = member.getByLabel("The full owner fingerprint matches.");
+    await confirm.check();
+    await join.click();
+    await expect(member.getByText(/Reconnect the profile/)).toBeVisible();
+    await expect(confirm).not.toBeChecked();
+    await expect(join).toBeDisabled();
   } finally {
     await member.close();
   }
