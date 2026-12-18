@@ -19,21 +19,43 @@ pub(super) fn wait_for_response(
 
 /// Preserve a writer that may have accepted evidence before losing its reply.
 /// Other failed requests retain their error after successful cleanup.
-pub(super) fn finish_request(
+pub(super) fn finish_request<T>(
     request_result: Result<Vec<u8>, String>,
     preserve_evidence_owner: bool,
-    cleanup: impl FnOnce() -> Result<(), String>,
+    child: T,
+    keep: impl FnOnce(T),
+    cleanup: impl FnOnce(T) -> Result<(), String>,
 ) -> Result<Vec<u8>, String> {
+    if preserve_evidence_owner
+        && (request_result.is_ok()
+            || matches!(&request_result, Err(error) if error == EVIDENCE_SUBMISSION_UNCERTAIN))
+    {
+        keep(child);
+        return request_result;
+    }
     match request_result {
         Ok(response) => Ok(response),
-        Err(error) if preserve_evidence_owner && error == EVIDENCE_SUBMISSION_UNCERTAIN => {
-            Err(error)
-        }
         Err(error) => {
-            cleanup()?;
+            cleanup(child)?;
             Err(error)
         }
     }
+}
+
+pub(super) fn reap_writer(child: containment::SpawnedManaged) {
+    #[cfg(unix)]
+    let _ = wait_for_writer_exit(child);
+    #[cfg(not(unix))]
+    drop(child);
+}
+
+#[cfg(unix)]
+fn wait_for_writer_exit(
+    mut child: containment::SpawnedManaged,
+) -> std::io::Result<std::thread::JoinHandle<bool>> {
+    std::thread::Builder::new()
+        .name("native-evidence-reaper".to_owned())
+        .spawn(move || child.wait().is_ok_and(|status| status.success()))
 }
 
 /// Poll authenticated discovery and owned-child liveness within the same deadline.
@@ -215,16 +237,22 @@ mod tests {
             // Synchronize the fixture, avoiding a scheduler-dependent exit race.
             assert!(!child.wait().unwrap().success());
             let request_result = wait_for_response(&mut child, deadline(), || Ok(None));
-            let result = finish_request(request_result, false, || {
-                containment::abort_spawned_managed(
-                    &mut child,
-                    scope,
-                    &"0".repeat(64),
-                    1,
-                    &[0; crate::AUTH_TOKEN_BYTES],
-                    deadline(),
-                )
-            });
+            let result = finish_request(
+                request_result,
+                false,
+                &mut child,
+                |_| unreachable!(),
+                |child| {
+                    containment::abort_spawned_managed(
+                        child,
+                        scope,
+                        &"0".repeat(64),
+                        1,
+                        &[0; crate::AUTH_TOKEN_BYTES],
+                        deadline(),
+                    )
+                },
+            );
             assert_eq!(
                 result,
                 Err("native_resident_spawn_containment_failed".to_owned())
@@ -241,7 +269,9 @@ mod tests {
         let result = finish_request(
             Err("native_resident_managed_exit_failed".to_owned()),
             true,
-            || {
+            (),
+            |_| panic!("failed startup must clean up the resident"),
+            |_| {
                 cleanups += 1;
                 Ok(())
             },
@@ -253,10 +283,16 @@ mod tests {
     /// A valid response must not tear down the resident that supplied it.
     #[test]
     fn caller_returns_success_without_cleanup() {
-        let result = finish_request(Ok(b"authenticated response".to_vec()), false, || {
-            panic!("successful requests must not clean up the resident")
-        });
+        let mut retained = false;
+        let result = finish_request(
+            Ok(b"authenticated response".to_vec()),
+            true,
+            (),
+            |_| retained = true,
+            |_| panic!("successful requests must not clean up the resident"),
+        );
         assert_eq!(result.unwrap(), b"authenticated response");
+        assert!(retained);
     }
 
     #[test]
@@ -270,10 +306,32 @@ mod tests {
             },
             || panic!("uncertain delivery must end startup polling"),
         );
-        let result = finish_request(request_result, true, || {
-            panic!("the newly started writer must stay alive to drain its queue")
-        });
+        let mut retained = false;
+        let result = finish_request(
+            request_result,
+            true,
+            (),
+            |_| retained = true,
+            |_| panic!("the newly started writer must stay alive to drain its queue"),
+        );
         assert_eq!(result.unwrap_err(), EVIDENCE_SUBMISSION_UNCERTAIN);
         assert_eq!(submissions, 1);
+        assert!(retained);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writer_reaper_waits_for_the_child_to_exit_on_its_own() {
+        use std::process::{Command, Stdio};
+
+        let mut child = Command::new("/bin/cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let input = child.stdin.take().unwrap();
+        let reaper = wait_for_writer_exit(child).unwrap();
+        drop(input);
+        assert!(reaper.join().unwrap());
     }
 }

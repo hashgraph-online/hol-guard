@@ -394,16 +394,22 @@ fn client_request_with_deadline_inner(
     let request_result = observe(Phase::ClientSpawnWait, || {
         start_wait::wait_for_response(&mut spawned, deadline, ask_owner)
     });
-    start_wait::finish_request(request_result, preserve_evidence_owner, || {
-        containment::abort_spawned_managed(
-            &mut spawned,
-            &scope,
-            &digest,
-            generation,
-            &token,
-            overall_deadline,
-        )
-    })
+    start_wait::finish_request(
+        request_result,
+        preserve_evidence_owner,
+        spawned,
+        start_wait::reap_writer,
+        |mut spawned| {
+            containment::abort_spawned_managed(
+                &mut spawned,
+                &scope,
+                &digest,
+                generation,
+                &token,
+                overall_deadline,
+            )
+        },
+    )
 }
 
 #[cfg(test)]
