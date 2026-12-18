@@ -16,7 +16,9 @@
 
 use std::borrow::Cow;
 
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{
+    params, params_from_iter, Connection, OpenFlags, OptionalExtension, TransactionBehavior,
+};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -1422,7 +1424,9 @@ pub(crate) fn evaluate(request: &PolicyDecisionLookupRequestV1) -> Result<Value,
 /// several times in one request.
 pub(crate) fn open_lookup_connection(store_path: &str) -> Result<Connection, String> {
     let unavailable = || "native_policy_decision_lookup_store_unavailable".to_owned();
-    let conn = Connection::open(store_path).map_err(|_| unavailable())?;
+    // A policy probe must not create a new database while recovery owns its name.
+    let conn = Connection::open_with_flags(store_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(|_| unavailable())?;
     conn.busy_timeout(std::time::Duration::from_secs(5))
         .map_err(|_| unavailable())?;
     conn.execute("pragma foreign_keys = on", [])

@@ -14,6 +14,7 @@ import pytest
 
 from codex_plugin_scanner.guard import store_connection_schema, store_storage_gate
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
+from codex_plugin_scanner.guard.review_event_wake import review_event_wake_signal
 from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.guard_sqlite_recovery_support import quarantined_databases, read_runtime_row
@@ -72,6 +73,44 @@ def test_store_access_lets_native_recovery_resolve_its_journal(tmp_path: Path, m
     with store._connect() as connection:
         assert connection.execute("pragma quick_check").fetchone()[0] == "ok"
     assert resumed == [store.guard_home]
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_native_recovery_reconciles_a_lost_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replaced: bool
+) -> None:
+    store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
+    original = _corrupt_store(store.path)
+    quarantined = tmp_path / "quarantined.db"
+    wake = review_event_wake_signal(store.path)
+    before = wake.generation()
+    resumed = []
+
+    def recover(*_args: object) -> tuple[bool, None]:
+        if replaced:
+            with store._stage_replacement_schema() as staged:
+                store.path.rename(quarantined)
+                staged.rename(store.path)
+        return True, None
+
+    def resume(home: Path) -> dict[str, object]:
+        resumed.append(home)
+        return {"status": "ready"}
+
+    monkeypatch.setattr(store_connection_schema, "recover_sqlite_store_natively", recover)
+    monkeypatch.setattr(store_connection_schema, "resume_interrupted_sqlite_recovery", resume)
+
+    assert store._recover_fatal_sqlite_store(sqlite3.DatabaseError("file is not a database")) is replaced
+    assert resumed == [store.guard_home]
+    if replaced:
+        assert store._last_sqlite_recovery == "replaced"
+        assert wake.generation() == before + 1
+        assert quarantined.read_bytes() == original
+        with store._connect() as connection:
+            assert connection.execute("pragma quick_check").fetchone()[0] == "ok"
+    else:
+        assert store.path.read_bytes() == original
+        assert wake.generation() == before
 
 
 def test_store_startup_quarantines_corruption_and_recovers(tmp_path: Path) -> None:

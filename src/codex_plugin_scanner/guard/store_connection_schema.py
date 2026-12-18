@@ -332,13 +332,29 @@ class StoreConnectionSchemaMixin:
                 self._stage_replacement_schema,
             )
             if selected:
-                if answer is not None and answer.get("status") == "changed":
-                    with suppress(OSError):
+                reply_lost = answer is None
+                if reply_lost:
+                    with suppress(TimeoutError):
+                        answer = resume_interrupted_sqlite_recovery(self.guard_home)
+                if self._apply_native_sqlite_recovery(answer, accept_healthy=accept_healthy):
+                    return True
+                if not reply_lost and (answer is None or answer.get("status") != "changed"):
+                    return False
+                try:
+                    with store_storage_gate.hold_storage_gate(self.guard_home, exclusive=False):
                         replacement = self.path.stat()
-                        if (replacement.st_dev, replacement.st_ino) != failed_identity:
-                            self._last_sqlite_recovery = "replaced"
-                            return True
-                return self._apply_native_sqlite_recovery(answer, accept_healthy=accept_healthy)
+                except OSError:
+                    return False
+                if (replacement.st_dev, replacement.st_ino) == failed_identity:
+                    return False
+                self._last_sqlite_recovery = "replaced"
+                if reply_lost:
+                    # The completed recovery may have cleared the marker before
+                    # the reply carrying the salvage flags was lost.
+                    from .review_event_wake import review_event_wake_signal
+
+                    review_event_wake_signal(self.path).notify()
+                return True
         with self._hold_storage_gate(exclusive=True):
             # Kept connections still hold the failed file open.
             close_idle_store_connections()

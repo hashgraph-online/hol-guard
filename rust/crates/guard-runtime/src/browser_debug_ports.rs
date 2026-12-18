@@ -36,6 +36,7 @@ use crate::browser_session_store::{
     prune_idle_browser_sessions, record_browser_session, BrowserSessionObservation,
     MAX_DEBUGGING_PORTS_PER_SESSION,
 };
+use crate::hook_evidence_store_gate::hold_storage_gate;
 use crate::local_store_read::{open_read_only, table_exists, STORE_FILE_NAME};
 use crate::policy_enforcement::ActionFloor;
 
@@ -360,6 +361,9 @@ fn lenient_ipv4(host: &str) -> Option<Ipv4Addr> {
 /// separate sweeper. A store that cannot be opened or written records nothing;
 /// the call is judged on the ports it names itself.
 fn record(guard_home: &Path, harness: &str, harness_session: &str, ports: &[u16], now_unix: i64) {
+    let Ok(_gate) = hold_storage_gate(guard_home, Duration::ZERO) else {
+        return;
+    };
     let Ok(connection) = Connection::open(guard_home.join(STORE_FILE_NAME)) else {
         return;
     };
@@ -412,6 +416,9 @@ pub(crate) fn end_harness_session(guard_home: &Path, harness: &str, payload: &Va
     let Some(harness_session) = harness_session_digest(harness, payload) else {
         return 0;
     };
+    let Ok(_gate) = hold_storage_gate(guard_home, Duration::ZERO) else {
+        return 0;
+    };
     let store = guard_home.join(STORE_FILE_NAME);
     let has_sessions = open_read_only(&store)
         .ok()
@@ -436,6 +443,9 @@ fn recorded_ports(
     harness_session: &str,
     now_unix: i64,
 ) -> Vec<u16> {
+    let Ok(_gate) = hold_storage_gate(guard_home, Duration::ZERO) else {
+        return Vec::new();
+    };
     let Ok(Some(connection)) = open_read_only(&guard_home.join(STORE_FILE_NAME)) else {
         return Vec::new();
     };
