@@ -128,7 +128,9 @@ fn agent_name(harness: &str) -> &'static str {
 ///
 /// BP-T062: when the relay filed the call on a page whose site differs from the one a grant last
 /// covered in the session (`left_granted_site` on `browser_intent`, see
-/// `mcp_relay_decide_ask_row.rs`), the card says "Outside the site you allowed". A call that names
+/// `mcp_relay_decide_ask_row.rs`), the card says "Outside the site you allowed". When the session
+/// first reached the page's site partway through the task (`first_visit_in_task`), it says
+/// "First visit in this task". A call that names
 /// no URL has no origin of its own; it then takes the page's site the intent was filed on, so the
 /// headline, the site line and the provider findings all name where the session went.
 pub(crate) fn approval_browser_card(
@@ -166,11 +168,19 @@ pub(crate) fn approval_browser_card(
             input.preview_class = BrowserInputPreviewClassV1::LooksLikeSecret;
         }
     }
-    let left_granted_site = browser_intent
-        .get("left_granted_site")
-        .and_then(Value::as_bool)
-        == Some(true);
-    if left_granted_site && action.target.origin.is_none() {
+    let flag = |name: &str| browser_intent.get(name).and_then(Value::as_bool) == Some(true);
+    let left_granted_site = flag("left_granted_site");
+    let first_visit_in_task = flag("first_visit_in_task");
+    // The step the decision filed wins: it read the whole element name and the open page, while
+    // the stored arguments may be cut short. An Always allow binds to the filed step too.
+    let filed_step = browser_intent
+        .get("step_kind")
+        .cloned()
+        .and_then(|kind| serde_json::from_value(kind).ok());
+    action.step_kind = filed_step.or(action.step_kind);
+    // A step's Always allow is bound to the site it was filed on, so its card names that site too.
+    let names_filed_site = left_granted_site || first_visit_in_task || action.step_kind.is_some();
+    if names_filed_site && action.target.origin.is_none() {
         action.target.origin = browser_intent
             .get("target_origin")
             .and_then(Value::as_str)
@@ -185,7 +195,7 @@ pub(crate) fn approval_browser_card(
     let request = BrowserCardRequestV1 {
         action: *action,
         agent: agent_name(harness).to_owned(),
-        first_visit_in_task: false,
+        first_visit_in_task,
         left_granted_site,
         provider_findings,
     };

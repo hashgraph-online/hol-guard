@@ -216,6 +216,64 @@ fn report_prompt_needs_a_guard_home_and_reports_a_missing_approval() {
 }
 
 #[test]
+fn why_reads_a_request_id_or_last_and_has_its_own_help() {
+    let parsed = parse(&words(&["why", "last", "--json"])).unwrap();
+    let Parsed::Run(command) = parsed else {
+        panic!("not a run")
+    };
+    assert!(command.json);
+    assert_eq!(
+        command.action,
+        Action::Why {
+            request_id: "last".to_owned()
+        }
+    );
+    let (code, _, err) = run(&["why"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("required: request_id"), "{err}");
+    let (_, out, _) = run(&["--help"]);
+    assert!(
+        out.contains("why            Explain why Guard asked"),
+        "{out}"
+    );
+    let (_, out, _) = run(&["why", "--help"]);
+    assert!(out.starts_with("usage: hol-guard browser why {REQUEST_ID,last}"));
+    let home = tempfile::tempdir().expect("temp home");
+    let home_text = home.path().display().to_string();
+    let (code, out, _) = run(&["--guard-home", &home_text, "why", "last", "--json"]);
+    let answer = object(serde_json::from_str(&out).unwrap_or(Value::Null));
+    assert_eq!(
+        (code, &answer["error"]["code"]),
+        (2, &json!("request_not_found"))
+    );
+}
+
+#[test]
+fn the_why_text_names_the_rule_each_fact_source_and_the_quiet_path() {
+    let answer = object(json!({
+        "request_id": "req-1",
+        "harness": "codex",
+        "status": "pending",
+        "rule": {"action": "review", "source": "approval_requests.policy_action"},
+        "facts": [{"name": "site", "value": "shop.example.test", "source": "intent.target_domain"}],
+        "reasons": [{"code": "browser_interaction", "why": "Clicks.", "quieter": "Grant it."}],
+        "other_codes": ["secret_access"],
+    }));
+    let text = render::why(&answer);
+    assert!(
+        text.starts_with("Browser review req-1 (codex, pending)\n"),
+        "{text}"
+    );
+    assert!(text.contains("Rule: review (from approval_requests.policy_action)\n"));
+    assert!(text.contains("  site: shop.example.test (from intent.target_domain)\n"));
+    assert!(text.contains("\nbrowser_interaction\n  Why: Clicks.\n  Quieter: Grant it.\n"));
+    assert!(
+        text.contains("not browser specific: secret_access."),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_report_prints_a_pasteable_block() {
     let answer = object(
         json!({"skeleton": {"tool": "browser_navigate", "origin": {"placeholder": "https://site-a.example.test/"}}}),
@@ -259,6 +317,7 @@ fn connect_reads_the_driver_and_harness() {
         Action::Connect {
             driver: "playwright".to_owned(),
             harness: "codex".to_owned(),
+            pin: None,
         }
     );
     let (code, _, err) = run(&["connect", "playwright"]);
@@ -289,16 +348,134 @@ fn connect_text_hands_over_the_link_and_never_writes() {
     let preview = plan("playwright", "claude-code", &environment).unwrap();
     let link =
         "http://127.0.0.1:4781/extensions/browser/connect/browser.playwright-mcp/claude-code";
-    let text = connect_text(&preview, Some(link));
+    let text = connect_text(&preview, Some(link), None);
     assert!(text.contains("Nothing was written."), "{text}");
     assert!(text.contains(link), "{text}");
     assert!(text.contains("Restart Claude Code"), "{text}");
     assert!(text.contains("--isolated"), "{text}");
     assert!(!home.path().join(".claude.json").exists());
-    let offline = connect_text(&preview, None);
+    assert!(
+        text.contains("does not see your signed-in Chrome tabs"),
+        "{text}"
+    );
+    let reason = "No running HOL Guard service was found for the Guard home x.";
+    let offline = connect_text(&preview, None, Some(reason));
     assert!(
         offline.contains("no confirmation link could be made"),
         "{offline}"
     );
+    assert!(offline.contains(reason), "{offline}");
+    assert!(offline.contains("Connect a driver"), "{offline}");
+    assert!(offline.contains("--user-data-dir"), "{offline}");
     assert!(!offline.contains("is not running"), "{offline}");
+    // The dashboard connects Playwright MCP only, so another driver is told
+    // to rerun the command instead.
+    let devtools = plan("chrome-devtools", "codex", &environment).unwrap();
+    let other = connect_text(&devtools, None, Some(reason));
+    assert!(!other.contains("Connect a driver"), "{other}");
+    assert!(other.contains("run this command again"), "{other}");
+}
+
+#[test]
+fn connect_json_names_why_no_link_was_made() {
+    let guard_home = tempfile::tempdir().unwrap();
+    let user_home = tempfile::tempdir().unwrap();
+    let home = guard_home.path().to_str().unwrap();
+    // The settings files come from an empty home, not this host's.
+    let environment = crate::browser_driver_connect::Environment {
+        home: user_home.path().to_path_buf(),
+        variables: std::collections::HashMap::new(),
+    };
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let request = crate::browser_connect_cli::Request {
+        driver: "playwright",
+        harness: "codex",
+        pin: None,
+    };
+    let code = crate::browser_connect_cli::run_in(
+        Some(home),
+        &request,
+        true,
+        (Some(environment), &|_| None),
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(code, 0);
+    let answer: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(answer["written"], false);
+    assert!(answer["confirm_url"].is_null(), "{answer}");
+    assert_eq!(
+        answer["confirm_link_error"]["code"],
+        "guard_service_not_found"
+    );
+    let message = answer["confirm_link_error"]["message"].as_str().unwrap();
+    assert!(message.contains("--guard-home"), "{message}");
+    assert!(message.contains("hol-guard daemon ensure"), "{message}");
+}
+
+#[test]
+fn connect_pins_a_version_by_hand_with_its_card() {
+    let parsed = parse(&words(&[
+        "connect",
+        "playwright",
+        "--harness",
+        "codex",
+        "--pin",
+        "99.0.0",
+    ]));
+    let Ok(Parsed::Run(command)) = parsed else {
+        panic!("{parsed:?}");
+    };
+    let Action::Connect { pin, .. } = &command.action else {
+        panic!("{command:?}");
+    };
+    assert_eq!(pin.as_deref(), Some("99.0.0"));
+    let guard_home = tempfile::tempdir().unwrap();
+    let user_home = tempfile::tempdir().unwrap();
+    let home = guard_home.path().to_str().unwrap();
+    let environment = || crate::browser_driver_connect::Environment {
+        home: user_home.path().to_path_buf(),
+        variables: std::collections::HashMap::new(),
+    };
+    let driver = crate::browser_driver_connect::driver("playwright").unwrap();
+    let document = serde_json::json!({
+        "versions": {"99.0.0": {"_npmUser": {"name": "someone-else"},
+                                "dist": {"integrity": "sha512-chosen"}}},
+        "time": {"99.0.0": "2026-02-01T00:00:00Z"},
+    });
+    let registry = |_: &crate::browser_driver_connect::Driver| document.as_object().cloned();
+    let run_pinned = |version: &str| {
+        let request = crate::browser_connect_cli::Request {
+            driver: driver.id,
+            harness: "codex",
+            pin: Some(version),
+        };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = crate::browser_connect_cli::run_in(
+            Some(home),
+            &request,
+            true,
+            (Some(environment()), &registry),
+            &mut out,
+            &mut err,
+        );
+        let answer: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        (code, answer)
+    };
+    let (code, answer) = run_pinned("99.0.0");
+    assert_eq!(code, 0, "{answer}");
+    assert_eq!(answer["pin"]["version"], "99.0.0");
+    assert_eq!(answer["pin"]["integrity"], "sha512-chosen");
+    assert_eq!(answer["written"], false);
+    assert!(answer["entry"]
+        .to_string()
+        .contains("@playwright/mcp@99.0.0"));
+    // The shipped version's publisher is unknown here, so the card says so.
+    assert!(answer["pin"]["warnings"]
+        .to_string()
+        .contains("does not say who"));
+    let (code, answer) = run_pinned("latest");
+    assert_eq!(code, 2);
+    assert_eq!(answer["error"]["code"], "version_invalid");
 }

@@ -161,6 +161,11 @@ fn a_substitution_the_written_word_could_change_keeps_its_review() {
         "for f in a b; do wc -l < \"x$f\"; done",
         // A substitution as the redirection target.
         "for f in a b; do wc -l < $(echo $f); done",
+        // A backslash in single quotes before anything but a letter.
+        "for f in a b; do echo \"x: $(tr '\\$' x < $f)\"; done",
+        "for f in a b; do echo \"x: $(tr '\\\\' x < $f)\"; done",
+        "for f in a b; do echo \"x: $(tr '\\\"' x < $f)\"; done",
+        "for f in a b; do echo \"x: $(tr 'a\\' x < $f)\"; done",
     ] {
         assert_eq!(unroll(command), None, "{command}");
     }
@@ -207,7 +212,7 @@ fn a_written_out_substitution_keeps_the_verdict_of_its_command() {
         "for f in a b; do echo \"x: $(rm $f)\"; done",
         "for f in a b; do echo \"x: $(curl -X POST https://example.com/$f)\"; done",
         "for f in id_rsa id_ed25519; do echo \"x: $(cat /Users/nobody/.ssh/$f)\"; done",
-        "for f in a b; do echo \"$(cat $f)\"; done",
+        "for f in a b; do echo \"$(cat $f)\" | sh; done",
         "for f in a b; do echo \"x: $(cat $f | sh)\"; done",
         "for f in /etc/hosts /etc/shells; do echo x > $f; done",
         "for f in id_rsa id_ed25519; do wc -l < /Users/nobody/.ssh/$f; done",
@@ -250,5 +255,25 @@ fn a_quoted_word_before_a_redirection_keeps_its_quotes() {
         "for f in a b; do echo \"$(echo '\\') $(cat \"$f\")\"; done",
     ] {
         assert_eq!(unroll(looped), None, "{looped}");
+    }
+}
+
+/// An escape before a letter in single quotes, as in `tr '\n' ' '` or
+/// `awk -F'\t'`, is a character the program reads, and every reader takes
+/// the letter as plain text, so a loop that binds a name keeps it as one that
+/// binds none already did.
+#[test]
+fn a_quoted_escape_before_a_letter_is_written_out_per_word() {
+    for (looped, unrolled) in [
+        (
+            r#"for p in 12 13; do echo "$p: $(gh pr checks $p --repo example-org/widgets | tr '\n' ' ')"; done"#,
+            r#"echo "12: $(gh pr checks 12 --repo example-org/widgets | tr '\n' ' ')"; echo "13: $(gh pr checks 13 --repo example-org/widgets | tr '\n' ' ')""#,
+        ),
+        (
+            r#"for p in 12 13; do echo "$p: $(gh pr checks $p --repo example-org/widgets | awk -F'\t' '{print $2}')"; done"#,
+            r#"echo "12: $(gh pr checks 12 --repo example-org/widgets | awk -F'\t' '{print $2}')"; echo "13: $(gh pr checks 13 --repo example-org/widgets | awk -F'\t' '{print $2}')""#,
+        ),
+    ] {
+        assert_eq!(unroll(looped).as_deref(), Some(unrolled), "{looped}");
     }
 }

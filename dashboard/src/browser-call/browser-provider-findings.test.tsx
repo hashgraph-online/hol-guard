@@ -47,6 +47,9 @@ assert.match(html, /Provider findings/);
 assert.match(html, /ExampleShield/);
 assert.match(html, /Site reputation/);
 assert.match(html, /data-provider-verdict="danger"[^>]*>Flagged as dangerous</);
+// A danger verdict is drawn in red from defined colours, so it never reads like an out-of-date answer.
+assert.match(html, /data-provider-verdict="danger" class="[^"]*\btext-red-900\b[^"]*"/);
+assert.doesNotMatch(html, /brand-danger/);
 assert.match(html, /Reported for phishing/);
 assert.doesNotMatch(html, /Serves malware/);
 assert.match(html, /checked 40 s ago/);
@@ -64,6 +67,7 @@ const stale = parseProviderFindings([{ ...row, state: "rate_limited" }]);
 const staleHtml = renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: stale, nowMs: 41_000 }));
 assert.match(staleHtml, /Provider is limiting requests/);
 assert.doesNotMatch(staleHtml, /Flagged as dangerous|Reported for phishing/);
+assert.doesNotMatch(staleHtml, /text-red-900/);
 
 // A provider that never answered for the site (BP-T152) shows the outage and no answer age.
 const missing = parseProviderFindings([

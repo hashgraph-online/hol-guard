@@ -404,10 +404,10 @@ pub(super) fn safe_hol_guard_arguments(arguments: &[String]) -> bool {
     matches!(
         words.as_slice(),
         ["--version"]
-            | ["status" | "doctor" | "settings"]
+            | ["status" | "settings"]
             | ["daemon", "status"]
             | ["daemon", "ensure"]
-            | ["status" | "doctor" | "settings", "--json"]
+            | ["status" | "settings", "--json"]
             | ["settings", "list" | "explain" | "doctor"]
             | ["settings", "list" | "explain" | "doctor", "--json"]
             | ["daemon", "status", "--json"]
@@ -417,7 +417,8 @@ pub(super) fn safe_hol_guard_arguments(arguments: &[String]) -> bool {
             | ["runtime", "--json"]
             | ["runtime", "posture"]
             | ["runtime", "posture", "--json"]
-    ) || help_request(&words)
+    ) || help::help_request(&words)
+        || doctor::doctor_inspection(&words)
         || command_inspection(&words)
         || approval_inspection(&words)
         || record_inspection(&words)
@@ -573,158 +574,6 @@ fn extension_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
 }
 
-/// `--help` for the launcher or a documented subcommand. The parser prints
-/// usage and exits before any subcommand runs. The leading word must name a
-/// known subcommand: a frozen launcher treats a leading word naming a package
-/// manager as a shim script path, which the working directory could supply.
-///
-/// A leading `guard` is the launcher's no-op prefix (`hol-guard guard --help`
-/// runs `hol-guard --help`), so it is dropped before the same check.
-fn help_request(words: &[&str]) -> bool {
-    let words = match words {
-        ["guard", rest @ ..] => rest,
-        _ => words,
-    };
-    match words {
-        ["help", rest @ ..] => help_path(rest),
-        [rest @ .., "--help" | "-h"] => help_path(rest),
-        _ => false,
-    }
-}
-
-/// The subcommand path a help request names. Only the leading word carries the
-/// shim risk the launcher has to rule out, so it is the only one matched
-/// against the known names. A subcommand's own verbs are never enumerated here:
-/// the list would go stale every time the CLI grows one, and `hol-guard command
-/// test --help` would ask for approval while `hol-guard command --help` stays
-/// silent. A verb only has to be shaped like one, which keeps out flags, paths
-/// and anything a value could carry. Nested verbs are read the same way to the
-/// parser's own depth, so `hol-guard command controls patterns --help` prints
-/// its usage as quietly as the shallower paths do.
-fn help_path(words: &[&str]) -> bool {
-    match words {
-        [] => true,
-        [subcommand, verbs @ ..] => {
-            HELP_SUBCOMMANDS.contains(subcommand)
-                && verbs.len() <= MAX_HELP_VERBS
-                && !verbs
-                    .first()
-                    .is_some_and(|verb| VERBS_TAKING_A_REMAINDER.contains(&(*subcommand, *verb)))
-                && verbs.iter().all(|verb| subcommand_verb(verb))
-        }
-    }
-}
-
-/// Verbs whose parser takes a trailing `argparse.REMAINDER`, named with the
-/// subcommand that reaches them. `hol-guard verified-read local cat --help`
-/// puts `--help` into that remainder, so the bounded read runs instead of
-/// usage printing. The same reason keeps `protect`, `pytest-contained` and
-/// `run-shim` out of `HELP_SUBCOMMANDS` one level up; here only the verb is
-/// affected, so `verified-read --help` and `verified-read github-pr --help`
-/// still print their usage.
-const VERBS_TAKING_A_REMAINDER: &[(&str, &str)] = &[("verified-read", "local")];
-
-/// How deep a help path may go below its subcommand. Guard's deepest nest is
-/// two verbs below the subcommand (`command controls patterns`), and a path
-/// longer than the parser has is a usage error, not a run.
-const MAX_HELP_VERBS: usize = 2;
-
-fn subcommand_verb(word: &str) -> bool {
-    word.starts_with(|first: char| first.is_ascii_alphabetic())
-        && word
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-}
-
-/// Launcher words whose `--help` output is safe to print without a review.
-///
-/// This tracks the launcher's own parser set so an agent reading the CLI never
-/// collects an approval row. Three subcommands are deliberately absent:
-/// `protect`, `pytest-contained` and `run-shim` each take a trailing
-/// `argparse.REMAINDER`, so `hol-guard protect npm --help` would run `npm
-/// --help` rather than print help. A verb one level down can swallow a help
-/// flag the same way; [`VERBS_TAKING_A_REMAINDER`] names those.
-const HELP_SUBCOMMANDS: &[&str] = &[
-    "abom",
-    "ack-bound-bash",
-    "admin",
-    "advisories",
-    "aibom",
-    "allow",
-    "approvals",
-    "apps",
-    "bootstrap",
-    "bridge",
-    "cloud",
-    "cloud-actions",
-    "cloud-review",
-    "codebases",
-    "command",
-    "commands",
-    "connect",
-    "contained-write",
-    "context",
-    "daemon",
-    "dashboard",
-    "deny",
-    "desktop",
-    "detect",
-    "device",
-    "diff",
-    "disconnect",
-    "doctor",
-    "events",
-    "exceptions",
-    "execute-bound-bash",
-    "execute-contained-test",
-    "explain",
-    "export",
-    "extensions",
-    "health-leases",
-    "history",
-    "hook",
-    "hooks",
-    "import",
-    "init",
-    "install",
-    "inventory",
-    "list",
-    "login",
-    "mcp",
-    "mdm",
-    "network",
-    "package-shims",
-    "policies",
-    "policy",
-    "preflight",
-    "receipts",
-    "remote-pair",
-    "repair",
-    "retry-hint",
-    "risk-report",
-    "run",
-    "runtime",
-    "scan",
-    "secrets",
-    "security-level",
-    "service",
-    "set",
-    "settings",
-    "show",
-    "skills",
-    "start",
-    "status",
-    "stop",
-    "supply-chain",
-    "sync",
-    "test-eval",
-    "trust",
-    "uninstall",
-    "update",
-    "validate",
-    "verified-read",
-];
-
 /// Guard's own read-only records: the local event log, the active exceptions,
 /// the remembered rules, the receipts, the decision history, the cached
 /// advisories, the artifact inventory and the local trust posture. Each prints
@@ -780,8 +629,14 @@ fn plain_value(value: &str) -> bool {
 #[path = "guard_diagnostics_cloud_actions.rs"]
 mod cloud_actions;
 
+#[path = "guard_diagnostics_help.rs"]
+mod help;
+
 #[path = "guard_diagnostics_network.rs"]
 mod network;
+
+#[path = "guard_diagnostics_doctor.rs"]
+mod doctor;
 
 #[path = "guard_diagnostics_controls.rs"]
 mod controls;

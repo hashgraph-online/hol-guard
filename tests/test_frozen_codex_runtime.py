@@ -18,7 +18,7 @@ from codex_plugin_scanner.guard import codex_harness_client as codex_adapter
 from codex_plugin_scanner.guard import codex_hook_runtime_trust, frozen_codex_runtime, native_caller
 from codex_plugin_scanner.guard import native_daemon_manage as daemon_api
 from codex_plugin_scanner.guard.frozen_runtime_commands import (
-    frozen_daemon_recovery_command,
+    FROZEN_DAEMON_RECOVER_ARG,
     frozen_daemon_serve_command,
     frozen_windows_extension_control_commands,
 )
@@ -32,27 +32,18 @@ from tests.native_runtime_stamp import stamp_native_runtime
 
 @pytest.fixture
 def frozen_codex_contract(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
-    original_validator = codex_hook_runtime_trust.validate_codex_hook_launch
-    had_marker = hasattr(codex_adapter, "_HOL_GUARD_FROZEN_CODEX_RUNTIME")
-    marker_value = getattr(codex_adapter, "_HOL_GUARD_FROZEN_CODEX_RUNTIME", None)
-    try:
-        assert frozen_codex_runtime.install_frozen_codex_runtime(force=True) is True
-        # A frozen build runs hooks through the verified runtime copy it
-        # publishes under the Guard home from its bundled runtime.
-        runtime = tmp_path_factory.mktemp("bundle") / "hol-guard-runtime"
-        runtime.write_bytes(b"#!/bin/sh\nexit 0\n")
-        yield stamp_native_runtime(monkeypatch, runtime)
-    finally:
-        # Tests can patch functions installed by this fixture. Undo those
-        # patches before restoring the source contract, otherwise pytest's
-        # later monkeypatch teardown reinstates a temporary frozen function.
-        monkeypatch.undo()
-        native_caller._frozen_contract = False
-        codex_hook_runtime_trust.validate_codex_hook_launch = original_validator
-        if had_marker:
-            codex_adapter._HOL_GUARD_FROZEN_CODEX_RUNTIME = marker_value
-        elif hasattr(codex_adapter, "_HOL_GUARD_FROZEN_CODEX_RUNTIME"):
-            delattr(codex_adapter, "_HOL_GUARD_FROZEN_CODEX_RUNTIME")
+    monkeypatch.setattr(native_caller, "_frozen_contract", False)
+    assert frozen_codex_runtime.install_frozen_codex_runtime(force=True) is True
+    # Frozen installs publish the verified runtime under the Guard home.
+    runtime = tmp_path_factory.mktemp("bundle") / "hol-guard-runtime"
+    runtime.write_bytes(b"#!/bin/sh\nexit 0\n")
+    yield stamp_native_runtime(monkeypatch, runtime)
+
+
+def _installed_bridge(config: Path) -> list[str]:
+    hooks = read_toml_payload(config)["hooks"]
+    assert isinstance(hooks, dict)
+    return shlex.split(hooks["PreToolUse"][-1]["hooks"][0]["command"])
 
 
 def _context(tmp_path: Path) -> HarnessContext:
@@ -117,7 +108,19 @@ def test_frozen_windows_extension_control_commands_stay_absent_for_source_runtim
     assert frozen_windows_extension_control_commands(Path("/guard-home")) is None
 
 
+@pytest.mark.usefixtures("native_hook_force")
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        ("overload", "overload"),
+        ("authenticated-control-plane-failure", "authenticated-control-plane-failure"),
+        ("transport-failure", "transport-failure"),
+        ("unknown", "transport-failure"),
+    ],
+)
 def test_frozen_recovery_command_schedules_one_detached_worker(
+    kind: str,
+    expected: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -137,11 +140,11 @@ def test_frozen_recovery_command_schedules_one_detached_worker(
         scheduled.append((requested_guard_home, home_dir, failure_kind, executable))
 
     monkeypatch.setattr(daemon_api, "schedule_guard_daemon_recovery", schedule)
-    monkeypatch.setenv("HOL_GUARD_HOOK_FAILURE_KIND", "transport-failure")
-    command = frozen_daemon_recovery_command(
-        guard_home,
-        home_dir,
-        executable=sys.executable,
+    monkeypatch.setenv("HOL_GUARD_HOOK_FAILURE_KIND", kind)
+    command = (
+        sys.executable,
+        FROZEN_DAEMON_RECOVER_ARG,
+        json.dumps({"guard_home": str(guard_home), "home_dir": str(home_dir)}),
     )
 
     assert frozen_codex_runtime.run_frozen_internal_command(command) == 0
@@ -149,10 +152,25 @@ def test_frozen_recovery_command_schedules_one_detached_worker(
         (
             guard_home,
             home_dir,
-            "transport-failure",
+            expected,
             Path(sys.executable).expanduser().resolve(strict=True),
         )
     ]
+
+
+@pytest.mark.usefixtures("native_hook_force")
+def test_frozen_recovery_requires_native_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import codex_hook_launch_runtime
+
+    monkeypatch.setattr(daemon_api, "schedule_guard_daemon_recovery", lambda *a, **kw: pytest.fail("scheduled"))
+    command = (sys.executable, FROZEN_DAEMON_RECOVER_ARG, "{}")
+    with pytest.raises(ValueError, match="could not validate"):
+        frozen_codex_runtime.run_frozen_internal_command(command)
+    valid = json.dumps({"guard_home": str(tmp_path / "guard"), "home_dir": str(tmp_path)})
+    command = (sys.executable, FROZEN_DAEMON_RECOVER_ARG, valid)
+    monkeypatch.setattr(codex_hook_launch_runtime, "native_launcher_call", lambda _: None)
+    with pytest.raises(ValueError, match="could not validate"):
+        frozen_codex_runtime.run_frozen_internal_command(command)
 
 
 @pytest.mark.parametrize("gate_input", [b"", b"0"])
@@ -202,7 +220,7 @@ def test_frozen_daemon_serve_gate_releases_only_signed_private_command(
     command = frozen_daemon_serve_command(guard_home, home_dir, 4781, executable=sys.executable)
     observed: list[list[str]] = []
     cli_module = ModuleType("codex_plugin_scanner.cli")
-    cli_module.main = lambda argv: observed.append(argv) or 0  # type: ignore[attr-defined]
+    cli_module.__dict__["main"] = lambda argv: observed.append(argv) or 0
     monkeypatch.setitem(sys.modules, "codex_plugin_scanner.cli", cli_module)
     monkeypatch.setattr(frozen_codex_runtime.sys, "stdin", io.BytesIO(b"1"))
 
@@ -259,7 +277,6 @@ def test_frozen_codex_contract_binds_commands_and_roles_to_one_executable(
     assert {path for _role, path in package_paths} == {executable_target}
     assert {role for role, _path in package_paths} == {
         "bridge",
-        "hook_probe",
         "native_receipt",
         "daemon_entrypoint",
         "daemon_manager",
@@ -300,11 +317,7 @@ def test_frozen_codex_install_and_runtime_trust_validate_without_source_files(
     assert state["protection_active"] is True
     assert state["integrity_status"] == "valid"
 
-    config_payload = read_toml_payload(codex_config)
-    hooks = config_payload["hooks"]
-    pre_tool_group = hooks["PreToolUse"][-1]
-    handler = pre_tool_group["hooks"][0]
-    bridge_argv = shlex.split(handler["command"])
+    bridge_argv = _installed_bridge(codex_config)
     bridge_config_json = bridge_argv[2]
     bridge_config = json.loads(bridge_config_json)
 
@@ -338,8 +351,7 @@ def test_frozen_codex_hook_runs_behind_the_durable_native_bridge(
     harness_support.install("codex", context)
 
     assert codex_adapter.codex_native_hook_state(context)["integrity_status"] == "valid"
-    handler = read_toml_payload(codex_config)["hooks"]["PreToolUse"][-1]["hooks"][0]
-    bridge_argv = shlex.split(handler["command"])
+    bridge_argv = _installed_bridge(codex_config)
     invocation = str(Path(sys.executable).resolve(strict=True))
     assert bridge_argv[:2] == [str(runtime), "codex-hook-bridge"]
     assert len(bridge_argv) == 3
@@ -356,7 +368,7 @@ def test_frozen_codex_hook_runs_behind_the_durable_native_bridge(
     )
 
 
-@pytest.mark.parametrize("legacy_roles", [False, True], ids=["current_roles", "legacy_nine_roles"])
+@pytest.mark.parametrize("legacy_roles", [False, True], ids=["current_roles", "legacy_launch_only_roles"])
 def test_retained_frozen_hook_can_be_validated_against_exact_transition_artifact(
     tmp_path,
     frozen_codex_contract,
@@ -373,7 +385,7 @@ def test_retained_frozen_hook_can_be_validated_against_exact_transition_artifact
     candidate.write_bytes(b"isolated candidate frozen artifact fixture")
     candidate.chmod(0o700)
     monkeypatch.setattr(sys, "executable", str(previous))
-    with without_package_roles(monkeypatch, {"hook_probe", "native_receipt"} if legacy_roles else set()):
+    with without_package_roles(monkeypatch, {"native_receipt"} if legacy_roles else set()):
         harness_support.install("codex", context)
     argv = codex_adapter._hook_command_parts(context)
     bridge = json.loads(argv[2])
@@ -392,7 +404,7 @@ def test_retained_frozen_hook_can_be_validated_against_exact_transition_artifact
     with pytest.raises(ValueError, match="executable identity"):
         codex_hook_runtime_trust.validate_codex_hook_launch(**kwargs)
     binding = DaemonArtifactBinding(previous, hashlib.sha256(previous.read_bytes()).hexdigest(), __version__)
-    trusted = frozen_codex_runtime._validate_frozen_codex_hook_launch(**kwargs, expected_artifact=binding)
+    trusted = codex_hook_runtime_trust.validate_codex_hook_launch(**kwargs, expected_artifact=binding)
     assert isinstance(trusted, codex_hook_runtime_trust.TrustedCodexHookLaunch)
     assert config.read_bytes() == before and manifest_path.read_bytes() == before_manifest
     assert sys.executable == str(candidate)  # No process-wide identity override.
@@ -402,10 +414,14 @@ def test_retained_frozen_hook_can_be_validated_against_exact_transition_artifact
         replace(binding, package_version="0.0.0"),
     ):
         with pytest.raises(ValueError, match="transition artifact identity"):
-            frozen_codex_runtime._validate_frozen_codex_hook_launch(**kwargs, expected_artifact=invalid)
+            codex_hook_runtime_trust.validate_codex_hook_launch(**kwargs, expected_artifact=invalid)
     with pytest.raises(ValueError, match="fallback"):
-        frozen_codex_runtime._validate_frozen_codex_hook_launch(
-            **{**kwargs, "fallback_command": [*bridge["fallback_command"], "foreign"]},
+        codex_hook_runtime_trust.validate_codex_hook_launch(
+            manifest_path=bridge["manifest_path"],
+            state_path=bridge["state_path"],
+            fallback_command=[*bridge["fallback_command"], "foreign"],
+            start_command=bridge["start_command"],
+            config_json=argv[2],
             expected_artifact=binding,
         )
     from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
@@ -414,10 +430,10 @@ def test_retained_frozen_hook_can_be_validated_against_exact_transition_artifact
         pytest.raises(CodexHookIntegrityError, match="operation deadline"),
         hook_validation_deadline(time.monotonic() - 1),
     ):
-        frozen_codex_runtime._validate_frozen_codex_hook_launch(**kwargs, expected_artifact=binding)
+        codex_hook_runtime_trust.validate_codex_hook_launch(**kwargs, expected_artifact=binding)
     previous.write_bytes(b"changed frozen artifact")
     with pytest.raises(CodexHookIntegrityError):
-        frozen_codex_runtime._validate_frozen_codex_hook_launch(**kwargs, expected_artifact=binding)
+        codex_hook_runtime_trust.validate_codex_hook_launch(**kwargs, expected_artifact=binding)
 
 
 def test_frozen_runtime_trust_rejects_bridge_command_tampering(
@@ -430,9 +446,7 @@ def test_frozen_runtime_trust_rejects_bridge_command_tampering(
     codex_config.write_text("[features]\ncodex_hooks = true\n", encoding="utf-8")
     harness_support.install("codex", context)
 
-    config_payload = read_toml_payload(codex_config)
-    handler = config_payload["hooks"]["PreToolUse"][-1]["hooks"][0]
-    bridge_argv = shlex.split(handler["command"])
+    bridge_argv = _installed_bridge(codex_config)
     bridge_config_json = bridge_argv[2]
     bridge_config = json.loads(bridge_config_json)
     tampered_fallback = list(bridge_config["fallback_command"])

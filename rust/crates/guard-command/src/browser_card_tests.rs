@@ -382,3 +382,72 @@ fn more_counts_hidden_providers_not_capability_rows() {
     let card = browser_card(&request).expect("card");
     assert_eq!(card.more_provider_findings, 2);
 }
+
+#[test]
+fn a_sign_in_header_read_names_the_headers_not_cookies() {
+    use guard_contracts::{BrowserSensitiveSurfaceV1, BrowserVerbV1};
+    let mut request = first_valid_request();
+    request.action.verb = BrowserVerbV1::CookieRead;
+    request.action.intent = BrowserIntentV1::Privileged;
+    request.action.sensitive_surface_flags = vec![BrowserSensitiveSurfaceV1::Cookies];
+    let cookies = browser_card(&request).expect("card");
+    assert!(
+        cookies.headline.contains("wants to read cookies"),
+        "{}",
+        cookies.headline
+    );
+
+    request
+        .action
+        .sensitive_surface_flags
+        .push(BrowserSensitiveSurfaceV1::AuthHeaders);
+    let headers = browser_card(&request).expect("card");
+    assert!(
+        headers
+            .headline
+            .contains("wants to read cookies or sign-in headers"),
+        "{}",
+        headers.headline
+    );
+    assert_eq!(headers.verb, BrowserVerbV1::CookieRead);
+}
+
+#[test]
+fn a_recording_headline_names_the_page() {
+    use guard_contracts::BrowserVerbV1;
+    let mut request = first_valid_request();
+    request.action.verb = BrowserVerbV1::Record;
+    request.action.intent = BrowserIntentV1::Privileged;
+    let card = browser_card(&request).expect("card");
+    assert!(
+        card.headline.contains("wants to record the browser"),
+        "{}",
+        card.headline
+    );
+}
+
+#[test]
+fn the_element_name_drops_bidi_and_zero_width_characters() {
+    use guard_contracts::BrowserStepKindV1;
+    let mut request = first_valid_request();
+    request.action.step_kind = Some(BrowserStepKindV1::Pay);
+    let mut element = vectors()
+        .iter()
+        .map(self::request)
+        .find_map(|request| request.action.element)
+        .expect("a vector with an element");
+    element.name_preview = Some("Pay\u{202E} \u{200B}now\u{2069}".to_owned());
+    request.action.element = Some(element.clone());
+    let card = browser_card(&request).expect("card");
+    assert_eq!(
+        card.step.expect("step").agent_named.as_deref(),
+        Some("Pay now")
+    );
+    assert_eq!(card.detail.element_preview.as_deref(), Some("Pay now"));
+
+    element.name_preview = Some("\u{202E}\u{200B}".to_owned());
+    request.action.element = Some(element);
+    let card = browser_card(&request).expect("card");
+    assert_eq!(card.step.expect("step").agent_named, None);
+    assert_eq!(card.detail.element_preview, None);
+}

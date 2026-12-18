@@ -58,6 +58,10 @@ fn call_as(
     if let Some(status) = approval_reuse_status {
         args.insert("approval_reuse_status".to_owned(), status);
     }
+    call_with(home, method, args)
+}
+
+fn call_with(home: &std::path::Path, method: &str, args: Map<String, Value>) -> Value {
     let request = GuardStoreRequestV1 {
         schema: GUARD_STORE_REQUEST_SCHEMA.to_owned(),
         request_id: "admitted-call".to_owned(),
@@ -264,4 +268,80 @@ fn recording_a_witness_prunes_expired_ones() {
         call(&home, LOOKUP_METHOD, &fresh, "2026-01-01T01:30:00+00:00"),
         json!(true)
     );
+}
+
+/// An approval the user gave a shell call leaves the shim a host receipt for
+/// that call, once, so the approved call runs on the host rather than in the
+/// box (ADR 0028).
+#[cfg(unix)]
+#[test]
+fn an_approved_shell_call_leaves_the_shim_one_host_receipt() {
+    let home = seeded_home("admitted-shell-receipt");
+    std::fs::create_dir_all(home.join("shell/omp")).unwrap();
+    let mut approved = payload("call-receipt", "make check");
+    approved.insert("cwd".to_owned(), json!(home.to_str().unwrap()));
+    approved.insert("session_id".to_owned(), json!("session-1"));
+    let accepted = Some(json!("accepted"));
+    let take = || {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        crate::shell_receipt::take(&home, "omp", "session-1", &home, "make check", now)
+    };
+    let declined = call_as(
+        &home,
+        "omp",
+        REVIEW_METHOD,
+        &approved,
+        AT,
+        Some(json!("denied")),
+    );
+    assert_ne!(declined, json!(true));
+    assert!(!take(), "a declined review leaves no receipt");
+    let recorded = call_as(&home, "omp", REVIEW_METHOD, &approved, AT, accepted.clone());
+    assert_eq!(recorded, json!(true));
+    assert!(take());
+    call_as(&home, "omp", REVIEW_METHOD, &approved, AT, accepted);
+    assert!(
+        !take(),
+        "a repeated admission of the same call issues no second receipt"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_saved_approval_issues_its_receipt_from_the_relayed_call() {
+    // The saved-approval producer sends only the call's identity as the
+    // witness and the full call beside the relay launch.
+    let home = seeded_home("admitted-relayed-receipt");
+    std::fs::create_dir_all(home.join("shell/omp")).unwrap();
+    let cwd = home.to_str().unwrap().to_owned();
+    let admit = |witness_id: &str, relayed_id: &str| {
+        let mut full = payload(relayed_id, "make check");
+        full.insert("cwd".to_owned(), json!(cwd));
+        full.insert("session_id".to_owned(), json!("session-1"));
+        let args = json!({
+            "harness": "omp",
+            "payload": {"tool_name": "bash", "tool_call_id": witness_id},
+            "now": AT,
+            "approval_reuse_status": "accepted",
+            "relay_call": {"workspace": cwd, "home_dir": cwd, "payload": full},
+        });
+        call_with(&home, REVIEW_METHOD, args.as_object().unwrap().clone())
+    };
+    let take = || {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        crate::shell_receipt::take(&home, "omp", "session-1", &home, "make check", now)
+    };
+    assert_eq!(admit("call-other", "call-relayed"), json!(true));
+    assert!(
+        !take(),
+        "a relayed call that is not the witness issues nothing"
+    );
+    assert_eq!(admit("call-relayed", "call-relayed"), json!(true));
+    assert!(take());
 }

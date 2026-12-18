@@ -30,21 +30,58 @@ struct Input {
     /// `workspace-contained-grant-v1` only: the home a state directory must
     /// sit in; without it no state capability composes.
     home: Option<PathBuf>,
+    /// The Guard home, which no derived root or prompted read may reach.
+    guard_home: Option<PathBuf>,
+    /// Paths the user's own prompts named this session, read-only; each one
+    /// is checked again before it reaches the profile.
+    session_reads: Vec<PathBuf>,
+    /// The directory this session's contained runs share as `$TMPDIR`,
+    /// writable; refused unless it is one `contained_session_tmp` accepts.
+    session_tmp: Option<PathBuf>,
+    /// Contained entry is on: grant the sibling checkouts the workspace's
+    /// manifests depend on by path, read-only. Off, nothing is derived.
+    #[serde(default)]
+    derive_roots: bool,
+    /// `workspace-contained-v1` only: the egress broker's loopback port, the
+    /// one network route a run with a broker session gets.
+    broker_port: Option<u16>,
+    /// Workspace profiles only: `guard-run:<run id>`, written into every
+    /// deny rule so the run's denials can be counted.
+    denial_tag: Option<String>,
+    /// Workspace profiles only: the file the run's box may read, and its
+    /// sibling it may not, so the sink can find every process the box holds
+    /// once the run ends (`workspace_box_marks`).
+    box_marker: Option<PathBuf>,
+    box_sentinel: Option<PathBuf>,
 }
 
 #[path = "collection_links.rs"]
 mod collection_links;
+#[path = "workspace_box_marks.rs"]
+mod workspace_box_marks;
 #[cfg(test)]
 #[path = "workspace_grant_profile_tests.rs"]
 mod workspace_grant_profile_tests;
 #[path = "workspace_profile.rs"]
 pub(super) mod workspace_profile;
 #[cfg(test)]
+#[path = "workspace_profile_approval_escape_tests.rs"]
+mod workspace_profile_approval_escape_tests;
+#[cfg(test)]
+#[path = "workspace_profile_credential_escape_tests.rs"]
+mod workspace_profile_credential_escape_tests;
+#[cfg(test)]
+#[path = "workspace_profile_denial_tag_tests.rs"]
+mod workspace_profile_denial_tag_tests;
+#[cfg(test)]
 #[path = "workspace_profile_ipc_tests.rs"]
 mod workspace_profile_ipc_tests;
 #[cfg(test)]
 #[path = "workspace_profile_loopback_tests.rs"]
 mod workspace_profile_loopback_tests;
+#[cfg(test)]
+#[path = "workspace_profile_session_tests.rs"]
+mod workspace_profile_session_tests;
 #[cfg(test)]
 #[path = "workspace_profile_tests.rs"]
 mod workspace_profile_tests;

@@ -23,11 +23,25 @@ from typing import Any
 import pytest
 
 from codex_plugin_scanner.guard import codex_hook_recovery as recovery
-from codex_plugin_scanner.guard.codex_hook_manifest import PreparedCodexHookPublication
 from codex_plugin_scanner.guard.harness_context import HarnessContext, PreparedHarnessInstall
 from codex_plugin_scanner.guard.native_transition_files import publication
 from codex_plugin_scanner.guard.runtime_transition import TransitionFile
 from tests import codex_install_flow_support as flow
+from tests.codex_hook_publication_helpers import (
+    PreparedCodexHookPublication,
+    load_hook_manifest_baseline,
+    manifest_bindings,
+)
+
+
+def rollback_file_identity(path: Path) -> tuple[int, int, int, int, int] | None:
+    """Observe the native file identity between injected publication steps."""
+    target = Path(os.path.abspath(path.expanduser()))
+    value = publication("identity", target, path=str(target))
+    if value is None:
+        return None
+    assert isinstance(value, list) and len(value) == 5 and all(type(item) is int for item in value)
+    return value[0], value[1], value[2], value[3], value[4]
 
 
 def build_hook_authority_receipt(home: Path, config: Path, *, config_bytes: bytes, manifest_bytes: bytes) -> bytes:
@@ -79,7 +93,6 @@ def stepwise_publish_hooks(
 ) -> dict[str, Any]:
     """``publish_hooks``, one native record op at a time."""
     from codex_plugin_scanner.guard import native_transition_files
-    from codex_plugin_scanner.guard.codex_hook_rollback import rollback_file_identity
     from codex_plugin_scanner.guard.runtime_transition import TransitionError
     from tests.codex_hook_integrity_fixtures import remove_hook_secret_if_unused
 
@@ -181,12 +194,6 @@ def _wire_artifact(artifact: Any) -> dict[str, object]:
 def plan_install(context: HarnessContext, *, enroll: bool) -> _Plan:
     """The runtime's ``install_plan`` over freshly captured sources, as the install op asks it."""
     from codex_plugin_scanner.guard import codex_harness_client as codex
-    from codex_plugin_scanner.guard import codex_hook_self_binding
-    from codex_plugin_scanner.guard.codex_hook_manifest import (
-        PreparedCodexHookPublication,
-        load_hook_manifest_baseline,
-        manifest_bindings,
-    )
     from codex_plugin_scanner.guard.codex_hook_recovery import _snapshot
     from codex_plugin_scanner.guard.shims import shim_interpreter
 
@@ -209,7 +216,7 @@ def plan_install(context: HarnessContext, *, enroll: bool) -> _Plan:
             "create_key": enroll,
         },
         "interpreter": shim_interpreter(),
-        "package_root": str(codex_hook_self_binding.install_package_root()),
+        "package_root": str(codex._installed_package_root()),
     }
     answer = _ask_plan(context, request, spec.guard_home if enroll else None)
     files = tuple(codex._plan_file(item) for item in answer["files"])

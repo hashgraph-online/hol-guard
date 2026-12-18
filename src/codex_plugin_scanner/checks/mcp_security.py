@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..integrations.cisco_mcp_scanner import CiscoMcpScanSummary, run_cisco_mcp_scan
+from ..integrations.cisco_mcp_scanner import (
+    CISCO_MCP_SETUP_GUIDANCE,
+    CiscoMcpScanSummary,
+    run_cisco_mcp_scan,
+    unreadable_config_summary,
+)
 from ..integrations.cisco_skill_scanner import CiscoIntegrationStatus
 from ..models import SEVERITY_ORDER, CheckResult, Finding, ScanOptions, Severity, max_severity
 
@@ -86,7 +92,7 @@ def _availability_check(summary: CiscoMcpScanSummary, mode: str) -> CheckResult:
                 category="security",
                 title="Cisco MCP scanner unavailable",
                 description=summary.message,
-                remediation="Install scanner dependencies or disable the Cisco MCP scan requirement for this run.",
+                remediation=CISCO_MCP_SETUP_GUIDANCE,
                 source="cisco-mcp-scanner",
             ),
         )
@@ -110,7 +116,7 @@ def _availability_check(summary: CiscoMcpScanSummary, mode: str) -> CheckResult:
 
 
 def _findings_check(summary: CiscoMcpScanSummary) -> CheckResult:
-    if summary.status != CiscoIntegrationStatus.ENABLED:
+    if summary.status != CiscoIntegrationStatus.ENABLED and not (summary.skipped_inputs or summary.analyzer_gaps):
         return CheckResult(
             name="No elevated Cisco MCP findings",
             passed=True,
@@ -121,6 +127,17 @@ def _findings_check(summary: CiscoMcpScanSummary) -> CheckResult:
         )
 
     elevated = _elevated_findings(summary.findings)
+    completed = summary.targets_scanned > 0 and not summary.skipped_inputs and not summary.analyzer_gaps
+    if not completed and not elevated:
+        return CheckResult(
+            name="No elevated Cisco MCP findings",
+            passed=False,
+            points=0,
+            max_points=6,
+            message="Cisco did not complete analysis of all MCP inputs.",
+            findings=summary.findings,
+            completed=False,
+        )
     if not elevated:
         if summary.total_findings:
             return CheckResult(
@@ -148,6 +165,7 @@ def _findings_check(summary: CiscoMcpScanSummary) -> CheckResult:
         max_points=6,
         message=f"Elevated Cisco MCP findings detected ({severity.value if severity else 'unknown'}): {titles}",
         findings=summary.findings,
+        completed=completed,
     )
 
 
@@ -187,11 +205,25 @@ def resolve_mcp_security_context(
 ) -> McpSecurityContext:
     """Resolve Cisco MCP security scan context for a plugin directory."""
 
-    selected_config = config_path or plugin_dir / ".mcp.json"
-    if not selected_config.is_file():
-        return McpSecurityContext(summary=None, skip_message="No .mcp.json found.", target_present=False)
-
     scan_options = options or ScanOptions()
+    selected_config = config_path or plugin_dir / ".mcp.json"
+    try:
+        present = stat.S_ISREG(selected_config.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        present = False
+    except OSError:
+        if scan_options.cisco_mcp_scan != "off":
+            return McpSecurityContext(summary=unreadable_config_summary(), target_present=True)
+        # Let the scanner report the same disabled status as for a readable configuration.
+        present = True
+    if not present:
+        if selected_config.suffix != ".py":
+            return McpSecurityContext(summary=None, skip_message="No .mcp.json found.", target_present=False)
+        # An entry detected before the scan disappeared. Preserve the disabled
+        # summary below when the operator explicitly opted out of analysis.
+        if scan_options.cisco_mcp_scan != "off":
+            return McpSecurityContext(summary=unreadable_config_summary(), target_present=True)
+
     if selected_config == plugin_dir / ".mcp.json":
         summary = run_cisco_mcp_scan(plugin_dir, scan_options.cisco_mcp_scan)
     else:

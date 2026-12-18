@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+from codex_plugin_scanner.checks.npm_dependency_scripts import NPM_DEPENDENCY_SCRIPT_CHECK
+from codex_plugin_scanner.checks.operational_security import NPM_INSTALL_SCRIPT_CHECK
 from codex_plugin_scanner.cli import format_json, format_text
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.scanner import scan_plugin
@@ -44,7 +46,11 @@ def test_json_output_is_parseable():
     assert parsed["score"] == EXPECTED_GOOD_PLUGIN_SCORE
     assert len(parsed["categories"]) == 7
     total_checks = sum(len(c["checks"]) for c in parsed["categories"])
-    assert total_checks == 39
+    assert total_checks == 41
+    operational = next(c for c in parsed["categories"] if c["name"] == "Operational Security")
+    operational_names = [check["name"] for check in operational["checks"]]
+    assert operational_names.count(NPM_INSTALL_SCRIPT_CHECK) == 1
+    assert operational_names.count(NPM_DEPENDENCY_SCRIPT_CHECK) == 1
 
 
 def test_text_output_is_readable():

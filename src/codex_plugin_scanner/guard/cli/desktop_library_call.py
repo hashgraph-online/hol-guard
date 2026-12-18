@@ -29,6 +29,12 @@ from ..library_call_deadline import LIBRARY_CALL_DEADLINE
 
 # The native daemon sends at most this much: a request body plus its routing.
 _REQUEST_LIMIT_BYTES = 2_200_000
+# A receipt and its activity can each reach the writer's own request limit.
+_EVIDENCE_REQUEST_LIMIT_BYTES = 8 * 1024 * 1024 + 12288
+_EVIDENCE_SUBMISSION = re.compile(
+    rb'^\{"id":\d{1,20},(?:"expires_in_ms":\d{1,9},"accept_hook_evidence":true,)?'
+    rb'"call":"hook\.dispatch_evidence","args":'
+)
 # How many resident calls may run at once; the rest wait in order for a worker.
 _RESIDENT_CALL_LIMIT = 32
 # Call bytes read but not yet started. Past this the read loop waits for the
@@ -36,6 +42,8 @@ _RESIDENT_CALL_LIMIT = 32
 # bound; the daemon bounds its own side and replaces a process that stalls.
 _QUEUED_LIMIT_BYTES = 64 * 1024 * 1024
 _EXPIRES_IN = re.compile(rb'"expires_in_ms":(\d{1,9})[,}]')
+# These handlers share the same hook worker and its writer in `routes.hook_calls`.
+_EVIDENCE_CALLS = ("hook.review", "hook.codex_live_decision", "hook.codex_live_prepared")
 
 
 def run_library_call(guard_home: Path) -> int:
@@ -73,15 +81,51 @@ def answer_line(guard_home: Path, request: bytes) -> bytes:
 
     # As in run_library_call: the store this call opens needs the runtime status.
     wait_for_early_runtime_status()
-    result = run(guard_home, request)
     try:
-        call_id = json.loads(request.decode("utf-8")).get("id")
+        envelope = json.loads(request.decode("utf-8"))
+        call_id = envelope.get("id")
     except (UnicodeDecodeError, ValueError, AttributeError, RecursionError):
+        envelope = {}
         call_id = None
+    call = envelope.get("call")
+    args = envelope.get("args")
+    effects: list[dict[str, object]] = []
+    if call == "hook.dispatch_evidence" and isinstance(args, dict):
+        from ..resident_evidence_dispatch import submit_dispatched_evidence
+
+        submit_dispatched_evidence(guard_home, args)
+        result = {"ok": None}
+    elif call == "hook.recover_evidence_store" and isinstance(args, dict):
+        from ..resident_evidence_dispatch import recover_dispatched_store
+
+        result = {"ok": recover_dispatched_store(guard_home, args)}
+    elif envelope.get("accept_hook_evidence") is True and call in _EVIDENCE_CALLS:
+        from ..resident_evidence_dispatch import HOOK_EVIDENCE_EFFECTS
+
+        token = HOOK_EVIDENCE_EFFECTS.set((effects, envelope.get("accept_edge_facts") == "fields-v1"))
+        try:
+            result = run(guard_home, request)
+        finally:
+            HOOK_EVIDENCE_EFFECTS.reset(token)
+    else:
+        result = run(guard_home, request)
     if isinstance(call_id, int) and not isinstance(call_id, bool):
         result = {"id": call_id, **result}
     line = json.dumps(result, separators=(",", ":"), default=str) + "\n"
-    return line.encode("utf-8")
+    if not effects:
+        return line.encode("utf-8")
+    frames: list[bytes] = []
+    for effect in effects:
+        try:
+            frame = json.dumps({"hook_evidence": effect}, separators=(",", ":"), ensure_ascii=False, default=str)
+            encoded = frame.encode("utf-8", errors="backslashreplace") + b"\n"
+        except (TypeError, ValueError, RecursionError):
+            # Evidence encoding must not replace the already settled reply.
+            continue
+        if len(encoded) <= _EVIDENCE_REQUEST_LIMIT_BYTES:
+            frames.append(encoded)
+    frames.append(line.encode("utf-8"))
+    return b"".join(frames)
 
 
 def _worker_failure_line(request: bytes) -> bytes:
@@ -175,7 +219,8 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
         request = read_line()
         if not request:
             break
-        if len(request) > _REQUEST_LIMIT_BYTES and not request.endswith(b"\n"):
+        limit = _EVIDENCE_REQUEST_LIMIT_BYTES if _EVIDENCE_SUBMISSION.match(request) else _REQUEST_LIMIT_BYTES
+        if len(request) > limit:
             # The daemon never sends a line this long; the stream is not one
             # this loop can stay in step with.
             status = 2
@@ -215,7 +260,7 @@ def serve_library_calls(guard_home: Path) -> int:
     writer = BackgroundLogWriter(guard_home)
     install_sink(writer.error, notice=writer.notice)
     try:
-        return serve_lines(guard_home, lambda: source.readline(_REQUEST_LIMIT_BYTES + 1), _write)
+        return serve_lines(guard_home, lambda: source.readline(_EVIDENCE_REQUEST_LIMIT_BYTES + 1), _write)
     finally:
         release_sink(writer.error)
         _ = writer.close()

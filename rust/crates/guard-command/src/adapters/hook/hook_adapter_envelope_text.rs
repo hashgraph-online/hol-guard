@@ -109,25 +109,29 @@ const HOOK_EVENT_NAME_MAP: &[(&str, &str)] = &[
     ("permissionrequestv2", "PermissionRequest"),
 ];
 
-pub fn hook_event_name(payload: &OMap) -> String {
-    for key in [
+fn payload_event(payload: &OMap) -> Option<&str> {
+    [
         "event",
         "eventName",
         "hook_event_name",
         "hookEventName",
         "hook_name",
         "hookName",
-    ] {
-        if let Some(text) = payload.get(key).and_then(OValue::non_blank_str) {
-            let stripped = py_strip(text);
-            let lowered = py_lower(stripped);
-            return HOOK_EVENT_NAME_MAP
-                .iter()
-                .find(|(alias, _)| *alias == lowered)
-                .map_or_else(|| stripped.to_owned(), |(_, name)| (*name).to_owned());
-        }
-    }
-    "PreToolUse".to_owned()
+    ]
+    .into_iter()
+    .find_map(|key| payload.get(key).and_then(OValue::non_blank_str))
+}
+
+pub fn hook_event_name(payload: &OMap) -> String {
+    let Some(text) = payload_event(payload) else {
+        return "PreToolUse".to_owned();
+    };
+    let stripped = py_strip(text);
+    let lowered = py_lower(stripped);
+    HOOK_EVENT_NAME_MAP
+        .iter()
+        .find(|(alias, _)| *alias == lowered)
+        .map_or_else(|| stripped.to_owned(), |(_, name)| (*name).to_owned())
 }
 
 /// `_prompt_value`: the first non-blank string (unstripped).
@@ -451,24 +455,8 @@ pub fn normalized_secret_key(key: &str) -> String {
 /// `_payload_with_default_event`.
 pub fn payload_with_default_event(payload: &OMap, event_name: &str) -> OMap {
     let mut normalized = payload.clone();
-    if py_strip(event_name).is_empty() {
+    if py_strip(event_name).is_empty() || payload_event(payload).is_some() {
         return normalized;
-    }
-    for key in [
-        "event",
-        "eventName",
-        "hook_event_name",
-        "hookEventName",
-        "hook_name",
-        "hookName",
-    ] {
-        if normalized
-            .get(key)
-            .and_then(OValue::non_blank_str)
-            .is_some()
-        {
-            return normalized;
-        }
     }
     normalized.insert("hook_event_name", OValue::str(event_name));
     normalized

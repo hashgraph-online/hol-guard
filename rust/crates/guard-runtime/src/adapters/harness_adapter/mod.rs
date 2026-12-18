@@ -31,6 +31,9 @@ mod claude;
 mod claude_argv;
 mod claude_install_target;
 mod claude_install_target_text;
+mod claude_live_refresh;
+mod claude_sandbox_exclusion;
+pub(crate) mod claude_session_start_owned;
 mod claude_settings;
 mod cline;
 mod cline_apply;
@@ -147,6 +150,7 @@ mod proxy_launch;
 mod qoder;
 mod settings_hooks;
 mod setup_detection;
+mod shim_launcher_env;
 mod shim_profile;
 mod shim_remove;
 mod shims_apply;
@@ -161,11 +165,13 @@ mod zcode;
 mod zcode_desktop_keys;
 mod zcode_presence;
 
+pub(crate) use claude_live_refresh::{LiveRefresh, RefreshResult};
 pub(crate) use codex_repair_verify::{verify_captured, Verdict};
 
 #[cfg(test)]
 #[path = "codex_owners_tests.rs"]
 mod codex_owners_tests;
+mod shell_shim_wiring;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
@@ -419,9 +425,9 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
 
 fn route(spec: &Spec, op: &str, ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     match spec.harness {
-        "gemini" | "antigravity" => simple::dispatch(spec, op, ctx, fields),
+        "antigravity" => simple::dispatch(spec, op, ctx, fields),
         "kimi" => kimi::dispatch(spec, op, ctx, fields),
-        "devin" | "muse" => settings_hooks::dispatch(spec, op, ctx, fields),
+        "devin" | "muse" | "gemini" => settings_hooks::dispatch(spec, op, ctx, fields),
         "openclaw" => openclaw::dispatch(spec, op, ctx, fields),
         "paseo" => paseo::dispatch(spec, op, ctx, fields),
         "grok" => grok::dispatch(spec, op, ctx, fields),

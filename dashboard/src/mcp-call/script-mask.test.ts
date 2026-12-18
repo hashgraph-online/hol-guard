@@ -1,4 +1,4 @@
-import { MASKED_VALUE, maskScriptSecrets } from "./script-mask";
+import { MASKED_VALUE, maskProseSecrets, maskScriptSecrets } from "./script-mask";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) {
@@ -116,4 +116,35 @@ const chainShown = maskScriptSecrets(`()=>${chain}(document.cookie)`);
 assert(chainShown.includes(chain) && !chainShown.includes(MASKED_VALUE), "T-SMK 14: a called chain stays visible");
 assert(maskScriptSecrets(`const t = "${chain}";`).includes(MASKED_VALUE), "T-SMK 14b: the same chain as a value is hidden");
 
+// T-SMK-15: in plain language a key that starts with two slashes is hidden, and a web address is not.
+const slashed = `//${"aB3/".repeat(9)}xY`;
+for (const before of ['key "', "key (", "key=", "a,", "", "key:"]) {
+  const shown = maskProseSecrets(`${before}${slashed} now`);
+  assert(shown === `${before}${MASKED_VALUE} now`, `T-SMK 15: a key after ${JSON.stringify(before)} is hidden`);
+}
+const address = `https:${slashed}`;
+assert(maskProseSecrets(address).startsWith("https://aB3/"), "T-SMK 15b: a web address keeps its host");
+const account = maskProseSecrets(`"//${"aB3".repeat(12)}xY:${"p".repeat(6)}@host.test/"`);
+assert(account === `"//${MASKED_VALUE}@host.test/"`, "T-SMK 15c: user info before a host is hidden whole");
+
+// T-SMK-16: in plain language a template with a slash in the user info is hidden with it.
+const templated = maskProseSecrets("open https://user:${env/NAME}@host.test/path");
+assert(templated === `open https://${MASKED_VALUE}@host.test/path`, "T-SMK 16: the user info is hidden whole");
+assert(
+  maskScriptSecrets("`https://user:${env/NAME}@host.test/path`").includes("${env/NAME}"),
+  "T-SMK 16b: a template in a script stays visible",
+);
+const templateStarted = Date.now();
+maskProseSecrets(`https://${"${".repeat(50000)}`);
+assert(Date.now() - templateStarted < 2000, "T-SMK 16c: unclosed templates stay fast");
+
+const templateKey = "a1B2c3D4".repeat(3);
+assert(
+  !maskProseSecrets("open https://${a/" + templateKey + "}/x").includes(templateKey),
+  "T-SMK 17: a key inside a host placeholder stays hidden",
+);
+assert(
+  maskProseSecrets("Open //demo:shortpass@host.test/path") === `Open //${MASKED_VALUE}@host.test/path`,
+  "T-SMK 18: protocol-relative credentials after prose whitespace stay hidden",
+);
 console.log("script-mask tests passed");

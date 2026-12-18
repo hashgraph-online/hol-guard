@@ -16,12 +16,14 @@ enum Phase {
     Retrying,
     Accepted,
     Acknowledged,
+    PeerVerified,
     Expired,
     Stale,
 }
 
 enum PhaseObservation {
     Relay(Phase),
+    Acknowledgment(Option<String>),
     MissingAfterExpiry,
     ExpiredBeforeFirstTransport,
 }
@@ -80,9 +82,30 @@ pub(in crate::agent_network_local) fn pending_sends(state: &State, network_id: &
                 "approved"
             };
             json!({"message_id":entry.envelope.message_id,"state":state,
+                "can_cancel":entry.phase == Phase::Approved,
+                "expires_at":entry.envelope.expires_at,
                 "recipient_uaid":entry.recipient_uaid,"binding":entry.binding})
         })
         .collect()
+}
+
+pub(in crate::agent_network_local) fn cancel_unsent(
+    home: &Path,
+    digest: &str,
+) -> Result<(), &'static str> {
+    let _lock = NETWORK_STATE_LOCK
+        .lock()
+        .map_err(|_| "network_state_unavailable")?;
+    let mut state = load(home);
+    let entry = state
+        .context_dispatches
+        .iter_mut()
+        .find(|item| item.binding.effect_digest == digest && item.phase == Phase::Approved)
+        .ok_or("network_context_cancel_conflict")?;
+    // Keep the spent binding so replay cannot recreate the approval. The journal
+    // rejects a stale writer if another process started transport first.
+    entry.phase = Phase::Stale;
+    save(home, &state)
 }
 
 fn current_routing<'a>(
@@ -102,16 +125,24 @@ pub(crate) fn approve_context_envelope(
     home: &Path,
     workspace_id: &str,
     policy_generation: u64,
+    reviewed_recipient: &str,
     envelope: AgentNetworkCiphertextEnvelopeV1,
 ) -> Result<Value, &'static str> {
     gate(home).map_err(|_| "network_disabled")?;
-    approve_context_envelope_enabled(home, workspace_id, policy_generation, envelope)
+    approve_context_envelope_enabled(
+        home,
+        workspace_id,
+        policy_generation,
+        reviewed_recipient,
+        envelope,
+    )
 }
 
 fn approve_context_envelope_enabled(
     home: &Path,
     workspace_id: &str,
     policy_generation: u64,
+    reviewed_recipient: &str,
     envelope: AgentNetworkCiphertextEnvelopeV1,
 ) -> Result<Value, &'static str> {
     if envelope.validate().is_err()
@@ -140,8 +171,15 @@ fn approve_context_envelope_enabled(
     }
     let (runtime_id, recipient_uaid) =
         current_routing(&state, &envelope).ok_or("network_context_recipient_route_unavailable")?;
+    // A route can change without rotating the MLS key or advancing the epoch.
+    if reviewed_recipient != recipient_uaid {
+        return Err("network_context_approval_stale");
+    }
     let grant = load_grant(home, &json!({"runtime_id":runtime_id}))
         .map_err(|_| "network_context_grant_unavailable")?;
+    if !super::membership_outbox::valid_peer_address(&grant, recipient_uaid) {
+        return Err("network_context_recipient_route_unavailable");
+    }
     let mut effect = Sha256::new();
     effect.update(b"hol-network-context-dispatch/v1\0");
     effect.update(workspace_id.as_bytes());
@@ -221,7 +259,10 @@ fn dispatch_context_enabled(
     home: &Path,
     policy_generation: impl FnOnce() -> Result<u64, &'static str>,
     binding: &AgentNetworkApprovalBindingV1,
-    receipt: impl FnOnce(&PairedGrant, &ContextDispatch) -> Result<Option<String>, &'static str>,
+    receipt: impl FnOnce(
+        &PairedGrant,
+        &ContextDispatch,
+    ) -> Result<Option<super::membership_outbox::DeliveryReceipt>, &'static str>,
     submit: impl FnOnce(&PairedGrant, &ContextDispatch) -> Result<Option<String>, &'static str>,
 ) -> Result<Value, &'static str> {
     let lock = NETWORK_STATE_LOCK
@@ -233,7 +274,10 @@ fn dispatch_context_enabled(
         .iter()
         .find(|entry| &entry.binding == binding)
         .ok_or("network_context_approval_required")?;
-    if matches!(entry.phase, Phase::Acknowledged | Phase::Expired) {
+    if matches!(
+        entry.phase,
+        Phase::PeerVerified | Phase::Acknowledged | Phase::Expired
+    ) {
         return Ok(dispatch_status(entry));
     }
     drop(lock);
@@ -241,8 +285,13 @@ fn dispatch_context_enabled(
     // after policy or membership changes can still observe prior delivery.
     let grant = load_grant(home, &json!({"runtime_id":entry.runtime_id}))
         .map_err(|_| "network_context_grant_unavailable")?;
-    if let Some(status) = receipt(&grant, entry)? {
-        return save_phase(home, binding, PhaseObservation::Relay(relay_phase(&status)));
+    if let Some(receipt) = receipt(&grant, entry)? {
+        let observation = if receipt.state == "acknowledged" {
+            PhaseObservation::Acknowledgment(receipt.peer_signature)
+        } else {
+            PhaseObservation::Relay(relay_phase(&receipt.state))
+        };
+        return save_phase(home, binding, observation);
     }
     if !not_expired(&entry.envelope.expires_at) {
         return save_phase(home, binding, PhaseObservation::MissingAfterExpiry);
@@ -263,7 +312,9 @@ fn dispatch_context_enabled(
         .ok_or("network_context_approval_required")?;
     let entry = &state.context_dispatches[index];
     match entry.phase {
-        Phase::Acknowledged | Phase::Expired => return Ok(dispatch_status(entry)),
+        Phase::PeerVerified | Phase::Acknowledged | Phase::Expired => {
+            return Ok(dispatch_status(entry))
+        }
         Phase::Accepted => return Err("network_context_delivery_pending"),
         Phase::Stale => return Err("network_context_approval_stale"),
         Phase::Approved | Phase::Submitting | Phase::Retrying => {}
@@ -307,6 +358,7 @@ fn check_send_approval(
     grant: &PairedGrant,
 ) -> Result<(), &'static str> {
     if generation != entry.binding.policy_generation
+        || !super::membership_outbox::valid_peer_address(grant, &entry.recipient_uaid)
         || current_routing(state, &entry.envelope)
             != Some((entry.runtime_id.as_str(), entry.recipient_uaid.as_str()))
     {
@@ -343,12 +395,19 @@ fn save_phase(
         .lock()
         .map_err(|_| "network_state_unavailable")?;
     let mut latest = load(home);
-    let entry = latest
+    let index = latest
         .context_dispatches
-        .iter_mut()
-        .find(|entry| &entry.binding == binding)
+        .iter()
+        .position(|entry| &entry.binding == binding)
         .ok_or("network_context_approval_required")?;
+    let entry = &latest.context_dispatches[index];
     let phase = match observation {
+        PhaseObservation::Acknowledgment(Some(proof))
+            if super::super::context::verifies_delivery(&latest, &entry.envelope, &proof) =>
+        {
+            Phase::PeerVerified
+        }
+        PhaseObservation::Acknowledgment(_) => Phase::Acknowledged,
         PhaseObservation::Relay(phase) => phase,
         PhaseObservation::ExpiredBeforeFirstTransport if entry.phase == Phase::Submitting => {
             Phase::Expired
@@ -359,13 +418,16 @@ fn save_phase(
                 Phase::Submitting | Phase::Retrying => {
                     return Err("network_context_delivery_pending")
                 }
-                Phase::Accepted | Phase::Acknowledged | Phase::Expired => {
+                Phase::Accepted | Phase::PeerVerified | Phase::Acknowledged | Phase::Expired => {
                     return Ok(dispatch_status(entry));
                 }
             }
         }
     };
-    if phase == Phase::Acknowledged || !matches!(entry.phase, Phase::Acknowledged | Phase::Expired)
+    let entry = &mut latest.context_dispatches[index];
+    if entry.phase != Phase::PeerVerified
+        && (matches!(phase, Phase::PeerVerified | Phase::Acknowledged)
+            || !matches!(entry.phase, Phase::Acknowledged | Phase::Expired))
     {
         entry.phase = phase;
     }
@@ -375,279 +437,4 @@ fn save_phase(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::agent_network_local::context::prepare_context_envelope;
-    use crate::agent_network_local::core::create_enabled;
-    use crate::agent_network_mls::LocalMlsMember;
-
-    #[test]
-    fn context_hooks_spend_only_the_exact_current_policy_approval() {
-        let home = tempfile::tempdir().unwrap();
-        let (_, created) = create_enabled(home.path(), &json!({"display_name":"Relay"}));
-        let network = created["network_id"].as_str().unwrap();
-        let mut state = load(home.path());
-        let mut group = restore_group(&state, network).unwrap();
-        let peer = LocalMlsMember::new(b"relay-peer").unwrap();
-        group
-            .add_member(peer.key_package().unwrap().key_package())
-            .unwrap();
-        state.networks[0].mls_snapshot = Some(encode(&group.snapshot().unwrap()));
-        let runtime_id = "368d96d2-ae26-44f9-a97d-18948313609d";
-        state.networks[0].membership_routing = Some(
-            serde_json::from_value(json!({
-                "runtime_id":runtime_id,
-                "recipients":[{"recipient_key_id":"relay-peer","recipient_uaid":"uaid:aid:peer"}],
-            }))
-            .unwrap(),
-        );
-        save(home.path(), &state).unwrap();
-        super::super::store_grant(
-            &mut EncryptedFileSecretStore::new(home.path()),
-            &PairedGrant {
-                grant_id: "31b9e8e1-f40d-465e-be33-503820b987c1".into(),
-                runtime_id: runtime_id.into(),
-                token: format!("hol_agt_{}", "A".repeat(43)),
-                scopes: vec!["network:relay".into()],
-                expires_at: "2099-01-01T00:00:00Z".into(),
-                relay_uaid: None,
-            },
-        )
-        .unwrap();
-        let ciphertext = group.encrypt(b"opaque-data").unwrap();
-        let envelope = prepare_context_envelope(
-            network,
-            &state.device_key_id,
-            "relay-peer".into(),
-            &group,
-            &ciphertext,
-        )
-        .unwrap();
-        let approved =
-            approve_context_envelope_enabled(home.path(), "workspace-1", 4, envelope.clone())
-                .unwrap();
-        let binding: AgentNetworkApprovalBindingV1 =
-            serde_json::from_value(approved["binding"].clone()).unwrap();
-        let restored = load(home.path());
-        assert!(pending_sends(&restored, "another-network").is_empty());
-        assert_eq!(
-            pending_sends(&restored, network),
-            vec![json!({"message_id":envelope.message_id,"state":"approved",
-                "recipient_uaid":"uaid:aid:peer","binding":binding})]
-        );
-        let no_send = |_: &PairedGrant, _: &ContextDispatch| panic!("approval should not be used");
-        let no_receipt = |_: &PairedGrant, _: &ContextDispatch| Ok(None);
-        let no_policy = || panic!("receipt lookup must not check the dispatch policy");
-        let mut changed = binding.clone();
-        changed.effect_digest = "a".repeat(64);
-        assert_eq!(
-            dispatch_context_enabled(home.path(), no_policy, &changed, no_receipt, no_send),
-            Err("network_context_approval_required")
-        );
-        let accepted = dispatch_context_enabled(
-            home.path(),
-            || Ok(4),
-            &binding,
-            no_receipt,
-            |_, entry| {
-                assert_eq!(entry.envelope, envelope);
-                Ok(Some("accepted".into()))
-            },
-        )
-        .unwrap();
-        assert_eq!(accepted["state"], "accepted");
-        assert_eq!(
-            pending_sends(&load(home.path()), network)[0]["state"],
-            "accepted"
-        );
-
-        let stale_envelope = prepare_context_envelope(
-            network,
-            &state.device_key_id,
-            "relay-peer".into(),
-            &group,
-            &ciphertext,
-        )
-        .unwrap();
-        let stale = approve_context_envelope_enabled(home.path(), "workspace-1", 4, stale_envelope)
-            .unwrap();
-        let stale_binding = serde_json::from_value(stale["binding"].clone()).unwrap();
-        assert_eq!(
-            dispatch_context_enabled(home.path(), || Ok(5), &stale_binding, no_receipt, no_send),
-            Err("network_context_approval_stale")
-        );
-        assert_eq!(pending_sends(&load(home.path()), network).len(), 1);
-
-        let uncertain_envelope = prepare_context_envelope(
-            network,
-            &state.device_key_id,
-            "relay-peer".into(),
-            &group,
-            &ciphertext,
-        )
-        .unwrap();
-        let uncertain =
-            approve_context_envelope_enabled(home.path(), "workspace-1", 4, uncertain_envelope)
-                .unwrap();
-        let uncertain_binding = serde_json::from_value(uncertain["binding"].clone()).unwrap();
-        assert_eq!(
-            dispatch_context_enabled(
-                home.path(),
-                || Ok(4),
-                &uncertain_binding,
-                no_receipt,
-                |_, _| {
-                    assert_eq!(pending_sends(&load(home.path()), network).len(), 2);
-                    assert_eq!(
-                        dispatch_context_enabled(
-                            home.path(),
-                            || Ok(4),
-                            &uncertain_binding,
-                            no_receipt,
-                            |_, _| Err("network_context_delivery_pending"),
-                        ),
-                        Err("network_context_delivery_pending")
-                    );
-                    Ok(None)
-                }
-            ),
-            Err("network_context_delivery_pending")
-        );
-        assert_eq!(
-            dispatch_context_enabled(
-                home.path(),
-                || Ok(5),
-                &uncertain_binding,
-                no_receipt,
-                no_send
-            ),
-            Err("network_context_delivery_pending")
-        );
-        assert_eq!(pending_sends(&load(home.path()), network).len(), 2);
-
-        let mut latest = load(home.path());
-        let inflight = latest
-            .context_dispatches
-            .iter_mut()
-            .find(|entry| entry.binding == uncertain_binding)
-            .unwrap();
-        let now = chrono::Utc::now();
-        inflight.envelope.expires_at = (now - chrono::TimeDelta::seconds(1)).to_rfc3339();
-        assert!(!retain_for_receipt(
-            inflight,
-            now + RECEIPT_RECONCILIATION_GRACE
-        ));
-        save(home.path(), &latest).unwrap();
-        let next_envelope = prepare_context_envelope(
-            network,
-            &state.device_key_id,
-            "relay-peer".into(),
-            &group,
-            &ciphertext,
-        )
-        .unwrap();
-        let next =
-            approve_context_envelope_enabled(home.path(), "workspace-1", 4, next_envelope).unwrap();
-        let next_binding = serde_json::from_value(next["binding"].clone()).unwrap();
-        assert_eq!(pending_sends(&load(home.path()), network).len(), 3);
-        assert_eq!(
-            dispatch_context_enabled(
-                home.path(),
-                no_policy,
-                &uncertain_binding,
-                no_receipt,
-                no_send
-            ),
-            Err("network_context_delivery_pending")
-        );
-        let raced = dispatch_context_enabled(
-            home.path(),
-            no_policy,
-            &uncertain_binding,
-            |_, _| {
-                save_phase(
-                    home.path(),
-                    &uncertain_binding,
-                    PhaseObservation::Relay(Phase::Accepted),
-                )?;
-                Ok(None)
-            },
-            no_send,
-        )
-        .unwrap();
-        assert_eq!(raced["state"], "accepted");
-        let expired = dispatch_context_enabled(
-            home.path(),
-            || Ok(4),
-            &next_binding,
-            no_receipt,
-            |_, _| Ok(None),
-        )
-        .unwrap();
-        assert_eq!(expired["state"], "expired");
-        assert_eq!(
-            dispatch_context_enabled(home.path(), no_policy, &next_binding, no_receipt, no_send)
-                .unwrap(),
-            expired
-        );
-        let reconciled = dispatch_context_enabled(
-            home.path(),
-            no_policy,
-            &uncertain_binding,
-            |_, _| Ok(Some("acknowledged".into())),
-            no_send,
-        )
-        .unwrap();
-        assert_eq!(reconciled["state"], "acknowledged");
-
-        let mut latest = load(home.path());
-        let stale = latest
-            .context_dispatches
-            .iter_mut()
-            .find(|entry| entry.binding == stale_binding)
-            .unwrap();
-        stale.envelope.expires_at = "2000-01-01T00:00:00Z".into();
-        save(home.path(), &latest).unwrap();
-        assert_eq!(
-            dispatch_context_enabled(
-                home.path(),
-                no_policy,
-                &stale_binding,
-                |_, _| Err("network_context_delivery_pending"),
-                no_send
-            ),
-            Err("network_context_delivery_pending")
-        );
-        let recovered = dispatch_context_enabled(
-            home.path(),
-            no_policy,
-            &stale_binding,
-            |_, _| Ok(Some("acknowledged".into())),
-            no_send,
-        )
-        .unwrap();
-        assert_eq!(recovered["state"], "acknowledged");
-
-        latest = load(home.path());
-        latest.networks[0].membership_routing = None;
-        save(home.path(), &latest).unwrap();
-        let acknowledged = dispatch_context_enabled(
-            home.path(),
-            no_policy,
-            &binding,
-            |_, entry| {
-                assert_eq!(entry.envelope, envelope);
-                Ok(Some("acknowledged".into()))
-            },
-            no_send,
-        )
-        .unwrap();
-        assert_eq!(acknowledged["state"], "acknowledged");
-        assert!(pending_sends(&load(home.path()), network).is_empty());
-        assert_eq!(
-            dispatch_context_enabled(home.path(), no_policy, &binding, no_receipt, no_send)
-                .unwrap(),
-            acknowledged
-        );
-    }
-}
+mod tests;

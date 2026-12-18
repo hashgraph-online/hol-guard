@@ -272,22 +272,28 @@ def test_cli_hook_authority_uses_a_settled_native_direct_answer_without_worker(
     assert response["guard_transition_observation"] == {"kind": "fixture"}
 
 
+@pytest.mark.parametrize("worker_route", [None, "hook_review"])
 def test_cli_hook_authority_keeps_deferred_reviews_on_the_worker_path(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    worker_route: str | None,
 ) -> None:
     class Worker:
         def __init__(self, **_kwargs: object) -> None:
             pass
 
-        def review_http_payload(self, **_kwargs: object) -> dict[str, object]:
+        def review_http_payload(self, **kwargs: object) -> dict[str, object]:
+            assert kwargs["worker_route"] == worker_route
             return {"policy_action": "review", "approval_queued": True}
 
         def close(self) -> None:
             pass
 
     monkeypatch.setattr(commands_hook_native_authority, "HookWorker", Worker)
-    monkeypatch.setattr(commands_hook_native_authority, "native_hook_direct", lambda **_kwargs: {"outcome": "defer"})
+    deferred = {"outcome": "defer"}
+    if worker_route is not None:
+        deferred["worker_route"] = worker_route
+    monkeypatch.setattr(commands_hook_native_authority, "native_hook_direct", lambda **_kwargs: deferred)
 
     response = commands_hook_native_authority.try_native_hook_authority(
         payload={"hook_event_name": "PreToolUse", "tool_input": {"command": "printf fixture"}},
@@ -419,50 +425,6 @@ def test_supported_cli_pretool_worker_exception_points_stderr_at_the_guard_log(
     assert "Guard daemon log" in message
     assert "worker fixture failure" not in message
     assert records[0].exc_info is None
-
-
-def test_cli_frames_raw_payload_before_harness_normalization(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    raw_payload: dict[str, object] = {
-        "event": "beforeShellExecution",
-        "command": "npm test",
-        "toolInput": {"command": "npm test"},
-    }
-    context = HarnessContext(tmp_path / "home", tmp_path / "workspace", tmp_path / "guard-home")
-    store = GuardStore(context.guard_home)
-    config = GuardConfig(guard_home=context.guard_home, workspace=context.workspace_dir)
-    args = argparse.Namespace(harness="cursor", runtime_harness=None, event_file=None, json=True)
-    seen: dict[str, object] = {}
-
-    monkeypatch.setattr(commands_hook, "_require_guard_context", lambda _value: context)
-    monkeypatch.setattr(commands_hook, "_require_guard_store", lambda _value: store)
-    monkeypatch.setattr(commands_hook, "_require_guard_config", lambda _value: config)
-
-    def load_payload(*_args: object, **kwargs: object) -> dict[str, object]:
-        assert kwargs["normalize"] is False
-        return raw_payload
-
-    def route_native(*_args: object, **kwargs: object) -> int:
-        seen["payload"] = kwargs["payload"]
-        return 17
-
-    monkeypatch.setattr(commands_hook, "_load_hook_payload", load_payload)
-    monkeypatch.setattr(commands_hook, "route_native_hook", route_native)
-
-    result = commands_hook._run_guard_hook_command(
-        args,
-        guard_home=context.guard_home,
-        workspace=context.workspace_dir,
-        context=context,
-        store=store,
-        config=config,
-        input_text='{"event":"beforeShellExecution"}',
-    )
-
-    assert result == 17
-    assert seen == {"payload": raw_payload}
 
 
 def test_cli_native_route_keeps_referenced_duplicate_bytes_opaque(

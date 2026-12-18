@@ -17,12 +17,12 @@ use std::time::Instant;
 #[path = "edge_identity.rs"]
 mod edge_identity;
 use edge_identity::{
-    canonical_identity_digest, request_id_is_safe, request_payload_identity, MAX_EVENT_BYTES,
-    MAX_HARNESS_BYTES, MAX_PATH_BYTES,
+    canonical_identity_digest, request_id_is_safe, MAX_EVENT_BYTES, MAX_HARNESS_BYTES,
+    MAX_PATH_BYTES,
 };
 pub(crate) use edge_identity::{
-    policy_generation_matches, review_anchor_digest, session_identity_keys, stable_policy_identity,
-    REQUEST_BINDING_FEATURE,
+    policy_generation_matches, request_payload_identity, review_anchor_digest,
+    session_identity_keys, stable_policy_identity, REQUEST_BINDING_FEATURE,
 };
 #[path = "edge_containment.rs"]
 mod edge_containment;
@@ -444,12 +444,12 @@ fn evaluate_validated_envelope<Lease>(
     let mut edge = GuardHookEdgeResultV2 {
         exact_command_block: None,
         review_evidence,
-        // Every edge carries its route so no hook asks again; only PreToolUse is routed.
         containment_route: Some(edge_route(&event_name, &result, recording_only)),
         containment_rewrite: None,
         local_cli_rule,
         receipt_recorded: false,
         activity_recorded: false,
+        post_tool_discovery_recorded: false,
         transition_hook_observation: crate::transition_hook_observation::observe(
             &envelope.raw_payload,
             &receipt_value,

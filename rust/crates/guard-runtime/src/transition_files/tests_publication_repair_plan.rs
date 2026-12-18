@@ -167,6 +167,69 @@ pub(super) fn dependency(path: &Path) -> Value {
 
 pub(super) const OPERATION: &str = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
 
+#[cfg(unix)]
+#[test]
+fn the_launcher_binds_an_exact_repair_verifier_without_publishing() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let home = Home::new();
+    let runtime = home.0.join("native-verifier");
+    let bytes = b"#!/bin/sh\nexit 99\n";
+    fs::write(&runtime, bytes).unwrap();
+    fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+    let meta = fs::metadata(&runtime).unwrap();
+    let manifest_files = home.live_files();
+    let request = json!({
+        "schema": "codex-hook-authority-record.v1",
+        "op": "bind_repair_verification",
+        "payload": {
+            "plan": {
+                "home": home.guard(),
+                "config": home.config(),
+                "operation_id": OPERATION,
+                "change": manifest_files[0],
+                "files": manifest_files,
+            },
+            "native_runtime": {
+                "path": runtime,
+                "size": meta.len(),
+                "mtime_ns": meta.mtime() * 1_000_000_000 + meta.mtime_nsec(),
+                "sha256": sha256_hex(bytes),
+            },
+            "verification_workspace": home.0,
+            "now": 100.0,
+            "deadline": 105.0,
+        },
+    });
+    let ask = |request| crate::codex_hook_authority_record::ask(request).unwrap();
+    let answer = ask(request.clone());
+    let bound = &answer["payload"];
+    assert_eq!(
+        bound["native_runtime"],
+        request["payload"]["native_runtime"]
+    );
+    assert_eq!(bound["verification_workspace"], json!(home.0));
+    let pins = bound["files"].as_array().unwrap();
+    assert_eq!(pins.len(), manifest_files.len() + 1);
+    let manifest = manifest_files[0]["path"].as_str().unwrap();
+    assert!(!Path::new(manifest).exists());
+    assert_eq!(fs::read(&runtime).unwrap(), bytes);
+
+    let mut shared = request.clone();
+    shared["payload"]["plan"]["files"] = bound["files"].clone();
+    assert_eq!(ask(shared)["payload"], *bound);
+
+    let mut wrong = request.clone();
+    wrong["payload"]["native_runtime"]["sha256"] = json!("0".repeat(64));
+    assert_eq!(
+        ask(wrong)["artifact_error"]["transition"],
+        "native_runtime_generation_changed"
+    );
+    write_private(&home.config(), b"changed fixture config", &mut Vec::new()).unwrap();
+    assert!(ask(request)["artifact_error"].is_object());
+    assert!(!Path::new(manifest).exists());
+}
+
 #[test]
 fn a_restore_of_the_missing_manifest_answers_its_subject() {
     let home = Home::new();
@@ -255,7 +318,7 @@ fn a_verified_plan_rechecks_runtime_metadata_after_authenticating_the_receipt() 
     });
     let args = request.as_object().unwrap();
     let ask = Ask::parse(args).unwrap();
-    let result = checked_before(args, &ask, |call| {
+    let result = checked_before(args, &ask, "generation_changed", |call| {
         let receipt = publication_receipt::load(call)?;
         fs::OpenOptions::new()
             .write(true)
@@ -347,4 +410,39 @@ fn different_invocation_contracts_or_bytes_do_not_merge() {
     written["after"] = json!(STANDARD.encode(b"x"));
     let error = merge(&artifact("bridge", None), &written).unwrap_err();
     assert!(error.contains("adapter_preparation_generation_conflict"));
+}
+
+#[test]
+fn publication_binds_the_inverse_to_the_claim_without_writing_the_manifest() {
+    let home = Home::new();
+    let files = home.live_files();
+    let manifest = PathBuf::from(files[0]["path"].as_str().unwrap());
+    let verified = home.verify(files.clone());
+    let mut request = json!({
+        "op": "publication_repair_claim",
+        "grant_id": format!("publish-{}", crate::unique_nanos::unique_nanos()),
+        "subject": verified["value"]["subject"],
+        "owner_operation_id": OPERATION, "owner_pid": 7,
+        "deadline": 12.5, "retirement": 60.0, "now": 0.0,
+        "home": home.guard(), "config": home.config(), "operation_id": OPERATION,
+        "change": files[0], "files": files,
+    });
+    assert_eq!(dispatch(&request).unwrap()["ok"], true);
+    request["op"] = json!("publication_repair_publish");
+    request["prepare_inverse"] = json!(true);
+    request["publication"] = json!(4.5);
+    request["owner_pid"] = json!(8);
+    assert_eq!(
+        dispatch(&request).unwrap()["error"]["transition"],
+        "authority_repair_authorization_invalid"
+    );
+    request["owner_pid"] = json!(7);
+    let answer = dispatch(&request).unwrap();
+    assert_eq!(answer["ok"], true, "{answer}");
+    assert_eq!(answer["value"]["manifest"], request["change"]["after"]);
+    assert!(!manifest.exists());
+    assert_eq!(
+        dispatch(&request).unwrap()["error"]["transition"],
+        "authority_repair_publication_claimed"
+    );
 }

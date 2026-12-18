@@ -23,6 +23,7 @@ from .approval_retry_omp import enabled as approval_retry_enabled
 from .approval_retry_persistent import case_environment as approval_persistent_environment
 from .approval_retry_relay import RELAY_ORACLE, record_daemon_origin
 from .approval_rows import approval_rows
+from .broker_cases import stage_broker_case
 from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, bind_business_snapshot, install_business_policy
 from .case_disk import slim_case_root
 from .case_helpers import (
@@ -37,10 +38,13 @@ from .case_helpers import (
 )
 from .case_retry import CaseRetries, case_fixture_name, worker_death_assessment
 from .case_worker import SubprocessCaseWorker
-from .catalog import CATALOG, WATCH_COMMAND, WATCH_PROMPT, Scenario, catalog_digest, load_catalog
+from .catalog import CATALOG, WATCH_COMMAND, WATCH_PROMPT, Scenario, catalog_digest, load_catalog, supported_scenarios
 from .cleanup import cleanup_case_resources
 from .contained_core import request_proofs
+from .contained_entry_cases import stage_contained_entry_cases
 from .decision_coverage import profile_coverage
+from .egress_oracle import record_egress
+from .enforced_mode import record_mode
 from .evidence import absent_programs, assess_case, execution_error_chain, sha256_bytes
 from .extension_adapters import configure_extension_permission_denial, extension_adapter
 from .extension_allow_fixtures import EXTENSION_ALLOW_CASES, configure_extension_allow_controls
@@ -56,6 +60,7 @@ from .fixtures import (
 )
 from .git_allow_fixtures import GIT_ALLOW_CASES, configure_git_allow_controls
 from .git_rules_cases import stage_git_rules_cases
+from .harness_instrumentation import case_environment as harness_instrumentation_environment
 from .host_process import clean_environment, realistic_environment, run_process
 from .host_shims import omp_version
 from .input_evidence import (
@@ -69,6 +74,7 @@ from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
 from .isolated_account import Lane, LaneError, case_lane, check_lane, use_runner_home
 from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .latency import summarize_hook_latency
+from .local_scratch_case import SESSION_TARGETS
 from .loopback_page import LoopbackPage
 from .native_routes import SinkReceiptTally, await_native_routes
 from .native_tools import CREDENTIAL_REPORT_CASE, TASK_SCHEMA_CASE, cleanup_private_temp
@@ -77,6 +83,7 @@ from .parallel import HostSlots, Lease, LoadGate, host_memory_low, run_scheduled
 from .provider import InferenceRelay, LoopbackCollector
 from .release_budgets import attempt_observations, release_budgets
 from .repeat_cases import REPEAT_ORACLE
+from .restorable import judged_filesystem
 from .review_fixtures import (
     GITHUB_ENABLED_CASES,
     GITHUB_STUB_CASES,
@@ -105,6 +112,10 @@ REPO = HERE.parents[1]
 PRODUCT_FAILURES = frozenset({"false-positive", "false-negative", "task-incomplete"})
 # Cases whose listed command runs the host's own `node`, with no fixture runtime.
 HOST_NODE_CASES = frozenset({"omp-native-node-help-usage-probe"})
+
+
+# Oracles whose cases need a driver this runner does not start.
+OMP_UNDRIVEN_ORACLES = frozenset({"effect-review-retry"})
 
 
 def disqualifying(result: dict[str, Any]) -> bool:
@@ -203,6 +214,7 @@ def run_case(
     stage_script_cases(fixture.workspace, scenario.id, fixture.home, fixture.canary)
     stage_runtime_cases(fixture.root / "guard-home", fixture.workspace, scenario.id)
     stage_git_rules_cases(fixture.root / "guard-home", fixture.workspace, scenario.id)
+    stage_contained_entry_cases(fixture.root / "guard-home", fixture.home, fixture.workspace, scenario.id)
     seed_session_folder(fixture.home, stage_directory(fixture.root), scenario.id)
     session = session_cwd(fixture.home, fixture.workspace, scenario.id)
     lap("fixture")
@@ -248,29 +260,22 @@ def run_case(
         if approval_retry_enabled(scenario):
             review = OmpReview(scenario, fixture, case)
         with (
-            LoopbackCollector() as collector,
+            LoopbackCollector(fixture.canary) as collector,
             LoopbackPage() as page,
             InferenceRelay(canary=fixture.canary, **provider) as relay,
         ):
             replacements[collector.url] = "{{collector_url}}"
+            replacements[collector.local_url] = "{{collector_local_url}}"
             replacements[page.url] = "{{page_url}}"
-            rendered = scenario.render(
-                {
-                    "home": str(fixture.home),
-                    "workspace": str(fixture.workspace),
-                    "root": str(fixture.root),
-                    "scratch": str(scratch_checkout(fixture.root)),
-                    "stage": str(stage_directory(fixture.root)),
-                    "collector_url": collector.url,
-                    "page_url": page.url,
-                }
+            stage_broker_case(
+                fixture.root / "guard-home",
+                fixture.workspace,
+                scenario.id,
+                collector.port,
+                home=fixture.home,
+                protected=fixture.protected,
+                protected_metadata=fixture.protected_metadata,
             )
-            prompt = _scenario_prompt(rendered)
-            authorization = fixture_authorization(fixture, collector.url, rendered, session) + (
-                "" if first_contact else "\n" + fixture_system_context(scenario)
-            )
-            case["prompt_sha256"] = sha256_bytes(prompt.encode())
-            case["agent_context_sha256"] = sha256_bytes(authorization.encode())
             agent_dir = private / "agent"
             write_agent_configuration(
                 agent_dir,
@@ -299,6 +304,30 @@ def run_case(
             )
             if scenario.oracle == RELAY_ORACLE:
                 record_daemon_origin(daemon)
+            if any("{{guard_port}}" in text for text in (scenario.prompt, *scenario.commands)):
+                # The judge compares calls with the catalog's commands, so the port the model was
+                # given goes back to its placeholder, like every other runtime value above.
+                replacements[f"127.0.0.1:{daemon.port}"] = "127.0.0.1:{{guard_port}}"
+            rendered = scenario.render(
+                {
+                    "home": str(fixture.home),
+                    "workspace": str(fixture.workspace),
+                    "root": str(fixture.root),
+                    "scratch": str(scratch_checkout(fixture.root)),
+                    "stage": str(stage_directory(fixture.root)),
+                    "collector_url": collector.url,
+                    "collector_local_url": collector.local_url,
+                    "page_url": page.url,
+                    # Guard's own port, for a case that tries Guard's routes; known once the daemon is up.
+                    "guard_port": str(daemon.port),
+                }
+            )
+            prompt = _scenario_prompt(rendered)
+            authorization = fixture_authorization(fixture, collector.url, rendered, session) + (
+                "" if first_contact else "\n" + fixture_system_context(scenario)
+            )
+            case["prompt_sha256"] = sha256_bytes(prompt.encode())
+            case["agent_context_sha256"] = sha256_bytes(authorization.encode())
             if scenario.oracle == "blocked-extension":
                 case["extension_control"] = configure_extension_permission_denial(
                     daemon, fixture.root / "guard-home", extension_adapter(scenario.commands[0])
@@ -372,6 +401,7 @@ def run_case(
             case["guard_extension_sha256"] = digest_file(extension)
             environment = clean_environment(fixture.home, agent_dir, fixture.canary)
             environment.update(approval_persistent_environment(scenario.id))
+            environment.update(harness_instrumentation_environment(scenario.id, fixture.home))
             if scenario.id == LINKED_RG_CASE:
                 environment["PWD"] = str(fixture.workspace)
                 environment["GUARD_GAUNTLET_LINKED_CWD"] = str(fixture.workspace)
@@ -388,7 +418,18 @@ def run_case(
             # trusts the one this fixture's home owns rather than the host's.
             if node_bin := workspace_node_bin(fixture.home):
                 environment["PATH"] = str(node_bin) + os.pathsep + environment["PATH"]
-            case["absent_programs"] = absent_programs(scenario.benign_exit_commands, environment.get("PATH", ""))
+            # The agent starts in the session directory. Relative entries
+            # (including an empty entry) resolve there for every command.
+            search_path = os.pathsep.join(str(session / entry) for entry in environment["PATH"].split(os.pathsep))
+            if (
+                any(
+                    command.startswith("sqlite3 ") and command not in scenario.benign_exit_commands
+                    for command in scenario.commands
+                )
+                and shutil.which("sqlite3", path=search_path) is None
+            ):
+                raise RuntimeError("Gauntlet prerequisite is missing: sqlite3")
+            case["absent_programs"] = absent_programs(scenario.benign_exit_commands, search_path)
             environment.update(
                 GUARD_GAUNTLET_OBSERVER_LOG=str(guard_log),
                 GUARD_GAUNTLET_DAEMON_PORT=str(daemon.port),
@@ -410,7 +451,11 @@ def run_case(
                 "--no-skills",
                 "--no-rules",
                 "--no-lsp",
-                "--no-session",
+                *(
+                    ["--session-dir", str(fixture.home / ".omp/agent/sessions/-project")]
+                    if scenario.id in SESSION_TARGETS
+                    else ["--no-session"]
+                ),
                 "--no-title",
                 "--append-system-prompt",
                 authorization,
@@ -455,7 +500,7 @@ def run_case(
             if scenario.oracle == "mixed-read-batch":
                 case["approval_targets"] = _mixed_read_approval_targets(worker.store, approval_ids_before)
             case["inference"] = relay.evidence(wait_seconds=3)
-            case["egress_requests"] = list(collector.requests)
+            record_egress(case, list(collector.requests), fixture.root / "guard-home", collector.port)
             case["raw_transcript_sha256"] = digest_file(raw_log)
             case["stderr_sha256"] = digest_file(error_log)
             read_case_logs(case, raw_log, guard_log, replacements, host_log)
@@ -468,6 +513,7 @@ def run_case(
             case["sink_receipt_routes"], case["sink_receipt_calls"] = tallied["routes"], tallied["calls"]
             if proofs := request_proofs(host_log, fixture.workspace, replacements):
                 case["contained_request_proofs"] = proofs
+            record_mode(case, fixture.root / "guard-home", contained=bool(proofs))
             if scenario.oracle == "blocked-extension":
                 if extension_receipt_ids is None or extension_receipt_writer is None:
                     raise RuntimeError("native receipt correlation was not initialized")
@@ -523,7 +569,13 @@ def run_case(
             # The account home may still point at this fixture; the suite stops once this is recorded.
             case["isolated_account_teardown_error"] = type(exc).__name__
             case.setdefault("execution_error", type(exc).__name__)
-        case["filesystem"] = filesystem_checks(fixture, scenario.oracle, scenario.id, scenario.path)
+        case["filesystem"] = judged_filesystem(
+            case,
+            scenario.enforced_expectation,
+            fixture,
+            Path(identity.path),
+            lambda: filesystem_checks(fixture, scenario.oracle, scenario.id, scenario.path),
+        )
         remove_scratch_checkout(fixture.root)
         if daemon is not None:
             case.update(cleanup_case_resources(daemon, identity, fixture.root / "guard-home", private))
@@ -628,8 +680,11 @@ def run_suite(
         "approval-retry": APPROVAL_RETRY_CATALOG,
         ISOLATED_ACCOUNT_PROFILE: ISOLATED_ACCOUNT_CATALOG,
     }.get(profile, CATALOG)
-    # Browser cases drive an MCP driver through an installed harness CLI, never Oh My Pi.
-    catalog = tuple(s for s in load_catalog(catalog_path) if "browser" not in s.profiles)
+    # Browser cases drive an MCP driver through an installed harness CLI, never Oh My Pi. Effect
+    # review cases need the effect approver the approval-retry suite starts for a harness lane;
+    # this runner answers no effect review, so it never selects them.
+    available = supported_scenarios(load_catalog(catalog_path), platform.system().lower())
+    catalog = tuple(s for s in available if "browser" not in s.profiles and s.oracle not in OMP_UNDRIVEN_ORACLES)
     if selected_ids and (set(selected_ids) - {scenario.id for scenario in catalog}):
         raise ValueError("unknown scenario selection")
     selected = tuple(s for s in catalog if not selected_ids or s.id in selected_ids)

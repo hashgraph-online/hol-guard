@@ -149,3 +149,19 @@ fn a_withheld_page_prints_the_link_for_the_person() {
     assert!(dispatch(&serde_json::json!({"guard_home": "x", "extra": 1})).is_err());
     fs::remove_dir_all(home).unwrap();
 }
+#[test]
+fn pending_recovery_withholds_the_approval_page_without_opening_the_store() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path();
+    let database = home.join("guard.db");
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    connection
+        .execute_batch("pragma journal_mode=wal; create table existing (id integer)")
+        .unwrap();
+    drop(connection);
+    std::fs::write(home.join("guard.db.quarantine-pending"), []).unwrap();
+
+    assert!(approval_page_held(home, NOW));
+    assert!(!home.join("guard.db-wal").exists());
+    assert!(!home.join("guard.db-shm").exists());
+}

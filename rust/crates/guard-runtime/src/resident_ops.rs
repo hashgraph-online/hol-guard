@@ -31,7 +31,8 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
     policy_store: Option<&PolicySnapshotStore>,
     cancellation: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 ) -> Result<Vec<u8>, String> {
-    let value = strict_json_value(bytes)?;
+    let mut value = strict_json_value(bytes)?;
+    crate::resident_hook_edge_envelope::materialize(&mut value)?;
     if matches!(
         value.get("operation").and_then(Value::as_str),
         Some(
@@ -142,7 +143,7 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookDirect(request) => {
                 crate::hook_direct::evaluate(request, require_policy_store()?)
             }
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             ResidentOperationV1::HookDirectReadiness(request) => {
                 crate::hook_direct_readiness::evaluate(&request, require_policy_store()?)
             }
@@ -165,6 +166,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             }
             ResidentOperationV1::HookPolicyAdmission(request) => {
                 crate::hook_policy_admission_op::evaluate(&request)
+            }
+            ResidentOperationV1::HookProtectionAdmission(request) => {
+                crate::hook_protection_admission_op::evaluate(request, require_policy_store()?)
             }
             ResidentOperationV1::HookReviewPause(request) => {
                 crate::hook_review_pause_op::evaluate(&request)
@@ -674,6 +678,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookAdapter(request) => {
                 crate::hook_adapter_op::evaluate_hook_adapter_request(&request)
             }
+            ResidentOperationV1::CodexLiveInput(request) => {
+                crate::hook_adapter_op::codex_live_input::evaluate(&request)
+            }
             ResidentOperationV1::HookArtifactCompose(request) => {
                 crate::hook_artifact_compose_op::evaluate_hook_artifact_compose_request(&request)
             }
@@ -785,6 +792,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             }
             ResidentOperationV1::WorkspaceInventory(request) => {
                 crate::workspace_inventory_op::evaluate_workspace_inventory(&request)
+            }
+            ResidentOperationV1::WorkspaceAuditTargetChunk(request) => {
+                crate::workspace_inventory_op::evaluate_workspace_audit_target_chunk(&request)
             }
             #[cfg(unix)]
             ResidentOperationV1::ContainedNodeExecute(request) => {
@@ -915,10 +925,16 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                 crate::aibom_report_summaries_op::evaluate_aibom_report_summaries(&request)
             }
             ResidentOperationV1::ProtectionHealthReport(request) => {
-                crate::protection_health_report_op::evaluate_protection_health_report(&request)
+                crate::protection_health_report_op::evaluate_protection_health_report_in(
+                    &request,
+                    policy_store.map(PolicySnapshotStore::guard_home),
+                )
             }
             ResidentOperationV1::ProtectionHealthFacts(request) => {
-                crate::protection_health_report_op::evaluate_protection_health_facts(&request)
+                crate::protection_health_report_op::evaluate_protection_health_facts_in(
+                    &request,
+                    policy_store.map(PolicySnapshotStore::guard_home),
+                )
             }
             // Diagnostic correlation only: the lineage never authorizes an action.
             ResidentOperationV1::RetryLineageCapture(request) => {

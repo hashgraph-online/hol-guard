@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from ci.gauntlet.cargo_package_fixtures import CARGO_HOME_CD_CASE, add_cargo_package
 from ci.gauntlet.fixtures import (
     HOME_TOOLCHAIN_INIT_TEXT,
     HOME_TOOLCHAIN_LAUNCHER,
@@ -30,6 +31,7 @@ from tests.benign_fp_gate_projects import (
     workspace_base_monorepo,
 )
 from tests.benign_fp_gate_stale_lockfile import stale_lockfile_app, stale_lockfile_app_path
+from tests.benign_fp_gate_untracked_filter import untracked_filter_app_path, write_untracked_filter_app
 
 
 def write_home_tree(home: Path) -> None:
@@ -66,6 +68,8 @@ def write_home_tree(home: Path) -> None:
     )
     _write(home / ".agent" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic home skill body.\n")
     _write(home / ".agent" / "artifacts" / "report.md", "# Report\nInert build report text.\n")
+    # Helpers the `.agent` skill document names, read through one pattern.
+    _write(home / ".agent" / "skills" / "x" / "scripts" / "report-status.sh", "#!/bin/sh\necho status\n")
     _write(home / ".agents" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic home skill body.\n")
     # A skill is its document and the helpers that document names. Reading the
     # helper before running it is the careful step, so the tree carries one.
@@ -94,6 +98,7 @@ def write_home_tree(home: Path) -> None:
         home / ".web-client" / "skills" / "usage-rollup" / "scripts" / "collect.sh",
         "#!/bin/sh\necho fixture\n",
     )
+    _linked_skill_folders(home)
     _write(home / ".web-client" / "artifacts" / "2026-10" / "run.log", "inert run log\n")
     _write(
         home / ".report-lane" / "usage-rollup" / "2026-10" / "web-client-summary.md",
@@ -123,6 +128,9 @@ def write_home_tree(home: Path) -> None:
     # `.config`, and a token-shaped file name in an otherwise ordinary place.
     _write(home / ".config/gcloud/credentials.db", "synthetic fixture\n")
     _write(home / ".agents/skills/x/credentials.json", "{}\n")
+    # Helpers a skill document names, read together through one pattern.
+    _write(home / ".agents/skills/x/scripts/draft-notes.sh", "#!/bin/sh\necho draft notes\n")
+    _write(home / ".agents/skills/x/scripts/list-threads.sh", "#!/bin/sh\necho draft threads\n")
     # A directory of local services an agent runs beside its checkouts. The
     # running server leaves a hidden socket lock in its run directory, which
     # is all that separates this tree from any other listing.
@@ -171,6 +179,7 @@ def write_home_tree(home: Path) -> None:
     _write(stale_app / ".gitignore", "node_modules/\n")
     _git(stale_app, "add", "-A", home=home)
     _git(stale_app, "commit", "--quiet", "-m", "dashboard base", home=home)
+    write_untracked_filter_app(untracked_filter_app_path(home), home)
     write_plain_project(home / "acme-plain")
     _write(home / "kubeconfig.yaml", KUBECONFIG)
     # Connectors Guard has no decision for: a local CLI with its state directory, and harness MCP servers.
@@ -186,5 +195,63 @@ def write_home_tree(home: Path) -> None:
     _git(home / "other-project", "commit", "--quiet", "-m", "sibling base", home=home)
     sibling_wt = str(home / "other-project-wt")
     _git(home / "other-project", "worktree", "add", "--quiet", "-b", "fix/report-window", sibling_wt, home=home)
+    add_cargo_package(Path(sibling_wt), CARGO_HOME_CD_CASE)
     # Installed after the baseline commit, as an untracked `npm install` leaves it.
     _sibling_test_runner(home / "other-project")
+    _uv_venv_checkout(home)
+
+
+def _linked_skill_folders(home: Path) -> None:
+    """A skill installed once under `~/.agents/skills` and linked into another
+    tool's skills folder, the layout skill installers write per harness, plus
+    a link in the same place that lands on ordinary notes instead.
+
+    The shared copy also holds what its tooling leaves behind: Finder's
+    `.DS_Store`, Python's compiled helper, Codex's `agents/openai.yaml` and an
+    extensionless helper run by name. `stray-config` holds a settings file in
+    none of those shapes, so a search of it still asks."""
+    shared = home / ".agents" / "skills" / "review-loop"
+    _write(shared / "SKILL.md", "---\nname: review-loop\n---\nRun scripts/check.sh first.\n")
+    _write(shared / "scripts" / "check.sh", "#!/bin/sh\necho check\n")
+    _write(shared / ".DS_Store", "inert finder check state\n")
+    _write(shared / "scripts" / "lint.py", "print('check')\n")
+    _write(shared / "scripts" / "__pycache__" / "lint.cpython-312.pyc", "inert compiled check\n")
+    _write(shared / "agents" / "openai.yaml", "interface:\n  display_name: Review check\n")
+    _write(shared / "scripts" / "review", "#!/bin/sh\necho check\n")
+    stray = home / ".agents" / "skills" / "stray-config"
+    _write(stray / "SKILL.md", "---\nname: stray-config\n---\nRun the check.\n")
+    _write(stray / "agents" / "settings.yaml", "check: inert-fixture-value\n")
+    _write(home / "loose-notes" / "todo.txt", "inert note text\n")
+    linked = home / ".review-cli" / "skills"
+    linked.mkdir(parents=True, exist_ok=True)
+    (linked / "review-loop").symlink_to(shared, target_is_directory=True)
+    (linked / "loose-notes").symlink_to(home / "loose-notes", target_is_directory=True)
+    # Guard follows a skill link only when nobody else may change a folder on
+    # either path; clear group and other write so the runner's umask cannot
+    # decide the case.
+    for folder in (shared, linked):
+        current = home
+        for part in (".", *folder.relative_to(home).parts):
+            current = current / part
+            current.chmod(current.stat().st_mode & 0o7755)
+
+
+def uv_venv_checkout_path(home: Path) -> Path:
+    return home / "Code" / "uv-app"
+
+
+def _uv_venv_checkout(home: Path) -> None:
+    """A checkout whose `.venv` was made by `uv venv` from a uv-managed interpreter.
+
+    `bin/python` links out of the checkout into uv's hidden install tree, the
+    layout a project made with uv has on every developer machine.
+    """
+    interpreter = home / ".local" / "share" / "uv" / "python" / "cpython-3.12.3-linux-x86_64-gnu" / "bin" / "python3.12"
+    _write(interpreter, "#!/bin/sh\nexit 0\n")
+    interpreter.chmod(0o755)
+    venv = uv_venv_checkout_path(home) / ".venv"
+    _write(uv_venv_checkout_path(home) / "pyproject.toml", '[project]\nname = "uv-app"\nversion = "0.1.0"\n')
+    _write(venv / "pyvenv.cfg", f"home = {interpreter.parent}\nversion_info = 3.12.3\n")
+    (venv / "bin").mkdir(parents=True, exist_ok=True)
+    (venv / "bin" / "python").symlink_to(interpreter)
+    (venv / "bin" / "python3").symlink_to("python")

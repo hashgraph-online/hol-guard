@@ -86,6 +86,11 @@ pub struct DaemonSessionClaimsV1 {
     /// The one browser driver a driver connect link session may connect.
     #[serde(default)]
     pub driver: Option<String>,
+    /// The exact driver version that link session may pin; `None` keeps the
+    /// version Guard ships with. Signed as `driver_version`: the session's own
+    /// `version` claim names the session format.
+    #[serde(default)]
+    pub driver_version: Option<String>,
 }
 
 /// The request-body fields a claim may be compared against.
@@ -110,6 +115,8 @@ pub struct DaemonSessionPayloadV1 {
     pub dashboard_session_nonce: Option<String>,
     #[serde(default)]
     pub driver: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
     pub managers: DaemonListFieldV1,
 }
 

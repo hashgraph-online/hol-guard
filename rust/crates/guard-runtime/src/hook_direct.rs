@@ -44,10 +44,9 @@ use guard_contracts::{
 };
 pub(crate) use names::DIRECT_HARNESSES;
 use names::{
-    CLAUDE_CODE, CURSOR, EVENT_NAME_FIELDS, GROK, POST_TOOL_EVENT_NAMES, POST_TOOL_USE,
+    CLAUDE_CODE, CURSOR, EVENT_NAME_FIELDS, GROK, OPENCODE, POST_TOOL_EVENT_NAMES, POST_TOOL_USE,
     PRE_TOOL_EVENT_NAMES, PRE_TOOL_USE, QODER, USER_PROMPT_EVENT_NAMES, USER_PROMPT_SUBMIT, ZCODE,
 };
-use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -76,7 +75,6 @@ pub(crate) const HOOK_DIRECT_ACTIVITY_RECORD_FEATURE: &str = "hook-direct-activi
 /// `PostToolUse`'s structured output mediation from it, and answers the hook
 /// with the mediation the edge attaches on the daemon path.
 pub(crate) const HOOK_DIRECT_STRUCTURED_OUTPUT_FEATURE: &str = "hook-direct-structured-output-v1";
-const HOOK_DIRECT_RESULT_SCHEMA: &str = "guard-hook-direct-result.v1";
 const TRANSITION_PROBE_FIELD: &str = "guard_transition_probe";
 pub(crate) const EXECUTION_ENVIRONMENT_FIELD: &str = "guard_execution_environment";
 /// The desktop notice for a connector-setup review the resident queued: the
@@ -89,65 +87,12 @@ const SOURCE_REFERENCE_FIELD: &str = "guard_source_ref";
 pub(crate) const STRUCTURED_OUTPUT_FIELD: &str = "structured_output_json";
 const PAYLOAD_REFERENCE_FIELDS: [&str; 2] = [ENCRYPTED_PAYLOAD_FIELD, SOURCE_REFERENCE_FIELD];
 /// The daemon's budget when the caller sends none, and its upper bound.
-pub(crate) const DEFAULT_DEADLINE_BUDGET_MS: u64 = 750;
+pub(crate) const DEFAULT_DEADLINE_BUDGET_MS: u64 = 2_500;
 pub(crate) const MAX_DEADLINE_BUDGET_MS: u64 = 9_000;
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct HookDirectRequestV1 {
-    pub(crate) harness: String,
-    pub(crate) guard_home: String,
-    /// The `home` query parameter; without one the daemon uses its own.
-    #[serde(default)]
-    pub(crate) home_dir: Option<String>,
-    /// The `workspace` query parameter the daemon path would receive.
-    #[serde(default)]
-    pub(crate) workspace: Option<String>,
-    #[serde(default)]
-    pub(crate) deadline_budget_ms: Option<u64>,
-    /// Wall-clock deadline captured before the bridge sends the request. This
-    /// lets the resident account for transport time before `answer` starts.
-    #[serde(default)]
-    pub(crate) deadline_at_unix_micros: Option<u64>,
-    /// Set by a bridge that has already seen the daemon fail, asking the
-    /// resident to answer only what the emergency-safe profile allows. An
-    /// older bridge sends no such field and is read as `false`, which keeps
-    /// the ordinary lane.
-    #[serde(default)]
-    pub(crate) emergency_safe_only: bool,
-    /// Ask only the Claude approval-question lifecycle path. An unsettled
-    /// question defers so the caller can run the ordinary daemon review once.
-    #[serde(default)]
-    pub(crate) lifecycle_only: bool,
-    pub(crate) payload: Value,
-}
-
-pub(crate) fn evaluate(
-    request: HookDirectRequestV1,
-    policy_store: &PolicySnapshotStore,
-) -> Result<Vec<u8>, String> {
-    // A deferred hook is evaluated again by the daemon, so the loop counts this
-    // attempt made are put back for the daemon to count the call once.
-    let attempt = crate::edge_session_cascade::DirectAttempt::begin();
-    let outcome = crate::hook_direct_counters::counted(request, policy_store, answer);
-    match &outcome {
-        Ok(_) => attempt.answered(),
-        Err(_) => attempt.deferred(),
-    }
-    let body = match outcome {
-        Ok(edge) => json!({
-            "schema": HOOK_DIRECT_RESULT_SCHEMA,
-            "outcome": "answer",
-            "edge": edge,
-        }),
-        Err(defer) => json!({
-            "schema": HOOK_DIRECT_RESULT_SCHEMA,
-            "outcome": "defer",
-            "reason": defer.code(),
-        }),
-    };
-    serde_json::to_vec(&body).map_err(|_| "direct_hook_result_encoding_failed".to_owned())
-}
+#[path = "hook_direct_request.rs"]
+mod request;
+pub(crate) use request::{evaluate, HookDirectRequestV1};
 
 /// Whether this resident still runs the executable on disk. Bridges reach a
 /// resident by its executable path, so after an update replaces that file a
@@ -194,7 +139,8 @@ fn answer(
     if !runtime_current() {
         return Err(HookDirectDefer::RuntimeSuperseded);
     }
-    let handoff_payload = (request.harness == "grok").then(|| request.payload.clone());
+    let handoff_payload = crate::context_assistance_prompt::uses_pretool_handoff(&request.harness)
+        .then(|| request.payload.clone());
     let Value::Object(mut payload) = request.payload else {
         return Err(HookDirectDefer::PayloadUnsupported);
     };
@@ -412,9 +358,12 @@ fn answer(
     });
     // Claude Code, ZCode, Grok and Qoder apply `updatedInput`, so the daemon
     // routes their sandbox requirements to contained execution with the sink
-    // command it binds.
-    let contained =
-        pre_tool && [CLAUDE_CODE, ZCODE, GROK, QODER].contains(&request.harness.as_str());
+    // command it binds. Guard's OpenCode plugin applies it for the calls it
+    // marks.
+    let contained = pre_tool
+        && ([CLAUDE_CODE, ZCODE, GROK, QODER].contains(&request.harness.as_str())
+            || (request.harness == OPENCODE
+                && crate::hook_payload_facts_op::applies_updated_input(&payload)));
     let sink_command = binding.contained_sink_command.clone().filter(|_| contained);
     let guard_home = request.guard_home.clone();
     // The daemon reads a reviewed `PreToolUse` against the exact-action
@@ -447,6 +396,7 @@ fn answer(
         observe_local_cli: false,
         record_receipt: false,
         record_activity: false,
+        post_tool_evidence_ack: false,
         record_pre_tool_activity: false,
         structured_output_config: None,
         containment_sink: None,
@@ -549,6 +499,20 @@ fn answer(
                         snapshot = Some(written);
                     }
                 }
+                #[cfg(unix)]
+                if exact_command_response.is_none() {
+                    let context = saved_decision::Context {
+                        harness: &request.harness,
+                        payload: &saved_decision_payload,
+                        recorded_payload: &evidence_payload,
+                        workspace: &workspace,
+                        home_dir: &request_home,
+                        guard_home: &guard_home,
+                        binding: &binding,
+                        hint: None,
+                    };
+                    saved_decision::root_grant::attach(&mut answered["harness_response"], &context);
+                }
                 answered
             }
         },
@@ -622,6 +586,13 @@ fn answer(
         recording_only,
         launch_env,
     };
+    // Only a pre-tool allow that neither routes the call nor replays a saved
+    // response may leave the shim a host receipt.
+    #[cfg(unix)]
+    let mut host_receipt =
+        (pre_tool && !recording_only && snapshot.is_none() && exact_command_response.is_none())
+            .then(|| crate::shell_receipt::allowed_call(&evidence_payload, answered.get("result")))
+            .flatten();
     // The daemon's custom block replaces the edge response before it routes
     // a sandbox requirement, so a block also drops any routed snapshot.
     if let Some(blocked) = local_cli::custom_rule_response(&answered, &rule_check)
@@ -629,6 +600,10 @@ fn answer(
     {
         answered["harness_response"] = blocked;
         snapshot = None;
+        #[cfg(unix)]
+        {
+            host_receipt = None;
+        }
     }
     // The daemon observed the command line when it drained this record.
     let observation = if pre_tool {
@@ -660,20 +635,21 @@ fn answer(
     // Run live settings checks for any staged PreToolUse handoff inside the
     // direct deadline without popping the note; if deadline or evidence offer
     // fails, the note stays preserved for daemon fallback.
-    let handoff_generation = (event == PRE_TOOL_USE)
-        .then(|| {
-            handoff_payload.as_ref().and_then(|payload| {
-                crate::context_assistance_prompt::prepare_pretool_handoff(
-                    &answered["harness_response"],
-                    payload,
-                    &request.harness,
-                    policy_store,
-                    Some(workspace.as_str()),
-                    recording_only,
-                )
-            })
+    let handoff_generation = (event
+        == crate::context_assistance_prompt::handoff_event(&request.harness))
+    .then(|| {
+        handoff_payload.as_ref().and_then(|payload| {
+            crate::context_assistance_prompt::prepare_pretool_handoff(
+                &answered["harness_response"],
+                payload,
+                &request.harness,
+                policy_store,
+                Some(workspace.as_str()),
+                recording_only,
+            )
         })
-        .flatten();
+    })
+    .flatten();
     // The bridge has stopped waiting and asked the daemon, which counts and
     // records this call itself. Kept here, the call would be counted twice.
     if caller_waits_for_budget
@@ -681,16 +657,29 @@ fn answer(
     {
         return Err(HookDirectDefer::DeadlineMissed);
     }
-    if !crate::edge_receipt::offer_direct(
+    saved_decision::consume::spend_and_offer(
         policy_store.direct_evidence(),
         Path::new(&guard_home),
         evidence,
         binding.resident_activity == Some(true),
-    ) {
-        return Err(HookDirectDefer::EvidenceFull);
-    }
+        caller_waits_for_budget.then(|| defer::answer_by(started, deadline_budget_ms)),
+    )?;
     if let Some(snapshot) = snapshot {
         snapshot.keep();
+    }
+    // The shell shim, where installed, runs on the host only what this
+    // allow names (ADR 0028).
+    #[cfg(unix)]
+    if let Some(call) = host_receipt {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        let _ = crate::shell_receipt::issue_for_shim(
+            Path::new(&guard_home),
+            &request.harness,
+            &call,
+            now,
+        );
     }
     crate::local_cli_observer::offer(observation);
     if let Some(generation) = handoff_generation {

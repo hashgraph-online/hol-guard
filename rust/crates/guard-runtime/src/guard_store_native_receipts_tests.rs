@@ -10,8 +10,10 @@ use guard_contracts::{GuardStoreRequestV1, GUARD_STORE_REQUEST_SCHEMA};
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 
+use crate::guard_store_args::Args;
 use crate::guard_store_cmd_vectors_tests::temp_home;
 use crate::guard_store_db::query_all;
+use crate::guard_store_native_receipts::dispatch;
 use crate::guard_store_op::evaluate_guard_store_request;
 
 const VECTORS: &str = include_str!("../testdata/guard_store/native_receipt_vectors.json");
@@ -91,7 +93,26 @@ fn stores_what_python_stores() {
         for receipt in scenario["receipt_texts"].as_array().unwrap() {
             let reply = record(&home, receipt.as_str().unwrap(), now);
             match expected_error {
-                None => assert_eq!(reply["status"], "ok", "{name}: {reply}"),
+                None => {
+                    assert_eq!(reply["status"], "ok", "{name}: {reply}");
+                    let receipt: Value = serde_json::from_str(receipt.as_str().unwrap()).unwrap();
+                    let mut args = Map::new();
+                    args.insert("decision_id".to_owned(), receipt["decision_id"].clone());
+                    let connection = Connection::open(home.join("guard.db")).unwrap();
+                    let stored = dispatch(
+                        &connection,
+                        "read_validated_native_decision_receipt",
+                        &Args(&args),
+                    )
+                    .unwrap();
+                    if name == "post_tool_every_optional_field" {
+                        // The legacy row omitted the identity-bound business
+                        // review binding. The Python reader also rejected it.
+                        assert_eq!(stored, Value::Null, "{name}");
+                    } else {
+                        assert_eq!(stored, receipt, "{name}");
+                    }
+                }
                 Some(_) => {
                     assert_eq!(reply["status"], "error", "{name}: {reply}");
                     assert_eq!(reply["code"], "native_guard_store_value_error", "{name}");

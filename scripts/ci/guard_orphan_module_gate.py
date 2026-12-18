@@ -44,10 +44,7 @@ FIXTURE_SOURCES = (
 
 # Modules deliberately unreferenced by the sources scanned here. Each entry
 # needs a reason to remain packaged.
-ALLOWLIST: tuple[str, ...] = (
-    # Rust includes this file in installed Codex manifests and checks its digest for launch trust.
-    f"{PACKAGE}/runtime_transition_hook_probe.py",
-)
+ALLOWLIST: tuple[str, ...] = ()
 
 
 def _scan_files(root: Path) -> list[Path]:

@@ -8,6 +8,86 @@ use super::core::{
 use super::delivery::{audit_event, record_envelope, transition_hook_effect};
 use super::*;
 use tempfile::tempdir;
+
+#[cfg(feature = "agent_network_mls")]
+#[test]
+fn pairing_retry_requires_the_original_identity_and_a_live_registration() {
+    use super::agents::{register_enabled, review_enabled};
+    let dir = tempdir().unwrap();
+    let home = dir.path();
+    let (status, network) = create_enabled(home, &json!({"display_name":"Studio"}));
+    assert_eq!(status, 201);
+    let request = |key: [u8; 32]| {
+        json!({
+            "network_id":network["network_id"], "agent_id":"device-a",
+            "display_name":"River", "provider":"other",
+            "capability_digest":"a".repeat(64),
+            "public_key":base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key),
+            "fingerprint_sha256":hex::encode(Sha256::digest(key))
+        })
+    };
+    let original = request([1; 32]);
+    assert_eq!(register_enabled(home, &original).0, 201);
+    let before = load(home).revision.get();
+    let (status, retry) = register_enabled(home, &original);
+    assert_eq!(status, 202);
+    assert_eq!(retry["deduplicated"], true);
+    assert_eq!(register_enabled(home, &request([2; 32])).0, 409);
+    for (field, value) in [
+        ("capability_digest", json!("b".repeat(64))),
+        ("provider", json!("api")),
+        ("display_name", json!("Studio")),
+    ] {
+        let mut changed = original.clone();
+        changed[field] = value;
+        assert_eq!(register_enabled(home, &changed).0, 409, "{field}");
+    }
+    assert!(load(home).revision.get() == before);
+    let confirm = |network: &Value, state: &str, key: &Value, seen: &str| {
+        review_enabled(home, "device-a", "approve", &json!({
+            "network_id":network,"expected_state":state,"fingerprint_sha256":key,"expected_last_seen_at":seen
+        })).0
+    };
+    let id = &network["network_id"];
+    let key = &original["fingerprint_sha256"];
+    let first = &load(home).agents[0].last_seen_at;
+    assert_eq!(confirm(&json!("other"), "pending_pairing", key, first), 409);
+    assert_eq!(
+        confirm(id, "pending_pairing", &json!("a".repeat(64)), first),
+        409
+    );
+    assert_eq!(confirm(id, "pending_pairing", key, first), 200);
+    assert_eq!(review_enabled(home, "device-a", "pause", &json!({})).0, 200);
+    let paused = &load(home).agents[0].last_seen_at;
+    assert_eq!(confirm(id, "pending_pairing", key, paused), 409);
+    assert_eq!(confirm(id, "paused", key, first), 409);
+    assert_eq!(load(home).agents[0].state, "paused");
+    assert_eq!(confirm(id, "paused", key, paused), 200);
+    let revoke = |id| review_enabled(home, id, "revoke", &json!({})).0;
+    assert_eq!(revoke("device-a"), 200);
+    assert_eq!(confirm(id, "paused", key, paused), 409);
+    assert_eq!(register_enabled(home, &original).0, 409);
+    assert_eq!(load(home).agents[0].state, "revoked");
+
+    let register = |id| {
+        let mut body = original.clone();
+        body["agent_id"] = Value::String(id);
+        register_enabled(home, &body).0
+    };
+    for id in [".", ".."] {
+        assert_eq!(register(id.into()), 400);
+    }
+    assert_eq!(register("work/a".into()), 201);
+    assert_eq!(register("work%2Fa".into()), 201);
+    assert_eq!(revoke("work%FF"), 400);
+    assert_eq!(revoke("work%2Fa"), 200);
+    let state = load(home);
+    assert_eq!(state.agents[1].state, "revoked");
+    assert_eq!(state.agents[2].state, "pending_pairing");
+    assert_eq!(revoke("work%252Fa"), 200);
+    assert_eq!(load(home).agents[2].state, "revoked");
+}
+
 #[test]
 fn state_is_encrypted_at_rest() {
     let dir = tempdir().unwrap();
@@ -56,7 +136,7 @@ fn owner_group_is_created_and_restored_from_encrypted_network_state() {
             .unwrap(),
     );
     let mut group = LocalMlsGroup::restore_snapshot(state.device_key_id.as_bytes(), &bytes)
-        .expect("restore group from saved Network state");
+        .expect("restore group from saved Cluster state");
     assert!(group.encrypt(b"test message").is_ok());
     assert_eq!(response["network_id"], network.network_id);
     assert_eq!(response["mls_epoch"], group.current_epoch());
@@ -106,9 +186,9 @@ fn context_proposal_transitions_are_restart_safe_and_terminal() {
     assert_eq!(status, 202);
     assert!(changed);
     save(dir.path(), &state).unwrap();
-    transition_context(&mut state, "pkg-1", "admitted").unwrap();
+    transition_context(&mut state, "pkg-1", "admitted", None).unwrap();
     assert_eq!(
-        transition_context(&mut state, "pkg-1", "rejected")
+        transition_context(&mut state, "pkg-1", "rejected", None)
             .unwrap_err()
             .0,
         409
@@ -130,12 +210,12 @@ fn context_proposal_transitions_are_restart_safe_and_terminal() {
     restored.context_proposals[0].package.expires_at = "2000-01-01T00:00:00Z".into();
     restored.context_proposals[0].state = "quarantined".into();
     assert_eq!(
-        transition_context(&mut restored, "pkg-1", "admitted")
+        transition_context(&mut restored, "pkg-1", "admitted", None)
             .unwrap_err()
             .0,
         409
     );
-    transition_context(&mut restored, "pkg-1", "rejected").unwrap();
+    transition_context(&mut restored, "pkg-1", "rejected", None).unwrap();
     let expired = restored.context_proposals[0].package.clone();
     let (_, response, changed) = super::context::record_context(&mut restored, expired, None);
     assert_eq!(response["error"], "context_expired");

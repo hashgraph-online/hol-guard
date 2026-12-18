@@ -3,6 +3,8 @@
  "baseline_sha": "b22841ac004b9d8a6deccdeee1a1be3600fddfb9",
  "scope": "RMN-009 resident retirement complete; offline archive inspection retired to guard-archive via hol-guard-runtime archive-inspect; RMN-008 and RMN-010 through RMN-014 hook-oracle cutover incomplete pending live prompt, permission, and package caller closure",
  "retired_source_paths": [
+  "src/codex_plugin_scanner/guard/codex_config.py",
+  "src/codex_plugin_scanner/guard/continuation_payload.py",
   "src/codex_plugin_scanner/guard/codex_live_hook_target.py",
   "src/codex_plugin_scanner/guard/cli/commands_support_hook_state.py",
   "src/codex_plugin_scanner/guard/cli/commands_support_permission_store.py",
@@ -158,6 +160,39 @@
   "src/codex_plugin_scanner/guard/store_command_shadow.py"
  ],
  "retired_tests": [
+  {
+   "old_node": "tests/test_guard_restricted_resource_limits.py::test_required_resource_limit_respects_stricter_inherited_limits",
+   "replacement_nodes": [
+    "rust/crates/guard-contained-process/src/unix_resources.rs::restricted_limits_never_raise_inherited_bounds",
+    "rust/crates/guard-runtime/src/contained_workspace_sink_limits_tests.rs::required_limits_are_set_and_read_back_without_raising_inherited_limits"
+   ],
+   "status": "native_behavior_ported_requires_ci"
+  },
+  {
+   "old_node": "tests/test_guard_restricted_resource_limits.py::test_required_limits_fail_closed_when_missing_unenforced_or_rejected",
+   "replacement_nodes": [
+    "rust/crates/guard-contained-process/src/unix_resources.rs::required_limits_reject_kernel_failure",
+    "rust/crates/guard-runtime/src/contained_workspace_sink_limits_tests.rs::required_limits_fail_closed_when_missing_rejected_or_unenforced"
+   ],
+   "status": "native_behavior_ported_requires_ci"
+  },
+  {
+   "old_node": "tests/test_guard_restricted_resource_limits.py::test_failed_preexec_limits_report_no_execution_instead_of_raw_subprocess_failure",
+   "replacement_nodes": [
+    "rust/crates/guard-contained-process/src/unix_resources.rs::restricted_session_preserves_spawn_errors",
+    "tests/test_guard_restricted_resource_limits.py::test_native_resource_limit_refusal_is_propagated_without_execution"
+   ],
+   "status": "native_behavior_ported_requires_ci"
+  },
+  {
+   "old_node": "tests/test_guard_restricted_resource_limits.py::test_linux_node_headroom_requires_data_limit_support_before_process_start",
+   "replacement_nodes": [
+    "rust/crates/guard-contained-process/src/unix_resources.rs::restricted_node_headroom_requires_both_memory_limits",
+    "rust/crates/guard-contained-process/src/unix_resources.rs::restricted_node_child_has_both_memory_limits",
+    "rust/crates/guard-contained-process/src/unix_resources.rs::required_limits_reject_kernel_failure"
+   ],
+   "status": "native_behavior_ported_requires_ci"
+  },
   {
    "old_node": "tests/test_native_approval_extension_recommendation.py::test_the_client_sends_the_hint_and_the_control_view_and_returns_the_recommendation",
    "replacement_nodes": [
@@ -923,14 +958,14 @@
   {
    "old_node": "ci/native_runtime/test_guard_native_runtime_windows_resident.py::test_invalid_loopback_server_proof_receives_no_authenticated_payload",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/resident_client_tests.rs::rejected_server_proof_never_receives_client_proof_or_request_payload"
+    "rust/crates/guard-runtime/src/resident_client_auth_tests.rs::rejected_server_proof_never_receives_client_proof_or_request_payload"
    ],
    "status": "native_behavior_ported_requires_ci"
   },
   {
    "old_node": "ci/native_runtime/test_guard_native_runtime_windows_resident.py::test_loopback_proof_is_role_bound_and_matches_known_vector",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/resident_client_tests.rs::resident_proofs_are_role_bound_and_match_fixed_hmac_vectors"
+    "rust/crates/guard-runtime/src/resident_client_auth_tests.rs::resident_proofs_are_role_bound_and_match_fixed_hmac_vectors"
    ],
    "status": "native_behavior_ported_requires_ci"
   },
@@ -959,7 +994,7 @@
   {
    "old_node": "tests/test_native_runtime_admission.py::test_native_resident_path_does_not_retry_refused_start",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/resident_client_tests.rs::truncated_server_proof_is_never_retryable",
+    "rust/crates/guard-runtime/src/resident_client_auth_tests.rs::truncated_server_proof_is_never_retryable",
     "ci/native_runtime/test_native_hook_client.py::test_native_hook_client_rejects_self_authenticated_forged_state"
    ],
    "status": "native_behavior_ported_requires_ci"
@@ -8541,6 +8576,17 @@
  "implementation_base_sha": "1dc81dd4319cdf18e4b1c0fd3d061f732601b188",
  "replaced_implementations": [
   {
+   "path": "src/codex_plugin_scanner/guard/codex_config.py",
+   "base_commit": "571f5701b33c2c952af3474e2867a650b3275afa",
+   "source_sha256": "df9510c42165fc2dbbb10595146ed43f2002c6182dd0f175f422ff30f33020fb",
+   "remaining_role": "No packaged Python runtime role. The private wire encoder remains in tests as CodexFixtureWire; production TOML parsing, rendering, migration and hook identity use native Rust.",
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/adapters/harness_adapter/codex_merge.rs",
+    "rust/crates/guard-runtime/src/codex_toml_read.rs",
+    "rust/crates/guard-runtime/src/codex_toml_render.rs"
+   ]
+  },
+  {
    "path": "src/codex_plugin_scanner/guard/runtime/restricted_linux_namespace.py",
    "base_commit": "e9814d78ea81b24fe0c343b03d7fa5621d9bc452",
    "source_sha256": "a9b077f191f28ee2b82156bdd1f93aece68f6b4288bac81a2019490e1561f422",
@@ -8832,9 +8878,9 @@
   },
   {
    "path": "src/codex_plugin_scanner/guard/runtime/restricted_pytest_sandbox.py",
-   "base_commit": "d75f7f7c590536b3116bd03643033e19ca4117f9",
-   "source_sha256": "b7fa65965fee0f3cb4e4bd10f64a2f9a42fc5fdd7065d6478c07b0364599faa6",
-   "remaining_role": "Native sandbox-policy projection plus environment and process orchestration; policy construction and process-budget measurement are native. Linux namespace and mount enforcement remain in Python.",
+   "base_commit": "7a1a154c2a5f2fbadab74bf0e5367904ed7201d9",
+   "source_sha256": "7b1a9750e8c473cd4b6b95810b7cd6b48bc657a9a0a68d435727a55842d7242a",
+   "remaining_role": "Sandbox-plan transport, private cache-link setup and terminal-codepage presentation only. Rust owns backend process limits, deadlines, signals, descendant cleanup, bounded output and denial-marker detection on Unix and Windows.",
    "native_replacements": [
     "rust/crates/guard-command/src/restricted_pytest/authority.rs",
     "rust/crates/guard-command/src/restricted_pytest/validation.rs",
@@ -8842,7 +8888,18 @@
     "rust/crates/guard-command/src/restricted_pytest/environment.rs",
     "rust/crates/guard-runtime/src/restricted_pytest_op.rs",
     "rust/crates/guard-command/src/restricted_pytest/profiles.rs",
-    "rust/crates/guard-runtime/src/restricted_process_ceiling.rs"
+    "rust/crates/guard-runtime/src/restricted_process_ceiling.rs",
+    "rust/crates/guard-runtime/src/restricted_backend.rs",
+    "rust/crates/guard-runtime/src/restricted_backend_unix.rs",
+    "rust/crates/guard-runtime/src/restricted_backend_windows.rs",
+    "rust/crates/guard-runtime-windows-process/src/windows/child_tree.rs",
+    "rust/crates/guard-runtime-windows-process/src/windows/job_guard.rs",
+    "rust/crates/guard-runtime-windows-process/src/windows/capture.rs",
+    "rust/crates/guard-runtime-windows-process/src/windows/capture_spawn.rs",
+    "rust/crates/guard-runtime/src/contained_workspace_sink_limits.rs",
+    "rust/crates/guard-contained-process/src/lib.rs",
+    "rust/crates/guard-contained-process/src/unix_resources.rs",
+    "rust/crates/guard-contained-process/src/unix/restricted.rs"
    ],
    "parity_fixture": "rust/crates/guard-command/tests/fixtures/restricted_pytest_parity.json"
   },
@@ -9123,13 +9180,6 @@
    "source_sha256": "2f692c209f962b918c70a38b30235a8284d2889daa4df07e885dc584754a114b",
    "replacement_nodes": [
     "rust/crates/guard-command/src/content_sensitivity_tests.rs::original_python_sensitivity_and_mediation_vectors_replay"
-   ]
-  },
-  {
-   "path": "src/codex_plugin_scanner/guard/continuation_payload.py",
-   "source_sha256": "59edb10a1c1aa0fdc1f5a8e646a928a573e817ca457344a525ea3b0bfb755d5a",
-   "replacement_nodes": [
-    "rust/crates/guard-runtime/src/continuation_authority_op.rs::pinned_python_projection_vectors"
    ]
   },
   {

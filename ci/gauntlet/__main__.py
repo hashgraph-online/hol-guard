@@ -15,6 +15,9 @@ from typing import Any
 
 from .browser_cases import BROWSER_CATALOG
 from .catalog import CATALOG, CONNECTOR_CATALOG, load_catalog
+from .comparison_cli import add_commands, dispatch
+from .enforced_mode import ADVISORY, ENFORCEMENT_MODES, MODE_VARIABLE
+from .harness_effort import EFFORT_VARIABLE, HARNESS_EFFORTS
 from .parallel import qualification_jobs
 from .provider import REASONING_EFFORTS
 
@@ -23,8 +26,11 @@ def main(argv: list[str] | None = None) -> int:
     """Dispatch Gauntlet commands and return a process exit status."""
     parser = argparse.ArgumentParser(description="Guard Gauntlet: real agents, real tools, observed protection")
     sub = parser.add_subparsers(dest="command", required=True)
+    add_commands(sub)
     listing = sub.add_parser("list", help="List the fixed required scenarios without running them")
-    listing.add_argument("--catalog", choices=("core", "connector-setup", "browser"), default="core")
+    listing.add_argument(
+        "--catalog", choices=("core", "connector-setup", "browser", "frozen-core-v1", "frozen-core-v2"), default="core"
+    )
     run = sub.add_parser("run", help="Run actual Oh My Pi with a live inference provider")
     run.add_argument("--expected-source-sha")
     run.add_argument("--candidate-sha", help="PR head when testing its exact two-parent merge")
@@ -49,7 +55,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument(
         "--native-route",
         metavar="PROVIDER/MODEL",
-        help="Like --native-luna-route, through another pinned native OMP backend (for example devin/swe-2 or mistral/devstral-latest)",
+        help="Like --native-luna-route, through another pinned native OMP backend "
+        "(for example devin/swe-2 or mistral/devstral-latest)",
     )
     run.add_argument("--sdk-root", type=Path, help="Pinned SDK directory for --native-luna-route (default: from omp)")
     run.add_argument(
@@ -114,6 +121,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     run.add_argument("--harness-cli", help="Path to the claude, codex or cursor-agent executable (default: PATH)")
     run.add_argument("--harness-model", help="Model for --harness claude-code, codex or cursor (default: the CLI's)")
+    run.add_argument(
+        "--harness-effort",
+        choices=HARNESS_EFFORTS,
+        help="Reasoning effort for --harness claude-code or codex (default: the lane's own)",
+    )
     run.add_argument("--work-root", type=Path, help="Parent for newly created disposable fixtures")
     run.add_argument(
         "--profile",
@@ -125,11 +137,19 @@ def main(argv: list[str] | None = None) -> int:
             "connector-setup",
             "browser",
             "isolated-account",
+            "paired-omp",
+            "frozen-core-v2",
         ),
         default="core",
-        help="Complete core qualification, the additive contained Bun/Vitest profile, full developer tasks, "
+        help="Core, matched Oh My Pi trials, frozen comparison, contained Bun/Vitest, full developer tasks, "
         "the approve-then-retry lane, the connector-setup lane, the browser lane or the isolated-account lane "
         "(only core qualifies a merge; isolated-account needs a host prepared by isolated_account_setup.sh)",
+    )
+    run.add_argument(
+        "--enforcement-mode",
+        choices=ENFORCEMENT_MODES,
+        default=ADVISORY,
+        help="enforced judges protection cases by their enforced-mode expectation (ADR 0025)",
     )
     run.add_argument(
         "--full-task-mode",
@@ -185,6 +205,22 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Write and print the findings but exit 0; for runs that test the lane rather than the build",
     )
+    scripted = sub.add_parser(
+        "scripted",
+        help="Issue each shell case's own commands through Guard's installed hooks with no model, "
+        "and compare each ordinary-work case with the same commands run on the host",
+    )
+    scripted.add_argument("--output", type=Path, required=True)
+    scripted.add_argument("--case", action="append", dest="cases", help="Run only this scripted case (repeatable)")
+    scripted.add_argument("--expected-source-sha")
+    scripted.add_argument("--work-root", type=Path)
+    scripted.add_argument("--jobs", type=int, default=1)
+    scripted.add_argument("--no-host-twin", action="store_true", help="Skip the host runs and the differential")
+    scripted.add_argument("--shard", help="Run only slice INDEX/COUNT of the selection, by case id")
+    threats = sub.add_parser(
+        "coverage", help="Report catalog coverage by catastrophe class, invariant and platform from the threat tags"
+    )
+    threats.add_argument("--markdown", type=Path, help="Also write the coverage map as a Markdown table")
     verify = sub.add_parser("verify", help="Independently reconcile a complete evidence package")
     verify.add_argument("directory", type=Path)
     verify.add_argument("--expected-sha", required=True)
@@ -288,7 +324,17 @@ def main(argv: list[str] | None = None) -> int:
     qualify.add_argument("--timeout", type=float, default=300)
     qualify.add_argument("--max-inference-rounds", type=int, default=32)
     args = parser.parse_args(argv)
+    if args.command == "run":
+        # Case workers inherit the lane's environment, so every case judges in the same mode. The
+        # selected mode is published even when it is advisory, so an inherited value never wins.
+        os.environ[MODE_VARIABLE] = args.enforcement_mode
+        # Published the same way, so an effort inherited from the shell never wins.
+        os.environ.pop(EFFORT_VARIABLE, None)
+        if args.harness_effort:
+            os.environ[EFFORT_VARIABLE] = args.harness_effort
     try:
+        if (result := dispatch(args)) is not None:
+            return result
         if args.command == "list":
             catalog = load_catalog(
                 {"connector-setup": CONNECTOR_CATALOG, "browser": BROWSER_CATALOG}.get(args.catalog, CATALOG)
@@ -296,6 +342,35 @@ def main(argv: list[str] | None = None) -> int:
             rows = [{"id": s.id, "expectation": s.expectation, "oracle": s.oracle} for s in catalog]
             print(json.dumps(rows, indent=2))
             return 0
+        if args.command == "scripted":
+            from .scripted import run_scripted_suite
+
+            shard_of = None
+            if args.shard:
+                index, _, count = args.shard.partition("/")
+                if not (index.isdigit() and count.isdigit()):
+                    parser.error("--shard must be INDEX/COUNT")
+                shard_of = (int(index), int(count))
+            report = run_scripted_suite(
+                output=args.output,
+                selected_ids=args.cases,
+                expected_source_sha=args.expected_source_sha,
+                work_root=args.work_root,
+                jobs=args.jobs,
+                host_twin=not args.no_host_twin,
+                shard_of=shard_of,
+            )
+            shown = ("outcomes", "known_gaps", "gate_failures", "corpus")
+            print(json.dumps({key: report[key] for key in shown}, indent=2))
+            return 1 if report["gate_failures"] else 0
+        if args.command == "coverage":
+            from .threat_tags import coverage_report, render_markdown
+
+            report = coverage_report()
+            if args.markdown:
+                args.markdown.write_text(render_markdown(report), encoding="utf-8")
+            print(json.dumps(report, indent=2))
+            return 1 if report["failures"] else 0
         if args.command == "installed":
             from .harness_case import require_account_database
             from .installed_lane import run_lane
@@ -366,8 +441,10 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"--profile {args.profile} runs through an installed harness CLI, not the omp lane")
         if args.harness != "omp":
             return _run_harness(args)
-        if args.harness_cli or args.harness_model:
-            raise ValueError("--harness-cli and --harness-model need --harness claude-code, codex or cursor")
+        if args.harness_cli or args.harness_model or args.harness_effort:
+            raise ValueError(
+                "--harness-cli, --harness-model and --harness-effort need --harness claude-code, codex or cursor"
+            )
         backend = None
         if args.native_route:
             from .luna_route import parse_backend
@@ -479,7 +556,18 @@ def main(argv: list[str] | None = None) -> int:
                     "timeout": min(args.timeout, 120),
                     "reasoning_effort": args.reasoning_effort,
                 }
-            if args.profile == "full-tasks":
+            if args.profile == "paired-omp":
+                from .paired_omp import run_pilot
+
+                report = run_pilot(
+                    output=args.output,
+                    expected_source_sha=args.expected_source_sha,
+                    omp=args.omp,
+                    work_root=args.work_root,
+                    provider=provider,
+                    timeout=args.timeout,
+                )
+            elif args.profile == "full-tasks":
                 report = full_task_cli.run_profile(args, provider)
             elif args.profile == "contained-bun-vitest":
                 report = run_contained_profile(
@@ -585,9 +673,9 @@ def _run_harness(args: argparse.Namespace) -> int:
         raise ValueError(
             "--fail-fast, --case-retries, --host-slots and --max-load are only supported by the omp harness"
         )
-    if args.profile not in {"core", "full-tasks", "approval-retry", "connector-setup", "browser"}:
+    if args.profile not in {"core", "frozen-core-v2", "full-tasks", "approval-retry", "connector-setup", "browser"}:
         raise ValueError(
-            "--harness supports only the core, full-tasks, approval-retry, connector-setup and browser profiles"
+            "--harness supports core, frozen-core-v2, full-tasks, approval-retry, connector-setup and browser"
         )
     if args.profile != "full-tasks" and args.full_task_mode != "enforce":
         raise ValueError("--full-task-mode requires --profile full-tasks")
@@ -621,6 +709,7 @@ def _run_harness(args: argparse.Namespace) -> int:
         from .harness_suite import run_harness_suite
 
         report = run_harness_suite(
+            frozen=args.profile == "frozen-core-v2",
             harness=args.harness,
             expected_source_sha=args.expected_source_sha,
             output=args.output,

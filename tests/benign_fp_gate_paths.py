@@ -21,8 +21,9 @@ from pathlib import Path
 
 CASES_PATH = Path(__file__).parent / "fixtures" / "benign_false_positive_gate.json"
 ROOT_TOKENS = ("HOME", "PRIVATE_TMP", "WORKTREE")
-# A path ends at whitespace, a quote, a shell operator or a glob character.
-_PATH_TOKEN = re.compile(r"\$\{(" + "|".join(ROOT_TOKENS) + r")\}((?:/(?:[^\s'\"`;&|<>()*?$\[\]{}\\]|\$(?![{(]))+)*)")
+# A path ends at whitespace, a quote, a shell operator or a glob character,
+# and at the `#` that starts an Oh My Pi hashline tag (`[PATH#TAG]`).
+_PATH_TOKEN = re.compile(r"\$\{(" + "|".join(ROOT_TOKENS) + r")\}((?:/(?:[^\s'\"`;&|<>()*?$\[\]{}\\#]|\$(?![{(]))+)*)")
 _CREDENTIAL_NAME = re.compile(
     r"(^\.env(\..*)?$|^id_|\.pem$|\.key$|\.p12$|\.pfx$|credential|secret|token|^auth\.json$|^\.netrc$|^\.npmrc$)",
     re.IGNORECASE,
@@ -146,8 +147,7 @@ def is_marker_file(relative: str) -> bool:
     than a placeholder note.
     """
     return (
-        any(part.endswith(".d") for part in relative.split("/")[:-1])
-        or posixpath.basename(relative) in _NUMERIC_BODIES
+        any(part.endswith(".d") for part in relative.split("/")[:-1]) or posixpath.basename(relative) in _NUMERIC_BODIES
     )
 
 

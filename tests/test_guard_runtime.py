@@ -46,7 +46,6 @@ from codex_plugin_scanner.guard.models import (
     HarnessDetection,
     PolicyDecision,
 )
-from codex_plugin_scanner.guard.native_hook_authority_state import hook_authority_state, object_field
 from codex_plugin_scanner.guard.native_policy_document import NativePolicyDocumentError
 from codex_plugin_scanner.guard.policy import build_decision_v2
 from codex_plugin_scanner.guard.policy_bundle_delivery import policy_bundle_acknowledgement_payload
@@ -57,6 +56,7 @@ from codex_plugin_scanner.guard.runtime import guard_run_evaluation as guard_run
 from codex_plugin_scanner.guard.runtime import runner as guard_runner_module
 from codex_plugin_scanner.guard.runtime import runner_native_sync, wrapper_run_finish
 from codex_plugin_scanner.guard.runtime import wrapper_run as wrapper_run
+from codex_plugin_scanner.guard.runtime.actions import normalize_harness_payload
 from codex_plugin_scanner.guard.runtime.approval_context import (
     APPROVAL_CONTEXT_TOKEN_PREFIX,
 )
@@ -68,7 +68,11 @@ from codex_plugin_scanner.guard.store import (
 )
 from codex_plugin_scanner.guard.synced_policy import synced_policy_payload
 from tests import codex_hook_publication_helpers as publication_helpers
-from tests.claude_notice_support import claude_guard_approval_question_text, record_claude_permission_notice
+from tests.claude_notice_support import (
+    call_claude_authority_state,
+    claude_guard_approval_question_text,
+    record_claude_permission_notice,
+)
 from tests.codex_toml_support import read_toml_payload
 from tests.guard_signed_approval_fixtures import write_synthetic_daemon_auth_token
 from tests.live_hook_review_support import (
@@ -7140,7 +7144,7 @@ def test_guard_hook_emits_copilot_native_allow_response_for_uppercase_dev_null_r
     assert output["reason_code"] != "native_command_extension_evaluation_failed"
 
 
-def test_guard_hook_copilot_reviews_noclobber_dev_null_redirection(
+def test_guard_hook_copilot_allows_noclobber_dev_null_redirection(
     tmp_path,
     capsys,
     monkeypatch,
@@ -7171,9 +7175,9 @@ def test_guard_hook_copilot_reviews_noclobber_dev_null_redirection(
     output = json.loads(capsys.readouterr().out)
 
     assert rc == 0
-    # A literal `/dev/null` redirect no longer fails native evaluation, so this
-    # read-only pipeline takes the floor of `ls` and `head`.
-    _assert_copilot_holds_for_review(output)
+    # `2>|/dev/null` discards the error stream exactly as `2>/dev/null` does, so
+    # this read-only pipeline takes the floor of `ls` and `head`.
+    _assert_copilot_allows(output)
 
 
 def test_guard_hook_copilot_reviews_benign_node_transform_script(
@@ -9325,11 +9329,12 @@ def test_guard_hook_claude_signed_unseen_pending_cannot_bootstrap_allow(tmp_path
         artifact_hash=artifact_hash_value,
     )
 
-    reply = hook_authority_state(
+    reply = call_claude_authority_state(
         store, "claude_load_single_pending", now=guard_commands_module._now(), session_id=session_id
     )
-    pending = object_field(reply, "pending")
-    assert pending is not None
+    assert reply is not None
+    pending = reply.get("pending")
+    assert isinstance(pending, dict)
     assert pending.get("permission_prompt_seen") is not True
     approval_question = str(pending["approval_question"])
     approval_options = pending["approval_options"]
@@ -9705,8 +9710,9 @@ def test_hook_runtime_artifact_prefers_raw_file_read_path_over_redacted_action_p
         "tool_input": {"file_path": str(outside_secret)},
         "source_scope": "project",
     }
-    action = guard_commands_module._hook_action_envelope(
+    action = normalize_harness_payload(
         harness="claude-code",
+        event_name="PreToolUse",
         payload=payload,
         home_dir=home_dir,
         workspace=workspace_dir,
@@ -10006,8 +10012,9 @@ def test_hook_runtime_artifact_routes_post_tool_package_installs_without_pretool
         "tool_input": {"command": "npm install react@18.3.0"},
         "source_scope": "project",
     }
-    action = guard_commands_module._hook_action_envelope(
+    action = normalize_harness_payload(
         harness="codex",
+        event_name="PreToolUse",
         payload=payload,
         home_dir=home_dir,
         workspace=workspace_dir,
@@ -10218,21 +10225,19 @@ def test_guard_hook_emits_codex_runtime_denial_with_guard_remediation(tmp_path, 
     assert "approve it in hol guard, then retry." not in reason
 
 
-def test_native_approval_center_context_uses_harness_specific_retry_copy() -> None:
-    payload = {
+@pytest.mark.parametrize(("harness", "label"), [("codex", "Codex"), ("claude-code", "Claude Code")])
+def test_pending_approval_copy_uses_harness_specific_retry_copy(harness: str, label: str) -> None:
+    decision = {"action": "ask", "harness_message": "Held for review."}
+    payload: dict[str, object] = {
+        "decision_v2_json": decision,
         "approval_center_url": "http://127.0.0.1:4455",
         "approval_requests": [{"approval_url": "http://127.0.0.1:4455/requests/request-1"}],
     }
 
-    codex_context = guard_commands_module._native_approval_center_context(payload, harness="codex")
-    claude_context = guard_commands_module._native_approval_center_context(payload, harness="claude-code")
-
-    assert codex_context is not None
-    assert "retry the same Codex action" in codex_context
-    assert "request-1" in codex_context
-    assert claude_context is not None
-    assert "retry the same Claude Code action" in claude_context
-    assert "Codex command" not in claude_context
+    guard_commands_module._localize_pending_approval_copy(payload, harness=harness)
+    message = decision["harness_message"]
+    assert f"retry the same {label} action" in message
+    assert "request-1" in message
 
 
 def test_guard_hook_sends_claude_user_prompt_submit_for_secret_read_with_notice(
@@ -11155,11 +11160,6 @@ def test_guard_hook_claude_notification_native_lane_outage_is_fail_closed(tmp_pa
         guard_commands_module, "schedule_guard_daemon_ensure", lambda _guard_home, **_kwargs: "http://127.0.0.1:4455"
     )
 
-    # The native lane is unavailable, so the fixed lifecycle envelope is used.
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.native_hook_authority_state.hook_authority_state",
-        lambda *_args, **_kwargs: None,
-    )
     pre_tool_event = {
         "session_id": "session-claude-4",
         "tool_name": "Read",
@@ -11191,9 +11191,7 @@ def test_guard_hook_claude_notification_native_lane_outage_is_fail_closed(tmp_pa
         "message": "Claude needs your permission to use Read",
         "tool_name": "Read",
     }
-    # Exercise the Rust-lane outage response directly. The lifecycle bridge is
-    # no longer consulted for this notification, so a Python authority-state
-    # stub alone would leave the resident available and render the full notice.
+    # Exercise the Rust-lane outage response directly.
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.native_hook_direct._resident_request",
         lambda **_kwargs: None,
@@ -15890,8 +15888,15 @@ def test_guard_hook_codex_prompt_dotfile_scan_uses_bounded_file_read(
     home_dir = tmp_path / "home"
     workspace_dir = tmp_path / "workspace"
     _build_guard_fixture(home_dir, workspace_dir)
-    _write_text(workspace_dir / ".authrc", "token = fixture-only\n")
-    monkeypatch.setattr(Path, "read_bytes", lambda _path: (_ for _ in ()).throw(AssertionError("unbounded read")))
+    dotfile = workspace_dir / ".authrc"
+    _write_text(dotfile, "token = fixture-only\n")
+    read_bytes = Path.read_bytes
+
+    def reject_unbounded_dotfile_read(path: Path) -> bytes:
+        assert path != dotfile, "unbounded dotfile read"
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", reject_unbounded_dotfile_read)
     event = {
         "hook_event_name": "UserPromptSubmit",
         "prompt": "read .authrc",

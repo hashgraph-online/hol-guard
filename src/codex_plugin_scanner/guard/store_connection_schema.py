@@ -5,9 +5,10 @@
 from __future__ import annotations
 
 import threading
-from contextlib import suppress
+from contextlib import ExitStack, closing, nullcontext, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, ClassVar, cast
 from uuid import uuid4
 
@@ -22,7 +23,7 @@ from .cloud_sync_busy import GuardCloudSyncBusyError
 from .fork_safety import forget_in_child
 from .mcp.policy_store import ensure_mcp_policy_request_schema
 from .sqlite_connection_cache import close_idle_store_connections, open_store_connection, release_store_connection
-from .sqlite_deadline_connection import DeadlineConnection
+from .sqlite_deadline_connection import DeadlineConnection, connect_sqlite_with_deadline
 from .sqlite_errors import sqlite_error_is_fatal, sqlite_error_is_io
 from .sqlite_profile import (
     SQLiteMigrationGateReport,
@@ -31,12 +32,14 @@ from .sqlite_profile import (
     sqlite_error_is_busy_locked,
 )
 from .sqlite_quarantine_forensics import (
-    quarantine_file_stats,
+    sqlite_quarantine_facts,
     update_quarantine_forensics_outcome,
     write_quarantine_forensics,
 )
 from .sqlite_recovery import (
+    recover_sqlite_store_natively,
     restore_readable_sqlite_store,
+    resume_interrupted_sqlite_recovery,
     salvage_quarantined_state,
     sqlite_store_probe_detail,
 )
@@ -245,6 +248,23 @@ class StoreConnectionSchemaMixin:
 
     @contextmanager
     def _hold_storage_gate(self, *, exclusive: bool) -> Iterator[None]:
+        entered = False
+        try:
+            with store_storage_gate.hold_storage_gate(self.guard_home, exclusive=exclusive):
+                entered = True
+                yield
+                return
+        except store_storage_gate.StorageQuarantinePendingError:
+            if entered:
+                raise
+        # A failed gate entry releases its lock, so the runtime can take the
+        # exclusive gate and resolve its journal before we try again.
+        answer = resume_interrupted_sqlite_recovery(self.guard_home)
+        salvage = None if answer is None else answer.get("salvage")
+        if isinstance(salvage, dict) and salvage.get("cloud_review") is True:
+            from .review_event_wake import review_event_wake_signal
+
+            review_event_wake_signal(self.path).notify()
         with store_storage_gate.hold_storage_gate(self.guard_home, exclusive=exclusive):
             yield
 
@@ -292,9 +312,53 @@ class StoreConnectionSchemaMixin:
                 failed_identity = failed_stat.st_dev, failed_stat.st_ino
             except OSError:
                 failed_identity = None
+        quarantined_at = datetime.now(timezone.utc)
+        stamp = quarantined_at.strftime("%Y%m%dT%H%M%S%fZ")
+        quarantine_id = f"{stamp}-{uuid4().hex[:8]}"
+        try:
+            with self._hold_storage_gate(exclusive=False):
+                close_idle_store_connections(self.path)
+                current_stat = self.path.stat()
+            current_identity = current_stat.st_dev, current_stat.st_ino
+        except OSError:
+            current_stat = None
+            current_identity = None
+        if current_stat is not None and current_identity == failed_identity:
+            device, inode = (current_stat.st_dev, current_stat.st_ino) if os.name == "posix" else (0, 0)
+            selected, answer = recover_sqlite_store_natively(
+                self.guard_home,
+                quarantine_id,
+                sqlite_quarantine_facts(error, quarantined_at),
+                (device, inode, current_stat.st_size, current_stat.st_mtime_ns),
+                self._stage_replacement_schema,
+            )
+            if selected:
+                reply_lost = answer is None
+                if reply_lost:
+                    with suppress(TimeoutError):
+                        answer = resume_interrupted_sqlite_recovery(self.guard_home)
+                if self._apply_native_sqlite_recovery(answer, accept_healthy=accept_healthy):
+                    return True
+                if not reply_lost and (answer is None or answer.get("status") != "changed"):
+                    return False
+                try:
+                    with store_storage_gate.hold_storage_gate(self.guard_home, exclusive=False):
+                        replacement = self.path.stat()
+                except OSError:
+                    return False
+                if (replacement.st_dev, replacement.st_ino) == failed_identity:
+                    return False
+                self._last_sqlite_recovery = "replaced"
+                if reply_lost:
+                    # The completed recovery may have cleared the marker before
+                    # the reply carrying the salvage flags was lost.
+                    from .review_event_wake import review_event_wake_signal
+
+                    review_event_wake_signal(self.path).notify()
+                return True
         with self._hold_storage_gate(exclusive=True):
             # Kept connections still hold the failed file open.
-            close_idle_store_connections()
+            close_idle_store_connections(self.path)
             # Another process may already have replaced the failed store.
             try:
                 current_stat = self.path.stat()
@@ -318,9 +382,6 @@ class StoreConnectionSchemaMixin:
                     and probe_detail.identity_stable
                     and (probe_detail.second_state or probe_detail.first_state) == "healthy"
                 )
-            quarantined_at = datetime.now(timezone.utc)
-            stamp = quarantined_at.strftime("%Y%m%dT%H%M%S%fZ")
-            quarantine_id = f"{stamp}-{uuid4().hex[:8]}"
             quarantined = self.guard_home / f"guard.db.corrupt-{quarantine_id}"
             try:
                 write_quarantine_forensics(
@@ -329,7 +390,6 @@ class StoreConnectionSchemaMixin:
                     quarantined_at=quarantined_at,
                     error=error,
                     probe=probe_detail,
-                    files=quarantine_file_stats(self.path),
                     store_path=self.path,
                 )
             except Exception as forensics_error:
@@ -382,6 +442,39 @@ class StoreConnectionSchemaMixin:
                     forensics_error,
                 )
             return True
+
+    def _apply_native_sqlite_recovery(self, answer: dict[str, object] | None, *, accept_healthy: bool) -> bool:
+        status = None if answer is None else answer.get("status")
+        if status == "healthy":
+            return accept_healthy
+        if status not in ("reinitialized", "reinitialized_salvaged") or answer is None:
+            return False
+        self._last_sqlite_recovery = str(status)
+        if answer.get("wal_enable_failed") is True:
+            _store_logger.warning("SQLite recovery installed the replacement in rollback-journal mode")
+        if answer.get("forensics_write_failed") is True:
+            quarantine_id = answer.get("quarantine_id")
+            if (
+                isinstance(quarantine_id, str)
+                and 0 < len(quarantine_id) <= 64
+                and quarantine_id.isascii()
+                and quarantine_id.replace("-", "").isalnum()
+            ):
+                _store_logger.warning("Could not write SQLite recovery forensics for quarantine %s", quarantine_id)
+            else:
+                _store_logger.warning("Could not write SQLite recovery forensics")
+        salvage = answer.get("salvage")
+        if isinstance(salvage, dict):
+            cloud_review = salvage.get("cloud_review") is True
+            self._last_sqlite_recovery_details = {
+                "cloud_review": cloud_review,
+                "local_cli": salvage.get("local_cli") is True,
+            }
+            if cloud_review:
+                from .review_event_wake import review_event_wake_signal
+
+                review_event_wake_signal(self.path).notify()
+        return True
 
     def _sqlite_profiler(self) -> SQLiteProfiler:
         profiler = self.__dict__.get("_guard_sqlite_profiler")
@@ -735,8 +828,27 @@ class StoreConnectionSchemaMixin:
         if schema_ready:
             self._initialize_policy_integrity()
 
-    def _initialize_schema(self) -> None:
-        initialize_incremental_vacuum = not self.path.exists()
+    @contextmanager
+    def _stage_replacement_schema(self) -> Iterator[Path]:
+        """Prepare a standalone store so recovery can install one database file."""
+        with TemporaryDirectory(prefix="sqlite-recovery-", dir=self.guard_home) as directory:
+            path = Path(directory) / "guard.db"
+            path.touch(mode=0o600, exist_ok=False)
+            with closing(
+                connect_sqlite_with_deadline(path, timeout_seconds=sqlite_connect_timeout_seconds())
+            ) as connection:
+                connection.row_factory = sqlite3.Row
+                with connection:
+                    self._initialize_schema(staged_connection=connection)
+                mode = connection.execute("pragma journal_mode=delete").fetchone()
+                if mode is None or mode[0] != "delete":
+                    raise sqlite3.OperationalError("Could not finish the staged Guard store.")
+            with path.open("r+b") as staged:
+                os.fsync(staged.fileno())
+            yield path
+
+    def _initialize_schema(self, *, staged_connection: sqlite3.Connection | None = None) -> None:
+        initialize_incremental_vacuum = staged_connection is not None or not self.path.exists()
         statements = (
             """
             create table if not exists harness_installations (
@@ -1134,7 +1246,7 @@ class StoreConnectionSchemaMixin:
                 threat_intel_matches_schema_statement()
             ),
         )
-        with self._connect() as connection:
+        with self._connect() if staged_connection is None else nullcontext(staged_connection) as connection:
             if initialize_incremental_vacuum:
                 connection.execute("pragma auto_vacuum=incremental")
             # WAL must be enabled before schema DML starts a transaction. SQLite
@@ -1300,7 +1412,8 @@ class StoreConnectionSchemaMixin:
                 where status = 'expired' and reason = 'Expired after waiting for review.'
                 """
             )
-            self._repair_store_permissions()
+            if staged_connection is None:
+                self._repair_store_permissions()
 
     def _initialize_policy_integrity(self) -> None:
         if getattr(self, "_prime_policy_integrity_on_initialize", True):
@@ -1313,10 +1426,15 @@ class StoreConnectionSchemaMixin:
                 create=False
             )
             self._startup_prefetched_policy_integrity_repair_failed = False
-            self._prepare_startup_prefetched_policy_integrity_state()
             try:
-                with self._connect() as connection:
-                    self._refresh_policy_integrity_state(connection, now=_now(), create_key=False)
+                with ExitStack() as startup:
+                    try:
+                        startup.enter_context(self.hold_policy_integrity_generation_lock(timeout_seconds=0))
+                    except OSError:
+                        return
+                    self._prepare_startup_prefetched_policy_integrity_state()
+                    with self._connect() as connection:
+                        self._refresh_policy_integrity_state(connection, now=_now(), create_key=False)
             finally:
                 self._startup_prefetched_policy_integrity_secret_material = _POLICY_INTEGRITY_LOOKUP_UNSET
                 self._startup_prefetched_policy_integrity_trusted_state = _POLICY_INTEGRITY_LOOKUP_UNSET

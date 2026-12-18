@@ -14,8 +14,8 @@
 
 use std::path::{Component, Path};
 
-const MAX_PATCH_TARGETS: usize = 64;
-const BEGIN_PATCH: &str = "*** Begin Patch";
+pub(super) const MAX_PATCH_TARGETS: usize = 64;
+pub(super) const BEGIN_PATCH: &str = "*** Begin Patch";
 const END_PATCH: &str = "*** End Patch";
 const ADD_FILE: &str = "*** Add File: ";
 const UPDATE_FILE: &str = "*** Update File: ";
@@ -31,14 +31,14 @@ const AGENT_INSTRUCTION_FILE_NAMES: &[&str] = &[
 const PROTECTED_DIRECTORIES: &[&str] = &[".bzr", ".git", ".hg", ".jj", ".pijul", ".svn", "_darcs"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode {
+pub(super) enum Mode {
     Started,
     AddFile,
     UpdateFile,
     Ended,
 }
 
-enum Header<'a> {
+pub(super) enum Header<'a> {
     Add(&'a str),
     Update(&'a str),
     End,
@@ -47,7 +47,7 @@ enum Header<'a> {
     Content,
 }
 
-fn header(line: &str) -> Header<'_> {
+pub(super) fn header(line: &str) -> Header<'_> {
     if line == END_PATCH {
         Header::End
     } else if let Some(path) = line.strip_prefix(ADD_FILE) {
@@ -141,11 +141,16 @@ pub(super) fn routine_apply_patch(patch: &str, home_dir: Option<&str>, cwd: Opti
         !target.starts_with('~')
             && (super::safe_writes::bounded_native_file_write_target(target, home_dir, cwd)
                 || super::safe_writes::bounded_native_temporary_write_target(target, home_dir, cwd))
-            && !protected_target(target, &workspace, cwd)
+            && !protected_target(target, &workspace, home_dir, cwd)
     })
 }
 
-pub(super) fn protected_target(target: &str, workspace: &Path, cwd: Option<&str>) -> bool {
+pub(super) fn protected_target(
+    target: &str,
+    workspace: &Path,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
     let supplied = Path::new(target);
     let joined = if supplied.is_absolute() {
         supplied.to_path_buf()
@@ -155,6 +160,27 @@ pub(super) fn protected_target(target: &str, workspace: &Path, cwd: Option<&str>
     let Some(canonical) = super::worktree_writes::canonical_write_target(&joined) else {
         return true;
     };
+    // A plan note has already passed the file-write checks. Exempt only the
+    // harness directory at the verified home root. Keep the patch-specific
+    // instruction, configuration and VCS screens on the rest of the path.
+    if let Some(home) = home_dir.map(Path::new).filter(|_| supplied.is_absolute()) {
+        for harness in [".codex", ".claude"] {
+            let prefix = Path::new(harness).join("plans");
+            if let Ok(note) = supplied.strip_prefix(home.join(&prefix)) {
+                let Ok(resolved_home) = std::fs::canonicalize(home) else {
+                    return true;
+                };
+                return resolved_home.join(prefix).join(note) != canonical
+                    || !super::safe_writes::plan_note_path(&canonical, &resolved_home)
+                    || !super::safe_writes::bounded_native_file_write_target(
+                        target, home_dir, cwd,
+                    )
+                    || protected_name(home)
+                    || protected_name(&resolved_home)
+                    || protected_name(note);
+            }
+        }
+    }
     // Inside the workspace only its own components count; a registered
     // sibling worktree is checked along its whole path, which fails closed.
     let scope = canonical.strip_prefix(workspace).unwrap_or(&canonical);

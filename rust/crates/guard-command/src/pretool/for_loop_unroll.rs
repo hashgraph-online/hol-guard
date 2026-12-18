@@ -5,21 +5,30 @@
 //! recognizer does not fully understand returns `None`, which keeps the
 //! existing review behavior.
 
+#[path = "for_loop_unroll_apostrophe.rs"]
+mod apostrophe;
 #[path = "for_loop_unroll_arithmetic.rs"]
 mod arithmetic;
 #[path = "for_loop_unroll_body.rs"]
 pub(super) mod body;
+#[path = "for_loop_unroll_brace.rs"]
+pub(super) mod brace;
 #[path = "for_loop_unroll_conditional.rs"]
 mod conditional;
+#[path = "for_loop_unroll_counted.rs"]
+pub(super) mod counted;
 #[path = "for_loop_unroll_home.rs"]
 mod home;
 #[path = "for_loop_unroll_seq.rs"]
 mod seq;
+#[path = "for_loop_unroll_words.rs"]
+mod words;
 
 use body::{
     body_items, rebinds, redirect_tail, references_are_quoted, references_stand_alone,
     unquote_whole_references,
 };
+use words::{parent_mark, safe_value, spaced_value};
 
 const MAX_WORDS: usize = 32;
 const MAX_WORD_BYTES: usize = 256;
@@ -144,6 +153,9 @@ fn unrolled<'a>(
             (passes.first()?.clone(), after?, Some(passes))
         }
     };
+    if body::capture::left_to_the_poll_reader(&items) {
+        return None;
+    }
     let (piped, tail, rest) = match place {
         Place::Alone => {
             // A pipe into text filters after `done` reads the whole loop's
@@ -240,6 +252,19 @@ fn unrolled<'a>(
     if patterned && spaced {
         return None;
     }
+    // A word holding an apostrophe is spelled so it stays text wherever the
+    // body reads it (see [`apostrophe`]); a body that reader cannot follow
+    // keeps its review.
+    if words.iter().any(|word| word.contains('\''))
+        && (patterned
+            || spaced
+            || passes.is_some()
+            || !items
+                .iter()
+                .all(|(text, _)| apostrophe::spell(text, "'").is_some()))
+    {
+        return None;
+    }
     // A pattern is written out once however many names it matches, so the
     // later passes a link from an earlier one can redirect are not in the
     // unrolled text at all.
@@ -317,7 +342,7 @@ fn unrolled<'a>(
 /// in front of the unrolled list. If `cd` fails the loop never runs, while the
 /// unrolled list may still run its later items; the unrolled form can only do
 /// more, so admitting it still covers the loop.
-fn cd_prefix(command: &str) -> Option<(String, &str)> {
+pub(super) fn cd_prefix(command: &str) -> Option<(String, &str)> {
     let Some(rest) = keyword(command, "cd") else {
         return Some((String::new(), command));
     };
@@ -362,32 +387,6 @@ pub(super) fn valid_identifier(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next().is_some_and(|first| first.is_ascii_lowercase())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-}
-
-fn safe_value(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= MAX_WORD_BYTES
-        && value.chars().all(|c| {
-            c.is_ascii_alphanumeric()
-                || matches!(c, '_' | '.' | '/' | '@' | '%' | '+' | '=' | ':' | ',' | '-')
-        })
-}
-
-/// A quoted word whose text holds the field separators the quotes protect,
-/// such as `for spec in "1 first" "2 second"`.
-///
-/// The word is written back where the expansion stood, and the body keeps its
-/// own quotes around that place, so a quoted reference becomes the quoted word
-/// and stays the one field the loop passed it. Every field has to be a literal
-/// word of its own, so the text written out can hold no operator, expansion or
-/// pattern the loop never ran.
-fn spaced_value(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= MAX_WORD_BYTES
-        && value.contains([' ', '\t'])
-        && value
-            .split([' ', '\t'])
-            .all(|field| field.is_empty() || safe_value(field))
 }
 
 /// A quoted word that names a directory or file with square brackets in its
@@ -527,6 +526,7 @@ fn header_words<'a>(text: &'a str, home: Option<&str>) -> Option<(Vec<String>, b
                         safe_value(word)
                             || *brackets
                             || (*quoted && spaced_value(word))
+                            || (*quoted && apostrophe::apostrophe_value(word))
                             || (!quoted && pattern_value(word))
                     })
                     .then(|| {
@@ -563,11 +563,21 @@ fn header_words<'a>(text: &'a str, home: Option<&str>) -> Option<(Vec<String>, b
                 current.push_str(home?);
                 in_word = true;
             }
+            '~' if parent_mark(&current) => current.push('~'),
             // A whole unquoted word such as `{1..60}` is a sequence the shell
-            // writes out as its numbers before the loop runs.
-            '{' if !in_word => {
-                let (numbers, length) = sequence(&text[index..])?;
-                words.extend(numbers.into_iter().map(|number| (number, false, false)));
+            // writes out as its numbers before the loop runs, and an unquoted
+            // comma brace such as `src/{a,b}.ts` is the words it makes.
+            '{' if !quoted && !bare_pattern => {
+                let (expanded, length) = match (!in_word)
+                    .then(|| seq::brace_sequence(&text[index..], MAX_WORDS))
+                    .flatten()
+                {
+                    Some(numbers) => numbers,
+                    None => brace::list_words(&current, &text[index..])?,
+                };
+                words.extend(expanded.into_iter().map(|word| (word, false, false)));
+                current.clear();
+                in_word = false;
                 for _ in 1..length {
                     chars.next();
                 }
@@ -591,56 +601,6 @@ fn header_words<'a>(text: &'a str, home: Option<&str>) -> Option<(Vec<String>, b
         }
     }
     None
-}
-
-/// The most digits a sequence bound may have, which bounds how many passes a
-/// sequence names.
-const MAX_SEQUENCE_DIGITS: usize = 6;
-
-/// A brace sequence `{FIRST..LAST}` or `{FIRST..LAST..STEP}` of plain numbers
-/// standing as a whole word, as bash and zsh both expand it: every number from
-/// FIRST to LAST, counting down when LAST is smaller. It returns the numbers,
-/// up to one more than [`MAX_WORDS`] so a longer sequence still reads as too
-/// long to write out per word, and the length of the text it consumed.
-///
-/// A bound with a leading zero pads every number to its width and a signed
-/// bound counts through zero; neither is read here, so both keep the review,
-/// as does any other text in braces.
-fn sequence(text: &str) -> Option<(Vec<String>, usize)> {
-    let close = text.find('}')?;
-    let after = text[close + 1..].chars().next();
-    if !matches!(after, None | Some(' ' | '\t' | '\n' | ';')) {
-        return None;
-    }
-    let parts: Vec<&str> = text[1..close].split("..").collect();
-    let number = |part: &str| {
-        (!part.is_empty()
-            && part.len() <= MAX_SEQUENCE_DIGITS
-            && part.bytes().all(|byte| byte.is_ascii_digit())
-            && (part == "0" || !part.starts_with('0')))
-        .then(|| part.parse::<u64>().ok())
-        .flatten()
-    };
-    let (first, last, step) = match parts.as_slice() {
-        [first, last] => (number(first)?, number(last)?, 1),
-        [first, last, step] => (number(first)?, number(last)?, number(step)?),
-        _ => return None,
-    };
-    if step == 0 {
-        return None;
-    }
-    let count = first.abs_diff(last) / step + 1;
-    let numbers = (0..count.min(MAX_WORDS as u64 + 1))
-        .map(|pass| {
-            if first <= last {
-                first + pass * step
-            } else {
-                first - pass * step
-            }
-            .to_string()
-        })
-        .collect();
-    Some((numbers, close + 1))
 }
 
 /// `valid_identifier` already limits loop variables to lowercase names. The

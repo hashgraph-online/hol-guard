@@ -56,6 +56,8 @@ use std::sync::TryLockError;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+#[path = "hook_evidence_contained_failure.rs"]
+pub(crate) mod contained_failure;
 #[path = "hook_evidence_final_pre_tool.rs"]
 mod final_pre_tool;
 #[path = "hook_evidence_post_tool.rs"]
@@ -65,11 +67,14 @@ mod pre_tool;
 #[path = "hook_evidence_writer_registry.rs"]
 mod registry;
 
+#[cfg(all(test, unix))]
+pub(crate) use registry::seed_drained_fatal;
 #[cfg(test)]
 pub(crate) use registry::while_slot_busy;
 pub(crate) use registry::{
-    acknowledge_drained_fatal, drained_fatal, drained_writer_health, record_direct, record_drained,
-    record_edge_activity, record_edge_receipt, DrainedWriterHealth,
+    acknowledge_current_drained_fatal, acknowledge_drained_fatal, drained_fatal,
+    drained_writer_health, record_direct, record_drained, record_edge_activity,
+    record_edge_receipt, record_live_with_fatal, DrainedWriterHealth,
 };
 use registry::{canonical_home, slot, with_running, with_writer, ResidentWriter};
 
@@ -81,6 +86,9 @@ pub(crate) const HOOK_EVIDENCE_WRITER_FEATURE: &str = "hook-evidence-writer-v1";
 pub(crate) const HOOK_EVIDENCE_POST_TOOL_FEATURE: &str = "hook-evidence-post-tool-v1";
 pub(crate) const HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE: &str = "hook-post-tool-edge-evidence-v1";
 pub(crate) const HOOK_POST_TOOL_EDGE_EVIDENCE_V2_FEATURE: &str = "hook-post-tool-edge-evidence-v2";
+/// A launcher capability. The resident still receives the established writer wire.
+pub(crate) const HOOK_POST_TOOL_SINGLE_EVIDENCE_ROUTE_FEATURE: &str =
+    "hook-post-tool-single-evidence-route-v1";
 pub(crate) const HOOK_EVIDENCE_PRE_TOOL_FEATURE: &str = "hook-evidence-pre-tool-v1";
 pub(crate) const HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE: &str = "hook-evidence-final-pre-tool-v1";
 pub(crate) const HOOK_EDGE_EVIDENCE_FEATURE: &str = "hook-edge-evidence-v1";
@@ -89,7 +97,7 @@ pub(crate) const HOOK_EDGE_EVIDENCE_FEATURE: &str = "hook-edge-evidence-v1";
 const APPROVAL_REUSE_NOT_APPLICABLE: &str = "not-applicable";
 /// The client's own request bound (`_MAX_REQUEST_BYTES`): a request larger
 /// than this never reaches the resident, so the digest refuses it too.
-const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024 + 4096;
+pub(crate) const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024 + 4096;
 
 #[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct HookEvidenceWriterRequestV1 {
@@ -138,6 +146,9 @@ pub(crate) enum HookEvidenceWriterActionV1 {
         succeeded: bool,
     },
     SubmitPostToolActivity(post_tool::PostToolActivity),
+    SubmitRemainingPostToolActivity(post_tool::PostToolActivity),
+    /// A contained run that failed, sent by the workspace sink.
+    SubmitContainedFailure(contained_failure::ContainedFailure),
     /// `submit_native_decision_receipt` (:243).
     SubmitNativeDecisionReceipt {
         receipt: Map<String, Value>,
@@ -440,8 +451,12 @@ fn evaluate(request: &HookEvidenceWriterRequestV1) -> Result<Value, WriterError>
             Ok(queued_payload(queued, reported))
         }
         HookEvidenceWriterActionV1::SubmitPostToolActivity(activity) => {
-            activity.submit(&guard_home, &request.source)
+            activity.submit(&guard_home, &request.source, true)
         }
+        HookEvidenceWriterActionV1::SubmitRemainingPostToolActivity(activity) => {
+            activity.submit(&guard_home, &request.source, false)
+        }
+        HookEvidenceWriterActionV1::SubmitContainedFailure(failure) => failure.submit(&guard_home),
         HookEvidenceWriterActionV1::Start => {
             with_writer(&guard_home, &request.source, stats_payload).map_err(started)
         }
@@ -487,4 +502,4 @@ fn evaluate(request: &HookEvidenceWriterRequestV1) -> Result<Value, WriterError>
 
 #[cfg(test)]
 #[path = "hook_evidence_writer_op_tests.rs"]
-mod tests;
+pub(crate) mod tests;

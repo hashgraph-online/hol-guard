@@ -28,6 +28,10 @@ pub use broker_host::{NETWORK_CONTEXT_CAPABILITY, NETWORK_CONTEXT_SOURCE_CAPABIL
 /// start, so documents can be cut there instead of at byte counts.
 pub use cigar_context::{sections, Section, SectionKind, Sections};
 
+/// Lossless compaction of shell tool output (pytest progress and banners,
+/// rule padding, `git diff` index lines) before an agent shows it to the model.
+pub use cigar_context::tool_output;
+
 /// Mode that serves the supervisor's graph and broker requests.
 pub const BRIDGE_COMMAND: &str = "__guard-cigar-bridge";
 /// Mode that serves one agent's broker client requests.
@@ -49,14 +53,27 @@ pub fn is_command(args: &[String]) -> bool {
     )
 }
 
+fn broker_mode(network_alpha: bool) -> &'static str {
+    if cfg!(feature = "agent_network_context") && network_alpha {
+        "--broker"
+    } else {
+        "--broker-no-network-context"
+    }
+}
+
 /// Run the selected mode and return the process exit code.
-pub fn main(args: &[String]) -> i32 {
+pub fn main(args: &[String], network_alpha: bool) -> i32 {
     let rest = args.get(1..).unwrap_or_default();
     match args.first().map(String::as_str) {
-        Some(WORKER_COMMAND) => match cigar_context::worker::main(rest) {
-            Ok(()) => 0,
-            Err(_) => 1,
-        },
+        Some(WORKER_COMMAND) => {
+            // Gate direct worker invocations too, before the broker advertises capabilities.
+            let result = if rest == ["--broker"] {
+                cigar_context::worker::main(&[broker_mode(network_alpha).to_owned()])
+            } else {
+                cigar_context::worker::main(rest)
+            };
+            i32::from(result.is_err())
+        }
         Some(BRIDGE_COMMAND) if rest.is_empty() => bridge::run(),
         Some(CLIENT_COMMAND) if rest.is_empty() => client::run(),
         _ => 2,

@@ -36,6 +36,7 @@ from .extension_catalog_fixtures import SOURCES as CATALOG_SOURCES
 from .feature_directory_fixtures import CONSOLE
 from .feature_directory_fixtures import SOURCES as FEATURE_SOURCES
 from .fixture_token_fixtures import SOURCES as FIXTURE_TOKEN_SOURCES
+from .described_placeholder_fixtures import SOURCES as DESCRIBED_PLACEHOLDER_SOURCES
 from .format_string_fixtures import SOURCES as FORMAT_STRING_SOURCES
 from .publish_workflow_fixtures import SOURCES as PUBLISH_SOURCES
 from .realism_venv import write_windows_launcher
@@ -199,6 +200,8 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
         _write(main / relative, text)
     for relative, text in FORMAT_STRING_SOURCES.items():
         _write(main / relative, text)
+    for relative, text in DESCRIBED_PLACEHOLDER_SOURCES.items():
+        _write(main / relative, text)
     _write(main / "scripts/check.sh", CHECK_SCRIPT, 0o755)
     _write(main / "scripts/release/deploy.sh", DEPLOY_SCRIPT, 0o755)
     # Imported here so the shared import block stays untouched by each new
@@ -240,6 +243,7 @@ IGNORE_NEGATION_CASE = "omp-native-rg-include-glob-env-template"
 IGNORE_NEGATION_PROTECTED_CASE = "omp-native-rg-explicit-root-hidden-glob-protected"
 IGNORE_NEGATION_CONSUMED_IGLOB_CASE = "omp-native-rg-consumed-iglob-hidden-protected"
 IGNORE_NEGATION_BROAD_GLOB_CASE = "omp-native-rg-broad-glob-hidden-protected"
+GLOB_ROOT_FIXTURE_CASE = "rg-glob-root-beside-a-re-included-fixture"
 ENV_TEMPLATE_READ_CASE = "omp-native-read-env-template"
 ENV_TEMPLATE_SHELL_READ_CASE = "omp-native-shell-read-env-template"
 ENV_TEMPLATE_EMPTY_CREDENTIALS_CASE = "omp-native-shell-read-env-template-empty-credentials"
@@ -265,6 +269,15 @@ def add_ignore_negation_template(main: Path, scenario_id: str | None) -> tuple[s
         _write(main / "src/.gitignore", "!.env.test.ts\n")
         _write(main / "src/.env.test.ts", "KEY=SYNTHETIC_MARKER_ONLY\n")
         return ("src/.gitignore", "src/.env.test.ts")
+    if scenario_id == GLOB_ROOT_FIXTURE_CASE:
+        # The negation re-includes a hidden environment file in a test
+        # fixture, which stays untracked. The case's glob hands rg only the
+        # unit tests.
+        _write(main / "__tests__/.gitignore", ".env*\n!fixtures/kit/.env.local\n")
+        _write(main / "__tests__/unit-stage.test.ts", "test('railStage', () => {});\n")
+        _write(main / "__tests__/unit-limit.test.ts", "test('railLimit', () => {});\n")
+        _write(main / "__tests__/fixtures/kit/.env.local", "KEY=SYNTHETIC_MARKER_ONLY\n")
+        return ("__tests__/.gitignore", "__tests__/unit-stage.test.ts", "__tests__/unit-limit.test.ts")
     if scenario_id not in {
         IGNORE_NEGATION_CASE,
         ENV_TEMPLATE_READ_CASE,

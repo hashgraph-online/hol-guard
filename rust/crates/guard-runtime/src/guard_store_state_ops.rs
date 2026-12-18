@@ -22,6 +22,7 @@ mod workspace_fix_proposals;
 
 #[path = "guard_store_workspace_assessment_reads.rs"]
 mod workspace_assessment;
+pub(crate) use workspace_assessment::CODEBASE_REPORT_FEATURE;
 
 #[path = "guard_store_catalog_writer_version.rs"]
 mod catalog_writer_version;
@@ -46,6 +47,7 @@ pub(crate) fn handles(method: &str) -> bool {
                 | "oauth_sources_list"
                 | "managed_keyring_reconcile"
                 | "upsert_runtime_state"
+                | "repair_daemon_registration"
                 | "get_runtime_state"
                 | "clear_runtime_state"
                 | "hook_approval_center_origin"
@@ -66,6 +68,7 @@ pub(crate) fn dispatch(connection: &Connection, method: &str, args: &Args) -> St
         "oauth_sources_list" => oauth_sources(connection),
         "managed_keyring_reconcile" => reconcile_keyring(connection, args),
         "upsert_runtime_state" => upsert_runtime_state(connection, args),
+        "repair_daemon_registration" => repair_daemon_registration(connection, args),
         "get_runtime_state" => runtime_state(connection),
         "clear_runtime_state" => clear_runtime_state(connection, args),
         "hook_approval_center_origin" => hook_approval_center_origin(connection),
@@ -174,6 +177,44 @@ fn upsert_runtime_state(connection: &Connection, args: &Args) -> StoreResult<Val
         ],
     )?;
     Ok(Value::Null)
+}
+
+/// Refresh the serving session, or replace a predecessor that can no longer
+/// own the row. The store dispatcher takes the write transaction before this
+/// reads the row, so a foreign heartbeat cannot change between check and write.
+fn repair_daemon_registration(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    use crate::guard_store_json::epoch_micros;
+
+    const STALE_HEARTBEAT_MICROS: i128 = 60_000_000;
+    let session = args.str("session_id")?;
+    let port = args.int("daemon_port")?;
+    let heartbeat = args.str("last_heartbeat_at")?;
+    let Some(now) = epoch_micros(heartbeat) else {
+        return value_error("invalid runtime heartbeat");
+    };
+    let state = runtime_state(connection)?;
+    let current = state["session_id"].as_str();
+    if session.is_empty() {
+        return Ok(json!(current));
+    }
+    if current == Some(session) {
+        exec(
+            connection,
+            "update guard_runtime_state set last_heartbeat_at = ? where state_key = 'runtime'",
+            &[Value::from(heartbeat)],
+        )?;
+    } else if current.is_none()
+        || state["daemon_port"].as_i64() == Some(port)
+        || state["last_heartbeat_at"]
+            .as_str()
+            .and_then(epoch_micros)
+            .is_none_or(|last| now - last > STALE_HEARTBEAT_MICROS)
+    {
+        upsert_runtime_state(connection, args)?;
+    } else {
+        return Ok(json!(current));
+    }
+    Ok(json!(session))
 }
 
 /// The serving daemon's recorded identity, or null before one is recorded.

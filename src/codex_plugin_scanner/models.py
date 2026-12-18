@@ -53,6 +53,7 @@ class CheckResult:
     message: str
     findings: tuple[Finding, ...] = ()
     applicable: bool = True
+    completed: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +74,40 @@ class IntegrationResult:
     findings_count: int = 0
     metadata: dict[str, str] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # Third-party adapters can omit status or return malformed metadata.
+        # Preserve readable findings and make the gap explicit on every surface.
+        if not isinstance(self.status, str) or not self.status.strip():
+            object.__setattr__(self, "status", "unknown")
+        if not isinstance(self.metadata, dict):
+            object.__setattr__(self, "metadata", {"input_coverage": "incomplete"})
+            return
+        fields = dict(self.metadata)
+        if "analyzer_gaps" in fields and not isinstance(fields["analyzer_gaps"], str):
+            fields["analyzer_gaps"] = "unknown"
+        if "input_coverage" in fields:
+            value = fields["input_coverage"]
+            if not isinstance(value, str) or value.strip().lower() not in {"complete", "incomplete", "skipped"}:
+                fields["input_coverage"] = "incomplete"
+        if "applicability" in fields and not isinstance(fields["applicability"], str):
+            fields.pop("applicability")
+            fields["input_coverage"] = "incomplete"
+        if self.status.strip().lower() == "not_applicable" and (
+            self.findings_count or fields.get("applicability", "not_applicable") != "not_applicable"
+        ):
+            fields["input_coverage"] = "incomplete"
+        if self.status.strip().lower() == "skipped" and self.findings_count:
+            fields["input_coverage"] = "incomplete"
+        object.__setattr__(self, "metadata", fields)
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class DependencyDeclaration:
+    """Public shape of one declared dependency, without an identity or requirement."""
+
+    ecosystem: str
+    scopes: tuple[str, ...]
+
 
 @dataclass(frozen=True, slots=True)
 class PackageSummary:
@@ -86,6 +121,12 @@ class PackageSummary:
     version: str | None = None
     components: tuple[str, ...] = ()
     declared_capabilities: tuple[str, ...] = ()
+    marketplace_manifest_path: str | None = None
+    marketplace_entry_name: str | None = None
+    dependencies: tuple[DependencyDeclaration, ...] = ()
+    dependencies_incomplete: bool = False
+    dependency_sources: tuple[str, ...] | None = None
+    host_format: dict[str, str | None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,6 +211,15 @@ def max_severity(findings: tuple[Finding, ...]) -> Severity | None:
     if not findings:
         return None
     return max(findings, key=lambda finding: SEVERITY_ORDER[finding.severity]).severity
+
+
+def should_fail_for_severity(result: ScanResult, threshold: str | None) -> bool:
+    """Return True when the result contains a finding at or above the threshold."""
+
+    if not threshold or threshold.lower() == "none":
+        return False
+    threshold_severity = severity_from_value(threshold)
+    return any(SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[threshold_severity] for finding in result.findings)
 
 
 GRADE_LABELS: dict[str, str] = {

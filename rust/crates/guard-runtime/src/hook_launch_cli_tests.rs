@@ -5,6 +5,38 @@ fn request(text: &str) -> Request {
 }
 
 #[cfg(unix)]
+#[test]
+fn survivor_check_confirms_only_reaped_processes() {
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", "exit 0"])
+        .spawn()
+        .unwrap();
+    let stopped = child.id();
+    assert!(child.wait().unwrap().success());
+    let result = answer(
+        request(
+            &json!({"op": "check_survivors", "pids": [stopped, std::process::id(), 0, u32::MAX]})
+                .to_string(),
+        ),
+        Arc::new(AtomicBool::new(false)),
+    );
+    assert_eq!(result, json!({"stopped": [stopped]}));
+}
+
+#[cfg(not(unix))]
+#[test]
+fn survivor_check_never_clears_the_non_unix_quarantine() {
+    let result = answer(
+        request(
+            &json!({"op": "check_survivors", "pids": [std::process::id(), 0, u32::MAX]})
+                .to_string(),
+        ),
+        Arc::new(AtomicBool::new(false)),
+    );
+    assert_eq!(result, json!({"stopped": []}));
+}
+
+#[cfg(unix)]
 fn launch(command: &[&str], input: &str, timeout_millis: u64, extra: &str) -> Value {
     let dir = std::env::temp_dir();
     let body = json!({
@@ -23,6 +55,46 @@ fn launch(command: &[&str], input: &str, timeout_millis: u64, extra: &str) -> Va
         }
     }
     answer(request(&body.to_string()), Arc::new(AtomicBool::new(false)))
+}
+
+#[test]
+fn frozen_recovery_requires_exact_absolute_paths_before_scheduling() {
+    let home = std::env::temp_dir();
+    let guard = home.join("guard home");
+    let check = |payload: String, kind: Option<&str>| {
+        let input = json!({"op":"frozen_recovery", "payload":payload, "failure_kind":kind});
+        answer(
+            request(&input.to_string()),
+            Arc::new(AtomicBool::new(false)),
+        )
+    };
+    let valid = json!({"home_dir":home,"guard_home":guard}).to_string();
+    for kind in [None, Some("unknown"), Some("overload")] {
+        let result = check(valid.clone(), kind);
+        assert_eq!(result["home_dir"], json!(home));
+        assert_eq!(result["guard_home"], json!(guard));
+        let expected = if kind == Some("overload") {
+            "overload"
+        } else {
+            "transport-failure"
+        };
+        assert_eq!(result["failure_kind"], expected);
+    }
+    for bad in [
+        "{".to_owned(),
+        json!([guard, home]).to_string(),
+        json!({"home_dir":home}).to_string(),
+        json!({"home_dir":home,"guard_home":guard,"extra":true}).to_string(),
+        json!({"home_dir":home,"guard_home":false}).to_string(),
+        json!({"home_dir":"relative","guard_home":guard}).to_string(),
+        json!({"home_dir":home,"guard_home":"relative"}).to_string(),
+        json!({"home_dir":home,"guard_home":guard.join("bad\0path")}).to_string(),
+        valid.replacen('{', r#"{"home_dir":"relative","#, 1),
+    ] {
+        let result = check(bad, Some("overload"));
+        assert!(result["error"].is_string());
+        assert!(result.get("guard_home").is_none());
+    }
 }
 
 #[test]

@@ -25,6 +25,20 @@ mod approval_gate;
 pub use approval_gate::*;
 mod approval_reuse;
 pub use approval_reuse::*;
+mod effect_bounds;
+pub use effect_bounds::valid_selector;
+mod effect_documents;
+pub use effect_documents::*;
+mod effect_model;
+pub use effect_model::*;
+mod effect_policy;
+pub use effect_policy::*;
+mod effect_registry;
+pub use effect_registry::*;
+mod effect_review;
+pub use effect_review::*;
+mod presence;
+pub use presence::*;
 mod composio_role;
 pub use composio_role::*;
 mod extension_allow_hint;
@@ -180,12 +194,16 @@ mod browser_mcp_intent;
 pub use browser_mcp_intent::*;
 mod browser_action;
 pub use browser_action::*;
+mod browser_action_steps;
+pub use browser_action_steps::*;
 mod browser_secret_input;
 pub use browser_secret_input::*;
 mod provider_signal;
 pub use provider_signal::*;
 mod provider_integration;
 pub use provider_integration::*;
+mod credential_adapter;
+pub use credential_adapter::*;
 mod secret_delivery;
 pub use secret_delivery::*;
 mod secret_lease;
@@ -427,6 +445,9 @@ pub struct GuardHookEnvelopeV2 {
     /// request identity.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub record_activity: bool,
+    /// The caller understands acknowledgements for partially queued post-tool evidence.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub post_tool_evidence_ack: bool,
     /// The daemon asks the edge to queue a `PreToolUse` answer's command
     /// activity when the daemon returns that answer as the edge rendered it.
     /// The edge may queue it behind a receipt when `record_receipt` is also
@@ -569,6 +590,9 @@ pub struct GuardHookEdgeResultV2 {
     /// not record it again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub activity_recorded: bool,
+    /// Discovery was queued but command activity was refused. Resume only the activity.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub post_tool_discovery_recorded: bool,
     /// The Rust-owned transition probe observation, when this answer carries
     /// a valid diagnostic probe and receipt.
     #[serde(default, skip_serializing_if = "Option::is_none")]

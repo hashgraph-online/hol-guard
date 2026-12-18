@@ -37,10 +37,10 @@ test("launch, queue instructions and stop use explicit owned-run actions", async
   const dialog = page.getByRole("dialog", { name: "Start a new agent" });
   await dialog.getByLabel("Project directory").fill("/Projects/guard-dashboard");
   await expect(dialog.getByText(/2 agents are already working here/)).toBeVisible();
-  await dialog.getByLabel("What should it do?").fill("Review $(do-not-execute) as literal task text");
+  await dialog.getByRole("textbox", { name: "Goal", exact: true }).fill("Review $(do-not-execute) as literal task text");
   await dialog.getByRole("button", { name: "Start agent", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator(".swarm-inspector-task")).toHaveText("Review $(do-not-execute) as literal task text");
+  await expect(page.locator(".swarm-inspector-task")).toHaveText("Goal: Review $(do-not-execute) as literal task text");
   await page.getByLabel("Next instruction").fill("Focus next on the retry behavior");
   await page.getByRole("button", { name: "Send instruction", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Instruction accepted" })).toBeVisible();
@@ -58,10 +58,11 @@ test("an uncertain launch retry reuses the same request", async ({ page }) => {
   await page.goto(swarmUrl);
   await page.getByRole("button", { name: "New agent", exact: true }).click();
   await page.getByLabel("Project directory").fill("/Projects/new-app");
-  await page.getByLabel("What should it do?").fill("Review this project");
+  const goal = page.getByRole("textbox", { name: "Goal", exact: true });
+  await goal.fill("Review this project");
   await page.getByRole("button", { name: "Start agent", exact: true }).click();
   await expect(page.getByText(/The launch may have succeeded/)).toBeVisible();
-  await expect(page.getByLabel("What should it do?")).toBeDisabled();
+  await expect(goal).toBeDisabled();
   await page.getByRole("button", { name: "Check launch", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(state.launches).toBe(1);

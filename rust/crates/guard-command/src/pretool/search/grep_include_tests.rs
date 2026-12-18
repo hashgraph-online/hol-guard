@@ -53,8 +53,13 @@ fn a_wildcard_include_is_proven_by_what_it_selects_below_the_root() {
         ("-rn x --include *.md ~//work/app/docs".to_owned(), true),
         ("-rn x --include *.md ~//.ssh".to_owned(), false),
         // `grep` matches a glob holding a separator against the whole name
-        // it reached the file by, which this walk does not render.
-        ("-rn x --include docs/*.md .".to_owned(), false),
+        // it reached the file by, which this walk does not render. Over a
+        // tree the walk proves whole that does not matter, because an
+        // include can only narrow what is opened.
+        ("-rn x --include docs/*.md .".to_owned(), true),
+        // Over a tree the walk cannot prove, the separator glob still says
+        // nothing about which files it selects.
+        (format!("-rn x --include docs/*.md {h}"), false),
         // An include and an exclude together are still unread: their
         // precedence differs across implementations.
         (
@@ -98,6 +103,36 @@ fn a_wildcard_include_is_proven_by_what_it_selects_below_the_root() {
         let arguments: Vec<String> = command.split(' ').map(str::to_owned).collect();
         assert!(
             !super::safe_grep_arguments(&arguments, elsewhere),
+            "{command}"
+        );
+    }
+    // A glob the walk cannot screen leaves a whole-tree proof. No shell
+    // expands the tilde on Windows, so the literal `~` directory `grep` would
+    // open there is not the home tree proven here.
+    for command in [
+        "-rn x --include *.test.* ~/work/app",
+        "-rln x ~/work/app --include=*.t*",
+    ] {
+        let arguments: Vec<String> = command.split(' ').map(str::to_owned).collect();
+        assert_eq!(
+            super::safe_grep_arguments(&arguments, context),
+            !cfg!(windows),
+            "{command}"
+        );
+    }
+    // Bash expands a braced include into extra words, and every word after
+    // the first is a file operand the tree proof never saw: `--include
+    // {.env,.env}` opens `.env` from the working directory.
+    for command in [
+        "-rn x --include {.env,.env} ~/work/app",
+        "-rln x ~/work/app --include={*.test.*,.env}",
+        "-rn x --include *.{test,env}* ~/work/app",
+        "-rn x --include {*.test.*,*.t*} ~/work/app",
+        "-rln x ~/work/app --include={*.test.*,notes.md}",
+    ] {
+        let arguments: Vec<String> = command.split(' ').map(str::to_owned).collect();
+        assert!(
+            !super::safe_grep_arguments(&arguments, context),
             "{command}"
         );
     }

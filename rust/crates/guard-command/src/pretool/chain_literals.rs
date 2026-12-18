@@ -24,6 +24,8 @@ pub(super) mod launch;
 use launch::{launches_as_judged, reviewed};
 #[path = "chain_literals_exit_status.rs"]
 mod exit_status;
+#[path = "chain_literals_expand.rs"]
+mod expand;
 #[path = "chain_literals_home.rs"]
 mod home;
 #[path = "chain_literals_pwd.rs"]
@@ -37,6 +39,8 @@ use shell_variable::ordinary_shell_variable;
 mod timeout;
 #[path = "chain_literals_unused.rs"]
 mod unused;
+#[path = "chain_literals_worktree.rs"]
+mod worktree;
 
 const MAX_COMMAND_CHARS: usize = 8192;
 const MAX_VALUE_CHARS: usize = 256;
@@ -60,9 +64,9 @@ const KEYWORDS: &str = "! [[ ]] case coproc do done elif else esac fi for foreac
 /// Precommand modifiers whose operand is the command that actually runs.
 const PRECOMMANDS: &str = "- command nocorrect noglob";
 
-/// Names that steer the shell, program lookup, loading, configuration or
-/// credentials, or whose value the shell itself rewrites, compared in upper
-/// case so zsh's tied lowercase arrays (`path`, `fpath`, ...) match too.
+/// Names that steer the shell, program lookup, loading, configuration,
+/// credentials or `tar`, or whose value the shell itself rewrites, compared in
+/// upper case so zsh's tied lowercase arrays (`path`, `fpath`, ...) match too.
 /// They are never substituted.
 const SPECIAL_NAMES: &str = "ALIASES ARGC ARGV AUTO_RESUME BAUD BROWSER BUFFER BUILTINS CDPATH \
     COLUMNS COMMANDS COPROC CPUTYPE CURSOR DIRSTACK EDITOR EGID ENV ERRNO ERRNOS EUID FIGNORE \
@@ -74,7 +78,7 @@ const SPECIAL_NAMES: &str = "ALIASES ARGC ARGV AUTO_RESUME BAUD BROWSER BUFFER B
     PWD RANDOM RBUFFER READNULLCMD REGION_HIGHLIGHT REPLY RESWORDS SALIASES SAVEHIST SECONDS \
     SHELL SHELLOPTS SHLVL SIGNALS SRANDOM STATUS SYSPARAMS TIMEFMT TIMEFORMAT TMOUT TMPDIR \
     TMPPREFIX TTY TTYIDLE UID USER USERDIRS USERGROUPS USERNAME VENDOR VISUAL WATCH WIDGET \
-    WIDGETS WORDCHARS ZDOTDIR";
+    WIDGETS WORDCHARS ZDOTDIR TAPE GZIP BZIP BZIP2 XZ_OPT XZ_DEFAULTS";
 
 const SPECIAL_PREFIXES: &str = "ANTHROPIC_ AWS_ AZURE_ BASH CARGO CLAUDE CLOUDSDK_ CODEX_ COMP \
     DIS_ DOCKER_ DYLD_ EPOCH FUNC GCLOUD_ GH_ GIT GO GOOGLE_ GUARD_ HIST HOL_ JAVA_ KUBE LC_ LD_ \
@@ -88,6 +92,7 @@ fn listed(list: &str, word: &str) -> bool {
     list.split_ascii_whitespace().any(|entry| entry == word)
 }
 
+#[derive(Clone)]
 struct Binding {
     value: String,
     /// Bound from `$?`; see [`exit_status`].
@@ -140,8 +145,12 @@ fn project(
     // `$HOME` before `git status` keeps the floor.
     let git_floor = raw.minimum_action == "require-reapproval"
         && raw.reason_code == "native_git_execution_context_review"
-        && literal_worktree_floor(&command);
-    if raw.minimum_action != "review" && !unevaluated && !git_floor {
+        && worktree::literal_worktree_floor(&command);
+    // A contained pipeline is still unproven. A listing inside it can name
+    // one file the ordinary read rules allow, which is a narrower answer
+    // than running the pipeline in the sandbox.
+    let contained = raw.minimum_action == "sandbox-required" && raw.reason_code == CONTAINED;
+    if raw.minimum_action != "review" && !unevaluated && !git_floor && !contained {
         return raw;
     };
     // A value producer counts only when it would be allowed as a command of
@@ -159,14 +168,14 @@ fn project(
     // unrolls to: the substitutions there read the written words, which the
     // stand-ins judge one by one. A `~/` word unrolls only while the shell's
     // HOME is the declared home.
-    let opened = inert::project(&command, allowed).or_else(|| {
+    let opened = inert::listed_files::project_in(&command, context, allowed).or_else(|| {
         let home = context.home_dir.filter(|_| context.shell_home_matches);
         // A conditional or polling loop opens as the steps written inside it.
-        let unrolled: String =
-            crate::pretool::for_loop_unroll::unroll_at(&command, home).or_else(|| {
-                let masked = crate::shell_comment_lines::mask_comments(&command);
-                crate::pretool::control_flow_flatten::flatten(&masked)
-            })?;
+        let masked = crate::shell_comment_lines::mask_comments(&command);
+        let unrolled: String = crate::pretool::listed_commits::rewritten(&masked, home)
+            .or_else(|| crate::pretool::for_loop_unroll::unroll_at(&command, home))
+            .or_else(|| crate::pretool::control_flow_chain::flattened_poll(&masked))
+            .or_else(|| crate::pretool::for_loop_glob_words::unrolled(&command, context, home))?;
         inert::project(&unrolled, allowed)
     });
     // A fresh `mktemp -d` directory expanded later in its `&&` chain is
@@ -214,7 +223,7 @@ fn project(
     // A substitution that reads `$PWD` or `$HOME` (`t=$(head -1 "$PWD/a")`)
     // opens once those name the literal directory they expand to.
     let reopened = (opened.is_none() && base != command)
-        .then(|| inert::project(base, allowed))
+        .then(|| inert::listed_files::project_in(base, context, allowed))
         .flatten();
     let base = reopened.as_deref().unwrap_or(base);
     let Some(substituted) = loop_settings_hold
@@ -287,6 +296,8 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
     let mut first_in_list = true;
     let mut constructs = loops::Constructs::default();
     let mut sealed_rest = false;
+    // The bindings of each pass while a loop over plain words is open.
+    let mut passes: Vec<HashMap<String, Binding>> = Vec::new();
     for (position, (stages, separator)) in list.into_iter().enumerate() {
         if stages
             .iter()
@@ -306,6 +317,9 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             .flatten()
             .any(|&(start, end)| assignment(&chars[start..end]).is_some());
         let keyed = constructs.item(&texts, piped, assigns)?;
+        if constructs.closed() {
+            passes.clear();
+        }
         if sealed_rest {
             // Nothing after the seal is substituted; only the constructs it
             // still closes are read, though an open loop body is still checked.
@@ -319,6 +333,14 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             loops::Keyed::Close => (0, true),
             loops::Keyed::Header { name } => {
                 bindings.remove(&name);
+                let mut listed = texts[3..].to_vec();
+                for (word, &(start, end)) in listed.iter_mut().zip(&stages[0][3..]) {
+                    if let Some(text) = substitute_word(&chars[start..end], &bindings, false) {
+                        word.clone_from(&text);
+                        edits.push((start, end, text));
+                    }
+                }
+                passes = loops::passes(&name, &listed, &bindings)?;
                 (0, true)
             }
         };
@@ -335,6 +357,12 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             let mut names = Vec::new();
             for &(start, end) in words {
                 let (name, value) = assignment_in(&chars[start..end], home.as_deref())?;
+                // `id=${t%%:*}` keeps a literal computed from a bound one.
+                let value = value.or_else(|| {
+                    let value = expand::resolved_value(&chars[start..end], &bindings)?;
+                    edits.push((start, end, format!("{name}={value}")));
+                    Some(value)
+                });
                 let known = value.as_deref().is_some_and(|value| bindable(&name, value));
                 bind(&mut bindings, name.clone(), value, first_in_list)?;
                 names.extend(known.then_some(name));
@@ -368,8 +396,15 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
                     .iter()
                     .take_while(|&&(start, end)| assignment(&chars[start..end]).is_some())
                     .count();
+                // Inside a loop over plain words every check reads each pass.
+                let seen = match passes.as_slice() {
+                    [] => std::slice::from_ref(&bindings),
+                    passes => passes,
+                };
                 if let Some(&word) = stage.get(leading) {
-                    rebinding_free(&chars, word, &stage[leading + 1..], &bindings)?;
+                    for seen in seen {
+                        rebinding_free(&chars, word, &stage[leading + 1..], seen)?;
+                    }
                 }
                 // `git` is a program, never a shell builtin, so none of its
                 // words can name a shell variable for it to set: the
@@ -382,20 +417,21 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
                 // the bindings that came before this command.
                 let receiver = exit_status::receiver(&chars, &stage[leading..]);
                 for (offset, &(start, end)) in stage[leading..].iter().enumerate() {
-                    let text =
-                        substitute_word(&chars[start..end], &bindings, receiver && offset == 1);
-                    let word = text
-                        .clone()
-                        .unwrap_or_else(|| chars[start..end].iter().collect());
-                    // Any builtin may take a variable to set by name; zsh's
-                    // `zformat -f`, `zstyle -s` and module builtins do. A
-                    // substituted word can spell `IFS` the raw text did not.
-                    if names_variable(&word, |name| {
-                        name == "IFS" || (!program && assigned.contains(name))
-                    }) {
-                        return None;
+                    let raw = &chars[start..end];
+                    let text = substitute_word(raw, &bindings, receiver && offset == 1);
+                    for seen in seen {
+                        let word = substitute_word(raw, seen, receiver && offset == 1)
+                            .unwrap_or_else(|| raw.iter().collect());
+                        // Any builtin may take a variable to set by name; zsh's
+                        // `zformat -f`, `zstyle -s` and module builtins do. A
+                        // substituted word can spell `IFS` the raw text did not.
+                        if names_variable(&word, |name| {
+                            name == "IFS" || (!program && assigned.contains(name))
+                        }) {
+                            return None;
+                        }
+                        sealed |= opaque(&word);
                     }
-                    sealed |= opaque(&word);
                     if let Some(text) = text {
                         edits.push((start, end, text));
                     }
@@ -493,46 +529,6 @@ fn modifies_in_place(word: &[char]) -> bool {
     name.len() < equals && identifier(name)
 }
 
-/// A `git worktree add` whose shell assignments are plain literal values.
-///
-/// `$worktree` in that chain is the directory the assignment wrote. An
-/// unquoted `$HOME`, a command substitution, or a name Git reads from its
-/// environment is not, and the execution-context floor stays in place.
-fn literal_worktree_floor(command: &str) -> bool {
-    let chars: Vec<char> = command.chars().collect();
-    let Some(tokens) = tokenize(&chars) else {
-        return false;
-    };
-    let words: Vec<String> = tokens
-        .iter()
-        .filter_map(|token| match token {
-            Token::Word(start, end) => Some(chars[*start..*end].iter().collect()),
-            Token::Pipe | Token::And | Token::Sequence => None,
-        })
-        .collect();
-    let adds = words.windows(3).any(|window| {
-        let bare = |word: &str| word.replace(['\'', '"'], "");
-        bare(&window[0]) == "git" && bare(&window[1]) == "worktree" && bare(&window[2]) == "add"
-    });
-    if !adds {
-        return false;
-    }
-    let mut saw_assignment = false;
-    for token in &tokens {
-        let Token::Word(start, end) = token else {
-            continue;
-        };
-        let Some((name, value)) = assignment(&chars[*start..*end]) else {
-            continue;
-        };
-        if value.is_none() || !inert::assigned::plain_name(&name) {
-            return false;
-        }
-        saw_assignment = true;
-    }
-    saw_assignment
-}
-
 /// `NAME=VALUE` with an unquoted name: the name, and the value when it is a
 /// plain literal (bare, or wholly single- or double-quoted). Appends,
 /// subscripts and other near-assignments refuse the command.
@@ -579,7 +575,7 @@ pub(crate) fn ordinary_name(name: &str) -> bool {
             .any(|prefix| upper.starts_with(prefix))
         && !CREDENTIAL_MARKERS
             .split_ascii_whitespace()
-            .any(|marker| upper.contains(marker))
+            .any(|marker| shell_variable::author_names::carries_marker(&upper, marker))
 }
 
 /// `Some` when the stage's command can neither set a variable nor run text
@@ -713,6 +709,12 @@ fn substitute_word(
                 continue;
             }
             '$' => {
+                if let Some((text, next)) = expand::expansion(word, index, bindings) {
+                    out.push_str(&text);
+                    index = next;
+                    replaced = true;
+                    continue;
+                }
                 let braced = word.get(index + 1) == Some(&'{');
                 let from = index + 1 + usize::from(braced);
                 let length = word[from..]

@@ -14,6 +14,7 @@ use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
+use crate::browser_action_target::browser_target;
 use crate::browser_first_party_drivers::{
     first_party_operation_intent, first_party_profile_mode, first_party_server_driver,
     BROWSERMCP_DRIVER_ID, CHROME_DEVTOOLS_DRIVER_ID, PLAYWRIGHT_DRIVER_ID, PUPPETEER_DRIVER_ID,
@@ -728,6 +729,13 @@ fn intent_for(
             &artifact.metadata,
         ),
         volatile_fields_dropped: arguments.volatile.clone(),
+        site_group: target.and_then(|target| browser_target(target, &[]).site_group),
+        step_kind: crate::browser_step_kind::browser_step_kind(
+            intent,
+            operation,
+            |key| arguments.values.get(key),
+            crate::browser_step_kind::step_page(target, &artifact.metadata),
+        ),
     }
 }
 
@@ -862,6 +870,8 @@ pub(crate) struct BrowserRiskFacts {
     pub profile: BrowserProfileModeV1,
     /// The server's launch arguments name a remote-debugging or shared-profile flag.
     pub debugging_or_shared_launch: bool,
+    /// The high-stakes step the call takes, if any (PRD B3).
+    pub step_kind: Option<guard_contracts::BrowserStepKindV1>,
 }
 
 /// Whether the page the driver reports is where this action lands. Inspection and interaction act
@@ -905,6 +915,16 @@ pub(crate) fn browser_risk_facts(
     };
     let current_page = optional_str(artifact.metadata.get("browser_current_page_url"));
     let target = argument_target.or(current_page);
+    let step_kind = if relayed {
+        None
+    } else {
+        crate::browser_step_kind::browser_step_kind(
+            intent,
+            operation,
+            |key| values.get(key),
+            crate::browser_step_kind::step_page(target, &artifact.metadata),
+        )
+    };
     let destination = argument_target
         .or_else(|| current_page.filter(|_| current_page_is_destination(&intent, operation)));
     let external_domain = target.is_some_and(|target| {
@@ -934,6 +954,15 @@ pub(crate) fn browser_risk_facts(
     } else {
         profile_mode(&artifact.metadata)
     };
+    // A delegated tool on a shared browser asks on every call: no grant covers it (PRD B2).
+    let intent = if !relayed
+        && crate::browser_first_party_drivers::first_party_delegated_on_shared(
+            &server, operation, profile,
+        ) {
+        BrowserIntentV1::Privileged
+    } else {
+        intent
+    };
     Some(BrowserRiskFacts {
         intent,
         external_domain,
@@ -948,6 +977,7 @@ pub(crate) fn browser_risk_facts(
         debugging_or_shared_launch: crate::browser_launch_args::debugging_or_shared_launch(
             crate::browser_launch_args::launch_args(&artifact.metadata),
         ),
+        step_kind,
     })
 }
 

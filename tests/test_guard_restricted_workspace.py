@@ -13,7 +13,7 @@ from codex_plugin_scanner.guard.runtime import restricted_workspace as workspace
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
 from tests import containment_resident as containment_probe
 from tests import containment_rewrite_client as containment_route
-from tests.restricted_native_clients import contained_expectation_reply
+from tests.restricted_native_clients import contained_expectation_reply, stub_receipt_routes
 
 COMMAND = "./todo.py add x"
 
@@ -70,7 +70,8 @@ def plan(workspace: Path, text: str = COMMAND, **changes: object) -> dict[str, o
         {"command_binding_digest": None},
     ],
 )
-def test_only_a_live_workspace_receipt_matches(changes: dict[str, object]) -> None:
+def test_only_a_live_workspace_receipt_matches(changes: dict[str, object], monkeypatch: pytest.MonkeyPatch) -> None:
+    stub_receipt_routes(monkeypatch)
     assert workspace_sink.receipt_matches(receipt())
     assert not workspace_sink.receipt_matches(receipt(**changes))
     assert not workspace_sink.receipt_matches(None)
@@ -169,6 +170,7 @@ def test_a_workspace_receipt_runs_shapes_the_wrapper_cannot_peel(
 
 
 def test_changed_evidence_before_launch_never_starts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    stub_receipt_routes(monkeypatch, base_plan=True)
     monkeypatch.setattr(workspace_sink, "restricted_native", lambda *args, **kwargs: plan(tmp_path))
     started: list[object] = []
     monkeypatch.setattr(workspace_sink, "_run_backend_process", lambda *args, **kwargs: started.append(args) or 0)
@@ -202,6 +204,8 @@ def test_changed_evidence_before_launch_never_starts(monkeypatch: pytest.MonkeyP
 def test_a_plan_that_differs_from_the_authorized_command_is_rejected(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, changes: dict[str, object]
 ) -> None:
+    # Leave grant validation live so Rust can reject a mismatched profile.
+    stub_receipt_routes(monkeypatch)
     monkeypatch.setattr(workspace_sink, "restricted_native", lambda *args, **kwargs: plan(tmp_path, **changes))
     started: list[object] = []
     monkeypatch.setattr(workspace_sink, "_run_backend_process", lambda *args, **kwargs: started.append(args) or 0)
@@ -256,6 +260,7 @@ def test_matching_plan_launches_in_the_sandbox_backend(monkeypatch: pytest.Monke
         return "(version 1)" if operation == "macos_profile" else plan(tmp_path)
 
     launched: list[tuple[list[str], dict[str, str]]] = []
+    stub_receipt_routes(monkeypatch, base_plan=True)
     monkeypatch.setattr(workspace_sink, "restricted_native", fake_native)
     monkeypatch.setattr(workspace_sink, "trusted_git_binary_for_cwd", lambda cwd: None)
     monkeypatch.setattr(
@@ -296,6 +301,7 @@ def test_work_before_git_init_runs_contained_and_gates_the_init(
 ) -> None:
     events: list[str] = []
     init_plan = plan(tmp_path, "git add -A", bootstrap_git=["-b", "main"], prefix_command="mkdir src")
+    stub_receipt_routes(monkeypatch, base_plan=True)
     monkeypatch.setattr(
         workspace_sink,
         "restricted_native",
@@ -363,6 +369,7 @@ def test_linux_runs_in_an_overlay_and_applies_only_after_exit(monkeypatch: pytes
             return {"applied": 1}
         return linux_plan
 
+    stub_receipt_routes(monkeypatch, base_plan=True)
     monkeypatch.setattr(workspace_sink, "restricted_native", fake_native)
     monkeypatch.setattr(workspace_sink, "trusted_git_binary_for_cwd", lambda cwd: None)
     monkeypatch.setattr(workspace_sink, "_restricted_environment", lambda source, **kwargs: {"PATH": "/host/bin"})
@@ -399,6 +406,7 @@ def test_a_denied_overlay_change_fails_the_run(monkeypatch: pytest.MonkeyPatch, 
             raise RestrictedPytestError("workspace_contained_write_denied", "denied")
         return linux_plan
 
+    stub_receipt_routes(monkeypatch, base_plan=True)
     monkeypatch.setattr(workspace_sink, "restricted_native", fake_native)
     monkeypatch.setattr(workspace_sink, "trusted_git_binary_for_cwd", lambda cwd: None)
     monkeypatch.setattr(workspace_sink, "_restricted_environment", lambda source, **kwargs: {"PATH": "/host/bin"})
@@ -428,6 +436,7 @@ def test_a_linked_worktree_overlays_the_shared_git_directory(monkeypatch: pytest
             return ["/usr/bin/bwrap", "--", *fields["command"]]
         return {"applied": 1} if operation == "apply_workspace_overlay" else linux_plan
 
+    stub_receipt_routes(monkeypatch, base_plan=True)
     monkeypatch.setattr(workspace_sink, "restricted_native", fake_native)
     monkeypatch.setattr(workspace_sink, "trusted_git_binary_for_cwd", lambda cwd: None)
     monkeypatch.setattr(workspace_sink, "_restricted_environment", lambda source, **kwargs: {"PATH": "/host/bin"})
@@ -456,6 +465,7 @@ def test_macos_profile_receives_the_linked_worktree(monkeypatch: pytest.MonkeyPa
             return "(version 1)"
         return plan(tmp_path, linked_git=LINKED)
 
+    stub_receipt_routes(monkeypatch, base_plan=True)
     monkeypatch.setattr(workspace_sink, "restricted_native", fake_native)
     monkeypatch.setattr(workspace_sink, "trusted_git_binary_for_cwd", lambda cwd: None)
     monkeypatch.setattr(workspace_sink, "_restricted_environment", lambda source, **kwargs: {"PATH": "/host/bin"})

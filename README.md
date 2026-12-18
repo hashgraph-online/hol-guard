@@ -22,6 +22,12 @@ Run it locally without an account. Use the CLI and local dashboard to manage pro
 
 <!-- hol-sponsors:start -->
 ### Sponsors
+#### Platinum sponsors
+
+<p align="center">
+<a href="https://www.godaddy.com/"><img src="https://raw.githubusercontent.com/hashgraph-online/hol-guard/6d144296a3731812ffbd9ba210abaf00b6e2de39/assets/godaddy-sponsor-platinum.svg" alt="GoDaddy" width="240" height="96" /></a>
+</p>
+
 #### Gold sponsors
 
 <p align="center">
@@ -198,7 +204,11 @@ Runtimes: `claude-code`, `codex`, `gemini-cli`, `cursor`, `vscode`, `opencode`, 
 
 ### GitHub Actions
 
-Add the scanner to a repository that ships an MCP server, plugin, or Agent Skill. The workflow uses read-only permissions and writes the results to the job summary. It fails on high or critical findings. Set `min_score` if your team also wants a numeric score threshold.
+Run `plugin-scanner init-ci` from the repository root and commit `.github/workflows/plugin-scanner.yml`.
+Use `plugin-scanner init-ci --stdout` to preview the read-only workflow. It reports findings in the
+job summary for pull requests and manual runs.
+
+This example checks pushes and pull requests. It fails on high or critical findings. Use `min_score` for a score threshold.
 
 ```yaml
 name: Plugin security
@@ -212,7 +222,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-      - uses: hashgraph-online/ai-plugin-scanner-action@66a786b6ae4d10838e8e019102e2313e59909e28 # v1.2.824
+        with:
+          persist-credentials: false
+      - uses: hashgraph-online/ai-plugin-scanner-action@5dcda50129c310b1c3c6865e57c1904e45d5cd14 # v1.2.827
         with:
           plugin_dir: "."
           fail_on_severity: high
@@ -312,6 +324,8 @@ plugin-scanner doctor ./my-plugin --component mcp --bundle dist/doctor.zip
 
 For a repository marketplace, `scan`, `lint`, `verify`, and `doctor` can target the root. `submit` targets one plugin package.
 
+Submission artifacts include verification outcomes and redacted receipts. Use `plugin-scanner verify` locally for the full diagnostics.
+
 Use the [universal scan result schema](docs/guard/schemas/universal-scan-result.v1.schema.json) to validate the
 `universal` object in `plugin-scanner scan --format json` output.
 
@@ -326,7 +340,8 @@ The scanner recognizes Codex plugin manifests, interface metadata, declared asse
   The report summarizes HTTPS endpoints, supported bearer methods, and published scope counts.
   On HTTP 429, verification reports the rate limit and any valid `Retry-After` delay. It stops probing that origin for the rest of the run.
   See [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
-- `verify` skips stdio server execution by default. Run `verify --behavior` to opt in to bounded stdio discovery.
+- `verify` skips stdio execution by default. Opt in with `--behavior` or [verify one MCP skill](docs/trust/mcp-skill-verification.md).
+- Filesystem MCP maintainers can [check that a test write persisted](docs/trust/mcp-write-verification.md) in a separate, opt-in Python test.
 
 See the [Codex plugin documentation](https://developers.openai.com/codex/plugins) and [Model Context Protocol specification](https://modelcontextprotocol.io) for upstream formats.
 

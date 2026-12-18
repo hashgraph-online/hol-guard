@@ -25,10 +25,14 @@ import {
   ensureGuardDashboardSession,
 } from "./guard-api";
 import { ApprovalCenterLayout, type BulkGateCredentials } from "./approval-center-layout";
+import { EffectReviewsPanel } from "./effect-review-card";
+import { EffectSessionsPanel } from "./effect-sessions-panel";
+import { EffectPolicyPanel } from "./effect-policy-panel";
 import { bulkApprovalProof, bulkApproveCooldownOpen } from "./queue-bulk-approval-credentials";
 import type { AppView } from "./approval-center-primitives";
 import { buildClearPayload } from "./clear-policy-payload";
 import { harnessDisplayName, normalizeHarnessSlug } from "./approval-center-utils";
+import { localAppStatus } from "./network-app-status";
 import { ErrorBoundary } from "./error-boundary";
 import { lazyWorkspace } from "./lazy-workspace";
 import { runAutomaticProtectionRepair } from "./protection-repair-flow";
@@ -36,7 +40,7 @@ import { selectNextAfterResolution, type QueueGroup } from "./queue-state";
 import { BulkBlockError, blockRequestsOnce, bulkBlockFailureMessage, bulkBlockSummary } from "./bulk-block-requests";
 import { useRouteFocus } from "./use-route-focus";
 import { commitDashboardLocation, useDashboardPathname } from "./dashboard-location";
-import { parseBrowserConnectPath } from "./browser-connect/browser-connect-api";
+import { browserConnectPath, parseBrowserConnectPath } from "./browser-connect/browser-connect-api";
 import { openRecoveryView } from "./service-recovery";
 import { RuntimeGate } from "./runtime-error-state";
 
@@ -80,6 +84,8 @@ function LazyFallback() {
 }
 import type {
   GuardApprovalGatePublicConfig,
+  GuardSettings,
+  GuardSettingsPayload,
   GuardApprovalRequest,
   GuardArtifactDiff,
   GuardCodexResumeResult,
@@ -90,6 +96,7 @@ import type {
   DecisionScope,
 } from "./guard-types";
 import { PulseApprovalOverlay } from "./pulse-approval-overlay";
+import { NetworkUnavailable } from "./network-unavailable";
 
 type RequestState =
   | { kind: "loading" }
@@ -119,6 +126,15 @@ type RuntimeState =
   | { kind: "loading" }
   | { kind: "error"; message: string }
   | { kind: "ready"; snapshot: GuardRuntimeSnapshot };
+
+function networkProfile(runtime: RuntimeState) {
+  if (runtime.kind !== "ready") return undefined;
+  const { cloud_user_profile, cloud_state, oauth_storage_health } = runtime.snapshot;
+  if (cloud_user_profile) return cloud_user_profile;
+  // Local-only mode can also mean the credential store is locked.
+  if (oauth_storage_health?.configured && oauth_storage_health.state === "degraded") return undefined;
+  return cloud_state === "local_only" ? null : undefined;
+}
 
 type PolicyState =
   | { kind: "loading" }
@@ -161,7 +177,7 @@ export const TODAY_EVIDENCE_ROUTE = "/evidence?time=today";
 
 export function viewTitle(view: AppView): string {
   if (view === "swarm") return "Swarm";
-  if (view === "networks") return "Networks";
+  if (view === "clusters") return "Clusters";
   if (view === "home") return "Home";
   if (view === "inbox") return "Inbox";
   if (view === "fleet") return "Protect";
@@ -193,9 +209,14 @@ export function parseAppDetail(pathname: string): string | null {
   }
 }
 
+// Older bookmarks and Desktop invite links still use the original route.
+function clusterPath(pathname: string): string {
+  return pathname.replace(/^\/networks(?=\/|$)/, "/clusters");
+}
+
 export function resolveView(pathname: string): AppView {
   if (pathname === "/swarm") return "swarm";
-  if (pathname === "/networks" || pathname.startsWith("/networks/")) return "networks";
+  if (/^\/clusters(?:\/|$)/.test(clusterPath(pathname))) return "clusters";
   if (pathname === "/cigar") return "cigar";
   if (parseAppDetail(pathname) !== null) {
     return "app-detail";
@@ -310,7 +331,7 @@ export function shouldFetchArtifactDiff(artifactType: string): boolean {
 }
 
 export function App() {
-  const pathname = useDashboardPathname();
+  const pathname = clusterPath(useDashboardPathname());
   const view = resolveView(pathname);
   useRouteFocus(view);
   const requestId = parseRequestId(pathname);
@@ -329,7 +350,53 @@ export function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [clearConfirm, setClearConfirm] = useState<{ harness?: string; all?: boolean } | null>(null);
   const [approvalGate, setApprovalGate] = useState<GuardApprovalGatePublicConfig | null>(null);
-  const [networkAccess, setNetworkAccess] = useState({ alphaEligible: false, enabled: false });
+  const [networkAccess, setNetworkAccess] = useState<{ alphaEligible: boolean; enabled: boolean } | null>();
+  const networkAvailable = !!networkAccess?.alphaEligible && networkAccess.enabled;
+  const [enrollmentAgent, setEnrollmentAgent] = useState<string>();
+  useEffect(() => {
+    if (!networkAvailable || pathname !== "/clusters") setEnrollmentAgent(undefined);
+  }, [networkAvailable, pathname]);
+  const wasAvailable = useRef(false);
+  const [returnedToDevice, setReturnedToDevice] = useState(false);
+  useEffect(() => {
+    if (wasAvailable.current && !networkAvailable && view === "clusters") {
+      setReturnedToDevice(true);
+      navigate("/swarm");
+    } else if (networkAvailable || view !== "swarm") {
+      setReturnedToDevice(false);
+    }
+    wasAvailable.current = networkAvailable;
+  }, [networkAvailable, view]);
+  const networkSettings = useRef({ version: 0, pendingWrites: 0, reconcile: false });
+  const updateNetworkAccess = useCallback((settings: GuardSettings) => {
+    setNetworkAccess({
+      alphaEligible: settings.network_alpha_eligible === true,
+      enabled: settings.experimental_agent_networks_enabled === true,
+    });
+  }, []);
+  const performSettingsWrite = useCallback(async (write: () => Promise<GuardSettingsPayload>) => {
+    const state = networkSettings.current;
+    const version = ++state.version;
+    state.pendingWrites += 1;
+    if (state.pendingWrites > 1) state.reconcile = true;
+    try {
+      const payload = await write();
+      if (version === state.version) updateNetworkAccess(payload.settings);
+      return payload;
+    } catch (error) {
+      state.reconcile = true;
+      throw error;
+    } finally {
+      state.pendingWrites -= 1;
+      if (state.pendingWrites === 0 && state.reconcile) {
+        state.reconcile = false;
+        const readVersion = ++state.version;
+        void fetchSettings().then(({ settings }) => {
+          if (readVersion === state.version) updateNetworkAccess(settings);
+        }).catch(() => {});
+      }
+    }
+  }, [updateNetworkAccess]);
   const [guardVersion, setGuardVersion] = useState<string | null>(null);
   const resolutionInFlight = useRef(false);
   const refreshSequence = useRef(0);
@@ -505,14 +572,23 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchSettings()
-      .then((payload) => {
-        if (!cancelled) {
-          if (payload.settings.approval_gate !== undefined) setApprovalGate(payload.settings.approval_gate);
-          setNetworkAccess({ alphaEligible: payload.settings.network_alpha_eligible === true, enabled: payload.settings.experimental_agent_networks_enabled === true });
+    let latest = 0;
+    function refreshSettings() {
+      const { version, pendingWrites } = networkSettings.current;
+      const request = ++latest;
+      void fetchSettings().then(({ settings }) => {
+        if (cancelled || request !== latest) return;
+        if (settings.approval_gate !== undefined) setApprovalGate(settings.approval_gate);
+        if (pendingWrites === 0 && version === networkSettings.current.version) updateNetworkAccess(settings);
+      }).catch(() => {
+        if (!cancelled && request === latest && version === networkSettings.current.version) {
+          setNetworkAccess(current => current ?? null);
         }
-      })
-      .catch(() => {});
+      });
+    }
+    refreshSettings();
+    const checkScope = view === "clusters" || view === "swarm";
+    if (checkScope) window.addEventListener("focus", refreshSettings);
     if (view === "about" || view === "releases") {
       fetchGuardUpdateStatus()
         .then((status) => {
@@ -522,8 +598,11 @@ export function App() {
         })
         .catch(() => {});
     }
-    return () => { cancelled = true; };
-  }, [view]);
+    return () => {
+      cancelled = true;
+      if (checkScope) window.removeEventListener("focus", refreshSettings);
+    };
+  }, [view, updateNetworkAccess]);
 
   useEffect(() => {
     const needsReceipts =
@@ -1081,9 +1160,18 @@ export function App() {
       codexResume={codexResume}
       approvalGate={approvalGate}
       onRetryResume={handleRetryResume}
-      swarmContent={<Suspense fallback={<LazyFallback />}><SwarmWorkspace onNavigate={navigate} onOpenRequest={handleOpenRequest} reviews={requests.kind === "ready" ? requests.items : null} /></Suspense>}
+      swarmContent={<>
+        {returnedToDevice && <p role="status">Clusters are off. Local Swarm agents are still available.</p>}
+        <Suspense fallback={<LazyFallback />}><SwarmWorkspace onEnroll={networkAvailable ? ref => {
+          setEnrollmentAgent(ref);
+          navigate("/clusters");
+        } : undefined} onNavigate={navigate} onOpenRequest={handleOpenRequest} reviews={requests.kind === "ready" ? requests.items : null} /></Suspense>
+      </>}
       homeContent={
         <Suspense fallback={<LazyFallback />}>
+          <EffectReviewsPanel approvalGate={approvalGate} />
+          <EffectSessionsPanel />
+          <EffectPolicyPanel />
           <HomeWorkspace
             onOpenCigar={() => navigate("/cigar")}
             requests={requests}
@@ -1152,7 +1240,7 @@ export function App() {
         <ErrorBoundary onReset={handleGoHome}>
           <Suspense fallback={<LazyFallback />}>
             {browserConnect ? (
-              <BrowserConnectPage key={`${browserConnect.driver}/${browserConnect.harness}`} target={browserConnect} onNavigate={navigate} />
+              <BrowserConnectPage key={browserConnectPath(browserConnect)} target={browserConnect} onNavigate={navigate} />
             ) : (
               <ExtensionsWorkspace runtime={runtime.kind === "ready" ? runtime.snapshot : null} onRefreshRuntime={refreshStateAfterAction} onNavigate={navigate} />
             )}
@@ -1169,11 +1257,19 @@ export function App() {
       settingsContent={
         <Suspense fallback={<LazyFallback />}>
           <SettingsWorkspace key={view === "cigar" ? "cigar" : "settings"}
-            contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} />
+            contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} performSettingsWrite={performSettingsWrite} />
         </Suspense>
       }
-      networkContent={<Suspense fallback={<LazyFallback />}><NetworkWorkspace route={pathname} alphaEligible={networkAccess.alphaEligible} enabled={networkAccess.enabled} onNavigate={navigate} /></Suspense>}
-      networkAvailable={networkAccess.alphaEligible && networkAccess.enabled}
+      networkContent={
+        networkAvailable ? <Suspense fallback={<LazyFallback />}>
+          <NetworkWorkspace enrollmentAgent={enrollmentAgent} route={pathname} alphaEligible enabled onNavigate={navigate}
+            localApps={view === "clusters" && runtime.kind === "ready" ? localAppStatus(runtime.snapshot) : undefined}
+            onCheckApp={handleTestHarness}
+            cloudWorkspace={runtime.kind === "ready" ? runtime.snapshot.cloud_workspace_id : undefined}
+            cloudProfile={networkProfile(runtime)} />
+        </Suspense> : <NetworkUnavailable alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />
+      }
+      networkAvailable={networkAvailable}
       vaultContent={
         <Suspense fallback={<LazyFallback />}>
           <VaultWorkspace onNavigate={navigate} />

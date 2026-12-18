@@ -52,6 +52,7 @@ pub(super) fn segment_sensitive(
     let text = names::segment_screen_text(model, segment, text, cwd);
     let rest = segment_without_patterns(segment)
         .or_else(|| super::git_message_text::segment_without_messages(segment))
+        .or_else(|| super::sqlite_reads::segment_without_query_literals(segment))
         .or_else(|| {
             let index = model
                 .segments

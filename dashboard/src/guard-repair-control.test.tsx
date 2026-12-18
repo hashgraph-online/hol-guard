@@ -13,6 +13,7 @@ import {
   GuardHookRemovalPanel,
   remainingHooksMessage,
   removalOutcomeMessage,
+  RemovalResult,
 } from "./guard-hook-removal-panel";
 import { normalizeHookRemovalReport, normalizeRepairReport } from "./guard-repair-api";
 
@@ -121,6 +122,14 @@ assert.equal(removal.reinstall_command, "hol-guard install --all");
 assert.match(removalOutcomeMessage(removal), /removed/);
 assert.match(removalOutcomeMessage({ ...removal, status: "partial" }), /could not be removed/);
 assert.equal(remainingHooksMessage(removal), "Check: no Guard hooks remain in any app.");
+for (const post_state of [undefined, { clean: false, remaining_harnesses: [] }, { clean: true, remaining_harnesses: [7] }]) {
+  assert.equal(remainingHooksMessage(normalizeHookRemovalReport({ ...removal, post_state })), "Could not verify hook removal.");
+}
+const incomplete = normalizeHookRemovalReport({
+  ...removal,
+  post_state: { clean: false, remaining_harnesses: [{ harness: "cursor", reasons: ["hook_scan_unavailable"] }] },
+});
+assert.equal(remainingHooksMessage(incomplete), "Check these apps for remaining Guard hooks: cursor.");
 assert.equal(
   remainingHooksMessage({
     ...removal,
@@ -128,6 +137,25 @@ assert.equal(
   }),
   "Still has Guard hooks: codex, cursor.",
 );
+const uncertain = normalizeHookRemovalReport({
+  ...removal,
+  status: "partial",
+  outcome_unconfirmed: true,
+  backup_dir: null,
+  possible_backup_dir: "/tmp/inert-removal-backups",
+  post_state: undefined,
+});
+const uncertainMarkup = renderToStaticMarkup(<RemovalResult report={uncertain} />);
+assert.match(uncertainMarkup, /could not confirm which hooks were removed/);
+assert.match(uncertainMarkup, /Apps in the removal plan/);
+assert.match(uncertainMarkup, /Backup copies may exist in:/);
+assert.match(uncertainMarkup, /inert-removal-backups/);
+assert.doesNotMatch(uncertainMarkup, /Apps changed|Backups:|try again/);
+const confirmedMarkup = renderToStaticMarkup(<RemovalResult report={removal} />);
+assert.match(confirmedMarkup, /Apps changed/);
+assert.match(confirmedMarkup, /Backups:/);
+assert.doesNotMatch(confirmedMarkup, /Backup copies may exist in:/);
+assert.equal(normalizeHookRemovalReport({ ...removal, outcome_unconfirmed: "true" }).outcome_unconfirmed, false);
 assert.throws(() => normalizeHookRemovalReport(null));
 
 const idleRemoval = renderToStaticMarkup(<GuardHookRemovalPanel />);

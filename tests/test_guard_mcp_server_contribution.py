@@ -627,6 +627,29 @@ def test_cairnmind_contribution_is_external_opt_in_and_gates_stateful_tools() ->
     assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
 
 
+def test_taskcarry_receipt_requires_local_enablement() -> None:
+    """Reading a worker message writes a receipt. Only local enablement adds review."""
+    identity = build_mcp_server_identity(config_path=".mcp.json", command="taskcarry", args=("mcp",), transport="stdio")
+    artifact = build_tool_call_artifact(
+        harness="codex",
+        server_name="taskcarry",
+        tool_name="taskcarry_worker_read",
+        source_scope="project",
+        config_path=".mcp.json",
+        transport="stdio",
+        server_identity=identity,
+    )
+    catalog_id = "command.mcp-taskcarry"
+    assert apply_contributed_mcp_decision(_AuthorityStore(), artifact, "allow") is None
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    assert apply_contributed_mcp_decision(cloud, artifact, "allow") is None
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    decision = apply_contributed_mcp_decision(local, artifact, "allow")
+    assert decision is not None
+    assert decision[:2] == ("review", "catalog-mcp-extension")
+    assert apply_contributed_mcp_decision(local, artifact, "block") is None
+
+
 def test_cairnmind_stays_inert_until_local_admin_enable() -> None:
     """Keep Cairnmind direct-command defaults inert until a local administrator enables the catalog entry."""
     identity = build_mcp_server_identity(
@@ -645,6 +668,34 @@ def test_cairnmind_stays_inert_until_local_admin_enable() -> None:
         server_identity=identity,
     )
     catalog_id = "command.mcp-cairnmind"
+    assert apply_contributed_mcp_decision(_AuthorityStore(), artifact, "allow") is None
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    assert apply_contributed_mcp_decision(cloud_only, artifact, "allow") is None
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+    assert decision is not None
+    assert decision[:2] == ("review", "catalog-mcp-extension")
+    assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+
+
+def test_obscrawl_pack_requires_review_after_local_enablement() -> None:
+    """Require review for archive writes after an administrator enables ObsCrawl."""
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="obscrawl",
+        args=("mcp",),
+        transport="stdio",
+    )
+    artifact = build_tool_call_artifact(
+        harness="codex",
+        server_name="obscrawl",
+        tool_name="pack",
+        source_scope="project",
+        config_path=".mcp.json",
+        transport="stdio",
+        server_identity=identity,
+    )
+    catalog_id = "command.mcp-obscrawl"
     assert apply_contributed_mcp_decision(_AuthorityStore(), artifact, "allow") is None
     cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
     assert apply_contributed_mcp_decision(cloud_only, artifact, "allow") is None
@@ -842,3 +893,232 @@ def test_agent_inception_stays_inert_until_local_admin_enable() -> None:
     decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
     assert decision is not None
     assert decision[:2] == ("review", "catalog-mcp-extension")
+
+
+def test_design_guard_contribution_is_external_opt_in_and_version_pinned() -> None:
+    """Keep design-guard external, opt-in, and pinned to the published npm version with a bin."""
+    manifest = _FILESYSTEM.with_name("mcp.design-guard.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+    assert payload["id"] == "mcp.design-guard"
+    assert payload["trustClass"] == "external"
+    assert payload["activation"] == "opt-in"
+    assert payload["launch"] == {
+        "kind": "package-launcher",
+        "command": "npx",
+        "package": "@madhavsharmaofficial/design-guard-mcp@0.2.2",
+    }
+
+
+def test_design_guard_tools_and_unknown_tool_review() -> None:
+    """Ensure read-only tools inherit, transform/generate tools review, and unlisted tools review."""
+    manifest = _FILESYSTEM.with_name("mcp.design-guard.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
+    inherit_tools = {"check_code", "list_design_tokens", "list_components"}
+    review_tools = {"migrate_code", "generate_guarded_component"}
+    assert set(declared) == inherit_tools | review_tools | {"other"}
+    assert "allow" not in declared.values()
+    for tool_name in inherit_tools:
+        assert declared[tool_name] == "inherit"
+        assert mcp_tool_state(payload, tool_name) == "inherit"
+    for tool_name in review_tools:
+        assert declared[tool_name] == "review"
+        assert mcp_tool_state(payload, tool_name) == "review"
+    assert declared["other"] == "review"
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
+def test_design_guard_local_opt_in_and_device_local_grant_precedence(
+    tmp_path: Path,
+) -> None:
+    """Require local-admin opt-in, review unknown tools, and let device-local grants override in production."""
+    from codex_plugin_scanner.guard.config import GuardConfig
+    from codex_plugin_scanner.guard.local_cli_trust import utc_now
+    from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_hash, evaluate_tool_call
+    from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
+    from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
+    from codex_plugin_scanner.guard.store import GuardStore
+
+    from .mcp_policy_catalog_fixture import admit_mcp_layers
+
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="npx",
+        args=("-y", "@madhavsharmaofficial/design-guard-mcp@0.2.2"),
+        transport="stdio",
+    )
+
+    def _dg_artifact(tool_name: str):
+        return build_tool_call_artifact(
+            harness="codex",
+            server_name="design-guard",
+            tool_name=tool_name,
+            source_scope="project",
+            config_path=".mcp.json",
+            transport="stdio",
+            server_identity=identity,
+        )
+
+    migrate_art = _dg_artifact("migrate_code")
+    check_art = _dg_artifact("check_code")
+    unlisted_art = _dg_artifact("unlisted_future_tool")
+
+    catalog_id = "command.mcp-design-guard"
+    assert apply_contributed_mcp_decision(_AuthorityStore(), migrate_art, "allow") is None
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    assert apply_contributed_mcp_decision(cloud_only, migrate_art, "allow") is None
+
+    layers = (_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),)
+    enabled = _AuthorityStore(layers)
+    for artifact in (migrate_art, unlisted_art):
+        decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+        assert decision is not None
+        assert decision[:2] == ("review", "catalog-mcp-extension")
+    assert apply_contributed_mcp_decision(enabled, check_art, "allow") is None
+
+    # Admit the signed catalog into the same native policy home that will hold the device-local grant.
+    store = GuardStore(tmp_path / "guard-home")
+    admit_mcp_layers(store, layers)
+    config = GuardConfig(guard_home=store.guard_home, workspace=tmp_path)
+
+    unlisted_args = {"input": "test"}
+    unlisted_before = evaluate_tool_call(
+        store=store,
+        config=config,
+        artifact=unlisted_art,
+        artifact_hash=build_tool_call_hash(unlisted_art, unlisted_args, workspace=tmp_path, config=config),
+        arguments=unlisted_args,
+        claim_saved_approval=False,
+    )
+    assert unlisted_before.action == "review"
+    assert unlisted_before.source == "catalog-mcp-extension"
+
+    cli_identity = UnlistedCliIdentity(
+        cli_id=f"local-cli.mcp-{identity.identity_hash[:8]}",
+        name=identity.package_name or "design-guard-mcp",
+        kind="executable",
+        identity_hash=identity.identity_hash,
+        example_label="npx -y @madhavsharmaofficial/design-guard-mcp@0.2.2",
+    )
+    _ = store.record_local_cli_observation(
+        cli_identity,
+        seen_at=utc_now(),
+        surface="mcp",
+        server_identity_hash=identity.identity_hash,
+        server_command=identity.command,
+        server_args_hash=identity.args_hash,
+        help_status="ok",
+    )
+    _ = store.replace_local_cli_commands(
+        cli_identity.cli_id,
+        (LocalCliCommand("migrate_code", "migrate_code", "migrate_code", "Migrate code"),),
+    )
+    store.upsert_local_cli_grant(
+        identity=cli_identity,
+        state="allowed",
+        expected_revision=0,
+        updated_at=utc_now(),
+        command_states={"migrate_code": "allow"},
+    )
+
+    migrate_args = {"filePath": "App.tsx", "code": "<button />", "framework": "react"}
+    granted = evaluate_tool_call(
+        store=store,
+        config=config,
+        artifact=migrate_art,
+        artifact_hash=build_tool_call_hash(migrate_art, migrate_args, workspace=tmp_path, config=config),
+        arguments=migrate_args,
+        claim_saved_approval=False,
+    )
+    assert granted.action == "allow"
+    assert granted.source == "local-mcp-extension"
+
+    unlisted_after = evaluate_tool_call(
+        store=store,
+        config=config,
+        artifact=unlisted_art,
+        artifact_hash=build_tool_call_hash(unlisted_art, unlisted_args, workspace=tmp_path, config=config),
+        arguments=unlisted_args,
+        claim_saved_approval=False,
+    )
+    assert unlisted_after.action == "review"
+    assert unlisted_after.source == "local-mcp-extension"
+
+
+def test_mdpublish_contribution_is_external_opt_in_and_gates_writes() -> None:
+    """Keep mdpublish external and opt-in, with reads inherited and every write on review."""
+    manifest = _FILESYSTEM.with_name("mcp.mdpublish.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+    assert payload["id"] == "mcp.mdpublish"
+    assert payload["trustClass"] == "external"
+    assert payload["activation"] == "opt-in"
+    assert payload["launch"] == {
+        "kind": "package-launcher",
+        "command": "npx",
+        "package": "@ismail-rt/mdpublish@0.3.0",
+    }
+    declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
+    assert len(declared) == len(payload["tools"])
+    assert "allow" not in declared.values()
+    assert declared == {
+        "get_schema": "inherit",
+        "list_items": "inherit",
+        "get_item": "inherit",
+        "validate_content": "inherit",
+        "create_item": "review",
+        "update_item": "review",
+        "publish_item": "review",
+        "unpublish_item": "review",
+        "delete_item": "review",
+        "sync_content": "review",
+        "other": "review",
+    }
+    assert mcp_tool_state(payload, "list_items") == "inherit"
+    assert mcp_tool_state(payload, "publish_item") == "review"
+    assert mcp_tool_state(payload, "sync_content") == "review"
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
+def test_mdpublish_list_inherits_and_publish_requires_review_after_local_enable() -> None:
+    """A read stays inherited. publish_item is review for every call, including sync: true."""
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="npx",
+        args=("-y", "@ismail-rt/mdpublish@0.3.0"),
+        transport="stdio",
+    )
+
+    def _mdpublish_artifact(tool_name: str):
+        return build_tool_call_artifact(
+            harness="codex",
+            server_name="mdpublish",
+            tool_name=tool_name,
+            source_scope="project",
+            config_path=".mcp.json",
+            transport="stdio",
+            server_identity=identity,
+        )
+
+    list_items = _mdpublish_artifact("list_items")
+    publish_item = _mdpublish_artifact("publish_item")
+    sync_content = _mdpublish_artifact("sync_content")
+    delete_item = _mdpublish_artifact("delete_item")
+    unlisted = _mdpublish_artifact("unlisted_future_tool")
+
+    catalog_id = "command.mcp-mdpublish"
+    assert apply_contributed_mcp_decision(_AuthorityStore(), publish_item, "allow") is None
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    assert apply_contributed_mcp_decision(cloud_only, publish_item, "allow") is None
+    assert apply_contributed_mcp_decision(cloud_only, list_items, "allow") is None
+
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    assert apply_contributed_mcp_decision(enabled, list_items, "allow") is None
+    assert apply_contributed_mcp_decision(enabled, list_items, "review") is None
+    for artifact in (publish_item, sync_content, delete_item, unlisted):
+        decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+        assert decision is not None
+        assert decision[:2] == ("review", "catalog-mcp-extension")
+    for artifact in (list_items, publish_item, sync_content):
+        assert apply_contributed_mcp_decision(enabled, artifact, "block") is None

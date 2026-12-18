@@ -24,6 +24,10 @@
 //! directories they name. A hidden directory or a link the pattern matches is
 //! still refused, and so is a pattern expanded in a directory anyone may
 //! write, where another user could plant a link after this check.
+//!
+//! The listed word may be a regular file, as in
+//! `ls ~/.rustup/toolchains/*/bin/rustfmt`: each typed-out path then takes the
+//! proof `ls` of that file takes, and a link there is still refused.
 
 use crate::pretool::{safe_reads, PathContext};
 use std::path::{Component, Path, PathBuf};
@@ -48,6 +52,14 @@ pub(super) fn lists_like_its_matches(
     let Some(matches) = expand(value, context) else {
         return false;
     };
+    // A listed file is only a program a tool installed, whose metadata the
+    // program screen already proves; the typed-out listing is judged below.
+    if !matches.iter().all(|path| {
+        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+            || crate::pretool::home_program_metadata::home_program_metadata(path, context)
+    }) {
+        return false;
+    }
     let typed: Vec<String> = arguments
         .iter()
         .filter(|argument| argument.starts_with('-') && argument.as_str() != "--")
@@ -78,6 +90,15 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
             return None;
         }
         (PathBuf::from(context.home_dir?), rest)
+    } else if let Some((home, rest)) = context
+        .home_dir
+        .and_then(|home| below_home(value, home).map(|rest| (home, rest)))
+    {
+        // The same pattern spelled from the absolute home, which is how a
+        // loop over `~/.nvm/versions/node/*` writes its header out. The words
+        // from the root down to home are the home this screen already reads,
+        // so they get the checks the `~/` spelling gives them and no others.
+        (PathBuf::from(home), rest)
     } else if value.starts_with('/') && Path::new(value).is_absolute() {
         (PathBuf::from("/"), value.trim_start_matches('/'))
     } else {
@@ -98,10 +119,11 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
     let mut current = vec![base];
     let mut expanded = false;
     let mut inspected_total = 0_usize;
-    for component in &components {
+    for (index, component) in components.iter().enumerate() {
         if *component == "." || *component == ".." {
             return None;
         }
+        let listed = index + 1 == components.len();
         let mut next = Vec::new();
         for directory in &current {
             if !component.contains(['*', '?']) {
@@ -114,9 +136,14 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
                 }
                 let path = directory.join(component);
                 match std::fs::symlink_metadata(&path) {
-                    // Below a matched entry every word, the listed one too,
-                    // must be a real directory, never a link or a file.
-                    Ok(metadata) if expanded && !metadata.is_dir() => return None,
+                    // Below a matched entry every word must be a real
+                    // directory, never a link. The listed word may also be a
+                    // regular file, whose typed-out listing is judged below.
+                    Ok(metadata)
+                        if expanded && !metadata.is_dir() && !(listed && metadata.is_file()) =>
+                    {
+                        return None
+                    }
                     Ok(_) => next.push(path),
                     Err(_) => {}
                 }
@@ -188,15 +215,25 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
         .collect()
 }
 
+/// The part of `value` below the home directory `home`, when `value` spells
+/// a path inside it from the root. Home itself is not below home.
+fn below_home<'a>(value: &'a str, home: &str) -> Option<&'a str> {
+    let home = home.trim_end_matches('/');
+    (home.starts_with('/') && home.len() > 1)
+        .then(|| value.strip_prefix(home)?.strip_prefix('/'))
+        .flatten()
+        .filter(|rest| !rest.is_empty())
+}
+
 /// The user that owns the home directory, whose directories only it writes.
 #[cfg(unix)]
-fn home_owner(home: &str) -> Option<u32> {
+pub(super) fn home_owner(home: &str) -> Option<u32> {
     use std::os::unix::fs::MetadataExt;
     std::fs::metadata(home).ok().map(|metadata| metadata.uid())
 }
 
 #[cfg(not(unix))]
-fn home_owner(_home: &str) -> Option<u32> {
+pub(super) fn home_owner(_home: &str) -> Option<u32> {
     None
 }
 
@@ -205,7 +242,7 @@ fn home_owner(_home: &str) -> Option<u32> {
 /// its group may, or another user owns it. Root's directories are trusted, as
 /// they are everywhere else. Without a known home owner nothing is trusted.
 #[cfg(unix)]
-fn another_user_may_write(directory: &Path, home_owner: Option<u32>) -> bool {
+pub(super) fn another_user_may_write(directory: &Path, home_owner: Option<u32>) -> bool {
     use std::os::unix::fs::MetadataExt;
     let Some(owner) = home_owner else {
         return true;
@@ -216,7 +253,27 @@ fn another_user_may_write(directory: &Path, home_owner: Option<u32>) -> bool {
 }
 
 #[cfg(not(unix))]
-fn another_user_may_write(_directory: &Path, _home_owner: Option<u32>) -> bool {
+pub(super) fn another_user_may_write(_directory: &Path, _home_owner: Option<u32>) -> bool {
+    false
+}
+
+/// Whether someone other than the home owner could rename or replace an entry
+/// of `directory` that the owner or root holds. A directory such as `/tmp`,
+/// which root owns with its sticky bit set, lets anyone add an entry but no
+/// one move another user's, so it holds the path to a directory below it as
+/// firmly as a private directory does. The entries it may gain are no
+/// concern of a path that only passes through it.
+#[cfg(unix)]
+pub(super) fn another_user_may_replace(directory: &Path, home_owner: Option<u32>) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    another_user_may_write(directory, home_owner)
+        && (home_owner.is_none()
+            || !std::fs::metadata(directory)
+                .is_ok_and(|metadata| metadata.uid() == 0 && metadata.mode() & 0o1000 != 0))
+}
+
+#[cfg(not(unix))]
+pub(super) fn another_user_may_replace(_directory: &Path, _home_owner: Option<u32>) -> bool {
     false
 }
 

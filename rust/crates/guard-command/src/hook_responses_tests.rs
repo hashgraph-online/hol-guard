@@ -249,6 +249,43 @@ fn cursor_sink_reauthorization_reads_the_containment_receipt() {
 }
 
 #[test]
+fn opencode_renders_the_containment_receipt_its_plugin_routes_from() {
+    // Guard's OpenCode plugin runs a contained call in the sink only when the
+    // edge rewrites this receipt, and the sink re-authorizes against it under
+    // the OpenCode harness. An ordinary block here kept every OpenCode call
+    // out of the sink.
+    let verdict = obj(&json!({
+        "schema": "guard-pre-tool-result.v1",
+        "authority": "rust",
+        "decision": "deny",
+        "minimum_action": "sandbox-required",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_workspace_containment_required",
+        "reason": "protected",
+        "command_extensions": {
+            "binding": {"uncertainty_count": 0, "observations_digest": "sha256:fixture"},
+            "evaluation_error": null,
+            "observations": [],
+            "permission_observations": [],
+        },
+    }));
+    let rendered = pre_tool("opencode", &verdict);
+    assert_eq!(rendered.get("decision"), Some(&json!("deny")));
+    assert_eq!(
+        rendered.get("policy_action"),
+        Some(&json!("sandbox-required"))
+    );
+    assert_eq!(
+        rendered.get("required_execution_profile"),
+        Some(&json!("workspace-contained-v1"))
+    );
+    assert_eq!(
+        rendered["hookSpecificOutput"]["permissionDecision"],
+        json!("deny")
+    );
+}
+
+#[test]
 fn bun_eval_package_permission_keeps_the_node_eval_receipt() {
     let response = |reason_code: &str| {
         obj(&json!({
@@ -348,4 +385,46 @@ fn bun_test_package_permission_keeps_the_node_test_receipt() {
         rendered.get("required_execution_profile"),
         Some(&json!("node-test-readonly-v1"))
     );
+}
+
+/// A command whose check ran out of time enters the sandbox with the error
+/// still on record; the receipt must render, or the harness sees a block no
+/// approval can clear. The error renders a receipt only under that reason.
+#[test]
+fn an_unfinished_entry_renders_a_workspace_receipt() {
+    let verdict = |reason: &str| {
+        obj(&json!({
+            "schema": "guard-pre-tool-result.v1",
+            "authority": "rust",
+            "decision": "deny",
+            "minimum_action": "sandbox-required",
+            "policy_action": "sandbox-required",
+            "reason_code": "native_workspace_containment_required",
+            "reason": reason,
+            "command_extensions": {
+                "binding": {"uncertainty_count": 1, "observations_digest": "sha256:partial"},
+                "evaluation_error": "native_command_evaluation_failed",
+                "observations": [],
+                "permission_observations": [],
+            },
+        }))
+    };
+    for harness in ["omp", "claude-code", "cursor"] {
+        let late = pre_tool(
+            harness,
+            &verdict(crate::contained_entry::UNFINISHED_ENTRY_REASON),
+        );
+        assert_eq!(
+            late.get("required_execution_profile"),
+            Some(&json!("workspace-contained-v1")),
+            "{harness}"
+        );
+        assert_eq!(
+            late.get("reason"),
+            Some(&json!(crate::contained_entry::UNFINISHED_ENTRY_REASON)),
+            "{harness}"
+        );
+        let other = pre_tool(harness, &verdict("protected"));
+        assert_eq!(other.get("required_execution_profile"), None, "{harness}");
+    }
 }

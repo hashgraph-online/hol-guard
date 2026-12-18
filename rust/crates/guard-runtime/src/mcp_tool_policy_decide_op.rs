@@ -9,8 +9,9 @@
 
 use guard_contracts::{
     McpToolPolicyDecideRequestV1, McpToolPolicyDecideResultV1, McpToolPolicyObservationV1,
-    MCP_TOOL_POLICY_DECIDE_MAX_BYTES, MCP_TOOL_POLICY_DECIDE_MAX_OBSERVATIONS,
-    MCP_TOOL_POLICY_DECIDE_REQUEST_SCHEMA, MCP_TOOL_POLICY_DECIDE_RESULT_SCHEMA,
+    McpToolPolicySubjectV1, MCP_TOOL_POLICY_DECIDE_MAX_BYTES,
+    MCP_TOOL_POLICY_DECIDE_MAX_OBSERVATIONS, MCP_TOOL_POLICY_DECIDE_REQUEST_SCHEMA,
+    MCP_TOOL_POLICY_DECIDE_RESULT_SCHEMA,
 };
 use serde_json::Value;
 use std::path::Path;
@@ -100,7 +101,7 @@ fn decide_pass(
         lookup: request.lookup.as_ref(),
         memo: None,
         catalog,
-        provider_store: provider_store.as_ref(),
+        provider_store: provider_store.as_deref(),
         page_url: None,
         page_script_hashes: &[],
     };
@@ -189,6 +190,13 @@ fn evaluate_with_catalog(
                 // payload is byte-for-byte what it was.
                 object.insert("connector_setup".to_owned(), connector);
             }
+            if let (Some(class), Some(object)) = (
+                crate::mcp_tool_policy_effect::effect_class(&classified_subject(request)),
+                payload.as_object_mut(),
+            ) {
+                // Present only for a server reached over HTTP; the action is unchanged.
+                object.insert("effect_class".to_owned(), Value::from(class));
+            }
             if let (Some(input), Some(object)) = (&request.proxy, payload.as_object_mut()) {
                 object.insert(
                     "proxy".to_owned(),
@@ -202,6 +210,24 @@ fn evaluate_with_catalog(
         Err(Stop::Need(need)) => result(request, digest, "need", "need", Some(need)),
         Err(Stop::Fail(code)) => result(request, digest, "error", code, None),
     }
+}
+
+/// The subject the decision judged: a revalidation's refreshed authority
+/// when the caller provided one, else the request's own. A failed refresh
+/// judged the initial subject (under the reapproval floor), so it names it.
+fn classified_subject(request: &McpToolPolicyDecideRequestV1) -> McpToolPolicySubjectV1 {
+    request
+        .observations
+        .iter()
+        .find(|observation| {
+            observation.need.get("kind").and_then(Value::as_str) == Some("fresh_authority")
+        })
+        .filter(|observation| {
+            observation.result.get("status").and_then(Value::as_str) == Some("provided")
+        })
+        .and_then(|observation| observation.result.get("subject").cloned())
+        .and_then(|subject| serde_json::from_value(subject).ok())
+        .unwrap_or_else(|| request.subject.clone())
 }
 
 #[cfg(test)]

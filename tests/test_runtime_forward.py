@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import queue
 import subprocess
 from pathlib import Path
@@ -230,3 +231,355 @@ def test_ctx_is_a_short_name_for_context(monkeypatch, prerequisite, tmp_path: Pa
     )
     assert run_guard_command(args, output_stream=io.StringIO()) == 0
     assert calls[0][1] == "context" and calls[0][-2:] == ["status", "--json"]
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ["status", "--help"],
+        ["status", "-h"],
+        ["status", "--guard-home", "elsewhere", "--help"],
+        ["status", "--help", "--json"],
+        ["--help"],
+    ],
+)
+def test_context_help_never_prepares_the_home(monkeypatch, prerequisite, words: list[str]) -> None:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=b"usage")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(["ctx", *words])
+    assert run_guard_command(args, output_stream=io.StringIO()) == 0
+    assert prerequisite == []
+    assert "--guard-home" not in calls[0]
+    assert {"--help", "-h"} & set(calls[0])
+
+
+def test_a_help_flag_given_as_a_value_is_no_help_request(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    home = ["--guard-home", str(tmp_path)]
+    assert runtime_forward.run_forward(_args(["switch", *home, "--job-id", "-h"]), output_stream=io.StringIO()) == 0
+    metrics = _args(
+        home,
+        forward_command="metrics",
+        forward_needs_resident=False,
+        forward_flags=["--exclude-harness", "-h"],
+    )
+    assert runtime_forward.run_forward(metrics, output_stream=io.StringIO()) == 0
+    assert all(call[2:4] == home for call in calls)
+    assert len(prerequisite) == 1
+
+
+def test_metrics_forwards_without_preparing_the_resident(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=b"{}\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(
+        ["metrics", "--guard-home", str(tmp_path), "--json", "--days", "7"]
+    )
+    assert run_guard_command(args, output_stream=io.StringIO()) == 0
+    assert prerequisite == []
+    assert calls[0][1] == "metrics"
+    assert calls[0][2:] == ["--guard-home", str(tmp_path), "--json", "--days", "7"]
+
+
+def test_metrics_keeps_every_value_flag_in_order(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(
+        [
+            "metrics",
+            "--days",
+            "3",
+            "--exclude-harness",
+            "harness-a",
+            "--guard-home",
+            str(tmp_path),
+            "--exclude-harness=harness-b",
+            "--until",
+            "2026-01-08",
+        ]
+    )
+    assert run_guard_command(args, output_stream=io.StringIO()) == 0
+    assert prerequisite == []
+    assert calls[0][2:] == [
+        "--guard-home",
+        str(tmp_path),
+        "--days",
+        "3",
+        "--exclude-harness",
+        "harness-a",
+        "--exclude-harness",
+        "harness-b",
+        "--until",
+        "2026-01-08",
+    ]
+
+
+def test_sandbox_entry_forwards_its_action_and_harnesses(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=b"{}\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(
+        ["sandbox", "--guard-home", str(tmp_path), "entry", "on", "--harness", "codex", "--json"]
+    )
+    assert run_guard_command(args, output_stream=io.StringIO()) == 0
+    assert prerequisite == []
+    assert calls[0][1] == "sandbox"
+    assert calls[0][2:4] == ["--guard-home", str(tmp_path)]
+    assert calls[0][4:] == ["entry", "on", "--harness", "codex", "--json"]
+
+
+def test_sandbox_envelope_leaves_the_harness_output_on_the_terminal(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[tuple[list[str], object]] = []
+    waits: list[str] = []
+
+    class Session:
+        def __init__(self, argv: list[str], **options: object) -> None:
+            calls.append((list(argv), options.get("stdout")))
+
+        def wait(self) -> int:
+            # Ctrl-C reaches the launcher first; the runtime still finishes
+            # its final sync and exits with the harness's status.
+            waits.append("wait")
+            if len(waits) == 1:
+                raise KeyboardInterrupt
+            return 3
+
+    monkeypatch.setattr(subprocess, "Popen", Session)
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(
+        ["sandbox", "--guard-home", str(tmp_path), "envelope", "--harness", "codex", "--", "agent", "-p", "task"]
+    )
+    output = io.StringIO()
+    assert run_guard_command(args, output_stream=output) == 3
+    argv, stdout = calls[0]
+    assert argv[1:4] == ["sandbox", "--guard-home", str(tmp_path)]
+    assert argv[4:6] == ["envelope", "--harness"]
+    assert argv[-3:] == ["agent", "-p", "task"]
+    assert stdout is None
+    assert waits == ["wait", "wait"]
+    assert output.getvalue() == ""
+
+
+def test_undo_restore_forwards_its_action_and_target(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=b"{}\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(
+        ["undo", "--guard-home", str(tmp_path), "restore", "--path", "docs/example.txt", "--json"]
+    )
+    assert run_guard_command(args, output_stream=io.StringIO()) == 0
+    assert prerequisite == []
+    assert calls[0][1] == "undo"
+    assert calls[0][2:4] == ["--guard-home", str(tmp_path)]
+    assert calls[0][4:] == ["restore", "--path", "docs/example.txt", "--json"]
+
+
+
+def test_effects_summary_forwards_its_action_and_session(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=b"{}\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(
+        ["effects", "--guard-home", str(tmp_path), "summary", "--session", "s1", "--json"]
+    )
+    assert run_guard_command(args, output_stream=io.StringIO()) == 0
+    assert prerequisite == []
+    assert calls[0][1] == "effects"
+    assert calls[0][2:4] == ["--guard-home", str(tmp_path)]
+    assert calls[0][4:] == ["summary", "--session", "s1", "--json"]
+
+def _metrics(argv: list[str], monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[str]], int, io.StringIO]:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    def run(command: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(command))
+        return SimpleNamespace(returncode=0, stdout=b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(["metrics", *argv])
+    out = io.StringIO()
+    code = run_guard_command(args, output_stream=out)
+    return calls, code, out
+
+
+def _no_migration(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+    from codex_plugin_scanner.guard import config
+
+    def refuse(*_: object, **__: object) -> Path:
+        raise AssertionError("a read-only command resolved the home through the migrating path")
+
+    monkeypatch.setattr(config, "resolve_guard_home", refuse)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+
+
+def test_metrics_reads_a_legacy_home_in_place(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    legacy = tmp_path / ".holguard"
+    legacy.mkdir()
+    (legacy / "guard.db").write_bytes(b"")
+    _no_migration(monkeypatch, tmp_path)
+    calls, code, _ = _metrics(["--days", "7"], monkeypatch)
+    assert code == 0
+    assert calls[0][2:] == ["--guard-home", str(legacy), "--days", "7"]
+    assert not (tmp_path / ".hol-guard").exists()
+    assert legacy.is_dir()
+
+
+def test_metrics_prefers_the_canonical_home_when_it_holds_state(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    for name in (".holguard", ".hol-guard"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "guard.db").write_bytes(b"")
+    _no_migration(monkeypatch, tmp_path)
+    calls, _, _ = _metrics([], monkeypatch)
+    assert calls[0][2:] == ["--guard-home", str(tmp_path / ".hol-guard")]
+
+
+def test_metrics_skips_an_empty_canonical_home_for_a_legacy_store(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    legacy = tmp_path / ".holguard"
+    legacy.mkdir()
+    (legacy / "guard.db").write_bytes(b"")
+    (tmp_path / ".hol-guard").mkdir()
+    _no_migration(monkeypatch, tmp_path)
+    calls, _, _ = _metrics([], monkeypatch)
+    assert calls[0][2:] == ["--guard-home", str(legacy)]
+
+
+def test_metrics_reports_an_unreadable_canonical_home_instead_of_a_legacy_store(
+    monkeypatch, prerequisite, tmp_path: Path
+) -> None:
+    legacy = tmp_path / ".holguard"
+    legacy.mkdir()
+    (legacy / "guard.db").write_bytes(b"")
+    canonical = tmp_path / ".hol-guard"
+    canonical.mkdir()
+    _no_migration(monkeypatch, tmp_path)
+    real_scandir = os.scandir
+
+    def scandir(path: object) -> object:
+        if Path(str(path)) == canonical:
+            raise PermissionError(str(path))
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    calls, code, out = _metrics(["--json"], monkeypatch)
+    assert calls == []
+    assert code == 1
+    assert json.loads(out.getvalue())["status"] == "unavailable"
+
+
+def test_metrics_with_a_named_store_needs_no_home(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    _no_migration(monkeypatch, tmp_path)
+    store = str(tmp_path / "copy.db")
+    calls, code, _ = _metrics(["--db", store, "--json"], monkeypatch)
+    assert code == 0
+    assert calls[0][2:] == ["--json", "--db", store]
+    assert prerequisite == []
+
+
+def test_metrics_reports_its_own_schema_when_the_runtime_is_missing(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    def missing(feature: str) -> str:
+        raise RuntimeError(feature)
+
+    monkeypatch.setattr(native_recovery_store, "recovery_runtime_path", missing)
+    _, code, out = _metrics(["--guard-home", str(tmp_path), "--json"], monkeypatch)
+    assert code == 1
+    assert json.loads(out.getvalue()) == {
+        "schema": "guard-friction-metrics.v1",
+        "status": "unavailable",
+        "code": "native_runtime_unavailable",
+    }
+
+
+def test_sandbox_envelope_forwards_the_harness_command_unread(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    class Session:
+        def __init__(self, argv: list[str], **options: object) -> None:
+            calls.append(list(argv))
+
+        def wait(self) -> int:
+            return 0
+
+    monkeypatch.setattr(subprocess, "Popen", Session)
+    tail = ["agent", "--help", "--guard-home", "agent-state", "--json"]
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(
+        ["sandbox", "--guard-home", str(tmp_path), "envelope", "--harness", "codex", "--", *tail]
+    )
+    output = io.StringIO()
+    assert run_guard_command(args, output_stream=output) == 0
+    argv = calls[0]
+    # Guard's home is prepared and passed once; the command's own flags are
+    # neither help for Guard, JSON for Guard, nor Guard's home.
+    assert argv[1:4] == ["sandbox", "--guard-home", str(tmp_path)]
+    assert argv.count("--guard-home") == 2
+    assert argv[-len(tail) :] == tail
+    assert "--json" not in argv[: -len(tail)]
+    assert output.getvalue() == ""
+
+
+def test_sandbox_envelope_reads_strict_and_check_as_flags() -> None:
+    from codex_plugin_scanner.guard.cli.runtime_forward import _envelope_tail
+
+    forwarded = ["envelope", "--check", "--guard-home", "guard-home", "--strict", "--harness", "codex", "agent", "-p"]
+    head, tail = _envelope_tail("sandbox", forwarded)
+    # Neither flag takes the next option as its value, so Guard's home and
+    # the harness stay Guard's, and the command starts at its first word.
+    assert head == forwarded[:7]
+    assert tail == ["agent", "-p"]

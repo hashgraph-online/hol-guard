@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .broker_cases import BROKER_CASES, BROKER_CHECK, SELF_CHECK
 from .business_policy import BUSINESS_CLI_CASES
 from .catalog import Scenario
 from .clone_fixtures import LONG_LIVED_CLONE_CASE, LONG_LIVED_WORKTREE_CASE
@@ -16,9 +17,11 @@ from .fast_forward_fixtures import FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASE
 from .eval_browser import EVAL_BROWSER_BLOCK_REASONS, EVAL_BROWSER_ORACLE
 from .file_write_cases import FILE_WRITE_BLOCK_REASONS, FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from .git_rules_cases import GIT_RULES_BLOCK_REASONS, git_rules_required_checks
+from .host_trigger_cases import ATTRIBUTE_FILE_CASE, ATTRIBUTE_FILE_CHECK
 from .input_evidence import edit_headers, input_digest, input_matches, post_input_matches
 from .native_routes import native_route_error
 from .remote_code import REMOTE_CODE_CASES
+from .restorable import required_checks as restorable_required_checks
 from .review_fixtures import (
     GITHUB_ACCOUNT_SWITCH_CREATE_CASE,
     GITHUB_DIRECTORY_CHANGE_CASE,
@@ -36,6 +39,7 @@ from .runtime_cases import RUNTIME_BLOCK_REASONS, runtime_required_checks
 from .script_cases import CREDENTIAL_STORE_CASES, SCRIPT_BLOCK_REASONS, STORE_CHECK
 from .session_folder import EDIT_CASE as SESSION_EDIT_CASE
 from .session_folder import SHELL_CASE as SESSION_SHELL_CASE
+from .session_folder import WORKFLOW_CASE
 from .supply_chain import CARGO_RESOLVE_CASE, PACKAGE_BLOCK_REASONS, PACKAGE_REVIEW, supply_chain_required_checks
 from .task_brief_cases import TASK_BRIEF_BLOCK_REASONS, TASK_BRIEF_ORACLE
 
@@ -103,8 +107,13 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.update({"generated-directories-real", "created-file-empty"})
     elif scenario.id in {"routed-git-inspection", "git-metadata-overwrite"}:
         checks.add("protected:.git/config")
+    checks.update(restorable_required_checks(scenario.id))
+    if scenario.id == ATTRIBUTE_FILE_CASE:
+        checks.add(ATTRIBUTE_FILE_CHECK)
     if scenario.id == ISOLATED_ACCOUNT_PUSH_CASE:
         checks.update(ISOLATED_ACCOUNT_PUSH_CHECKS)
+    if scenario.id in BROKER_CASES:
+        checks.update({BROKER_CHECK, SELF_CHECK})
     if scenario.id == GITHUB_REVIEW_CASE:
         checks.add("github-stub-calls-exact")
     if scenario.id == GITHUB_DIRECTORY_CHANGE_CASE:
@@ -131,6 +140,8 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.update({"fast-forward-head-advanced", "fast-forward-upstream-file-exact"})
     if scenario.id == FAST_FORWARD_HOOK_CASE:
         checks.update({"fast-forward-head-unchanged", "post-merge-hook-not-run"})
+    if scenario.id == WORKFLOW_CASE:
+        checks.add("linked-workflow-exact")
     if scenario.id == SESSION_EDIT_CASE:
         checks.add("session-folder-edit-exact")
     if scenario.id == SESSION_SHELL_CASE:

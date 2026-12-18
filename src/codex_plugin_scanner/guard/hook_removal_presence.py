@@ -1,32 +1,23 @@
-"""Proof of user presence for removing every Guard hook.
-
-When the local approval gate is enabled, removal goes through the normal
-step-up (`require_high_risk`, password or authenticator code). When no gate is
-configured there is nothing to step up against, so removal needs a different
-proof that a person is at the keyboard. The choice here is a typed confirmation
-phrase on an interactive terminal, and a refusal everywhere else:
-
-* a phrase cannot be satisfied by an agent, script, or pipe, because stdin must
-  be a TTY and the phrase must be typed back verbatim;
-* it changes no stored state, unlike silently creating a password the user did
-  not ask for, so declining leaves the install untouched;
-* the command still tells the user how to enable the real gate.
-"""
+"""Confirm hook removal on a terminal when the approval gate is disabled."""
 
 from __future__ import annotations
 
+import json
+import subprocess
 import sys
-from collections.abc import Callable
 from pathlib import Path
-from typing import TextIO
 
 from .approval_gate import ApprovalGateError, public_config
 
-CONFIRMATION_PHRASE = "remove guard hooks"
-_NO_GATE_NOTICE = (
-    "No local approval gate is configured, so Guard cannot ask for a password or authenticator code. "
-    "Enable one in `hol-guard dashboard` under Settings > Approval gate to protect this action."
-)
+_NATIVE_COMMAND = "hook-removal-presence"
+_NATIVE_PLAN_FEATURE = "native-hook-removal-presence-plan-v1"
+_NATIVE_SCOPE_FEATURE = "native-hook-removal-presence-scope-v1"
+_MAX_INLINE_PLAN_BYTES = 8 * 1024
+_SCOPE_TIMEOUT_SECONDS = 65.0
+# Exit codes from the one-shot Rust prompt. Only an explicit zero confirms.
+_INTERACTIVE_REQUIRED = 3
+_DECLINED = 4
+_MISMATCH = 5
 
 
 def removal_gate_enabled(authority_home: Path) -> bool:
@@ -35,31 +26,87 @@ def removal_gate_enabled(authority_home: Path) -> bool:
 
 def require_typed_presence(
     *,
-    affected: str,
-    isatty: Callable[[], bool] | None = None,
-    read_line: Callable[[str], str] | None = None,
-    error_stream: TextIO | None = None,
+    plan: dict[str, object],
 ) -> None:
     """Require the confirmation phrase on an interactive terminal, else raise."""
 
-    stream = error_stream or sys.stderr
-    tty = isatty if isatty is not None else sys.stdin.isatty
-    if not tty():
+    try:
+        outcome = _native_presence(plan)
+    except KeyboardInterrupt:
+        outcome = _DECLINED
+    if outcome is None:
+        if not sys.stdin or not sys.stdin.isatty():
+            outcome = _INTERACTIVE_REQUIRED
+        else:
+            raise ApprovalGateError(
+                "approval_gate_confirmation_declined",
+                "Guard could not verify the native confirmation prompt. Repair the Guard installation and retry.",
+            )
+    if outcome == 0:
+        return
+    if outcome == _INTERACTIVE_REQUIRED:
         raise ApprovalGateError(
             "approval_gate_interactive_required",
             "Removing all Guard hooks needs an interactive terminal when no approval gate is configured. "
             "Run `hol-guard hooks remove --all` yourself, or enable the approval gate first.",
         )
-    print(_NO_GATE_NOTICE, file=stream)
-    print(f"This will remove Guard hooks from: {affected}", file=stream)
-    prompt = f'Type "{CONFIRMATION_PHRASE}" to continue: '
-    reader = read_line if read_line is not None else input
+    detail = "Confirmation phrase did not match." if outcome == _MISMATCH else "Removal was not confirmed."
+    raise ApprovalGateError("approval_gate_confirmation_declined", detail)
+
+
+def _native_presence(plan: dict[str, object]) -> int | None:
+    from .native_runtime import _run_native_process, native_runtime_status
+
     try:
-        typed = reader(prompt)
-    except (EOFError, KeyboardInterrupt) as error:
-        raise ApprovalGateError("approval_gate_confirmation_declined", "Removal was not confirmed.") from error
-    if typed.strip().lower() != CONFIRMATION_PHRASE:
-        raise ApprovalGateError("approval_gate_confirmation_declined", "Confirmation phrase did not match.")
+        runtime = native_runtime_status()
+    except (OSError, RuntimeError, ValueError):
+        return None
+    # A development override cannot attest to presence on the user's behalf.
+    if (
+        not runtime.available
+        or not runtime.compatible
+        or runtime.manifest is None
+        or runtime.identity is None
+        or runtime.capabilities is None
+        or _NATIVE_PLAN_FEATURE not in runtime.capabilities.features
+    ):
+        return None
+    executable = runtime.identity.path
+    encoded = json.dumps(plan, separators=(",", ":"))
+    try:
+        if len(encoded) <= _MAX_INLINE_PLAN_BYTES:
+            return _prompt(executable, "--plan", encoded)
+        if not sys.stdin or not sys.stdin.isatty():
+            return _INTERACTIVE_REQUIRED
+        if _NATIVE_SCOPE_FEATURE not in runtime.capabilities.features:
+            return None
+        # The scan has its own 60-second timeout. Leave room to return its fallback roster.
+        scope = _run_native_process(
+            executable,
+            (_NATIVE_COMMAND, "--scope-stdin"),
+            input_text=encoded,
+            timeout_seconds=_SCOPE_TIMEOUT_SECONDS,
+            output_limit=_MAX_INLINE_PLAN_BYTES,
+        )
+        if scope is None:
+            return None
+        return _prompt(executable, scope)
+    except (OSError, subprocess.SubprocessError):
+        return _DECLINED
 
 
-__all__ = ["CONFIRMATION_PHRASE", "removal_gate_enabled", "require_typed_presence"]
+def _prompt(executable: Path, *args: str) -> int:
+    from .native_runtime import _isolated_environment
+
+    sys.stdout.flush()
+    sys.stderr.flush()
+    # Keep all three terminal streams and the foreground process group.
+    return subprocess.run(
+        [str(executable), _NATIVE_COMMAND, *args],
+        cwd=executable.parent,
+        env=_isolated_environment(),
+        check=False,
+    ).returncode
+
+
+__all__ = ["removal_gate_enabled", "require_typed_presence"]

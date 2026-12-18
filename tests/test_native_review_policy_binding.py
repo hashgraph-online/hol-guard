@@ -9,10 +9,10 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard.native_decision_receipt import validate_native_decision_receipt
 from codex_plugin_scanner.guard.native_hook_review_binding import (
     native_review_policy_binding,
 )
+from tests.native_pretool_edge_fixtures import native_receipt_is_valid
 from tests.test_native_command_observations import _edge, _observations, _receipt, _rehash
 
 
@@ -70,7 +70,7 @@ def _resign_identity(receipt: dict[str, Any]) -> None:
     receipt["decision_id"] = hashlib.sha256(
         json.dumps(identity, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
     ).hexdigest()
-    assert validate_native_decision_receipt(receipt) == receipt
+    assert native_receipt_is_valid(receipt)
 
 
 def test_review_binding_captures_verified_domain_without_aliasing_receipt(native_approval_reuse_runtime: Path) -> None:
@@ -149,7 +149,7 @@ def test_valid_but_uncertain_native_domain_cannot_authorize_reuse(native_approva
     observations["binding"]["uncertainty_count"] = 1
     _rehash(observations)
     result, receipt = _edge(observations)["result"], _receipt(observations)
-    assert validate_native_decision_receipt(receipt) == receipt
+    assert native_receipt_is_valid(receipt)
     with pytest.raises(ValueError, match="native_review_policy_binding_invalid"):
         native_review_policy_binding(
             harness="claude-code",

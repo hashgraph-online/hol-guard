@@ -135,10 +135,42 @@ fn verb_intent_table_matches_the_prd() {
         (V::Permission, I::Privileged),
         (V::TabControl, I::Privileged),
         (V::Attach, I::Privileged),
+        (V::ExtensionManage, I::Privileged),
+        (V::ProfileManage, I::Privileged),
+        (V::AuthenticatorManage, I::Privileged),
+        (V::AppInstall, I::Privileged),
+        (V::Record, I::Privileged),
+        (V::Emulate, I::Interact),
+        (V::Delegate, I::Privileged),
+        (V::DelegateRead, I::Inspect),
         (V::Other, I::Privileged),
     ];
     for (verb, intent) in table {
         assert_eq!(browser_verb_intent(verb), intent, "{verb:?}");
+    }
+}
+
+#[test]
+fn every_schema_verb_is_a_compiler_verb() {
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../contracts/browser-drivers/driver.v1.schema.json"
+    ))
+    .unwrap();
+    let names = schema["$defs"]["verb"]["enum"].as_array().unwrap();
+    assert_eq!(names.len(), 28);
+    for name in names {
+        let name = name.as_str().unwrap();
+        let verb = super::text::verb_from_manifest(name).expect(name);
+        let wire = serde_json::to_value(verb).unwrap();
+        let snake: String = name
+            .chars()
+            .enumerate()
+            .flat_map(|(index, ch)| {
+                let lead = (index > 0 && ch.is_ascii_uppercase()).then_some('_');
+                lead.into_iter().chain([ch.to_ascii_lowercase()])
+            })
+            .collect();
+        assert_eq!(wire, serde_json::json!(snake), "{name}");
     }
 }
 

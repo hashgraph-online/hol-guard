@@ -53,7 +53,43 @@ def _source_copy(source: Path, target: Path) -> None:
         shutil.copyfile(source / name, destination)
 
 
-def _example(binary: Path, source: Path, root: Path, environment: dict[str, str], kind: str) -> dict[str, object]:
+_LISTING_PROBE = """
+import io
+import json
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+from codex_plugin_scanner.guard.extension_builder import listing_cli
+from codex_plugin_scanner.guard.extension_builder.kit import load_kit
+from codex_plugin_scanner.guard.extension_builder.listing import listing_template
+
+kit = Path(sys.argv[1])
+metadata = load_kit(kit).discovery.metadata
+expected = listing_template(metadata)
+before = {path.relative_to(kit): path.read_bytes() for path in kit.rglob("*") if path.is_file()}
+output = io.StringIO()
+with patch.object(listing_cli, "listing_template", side_effect=AssertionError("Native listing not selected")):
+    if listing_cli.main([str(kit)], output=output):
+        raise AssertionError("Installed listing command failed")
+if output.getvalue() != expected:
+    raise AssertionError("Native listing bytes differ from the compatibility implementation")
+if before != {path.relative_to(kit): path.read_bytes() for path in kit.rglob("*") if path.is_file()}:
+    raise AssertionError("Listing changed the contribution kit")
+print(json.dumps({"extensionId": json.loads(output.getvalue())["extensionId"]}))
+"""
+
+
+def _example(
+    python: Path,
+    binary: Path,
+    source: Path,
+    root: Path,
+    environment: dict[str, str],
+    kind: str,
+    *,
+    listing_only: bool = False,
+) -> dict[str, object]:
     examples = source / "docs/guard/extension-builder/examples"
     filenames = {"cli": "cli-surface.json", "mcp": "mcp-tools.json"}
     inventory = root / filenames[kind]
@@ -89,6 +125,11 @@ def _example(binary: Path, source: Path, root: Path, environment: dict[str, str]
     validated = _run([*base, "validate", str(kit), "--json"], root, environment)
     if generated["revisionDigest"] != validated["revisionDigest"] or generated["reviewedOperations"] != 0:
         raise AssertionError("Installed generation and validation disagree")
+    listing = _run([str(python), "-I", "-c", _LISTING_PROBE, str(kit)], root, environment)
+    if listing != {"extensionId": generated["contributionId"]}:
+        raise AssertionError("Installed listing identity differs from the generated kit")
+    if listing_only:
+        return {"kind": kind, "contributionId": generated["contributionId"], "nativeListing": True}
     replay = root / f"{kind}-replay"
     _run(
         [
@@ -197,11 +238,13 @@ def _maximum_inventory(binary: Path, root: Path, environment: dict[str, str]) ->
     }
 
 
-def verify(python: Path, wheel: Path, source: Path) -> dict[str, object]:
+def verify(python: Path, wheel: Path, source: Path, *, listing_only: bool = False) -> dict[str, object]:
     binary = python.with_name("hol-guard.exe" if os.name == "nt" else "hol-guard")
     with tempfile.TemporaryDirectory(prefix="guard-builder-install-") as temporary:
         root = Path(temporary).resolve()
         environment = _environment(root / "home")
+        if listing_only:
+            environment["HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY"] = "1"
         identity = _run(
             [
                 str(python),
@@ -230,10 +273,15 @@ def verify(python: Path, wheel: Path, source: Path) -> dict[str, object]:
         )
         if listing_schema != {"schemaVersion": "guard.extension-listing.v3"}:
             raise AssertionError("Installed wheel did not include the current extension listing schema")
-        results = [_example(binary, source, root, environment, kind) for kind in ("cli", "mcp")]
-        maximum = _maximum_inventory(binary, root, environment)
+        results = [
+            _example(python, binary, source, root, environment, kind, listing_only=listing_only)
+            for kind in ("cli", "mcp")
+        ]
+        maximum = None if listing_only else _maximum_inventory(binary, root, environment)
         if list((root / "home").glob(".hol-guard*")):
             raise AssertionError("Offline authoring initialized Guard state")
+    if listing_only:
+        return {"schemaVersion": "guard.extension-listing-install-evidence.v1", "examples": results}
     return {
         "schemaVersion": "guard.extension-builder-install-evidence.v1",
         "passed": True,
@@ -254,8 +302,11 @@ def main() -> None:
     parser.add_argument("--wheel", type=Path, required=True)
     parser.add_argument("--source-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--listing-only", action="store_true", help="Check listing bytes for both installed kit kinds")
     args = parser.parse_args()
-    result = verify(args.python.absolute(), args.wheel.resolve(), args.source_root.resolve())
+    result = verify(
+        args.python.absolute(), args.wheel.resolve(), args.source_root.resolve(), listing_only=args.listing_only
+    )
     content = json.dumps(result, indent=2, sort_keys=True) + "\n"
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(content, encoding="utf-8")

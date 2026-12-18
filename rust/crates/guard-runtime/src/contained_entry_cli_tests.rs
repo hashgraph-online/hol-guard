@@ -1,0 +1,153 @@
+use super::{execute, parse, subcommand_index, Action, Host};
+use guard_command::contained_entry;
+
+fn args(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| (*item).to_owned()).collect()
+}
+
+fn run_in(home: &std::path::Path, items: &[&str]) -> (i32, String) {
+    run_on(home, items, true)
+}
+
+fn run_on(home: &std::path::Path, items: &[&str], sandbox: bool) -> (i32, String) {
+    let host = Host {
+        platform: "linux",
+        sandbox,
+    };
+    let mut argv = args(&["--guard-home", home.to_str().unwrap()]);
+    argv.extend(args(items));
+    let options = parse(&argv).unwrap();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = execute(&options, &host, &mut out, &mut err);
+    (code, String::from_utf8(out).unwrap())
+}
+
+#[test]
+fn turning_entry_on_and_off_edits_only_the_named_harnesses() {
+    let home = tempfile::tempdir().unwrap();
+    assert!(!contained_entry::enabled(Some(home.path()), "codex"));
+    let (code, _) = run_in(
+        home.path(),
+        &["entry", "on", "--harness", "codex", "--harness", "omp"],
+    );
+    assert_eq!(code, 0);
+    assert!(contained_entry::enabled(Some(home.path()), "codex"));
+    assert!(contained_entry::enabled(Some(home.path()), "omp"));
+    assert!(!contained_entry::enabled(Some(home.path()), "cursor"));
+
+    let (code, out) = run_in(home.path(), &["entry", "off", "--harness", "omp", "--json"]);
+    assert_eq!(code, 0);
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["harnesses"], serde_json::json!(["codex"]));
+    assert!(!contained_entry::enabled(Some(home.path()), "omp"));
+
+    let (code, out) = run_in(home.path(), &["entry", "off"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("off for every harness"), "{out}");
+    assert!(!contained_entry::gate_path(home.path()).exists());
+}
+
+#[test]
+fn status_reads_without_writing() {
+    let home = tempfile::tempdir().unwrap();
+    let (code, out) = run_in(home.path(), &["entry", "status", "--json"]);
+    assert_eq!(code, 0);
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["harnesses"], serde_json::json!([]));
+    assert!(!contained_entry::gate_path(home.path()).exists());
+    let lock = home.path().join(".contained-entry-v1.json.lock");
+    assert!(!lock.exists(), "status takes no lock");
+}
+
+#[test]
+fn status_and_off_succeed_for_a_guard_home_that_is_not_there() {
+    let parent = tempfile::tempdir().unwrap();
+    let home = parent.path().join("absent");
+    for action in [
+        &["entry", "status", "--json"][..],
+        &["entry", "off", "--json"],
+        &["entry", "off", "--harness", "codex", "--json"],
+    ] {
+        let (code, out) = run_in(&home, action);
+        assert_eq!(code, 0, "{action:?}");
+        let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(report["harnesses"], serde_json::json!([]), "{action:?}");
+    }
+    assert!(!home.exists(), "nothing was created");
+    let (code, _) = run_in(&home, &["entry", "on", "--harness", "codex"]);
+    assert_eq!(code, 1, "on still needs a Guard home to write to");
+}
+
+#[test]
+fn malformed_command_lines_are_refused() {
+    for items in [
+        &["entry"][..],
+        &["entry", "on"],
+        &["entry", "on", "--harness", "unknown-agent"],
+        &["entry", "on", "off", "--harness", "codex"],
+        &["on", "--harness", "codex"],
+        &["entry", "on", "--harness"],
+        &["entry", "on", "--harness", "--json"],
+    ] {
+        let mut argv = args(&["--guard-home", "/nonexistent-guard-home"]);
+        argv.extend(args(items));
+        assert!(parse(&argv).is_err(), "{items:?}");
+    }
+    assert!(parse(&args(&["entry", "status"])).is_err());
+    let help = parse(&args(&["--help"])).unwrap();
+    assert!(help.help);
+    let status = parse(&args(&["--guard-home", "/g", "entry", "status"])).unwrap();
+    assert_eq!(status.action, Some(Action::Status));
+}
+
+/// The gate is per harness; the platform is the host's own, and a host where
+/// the workspace sandbox does not run says the setting has no effect there.
+#[test]
+fn status_names_whether_the_setting_takes_effect_on_this_host() {
+    let home = tempfile::tempdir().unwrap();
+    run_in(home.path(), &["entry", "on", "--harness", "codex"]);
+    let (_, out) = run_on(home.path(), &["entry", "status", "--json"], true);
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["platform"], "linux");
+    assert_eq!(report["sandbox_available"], true);
+    assert_eq!(report["effective"], serde_json::json!(["codex"]));
+    let (_, out) = run_on(home.path(), &["entry", "status", "--json"], false);
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["harnesses"], serde_json::json!(["codex"]));
+    assert_eq!(report["sandbox_available"], false);
+    assert_eq!(report["effective"], serde_json::json!([]));
+    let (_, out) = run_on(home.path(), &["entry", "status"], false);
+    assert!(out.contains("keep their reviews here"), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_envelope_verb_takes_the_guard_home_the_cli_puts_before_it() {
+    let forwarded = super::envelope_arguments(&args(&[
+        "--guard-home",
+        "/g",
+        "envelope",
+        "--harness",
+        "codex",
+        "--",
+        "agent",
+    ]))
+    .unwrap();
+    assert_eq!(
+        forwarded,
+        args(&["--guard-home", "/g", "--harness", "codex", "--", "agent"])
+    );
+    assert!(super::envelope_arguments(&args(&["--guard-home", "/g", "entry", "status"])).is_none());
+    assert!(super::envelope_arguments(&args(&["entry", "on"])).is_none());
+}
+
+#[test]
+fn the_subcommand_is_found_after_the_forwarded_guard_home() {
+    // The public command forwards `--guard-home DIR` ahead of the subcommand.
+    let forwarded = args(&["--guard-home", "/synthetic/home", "mode", "--json"]);
+    assert_eq!(subcommand_index(&forwarded), Some(2));
+    assert_eq!(subcommand_index(&args(&["mode"])), Some(0));
+    let entry = args(&["--json", "--harness", "codex", "entry", "status"]);
+    assert_eq!(subcommand_index(&entry), Some(3));
+    assert_eq!(subcommand_index(&args(&["--guard-home", "x"])), None);
+}

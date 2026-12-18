@@ -8,26 +8,84 @@ use std::os::unix::fs::DirBuilderExt;
 use super::overlay::OverlayRoot;
 use super::plan_check::Plan;
 use super::*;
+#[cfg(not(target_os = "linux"))]
+#[path = "contained_workspace_sink_box_marks.rs"]
+mod box_marks;
+#[path = "contained_workspace_sink_environment.rs"]
+mod environment_setup;
+pub(super) use environment_setup::{restricted_environment, session_environment};
 
 /// Everything one contained run needs besides its argv.
 pub(super) struct Launch<'a> {
     pub(super) plan: &'a Plan,
     pub(super) workspace: &'a Path,
     pub(super) workspace_text: &'a str,
-    /// Read by the Seatbelt profile; Linux runs in a fresh namespace instead,
-    /// where no part of the home directory is mounted.
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    /// Read by the Seatbelt profile, and on Linux only to keep a derived root
+    /// from being the home or above it: no part of the home is mounted there.
     pub(super) home: &'a str,
+    /// The Guard home: no derived root or prompted read may reach it.
+    pub(super) guard_home: &'a Path,
     pub(super) private: &'a PrivateRoot,
     pub(super) exec_roots: &'a [String],
     pub(super) write_denials: &'a [String],
+    /// What the user's own prompts named this session, read-only.
+    pub(super) session_reads: &'a [String],
+    /// The folders of `session_reads` the user allowed. Linux fails the
+    /// launch when it cannot mount one, rather than leave it out.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(super) approved_reads: &'a [String],
+    /// The directory this session's contained runs share as `$TMPDIR`.
+    pub(super) session_tmp: Option<&'a str>,
+    /// Contained entry is on for the harness, so the sibling checkouts the
+    /// workspace's manifests depend on by path are read-only roots.
+    pub(super) derive_roots: bool,
     pub(super) signals: &'a process::Signals,
     /// Kept when the run failed on a blocked connection to this machine.
     pub(super) loopback: grant::LoopbackNote<'a>,
+    /// The broker session, when the egress broker is on for the harness.
+    /// Without one the box has no network.
+    pub(super) egress: Option<&'a super::egress::Egress>,
+    /// Written into every deny rule of a Seatbelt profile, so the resident
+    /// can count this run's denials. Linux has no such log.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    pub(super) run_id: Option<&'a str>,
+    /// Keeps each change the run makes in the workspace before it lands.
+    pub(super) journal: &'a super::journal::Keeper,
+    /// Set when git in the box could not record an upstream (GSB-T142),
+    /// with the denial note held back until the host tries to record it.
+    pub(super) upstream_refused: std::cell::Cell<Option<Option<&'static str>>>,
+    /// Set when git in the box could not write repository configuration
+    /// (GSB-T142), with the denial note held back until the host settles it.
+    pub(super) config_refused: std::cell::Cell<Option<Option<&'static str>>>,
 }
 
 impl Launch<'_> {
+    fn heard(&self, seen: process::Seen) {
+        match seen {
+            process::Seen::LoopbackDenied => self.loopback.keep(),
+            process::Seen::UpstreamRefused(note) => self.upstream_refused.set(Some(note)),
+            process::Seen::ConfigRefused(note) => self.config_refused.set(Some(note)),
+        }
+    }
+
     pub(super) fn contained(&self, argv: &[String]) -> Outcome<i32> {
+        self.contained_with(argv, self.exec_roots, Some(self.journal))
+    }
+
+    /// Run one of the runtime's own probes in this run's box: the same box
+    /// and environment, with the runtime executable also allowed to run.
+    pub(super) fn probe(&self, argv: &[String], executable: &str) -> Outcome<i32> {
+        let mut exec_roots = self.exec_roots.to_vec();
+        exec_roots.push(executable.to_owned());
+        self.contained_with(argv, &exec_roots, None)
+    }
+
+    fn contained_with(
+        &self,
+        argv: &[String],
+        exec_roots: &[String],
+        journal: Option<&super::journal::Keeper>,
+    ) -> Outcome<i32> {
         let private_root = path_text(&self.private.path)?;
         let mut environment = restricted_environment(
             self.workspace_text,
@@ -37,14 +95,13 @@ impl Launch<'_> {
             None,
             &[],
         )?;
-        let empty_config = self.private.path.join("gitconfig");
-        std::fs::write(&empty_config, b"").map_err(|_| {
+        super::egress::write_git_config(&self.private.path, self.egress).map_err(|_| {
             Failure::new(
                 SANDBOX_UNAVAILABLE,
                 "The workspace sandbox directory is unavailable.",
             )
         })?;
-        link_private_caches(&format!("{private_root}/tmp"), self.exec_roots)?;
+        link_private_caches(&format!("{private_root}/tmp"), exec_roots)?;
         environment.insert("PATH".into(), self.plan.sandbox_path.clone());
         environment.insert("GIT_CONFIG_NOSYSTEM".into(), "1".into());
         environment.insert(
@@ -52,32 +109,64 @@ impl Launch<'_> {
             format!("{private_root}/gitconfig"),
         );
         environment.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
+        if let Some(tmp) = self.session_tmp {
+            session_environment(Path::new(tmp), Path::new(self.home), &mut environment);
+        }
         if let Some(git) = trusted_git(self.workspace) {
             environment.extend(identity(self.workspace, &git, self.private));
         }
-        self.sandboxed(argv, &environment)
+        if let Some(egress) = self.egress {
+            egress
+                .apply(&self.private.path.join("tmp"), &mut environment)
+                .map_err(|_| {
+                    Failure::new(
+                        SANDBOX_UNAVAILABLE,
+                        "The workspace sandbox directory is unavailable.",
+                    )
+                })?;
+        }
+        self.sandboxed(argv, &environment, exec_roots, journal)
     }
 
     /// Run the command under this host's sandbox: a Seatbelt profile.
     #[cfg(not(target_os = "linux"))]
-    fn sandboxed(&self, argv: &[String], environment: &BTreeMap<String, String>) -> Outcome<i32> {
+    fn sandboxed(
+        &self,
+        argv: &[String],
+        environment: &BTreeMap<String, String>,
+        exec_roots: &[String],
+        journal: Option<&super::journal::Keeper>,
+    ) -> Outcome<i32> {
+        // Every process the box holds ends with the run (GSB-T051).
+        let marks = box_marks::Marks::for_run(self.guard_home)?;
         let profile = native(
             "macos_profile",
             json!({
                 "profile_version": self.plan.profile_version,
                 "capabilities": self.plan.capabilities,
                 "home": self.home,
+                "guard_home": path_text(self.guard_home)?,
                 "workspace": self.workspace_text,
                 "cwd": self.workspace_text,
                 "private_root": path_text(&self.private.path)?,
                 "allowed_executables": [],
                 "read_only_roots": self.plan.read_only_roots,
                 "output_roots": [],
-                "exec_roots": self.exec_roots,
+                "exec_roots": exec_roots,
                 "write_denials": self.write_denials,
                 "linked_git": self.plan.linked_git,
+                "session_reads": self.session_reads,
+                "session_tmp": self.session_tmp,
+                "derive_roots": self.derive_roots,
                 "command": argv,
                 "backend_executable": wire_path(Path::new(&self.plan.backend_executable)),
+                "broker_port": self.egress.map(|egress| egress.port),
+                "denial_tag": self.run_id.map(|id| format!(
+                    "{}{id}",
+                    guard_command::restricted_pytest::DENIAL_TAG_PREFIX
+                )),
+                "box_marker": marks.marker(),
+                "box_sentinel": marks.sentinel(),
             }),
         )?;
         let Value::String(profile) = profile else {
@@ -90,15 +179,21 @@ impl Launch<'_> {
             "--".to_owned(),
         ];
         backend.extend(argv.iter().cloned());
-        process::run_backend(
-            &backend,
-            environment,
-            self.workspace,
-            &self.private.path,
-            self.signals,
-            RUN_TIMEOUT_SECONDS,
-            process::Notes::Workspace(&|| self.loopback.keep()),
-        )
+        super::journal::around(journal, self.workspace, &self.plan.linked_git, || {
+            let code = process::run_backend(
+                &backend,
+                environment,
+                self.workspace,
+                &self.private.path,
+                self.signals,
+                RUN_TIMEOUT_SECONDS,
+                process::Notes::Workspace(&|seen| self.heard(seen)),
+                self.run_id.is_some(),
+            );
+            // Before the journal closes, so nothing left running writes after.
+            marks.end_all(&self.signals.output);
+            code
+        })
     }
 
     /// Run the command under this host's sandbox: a bubblewrap overlay.
@@ -108,10 +203,16 @@ impl Launch<'_> {
     /// lands in a private upper layer, and the writes the plan's denials
     /// admit are copied back after it exits. Both halves are the operations
     /// `guard-command` already owns — the argv and the copy back — so the
-    /// sink reaches them in process rather than through a Python launcher,
-    /// and a failed run copies nothing back.
+    /// sink reaches them in process rather than through a Python launcher.
+    /// A run that timed out copies nothing back.
     #[cfg(target_os = "linux")]
-    fn sandboxed(&self, argv: &[String], environment: &BTreeMap<String, String>) -> Outcome<i32> {
+    fn sandboxed(
+        &self,
+        argv: &[String],
+        environment: &BTreeMap<String, String>,
+        exec_roots: &[String],
+        journal: Option<&super::journal::Keeper>,
+    ) -> Outcome<i32> {
         let workspace = std::fs::canonicalize(self.workspace).map_err(|_| {
             Failure::new(
                 SANDBOX_UNAVAILABLE,
@@ -137,10 +238,22 @@ impl Launch<'_> {
             "private_root": path_text(&self.private.path)?,
             "upper": upper,
             "work": path_text(&overlay.work())?,
-            "exec_roots": self.exec_roots,
+            "exec_roots": exec_roots,
             "read_files": plan_paths(&self.plan.read_only_roots)?,
             "command": argv,
+            "home": self.home,
+            "guard_home": path_text(self.guard_home)?,
+            "session_reads": self.session_reads,
+            "approved_reads": self.approved_reads,
+            "session_tmp": self.session_tmp,
+            "derive_roots": self.derive_roots,
         });
+        if let Some(route) = self
+            .egress
+            .and_then(|egress| egress.linux_route(&self.private.path))
+        {
+            request["broker"] = route;
+        }
         if linked {
             request["linked_git"] = self.plan.linked_git.clone();
             request["shared_upper"] = Value::String(path_text(&overlay.shared_upper())?);
@@ -157,15 +270,25 @@ impl Launch<'_> {
             })
             .collect::<Option<_>>()
             .ok_or_else(|| unavailable("invalid_reply"))?;
-        let exit_code = process::run_backend(
+        let ran = process::run_backend(
             &backend,
             environment,
             &workspace,
             &self.private.path,
             self.signals,
             RUN_TIMEOUT_SECONDS,
-            process::Notes::Workspace(&|| self.loopback.keep()),
-        )?;
+            process::Notes::Workspace(&|seen| self.heard(seen)),
+            // Linux keeps no denial log to tag.
+            false,
+        );
+        // A box that never started leaves the overlay empty, and bubblewrap
+        // gives no status that tells its setup failure from a command that
+        // wrote the same first words and exit status. A run that ends as a
+        // sandbox outage therefore still has its overlay applied, under the
+        // same checks, so a command that only looks like one keeps its writes.
+        if matches!(&ran, Err(failure) if failure.reason != SANDBOX_UNAVAILABLE) {
+            return ran;
+        }
         let mut applied = json!({
             "workspace": workspace_text,
             "upper": upper,
@@ -175,68 +298,30 @@ impl Launch<'_> {
             applied["linked_git"] = self.plan.linked_git.clone();
             applied["shared_upper"] = Value::String(path_text(&overlay.shared_upper())?);
         }
-        native("apply_workspace_overlay", applied)?;
-        Ok(exit_code)
+        let mut layers = vec![(overlay.upper(), workspace.clone())];
+        if let Some(common) = self.plan.linked_git.get("common").and_then(Value::as_str) {
+            layers.push((overlay.shared_upper(), PathBuf::from(common)));
+        }
+        let outage = ran.is_err();
+        // Check every layer before keeping its undo record, so a change the
+        // copy back refuses leaves no record that would restore over later
+        // edits. The apply below checks again and applies.
+        native("check_workspace_overlay", applied.clone())
+            .map_err(|copy| super::overlay::copy_back_failure(copy, outage))?;
+        super::journal::keep_layers(journal, &layers)?;
+        native("apply_workspace_overlay", applied)
+            .map_err(|copy| super::overlay::copy_back_failure(copy, outage))?;
+        // Its writes were kept, so the outage cannot claim it never ran.
+        ran.map_err(|failure| match failure.reason.as_str() {
+            SANDBOX_UNAVAILABLE => Failure::with_exit(
+                SANDBOX_UNAVAILABLE,
+                "The workspace sandbox reported a failure. The command may have run; \
+                 any changes it made in the workspace were kept.",
+                failure.exit_code,
+            ),
+            _ => failure,
+        })
     }
-}
-
-/// The environment the native filter leaves a contained run started from
-/// `cwd` in `workspace`: a private home and temporary directory under
-/// `private_root`, any linked `user_site_root`, and `settings` exported over
-/// the process environment. `PYTHONPATH` and `VIRTUAL_ENV` keep the host's
-/// spelling, `~` expanded, as Guard's own sink hands them over.
-pub(super) fn restricted_environment(
-    workspace: &str,
-    cwd: &str,
-    private_root: &str,
-    allowed_executables: &[String],
-    user_site_root: Option<&str>,
-    settings: &[(String, String)],
-) -> Outcome<BTreeMap<String, String>> {
-    let mut source: Map<String, Value> = Map::new();
-    for (name, value) in environment().into_iter().chain(settings.iter().cloned()) {
-        let value = match name.as_str() {
-            "PYTHONPATH" => value
-                .split(':')
-                .map(|item| {
-                    if item.is_empty() {
-                        String::new()
-                    } else {
-                        py_normal(&expand_user(item))
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(":"),
-            "VIRTUAL_ENV" => py_normal(&expand_user(&value)),
-            _ => value,
-        };
-        source.insert(name, Value::String(value));
-    }
-    let launch_environment = native(
-        "environment",
-        json!({
-            "source": source,
-            "workspace": workspace,
-            "cwd": cwd,
-            "private_home": format!("{private_root}/home"),
-            "private_tmp": format!("{private_root}/tmp"),
-            "allowed_executables": allowed_executables,
-            "user_site_root": user_site_root,
-        }),
-    )?;
-    match launch_environment {
-        Value::Object(entries) => entries
-            .into_iter()
-            .map(|(name, value)| Some((name, value.as_str()?.to_owned())))
-            .collect::<Option<_>>(),
-        _ => None,
-    }
-    .ok_or_else(|| {
-        Failure::new(
-            SANDBOX_UNAVAILABLE,
-            "Invalid native restricted environment reply.",
-        )
-    })
 }
 
 /// Run `git init` outside the sandbox: it rewrites the write-denied
@@ -347,7 +432,7 @@ fn identity(workspace: &Path, git: &Path, private: &PrivateRoot) -> BTreeMap<Str
 }
 
 /// The Git a host command in `cwd` would run, when it is a trusted binary.
-fn trusted_git(cwd: &Path) -> Option<PathBuf> {
+pub(super) fn trusted_git(cwd: &Path) -> Option<PathBuf> {
     let snapshot: BTreeMap<String, String> = environment()
         .into_iter()
         .filter(|(name, _)| name.starts_with("GIT_") || GIT_SNAPSHOT_NAMES.contains(&name.as_str()))

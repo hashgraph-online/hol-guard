@@ -39,6 +39,7 @@ impl MembershipRouting {
 }
 
 struct RetainedCommit<'a> {
+    invite_deadline: Option<&'a str>,
     network_id: &'a str,
     epoch: u64,
     ciphertext: &'a str,
@@ -57,10 +58,11 @@ pub(crate) struct PendingMembership {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct DeliveryReceipt {
+pub(super) struct DeliveryReceipt {
     message_id: String,
-    state: String,
+    pub(super) state: String,
     ciphertext: bool,
+    pub(super) peer_signature: Option<String>,
 }
 
 fn failure(status: u16, code: &'static str) -> (u16, Value) {
@@ -71,6 +73,7 @@ fn owner_for_peer(
     state: &State,
     network_id: &str,
     peer: &str,
+    pending: Option<&PendingMembership>,
 ) -> Result<Ed25519KeyPair, (u16, Value)> {
     let network = state
         .networks
@@ -78,7 +81,10 @@ fn owner_for_peer(
         .find(|network| network.network_id == network_id)
         .ok_or_else(|| failure(404, "network_not_found"))?;
     let signer = owner_signer(state, network)?;
-    if !restore_group(state, network_id)?.contains_peer(peer.as_bytes()) {
+    if !restore_group(state, network_id)?.contains_peer(peer.as_bytes())
+        && !pending
+            .is_some_and(|entry| pending_removal(network, entry, &state.membership_outbox, &signer))
+    {
         return Err(failure(403, "network_membership_recipient_invalid"));
     }
     Ok(signer)
@@ -88,7 +94,9 @@ fn refresh_envelope(
     envelope: &mut AgentNetworkCiphertextEnvelopeV1,
     signer: &Ed25519KeyPair,
 ) -> Result<(), (u16, Value)> {
-    stamp_envelope(envelope)?;
+    // Epoch zero carries the initial Welcome. Its deadline cannot be renewed.
+    let deadline = (envelope.epoch == 0).then(|| envelope.expires_at.clone());
+    crate::agent_network_local::delivery::stamp_envelope(envelope, deadline.as_deref())?;
     envelope.signature = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .encode(signer.sign(&envelope_signing_bytes(envelope)).as_ref());
     envelope
@@ -96,234 +104,15 @@ fn refresh_envelope(
         .map_err(|_| failure(400, "network_membership_envelope_invalid"))
 }
 
-pub(in crate::agent_network_local) fn stamp_envelope(
-    envelope: &mut AgentNetworkCiphertextEnvelopeV1,
-) -> Result<(), (u16, Value)> {
-    let mut random = [0u8; 28];
-    getrandom::fill(&mut random).map_err(|_| failure(500, "network_random_unavailable"))?;
-    random[6] = (random[6] & 0x0f) | 0x40;
-    random[8] = (random[8] & 0x3f) | 0x80;
-    let hex = hex::encode(&random[..16]);
-    envelope.message_id = format!(
-        "{}-{}-{}-{}-{}",
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..],
-    );
-    envelope.idempotency_key.clone_from(&envelope.message_id);
-    envelope.nonce = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&random[16..]);
-    let now = chrono::Utc::now();
-    envelope.created_at = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    envelope.expires_at =
-        (now + chrono::Duration::days(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    envelope.aad_sha256.clear();
-    envelope.aad_sha256 = hex::encode(Sha256::digest(envelope_signing_bytes(envelope)));
-    Ok(())
-}
+pub(in crate::agent_network_local) mod direct_invite;
+pub(super) mod routing;
+pub(in crate::agent_network_local) use routing::{
+    attach_invited_peer, queue_configured_membership, valid_recipient_uaid,
+};
+use routing::{configure, pending_removal};
 
-pub(in crate::agent_network_local) fn valid_recipient_uaid(uaid: &str) -> bool {
-    (6..=512).contains(&uaid.len())
-        && uaid.starts_with("uaid:")
-        && uaid
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'.' | b'_' | b'-'))
-}
-
-pub(in crate::agent_network_local) fn attach_invited_peer(
-    home: &Path,
-    state: &mut State,
-    network_id: &str,
-    peer: &str,
-    uaid: &str,
-) -> Result<(), (u16, Value)> {
-    let existing = state
-        .networks
-        .iter()
-        .find(|network| network.network_id == network_id)
-        .and_then(|network| network.membership_routing.as_ref());
-    let grant = match existing {
-        Some(route) => read_grant(&mut EncryptedFileSecretStore::new(home), &route.runtime_id),
-        None => preferred_addressed_grant(home, state),
-    }
-    .ok_or_else(|| failure(409, "broker_pairing_required"))?;
-    let network = state
-        .networks
-        .iter_mut()
-        .find(|network| network.network_id == network_id)
-        .ok_or_else(|| failure(404, "network_not_found"))?;
-    let route = network
-        .membership_routing
-        .get_or_insert_with(|| MembershipRouting {
-            runtime_id: grant.runtime_id.clone(),
-            recipients: Vec::new(),
-        });
-    if !valid_recipient_uaid(uaid)
-        || grant.relay_uaid.as_deref() == Some(uaid)
-        || route.recipients.len() >= PEER_ROUTE_LIMIT
-        || route
-            .recipients
-            .iter()
-            .any(|recipient| recipient.recipient_key_id == peer || recipient.recipient_uaid == uaid)
-    {
-        return Err(failure(409, "network_membership_route_invalid"));
-    }
-    route.recipients.push(MembershipDestination {
-        recipient_key_id: peer.to_owned(),
-        recipient_uaid: uaid.to_owned(),
-    });
-    Ok(())
-}
-
-fn configure(home: &Path, body: &Value) -> Reply {
-    gate(home)?;
-    let grant = load_grant(home, body)?;
-    let network_id = bounded_ascii(body.get("network_id"), 128)
-        .ok_or_else(|| failure(400, "network_membership_route_invalid"))?;
-    let recipients: Vec<MembershipDestination> = body
-        .get("recipients")
-        .and_then(|value| serde_json::from_value(value.clone()).ok())
-        .filter(|routes: &Vec<MembershipDestination>| routes.len() <= PEER_ROUTE_LIMIT)
-        .ok_or_else(|| failure(400, "network_membership_route_invalid"))?;
-    let _lock = NETWORK_STATE_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut state = load(home);
-    let network = state
-        .networks
-        .iter()
-        .find(|network| network.network_id == network_id)
-        .ok_or_else(|| failure(404, "network_not_found"))?;
-    let signer = owner_signer(&state, network)?;
-    let group = restore_group(&state, &network_id)?;
-    let mut devices = std::collections::HashSet::new();
-    let mut uaids = std::collections::HashSet::new();
-    for recipient in &recipients {
-        if !group.contains_peer(recipient.recipient_key_id.as_bytes())
-            || !valid_recipient_uaid(&recipient.recipient_uaid)
-            || !devices.insert(&recipient.recipient_key_id)
-            || !uaids.insert(&recipient.recipient_uaid)
-        {
-            return Err(failure(400, "network_membership_route_invalid"));
-        }
-    }
-    let count = recipients.len();
-    let dropped = reconcile_deliveries(
-        &mut state,
-        &network_id,
-        &grant.runtime_id,
-        &recipients,
-        &signer,
-    )?;
-    let network = state
-        .networks
-        .iter_mut()
-        .find(|network| network.network_id == network_id)
-        .ok_or_else(|| failure(404, "network_not_found"))?;
-    network.membership_routing = (count != 0).then(|| MembershipRouting {
-        runtime_id: grant.runtime_id.clone(),
-        recipients,
-    });
-    save(home, &state).map_err(|code| failure(500, code))?;
-    Ok(json!({"recipient_count":count,"discarded_pending":dropped}))
-}
-
-// Preserve queued epochs for the same confirmed recipient. A route moved to
-// another sender needs a new transport ID because broker receipts bind the
-// original ID to the original sender.
-fn reconcile_deliveries(
-    state: &mut State,
-    network_id: &str,
-    runtime_id: &str,
-    recipients: &[MembershipDestination],
-    signer: &Ed25519KeyPair,
-) -> Result<usize, (u16, Value)> {
-    let mut discarded = 0;
-    let mut entries = Vec::with_capacity(state.membership_outbox.len());
-    for mut entry in std::mem::take(&mut state.membership_outbox) {
-        if entry.envelope.network_id != network_id {
-            entries.push(entry);
-            continue;
-        }
-        if !recipients.iter().any(|recipient| {
-            recipient.recipient_key_id == entry.envelope.recipient_key_id
-                && recipient.recipient_uaid == entry.recipient_uaid
-        }) {
-            discarded += usize::from(!entry.acknowledged);
-            continue;
-        }
-        if entry.runtime_id != runtime_id {
-            entry.runtime_id = runtime_id.to_owned();
-            if !entry.acknowledged {
-                refresh_envelope(&mut entry.envelope, signer)?;
-                entry.last_attempt = None;
-            }
-        }
-        entries.push(entry);
-    }
-    state.membership_outbox = entries;
-    Ok(discarded)
-}
-
-pub(in crate::agent_network_local) fn queue_configured_membership(
-    state: &mut State,
-    network_id: &str,
-    group: &LocalMlsGroup,
-    ciphertext: &str,
-    signer: &Ed25519KeyPair,
-) -> Result<bool, (u16, Value)> {
-    state.membership_outbox.retain(|entry| {
-        entry.envelope.network_id != network_id
-            || group.contains_peer(entry.envelope.recipient_key_id.as_bytes())
-    });
-    let Some(mut routing) = state
-        .networks
-        .iter()
-        .find(|network| network.network_id == network_id)
-        .and_then(|network| network.membership_routing.clone())
-    else {
-        return Ok(false);
-    };
-    let wire = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(ciphertext)
-        .map_err(|_| failure(409, "network_mls_state_invalid"))?;
-    if private_commit_epoch(&wire, network_id.as_bytes()) != Some(group.current_epoch()) {
-        return Err(failure(409, "network_mls_state_invalid"));
-    }
-    routing
-        .recipients
-        .retain(|recipient| group.contains_peer(recipient.recipient_key_id.as_bytes()));
-    if let Some(network) = state
-        .networks
-        .iter_mut()
-        .find(|network| network.network_id == network_id)
-    {
-        network.membership_routing = (!routing.recipients.is_empty()).then(|| routing.clone());
-    }
-    if routing.recipients.is_empty() {
-        return Ok(false);
-    }
-    let unacknowledged = state
-        .membership_outbox
-        .iter()
-        .filter(|entry| !entry.acknowledged)
-        .count();
-    if unacknowledged + routing.recipients.len() > OUTBOX_LIMIT {
-        // Membership changes are local operations. Their signed update is
-        // still retained for manual delivery if the relay has no space.
-        return Ok(false);
-    }
-    let commit = RetainedCommit {
-        network_id,
-        epoch: group.current_epoch(),
-        ciphertext,
-        signer,
-    };
-    for recipient in &routing.recipients {
-        append_delivery(state, &routing.runtime_id, recipient, &commit)?;
-    }
-    Ok(true)
+pub(super) fn valid_peer_address(grant: &PairedGrant, uaid: &str) -> bool {
+    valid_recipient_uaid(uaid) && grant.relay_uaid.as_deref() != Some(uaid)
 }
 
 fn queue(home: &Path, body: &Value) -> Reply {
@@ -337,14 +126,14 @@ fn queue(home: &Path, body: &Value) -> Reply {
     ) else {
         return Err(failure(400, "network_membership_route_invalid"));
     };
-    if !valid_recipient_uaid(&uaid) {
+    if !valid_peer_address(&grant, &uaid) {
         return Err(failure(400, "network_membership_route_invalid"));
     }
     let _lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
-    let signer = owner_for_peer(&state, &network_id, &peer)?;
+    let signer = owner_for_peer(&state, &network_id, &peer, None)?;
     if let Some(entry) = state.membership_outbox.iter().find(|entry| {
         entry.envelope.network_id == network_id
             && entry.envelope.recipient_key_id == peer
@@ -388,6 +177,7 @@ fn queue(home: &Path, body: &Value) -> Reply {
         recipient_uaid: uaid,
     };
     let commit = RetainedCommit {
+        invite_deadline: None,
         network_id: &network_id,
         epoch,
         ciphertext: &commit,
@@ -426,7 +216,7 @@ fn append_delivery(
         aad_sha256: String::new(),
         idempotency_key: String::new(),
         created_at: String::new(),
-        expires_at: String::new(),
+        expires_at: commit.invite_deadline.unwrap_or_default().to_owned(),
         signature: String::new(),
     };
     refresh_envelope(&mut envelope, commit.signer)?;
@@ -441,7 +231,7 @@ fn append_delivery(
     Ok(message_id)
 }
 
-fn read_receipt(raw: &[u8], message_id: &str) -> Result<DeliveryReceipt, (u16, Value)> {
+pub(super) fn read_receipt(raw: &[u8], message_id: &str) -> Result<DeliveryReceipt, (u16, Value)> {
     serde_json::from_slice(raw)
         .ok()
         .filter(|receipt: &DeliveryReceipt| {
@@ -487,7 +277,7 @@ fn prepare_batch(home: &Path, grant: &PairedGrant) -> Vec<String> {
         .collect()
 }
 
-fn prepare_attempt(
+pub(super) fn prepare_attempt(
     home: &Path,
     grant: &PairedGrant,
     message_id: &str,
@@ -504,7 +294,20 @@ fn prepare_attempt(
         return Ok(None);
     };
     let envelope = &state.membership_outbox[index].envelope;
-    let signer = match owner_for_peer(&state, &envelope.network_id, &envelope.recipient_key_id) {
+    // Check before authorization so a final notice expiring during signature
+    // verification cannot cross into the renewal path.
+    let expired = !not_expired(&envelope.expires_at);
+    if expired && envelope.epoch == 0 {
+        state.membership_outbox.remove(index);
+        save(home, &state).map_err(|code| failure(500, code))?;
+        return Ok(None);
+    }
+    let signer = match owner_for_peer(
+        &state,
+        &envelope.network_id,
+        &envelope.recipient_key_id,
+        Some(&state.membership_outbox[index]),
+    ) {
         Ok(signer) => signer,
         Err((_, body)) if body["error"] == "network_membership_recipient_invalid" => {
             state.membership_outbox.remove(index);
@@ -515,7 +318,7 @@ fn prepare_attempt(
     };
     let entry = &mut state.membership_outbox[index];
     entry.last_attempt = Some(crate::agent_network_local::core::now());
-    if !not_expired(&entry.envelope.expires_at) {
+    if expired {
         refresh_envelope(&mut entry.envelope, &signer)?;
     }
     let entry = entry.clone();
@@ -523,16 +326,19 @@ fn prepare_attempt(
     Ok(Some(entry))
 }
 
-pub(super) fn submit_retained_ciphertext(
+pub(super) fn membership_acknowledged(
     home: &Path,
     grant: &PairedGrant,
     recipient_uaid: &str,
     envelope: &AgentNetworkCiphertextEnvelopeV1,
-) -> Result<String, (u16, Value)> {
-    match retained_ciphertext_receipt(home, grant, envelope)? {
-        Some(state) => Ok(state),
+    receipt: Option<DeliveryReceipt>,
+) -> Result<bool, (u16, Value)> {
+    match receipt {
+        Some(receipt) => Ok(receipt.state == "acknowledged"),
+        // Keep a legacy self-route pending without interrupting other peers.
+        None if !valid_peer_address(grant, recipient_uaid) => Ok(false),
         None => send_retained_ciphertext(home, grant, recipient_uaid, envelope)
-            .map(|receipt| receipt.unwrap_or_else(|| "expired".into())),
+            .map(|state| state.as_deref() == Some("acknowledged")),
     }
 }
 
@@ -540,7 +346,7 @@ pub(super) fn retained_ciphertext_receipt(
     home: &Path,
     grant: &PairedGrant,
     envelope: &AgentNetworkCiphertextEnvelopeV1,
-) -> Result<Option<String>, (u16, Value)> {
+) -> Result<Option<DeliveryReceipt>, (u16, Value)> {
     let message_id = &envelope.message_id;
     let token = &grant.token;
     let operation = if envelope.conversation_id.as_deref()
@@ -551,7 +357,7 @@ pub(super) fn retained_ciphertext_receipt(
         BrokerOperation::MembershipReceipt { token, message_id }
     };
     match exchange(home, operation, &Value::Null) {
-        Ok(raw) => Ok(Some(read_receipt(&raw, message_id)?.state)),
+        Ok(raw) => Ok(Some(read_receipt(&raw, message_id)?)),
         Err((404, _)) => Ok(None),
         Err(error) => Err(error),
     }
@@ -565,6 +371,10 @@ pub(super) fn send_retained_ciphertext(
 ) -> Result<Option<String>, (u16, Value)> {
     if !not_expired(&envelope.expires_at) {
         return Ok(None);
+    }
+    // Older queues can predate the check at route configuration.
+    if !valid_peer_address(grant, recipient_uaid) {
+        return Err(failure(409, "network_membership_route_invalid"));
     }
     gate(home)?;
     let raw = exchange(
@@ -588,9 +398,14 @@ fn flush(home: &Path, body: &Value) -> Reply {
             continue;
         };
         let message_id = &entry.envelope.message_id;
-        let state =
-            submit_retained_ciphertext(home, &grant, &entry.recipient_uaid, &entry.envelope)?;
-        if state == "acknowledged" {
+        let receipt = retained_ciphertext_receipt(home, &grant, &entry.envelope)?;
+        if membership_acknowledged(
+            home,
+            &grant,
+            &entry.recipient_uaid,
+            &entry.envelope,
+            receipt,
+        )? {
             let _lock = NETWORK_STATE_LOCK
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);

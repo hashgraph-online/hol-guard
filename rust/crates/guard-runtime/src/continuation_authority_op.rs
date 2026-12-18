@@ -2,6 +2,11 @@
 use super::runner_authority_op::{KindResult, ERR_INVALID};
 use serde_json::{json, Value};
 
+#[path = "continuation_application.rs"]
+pub(crate) mod application;
+#[path = "continuation_public.rs"]
+pub(crate) mod public;
+
 fn text(value: &Value) -> Option<&str> {
     value
         .as_str()
@@ -44,7 +49,7 @@ pub(crate) fn evaluate(args: &Value) -> KindResult {
     match args["call"].as_str().ok_or(ERR_INVALID)? {
         "project" => project(args),
         "snapshot" => Ok(json!({"snapshot": snapshot(&args["value"])})),
-        "coordinate" => coordinate(args),
+        "coordinate" => coordinate(args, false),
         "finalize" => finalize(args),
         "offer" => offer(args),
         "replay" => replay(args),
@@ -54,7 +59,7 @@ pub(crate) fn evaluate(args: &Value) -> KindResult {
         "status" => Ok(json!({"status":status(args["value"].as_str().ok_or(ERR_INVALID)?)})),
         "store_claim" | "store_finalize" => crate::continuation_store::evaluate(args),
         "store_finalize_projected" => {
-            let projection = finalize(args)?;
+            let projection = finalize_for_store(args)?;
             let mut request = projection["finalization"].clone();
             for key in ["guard_home", "store_path", "busy_timeout_ms"] {
                 request[key] = args[key].clone();
@@ -71,12 +76,61 @@ pub(crate) fn evaluate(args: &Value) -> KindResult {
     }
 }
 pub(crate) fn replay(args: &Value) -> KindResult {
-    let value = &args["prior"];
     let offer = &args["offer"];
-    if value["continuation_offer_hash"] != offer_hash(offer, false)?
-        || value["continuation_action"] != args["action"]
+    let hash = offer_hash(offer, false)?;
+    Ok(json!({"result": replay_result(&args["prior"], offer, &args["action"], &hash)}))
+}
+
+#[path = "continuation_frozen_offer.rs"]
+mod frozen;
+use frozen::frozen_offer;
+pub(crate) use frozen::{finalize_for_store, legacy_frozen_offer};
+
+pub(crate) fn replay_plan(args: &Value) -> KindResult {
+    let offer = &args["offer"];
+    let existing = &args["prior"];
+    let action = &args["action"];
+    let mut selected = offer.clone();
+    let mut hash = offer_hash(offer, false)?;
+    let mut frozen_deadline = Value::Null;
+    // The original hook may finish after recording its offer but before the
+    // caller checks for a live hook. Only its exact terminal binding can
+    // replace the newly computed offer.
+    if offer["capability"] != "suspended-response"
+        && existing["continuation_capability"] == "suspended-response"
+        && existing["continuation_action"] == *action
+        && existing["continuation_status"]
+            .as_str()
+            .is_some_and(|status| status != "waiting")
     {
-        return Ok(json!({"result":Value::Null}));
+        let snapshot = if let Some(source) = args.get("snapshot_source") {
+            frozen::replay_snapshot(source, existing, action).unwrap_or(Value::Null)
+        } else {
+            snapshot(&args["snapshot"])
+        };
+        if snapshot["capability"] == "suspended-response"
+            && snapshot["correlationId"] == offer["correlation_id"]
+        {
+            let frozen = frozen_offer(offer, &snapshot["waitDeadline"]);
+            let frozen_hash = offer_hash(&frozen, false)?;
+            if existing["continuation_offer_hash"] == frozen_hash {
+                selected = frozen;
+                hash = frozen_hash;
+                frozen_deadline = snapshot["waitDeadline"].clone();
+            }
+        }
+    }
+    Ok(json!({
+        "offer_hash": hash,
+        "frozen_deadline": frozen_deadline,
+        "frozen_offer": if frozen_deadline.is_null() { Value::Null } else { selected.clone() },
+        "result": replay_result(existing, &selected, action, &hash),
+    }))
+}
+
+fn replay_result(value: &Value, offer: &Value, action: &Value, hash: &str) -> Value {
+    if value["continuation_offer_hash"] != hash || value["continuation_action"] != *action {
+        return Value::Null;
     }
     let Some(state) = text(&value["continuation_status"]).filter(|s| {
         matches!(
@@ -90,28 +144,24 @@ pub(crate) fn replay(args: &Value) -> KindResult {
                 | "waiting"
         )
     }) else {
-        return Ok(json!({"result":Value::Null}));
+        return Value::Null;
     };
     let completed = text(&value["continuation_completed_at"])
         .filter(|value| has_time_zone(value))
-        .and_then(guard_contracts::canonical_utc_timestamp)
-        // Python `isoformat()` spelling: whole seconds drop the fraction.
-        .and_then(|value| crate::guard_store_json::add_seconds_isoformat(&value, 0));
+        .and_then(public::replay_completed_at);
     let evidence = value["continuation_evidence"]
         .as_array()
         .and_then(|values| values.iter().find(|v| v.is_object()))
         .and_then(|v| text(&v["evidenceId"]));
     let (Some(completed), Some(evidence)) = (completed, evidence) else {
-        return Ok(json!({"result":Value::Null}));
+        return Value::Null;
     };
     let reason = text(&value["continuation_reason"])
         .unwrap_or(state)
         .chars()
         .take(128)
         .collect::<String>();
-    Ok(
-        json!({"result":{"correlation_id":offer["correlation_id"],"capability":offer["capability"],"status":state,"reason":reason,"completed_at":completed,"evidence_id":evidence}}),
-    )
+    json!({"correlation_id":offer["correlation_id"],"capability":offer["capability"],"status":state,"reason":reason,"completed_at":completed,"evidence_id":evidence})
 }
 
 pub(crate) fn has_time_zone(value: &str) -> bool {
@@ -162,6 +212,18 @@ pub(crate) fn offer(args: &Value) -> KindResult {
         "contract_version":"guard.harness-continuation.v2"}}),
     )
 }
+
+pub(crate) fn request_offer(args: &Value) -> KindResult {
+    let correlation = crate::guard_store_outbox_identity::continuation_correlation(
+        &args["request"],
+        &args["operation_metadata"],
+        text(&args["request_id"]).ok_or(ERR_INVALID)?,
+    )
+    .ok_or(ERR_INVALID)?;
+    let mut facts = args["facts"].as_object().ok_or(ERR_INVALID)?.clone();
+    facts.insert("correlation_id".to_owned(), json!(correlation));
+    offer(&Value::Object(facts))
+}
 pub(crate) fn finalize(args: &Value) -> KindResult {
     let projection = project(args)?;
     let offer = &args["offer"];
@@ -211,7 +273,11 @@ fn make_result(offer: &Value, state: &str, reason: &str, args: &Value) -> Value 
     json!({"correlation_id":offer["correlation_id"],"capability":offer["capability"],"status":state,
         "reason":reason.chars().take(128).collect::<String>(),"completed_at":args["now"],"evidence_id":args["evidence_id"]})
 }
-fn coordinate(args: &Value) -> KindResult {
+pub(crate) fn coordinate_store(args: &Value) -> KindResult {
+    coordinate(args, true)
+}
+
+fn coordinate(args: &Value, attached_hook_waits: bool) -> KindResult {
     let offer = &args["offer"];
     let capability = text(&offer["capability"]).ok_or(ERR_INVALID)?;
     let terminal = if args["action"] == "block" {
@@ -231,6 +297,11 @@ fn coordinate(args: &Value) -> KindResult {
                 .ok_or(ERR_INVALID)?
     {
         Some(("manual_retry_required", "wait_window_expired"))
+    } else if attached_hook_waits && capability == "suspended-response" {
+        if offer["original_hook_attached"] != true || offer["wait_deadline"].is_null() {
+            return Err(ERR_INVALID);
+        }
+        Some(("waiting", "original_hook_waiting"))
     } else {
         None
     };
@@ -307,6 +378,14 @@ fn snapshot(value: &Value) -> Value {
 pub(crate) fn project(args: &Value) -> KindResult {
     let offer = &args["offer"];
     let result = &args["result"];
+    // Check evidence at the common publication and persistence boundary.
+    // A completed send or timed-out adapter needs no second validation RPC.
+    application::validate_result(result).map_err(|_| ERR_INVALID)?;
+    if result["correlation_id"] != offer["correlation_id"]
+        || result["capability"] != offer["capability"]
+    {
+        return Err(ERR_INVALID);
+    }
     let harness = offer["harness"].as_str().ok_or(ERR_INVALID)?;
     let capability = offer["capability"].as_str().ok_or(ERR_INVALID)?;
     let state = result["status"].as_str().ok_or(ERR_INVALID)?;
@@ -406,19 +485,5 @@ pub(crate) fn project(args: &Value) -> KindResult {
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn pinned_python_projection_vectors() {
-        let document: serde_json::Value = serde_json::from_str(include_str!(
-            "../tests/fixtures/continuation_authority_vectors.json"
-        ))
-        .unwrap();
-        for (index, case) in document["cases"].as_array().unwrap().iter().enumerate() {
-            assert_eq!(
-                super::evaluate(&case["args"]).unwrap(),
-                case["expected"],
-                "vector {index}"
-            );
-        }
-    }
-}
+#[path = "continuation_authority_op_tests.rs"]
+mod tests;

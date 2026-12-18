@@ -40,8 +40,8 @@ pub(super) use jq_arguments::{
 pub(crate) use jq_filter::rendering_format as jq_rendering_format;
 pub(crate) use jq_filter::variables_bound as jq_variables_bound;
 pub(super) use read_globs::{
-    directory_glob_file_matches, glob_file_matches, wildcard_matches, wildcard_may_match,
-    wildcard_sure_match,
+    directory_glob_file_matches, glob_file_matches, note_glob, wildcard_matches,
+    wildcard_may_match, wildcard_sure_match,
 };
 pub(super) use sed_reads::{safe_sed_arguments, safe_sed_stdin_arguments, sed_writes_nothing};
 
@@ -94,6 +94,7 @@ pub(super) fn safe_file_predicate_arguments(
 fn metadata_only_target(target: &str, context: super::PathContext<'_>) -> bool {
     super::tool_bin_listing::credential_file_metadata_operand(target, context)
         || super::listing_reads::absent_listing_operand(target, context)
+        || super::tool_bin_listing::venv_interpreter_operand(target, context)
 }
 
 pub(super) fn safe_listing_arguments(
@@ -116,12 +117,15 @@ pub(super) fn safe_listing_arguments(
                 context.cwd,
             )
             || super::read_paths::home_hidden_directory(argument, context.home_dir, context.cwd)
+            // `ls -l` of a program prints what `stat` of it prints.
+            || super::home_program_metadata::home_program_metadata(argument, context)
             || (super::search::skill_listing_root(argument, context, false)
                 && !super::search::skill_link_resolves_over_home(argument, context))
             || super::listing_reads::absent_listing_operand(argument, context)
             || super::tool_bin_listing::tool_bin_listing_operand(argument, context)
             || super::git_bash_programs::git_bash_program_listing_operand(argument)
             || super::tool_bin_listing::node_bin_listing_operand(argument, context)
+            || super::tool_bin_listing::venv_interpreter_operand(argument, context)
             || super::tool_bin_listing::credential_file_metadata_operand(argument, context)
             || super::tool_bin_listing::special_file_metadata_operand(argument, context)
             || super::tool_bin_listing::global_package_listing_operand(argument, context)

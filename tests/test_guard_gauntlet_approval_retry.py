@@ -73,7 +73,9 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-logged-write-beside-script-pipe",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
+        "relayed-duplicate-pending-command",
         "approved-retry-heredoc-written-script-run",
+        "approved-retry-loop-braced-assignment-null-redirect",
         "relayed-desktop-approval-link-held-command",
         "browser-approval-allow-once",
         "browser-approval-always-exact",
@@ -83,6 +85,14 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "browser-relayed-approval-link",
         "browser-approval-session-site-shared",
         "browser-approval-relay-session-site",
+        "effect-allow-once-force-push",
+        "effect-always-allow-survives-restart",
+        "effect-held-review-shows-staged-push",
+        "effect-held-review-refuses-agent-approval",
+        "effect-mission-grant-releases-one-use",
+        "effect-mission-grant-other-target-holds",
+        "effect-unattended-host-routine-push-silent",
+        "effect-unattended-host-refuses-held-push",
     }
     ordinary = [scenario for scenario in scenarios if scenario.oracle == "approved-retry"]
     lifecycle = [scenario for scenario in scenarios if scenario.oracle == BASH_LIFECYCLE_ORACLE]

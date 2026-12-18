@@ -7,8 +7,8 @@
 use crate::CommandModelRequestV1;
 use guard_contracts::PreToolResultV1;
 use targets::{
-    bounded_write, instruction_file, plan_note_output_target, relative_saved_reads,
-    safe_output_target, sibling_heredoc_target,
+    bounded_write, instruction_file, plan_note_beside_directory_makes, plan_note_output_target,
+    relative_saved_reads, safe_output_target, sibling_heredoc_target,
 };
 
 #[path = "redirect_git_chain.rs"]
@@ -21,7 +21,7 @@ mod join;
 mod leading_chain;
 #[cfg(test)]
 use join::rank;
-pub(super) use join::{join, windows_test_route};
+pub(super) use join::{join, redirected_profile, windows_test_route};
 #[path = "redirect_rewrite.rs"]
 mod rewrite;
 pub(super) use rewrite::{boundary, remove_quoted_heredoc, skip_heredoc_bodies, trailing_word};
@@ -56,6 +56,9 @@ pub(super) struct RedirectProjection {
     /// supplied, so the projected text runs exactly the programs the raw text
     /// runs.
     pub(super) inert_sinks: bool,
+    /// A `>&2` was read as `2>&1`. That text never runs, so a sandbox route
+    /// proven for it says nothing about the command as written.
+    respelled_copy: bool,
     /// A plain `< path` was spelled as `cat path | cmd`, at the top level or
     /// inside a substitution, and nothing is written.
     pub(super) reads_input: bool,
@@ -97,17 +100,17 @@ pub(super) fn project(
     looped_reads(raw, context).or_else(|| project_text(raw, context))
 }
 
-/// A loop over plain words whose body reads each word through a redirect,
-/// `for f in a b; do wc -l < $f; done`, is the list it writes out,
-/// `wc -l < a; wc -l < b`, and each `<` there names one file. The loop
-/// itself names none, so its own text never projects. Only a projection
-/// that writes nothing is kept: a loop that writes keeps the answer the
-/// construct had.
+/// A loop over plain words, or over the names a pattern matches, whose body
+/// reads each word through a redirect, `for f in a b; do wc -l < $f; done`,
+/// is the list it writes out, `wc -l < a; wc -l < b`, and each `<` there
+/// names one file. The loop itself names none, so its text never projects.
+/// Only a projection that writes nothing is kept: a loop that writes keeps
+/// the answer the construct had.
 fn looped_reads(raw: &str, context: super::super::PathContext<'_>) -> Option<RedirectProjection> {
     if !raw.contains('<') {
         return None;
     }
-    let unrolled = crate::pretool::for_loop_unroll::unroll_at(raw, None)?;
+    let unrolled = crate::pretool::for_loop_glob_words::unrolled(raw, context, None)?;
     project_text(&unrolled, context).filter(|projection| !projection.writes_file)
 }
 
@@ -306,15 +309,15 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     // so a write that follows one still opens the file the target check
     // proved: `cp /tmp/a.ts /tmp/b.ts && cat /tmp/a.ts > src/c.ts`.
     // A plain `mkdir` and a headless dump on no named profile make no link
-    // either: `mkdir -p docs && t=$(chromium --headless --dump-dom ...) &&
-    // printf '%s\n' "$t" > docs/pages.md`. The write must end the line, so no
-    // dump reads a page the line itself wrote.
+    // either: `mkdir -p docs && chromium --headless --dump-dom ... >
+    // docs/pages.md`. The write must end the line, so no dump reads it.
+    let plan_chain = chain && plan_note_beside_directory_makes(&model, &targets, context);
     let peer_write = chain
         && bounded_writes
-        && (super::super::chain_temporary::peers_only(&model)
+        && (plan_chain
+            || super::super::chain_temporary::peers_only(&model)
             || (!followed_write && super::super::headless_browser_peers::write_after_dump(&model)));
-    // `gh api ... | base64 -d > /tmp/a.json` saves a pipeline's output the
-    // way the same redirect on one command does. See `final_pipeline_write`.
+    // `gh api ... | base64 -d > /tmp/a.json`. See `final_pipeline_write`.
     let pipe_write = chain
         && bounded_writes
         && temporary_writes
@@ -339,8 +342,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     {
         return None;
     }
-    // A heredoc body and a here-string word are both stdin, so the command
-    // has to be one that reads them as data rather than running them.
+    // A heredoc body and a here-string word must be read as data, not run.
     if saw_stdin_data && !stdin::reads_data(&model, stdin_separated) {
         return None;
     }
@@ -356,9 +358,10 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     // sandbox denies writing them.
     let bare_cat = stdin::is_bare_cat(&model);
     // After a leading `cd`, only an absolute temporary target is taken: a
-    // relative one would land wherever the `cd` leads, not where the target
-    // check looked. The `cd` stays, so the rest of the pipeline proves it.
-    let cd_then_cat = temporary_chain && stdin::is_cd_then_bare_cat(&model);
+    // relative one would land wherever the `cd` leads. What comes before the
+    // `cat` stays, so the rest of the pipeline proves it.
+    let cd_then_cat = (temporary_chain && stdin::is_cd_then_bare_cat(&model))
+        || (plan_chain && stdin::ends_with_bare_cat(&model));
     let command = if saw_stdin_data
         && (bare_cat || cd_then_cat)
         && bounded_writes
@@ -383,6 +386,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
             && !saw_stdin_data
             && input_sources.is_empty()
             && substituted.is_none(),
+        respelled_copy: rewrite::respells_descriptor_copy(raw),
         reads_input: !writes_file && (!input_sources.is_empty() || substituted.is_some()),
         writes_file,
         bounded_writes,
@@ -442,56 +446,6 @@ fn projected_model(command: &str) -> Option<crate::CanonicalCommandV1> {
 /// that follows it opens its file.
 fn substitution(chars: &[char], index: usize) -> bool {
     chars[index] == '`' || (chars[index] == '$' && chars.get(index + 1) == Some(&'('))
-}
-
-/// Keep the projected command's floors and raise them by any independent
-/// floor of the raw command. The raw text's generic "unparsed command"
-/// review is the only floor the projection discharges, except that a file
-/// write still requires review unless its target passes the same check as a
-/// file-edit tool's write and the command itself is allowed.
-fn redirect_disqualifies_containment(reason: &str) -> bool {
-    // A file redirect is a shell effect. Pytest and inline-eval profiles and
-    // the proofs of Git's own writes are only valid for the exact command, so
-    // the projection must not inherit them.
-    // A network read's body is remote content, never a reviewed workspace edit.
-    // The macOS read-only profiles split the raw text into the program's
-    // arguments, so a redirect would reach the program instead of the shell.
-    package_profile(reason)
-        || matches!(
-            reason,
-            "native_git_readonly_containment_required"
-                | "native_pytest_readonly_containment_required"
-                | "native_python_eval_readonly_containment_required"
-                | "native_node_eval_readonly_containment_required"
-                | "native_bun_eval_readonly_containment_required"
-                | "native_workspace_containment_required"
-                | crate::pretool::git_config_reads::writes::REASON
-                | crate::pretool::git_init_target::REASON
-                | crate::pretool::curl_reads::NETWORK_READ_REASON
-        )
-}
-
-/// The macOS package and Node tool profiles. A redirect disqualifies them; the
-/// workspace sandbox may still take the command once its runner gate passes.
-pub(super) fn package_profile(reason: &str) -> bool {
-    matches!(
-        reason,
-        "native_package_test_readonly_containment_required"
-            | "native_vitest_readonly_containment_required"
-            | "native_node_tool_readonly_containment_required"
-            | "native_node_test_readonly_containment_required"
-            | "native_node_build_output_containment_required"
-    )
-}
-
-/// The read-only profiles a plain output redirect disqualifies and the
-/// workspace sandbox may take in their place. The package and Node tool
-/// profiles run a project's own tool; the pytest profile runs the suite the
-/// same workspace holds, and a chain as short as `pytest -q && echo done`
-/// already reaches the sandbox, because two segments earn no profile of their
-/// own. The single command belongs there for the same reason.
-pub(super) fn redirected_profile(reason: &str) -> bool {
-    package_profile(reason) || reason == "native_pytest_readonly_containment_required"
 }
 
 #[cfg(test)]

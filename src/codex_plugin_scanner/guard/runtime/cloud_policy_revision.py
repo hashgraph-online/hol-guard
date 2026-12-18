@@ -25,6 +25,52 @@ _WAKE_LISTENERS: dict[str, list[Callable[[], None]]] = {}
 _MAX_REVISION_LENGTH = 128
 
 
+def sync_policy_receipts(store: GuardStore) -> None:
+    """Fetch signed policy without waiting for a session and catalog exchange.
+
+    Periodic sync still publishes the full runtime proof. Preserve that summary
+    while recording receipt delivery and the device's current connection state.
+    """
+    from . import runner
+
+    with store.hold_cloud_sync_lock():
+        runner.reconcile_connect_state_with_oauth_entitlement(store, now=runner._now())
+        runner.sync_receipts(store, persist_sync_summary=False)
+
+
+def start_policy_watcher(
+    store: GuardStore, wake: threading.Event, stop: threading.Event, record: Callable[[str], None]
+) -> threading.Thread:
+    """Run the existing locked, signed receipt sync off the lease thread."""
+
+    unregister = register_cloud_policy_wake(cloud_policy_store_key(store), wake.set)
+
+    def run() -> None:
+        try:
+            while wake.wait():
+                if stop.is_set():
+                    return
+                # Coalesce hints, retaining any change during the fetch.
+                wake.clear()
+                try:
+                    sync_policy_receipts(store)
+                except Exception:
+                    # Periodic sync remains responsible for retries.
+                    record("policy_refresh_failed")
+                if stop.wait(1.0):
+                    return
+        finally:
+            unregister()
+
+    thread = threading.Thread(target=run, daemon=True, name="guard-worker-policy-wake")
+    try:
+        thread.start()
+    except RuntimeError:
+        unregister()
+        raise
+    return thread
+
+
 def cloud_policy_store_key(store: GuardStore) -> str:
     """One key per Guard home, shared by the lease poller and the sync loop."""
 

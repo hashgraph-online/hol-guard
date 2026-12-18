@@ -18,6 +18,9 @@ use crate::hook_evidence_composio::NativeComposio;
 use crate::hook_evidence_store::{NativeEvidenceStore, PolicyBarrierApi, StoreFatalSignal};
 use crate::hook_evidence_store_timeout::NativeSqliteTimeout;
 
+#[path = "hook_evidence_run_watch.rs"]
+mod run_watch;
+
 /// `RuntimeHookEvidenceWriter.__init__` defaults (:88-92).
 const MAX_RECORDS: usize = 2_000;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
@@ -167,7 +170,11 @@ pub(super) fn with_writer<T>(
         }
         *held = Some(fresh);
     }
-    Ok(act(held.as_ref().expect("the writer was just built")))
+    let resident = held.as_ref().expect("the writer was just built");
+    let acted = act(resident);
+    super::contained_failure::spool::drain_due(guard_home, resident.writer.as_ref());
+    run_watch::ensure_watching(guard_home);
+    Ok(acted)
 }
 
 /// Run `act` against this Guard home's writer only if one is already running.
@@ -188,7 +195,8 @@ pub(super) fn with_running<T>(
 /// slot is busy starting one (a journal replay) or draining one. This never
 /// waits on the slot and never starts a writer.
 fn with_live<T>(guard_home: &Path, act: impl FnOnce(&ResidentWriter) -> T) -> Option<T> {
-    let slot = slot(&canonical_home(guard_home));
+    let home = canonical_home(guard_home);
+    let slot = slot(&home);
     let held = match slot.writer.try_lock() {
         Ok(held) => held,
         Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
@@ -198,7 +206,11 @@ fn with_live<T>(guard_home: &Path, act: impl FnOnce(&ResidentWriter) -> T) -> Op
     if resident.writer.is_stopping() || resident.writer.has_exited() {
         return None;
     }
-    Some(act(resident))
+    let acted = act(resident);
+    // Contained-run failures the sink saved while no writer took them.
+    super::contained_failure::spool::drain_due(&home, resident.writer.as_ref());
+    run_watch::ensure_watching(&home);
+    Some(acted)
 }
 
 /// Encode an edge answer that says its receipt was recorded, then queue
@@ -266,6 +278,18 @@ pub(crate) fn record_direct<T>(
     with_live(guard_home, |resident| queue(resident.writer.as_ref()))
 }
 
+/// [`record_direct`], also handing back the store failure the live writer
+/// holds, so a caller that never starts a writer still carries the signal its
+/// client must recover from.
+pub(crate) fn record_live_with_fatal<T>(
+    guard_home: &Path,
+    queue: impl FnOnce(&RuntimeHookEvidenceWriter) -> T,
+) -> Option<(T, Value)> {
+    with_live(guard_home, |resident| {
+        (queue(resident.writer.as_ref()), resident.fatal.peek())
+    })
+}
+
 /// Run `record` with this Guard home's writer, started on first use as a
 /// submission starts it, and hand back the store failure the writer holds.
 ///
@@ -319,6 +343,36 @@ pub(crate) fn acknowledge_drained_fatal(guard_home: &Path, id: &str) -> bool {
         }
     })
     .is_some()
+}
+
+pub(crate) fn acknowledge_current_drained_fatal(guard_home: &Path, id: &str) -> bool {
+    with_drained_writer(guard_home, |writer| {
+        writer.is_some_and(|writer| writer.fatal.acknowledge(id))
+    })
+    .unwrap_or(false)
+}
+
+/// Install a fresh writer for tests that need a stable read of its slot.
+/// Unlike `with_writer`, this fixture does not start the contained-run watcher.
+#[cfg(test)]
+pub(super) fn install_unwatched_test_writer(guard_home: &Path, source: &str) {
+    let home = canonical_home(guard_home);
+    let slot = slot(&home);
+    let mut held = slot.writer.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(
+        held.is_none(),
+        "the fixture home must have an empty writer slot"
+    );
+    *held = Some(build(&home, source).expect("fixture writer"));
+}
+
+#[cfg(all(test, unix))]
+pub(crate) fn seed_drained_fatal(guard_home: &Path) -> Value {
+    with_writer(&canonical_home(guard_home), "fixture", |writer| {
+        writer.fatal.record("native_guard_store_sqlite_corrupt");
+        writer.fatal.peek()
+    })
+    .unwrap()
 }
 
 fn with_drained_writer<T>(

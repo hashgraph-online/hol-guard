@@ -5,30 +5,32 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 from threading import Lock
+from time import monotonic
+from typing import Any, TypedDict
+
+_FAILURE_REASON_FEATURE = "hook-unavailable-failure-reason-v1"
+_FAILURE_REASON_PROBE_SECONDS = 0.05
+_UNAVAILABLE_REASON = "HOL Guard could not check this action right now. Retry the same action once."
 
 _CLI_AVAILABILITY_FEATURE = "native-hook-availability-v1"
 _CLI_AVAILABILITY_COMMAND = "hook-availability"
 _CLI_UNAVAILABLE_EVENT_FEATURE = "native-hook-unavailable-event-v1"
 _CLI_UNAVAILABLE_EVENT_COMMAND = "hook-unavailable-event"
 _EVENT_FIELDS = ("event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName")
-_PASSIVE_EVENT_COMPACT = frozenset(
-    {
-        "sessionstart",
-        "sessionend",
-        "subagentstart",
-        "subagentstop",
-        "subagentend",
-        "stop",
-        "notification",
-        "taskstart",
-        "taskerror",
-        "sessionshutdown",
-        "permissiondenied",
-        "postcompaction",
-    }
-)
+_WORKER_ROUTE_REQUEST = "worker_route_request"
+_RUNTIME_HARNESS_QUERY = "runtime_harness_query"
+_RUNTIME_HARNESS_VALUES = "runtime_harness_values"
+_WORKER_ROUTES = ("claude_question", "permission_passthrough", "cursor_pretool", "hook_review")
+_WORKER_TOOL_NAME_MAX_CHARS = 4 * 1024
 _RUNTIME_AVAILABILITY_CACHE: dict[tuple[tuple[str, str], ...], dict[str, object]] = {}
 _RUNTIME_AVAILABILITY_LOCK = Lock()
+
+
+def offline_availability() -> dict[str, Any]:
+    """Load the fixed replies only when the native transport needs a fallback."""
+    from .hook_review.hook_fail_closed import OFFLINE_AVAILABILITY
+
+    return OFFLINE_AVAILABILITY
 
 
 def _wire_event_name(payload: Mapping[str, object]) -> str:
@@ -39,10 +41,8 @@ def _wire_event_name(payload: Mapping[str, object]) -> str:
         if isinstance(value, str) and value.strip():
             stripped = value.strip()
             compact = stripped.lower().replace("_", "").replace("-", "")
-            if compact in {"prompt", "userpromptsubmit", "userpromptsubmitted"}:
-                return "UserPromptSubmit"
-            return stripped
-    return "PreToolUse"
+            return str(offline_availability()["wire_aliases"].get(compact, stripped))
+    return str(offline_availability()["default_event"])
 
 
 def _runtime_availability(payload: Mapping[str, object], *, deadline: float | None = None) -> dict[str, object] | None:
@@ -51,11 +51,22 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
     from .mdm.runtime_request import runtime_answer
 
     request = {key: payload[key] for key in _EVENT_FIELDS if key in payload}
-    cache_key = tuple((key, value) for key, value in request.items() if isinstance(value, str))
-    with _RUNTIME_AVAILABILITY_LOCK:
-        cached = _RUNTIME_AVAILABILITY_CACHE.get(cache_key)
-    if cached is not None:
-        return dict(cached)
+    worker_route = payload.get(_WORKER_ROUTE_REQUEST)
+    runtime_harness_query = payload.get(_RUNTIME_HARNESS_QUERY)
+    runtime_harness_values = payload.get(_RUNTIME_HARNESS_VALUES)
+    cache_key = None
+    if isinstance(worker_route, dict):
+        request[_WORKER_ROUTE_REQUEST] = worker_route
+    if isinstance(runtime_harness_query, str):
+        request[_RUNTIME_HARNESS_QUERY] = runtime_harness_query
+    if isinstance(runtime_harness_values, list):
+        request[_RUNTIME_HARNESS_VALUES] = runtime_harness_values
+    if not any(key in request for key in (_WORKER_ROUTE_REQUEST, _RUNTIME_HARNESS_QUERY, _RUNTIME_HARNESS_VALUES)):
+        cache_key = tuple((key, value) for key, value in request.items() if isinstance(value, str))
+        with _RUNTIME_AVAILABILITY_LOCK:
+            cached = _RUNTIME_AVAILABILITY_CACHE.get(cache_key)
+        if cached is not None:
+            return dict(cached)
     answer = runtime_answer(
         _CLI_AVAILABILITY_FEATURE,
         _CLI_AVAILABILITY_COMMAND,
@@ -67,8 +78,9 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
     if not isinstance(answer, Mapping):
         return None
     result = dict(answer)
-    with _RUNTIME_AVAILABILITY_LOCK:
-        _RUNTIME_AVAILABILITY_CACHE[cache_key] = result
+    if cache_key is not None:
+        with _RUNTIME_AVAILABILITY_LOCK:
+            _RUNTIME_AVAILABILITY_CACHE[cache_key] = result
     return result
 
 
@@ -82,8 +94,66 @@ def _native_availability(
     if guard_home is not None:
         resident = native_hook_availability(payload, guard_home=guard_home, deadline=deadline)
         if isinstance(resident, Mapping):
+            # An older resident may return only event facts. Try the installed
+            # binary for requested projections that the resident omitted.
+            route_missing = _WORKER_ROUTE_REQUEST in payload and resident.get("worker_route") not in _WORKER_ROUTES
+            harness_missing = (
+                _RUNTIME_HARNESS_QUERY in payload or _RUNTIME_HARNESS_VALUES in payload
+            ) and "runtime_harness" not in resident
+            if route_missing or harness_missing:
+                standalone = _runtime_availability(payload, deadline=deadline)
+                if (
+                    standalone is not None
+                    and (not route_missing or standalone.get("worker_route") in _WORKER_ROUTES)
+                    and (not harness_missing or "runtime_harness" in standalone)
+                ):
+                    return standalone
             return dict(resident)
     return _runtime_availability(payload, deadline=deadline)
+
+
+def native_runtime_harness_query(query: str, *, guard_home: Path, deadline: float) -> dict[str, object] | None:
+    """Project the override carried by an older daemon's authenticated request."""
+    return _native_availability({_RUNTIME_HARNESS_QUERY: query}, guard_home=guard_home, deadline=deadline)
+
+
+def native_runtime_harness_values(
+    values: list[str], *, guard_home: Path, deadline: float | None
+) -> dict[str, object] | None:
+    """Project a direct library caller's decoded harness override values."""
+    return _native_availability({_RUNTIME_HARNESS_VALUES: values}, guard_home=guard_home, deadline=deadline)
+
+
+class UnavailableReasonFields(TypedDict, total=False):
+    reason: str
+    prompt_reason: str
+    failure_code: str
+
+
+def unavailable_reason_fields(
+    reason: str | None, failure_code: str | None, deadline: float | None
+) -> UnavailableReasonFields:
+    """Encode the outage for the installed Rust runtime's request version."""
+    from .native_resident_revival import RESTART_BLOCKED_CODE, native_unavailable_reason
+    from .native_runtime import native_runtime_status
+
+    if not reason and failure_code == RESTART_BLOCKED_CODE:
+        now = monotonic()
+        probe_deadline = now + _FAILURE_REASON_PROBE_SECONDS
+        if deadline is not None:
+            probe_deadline = min(deadline, probe_deadline)
+        if probe_deadline > now:
+            # Missing this optional feature must not delay the renderer's own probe.
+            capabilities = native_runtime_status(
+                deadline_monotonic=probe_deadline, backoff_on_probe_failure=False
+            ).capabilities
+            if capabilities is not None and _FAILURE_REASON_FEATURE in capabilities.features:
+                return {"failure_code": failure_code}
+        # Older launchers need the repair message as literal text.
+        reason = native_unavailable_reason(failure_code, _UNAVAILABLE_REASON)
+    if reason and reason != _UNAVAILABLE_REASON:
+        return {"reason": reason, "prompt_reason": reason}
+    return {}
 
 
 def standalone_unavailable_event(
@@ -94,6 +164,7 @@ def standalone_unavailable_event(
     reason_code: str | None = None,
     reason: str | None = None,
     prompt_reason: str | None = None,
+    failure_code: str | None = None,
 ) -> dict[str, object] | None:
     """Render an outage response without the resident or tool contents."""
     from .mdm.runtime_request import runtime_answer
@@ -106,6 +177,7 @@ def standalone_unavailable_event(
         ("reason_code", reason_code),
         ("reason", reason),
         ("prompt_reason", prompt_reason),
+        ("failure_code", failure_code),
     ):
         if value is not None:
             request[key] = value
@@ -124,29 +196,44 @@ def canonical_hook_event_name(
     *,
     guard_home: Path | None = None,
     deadline: float | None = None,
-    for_worker: bool = False,
 ) -> str:
-    """Read the Rust-projected event without sending tool arguments or results.
-
-    ``for_worker`` only preserves the wire label for an older resident that
-    reports Copilot permissions under the generic event name. It never infers
-    a policy action. Once that resident protocol is retired this compatibility
-    branch can be removed without changing the Rust projection.
-    """
+    """Read the Rust-projected event without sending tool arguments or results."""
 
     fields = {key: payload[key] for key in _EVENT_FIELDS if key in payload}
     native = _native_availability(fields, guard_home=guard_home, deadline=deadline)
-    if for_worker and native is not None:
-        worker_event = native.get("worker_event_name")
-        if isinstance(worker_event, str) and worker_event:
-            return worker_event
-        # Earlier runtimes return only the outage label for Copilot permissions.
-        if native.get("event_name") == "PermissionRequest" and _wire_event_name(fields) == "copilotPermissionRequest":
-            return "copilotPermissionRequest"
     event = native.get("event_name") if native is not None else None
-    if isinstance(event, str) and event:
-        return event
-    return _wire_event_name(fields)
+    return event if isinstance(event, str) and event else _wire_event_name(fields)
+
+
+def native_worker_event_route(
+    payload: Mapping[str, object],
+    *,
+    harness: str,
+    event_name: str | None,
+    guard_home: Path,
+    deadline: float | None,
+) -> tuple[str | None, str | None]:
+    """Read the event and worker route together, without tool arguments or results."""
+
+    fields = {key: payload[key] for key in _EVENT_FIELDS if key in payload}
+    route_request: dict[str, str] = {"harness": harness}
+    if event_name:
+        route_request["event_name"] = event_name
+    if isinstance(tool_name := payload.get("tool_name"), str):
+        tool_name = tool_name.strip()
+        # A name over the wire limit cannot be AskUserQuestion. Send the
+        # routing request without the name so Rust still routes the event.
+        if len(tool_name) <= _WORKER_TOOL_NAME_MAX_CHARS:
+            route_request["tool_name"] = tool_name
+    request = {**fields, _WORKER_ROUTE_REQUEST: route_request}
+    native = _native_availability(request, guard_home=guard_home, deadline=deadline)
+    if native is None:
+        return None, None
+    event = event_name or native.get("worker_event_name")
+    route = native.get("worker_route")
+    if not isinstance(event, str) or not event or not isinstance(route, str) or route not in _WORKER_ROUTES:
+        return None, None
+    return event, route
 
 
 def hook_event_pauses_when_unavailable(
@@ -159,10 +246,8 @@ def hook_event_pauses_when_unavailable(
     if isinstance(pauses, bool):
         return pauses
     compact = event_name.strip().lower().replace("_", "").replace("-", "")
-    return not (
-        compact in _PASSIVE_EVENT_COMPACT
-        or compact.startswith("after")
-        or compact in {"posttool", "posttooluse", "posttoolcall"}
+    return compact not in offline_availability()["passive"] and not compact.startswith(
+        offline_availability()["passive_prefix"]
     )
 
 
@@ -183,6 +268,7 @@ def availability_harness_response(
     reason_code: str,
     reason: str,
     prompt_reason: str | None = None,
+    missing_worker: bool = False,
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
@@ -190,30 +276,42 @@ def availability_harness_response(
 
     from .native_hook_render import native_render_cli
 
-    rendered = native_render_cli(
-        "availability_response",
-        harness,
-        {
-            "event_name": event_name,
-            "reason": reason,
-            "reason_code": reason_code,
-            "prompt_reason": prompt_reason,
-        },
-        guard_home=guard_home,
-        deadline=deadline,
-    )
+    params: dict[str, object] = {
+        "event_name": event_name,
+        "reason": reason,
+        "reason_code": reason_code,
+        "prompt_reason": prompt_reason,
+    }
+    if missing_worker:
+        params["missing_worker"] = True
+    rendered = native_render_cli("availability_response", harness, params, guard_home=guard_home, deadline=deadline)
     if rendered is not None and rendered[0] == "document" and rendered[1] is not None:
-        return rendered[1]
+        response = rendered[1]
+        if not missing_worker:
+            return response
+        outage = response.pop("structured_outage", None)
+        if isinstance(outage, dict):
+            return {**response, **outage}
+    else:
+        from .hook_review.hook_fail_closed import fail_closed_response
 
-    from .hook_review.hook_fail_closed import fail_closed_response
+        response = fail_closed_response(
+            harness,
+            event_name,
+            reason=reason,
+            reason_code=reason_code,
+            prompt_reason=prompt_reason,
+        )
+    if missing_worker:
+        # Earlier residents and transport failures use the fixed outage envelope.
+        from .hook_review.hook_worker_unavailable import (
+            withhold_structured_destination,
+            withholds_structured_destination,
+        )
 
-    return fail_closed_response(
-        harness,
-        event_name,
-        reason=reason,
-        reason_code=reason_code,
-        prompt_reason=prompt_reason,
-    )
+        if withholds_structured_destination(harness=harness, event_name=event_name):
+            return withhold_structured_destination(response)
+    return response
 
 
 __all__ = [
@@ -221,4 +319,5 @@ __all__ = [
     "canonical_hook_event_name",
     "hook_event_is_permission_request",
     "hook_event_pauses_when_unavailable",
+    "native_worker_event_route",
 ]

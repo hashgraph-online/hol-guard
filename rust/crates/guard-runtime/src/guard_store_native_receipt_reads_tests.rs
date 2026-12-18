@@ -26,7 +26,7 @@ fn id(digit: char) -> String {
 fn read(connection: &Connection, decision_id: Value) -> StoreResult<Value> {
     let mut map = Map::new();
     map.insert("decision_id".to_owned(), decision_id);
-    dispatch(connection, &Args(&map))
+    dispatch(connection, "get_native_decision_receipt", &Args(&map))
 }
 
 #[test]
@@ -109,8 +109,31 @@ fn a_decision_id_must_be_text() {
 }
 
 #[test]
+fn a_cell_outside_the_receipt_types_reads_as_no_validated_receipt() {
+    let connection = store();
+    let decision_id = id('a');
+    connection
+        .execute(
+            "insert into native_hook_decision_receipts values (?1, x'FF', 1, null)",
+            [&decision_id],
+        )
+        .unwrap();
+    let mut args = Map::new();
+    args.insert("decision_id".to_owned(), json!(decision_id));
+    assert!(matches!(
+        dispatch(&connection, "get_native_decision_receipt", &Args(&args)),
+        Err(StoreError::Invalid("native_guard_store_cell_invalid"))
+    ));
+    assert_eq!(
+        dispatch(&connection, VALIDATED_READ, &Args(&args)).unwrap(),
+        Value::Null
+    );
+}
+
+#[test]
 fn the_read_is_routed_as_a_snapshot() {
     assert!(handles("get_native_decision_receipt"));
+    assert!(handles(VALIDATED_READ));
     assert!(!handles("record_native_decision_receipt"));
     assert!(super::super::handles("get_native_decision_receipt"));
     assert!(super::super::handles("record_native_decision_receipt"));
@@ -118,4 +141,5 @@ fn the_read_is_routed_as_a_snapshot() {
         method_kind("get_native_decision_receipt"),
         Some(Kind::Snapshot)
     ));
+    assert!(matches!(method_kind(VALIDATED_READ), Some(Kind::Snapshot)));
 }

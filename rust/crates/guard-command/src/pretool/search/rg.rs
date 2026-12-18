@@ -1,6 +1,7 @@
 //! Proof for `rg` arguments: every path it may read, the ignore files that
 //! could re-include hidden ones, and the options that change either.
 
+use super::super::search_scope::rg_note_tree_proven;
 use super::{
     names_only, options, rg_whitelist, short_search_option, sibling, tree, unsafe_search_value,
     ReadContext, SearchValueRole,
@@ -58,6 +59,9 @@ pub(super) fn safe_rg_segment(
             .filter(|other| other.span != segment.span)
             .all(super::grep::creates_nothing);
     safe_rg_arguments_inner(&segment.arguments, context, false, true, absent)
+        || super::rg_widened::widened_names_listing(&segment.arguments, context, |kept| {
+            safe_rg_arguments_inner(kept, context, false, true, absent)
+        })
 }
 
 /// A review reason for a lone `rg` held back only because an ignore file
@@ -435,13 +439,12 @@ fn rg_arguments_pass(
             && !proven_absent_root(argument, context, allow_absent)
             && !tree::safe_recursive_search_target(argument, context)
             && !tree::safe_literal_bracket_search_target(argument, context)
+            && !rg_note_tree_proven(argument, &narrowing_globs(arguments), context)
             && (!argument.contains(['*', '?', '['])
                 || tree::glob_may_name_an_option(argument, context)
                 || !tree::safe_glob_search_operand(argument, context))
         {
-            // A glob that could name a credential file keeps its review:
-            // `auth.*provider` matches nothing now, but which files it
-            // selects is the question the screen above refused to answer.
+            // A glob that could name a credential file keeps its review.
             if allow_absent
                 && !guard_secure_fs::credential_named_path(std::path::Path::new(argument))
                 && super::grep::unmatched_glob(argument, context)

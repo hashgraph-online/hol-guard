@@ -1,0 +1,130 @@
+//! A partial rename list says how many project files the walk counted
+//! holding the name, so the agent renames the files left out too.
+use super::tests::{files, later};
+use super::*;
+
+/// Told only that other files "may" hold the old name, an agent renamed the
+/// lines the note listed, kept the old name as an alias and left the tests
+/// calling it. When the walk counted the files holding the name, the title
+/// says how many there are and that the rest need the rename too.
+#[test]
+fn a_partial_rename_list_counts_the_files_left_out() {
+    let list = files(&[
+        (
+            "src/core.py",
+            "def _old_name():\n    return 1\n\n\ndef caller():\n    return _old_name()\n",
+        ),
+        (
+            "tests/test_core.py",
+            "def test_old():\n    assert _old_name() == 1\n",
+        ),
+    ]);
+    let terms = [("oldname".to_owned(), true)];
+    let asked = |exact: Vec<(String, usize)>| Asked {
+        everywhere: true,
+        spellings: vec!["_old_name".to_owned()],
+        exact,
+        ..Asked::default()
+    };
+    let walk = Walk {
+        checked: 200,
+        holding: vec![5],
+        words: vec![5],
+        spelled: vec![5],
+        complete: true,
+        ..Walk::default()
+    };
+    let found = sought(&walk, &terms, &[]);
+    let counted = asked(vec![("_old_name".to_owned(), 5)]);
+    let text = map(&list, &found, &counted, later()).unwrap().text;
+    assert!(
+        text.contains(
+            "\n\nLines naming `_old_name` in 2 of the 5 project files holding it; \
+             the other 3 also need the rename:\nsrc/core.py:1:def _old_name():"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("may hold it too"), "{text}");
+
+    // With no count from the walk, the title cannot say how many are left.
+    let text = map(&list, &found, &asked(Vec::new()), later())
+        .unwrap()
+        .text;
+    assert!(
+        text.contains("Lines naming `_old_name` in the files read; other files may hold it too:"),
+        "{text}"
+    );
+
+    // A count matching the files read keeps the list whole.
+    let whole = asked(vec![("_old_name".to_owned(), 2)]);
+    let text = map(&list, &found, &whole, later()).unwrap().text;
+    assert!(
+        text.contains("Every line naming `_old_name`; no other project file holds it:"),
+        "{text}"
+    );
+}
+
+/// One file naming the old name on more lines than the list holds no longer
+/// pushes the other files out: they keep their lines, the busy file gives up
+/// the room they need, and the title counts both files as listed.
+#[test]
+fn a_busy_file_leaves_the_other_files_their_rename_lines() {
+    let big = "def _old_name():\n    return 1\n".to_owned() + &"_old_name()\n".repeat(60);
+    let list = files(&[
+        ("src/core.py", big.as_str()),
+        (
+            "tests/test_core.py",
+            "def test_old():\n    assert _old_name() == 1\n",
+        ),
+    ]);
+    let terms = [("oldname".to_owned(), true)];
+    let asked = Asked {
+        everywhere: true,
+        spellings: vec!["_old_name".to_owned()],
+        exact: vec![("_old_name".to_owned(), 3)],
+        ..Asked::default()
+    };
+    let walk = Walk {
+        checked: 200,
+        holding: vec![3],
+        words: vec![3],
+        spelled: vec![3],
+        complete: true,
+        ..Walk::default()
+    };
+    let text = map(&list, &sought(&walk, &terms, &[]), &asked, later())
+        .unwrap()
+        .text;
+    assert!(
+        text.contains(
+            "Lines naming `_old_name` in 2 of the 3 project files holding it; \
+             the other 1 also need the rename:"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("tests/test_core.py:2:    assert _old_name() == 1"),
+        "{text}"
+    );
+    assert!(text.contains("src/core.py:40:_old_name()"), "{text}");
+    assert!(!text.contains("src/core.py:41:"), "{text}");
+}
+
+/// A rename title counts its rows before the note is rendered. A quoted row's
+/// newline once counted against the prose limit, so a title that just fit
+/// could say "in 2 of the 3" over one row. Once a title fits, every quoted row
+/// it counted is shown.
+#[test]
+fn a_title_that_fits_shows_every_quoted_row_it_counted() {
+    let header = HEADER.len() + 1 + SHOWN_NOTE.len();
+    let prose = MAX_MAP_CHARS - header;
+    // The first block's prose fills the limit up to the last byte the second
+    // block's title and first newline need.
+    let title = "Lines naming `x` in 2 of the 3 project files holding it:".to_string();
+    let filler = "f".repeat(prose - (2 + "Filler:".len() + 1) - (2 + title.len() + 1));
+    let first = ("Filler:".to_string(), vec![Entry::plain(filler)]);
+    let rows = quoted(vec!["a.py:1:x".into(), "b.py:1:x".into()]);
+    let done = render(&[first, (title, rows)]).expect("rendered");
+    assert!(done.text.contains("a.py:1:x"), "{}", done.text);
+    assert!(done.text.contains("b.py:1:x"), "{}", done.text);
+}

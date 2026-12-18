@@ -35,7 +35,15 @@ _DECODE_FUNCTIONS: Final = frozenset({"b64decode", "loads", "decode", "unpack", 
 _TRANSPORT_ENCODE_OPERATIONS: Final = frozenset(
     {("src/codex_plugin_scanner/guard/native_rich_command_model.py", ("gzip", "compress"))}
 )
+# The launcher adapter reads its child stdout pipe and decodes the reply envelope.
+_TRANSPORT_REPLY_OPERATIONS: Final = frozenset(
+    {
+        ("src/codex_plugin_scanner/guard/hook_launcher_transport.py", ("process", "stdout", "read")),
+        ("src/codex_plugin_scanner/guard/hook_launcher_transport.py", ("json", "loads")),
+    }
+)
 _EQUIVALENCE_FUNCTIONS: Final = frozenset({"output_equivalent", "parity_signature", "sha256_text"})
+
 
 _COMPATIBILITY_PATHS: Final = frozenset({"src/codex_plugin_scanner/guard/native_command_model.py"})
 _TRANSPORT_IDENTITY_PATHS: Final = frozenset(

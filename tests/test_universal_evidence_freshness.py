@@ -59,18 +59,25 @@ def test_verified_evidence_requires_current_complete_scan(
                 stdout="[]",
                 stderr="",
                 transport="stdio",
+                discovery_complete=True,
                 evidence_hash="1" * 64,
             ),
         ),
     )
 
-    payload = build_json_payload(result, source_revision="abc123", verification=verification, now=TEST_NOW)
+    payload = build_json_payload(
+        result,
+        source_revision="a" * 40,
+        package_digest="sha256:" + "b" * 64,
+        verification=verification,
+        now=TEST_NOW,
+    )
     universal = payload["universal"]
     decision = universal["decision"]
     assert decision["freshness"] == freshness
     assert decision["tier"] == ("verified" if reason is None else "reviewed")
     assert decision["confidence"] == ("high" if reason is None else "medium")
-    assert decision["safetyGate"] == ("review" if freshness == "stale" else "pass")
+    assert decision["safetyGate"] == ("review" if freshness == "stale" or analyzer_gap else "pass")
     if reason is not None:
         assert reason in decision["reasonCodes"]
     if freshness == "unknown":

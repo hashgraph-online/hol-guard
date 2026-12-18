@@ -300,3 +300,11 @@ a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/tests/pretool
 3ca18d5160eb1132a7e6663345c1bc8fcd35c0ee:rust/crates/guard-scanner/src/type_alias_tests.rs:generic-api-key:58
 # Scanner test value, built at run time in the next commit; not a secret.
 f0566e71450b681b18abb517f2ecbf756ec77d67:rust/crates/guard-scanner/src/status_value.rs:generic-api-key:165
+# Synthetic scanner fixture values, replaced in the next commit; not secrets.
+014c9b546bb81730a6e2eb5f21b61e65cb083d3a:tests/fixtures/benign_false_positive_gate.json:generic-api-key:57912
+014c9b546bb81730a6e2eb5f21b61e65cb083d3a:rust/crates/guard-scanner/src/source_annotation_tests.rs:generic-api-key:48
+014c9b546bb81730a6e2eb5f21b61e65cb083d3a:rust/crates/guard-scanner/src/source_annotation_tests.rs:generic-api-key:55
+014c9b546bb81730a6e2eb5f21b61e65cb083d3a:rust/crates/guard-scanner/src/source_annotation_tests.rs:generic-api-key:56
+# Synthetic Authorization header in a command explain test; the value is a placeholder, not a credential.
+876b73571de24097d33fadb0912764d5f459bc8e:rust/crates/guard-command/src/command_effect_reach_tests.rs:curl-auth-header:136
+91692efc85ff2923493a21d6f0f519ce3f292142:rust/crates/guard-command/src/command_effect_reach_tests.rs:curl-auth-header:136

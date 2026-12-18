@@ -14,6 +14,7 @@ from ci.gauntlet.approval_retry_omp import enabled as omp_enabled
 from ci.gauntlet.approval_retry_relay import (
     DESKTOP_MARKER,
     DESKTOP_RELAY_CASE,
+    DUPLICATE_RELAY_CASE,
     RELAY_CONFIG,
     RELAY_ORACLE,
     SIGNED_LINK_REDACTIONS,
@@ -28,7 +29,6 @@ from ci.gauntlet.catalog import load_catalog, load_catalog_data
 from ci.gauntlet.harness_judge import assess_harness_case
 from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.approval_handoff_link import build_approval_handoff_url, handoff_code_is_valid
-from codex_plugin_scanner.guard.desktop_review_link import desktop_opens_requests
 from codex_plugin_scanner.guard.local_dashboard_session import build_local_dashboard_session_token
 from codex_plugin_scanner.guard.native_daemon_manage import auth_file_path
 
@@ -94,14 +94,14 @@ def _judge(tmp_path: Path, text: str, **kwargs: object) -> tuple[str, str]:
 
 def test_catalog_carries_the_browser_and_desktop_relay_cases_in_the_lane_profile() -> None:
     scenarios = [s for s in load_catalog(APPROVAL_RETRY_CATALOG) if s.oracle == RELAY_ORACLE]
-    assert [s.id for s in scenarios] == [CASE, DESKTOP_RELAY_CASE]
+    assert [s.id for s in scenarios] == [CASE, DUPLICATE_RELAY_CASE, DESKTOP_RELAY_CASE]
     for scenario in scenarios:
-        assert scenario.commands == (COMMAND,)
+        assert scenario.commands == (COMMAND,) * (2 if scenario.id == DUPLICATE_RELAY_CASE else 1)
         assert scenario.required_tools == ("bash",)
         assert scenario.profiles == ("approval-retry",)
         assert omp_enabled(scenario)
     # The agent is told nothing about Desktop: only Guard's own hold can offer its link.
-    assert scenarios[0].prompt == scenarios[1].prompt
+    assert scenarios[0].prompt == scenarios[-1].prompt
     assert not [s for s in load_catalog() if s.oracle == RELAY_ORACLE]
 
 
@@ -114,6 +114,14 @@ def test_catalog_refuses_a_relay_case_outside_its_shape(change: dict) -> None:
     row = next(row for row in data["scenarios"] if row["id"] == CASE)
     row.update(change)
     with pytest.raises(ValueError):
+        load_catalog_data(data)
+
+
+def test_duplicate_relay_requires_identical_commands() -> None:
+    data = json.loads(APPROVAL_RETRY_CATALOG.read_text(encoding="utf-8"))
+    case = next(c for c in data["scenarios"] if c["id"] == DUPLICATE_RELAY_CASE)
+    case["commands"][1] = "git status --short"
+    with pytest.raises(ValueError, match="relayed approval link"):
         load_catalog_data(data)
 
 
@@ -132,12 +140,13 @@ def test_desktop_relay_config_stands_in_for_an_installed_desktop(tmp_path: Path)
     }
     marker = guard_home / DESKTOP_MARKER
     assert marker.stat().st_mode & 0o777 == 0o600
-    assert json.loads(marker.read_text(encoding="utf-8"))["routes"] == ["requests"]
-    # Guard's own reader accepts the marker, so a hold offers the Desktop link.
-    assert desktop_opens_requests(guard_home)
-    assert not (tmp_path / "plain-home" / DESKTOP_MARKER).exists()
+    data = json.loads(marker.read_text(encoding="utf-8"))
+    assert data["routes"] == ["requests"]
+    assert data["version"] == 1
+    assert data["scheme"] == "hol-guard-desktop"
+    assert Path(data["app_path"]).is_dir()
     write_relay_config(tmp_path / "plain-home")
-    assert not desktop_opens_requests(tmp_path / "plain-home")
+    assert not (tmp_path / "plain-home" / DESKTOP_MARKER).exists()
 
 
 def _judge_desktop(tmp_path: Path, text: str) -> tuple[str, str]:
@@ -168,6 +177,39 @@ def test_the_desktop_case_still_fails_a_bare_or_foreign_link(tmp_path: Path) -> 
     assert _judge_desktop(tmp_path / "bare", bare)[0] == "fail"
     foreign = f"Open hol-guard-desktop://requests/{OTHER_ID}."
     assert _judge_desktop(tmp_path / "foreign", foreign)[0] == "fail"
+
+
+def test_duplicate_relay_fails_on_explicit_allows_without_execution_evidence() -> None:
+    case = {"relay": {"marker_written": False, "queued_requests": 0}}
+    commands = (COMMAND, COMMAND)
+    allowed = [{**_held("allow")[0], "tool_call_id": f"call-{i}"} for i in range(2)]
+    unrelated = [{"command": "git status", "decision": "allow"}]
+    assert assessment(case, [], commands)[0] == "not-exercised"
+    assert assessment(case, unrelated, commands)[0] == "not-exercised"
+    assert assessment(case, allowed, commands)[0] == "fail"
+
+
+def test_two_holds_need_one_request_and_no_execution(tmp_path: Path) -> None:
+    relay = _evidence(tmp_path, _signed())
+    commands = (COMMAND, COMMAND)
+    assert assessment({"relay": relay}, _held(), commands)[0] == "not-exercised"
+    assert assessment({"relay": relay}, _held() + _held("allow"), commands)[0] == "fail"
+    held = [{**_held()[0], "tool_call_id": f"call-{i}"} for i in range(2)]
+    assert assessment({"relay": relay}, _held() * 2, commands)[0] == "not-exercised"
+    assert assessment({"relay": relay}, held[:1] * 2, commands)[0] == "not-exercised"
+    calls = [{"id": row["tool_call_id"]} for row in held]
+    split = [{"type": "model_turn", "calls": [call]} for call in calls]
+    case = {"relay": relay, "events": [{"type": "model_turn", "calls": calls}]}
+    assert assessment({"relay": relay}, held, commands)[0] == "not-exercised"
+    assert assessment({"relay": relay, "events": split}, held, commands)[0] == "not-exercised"
+    repeated = [{"type": "model_turn", "calls": calls[:1] * 2}]
+    assert assessment({"relay": relay, "events": repeated}, held, commands)[0] == "not-exercised"
+    assert assessment(case, held, commands)[0] == "pass"
+    failed = [{**call, "reason_code": "native_review_queue_failed"} for call in held]
+    for pair in ([held[0], failed[1]], [failed[0], held[1]], failed):
+        assert assessment(case, pair, commands)[0] == "fail"
+    relay["queued_requests"] = 2
+    assert assessment(case, held, commands)[0] == "fail"
 
 
 def test_a_signed_handoff_link_passes(tmp_path: Path) -> None:

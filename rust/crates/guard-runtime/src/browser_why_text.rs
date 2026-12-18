@@ -1,0 +1,141 @@
+//! The plain words `hol-guard browser why` prints for each browser reason code (BPN-T030).
+//!
+//! Each code gets two lines: why Guard looked at the call, and the smallest grant or setup
+//! change that would have kept that part quiet. A code with no quiet path says so instead of
+//! inventing one. A test fails when the risk evaluator can return a browser code this table
+//! does not explain, so a new code cannot ship without its text.
+
+/// Why one reason code applied, and the smallest change that would have kept it quiet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WhyText {
+    pub(crate) why: &'static str,
+    pub(crate) quieter: &'static str,
+}
+
+const ROUTINE_QUIETER: &str = "Nothing to change for this part: under the default policy it does \
+     not ask on its own. When the call asked, another reason listed here caused it, or a browser \
+     tool policy you set to review did.";
+
+const TEXTS: [(&str, WhyText); 10] = [
+    (
+        "browser_navigation",
+        WhyText {
+            why: "The call opens a page in the browser.",
+            quieter: ROUTINE_QUIETER,
+        },
+    ),
+    (
+        "browser_inspection",
+        WhyText {
+            why: "The call reads a page: its text, a snapshot or a screenshot.",
+            quieter: ROUTINE_QUIETER,
+        },
+    ),
+    (
+        "browser_interaction",
+        WhyText {
+            why: "The call clicks, types or otherwise changes a page.",
+            quieter: "Choose Allow on this site on the next approval card for this site. The \
+                 Browser area lists the sites you granted and can revoke them. A site grant \
+                 never covers typing into a sensitive field.",
+        },
+    ),
+    (
+        "browser_transfer",
+        WhyText {
+            why: "The call uploads or downloads a file.",
+            quieter: "No grant covers a file transfer. Answer each one on its card.",
+        },
+    ),
+    (
+        "browser_privileged",
+        WhyText {
+            why: "The call runs script in the page or uses a privileged browser control.",
+            quieter: "No grant covers privileged browser access. Answer each one on its card.",
+        },
+    ),
+    (
+        "browser_external_domain",
+        WhyText {
+            why: "The call opens an outside site, not a server on this computer.",
+            quieter: "Nothing to change for this part: it is informational and never asks on \
+                 its own.",
+        },
+    ),
+    (
+        "browser_shared_profile",
+        WhyText {
+            why: "The driver runs in a shared or remote-debugging browser profile, where your \
+                 own sign-ins are live.",
+            quieter: "Change the driver's own launch settings so it starts an isolated profile \
+                 instead of attaching to your browser, or grant the site for this session from \
+                 the approval card.",
+        },
+    ),
+    (
+        "browser_sensitive_surface",
+        WhyText {
+            why: "The call touches a password, payment, cookie, storage or similar sensitive \
+                 part of the page.",
+            quieter: "No grant covers a sensitive surface. Answer each one on its card.",
+        },
+    ),
+    (
+        "browser_high_stakes_step",
+        WhyText {
+            why: "The step pays, deletes, sends or publishes, signs in, grants another app \
+                 access, changes a security setting or installs something. A site grant covers \
+                 routine steps only.",
+            quieter: "Choose Always allow on the card. It covers this kind of step on this site \
+                 only.",
+        },
+    ),
+    (
+        "browser_guard_origin",
+        WhyText {
+            why: "The call reaches Guard's own approval center, which only the person at this \
+                 computer may use.",
+            quieter: "None. Guard always blocks this; open the approval center yourself.",
+        },
+    ),
+];
+
+/// The text for one browser reason code, or `None` for a code this table does not know.
+pub(crate) fn why_text(code: &str) -> Option<WhyText> {
+    TEXTS
+        .iter()
+        .find(|(name, _)| *name == code)
+        .map(|(_, text)| *text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_browser_reason_code_has_why_text() {
+        // The bitset is full, so later categories are added by name (`mcp_tool_risk.rs`).
+        let by_name = [guard_command::browser_step_kind::HIGH_STAKES_STEP_CATEGORY];
+        let browser = guard_command::mcp_tool_risk::risk_category_names()
+            .iter()
+            .chain(by_name.iter())
+            .filter(|name| name.starts_with("browser_"));
+        let mut count = 0;
+        for code in browser {
+            let text = why_text(code).unwrap_or_else(|| panic!("no why text for {code}"));
+            assert!(!text.why.is_empty() && !text.quieter.is_empty(), "{code}");
+            count += 1;
+        }
+        assert_eq!(
+            count,
+            TEXTS.len(),
+            "the table explains a code the evaluator never returns"
+        );
+    }
+
+    #[test]
+    fn an_unknown_code_has_no_text() {
+        assert_eq!(why_text("filesystem_access"), None);
+        assert_eq!(why_text("browser_made_up"), None);
+    }
+}

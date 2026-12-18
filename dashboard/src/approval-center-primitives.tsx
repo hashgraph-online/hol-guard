@@ -48,7 +48,7 @@ export type AppView =
   | "vault"
   | "cigar"
   | "swarm"
-  | "networks"
+  | "clusters"
   | "extensions"
   | "app-detail"
   | "supply-chain"
@@ -928,6 +928,7 @@ export function SegmentedControl<T extends string>(props: {
         <button
           key={opt.value}
           type="button"
+          aria-pressed={props.value === opt.value}
           onClick={() => props.onChange(opt.value)}
           className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
             props.value === opt.value

@@ -16,10 +16,12 @@ guard-command = { path = "../guard-command" }
 guard-contained-process = { path = "../guard-contained-process" }
 guard-context-assistance = { path = "../guard-context-assistance" }
 guard-swarm = { path = "../guard-swarm" }
+guard-undo-journal = { path = "../guard-undo-journal" }
 guard-cigar-release = { path = "../guard-cigar-release" }
 guard-cigar-artifacts = { path = "../guard-cigar-artifacts" }
 guard-cigar-native = { path = "../guard-cigar-native" }
 guard-contracts = { path = "../guard-contracts" }
+guard-egress-broker = { path = "../guard-egress-broker" }
 guard-google-identity = { path = "../guard-google-identity" }
 guard-yanez-pulse = { path = "../guard-yanez-pulse" }
 guard-provider-integrations = { path = "../guard-provider-integrations" }
@@ -45,7 +47,7 @@ libc.workspace = true
 ring.workspace = true
 roxmltree.workspace = true
 rsa.workspace = true
-rusqlite = { workspace = true, features = ["backup"] }
+rusqlite = { workspace = true, features = ["backup", "hooks"] }
 tempfile = "3.10"
 guard-secure-fs = { path = "../guard-secure-fs" }
 serde.workspace = true
@@ -112,13 +114,15 @@ zbus = { version = "=5.19.0", default-features = false }
 # Exposes the parser entry points in `src/fuzz_entry.rs` to `rust/fuzz`.
 fuzzing = []
 # Alpha-only MLS group state. This is intentionally opt-in so stable builds
-# cannot accidentally advertise or execute Agent Networks.
+# cannot accidentally advertise or execute Agent Clusters.
 agent_network_mls = ["dep:openmls", "dep:openmls_basic_credential", "dep:openmls_rust_crypto", "dep:openmls_traits", "guard-context-assistance/agent_network_context"]
 
 [dev-dependencies]
+rcgen = { version = "=0.13.2", default-features = false, features = ["crypto", "ring"] }
 guard-provider-integrations = { path = "../guard-provider-integrations", features = ["testkit"] }
 guard-yanez-pulse = { path = "../guard-yanez-pulse", features = ["testkit"] }
 tempfile = "3.10"
+time.workspace = true
 
 [lints]
 workspace = true

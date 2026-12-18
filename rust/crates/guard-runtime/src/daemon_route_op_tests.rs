@@ -288,6 +288,17 @@ fn a_link_bound_session_decides_only_its_own_request() {
     for path in ["/v1/evidence/export", "/v1/settings/export"] {
         assert_eq!(bound("GET", path), false, "{path}");
     }
+    // Nor the saved effect decisions, grants and presence devices.
+    for path in [
+        "/v1/effects/reviews",
+        "/v1/effects/sessions",
+        "/v1/effects/policy",
+        "/v1/effects/decisions",
+        "/v1/effects/grants",
+        "/v1/presence/devices",
+    ] {
+        assert_eq!(bound("GET", path), false, "{path}");
+    }
     // Nothing else the approval center can change is open to it.
     for path in [
         "/v1/requests/bulk-allow-once",
@@ -322,4 +333,31 @@ fn an_unbound_approval_session_keeps_every_approval_center_route() {
             "{path}"
         );
     }
+}
+
+#[test]
+fn the_effect_screens_are_session_paths() {
+    use crate::daemon_route_paths::session_path;
+    for path in [
+        "/v1/effects/reviews",
+        "/v1/effects/sessions",
+        "/v1/effects/policy",
+        "/v1/effects/decisions",
+        "/v1/effects/grants",
+        "/v1/presence/devices",
+    ] {
+        assert!(session_path("GET", path), "{path}");
+        assert!(!session_path("POST", path), "{path}");
+    }
+    for path in [
+        "/v1/effects/reviews/decision",
+        "/v1/effects/reviews/challenge",
+        "/v1/effects/decisions/remove",
+        "/v1/effects/grants/issue",
+        "/v1/presence/devices/enroll",
+    ] {
+        assert!(session_path("POST", path), "{path}");
+        assert!(!session_path("GET", path), "{path}");
+    }
+    assert!(!session_path("POST", "/v1/effects/reviews/decision/extra"));
 }

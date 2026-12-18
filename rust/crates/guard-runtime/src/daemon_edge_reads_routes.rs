@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use guard_contracts::DaemonRoutePayloadV1;
 
-use super::super::http::{query_int, query_value, Request};
+use super::super::http::{python_int, query_int, query_value, Request};
 use super::{activity, business, evidence, inventory, records, settings};
 use super::{authorize, composed, dispatch, health_details, network, plugin_updates, requests};
 use super::{NativeReads, ReadConfig, MAX_READ_STATE_PAGES};
@@ -69,7 +69,9 @@ pub(super) fn respond(
         return network::status().map(|(status, body)| (status, body, caller.cors_origin, true));
     }
     if request.path == "/v1/agent-network/status" {
-        let (status, body) = crate::agent_network_local::status(config.guard_home());
+        let local_dashboard = !hosted && local.is_some_and(|addr| addr.ip().is_loopback());
+        let (status, body) =
+            crate::agent_network_local::status(config.guard_home(), local_dashboard);
         return Some((status, body, caller.cors_origin, true));
     }
     if request.path == "/v1/agent-network/membership-updates" {
@@ -84,6 +86,16 @@ pub(super) fn respond(
     if request.path == "/v1/agent-network/capability" {
         let (status, body) = crate::agent_network_local::capability(config.guard_home());
         return Some((status, body, caller.cors_origin, true));
+    }
+    if request.path == "/v1/effects/sessions" {
+        // What each session's contained calls did, as `hol-guard effects summary`.
+        let body = crate::effects_report::summary(config.guard_home(), None);
+        return Some((200, body, caller.cors_origin, true));
+    }
+    if request.path == "/v1/effects/policy" {
+        // The stored effect policy, as `hol-guard effects policy`.
+        let body = crate::effects_policy::view(config.guard_home());
+        return Some((200, body, caller.cors_origin, true));
     }
     if composed::routed(request.path) {
         let dashboard_session =
@@ -151,6 +163,38 @@ pub(super) fn route(
             })
         }
         "/v1/inventory" => inventory::list(config, reads),
+        "/v1/effects/reviews" => {
+            let body = reads.store_call(
+                config,
+                crate::guard_store_effect_ops::LIST_METHOD,
+                json!({}),
+            )?;
+            body.is_object().then_some((200, body))
+        }
+        "/v1/effects/decisions" => {
+            let body = reads.store_call(
+                config,
+                crate::guard_store_effect_ops::DECISIONS_METHOD,
+                json!({}),
+            )?;
+            body.is_object().then_some((200, body))
+        }
+        "/v1/effects/grants" => {
+            let body = reads.store_call(
+                config,
+                crate::guard_store_mission_grants::LIST_METHOD,
+                json!({}),
+            )?;
+            body.is_object().then_some((200, body))
+        }
+        "/v1/presence/devices" => {
+            let body = reads.store_call(
+                config,
+                crate::guard_store_presence_ops::DEVICES_METHOD,
+                json!({}),
+            )?;
+            body.is_object().then_some((200, body))
+        }
         "/v1/supply-chain/bundle" => {
             let bundle = reads.store_call(config, "cached_supply_chain_bundle", json!({}))?;
             Some((200, json!({ "bundle": bundle })))
@@ -178,6 +222,7 @@ pub(super) fn route(
         "/v1/command-activity" => activity::list(query, config, reads),
         "/v1/command-activity/analytics" => activity::analytics(query, config, reads),
         "/v1/command-activity/diagnostics" => activity::extensions::diagnostics(config, reads),
+        "/v1/metrics/friction" => friction(query, config),
         "/v1/command-extensions" => activity::extensions::page(query, config),
         "/v1/connect/state" => Some((
             410,
@@ -350,8 +395,7 @@ pub(super) fn single_segment<'a>(path: &'a str, prefix: &str, suffix: &str) -> O
     (!segment.is_empty() && !segment.contains('/')).then_some(segment)
 }
 
-/// Read request ids, most recently read first, as `get_read_state` pages and
-/// orders them.
+/// Read request ids most recently read first, keeping rowid order for ties.
 pub(super) fn read_state(config: &ReadConfig, reads: &NativeReads) -> Option<Vec<Value>> {
     let mut marks: Vec<(String, String)> = Vec::new();
     let mut after = Value::Null;
@@ -375,11 +419,54 @@ pub(super) fn read_state(config: &ReadConfig, reads: &NativeReads) -> Option<Vec
     None
 }
 
+/// How long the friction read waits on a busy store before it reports the
+/// store unavailable.
+const FRICTION_STORE_BUSY_MS: u64 = 200;
+
+/// `GET /v1/metrics/friction?days=N`: the metrics command's report over the
+/// last N days (default 7, at most 90), aggregate counts only.
+fn friction(query: &str, config: &ReadConfig) -> Option<(u16, Value)> {
+    use crate::friction_metrics_cli::friction_report;
+    let Some(days) = friction_days(query) else {
+        return Some((400, json!({"error": "invalid_days"})));
+    };
+    let report = friction_report(
+        config.guard_home(),
+        chrono::Utc::now(),
+        days,
+        std::time::Duration::from_millis(FRICTION_STORE_BUSY_MS),
+    )?;
+    Some((200, report))
+}
+
+/// The `days` a friction read asks for: the default when it names none, and
+/// nothing when the value is not a whole number from 1 to the maximum.
+fn friction_days(query: &str) -> Option<i64> {
+    use crate::friction_metrics_cli::{DASHBOARD_DEFAULT_DAYS, DASHBOARD_MAX_DAYS};
+    let days = match query_value(query, "days").ok()? {
+        None => DASHBOARD_DEFAULT_DAYS,
+        Some(value) => python_int(&value)?,
+    };
+    (1..=DASHBOARD_MAX_DAYS).contains(&days).then_some(days)
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
-    use super::mcp_policy_request_body;
+    use super::{friction_days, mcp_policy_request_body};
+
+    #[test]
+    fn friction_days_reads_only_a_whole_number_in_range() {
+        assert_eq!(friction_days(""), Some(7));
+        // A blank value reads as absent, as the query parser keeps no blanks.
+        assert_eq!(friction_days("days="), Some(7));
+        assert_eq!(friction_days("days=30"), Some(30));
+        assert_eq!(friction_days("days=90"), Some(90));
+        for query in ["days=abc", "days=1.5", "days=0", "days=91", "days=-1"] {
+            assert_eq!(friction_days(query), None, "{query}");
+        }
+    }
 
     #[test]
     fn a_policy_request_reads_as_the_dashboard_summary() {
@@ -401,3 +488,7 @@ mod tests {
         assert_eq!(body["expectedPolicyGeneration"], 3);
     }
 }
+
+#[cfg(test)]
+#[path = "daemon_edge_read_state_tests.rs"]
+mod read_state_tests;

@@ -23,6 +23,10 @@ use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
 #[path = "fleet_posture_aibom.rs"]
 mod aibom;
+#[path = "fleet_extensions_list.rs"]
+mod extensions_list;
+
+pub(crate) use extensions_list::FEATURE as EXTENSIONS_LIST_FEATURE;
 #[path = "fleet_posture_plan.rs"]
 mod plan;
 #[path = "fleet_posture_sections.rs"]
@@ -306,6 +310,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
     let args = args_object(args)?;
     match kind {
         "fleet_inventory_rows" => reportable_rows(args),
+        "fleet_extension_rows" => extensions_list::project(&rows(args)?),
         "fleet_inventory_items" => items(args),
         "fleet_posture_build" => build(args),
         "fleet_aibom_rows" => aibom::dispatch(args),

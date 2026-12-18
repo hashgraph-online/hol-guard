@@ -68,6 +68,44 @@ pub(crate) fn admit(home: &Path, body: &Value) -> (u16, Value) {
     (status, body)
 }
 
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn stamp_envelope(
+    envelope: &mut AgentNetworkCiphertextEnvelopeV1,
+    expires_at: Option<&str>,
+) -> Result<(), (u16, Value)> {
+    let mut random = [0u8; 28];
+    getrandom::fill(&mut random)
+        .map_err(|_| (500, json!({"error":"network_random_unavailable"})))?;
+    random[6] = (random[6] & 0x0f) | 0x40;
+    random[8] = (random[8] & 0x3f) | 0x80;
+    let hex = hex::encode(&random[..16]);
+    envelope.message_id = format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..],
+    );
+    envelope.idempotency_key.clone_from(&envelope.message_id);
+    envelope.nonce = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&random[16..]);
+    let now = chrono::Utc::now();
+    envelope.created_at = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let mut expiry = now + chrono::Duration::days(1);
+    if let Some(value) = expires_at {
+        let deadline = chrono::DateTime::parse_from_rfc3339(value)
+            .map_err(|_| (400, json!({"error":"network_context_package_invalid"})))?;
+        expiry = expiry.min(deadline.to_utc());
+        if expiry.timestamp() <= now.timestamp() {
+            return Err((409, json!({"error":"network_context_expired"})));
+        }
+    }
+    envelope.expires_at = expiry.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    envelope.aad_sha256.clear();
+    envelope.aad_sha256 = hex::encode(Sha256::digest(envelope_signing_bytes(envelope)));
+    Ok(())
+}
+
 pub(crate) fn envelope_signing_bytes(envelope: &AgentNetworkCiphertextEnvelopeV1) -> Vec<u8> {
     let mut unsigned = envelope.clone();
     unsigned.signature.clear();
@@ -249,7 +287,7 @@ fn submit_context_through_resident(
     if reply["dispatch"]["message_id"].as_str().is_none()
         || !matches!(
             reply["dispatch"]["state"].as_str(),
-            Some("accepted" | "acknowledged" | "expired")
+            Some("accepted" | "acknowledged" | "peer_verified" | "expired")
         )
     {
         return unavailable();
@@ -271,6 +309,16 @@ pub(crate) fn hook_effect_action(home: &Path, effect_digest: &str, action: &str)
     }
     if !is_digest(effect_digest) {
         return (400, json!({"error":"validation_failed"}));
+    }
+    #[cfg(feature = "agent_network_mls")]
+    if action == "cancel" {
+        return match super::broker::context_dispatch::cancel_unsent(home, effect_digest) {
+            Ok(()) => (
+                200,
+                json!({"state":"canceled","effect_digest":effect_digest}),
+            ),
+            Err(_) => (409, json!({"error":"network_context_cancel_conflict"})),
+        };
     }
     let next_state = match action {
         "submit" => "submitted",
@@ -312,191 +360,6 @@ pub(crate) fn transition_hook_effect(
     }
     receipt.state = next_state.into();
     Ok(())
-}
-
-pub(crate) fn work_request(home: &Path, body: &Value) -> (u16, Value) {
-    if let Err(answer) = gate(home) {
-        return answer;
-    }
-    let request: guard_contracts::AgentNetworkWorkRequestV1 =
-        match serde_json::from_value(body.clone()) {
-            Ok(request) => request,
-            Err(_) => return (400, json!({"error":"validation_failed"})),
-        };
-    if request.validate().is_err() {
-        return (400, json!({"error":"validation_failed"}));
-    }
-    let _state_lock = NETWORK_STATE_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut state = load(home);
-    if let Some(existing) = state
-        .work
-        .iter()
-        .find(|item| item.request.work_id == request.work_id)
-    {
-        return (
-            202,
-            json!({
-                "work_id": existing.request.work_id,
-                "mode": existing.request.mode,
-                "state": existing.state,
-                "result_digest": existing.result_digest,
-                "deduplicated": true,
-                "execution": "ordinary_guard_approval_required",
-                "plaintext": false,
-            }),
-        );
-    }
-    if state.work.len() >= 1000 {
-        return (429, json!({"error":"work_quota"}));
-    }
-    let timestamp = now();
-    state.work.push(WorkRecord {
-        request: request.clone(),
-        state: "awaiting_approval".into(),
-        approval_digest: None,
-        handoff_digest: None,
-        result_digest: None,
-        created_at: timestamp.clone(),
-        updated_at: timestamp,
-    });
-    if let Err(error) = save(home, &state) {
-        return (500, json!({"error":error}));
-    }
-    (
-        202,
-        json!({
-            "work_id": request.work_id,
-            "mode": request.mode,
-            "state": "awaiting_approval",
-            "deduplicated": false,
-            "execution": "ordinary_guard_approval_required",
-            "plaintext": false,
-        }),
-    )
-}
-
-pub(crate) fn list_work(home: &Path) -> (u16, Value) {
-    if let Err(answer) = gate(home) {
-        return answer;
-    }
-    let state = load(home);
-    (
-        200,
-        json!({"items": state.work.iter().map(|item| json!({
-            "work_id": item.request.work_id,
-            "mode": item.request.mode,
-            "state": item.state,
-            "budget_units": item.request.budget_units,
-            "deadline_at": item.request.deadline_at,
-            "result_digest": item.result_digest,
-            "created_at": item.created_at,
-            "updated_at": item.updated_at,
-        })).collect::<Vec<_>>(), "plaintext": false}),
-    )
-}
-
-pub(crate) fn work_action(home: &Path, work_id: &str, action: &str, body: &Value) -> (u16, Value) {
-    if let Err(answer) = gate(home) {
-        return answer;
-    }
-    if work_id.is_empty() || work_id.len() > 256 || !work_id.is_ascii() {
-        return (400, json!({"error":"validation_failed"}));
-    }
-    let _state_lock = NETWORK_STATE_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut state = load(home);
-    let Some(index) = state
-        .work
-        .iter()
-        .position(|item| item.request.work_id == work_id)
-    else {
-        return (404, json!({"error":"not_found"}));
-    };
-    let (next, result_digest) = {
-        let work = &mut state.work[index];
-        let next = match action {
-            "approve" => {
-                if work.state != "awaiting_approval" {
-                    return (409, json!({"error":"work_state_conflict"}));
-                }
-                let approval = body
-                    .get("approval_digest")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                if !is_digest(approval) {
-                    return (400, json!({"error":"validation_failed"}));
-                }
-                work.approval_digest = Some(approval.into());
-                "approved"
-            }
-            "start" => {
-                if work.state != "approved" {
-                    return (409, json!({"error":"work_state_conflict"}));
-                }
-                let approval = body
-                    .get("approval_digest")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                let handoff = body
-                    .get("handoff_digest")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                if work.approval_digest.as_deref() != Some(approval) || !is_digest(handoff) {
-                    return (400, json!({"error":"validation_failed"}));
-                }
-                work.approval_digest = Some(approval.into());
-                work.handoff_digest = Some(handoff.into());
-                "running"
-            }
-            "pause" if work.state == "running" => "paused",
-            "stop" if matches!(work.state.as_str(), "running" | "paused") => "stopped",
-            "cancel" if matches!(work.state.as_str(), "awaiting_approval" | "paused") => "canceled",
-            "expire"
-                if matches!(
-                    work.state.as_str(),
-                    "awaiting_approval" | "running" | "paused"
-                ) =>
-            {
-                if chrono::DateTime::parse_from_rfc3339(&work.request.deadline_at)
-                    .map(|deadline| deadline.with_timezone(&chrono::Utc) <= chrono::Utc::now())
-                    .unwrap_or(false)
-                {
-                    "expired"
-                } else {
-                    return (409, json!({"error":"work_not_expired"}));
-                }
-            }
-            "result" if work.state == "running" => {
-                let handoff = body
-                    .get("handoff_digest")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                let result = body
-                    .get("result_digest")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                if work.handoff_digest.as_deref() != Some(handoff) || !is_digest(result) {
-                    return (409, json!({"error":"work_handoff_conflict"}));
-                }
-                work.result_digest = Some(result.into());
-                "completed"
-            }
-            _ => return (409, json!({"error":"work_state_conflict"})),
-        };
-        work.state = next.into();
-        work.updated_at = now();
-        (next, work.result_digest.clone())
-    };
-    if let Err(error) = save(home, &state) {
-        return (500, json!({"error":error}));
-    }
-    (
-        200,
-        json!({"work_id":work_id,"state":next,"result_digest":result_digest,"plaintext":false}),
-    )
 }
 
 pub(crate) fn is_digest(value: &str) -> bool {

@@ -343,13 +343,15 @@ fn missing_directory_protected(path: &std::path::Path, uid: u32) -> bool {
             .all(|path| steady_directory(path, uid))
 }
 
-/// What a `psql` read inherits from the session.
+/// What a `psql` read or a `tar` listing inherits from the session.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PsqlEnvironment {
     /// No startup variable is set and the shell's HOME is `home_dir`.
     pub startup_files_absent: bool,
     /// No routing variable is set.
     pub routing_unset: bool,
+    /// No variable adds options to `tar` or names the archive it reads.
+    pub tar_options_unset: bool,
 }
 
 /// Variables that change which startup files psql reads; `-X` skips them.

@@ -684,6 +684,7 @@ export type GuardRuntimeSnapshot = {
   thread_count?: number;
   cloud_user_profile?: GuardCloudUserProfile | null;
   cloud_workspace_id?: string | null;
+  oauth_storage_health?: { configured: boolean; state: "healthy" | "degraded" | "not_configured" };
   sync_configured: boolean;
   cloud_state: "local_only" | "paired_waiting" | "paired_active";
   cloud_state_label: string;
@@ -1304,6 +1305,7 @@ export type GuardUpdateStatus = {
   update_suppressed?: boolean;
   retry_command?: string;
   update_attempt_message?: string;
+  update_attempt_started_at?: string;
   release_channel: "stable" | "alpha";
   update_mode: "automatic" | "ask" | "off";
 };
@@ -1312,6 +1314,7 @@ export type GuardUpdateReconnectOptions = {
   expectedPreviousVersion?: string | null;
   expectedLatestVersion?: string | null;
   sawUpdateInProgress?: boolean;
+  scheduledStartedAt?: string;
   authorization?: GuardDaemonReconnectAuthorization | null;
 };
 
@@ -1328,6 +1331,7 @@ export type GuardDaemonReconnectAuthorization = {
 
 export type GuardUpdateScheduleResult = {
   scheduled: boolean;
+  started_at?: string;
   message?: string;
   error?: string;
 };
@@ -1355,7 +1359,28 @@ export type GuardBrowserVerbV1 =
   | "permission"
   | "tab_control"
   | "attach"
+  | "extension_manage"
+  | "profile_manage"
+  | "authenticator_manage"
+  | "app_install"
+  | "record"
+  | "emulate"
+  | "delegate"
+  | "delegate_read"
   | "other";
+
+/** `BrowserStepKindV1`: a high-stakes step that gets its own card even on a granted site. */
+export type GuardBrowserStepKindV1 =
+  | "pay"
+  | "delete"
+  | "send"
+  | "sign_in"
+  | "grant_access"
+  | "security_setting"
+  | "install";
+
+/** `BrowserPlaceV1`: where the browser runs. */
+export type GuardBrowserPlaceV1 = "this_computer" | "provider";
 
 export type GuardBrowserSurfaceV1 =
   | "cookies"
@@ -1393,6 +1418,12 @@ export type GuardBrowserQuietOfferV1 = {
 
 export type GuardBrowserSiteAddressFlagV1 = "international" | "ip_address" | "local_network";
 
+export type GuardBrowserCardStepV1 = {
+  kind: GuardBrowserStepKindV1;
+  /** The name the agent gave the element. The agent writes it, so the card quotes it as theirs. */
+  agent_named: string | null;
+};
+
 export type GuardBrowserCardV1 = {
   headline: string;
   verb: GuardBrowserVerbV1;
@@ -1407,7 +1438,7 @@ export type GuardBrowserCardV1 = {
   profile_line: GuardBrowserProfileLineV1;
   detail: {
     element_preview: string | null;
-    input_kind: "text" | "key" | "file" | "script" | null;
+    input_kind: "text" | "key" | "file" | "script" | "instruction" | null;
     input_length: number | null;
     input_masked: boolean;
   };
@@ -1417,4 +1448,6 @@ export type GuardBrowserCardV1 = {
   more_provider_findings?: number;
   choices: string[];
   steps: string[];
+  /** The high-stakes step this card asks about, or null for a routine step. */
+  step?: GuardBrowserCardStepV1 | null;
 };

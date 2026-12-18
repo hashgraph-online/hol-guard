@@ -34,6 +34,51 @@ def test_request_codec_classification_does_not_allow_archive_io(path, operation,
     assert observations[0].category == category
 
 
+@pytest.mark.parametrize(
+    ("operation", "category"),
+    [
+        ("process.stdout.read()", "transport_reply"),
+        ("json.loads(payload)", "transport_reply"),
+        ("file.read()", "unclassified_python_io"),
+        ("Path(source).read_bytes()", "unclassified_python_io"),
+    ],
+)
+def test_launcher_reply_classification_does_not_allow_file_io(operation: str, category: str) -> None:
+    path = "src/codex_plugin_scanner/guard/hook_launcher_transport.py"
+    tree = ast.parse(f"def reply(process, payload, file, source):\n    return {operation}\n")
+    (record,) = MODULE._functions(tree, path)
+
+    assert [observation.category for observation in MODULE._observations(record)] == [category]
+
+
+@pytest.mark.parametrize(
+    ("source", "category"),
+    [
+        ("event_file", "unclassified_python_io"),
+        ("source_ref", "unclassified_python_io"),
+        ('"other.json"', "unclassified_python_io"),
+    ],
+)
+def test_cli_capture_rejects_python_file_reads(source: str, category: str) -> None:
+    path = "src/codex_plugin_scanner/guard/cli/commands_support_hook_payload_loader.py"
+    tree = ast.parse(f"def read_hook_payload_text(event_file, source_ref):\n    return Path({source}).read_text()\n")
+    (record,) = MODULE._functions(tree, path)
+
+    assert [observation.category for observation in MODULE._observations(record)] == [category]
+
+
+@pytest.mark.parametrize(
+    ("source", "category"),
+    [("raw", "unclassified_python_content_io"), ("source_ref", "unclassified_python_content_io")],
+)
+def test_cli_capture_rejects_python_payload_loading(source: str, category: str) -> None:
+    path = "src/codex_plugin_scanner/guard/cli/commands_support_hook_payload_loader.py"
+    tree = ast.parse(f"def load_hook_payload(raw, source_ref):\n    return json.loads({source})\n")
+    (record,) = MODULE._functions(tree, path)
+
+    assert [observation.category for observation in MODULE._observations(record)] == [category]
+
+
 def _copy_gate_sources(root: Path) -> None:
     paths = {spec.path for spec in MODULE.ROOTS} | {
         "src/codex_plugin_scanner/guard/native_policy_snapshot_publisher.py"
@@ -76,7 +121,10 @@ def test_gate_inventories_reachable_io_and_passes_current_sources() -> None:
         "src/codex_plugin_scanner/guard/runtime/harness_attribution.py",
         "resolve_runtime_hook_harness",
     ) in reachable
-    assert ("src/codex_plugin_scanner/guard/cli/commands_support_hook_payload.py", "_load_hook_payload") in reachable
+    assert (
+        "src/codex_plugin_scanner/guard/native_payload_facts.py",
+        "native_cli_hook_input",
+    ) in reachable
 
 
 def test_gate_rejects_python_content_read_on_native_edge(tmp_path: Path) -> None:

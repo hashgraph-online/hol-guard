@@ -15,7 +15,6 @@ from typing import Any
 
 from ..cloud_control.server_control_connect_flow import _repair_command_activity_persistence_health
 from ..config import load_guard_config
-from ..models import GuardRuntimeRegistration
 from ..native_daemon_manage import current_guard_daemon_runtime_fingerprint
 from ..runtime.containment_health import containment_health_signals, probe_containment_health
 from ..runtime_artifact_reconciliation import repair_failing_managed_harness_hooks
@@ -29,11 +28,7 @@ def _now() -> str:
 
 
 def daemon_registration(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """Re-registers the serving daemon's runtime row.
-
-    Returns the session the row names afterwards, or ``None`` when it could
-    not be written or read. A row another live session owns is left alone.
-    """
+    """Forward registration repair for callers using the Guard library route."""
 
     from .request_host import load_runtime_identity
 
@@ -43,21 +38,15 @@ def daemon_registration(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     identity = load_runtime_identity(store.guard_home)
     session_id = identity.get("session_id") or ""
     try:
-        written = store.try_touch_runtime_state(
+        current = store.try_repair_runtime_state(
             session_id=session_id,
+            daemon_port=port,
+            started_at=identity.get("started_at") or "",
             last_heartbeat_at=_now(),
-            timeout_seconds=1.0,
-            registration=GuardRuntimeRegistration(
-                daemon_host="127.0.0.1",
-                daemon_port=port,
-                started_at=identity.get("started_at") or "",
-            ),
         )
-        state = store.get_runtime_state() if written else None
     except _EXPECTED_ERRORS:
-        state = None
-    current = state.get("session_id") if isinstance(state, dict) else None
-    return {"session_id": current if isinstance(current, str) else None, "expected": session_id}
+        current = None
+    return {"session_id": current, "expected": session_id}
 
 
 def policy_integrity(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:

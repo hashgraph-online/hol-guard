@@ -9,26 +9,50 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard import native_hook_render
 from codex_plugin_scanner.guard.cli import commands_hook_native_authority as authority
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable
 from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
 from codex_plugin_scanner.guard.store import GuardStore
 
-from .native_exit_code_support import native_exit_code_is
 
-STRUCTURED_OUTPUT_SETTING_PATH = "data_control.structured_output"
+@pytest.mark.usefixtures("native_hook_force")
+def test_native_cli_missing_worker_applies_the_resident_outage_projection(
+    monkeypatch: pytest.MonkeyPatch, _native_context_home: Path
+) -> None:
+    def unexpected_fallback(**_kwargs: object) -> bool:
+        pytest.fail("the resident already resolved the destination")
+
+    monkeypatch.setattr(hook_worker_unavailable, "withholds_structured_destination", unexpected_fallback)
+    response = authority._unavailable_cli_response(
+        "pi-agent",
+        "PostToolUse",
+        "native_hook_worker_unavailable",
+        guard_home=_native_context_home,
+    )
+    assert response["structured_content_mediation"] == {
+        "schema": "guard-structured-content-mediation.v1",
+        "action": "withhold",
+        "reason_code": "structured_native_edge_unavailable",
+    }
+    assert "structured_outage" not in response
 
 
-def _structured_policy() -> tuple[dict[str, object], int]:
-    return {
-        "version": "hol-guard-structured-output-policy.v1",
-        "enabled": True,
-        "harnesses": ["pi", "omp"],
-        "event": "PostToolUse",
-        "destinationRole": "model_visible_tool_result",
-        "schema": {"fields": [{"path": ["note"], "role": "ordinary", "valueType": "string"}]},
-        "onMatch": "withhold",
-        "onUnsupported": "withhold",
+def test_cli_missing_worker_withholds_with_an_earlier_resident(monkeypatch: pytest.MonkeyPatch) -> None:
+    def render(kind: str, harness: str, params: dict[str, object], **_kwargs: object):
+        assert kind == "availability_response"
+        assert harness == "oh-my-pi"
+        assert params["missing_worker"] is True
+        return "document", {"policy_action": "allow", "reason_code": params["reason_code"]}
+
+    monkeypatch.setattr(native_hook_render, "native_render_cli", render)
+    response = authority._unavailable_cli_response("oh-my-pi", "PostToolUse", "native_hook_worker_unavailable")
+    assert response["reason_code"] == "native_hook_worker_unavailable"
+    assert response["structured_content_mediation"] == {
+        "schema": "guard-structured-content-mediation.v1",
+        "action": "withhold",
+        "reason_code": "structured_native_edge_unavailable",
     }
 
 
@@ -38,49 +62,7 @@ class _Args:
     json: bool = True
 
 
-@dataclass
-class _ManagedPolicy:
-    settings: dict[str, object]
-    content_hash: str
-
-
-@dataclass
-class _Config:
-    managed_policy_status: str
-    managed_policy_hash: str | None
-    managed_locked_settings: tuple[str, ...]
-    managed_policy: _ManagedPolicy | None
-
-
-def _managed_config() -> _Config:
-    policy_hash = "a" * 64
-    return _Config(
-        managed_policy_status="active",
-        managed_policy_hash=policy_hash,
-        managed_locked_settings=(STRUCTURED_OUTPUT_SETTING_PATH,),
-        managed_policy=_ManagedPolicy(
-            settings={"data_control": {"structured_output": _structured_policy()}},
-            content_hash=policy_hash,
-        ),
-    )
-
-
-def _optional_config() -> _Config:
-    return _Config(
-        managed_policy_status="absent",
-        managed_policy_hash=None,
-        managed_locked_settings=(),
-        managed_policy=None,
-    )
-
-
-@dataclass
 class _OverlayWorker(HookWorkerNativeMixin):
-    config: _Config
-
-    def _load_config(self, _guard_home: Path, _workspace: Path | None) -> _Config:
-        return self.config
-
     def review_http_payload(self, **_kwargs: object) -> dict[str, object]:
         raise RuntimeError("injected native failure")
 
@@ -91,10 +73,19 @@ def _emit_unavailable(
     *,
     harness: str,
     event_name: str,
-    config: _Config,
+    destination_required: bool,
 ) -> tuple[dict[str, object], int]:
+    def render_outage(kind: str, requested_harness: str, params: dict[str, object], **_kwargs: object):
+        assert kind == "structured_outage"
+        assert requested_harness == harness
+        assert params["event_name"] == event_name
+        if destination_required:
+            return "document", hook_worker_unavailable.withhold_structured_destination({}), "active"
+        return "document", {}, "absent_config_checked"
+
     monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **_kwargs: None)
-    monkeypatch.setattr(authority, "HookWorker", lambda **_kwargs: _OverlayWorker(config))
+    monkeypatch.setattr(authority, "HookWorker", lambda **_kwargs: _OverlayWorker())
+    monkeypatch.setattr(hook_worker_unavailable, "native_render_cli", render_outage)
     context = HarnessContext(
         home_dir=tmp_path / "home",
         workspace_dir=tmp_path / "workspace",
@@ -125,7 +116,7 @@ def test_cli_native_unavailable_withholds_managed_posttool_destination(
         tmp_path,
         harness=harness,
         event_name="PostToolUse",
-        config=_managed_config(),
+        destination_required=True,
     )
 
     # PostToolUse unavailability is an allow envelope; rc mirrors verdict -> 0.
@@ -165,19 +156,27 @@ def test_cli_without_a_worker_withholds_posttool_destination(
     monkeypatch.setattr(authority, "HookWorker", broken_worker)
     if failure != "worker_construction":
         event = "PostToolUse" if failure == "admission_expired" else None
-        monkeypatch.setattr(authority, "native_cli_hook_admission", lambda _payload, *, started_at: (event, started_at))
+        monkeypatch.setattr(
+            authority,
+            "native_cli_hook_admission",
+            lambda _payload, *, started_at, **_kwargs: (event, started_at, None, None),
+        )
     context = HarnessContext(
         home_dir=tmp_path / "home",
         workspace_dir=tmp_path / "workspace",
         guard_home=tmp_path / "guard-home",
     )
+    store = GuardStore(context.guard_home)
+    if failure != "worker_construction":
+        # Exercise unavailable admission with an already running renderer.
+        _ = authority.native_cli_hook_emit(harness, {}, event_name="PostToolUse", guard_home=context.guard_home)
     output = io.StringIO()
     rc = authority.route_native_hook(
         _Args(harness=harness),  # type: ignore[arg-type]
         context=context,
         payload={"hook_event_name": "PostToolUse"},
         runtime_workspace=context.workspace_dir,
-        store=GuardStore(context.guard_home),
+        store=store,
         output_stream=output,
     )
     response = json.loads(output.getvalue())
@@ -202,7 +201,7 @@ def test_cli_native_unavailable_keeps_optional_structured_destination_off(
         tmp_path,
         harness=harness,
         event_name="PostToolUse",
-        config=_optional_config(),
+        destination_required=False,
     )
 
     assert rc == 0
@@ -216,13 +215,12 @@ def test_cli_native_unavailable_blocks_the_prompt(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    native_exit_code_is(monkeypatch, 0)
     response, rc = _emit_unavailable(
         monkeypatch,
         tmp_path,
         harness="pi",
         event_name="UserPromptSubmit",
-        config=_optional_config(),
+        destination_required=False,
     )
 
     # pi/omp are envelope-driven: a preemptive (UserPromptSubmit) block rides

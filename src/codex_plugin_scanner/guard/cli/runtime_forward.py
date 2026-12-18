@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -27,16 +28,40 @@ class _MissingHomeError(ValueError):
     """`--guard-home` was given without a folder."""
 
 
+class _ForwardFlag(argparse.Action):
+    """Keep a value flag, in order, for the runtime to read.
+
+    A command with no subcommand starts with its flags, and argparse never
+    hands a leading flag to a trailing remainder, so each one is named here.
+    """
+
+    def __call__(self, parser, namespace, values, option_string=None) -> None:  # type: ignore[override]
+        kept = list(getattr(namespace, self.dest, None) or [])
+        kept += [str(option_string), str(values)]
+        setattr(namespace, self.dest, kept)
+
+
 def configure_forward(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
     name: str,
     help_text: str,
     aliases: tuple[str, ...] = (),
+    *,
+    needs_resident: bool = True,
+    value_flags: tuple[str, ...] = (),
+    schema: str = _SCHEMA,
 ) -> None:
     parser = subparsers.add_parser(name, help=help_text, add_help=False, aliases=list(aliases))
-    parser.set_defaults(forward_command=name)
+    parser.set_defaults(
+        forward_command=name,
+        forward_needs_resident=needs_resident,
+        forward_flags=None,
+        forward_schema=schema,
+    )
     parser.add_argument("--guard-home")
     parser.add_argument("--json", action="store_true")
+    for flag in value_flags:
+        parser.add_argument(flag, dest="forward_flags", action=_ForwardFlag)
     parser.add_argument("-h", "--help", dest="forward_help", action="store_true")
     parser.add_argument("forward_args", nargs=argparse.REMAINDER)
 
@@ -60,9 +85,77 @@ def _guard_home_argument(forwarded: list[str], default: str | None) -> tuple[lis
     return rest, home
 
 
-def _fail(code: str, as_json: bool, output: TextIO) -> int:
+_ENVELOPE_FLAGS = frozenset({"--strict", "--check"})
+
+
+def _envelope_tail(forward_command: str, forwarded: list[str]) -> tuple[list[str], list[str]]:
+    """Split `sandbox envelope` arguments at the harness command.
+
+    Every envelope option takes a value apart from the `--strict` and
+    `--check` flags, and the command starts after `--` or at the first word
+    that is no option, as the runtime reads it. The command
+    and its arguments are forwarded unchanged: its own `--help`, `--json` or
+    `--guard-home` is never read as Guard's.
+    """
+    if forward_command != "sandbox" or forwarded[:1] != ["envelope"]:
+        return forwarded, []
+    at = 1
+    while at < len(forwarded):
+        item = forwarded[at]
+        if item == "--" or not item.startswith("-"):
+            break
+        at += 1 if "=" in item or item in _ENVELOPE_FLAGS else 2
+    return forwarded[:at], forwarded[at:]
+
+
+def _read_only_home(raw_home: str | None) -> Path:
+    """The home a command that only reads would use, found without moving it.
+
+    `resolve_guard_home` may move a legacy home into the canonical one. A
+    read-only command must not change Guard state, so it reads the canonical
+    home when it holds anything and otherwise a legacy home in place. An empty
+    directory is not a home, the same as for the resolver.
+    """
+    from ..config import DEFAULT_GUARD_DIRNAME, LEGACY_GUARD_DIRNAMES
+
+    if raw_home:
+        return Path(raw_home).expanduser().resolve()
+    user_home = Path.home()
+    canonical = user_home / DEFAULT_GUARD_DIRNAME
+    for candidate in (canonical, *(user_home / relative for relative in LEGACY_GUARD_DIRNAMES)):
+        if _holds_anything(candidate):
+            return candidate
+    return canonical
+
+
+def _holds_anything(directory: Path) -> bool:
+    """Whether ``directory`` holds an entry. Only an absent home is empty.
+
+    A home that exists but cannot be listed raises, so the caller reports it as
+    unavailable instead of reading a legacy store in its place.
+    """
+    try:
+        with os.scandir(directory) as entries:
+            return any(True for _ in entries)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def _names_store(forwarded: list[str]) -> bool:
+    return any(item == "--db" or item.startswith("--db=") for item in forwarded)
+
+
+def _asks_for_help(forwarded: list[str]) -> bool:
+    """Whether the runtime would answer with usage: a help flag that is no option's value."""
+    values = {"--job-id", "--generation", "--limit"}
+    return any(
+        item in ("-h", "--help") and (at == 0 or forwarded[at - 1] not in values) for at, item in enumerate(forwarded)
+    )
+
+
+def _fail(code: str, as_json: bool, output: TextIO, schema: str = _SCHEMA) -> int:
     if as_json:
-        print(json.dumps({"schema": _SCHEMA, "status": "unavailable", "code": code}), file=output)
+        print(json.dumps({"schema": schema, "status": "unavailable", "code": code}), file=output)
     else:
         print(_MESSAGES[code], file=output)
     return 1
@@ -74,31 +167,63 @@ def run_forward(args: argparse.Namespace, *, output_stream: TextIO | None = None
     from ..native_recovery_store import recovery_runtime_path
 
     output = output_stream if output_stream is not None else sys.stdout
-    as_json = bool(args.json) or "--json" in args.forward_args
+    schema = getattr(args, "forward_schema", _SCHEMA)
+    needs_resident = getattr(args, "forward_needs_resident", True)
+    forward_args = [*(getattr(args, "forward_flags", None) or []), *args.forward_args]
+    forward_args, command_tail = _envelope_tail(args.forward_command, forward_args)
+    as_json = bool(args.json) or "--json" in forward_args
     try:
-        forwarded, raw_home = _guard_home_argument(list(args.forward_args), args.guard_home)
+        forwarded, raw_home = _guard_home_argument(forward_args, args.guard_home)
     except _MissingHomeError:
         print(f"hol-guard {args.forward_command}: --guard-home needs a folder", file=sys.stderr)
         return 2
-    argv = list(forwarded)
+    argv = [*forwarded, *command_tail]
     if args.json:
         argv.insert(0, "--json")
     if args.forward_help:
         argv.insert(0, "--help")
+    elif needs_resident and _asks_for_help(forwarded):
+        pass  # `context status --help` prints usage, so it must not prepare the home.
+    elif not needs_resident and raw_home is None and _names_store(forwarded):
+        pass  # The command reads the named store and needs no home.
     else:
         try:
-            home = Path(resolve_guard_home(raw_home))
+            home = Path(resolve_guard_home(raw_home)) if needs_resident else _read_only_home(raw_home)
         except (OSError, RuntimeError, ValueError):
-            return _fail(_HOME_UNAVAILABLE, as_json, output)
+            return _fail(_HOME_UNAVAILABLE, as_json, output, schema)
         # The resident refuses every request until the home's verifier key
         # exists, and never creates it itself.
-        if not ensure_resident_prerequisite(home):
-            return _fail(_HOME_UNAVAILABLE, as_json, output)
+        if needs_resident and not ensure_resident_prerequisite(home):
+            return _fail(_HOME_UNAVAILABLE, as_json, output, schema)
         argv[:0] = ["--guard-home", str(home)]
+    # `sandbox envelope` runs a harness session, whose output goes straight
+    # to the terminal.
+    passthrough = args.forward_command == "sandbox" and forwarded[:1] == ["envelope"]
     try:
         runtime = recovery_runtime_path(FEATURE)
-        completed = subprocess.run([runtime, args.forward_command, *argv], stdout=subprocess.PIPE, check=False)
+        if passthrough:
+            return _wait_through_interrupts(subprocess.Popen([runtime, args.forward_command, *argv]))
+        completed = subprocess.run(
+            [runtime, args.forward_command, *argv],
+            stdout=None if passthrough else subprocess.PIPE,
+            check=False,
+        )
     except (OSError, RuntimeError):
-        return _fail(_RUNTIME_UNAVAILABLE, as_json, output)
-    output.write(completed.stdout.decode("utf-8", errors="replace"))
+        return _fail(_RUNTIME_UNAVAILABLE, as_json, output, schema)
+    if completed.stdout is not None:
+        output.write(completed.stdout.decode("utf-8", errors="replace"))
     return completed.returncode
+
+
+def _wait_through_interrupts(process: subprocess.Popen[bytes]) -> int:
+    """Wait for a session the runtime runs to end on its own.
+
+    Ctrl-C reaches the runtime too, and it stops the harness and runs the
+    session's final sync before it exits. Killing it here would cut that sync
+    short, so an interrupt only resumes the wait.
+    """
+    while True:
+        try:
+            return process.wait()
+        except KeyboardInterrupt:
+            continue

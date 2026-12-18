@@ -109,132 +109,56 @@ fn takes_a_signed_dashboard_session_from_either_header() {
 }
 
 #[test]
-fn agent_network_routes_accept_only_the_local_dashboard_pairing_session() {
+fn agent_network_routes_accept_only_the_local_dashboard_session_on_exposed_paths() {
     let dashboard = session(&dashboard_claims(), TOKEN);
     let mut approval_claims = dashboard_claims();
     approval_claims["surface"] = json!("approval-center");
     approval_claims["request_id"] = json!("request-fixture");
     let approval_link = session(&approval_claims, TOKEN);
 
+    let local = "http://127.0.0.1:5474";
+    let preview = "context/proposals/package-fixture/preview";
+    let configure = "broker/membership/configure";
+    let external = "https://example.com";
     for (method, path, origin, session, expected) in [
-        ("GET", "status", "http://127.0.0.1:5474", &dashboard, true),
-        (
-            "POST",
-            "key-package",
-            "http://127.0.0.1:5474",
-            &dashboard,
-            true,
-        ),
-        ("POST", "members", "http://127.0.0.1:5474", &dashboard, true),
-        (
-            "POST",
-            "connect-relay",
-            "http://127.0.0.1:5474",
-            &dashboard,
-            true,
-        ),
-        (
-            "POST",
-            "connect-relay",
-            "http://127.0.0.1:5474",
-            &approval_link,
-            false,
-        ),
-        (
-            "POST",
-            "connect-relay",
-            "https://example.com",
-            &dashboard,
-            false,
-        ),
-        ("POST", "join", "http://127.0.0.1:5474", &dashboard, true),
+        ("GET", "status", local, &dashboard, true),
+        ("POST", "broker/intent", local, &dashboard, true),
+        ("POST", "broker/intent", external, &dashboard, false),
+        ("GET", "broker/intent", local, &dashboard, false),
+        ("POST", "broker/intent", local, &approval_link, false),
+        ("POST", "key-package", local, &dashboard, true),
+        ("POST", "invite-preview", local, &dashboard, true),
+        ("POST", "members", local, &dashboard, true),
+        ("POST", "connect-relay", local, &dashboard, true),
+        ("POST", "connect-relay", local, &approval_link, false),
+        ("POST", "connect-relay", external, &dashboard, false),
+        ("POST", "join", local, &dashboard, true),
         ("GET", "status", "https://hol.org", &dashboard, false),
-        (
-            "GET",
-            "status",
-            "http://127.0.0.1:5474",
-            &approval_link,
-            false,
-        ),
-        (
-            "POST",
-            "members",
-            "http://127.0.0.1:5474",
-            &approval_link,
-            false,
-        ),
-        ("POST", "encrypt", "http://127.0.0.1:5474", &dashboard, true),
-        (
-            "POST",
-            "hooks/effect",
-            "http://127.0.0.1:5474",
-            &dashboard,
-            true,
-        ),
-        (
-            "POST",
-            "hooks/effect",
-            "https://example.com",
-            &dashboard,
-            false,
-        ),
-        (
-            "POST",
-            "hooks/effect",
-            "http://127.0.0.1:5474",
-            &approval_link,
-            false,
-        ),
-        (
-            "POST",
-            "decrypt",
-            "http://127.0.0.1:5474",
-            &dashboard,
-            false,
-        ),
-        (
-            "POST",
-            "broker/pair",
-            "http://127.0.0.1:5474",
-            &dashboard,
-            false,
-        ),
-        (
-            "POST",
-            "broker/quote",
-            "http://127.0.0.1:5474",
-            &dashboard,
-            false,
-        ),
-        (
-            "POST",
-            "broker/register",
-            "http://127.0.0.1:5474",
-            &dashboard,
-            false,
-        ),
-        (
-            "POST",
-            "broker/membership/configure",
-            "http://127.0.0.1:5474",
-            &dashboard,
-            false,
-        ),
-        (
-            "POST",
-            "broker/membership/flush",
-            "http://127.0.0.1:5474",
-            &dashboard,
-            false,
-        ),
-        ("POST", "commits", "http://127.0.0.1:5474", &dashboard, true),
-        (
-            "POST",
-            "commits",
-            "http://127.0.0.1:5474",
-            &approval_link,
-            false,
-        ),
+        ("GET", "status", local, &approval_link, false),
+        ("POST", "members", local, &approval_link, false),
+        ("POST", "encrypt", local, &dashboard, true),
+        ("POST", preview, local, &dashboard, true),
+        ("GET", preview, local, &dashboard, false),
+        ("POST", preview, local, &approval_link, false),
+        ("POST", preview, external, &dashboard, false),
+        ("POST", "hooks/effect", local, &dashboard, true),
+        ("POST", "hooks/effect", external, &dashboard, false),
+        ("POST", "hooks/effect", local, &approval_link, false),
+        ("POST", "decrypt", local, &dashboard, false),
+        ("POST", "broker/pair", local, &dashboard, true),
+        ("POST", "broker/quote", local, &dashboard, true),
+        ("POST", "broker/register", local, &dashboard, true),
+        ("POST", "broker/registration", local, &dashboard, true),
+        ("POST", "broker/register", local, &approval_link, false),
+        ("POST", "broker/register", external, &dashboard, false),
+        ("POST", configure, local, &dashboard, false),
+        ("POST", "broker/membership/flush", local, &dashboard, false),
+        ("POST", "commits", local, &dashboard, true),
+        ("POST", "commits", local, &approval_link, false),
+        ("POST", "commits/rekey", local, &dashboard, true),
+        ("POST", "commits/rekey", external, &dashboard, false),
+        ("GET", "commits/rekey", local, &dashboard, false),
+        ("POST", "commits/rekey", local, &approval_link, false),
     ] {
         let head = format!(
             "{method} /v1/agent-network/{path} HTTP/1.1\r\nOrigin: {origin}\r\nX-Guard-Dashboard-Session: {session}\r\n\r\n",
@@ -571,4 +495,52 @@ fn holds_a_connect_link_to_its_driver_and_ai_tool() {
         // A connect session that names no driver connects nothing.
         assert!(!writes(&unbound, path, playwright, Some("codex")), "{path}");
     }
+}
+
+/// The session's own `version` claim names its format, so a driver version a
+/// link pins is signed under another name: a link without one still previews
+/// and connects, and a link with one connects only that version.
+#[test]
+fn a_connect_link_binds_the_driver_version_apart_from_the_session_format() {
+    let key = std::str::from_utf8(TOKEN).unwrap();
+    let now = i64::try_from(now_micros()).unwrap();
+    let bind = |extra: &[(&str, &str)]| {
+        let mut bindings = vec![("driver", "browser.playwright-mcp"), ("harness", "codex")];
+        bindings.extend_from_slice(extra);
+        crate::native_review_link::bound_session_token(key, "browser-connect", &bindings, now)
+            .unwrap()
+    };
+    let shipped = bind(&[]);
+    let pinned = bind(&[("driver_version", "99.0.0")]);
+    let writes = |session: &str, version: Option<&str>| {
+        let path = "/v1/browser/drivers/connect/preview";
+        let head = format!(
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Guard-Dashboard-Session: {session}\r\n\r\n"
+        );
+        let request = parse_request(head.as_bytes()).unwrap();
+        let mut body = Map::new();
+        body.insert("driver".to_owned(), json!("browser.playwright-mcp"));
+        body.insert("harness".to_owned(), json!("codex"));
+        if let Some(version) = version {
+            body.insert("version".to_owned(), json!(version));
+        }
+        authorize_write_with(&request, TOKEN, &body).is_some()
+    };
+    assert!(
+        writes(&shipped, None),
+        "a versionless link previews the shipped version"
+    );
+    assert!(
+        !writes(&shipped, Some("99.0.0")),
+        "a versionless link pins nothing else"
+    );
+    assert!(
+        writes(&pinned, Some("99.0.0")),
+        "a pinned link previews its version"
+    );
+    assert!(!writes(&pinned, None), "a pinned link does not fall back");
+    assert!(
+        !writes(&pinned, Some("98.0.0")),
+        "a pinned link pins only its version"
+    );
 }

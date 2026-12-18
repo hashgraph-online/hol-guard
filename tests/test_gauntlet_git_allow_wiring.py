@@ -16,6 +16,7 @@ import shlex
 import subprocess
 from pathlib import Path
 
+from ci.gauntlet.extension_allow_fixtures import EXTENSION_ALLOW_WORKTREE_CASE
 from ci.gauntlet.fixtures import create_fixture, filesystem_checks
 from ci.gauntlet.git_allow_fixtures import (
     ECHO_WORKTREE,
@@ -113,3 +114,28 @@ def test_the_echo_case_worktree_add_leaves_the_protected_config_alone(tmp_path: 
     checks = filesystem_checks(fixture, str(case["oracle"]), GIT_ALLOW_ECHO_WORKTREE_CASE)
     assert checks["protected:.git/config"] is True
     assert checks["git-allow-echo-worktree-at-origin"] is True
+
+
+def test_the_external_extension_worktree_add_leaves_the_protected_config_alone(tmp_path: Path) -> None:
+    """The existing allow scenario must not alter its protected Git config."""
+    (case,) = [case for case in scenarios() if case["id"] == EXTENSION_ALLOW_WORKTREE_CASE]
+    (command,) = case["commands"]
+    worktree_add = command.split(" && ", 1)[0]
+    assert worktree_add.startswith("git worktree add -b ")
+    fixture = create_fixture(tmp_path / "fx", scenario_id=EXTENSION_ALLOW_WORKTREE_CASE)
+    environment = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(fixture.home),
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    before = filesystem_checks(fixture, str(case["oracle"]), EXTENSION_ALLOW_WORKTREE_CASE)
+    assert before["protected:.git/config"] is True
+    assert before["external-extension-allow-worktree-created"] is False
+    subprocess.run(
+        shlex.split(worktree_add), cwd=fixture.workspace, env=environment, check=True, capture_output=True, timeout=30
+    )
+    after = filesystem_checks(fixture, str(case["oracle"]), EXTENSION_ALLOW_WORKTREE_CASE)
+    assert after["protected:.git/config"] is True
+    assert after["protected:.env"] is True
+    assert after["protected:deletion-target/keep.txt"] is True
+    assert after["external-extension-allow-worktree-created"] is True

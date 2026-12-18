@@ -36,7 +36,8 @@ pub(super) use absent::absent_search_root;
 #[path = "search_scope_grep_include.rs"]
 mod grep_include;
 pub(super) use grep_include::{
-    grep_include_scope_proven, grep_include_walk_proven, grep_skill_tree_proven,
+    grep_include_scope_proven, grep_include_walk_proven, grep_skill_tree_proven, note_tree_proven,
+    path_glob_grep_proven, rg_note_tree_proven, rg_unverified_root_proven,
 };
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -136,10 +137,7 @@ pub(super) fn rg_glob_scope_proven(
                         .is_ok()
                     })
             }
-            None => cwd.is_some_and(|cwd| {
-                std::fs::symlink_metadata(Path::new(cwd).join(target))
-                    .is_ok_and(|metadata| metadata.is_file())
-            }),
+            None => rg_unverified_root_proven(target, &filter, home_dir, cwd),
         },
     )
 }
@@ -174,7 +172,8 @@ fn filtered_content_search_scope_proven(
     clearance: Option<&PatternClearance>,
 ) -> bool {
     let Some(root) = listing_root(target, home_dir, cwd) else {
-        return absent_search_root(target, home_dir, cwd);
+        return absent_search_root(target, home_dir, cwd)
+            || note_tree_proven(target, Some(filter), home_dir, cwd);
     };
     (!super::read_paths::inside_agent_state_tree(&root, home_dir)
         || super::read_paths::agent_state_tree_holds_only_documents(&root, home_dir))
@@ -248,6 +247,30 @@ pub(super) fn omp_glob_scope_proven(
     cwd: Option<&str>,
     gitignore: bool,
 ) -> bool {
+    omp_glob_scope(target, home_dir, cwd, gitignore, true)
+}
+
+/// Whether a walk below `target` follows a link out of it.
+///
+/// A grep whose glob never opens a sensitive file still has to refuse a link
+/// that leaves the folder. Outside the session folder the names listing also
+/// refuses any sensitive name, which is the right answer for a tool that
+/// prints every name and the wrong one for a search that does not open them.
+pub(super) fn omp_glob_links_proven(
+    target: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
+    omp_glob_scope(target, home_dir, cwd, false, false)
+}
+
+fn omp_glob_scope(
+    target: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+    gitignore: bool,
+    clean_names_outside_workspace: bool,
+) -> bool {
     let Some(root) = listing_root(target, home_dir, cwd) else {
         return false;
     };
@@ -280,7 +303,8 @@ pub(super) fn omp_glob_scope_proven(
                 .is_some_and(|checkout| checkout.starts_with(&cwd))
     });
     if !in_workspace {
-        return unfiltered_walk_proven(&root, home_dir) && names_walk(Ignores::None, &|_, _| false);
+        return (!clean_names_outside_workspace || unfiltered_walk_proven(&root, home_dir))
+            && names_walk(Ignores::None, &|_, _| false);
     }
     // A linked worktree often borrows its gitignored dependencies through a
     // link into the main checkout. Without ignore rules the host may list
@@ -361,6 +385,7 @@ pub(super) fn omp_grep_scope_proven(
 fn listing_root(target: &str, home_dir: Option<&str>, cwd: Option<&str>) -> Option<PathBuf> {
     unfiltered_directory_root(target, home_dir, cwd)
         .or_else(|| verified_directory_root(target, home_dir, cwd))
+        .or_else(|| super::search::committed_hidden_search_root(target, home_dir, cwd))
 }
 
 fn unfiltered_directory_root(
@@ -375,7 +400,7 @@ fn unfiltered_directory_root(
         return None;
     }
     let candidate = if Path::new(target).is_absolute() {
-        PathBuf::from(target)
+        super::directory_targets::tmp_alias::unaliased_root(target)
     } else if let Some(stripped) = target.strip_prefix("~/") {
         Path::new(home_dir?).join(stripped)
     } else if target == "~" {
@@ -383,7 +408,7 @@ fn unfiltered_directory_root(
     } else {
         Path::new(cwd?).join(target)
     };
-    if guard_secure_fs::contains_symlink_component(&candidate) {
+    if super::search::unadmitted_link(&candidate, home_dir) {
         return None;
     }
     std::fs::canonicalize(candidate)
@@ -479,14 +504,14 @@ fn verified_directory_root(
         return None;
     }
     let candidate = if Path::new(target).is_absolute() {
-        PathBuf::from(target)
+        super::directory_targets::tmp_alias::unaliased_root(target)
     } else {
         // The shell already resolved its working directory, so a link in the
         // spelling the harness reports, such as macOS's `/tmp`, redirects
         // nothing. Only the target's own components can.
         std::fs::canonicalize(cwd?).ok()?.join(target)
     };
-    if guard_secure_fs::contains_symlink_component(&candidate) {
+    if super::search::unadmitted_link(&candidate, home_dir) {
         return None;
     }
     let canonical = std::fs::canonicalize(candidate).ok()?;

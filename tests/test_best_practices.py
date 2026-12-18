@@ -1,5 +1,6 @@
 """Tests for best practices checks."""
 
+import json
 import tempfile
 from pathlib import Path
 
@@ -148,7 +149,19 @@ class TestCheckSkillFrontmatter:
 
     @pytest.mark.parametrize(
         "metadata",
-        ["extra: {<<: {note: example}}", "extra:\n  <<: {note: example}", "description: " + "a" * 1025],
+        [
+            "extra: {<<: {note: example}}",
+            "extra:\n  <<: {note: example}",
+            "description: " + "a" * 1025,
+            "name: weather-skill",
+            "metadata: {owner: first, owner: second}",
+            "extra: {1: first, 1: second}",
+            "extra: {1: first, 0x1: second}",
+            "extra: {!!seq key: value}",
+            "extra: {!!map key: value}",
+            "extra: {!!set key: value}",
+            "extra: {!!int '': value}",
+        ],
     )
     def test_rejects_unsupported_skill_metadata(self, tmp_path, metadata):
         skill_dir = tmp_path / "weather-skill"
@@ -203,3 +216,19 @@ class TestRunBestPracticeChecks:
         results = run_best_practice_checks(FIXTURES / "good-plugin")
         assert isinstance(results, tuple)
         assert len(results) == 5
+
+
+@pytest.mark.parametrize("skills", ["./", "./skills/../skills", ".//skills"])
+def test_skills_directory_flags_paths_codex_ignores(tmp_path: Path, skills: str) -> None:
+    (tmp_path / ".codex-plugin").mkdir()
+    (tmp_path / "skills").mkdir()
+    (tmp_path / "SKILL.md").write_text("---\nname: demo\ndescription: Demo skill.\n---\n", encoding="utf-8")
+    (tmp_path / ".codex-plugin" / "plugin.json").write_text(
+        json.dumps({"name": "demo", "version": "1.0.0", "skills": skills}), encoding="utf-8"
+    )
+
+    result = check_skills_directory(tmp_path)
+
+    assert result.passed is False
+    assert result.points == 0
+    assert [finding.rule_id for finding in result.findings] == ["SKILLS_PATH_IGNORED_BY_CODEX"]

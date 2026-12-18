@@ -308,7 +308,7 @@ impl DirectEvidenceQueue {
             .unwrap_or(0)
     }
 
-    fn has_unsettled_work(&self) -> bool {
+    pub(crate) fn has_unsettled_work(&self) -> bool {
         self.producers.load(Ordering::SeqCst) != 0
             || self.state.lock().map_or(true, |state| {
                 !state.records.is_empty() || state.reserved > 0
@@ -548,7 +548,9 @@ pub(crate) use drain_ops::drain;
 pub(crate) use drain_ops::WINDOWS_EVIDENCE_CONSUMER_FEATURE;
 pub(crate) use drain_ops::{
     commit_page, drain_managed, HookDirectEvidenceCommitRequestV1,
-    HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE,
+    HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE, HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE,
+    HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE, HOOK_DIRECT_EVIDENCE_OBSERVATION_FEATURE,
+    HOOK_DIRECT_EVIDENCE_POLL_FEATURE,
 };
 #[cfg(any(unix, windows))]
 pub(crate) use drain_ops::{start_native_consumer, HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE};

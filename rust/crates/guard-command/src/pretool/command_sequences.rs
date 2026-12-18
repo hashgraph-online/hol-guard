@@ -134,11 +134,13 @@ fn leading_cd_target(model: &CanonicalCommandV1, context: PathContext<'_>) -> Op
     })
 }
 
+/// A segment with no known executable counts, unless it only sets an ordinary
+/// shell variable, as `f=README.md` does.
 fn changes_directory(segment: &CommandSegmentV1) -> bool {
-    segment
-        .executable
-        .as_deref()
-        .is_none_or(|name| matches!(executable_basename(name), "cd" | "pushd" | "popd"))
+    match segment.executable.as_deref() {
+        Some(name) => matches!(executable_basename(name), "cd" | "pushd" | "popd"),
+        None => !crate::pretool::git_read_floor::shell_local_assignment(segment),
+    }
 }
 
 /// A directory change the nested splits below cannot follow: anything but a
@@ -410,7 +412,7 @@ fn created_file_probe(model: &CanonicalCommandV1, context: PathContext<'_>) -> b
             .all(|segment| {
                 matches!(
                     segment.executable.as_deref(),
-                    Some("echo" | "printf" | "true")
+                    Some("echo" | "printf" | "true" | "false" | ":")
                 ) && exact_safe_segment_with_context(model, segment, false, context)
             })
 }

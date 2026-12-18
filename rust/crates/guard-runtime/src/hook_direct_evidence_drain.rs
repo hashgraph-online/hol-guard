@@ -16,6 +16,9 @@ mod batch_outcome;
 use batch_outcome::commit_batch;
 use batch_outcome::{commit_while, CommittedPage};
 
+#[path = "hook_direct_evidence_observation.rs"]
+mod observation;
+
 #[path = "hook_direct_evidence_consumer.rs"]
 mod consumer;
 #[cfg(any(unix, windows))]
@@ -26,6 +29,14 @@ const DEFAULT_DRAIN_RECORDS: usize = 256;
 const MAX_BATCH_MS: u64 = 2_000;
 const UNHANDLED: &str = "direct_hook_evidence_unhandled";
 pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE: &str = "hook-direct-evidence-health-v1";
+pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE: &str =
+    "hook-direct-evidence-health-ack-v1";
+pub(crate) const HOOK_DIRECT_EVIDENCE_OBSERVATION_FEATURE: &str =
+    "hook-direct-evidence-observation-v1";
+pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE: &str =
+    "hook-direct-evidence-health-transition-v1";
+pub(crate) const HOOK_DIRECT_EVIDENCE_POLL_FEATURE: &str = "hook-direct-evidence-poll-v1";
+const MAX_IDLE_POLL: Duration = Duration::from_secs(2);
 #[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE: &str = "hook-direct-evidence-consumer-v1";
 #[cfg(windows)]
@@ -45,11 +56,17 @@ struct Batch {
     budget_ms: u64,
     shutdown: bool,
     #[serde(default)]
+    observe_only: bool,
+    #[serde(default)]
     store_fatal_ack: Option<FatalAcknowledgement>,
+    #[serde(default)]
+    store_fatal_check: Option<FatalAcknowledgement>,
     #[serde(default)]
     consumer: Option<ConsumerPublication>,
     #[serde(default)]
     consumer_candidates: Option<ConsumerCandidates>,
+    #[serde(default)]
+    observation: Option<observation::Observation>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -136,6 +153,29 @@ pub(crate) fn commit_page(
     if !(1..=MAX_BATCH_MS).contains(&batch.budget_ms) {
         return Err("direct_hook_evidence_batch_budget_invalid".to_owned());
     }
+    if batch.store_fatal_check.is_some()
+        && (batch.observe_only
+            || (batch.consumer.is_none() && batch.consumer_candidates.is_none())
+            || batch.store_fatal_ack.is_some())
+    {
+        return Err("direct_hook_evidence_health_check_invalid".to_owned());
+    }
+    if batch.observe_only {
+        store.require_guard_home(&request.guard_home)?;
+        if batch.shutdown
+            || batch.consumer.is_some()
+            || batch.consumer_candidates.is_some()
+            || batch.store_fatal_ack.is_some()
+        {
+            return Err("direct_hook_evidence_observation_invalid".to_owned());
+        }
+        return batch_outcome::CommittedBatch::default().into_wire_with_consumer(
+            queue,
+            None,
+            None,
+            Some(batch),
+        );
+    }
     let deadline = Instant::now() + Duration::from_millis(batch.budget_ms);
     if let Some(candidates) = &batch.consumer_candidates {
         store.require_guard_home(&request.guard_home)?;
@@ -182,7 +222,7 @@ pub(crate) fn commit_page(
     let acknowledged = if native {
         None
     } else {
-        acknowledge(store, batch)
+        acknowledge(store, batch).or_else(|| queue.consumer.healthy_acknowledgement(store, batch))
     };
     // A relay's response-to-inbox barrier settles already queued evidence
     // even if a refresh has withdrawn the publication. It shares the gate
@@ -222,7 +262,7 @@ pub(crate) fn commit_page(
                 && store.legacy_evidence_seal_holds(seal.as_ref())
         });
         outcome.native_totals = queue.consumer.legacy_totals();
-        outcome.into_wire(queue, acknowledged)
+        outcome.into_wire_with_consumer(queue, acknowledged, None, Some(batch))
     });
     if result.is_ok() {
         note_counters(Path::new(&request.guard_home), queue);

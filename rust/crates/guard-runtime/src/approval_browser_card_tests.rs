@@ -163,6 +163,22 @@ fn a_call_filed_after_leaving_the_granted_site_is_marked_with_its_page_site() {
 }
 
 #[test]
+fn a_call_on_a_site_first_reached_mid_task_says_so_with_its_page_site() {
+    let click = hook_envelope("browser_click", json!({"ref": "e3"}));
+    let plain = approval_browser_card(&click, "claude-code").expect("card");
+    assert_eq!(plain["site"]["first_visit_in_task"], false);
+    let intent = json!({
+        "target_origin": "https://sign-in.example.invalid",
+        "origin_source": "page",
+        "first_visit_in_task": true,
+    });
+    let card = filed_card(&click, "claude-code", &intent).expect("card");
+    assert_eq!(card["site"]["first_visit_in_task"], true);
+    assert_eq!(card["site"]["left_granted_site"], false);
+    assert_eq!(card["site"]["origin"], "https://sign-in.example.invalid");
+}
+
+#[test]
 fn an_unmarked_intent_leaves_the_card_alone() {
     let navigate = hook_envelope(
         "browser_navigate",
@@ -229,4 +245,44 @@ fn a_relayed_cursor_call_takes_its_server_from_the_filed_intent() {
     let mut shell = envelope.clone();
     shell["raw_payload_redacted"]["cursor_source_hook_event"] = json!("beforeShellExecution");
     assert!(filed_card(&shell, "cursor", &intent).is_none());
+}
+
+/// A step read from the page the row was filed on names that page's site: its Always allow is
+/// bound to it. A call that names its own address keeps that address.
+#[test]
+fn a_step_taken_from_the_filed_page_names_its_site() {
+    let intent = json!({
+        "target_origin": "https://id.example.test",
+        "origin_source": "page",
+        "step_kind": "grant_access",
+    });
+    let click = hook_envelope("browser_click", json!({"element": "Allow", "ref": "e2"}));
+    let card = filed_card(&click, "claude-code", &intent).expect("card");
+    assert_eq!(card["step"]["kind"], "grant_access");
+    assert_eq!(card["site"]["origin"], "https://id.example.test");
+    assert_eq!(card["site"]["left_granted_site"], false);
+    let named = hook_envelope(
+        "browser_navigate",
+        json!({"url": "https://docs.example.test/"}),
+    );
+    let card = filed_card(&named, "claude-code", &intent).expect("card");
+    assert_eq!(card["site"]["origin"], "https://docs.example.test");
+}
+
+/// The stored element name may be cut short, so the card names the step the decision filed, which
+/// is the one an Always allow binds. With no usable filed step it reads the stored name.
+#[test]
+fn the_filed_step_wins_over_the_stored_element_name() {
+    let click = hook_envelope(
+        "browser_click",
+        json!({"element": "Delete draft", "ref": "e2"}),
+    );
+    let kind = |step: Value| {
+        let intent = json!({"target_origin": "https://shop.example.test", "step_kind": step});
+        let card = filed_card(&click, "claude-code", &intent).expect("card");
+        card["step"]["kind"].clone()
+    };
+    assert_eq!(kind(json!("pay")), "pay");
+    assert_eq!(kind(json!("unknown_step")), "delete");
+    assert_eq!(kind(Value::Null), "delete");
 }

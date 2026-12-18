@@ -25,6 +25,8 @@ use std::time::{Duration, Instant};
 mod changes;
 #[path = "context_assistance_prompt_chores.rs"]
 mod chores;
+#[path = "context_assistance_prompt_compact.rs"]
+mod compact;
 #[path = "context_assistance_prompt_excerpts.rs"]
 mod excerpts;
 use excerpts::render;
@@ -43,6 +45,7 @@ mod names;
 mod posttool;
 #[path = "context_assistance_prompt_pretool.rs"]
 mod pretool;
+pub(crate) use pretool::{handoff_event, uses_handoff as uses_pretool_handoff};
 #[path = "context_assistance_prompt_response.rs"]
 mod response;
 use response::{add_context, allowed, context_len, kimi_message, open_slot, takes_context};
@@ -63,8 +66,8 @@ const MIN_PROMPT_CHARS: usize = 8;
 const MAX_QUERY_BYTES: usize = 4_096;
 const MAX_CONTEXT_CHARS: usize = 8_000;
 const MAX_OTHER_FILES: usize = 8;
-/// Set by a Pi or oh-my-pi Guard extension that hands prompt context to the
-/// model. An older extension leaves it out and gets no lookup it would drop.
+/// Set by a Pi, oh-my-pi or OpenCode Guard plugin that hands prompt context to
+/// the model. An older plugin leaves it out and gets no lookup it would drop.
 const PROMPT_CONTEXT_FLAG: &str = "guard_prompt_context";
 /// Apps whose prompt hook hands what it adds to the model. Most read
 /// `hookSpecificOutput.additionalContext`; Kimi Code reads `message` there
@@ -252,6 +255,9 @@ fn harness_response_inner(
     if event == "PostToolUse" {
         if let Some(store) = store {
             tool_pointers(&mut response, envelope, harness, store);
+            if cigar_compacts(envelope, harness, store) {
+                compact::compact_bash_output(&mut response, &envelope.raw_payload, harness);
+            }
         }
         return Some(response);
     }
@@ -339,16 +345,17 @@ fn harness_response_inner(
 }
 
 /// Whether the person turned CIGAR off for this app on the Protect screen.
-/// Adds CIGAR's pointers for a finished Claude Code tool call: where a
-/// searched name is defined, or where a failing test and the code it calls
-/// are. Only for an allowed call, with CIGAR and project context on.
+/// Adds CIGAR's pointers for a finished Claude Code or Codex tool call: where
+/// a searched name is defined, or where a failing test and the code it calls
+/// are. Both show a `PostToolUse` hook's `additionalContext` to the model.
+/// Only for an allowed call, with CIGAR and project context on.
 fn tool_pointers(
     response: &mut Value,
     envelope: &GuardHookEnvelopeV2,
     harness: &str,
     store: &PolicySnapshotStore,
 ) {
-    if harness != "claude-code" || !allowed(response) {
+    if !posttool::shows_pointers(harness) || !allowed(response) {
         return;
     }
     let Some(cwd) = prompt_cwd(envelope).map(Path::new) else {
@@ -375,6 +382,18 @@ fn tool_pointers(
     if let Some(note) = posttool::note(&envelope.raw_payload, &place, session.as_ref(), until) {
         add_context(response, &note);
     }
+}
+
+/// Whether CIGAR may shorten this call's output: the person chose CIGAR's
+/// context and did not turn CIGAR off for this app or folder. Compaction
+/// reads only the tool's own output, so it needs no project context.
+fn cigar_compacts(
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    store: &PolicySnapshotStore,
+) -> bool {
+    let workspace = prompt_cwd(envelope).map(Path::new);
+    store.context_assistance().prompt_context_chosen() && !cigar_off(store, workspace, harness)
 }
 
 fn cigar_off(store: &PolicySnapshotStore, workspace: Option<&Path>, harness: &str) -> bool {
@@ -419,15 +438,18 @@ fn warm(
 /// types the next prompt. Only harnesses that can receive project context wake it, only
 /// when project context is on, and never for an app with CIGAR turned off.
 pub(crate) fn wake(harness: &str, store: &PolicySnapshotStore) {
-    if (PROMPT_CONTEXT_APPS.contains(&harness)
-        || matches!(harness, "pi" | "omp")
-        || pretool::uses_handoff(harness))
-        && !cigar_off(store, None, harness)
-    {
+    if warms_for(harness) && !cigar_off(store, None, harness) {
         let service = store.context_assistance();
         service.follow_saved_settings(store.guard_home());
         service.warm_prompt_lane(store.guard_home());
     }
+}
+
+/// Every app whose prompts can carry CIGAR's note, by any route.
+pub(crate) fn warms_for(harness: &str) -> bool {
+    PROMPT_CONTEXT_APPS.contains(&harness)
+        || matches!(harness, "pi" | "omp" | "opencode" | "gemini")
+        || pretool::uses_handoff(harness)
 }
 
 fn attach(

@@ -8,12 +8,62 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.integrations.scanner_subprocess import ScannerProcessResult
+from codex_plugin_scanner.mcp_stdio_protocol import _parse_mcp_messages
 from codex_plugin_scanner.mcp_stdio_verification import (
-    _parse_mcp_messages,
     _resolve_mcp_stdio_command,
     probe_mcp_stdio_server,
 )
 from codex_plugin_scanner.verification import verify_plugin
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Requires POSIX child limits")
+@pytest.mark.parametrize("limit", ["RLIMIT_CPU", "RLIMIT_NOFILE", "RLIMIT_FSIZE", "RLIMIT_AS"])
+def test_stdio_refuses_unavailable_child_limits(tmp_path, monkeypatch, limit):
+    import resource
+
+    if limit == "RLIMIT_AS" and not sys.platform.startswith("linux"):
+        pytest.skip("The address space cap is required on Linux")
+    original = resource.setrlimit
+
+    def reject(resource_id, limits):
+        if resource_id == getattr(resource, limit):
+            raise ValueError("fixture-private-value")
+        original(resource_id, limits)
+
+    monkeypatch.setattr(resource, "setrlimit", reject)
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable, "args": ["-c", "pass"]})
+    assert trace is None
+    (failure,) = cases
+    assert not failure.passed and failure.classification == "sandbox"
+    assert "fixture-private-value" not in str(failure)
+
+
+def test_stdio_missing_command_omits_input(tmp_path, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda _: None)
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": "fixture-private-value"})
+    assert trace is None
+    (failure,) = cases
+    assert failure.classification == "sandbox"
+    assert "fixture-private-value" not in str(failure)
+
+
+@pytest.mark.parametrize("failure_attempt", [1, 2])
+def test_stdio_redacts_launch_errors_on_both_attempts(tmp_path, monkeypatch, failure_attempt):
+    calls = []
+
+    def probe(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == failure_attempt:
+            raise OSError("fixture-private-value")
+        return ScannerProcessResult(0, "", "", False)
+
+    monkeypatch.setattr("codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process", probe)
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+    assert len(calls) == failure_attempt
+    assert trace is None
+    (failure,) = cases
+    assert not failure.passed and failure.classification == "sandbox"
+    assert "fixture-private-value" not in str(failure)
 
 
 def test_mcp_message_parser_accepts_line_and_content_length_frames() -> None:
@@ -140,7 +190,7 @@ def test_stdio_only_records_the_verified_protocol_version(
 
 
 def test_stdio_input_required_does_not_count_as_completed_modern_discovery(tmp_path, monkeypatch):
-    tools_result = {"resultType": "input_required", "tools": []}
+    tools_result = {"ttlMs": 0, "cacheScope": "private", "resultType": "input_required", "tools": []}
     messages = [
         {
             "jsonrpc": "2.0",
@@ -172,6 +222,129 @@ def test_stdio_input_required_does_not_count_as_completed_modern_discovery(tmp_p
     assert next(case for case in completed_cases if case.name == "stdio discovery:sample").passed
     assert completed_trace is not None and completed_trace.evidence_hash != trace.evidence_hash
     assert json.loads(completed_trace.stdout)[1]["resultComplete"] is True
+
+
+@pytest.mark.parametrize("protocol_version", ["2026-07-28", "2025-11-25"])
+@pytest.mark.parametrize("cursor", ["private-fixture-page-token", ""])
+def test_stdio_paginated_discovery_reports_incomplete_evidence(tmp_path, monkeypatch, protocol_version, cursor):
+    if protocol_version == "2026-07-28":
+        handshake = {
+            "resultType": "complete",
+            "supportedVersions": [protocol_version],
+            "capabilities": {"resources": {}},
+        }
+        page = {"ttlMs": 0, "cacheScope": "private", "resultType": "complete", "resources": [], "nextCursor": cursor}
+    else:
+        handshake = {"protocolVersion": protocol_version, "capabilities": {"resources": {}}}
+        page = {"resources": [], "nextCursor": cursor}
+
+    messages = [
+        {"jsonrpc": "2.0", "id": 1, "result": handshake},
+        {"jsonrpc": "2.0", "id": 3, "result": page},
+    ]
+    monkeypatch.setattr(
+        "codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process",
+        lambda *_args, **_kwargs: ScannerProcessResult(
+            0, "\n".join(json.dumps(message) for message in messages), "", False
+        ),
+    )
+
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+    discovery = next(case for case in cases if case.name == "stdio discovery:sample")
+    assert not discovery.passed
+    assert "additional pages" in discovery.message
+    assert trace is not None and trace.protocol_version == protocol_version
+    assert trace.discovery_complete is False
+    assert trace.capabilities == ()
+    assert json.loads(trace.stdout)[1]["hasNextPage"] is True
+    if cursor:
+        assert cursor not in trace.stdout
+
+    page["nextCursor"] = None
+    completed_cases, completed_trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+    assert next(case for case in completed_cases if case.name == "stdio discovery:sample").passed
+    assert completed_trace is not None and completed_trace.evidence_hash != trace.evidence_hash
+    assert "hasNextPage" not in json.loads(completed_trace.stdout)[1]
+
+
+def test_duplicate_stdio_lifecycle_replies_do_not_verify_discovery(tmp_path, monkeypatch):
+    def probe(_command, *, input_text, **_kwargs):
+        request = json.loads(input_text.splitlines()[0])
+        handshake: dict[str, object] = {"capabilities": {"tools": {}}}
+        tools: dict[str, object] = {"tools": []}
+        if request["method"] == "server/discover":
+            handshake.update(resultType="complete", supportedVersions=["2026-07-28"])
+            tools.update(resultType="complete", ttlMs=0, cacheScope="private")
+        else:
+            handshake["protocolVersion"] = "2025-11-25"
+        messages = [
+            {"jsonrpc": "2.0", "id": 1, "result": handshake},
+            {"jsonrpc": "2.0", "id": 1, "result": handshake},
+            {"jsonrpc": "2.0", "id": 2, "result": tools},
+        ]
+        return ScannerProcessResult(0, "\n".join(json.dumps(message) for message in messages), "", False)
+
+    monkeypatch.setattr("codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process", probe)
+
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+
+    assert not next(case for case in cases if case.name == "stdio discovery:sample").passed
+    assert trace is not None and trace.protocol_version is None
+
+
+@pytest.mark.parametrize("ping_first", [True, False])
+def test_legacy_server_requests_do_not_collide_with_discovery_replies(tmp_path, monkeypatch, ping_first):
+    initialize = {"id": 1, "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}}}
+    listing = {"id": 2, "result": {"tools": []}}
+    ping = {"id": 2, "method": "ping"}
+    messages = [initialize, *((ping, listing) if ping_first else (listing, ping))]
+    output = "\n".join(json.dumps({"jsonrpc": "2.0", **message}) for message in messages)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process",
+        lambda *_args, **_kwargs: ScannerProcessResult(0, output, "", False),
+    )
+
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+
+    assert all(case.passed for case in cases)
+    assert trace is not None and trace.protocol_version == "2025-11-25"
+
+
+@pytest.mark.parametrize("extra_bytes", [0, 1])
+def test_stdio_transcript_boundary_keeps_raw_content_out_of_reports(tmp_path, monkeypatch, extra_bytes):
+    discovery = {"resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}}
+    marker = "private-fixture-output"
+    listing = {"ttlMs": 0, "cacheScope": "private", "resultType": "complete", "tools": [], "note": marker}
+
+    def transcript() -> bytes:
+        return b"".join(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "result": result,
+                }
+            ).encode()
+            + b"\n"
+            for request_id, result in enumerate((discovery, listing), start=1)
+        )
+
+    listing["note"] += " " * (256 * 1024 + extra_bytes - len(transcript()))
+    output = transcript()
+    monkeypatch.setattr(
+        "codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process",
+        lambda *_args, **_kwargs: ScannerProcessResult(0, "", "", stdout_bytes=output),
+    )
+
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+
+    assert all(marker not in case.message for case in cases)
+    if extra_bytes:
+        assert trace is None
+        assert any(not case.passed and "output exceeded" in case.message for case in cases)
+    else:
+        assert all(case.passed for case in cases)
+        assert trace is not None and marker not in trace.stdout
 
 
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
@@ -220,6 +393,8 @@ for line in sys.stdin:
         continue
     if "io.modelcontextprotocol/protocolVersion" in request.get("params", {}).get("_meta", {}):
         result["resultType"] = "complete"
+        if method.endswith("/list"):
+            result.update(ttlMs=0, cacheScope="private")
     if "AWS_SECRET_ACCESS_KEY" in os.environ:
         raise SystemExit("ambient credential leaked")
     print("token=fixture-secret", file=sys.stderr, flush=True)
@@ -287,3 +462,37 @@ def test_behavior_verification_keeps_virtualenv_launcher_path(tmp_path: Path) ->
     assert error is None
     assert command is not None
     assert command[0] == str(launcher.absolute())
+
+
+def test_stdio_does_not_credit_a_paginated_unadvertised_list(tmp_path, monkeypatch):
+    messages = [
+        {
+            "id": 1,
+            "result": {
+                "resultType": "complete",
+                "supportedVersions": ["2026-07-28"],
+                "capabilities": {"tools": {}},
+            },
+        },
+        {"id": 2, "result": {"ttlMs": 0, "cacheScope": "private", "resultType": "complete", "tools": []}},
+        {
+            "id": 3,
+            "result": {
+                "ttlMs": 0,
+                "cacheScope": "private",
+                "resultType": "complete",
+                "resources": [],
+                "nextCursor": "next-page",
+            },
+        },
+        {"id": 3, "result": {"ttlMs": 0, "cacheScope": "private", "resultType": "complete", "resources": []}},
+    ]
+    output = "\n".join(json.dumps({"jsonrpc": "2.0", **message}) for message in messages)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process",
+        lambda *_args, **_kwargs: ScannerProcessResult(0, output, "", False),
+    )
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+
+    assert all(case.passed for case in cases)
+    assert trace is not None and trace.capabilities == ("tools",)

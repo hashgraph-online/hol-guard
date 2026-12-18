@@ -7,12 +7,20 @@ truncation were Python). That module has since been retired in favour of the
 native ``embedded_script_evidence`` shell helper action, so this script documents
 how ``vectors.json`` was produced rather than re-running against the current tree.
 
-Two cases carry hand-edited entries rather than what the owner produced.
+One case carries hand-edited entries rather than what the owner produced.
 ``heredoc_comment`` recorded a heredoc for ``echo hi # <<EOF``; a word-initial
 ``#`` opens a comment, so bash reads no declaration there and the native scan
 now agrees with bash instead of with the owner. That divergence is deliberate:
 anything the scan masks as heredoc body is invisible to command review while
 bash still runs it.
+
+Three more cases carry hand-edited entries because the owner read only the
+first part of the delimiter word, while bash joins every quoted and unquoted
+part of it: ``partially_quoted_delimiter`` (``<<E'O'F`` declares ``EOF`` with a
+literal body), ``delimiter_with_dash`` (``<<END-OF-SCRIPT``) and ``crlf``
+(``<<EOF`` followed by a carriage return declares ``EOF\\r``, which the CRLF
+closing line matches). Reading part of the word could close a heredoc on a
+line bash keeps in the body and then hide a later command as body text.
 
 The recording ran on POSIX. ``windows_style_path`` also carries hand-added
 ``windows_entries``: on Windows the owner's tokenizer keeps unquoted

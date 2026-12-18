@@ -28,6 +28,8 @@ import time
 from collections.abc import Collection, Mapping
 from typing import Any
 
+from ci.native_runtime.direct_counter_observation import resident_counter_snapshot
+
 # The harness name the Oh My Pi extension and its bridge config carry.
 OMP_HARNESS = "omp"
 # How long the resident's counters may take to reach the daemon after a case.
@@ -226,12 +228,15 @@ class SinkReceiptTally:
             return {"routes": dict(self._routes), "calls": dict(self._calls)}
 
 
-def resident_direct_answers(worker: Any, harness: str = OMP_HARNESS) -> int:
+def resident_direct_answers(
+    worker: Any, harness: str = OMP_HARNESS, *, deadline_monotonic: float | None = None
+) -> int | None:
     """Hooks a live resident answered for ``harness`` without the daemon deciding."""
 
-    snapshot = getattr(getattr(worker, "hook_counters", None), "snapshot", None)
-    counters = snapshot() if callable(snapshot) else None
-    resident = counters.get("resident") if isinstance(counters, Mapping) else None
+    counters = resident_counter_snapshot(worker, deadline_monotonic=deadline_monotonic)
+    if counters is None:
+        return None
+    resident = counters.get("resident")
     answers = resident.get(harness) if isinstance(resident, Mapping) else None
     if not isinstance(answers, Mapping) or "answer" not in answers:
         return 0
@@ -253,22 +258,27 @@ def await_native_routes(
 ) -> tuple[Any, int] | tuple[Any, int, dict[str, dict[str, int]]]:
     """The case's route metrics and resident direct answers, once they reconcile.
 
-    The resident reports its direct answers to the daemon on its own schedule,
-    so a reading taken the moment the harness exits can still be short. Reading
-    until the counts account for every observation keeps that lag out of the
-    judge; an unreconcilable case returns its last reading for the judge to
-    report. With a ``tally`` the sink's receipt-only routes are returned too and
-    left out of the count being waited for.
+    Retry an unanswered diagnostic or a count that is still short until the
+    deadline. The judge sees missing evidence if no reading arrived. With a
+    ``tally`` the sink's receipt-only routes are returned too and left out of
+    the count being waited for.
     """
 
     deadline = time.monotonic() + timeout_seconds
+    last_observation = None
     while True:
         tallied = tally.snapshot() if tally is not None else None
         routes = worker.metrics.snapshot().get("routes", {})
-        direct = resident_direct_answers(worker)
-        answers = _native_answers(routes, direct, tallied["routes"] if tallied is not None else None)
-        # Only a count still short of the observations can grow; anything else
-        # is as final as it will get, and the judge reports it.
-        if isinstance(answers, str) or answers >= observed or time.monotonic() >= deadline:
-            return (routes, direct) if tallied is None else (routes, direct, tallied)
-        time.sleep(_DRAIN_POLL)
+        direct = resident_direct_answers(worker, deadline_monotonic=deadline)
+        if direct is not None:
+            last_observation = (routes, direct) if tallied is None else (routes, direct, tallied)
+            answers = _native_answers(routes, direct, tallied["routes"] if tallied is not None else None)
+            if isinstance(answers, str) or answers >= observed:
+                break
+        remaining = deadline - time.monotonic()
+        if observed == 0 or remaining <= 0:
+            break
+        time.sleep(min(_DRAIN_POLL, remaining))
+    if last_observation is not None:
+        return last_observation
+    return (routes, -1) if tallied is None else (routes, -1, tallied)

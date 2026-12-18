@@ -122,8 +122,13 @@ def _generated_preprocessing_helper(source: str) -> str:
         "    let owner: object | null = value;": "    let owner = value;",
         "function digestOutputText(\n  value: unknown,\n  deadlineAt?: number,\n  budget = createTraversalBudget(deadlineAt),\n): OutputDigest {":  # noqa: E501
         "function digestOutputText(value, deadlineAt, budget = createTraversalBudget(deadlineAt)) {",
-        "function boundValue(\n  value: unknown,\n  depth = 0,\n  seen = new WeakSet<object>(),\n  budget = createTraversalBudget(),\n): BoundedValue {":  # noqa: E501
-        "function boundValue(value, depth = 0, seen = new WeakSet(), budget = createTraversalBudget()) {",
+        (
+            "function boundValue(\n  value: unknown,\n  depth = 0,\n  seen = new WeakSet<object>(),\n"
+            "  budget = createTraversalBudget(),\n  ignoreImageData = false,\n): BoundedValue {"
+        ): (
+            "function boundValue(value, depth = 0, seen = new WeakSet(), "
+            "budget = createTraversalBudget(), ignoreImageData = false) {"
+        ),
         "function boundedOutputText(\n  value: unknown,\n  deadlineAt?: number,\n  budget = createTraversalBudget(deadlineAt),\n): BoundedValue {":  # noqa: E501
         "function boundedOutputText(value, deadlineAt, budget = createTraversalBudget(deadlineAt)) {",
         "function boundedCodePointPrefix(\n  value: string,\n  limit: number,\n  budget: TraversalBudget,\n  limitKind: 'code_points' | 'code_units' = 'code_points',\n): BoundedCodePointPrefix {":  # noqa: E501

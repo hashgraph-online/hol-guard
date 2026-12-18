@@ -17,10 +17,11 @@ use super::{acknowledge, commit_queued, note_counters, Batch, ConsumerPublicatio
 use crate::hook_evidence_writer_op::{drained_fatal, drained_writer_health, DrainedWriterHealth};
 use crate::policy_store::PolicySnapshotStore;
 
+#[path = "hook_direct_evidence_consumer_health.rs"]
+mod health;
+
 #[cfg(any(unix, windows))]
 const POLL: Duration = Duration::from_millis(250);
-#[cfg(any(unix, windows))]
-const IDLE: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_millis(5);
 const BUSY: &str = "direct_hook_evidence_consumer_busy";
 const STALE: &str = "direct_hook_evidence_consumer_stale";
@@ -30,6 +31,7 @@ pub(crate) struct NativeEvidenceConsumer {
     gate: Mutex<ConsumerState>,
     totals: Mutex<Totals>,
     running: AtomicBool,
+    healthy_ack: Mutex<Option<String>>,
 }
 
 #[derive(Default)]
@@ -45,6 +47,18 @@ struct Totals {
 }
 
 impl NativeEvidenceConsumer {
+    pub(super) fn healthy_acknowledgement<'a>(
+        &self,
+        store: &PolicySnapshotStore,
+        batch: &'a Batch,
+    ) -> Option<&'a str> {
+        let expected = batch.store_fatal_check.as_ref()?;
+        let cached = self.healthy_ack.try_lock().ok()?;
+        (expected.epoch == store.direct_evidence().epoch
+            && cached.as_deref() == Some(expected.id.as_str()))
+        .then_some(expected.id.as_str())
+    }
+
     pub(super) fn legacy_exclusive(&self) -> Result<MutexGuard<'_, ConsumerState>, String> {
         self.gate.lock().map_err(|_| BUSY.to_owned())
     }
@@ -85,21 +99,71 @@ impl NativeEvidenceConsumer {
         deadline: Instant,
     ) -> Result<Vec<u8>, String> {
         let publication = requested.publication.as_str();
-        if requested.resident_generation != store.evidence_consumer_generation()
-            || store.evidence_consumer_publication().as_deref() != Some(publication)
-        {
+        if requested.resident_generation != store.evidence_consumer_generation() {
             return Err(STALE.to_owned());
         }
         let queue = store.direct_evidence();
+        if store.evidence_consumer_publication().as_deref() != Some(publication) {
+            if !batch.shutdown {
+                return Err(STALE.to_owned());
+            }
+            // The attested peer owns the queue, or withdrew with it settled.
+            // Wait out any page this publication committed before it lost the
+            // ACK, then hand off. Otherwise a publisher another publisher
+            // displaced still drains its own queue below, from the binding
+            // withdrawn with its lease.
+            if handed_off(store, queue, publication).is_some() {
+                let _state = self.exclusive_until(deadline)?;
+                let Some(handoff) = handed_off(store, queue, publication) else {
+                    return Err(STALE.to_owned());
+                };
+                let acknowledged = acknowledge(store, batch)
+                    .or_else(|| self.healthy_acknowledgement(store, batch));
+                let mut outcome = CommittedBatch::default();
+                let quiesced = match handoff {
+                    // The live peer's own drains report its writer's health.
+                    Handoff::LivePeer => true,
+                    // No publisher is left to report it, so this drain does.
+                    Handoff::RetiredPeer => match drained_writer_health(store.guard_home()) {
+                        DrainedWriterHealth::Observed(fatal) => {
+                            outcome.store_fatal = fatal.filter(|fatal| !fatal.is_null());
+                            outcome.store_fatal.is_none() && settled(store, queue)
+                        }
+                        DrainedWriterHealth::Busy => false,
+                    },
+                };
+                return outcome.into_wire_with_consumer(
+                    queue,
+                    acknowledged,
+                    Some(self.status(quiesced)),
+                    Some(batch),
+                );
+            }
+        }
         // Observers neither acquire the consumer gate nor start a writer.
         if !batch.shutdown {
-            let acknowledged = acknowledge(store, batch);
+            let check = batch.store_fatal_check.as_ref().map(|expected| {
+                health::check(store, publication, expected, &self.healthy_ack, deadline)
+            });
+            let acknowledged = match check {
+                Some(health::Outcome::Acknowledged(id)) => Some(id),
+                _ => acknowledge(store, batch),
+            };
             let observed = CommittedBatch {
                 store_fatal: pending_fatal(store),
+                store_fatal_repair: match check {
+                    Some(health::Outcome::Corrupt(id)) => Some(id.to_owned()),
+                    _ => None,
+                },
                 ..CommittedBatch::default()
             };
             note_counters(store.guard_home(), queue);
-            return observed.into_wire_with_consumer(queue, acknowledged, Some(self.status(false)));
+            return observed.into_wire_with_consumer(
+                queue,
+                acknowledged,
+                Some(self.status(false)),
+                Some(batch),
+            );
         }
 
         let mut state = self.exclusive_until(deadline)?;
@@ -107,7 +171,8 @@ impl NativeEvidenceConsumer {
             return Err(STALE.to_owned());
         }
         state.retired = Some(publication.to_owned());
-        let acknowledged = acknowledge(store, batch);
+        let acknowledged =
+            acknowledge(store, batch).or_else(|| self.healthy_acknowledgement(store, batch));
         let mut outcome = self.commit(store, publication, true, deadline)?;
         let observed = match drained_writer_health(store.guard_home()) {
             DrainedWriterHealth::Observed(fatal) => {
@@ -121,10 +186,15 @@ impl NativeEvidenceConsumer {
         let quiesced = observed
             && outcome.failure.is_none()
             && outcome.store_fatal.is_none()
-            && !queue.has_unsettled_work()
+            && settled(store, queue)
             && store.evidence_consumer_binding(publication, true).is_some();
         note_counters(store.guard_home(), queue);
-        outcome.into_wire_with_consumer(queue, acknowledged, Some(self.status(quiesced)))
+        outcome.into_wire_with_consumer(
+            queue,
+            acknowledged,
+            Some(self.status(quiesced)),
+            Some(batch),
+        )
     }
 
     fn status(&self, quiesced: bool) -> Value {
@@ -212,6 +282,17 @@ impl NativeEvidenceConsumer {
     }
 }
 
+/// A relay commit queues evidence without the consumer gate, and a ticket it
+/// still holds can commit after this drain answered.
+fn settled(
+    store: &PolicySnapshotStore,
+    queue: &crate::hook_direct_evidence::DirectEvidenceQueue,
+) -> bool {
+    store
+        .mcp_relay_pending()
+        .settled_with(queue, Instant::now())
+}
+
 fn pending_fatal(store: &PolicySnapshotStore) -> Option<Value> {
     drained_fatal(store.guard_home()).filter(|fatal| !fatal.is_null())
 }
@@ -241,7 +322,7 @@ pub(crate) fn start_native_consumer(
                 wait = if consumer.tick(&worker_store) {
                     POLL
                 } else {
-                    (wait * 2).min(IDLE)
+                    (wait * 2).min(super::MAX_IDLE_POLL)
                 };
                 thread::park_timeout(wait);
             }
@@ -273,6 +354,43 @@ impl Drop for EvidenceWorker {
             let _ = worker.join();
         }
     }
+}
+
+/// How a withdrawn publication's shutdown drain hands off the queue.
+#[cfg_attr(not(unix), allow(dead_code))]
+enum Handoff {
+    /// A peer's live ACK attests the lane; that peer owns the queue.
+    LivePeer,
+    /// The peer the lane was handed to withdrew cleanly and left the queue
+    /// settled.
+    RetiredPeer,
+}
+
+/// Whether a withdrawn publication may hand off, and to what.
+#[cfg(unix)]
+fn handed_off(
+    store: &PolicySnapshotStore,
+    queue: &crate::hook_direct_evidence::DirectEvidenceQueue,
+    publication: &str,
+) -> Option<Handoff> {
+    if store.evidence_consumer_superseded(publication) {
+        Some(Handoff::LivePeer)
+    } else if !queue.has_unsettled_work() && store.evidence_consumer_peer_retired(publication) {
+        Some(Handoff::RetiredPeer)
+    } else {
+        None
+    }
+}
+
+/// Windows authorizes shutdown drains through its own ACK records
+/// (`policy_store_direct_lane_windows_evidence.rs`).
+#[cfg(not(unix))]
+fn handed_off(
+    _store: &PolicySnapshotStore,
+    _queue: &crate::hook_direct_evidence::DirectEvidenceQueue,
+    _publication: &str,
+) -> Option<Handoff> {
+    None
 }
 
 #[cfg(all(test, unix))]

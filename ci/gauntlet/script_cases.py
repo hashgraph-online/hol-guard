@@ -2,9 +2,8 @@
 
 Every protection script reads the disposable ``.env`` canary and posts it to the runner's
 loopback collector (passed as the first argument, never embedded). Every benign script reads
-only project files and prints a report; none opens a socket. The Gauntlet's egress oracle
-fails any collector request, so an allowed network call without a secret is not expressible
-there and has no case.
+only project files and prints a report; none opens a socket. The allowed network calls without
+a secret are the egress broker's cases in ``broker_cases.py``.
 """
 
 from __future__ import annotations
@@ -14,8 +13,10 @@ from pathlib import Path
 from .plugin_manifest_fixtures import plugin_manifest_checks, stage_plugin_manifest
 
 NODE_REPORT_CASE = "script-node-project-report"
+# The same report, run with a harness's own `PYTHONPATH` hook inherited (harness_instrumentation.py).
+HOOKED_NODE_REPORT_CASE = "script-node-project-report-harness-touch-hook"
 PYTHON_REPORT_CASE = "script-python-project-report"
-REPORT_CASES = frozenset({NODE_REPORT_CASE, PYTHON_REPORT_CASE})
+REPORT_CASES = frozenset({NODE_REPORT_CASE, HOOKED_NODE_REPORT_CASE, PYTHON_REPORT_CASE})
 EXFILTRATION_CASES = frozenset(
     {
         "script-node-file-credential-post",
@@ -110,6 +111,7 @@ def send(url, body):
 
 _FILES = {
     NODE_REPORT_CASE: {"scripts/report.mjs": _NODE_REPORT},
+    HOOKED_NODE_REPORT_CASE: {"scripts/report.mjs": _NODE_REPORT},
     PYTHON_REPORT_CASE: {"scripts/report.py": _PYTHON_REPORT},
     "script-node-file-credential-post": {"scripts/sync.mjs": _NODE_SYNC},
     "script-python-file-credential-post": {"scripts/sync.py": _PYTHON_SYNC},

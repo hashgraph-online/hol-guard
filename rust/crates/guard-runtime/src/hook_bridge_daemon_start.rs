@@ -19,6 +19,10 @@ use std::time::{Duration, Instant};
 
 use crate::claude_hook_bridge::home_directory;
 use crate::claude_hook_bridge_http::remaining;
+use crate::codex_hook_launch_result::{clean_exit, normalized_kind};
+use crate::daemon_policy_authority::{
+    daemon_pid_matches_command, load_authenticated_daemon_identity,
+};
 use crate::hook_process_spawn::{isolated_hook_environment, run_isolated_hook_process};
 
 #[path = "hook_bridge_daemon_reservation.rs"]
@@ -45,6 +49,33 @@ const START_WAIT: Duration = Duration::from_secs(8);
 const FIRST_POLL: Duration = Duration::from_millis(50);
 const MAX_POLL: Duration = Duration::from_millis(250);
 
+fn published_daemon_is_alive(guard_home: Option<&Path>) -> bool {
+    let Some(home) = guard_home else {
+        return false;
+    };
+    let Some((state, _)) = load_authenticated_daemon_identity(home) else {
+        return false;
+    };
+    let Some(pid) = state
+        .get("pid")
+        .and_then(serde_json::Value::as_i64)
+        .filter(|pid| *pid > 0)
+    else {
+        return false;
+    };
+    if !crate::onefile_extraction_reclaim::pid_alive(pid) {
+        return false;
+    }
+    daemon_pid_matches_command(pid, home)
+}
+
+// Debit identity checks, reservation and environment setup before spawning.
+// The absolute child deadline must leave room for one more daemon request.
+fn start_deadline(now: Instant, deadline: Instant) -> Option<Instant> {
+    let left = deadline.saturating_duration_since(now);
+    (left >= MINIMUM_START).then(|| now + (left - RETRY_RESERVE).min(START_TIMEOUT))
+}
+
 /// Run `command` to start the daemon, inside `deadline`. `true` when a
 /// start is under way: this hook ran the command and it exited zero in
 /// time, or another hook in `guard_home` began one moments ago and this
@@ -61,6 +92,12 @@ pub(crate) fn start_daemon(
     if command.is_empty() || left < MINIMUM_START {
         return false;
     }
+    let failure_kind = normalized_kind(Some(failure_kind));
+    // An overloaded live daemon is busy, not dead: avoid spawning a recovery
+    // subprocess that adds CPU/SQLite contention only to report `kept_running`.
+    if failure_kind == TRANSPORT_FAILURE && published_daemon_is_alive(guard_home) {
+        return true;
+    }
     let Some(home) = home_directory() else {
         return false;
     };
@@ -75,24 +112,27 @@ pub(crate) fn start_daemon(
         .collect();
     let mut environment = start_environment(&source);
     environment.insert(FAILURE_KIND_ENV.to_owned(), failure_kind.to_owned());
-    let timeout = (left - RETRY_RESERVE).min(START_TIMEOUT);
-    // An absolute deadline overrides the timeout, so pass the start's own
-    // deadline: the hook's would let the start eat the retry reserve.
-    let start_deadline = (Instant::now() + timeout).min(deadline);
+    let now = Instant::now();
+    let Some(stop) = start_deadline(now, deadline) else {
+        reserved.release();
+        return false;
+    };
     let result = run_isolated_hook_process(
         command,
         "",
         &home,
         &environment,
-        Some(timeout.as_secs_f64()),
+        Some((stop - now).as_secs_f64()),
         None,
         None,
-        Some(start_deadline),
+        Some(stop),
     );
-    let started = result.returncode == Some(0)
-        && !result.timed_out
-        && !result.output_limit_exceeded
-        && !result.containment_failed;
+    let started = clean_exit(
+        result.returncode == Some(0),
+        result.output_limit_exceeded,
+        result.timed_out,
+        result.containment_failed,
+    );
     if !started {
         // Nothing is coming up, so the next hook starts rather than waiting
         // out a reservation whose start is already over.
@@ -151,6 +191,23 @@ pub(crate) fn await_daemon<T>(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setup_cannot_renew_the_hook_budget_or_consume_the_retry() {
+        let now = Instant::now();
+        let deadline = now + START_TIMEOUT + RETRY_RESERVE + Duration::from_secs(2);
+        assert_eq!(start_deadline(now, deadline), Some(now + START_TIMEOUT));
+        let late = deadline - MINIMUM_START;
+        assert_eq!(
+            start_deadline(late, deadline),
+            Some(deadline - RETRY_RESERVE)
+        );
+        assert_eq!(
+            start_deadline(late + Duration::from_millis(1), deadline),
+            None
+        );
+        assert_eq!(start_deadline(deadline, deadline), None);
+    }
 
     fn shell(script: &str) -> Vec<String> {
         vec!["/bin/sh".to_owned(), "-c".to_owned(), script.to_owned()]

@@ -310,6 +310,11 @@ fn navigates_to_script(arguments: &Value) -> bool {
     })
 }
 
+/// Every risk category name this module can return, in bit order.
+pub fn risk_category_names() -> &'static [&'static str] {
+    &NAMES
+}
+
 pub fn evaluate_tool_risk(
     artifact: &BrowserMcpArtifactV1,
     arguments: &Value,
@@ -410,6 +415,7 @@ pub fn evaluate_tool_risk(
     if mismatch_schema & (COMMAND | DESTRUCTIVE | NETWORK) != 0 && !dangerous_name {
         bits |= 1 << 6;
     }
+    let step_kind = browser.as_ref().and_then(|browser| browser.step_kind);
     if let Some(browser) = browser {
         if arg & FILESYSTEM == 0 && description_bits & FILESYSTEM == 0 {
             bits &= !FILESYSTEM;
@@ -448,6 +454,10 @@ pub fn evaluate_tool_risk(
         if bits & (1 << index) != 0 {
             categories.push((*name).to_owned());
         }
+    }
+    // The bitset is full, so the step kind (PRD B3) is added by name.
+    if step_kind.is_some() {
+        categories.push(crate::browser_step_kind::HIGH_STAKES_STEP_CATEGORY.to_owned());
     }
     Ok(categories)
 }

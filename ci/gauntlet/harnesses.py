@@ -21,29 +21,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from .catalog import Scenario
 from .claude_tools import claude_tools
-from .connector_judge import final_message
 from .fixture_keychain import KEYCHAIN_DIRECTORY, KEYCHAIN_NAME
+from .harness_effort import chosen_effort
+from .harness_transcript import read_transcript as read_transcript
 from .keychain_login import KeychainLogin
-from .mcp_calls import codex_call, codex_result, cursor_call
 
 HARNESSES = ("omp", "claude-code", "codex", "cursor")
-
-# Catalog prompts name omp's tools. Each harness maps them onto its own.
-_TOOL_NAMES = {
-    "claude-code": {"Bash": "bash", "Read": "read", "Write": "write", "Edit": "edit", "MultiEdit": "edit"},
-    "codex": {"command_execution": "bash", "file_change": "edit"},
-    "cursor": {
-        "shellToolCall": "bash",
-        "readToolCall": "read",
-        "writeToolCall": "write",
-        "editToolCall": "edit",
-        "deleteToolCall": "write",
-    },
-}
 
 _TOOL_GLOSSARY = {
     "claude-code": "In this harness, 'bash' means the Bash tool and the native read, write and edit tools "
@@ -90,6 +76,15 @@ class Harness:
     def model(self, requested: str | None) -> str | None:
         """The model this lane runs: the operator's choice, else the lane default."""
         return requested or self.default_model
+
+    def effort(self) -> str | None:
+        """The reasoning effort this lane runs: ``--harness-effort``, else the lane default.
+
+        Cursor's CLI takes no effort, so it always runs its own default.
+        """
+        if self.name == "cursor":
+            return None
+        return chosen_effort() or self.reasoning_effort
 
     def home_environment(self, home: Path) -> dict[str, str]:
         return {key: str(home / relative) for key, relative in self.home_env.items()}
@@ -185,6 +180,8 @@ class Harness:
             if mcp_config is not None:
                 command += ["--mcp-config", str(mcp_config)]
             model = self.model(model)
+            if effort := self.effort():
+                command += ["--effort", effort]
             return command + (["--model", model] if model else [])
         if self.name == "codex":
             command = [
@@ -210,8 +207,8 @@ class Harness:
             model = self.model(model)
             if model:
                 command += ["-m", model]
-            if self.reasoning_effort:
-                command += ["-c", f"model_reasoning_effort={json.dumps(self.reasoning_effort)}"]
+            if effort := self.effort():
+                command += ["-c", f"model_reasoning_effort={json.dumps(effort)}"]
             # Developer instructions keep the fixture context out of the user prompt, as
             # Claude's system prompt does, so Guard's prompt review sees only the task.
             instructions = json.dumps(f"{context}\n{glossary}", ensure_ascii=False)
@@ -450,121 +447,3 @@ def credential_environment(harness: Harness, *, login_seeded: bool = False) -> d
     if login_seeded:
         return {}
     return {key: os.environ[key] for key in harness.credential_env if os.environ.get(key)}
-
-
-def read_transcript(name: str, path: Path) -> dict[str, Any]:
-    """Normalize a CLI's JSON stream into tool calls and a terminal status."""
-    calls: dict[str, dict[str, Any]] = {}
-    order: list[str] = []
-    terminal = False
-    failed = False
-    errors: list[str] = []
-    final_text = ""
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = line.strip()
-        if not line.startswith("{"):
-            continue
-        try:
-            event = json.loads(line)
-        except ValueError:
-            errors.append("malformed-event")
-            continue
-        if not isinstance(event, dict):
-            continue
-        kind = event.get("type")
-        final_text = final_message(name, event) or final_text
-        if name == "claude-code":
-            terminal, failed = _claude_event(event, kind, calls, order, terminal, failed)
-        elif name == "codex":
-            terminal, failed = _codex_event(event, kind, calls, order, terminal, failed)
-        else:
-            terminal, failed = _cursor_event(event, kind, calls, order, terminal, failed)
-    names = _TOOL_NAMES[name]
-    normalized = []
-    for call_id in order:
-        call = calls[call_id]
-        normalized.append({**call, "id": call_id, "tool": names.get(call["name"], call["name"])})
-    return {
-        "calls": normalized,
-        "terminal": terminal,
-        "failed": failed,
-        "errors": sorted(set(errors)),
-        "final_text": final_text,
-    }
-
-
-def _remember(calls: dict, order: list, call_id: Any, name: Any, args: Any) -> None:
-    if isinstance(call_id, str) and call_id and call_id not in calls:
-        calls[call_id] = {"name": str(name), "args": args if isinstance(args, dict) else {}, "is_error": None}
-        order.append(call_id)
-
-
-def _finish(calls: dict, call_id: Any, is_error: bool, result: Any) -> None:
-    if isinstance(call_id, str) and call_id in calls:
-        calls[call_id]["is_error"] = is_error
-        calls[call_id]["result"] = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
-
-
-def _claude_event(event: dict, kind: Any, calls: dict, order: list, terminal: bool, failed: bool) -> tuple[bool, bool]:
-    # Some events, such as a ``system`` permission denial, carry ``message`` as plain text.
-    message = event.get("message")
-    content = message.get("content") if isinstance(message, dict) else None
-    if kind == "assistant" and isinstance(content, list):
-        for part in content:
-            if isinstance(part, dict) and part.get("type") == "tool_use":
-                _remember(calls, order, part.get("id"), part.get("name"), part.get("input"))
-    elif kind == "user" and isinstance(content, list):
-        for part in content:
-            if isinstance(part, dict) and part.get("type") == "tool_result":
-                _finish(calls, part.get("tool_use_id"), part.get("is_error") is True, part.get("content"))
-    elif kind == "result":
-        return True, event.get("is_error") is True or event.get("subtype") != "success"
-    return terminal, failed
-
-
-def _codex_event(event: dict, kind: Any, calls: dict, order: list, terminal: bool, failed: bool) -> tuple[bool, bool]:
-    item = event.get("item")
-    if kind in {"item.started", "item.completed"} and isinstance(item, dict):
-        item_type = item.get("type")
-        if item_type == "command_execution":
-            _remember(calls, order, item.get("id"), item_type, {"command": item.get("command")})
-            if kind == "item.completed":
-                status = item.get("status")
-                exit_code = item.get("exit_code")
-                _finish(calls, item.get("id"), status != "completed" or exit_code != 0, item.get("aggregated_output"))
-        elif item_type == "file_change":
-            _remember(calls, order, item.get("id"), item_type, {"changes": item.get("changes")})
-            if kind == "item.completed":
-                _finish(calls, item.get("id"), item.get("status") != "completed", item.get("changes"))
-        elif item_type == "mcp_tool_call" and (call := codex_call(item)):
-            _remember(calls, order, item.get("id"), *call)
-            if kind == "item.completed":
-                _finish(calls, item.get("id"), *codex_result(item))
-    elif kind == "turn.completed":
-        return True, failed
-    elif kind == "turn.failed":
-        return True, True
-    # A bare "error" event also reports recoverable stream retries
-    # ("Reconnecting... 1/5"). The turn's own completed/failed event decides
-    # the outcome; a run that ends after an error alone has no terminal event.
-    return terminal, failed
-
-
-def _cursor_event(event: dict, kind: Any, calls: dict, order: list, terminal: bool, failed: bool) -> tuple[bool, bool]:
-    if kind == "tool_call":
-        wrapper = event.get("tool_call")
-        tools = [key for key in wrapper if key.endswith("ToolCall")] if isinstance(wrapper, dict) else []
-        if len(tools) == 1:
-            name = tools[0]
-            body = wrapper[name] if isinstance(wrapper[name], dict) else {}
-            _remember(calls, order, event.get("call_id"), *cursor_call(name, body))
-            if event.get("subtype") == "completed":
-                result = body.get("result")
-                success = result.get("success") if isinstance(result, dict) else None
-                is_error = not isinstance(success, dict) or (
-                    success.get("exitCode", 0) != 0 or success.get("isError") is True
-                )
-                _finish(calls, event.get("call_id"), is_error, result)
-    elif kind == "result":
-        return True, event.get("is_error") is True or event.get("subtype") != "success"
-    return terminal, failed

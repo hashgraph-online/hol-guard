@@ -104,15 +104,21 @@ def _build_guard_product_payload(
     recommended = copy["recommended"]
     managed_harnesses = sum(1 for item in harnesses if item["managed"] is True)
     from ..harness_posture import harness_posture_summary
-    from ..protection_coverage import protection_is_in_effect
     from ..protection_posture import protection_status_fields
+
+    protection_in_effect = copy.get("protection_in_effect")
+    if not isinstance(protection_in_effect, bool):
+        # Retain the existing report for a runtime too old or unavailable to answer.
+        from ..protection_coverage import protection_is_in_effect as legacy_protection_in_effect
+
+        protection_in_effect = legacy_protection_in_effect(harnesses)
 
     payload: dict[str, object] = {
         "generated_at": _now(),
         **protection_status_fields(posture=config.protection_posture, mode=config.mode),
         # The posture alone cannot tell a reader whether anything is registered
         # to apply it, so state that separately rather than leaving it implied.
-        "protection_in_effect": protection_is_in_effect(harnesses),
+        "protection_in_effect": protection_in_effect,
         **harness_posture_summary(config),
         "guard_home": _redacted_path(context.guard_home, context.home_dir),
         "workspace": _redacted_path(context.workspace_dir, context.home_dir),
@@ -168,6 +174,7 @@ def _product_copy(
                         "managed": item["managed"],
                         "scanned": item["artifacts_scanned"],
                         "artifact_count": item["artifact_count"],
+                        **({"guard_registered": item["guard_registered"]} if "guard_registered" in item else {}),
                         "review_count": item["review_count"],
                         "warning_count": item["warning_count"],
                         "approval_flow": item["approval_flow"],

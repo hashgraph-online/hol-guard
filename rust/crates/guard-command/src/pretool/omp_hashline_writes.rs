@@ -63,6 +63,7 @@ fn unbracket_envelope_markers(line: &str) -> &str {
 /// What the proof concluded about a hashline edit.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum HashlineEdit {
+    SessionNote,
     /// Every target is an ordinary workspace or worktree file.
     Routine,
     /// Every target is ordinary or names a path that does not exist, and at
@@ -197,6 +198,11 @@ fn header_path(line: &str) -> Option<(&str, bool)> {
     // `Update File:` noise Oh My Pi deletes.
     let path = path.trim();
     let path = strip_noise(path);
+    // `local://<name>` is the one scheme kept: a file in the session's own
+    // scratch root (see `evaluate_hashline_edit`).
+    if super::generic::local_scratch_file(path) {
+        return Some((path, tagged));
+    }
     // Oh My Pi unquotes paths before opening them, and a scheme names another
     // location, so only a path it would open as written is reported. It
     // opens a leading `~/` under the home folder, and shows paths that way,
@@ -230,6 +236,11 @@ pub(super) fn evaluate_hashline_edit(
     let targets = hashline_targets(input)?;
     let mut missing: Option<&str> = None;
     for (written, tagged) in &targets {
+        // Only the session proof can authorize a scratch edit. Never let
+        // the workspace fallback turn a failed proof into an allow.
+        if super::generic::local_scratch_file(written) {
+            return None;
+        }
         let target = &match written.strip_prefix("~/") {
             Some(rest) => Path::new(home_dir?).join(rest).to_str()?.to_owned(),
             None => written.clone(),
@@ -253,7 +264,7 @@ pub(super) fn evaluate_hashline_edit(
             continue;
         }
         if super::safe_writes::bounded_structured_file_write_target(target, home_dir, cwd)
-            && !super::apply_patch_writes::protected_target(target, &workspace, cwd)
+            && !super::apply_patch_writes::protected_target(target, &workspace, home_dir, cwd)
         {
             continue;
         }
@@ -319,8 +330,25 @@ fn unreadable_header(input: &str) -> Option<String> {
 /// mean another tool, such as a path they meant to read or a command they
 /// meant to run, so the call cannot change a file. Only `input` and a numeric
 /// `timeout` may be present.
+/// Oh My Pi labels every tool call it makes with a short intent string `i`
+/// ("Adding tests for the parser"). The label is shown to the user and never
+/// reaches the tool, so an edit carrying it changes the same files as the
+/// edit without it.
+pub(super) fn intent_label(key: &str, value: &serde_json::Value) -> bool {
+    key == "i" && value.is_string()
+}
+
+/// The edit's own keys, with any intent label set aside.
+pub(super) fn edit_keys(
+    input: &serde_json::Map<String, serde_json::Value>,
+) -> impl Iterator<Item = (&String, &serde_json::Value)> {
+    input
+        .iter()
+        .filter(|(key, value)| !intent_label(key, value))
+}
+
 pub(super) fn headerless_edit(input: &serde_json::Map<String, serde_json::Value>) -> bool {
-    let keys = input.iter().all(|(key, value)| match key.as_str() {
+    let keys = edit_keys(input).all(|(key, value)| match key.as_str() {
         "input" => value.is_string(),
         "timeout" => value.is_number(),
         _ => false,

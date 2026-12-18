@@ -1,0 +1,40 @@
+[package]
+name = "guard-egress-broker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+base64.workspace = true
+flate2 = { version = "1.1.9", default-features = false, features = ["rust_backend"] }
+guard-contracts = { path = "../guard-contracts" }
+getrandom.workspace = true
+hex.workspace = true
+hmac.workspace = true
+idna.workspace = true
+# The box-local certificate authority and the TLS it terminates. Same pins as
+# guard-command and guard-provider-integrations, so no second TLS stack.
+rcgen = { version = "=0.13.2", default-features = false, features = ["crypto", "ring"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+# PostgreSQL prepares a SCRAM password with SASLprep; libpq and the Rust
+# postgres client use this crate for the same step.
+stringprep = "=0.1.5"
+time.workspace = true
+url = "=2.5.9"
+webpki-roots = "=1.0.10"
+zeroize = "1.9.0"
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+nix = { workspace = true, features = ["user"] }
+
+[dev-dependencies]
+tempfile = "3.10"
+
+[lints]
+workspace = true

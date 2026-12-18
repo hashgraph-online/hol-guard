@@ -142,7 +142,35 @@ pub(super) fn roots_proven(roots: &[&str], globs: &[&str], context: ReadContext<
         .then(|| SearchFilter::from_rg_inclusions(globs))
         .flatten();
     let roots = if roots.is_empty() { &["."][..] } else { roots };
-    roots.iter().all(|root| {
+    let proven = |path: &Path| {
+        // A path-shaped -g glob is matched from rg's working directory,
+        // not from an explicit path operand such as src/. Reusing the
+        // search root as its match base could hide a re-included secret.
+        let at_cwd = context.cwd.is_some_and(|cwd| {
+            match (std::fs::canonicalize(path), std::fs::canonicalize(cwd)) {
+                (Ok(root), Ok(cwd)) => root == cwd,
+                _ => false,
+            }
+        });
+        let narrowing = selected
+            .as_ref()
+            .filter(|filter| !filter.is_path_shaped() || at_cwd);
+        no_hidden_whitelist(path, narrowing, context)
+    };
+    let mut every_root_can_vanish = true;
+    let each_root = roots.iter().all(|root| {
+        // The shell expands a glob root before rg starts, so rg walks only
+        // what it matched: `__tests__/unit-*` hands rg those files, not the
+        // rest of `__tests__`. A match that is a file has no walk.
+        if root.contains(['*', '?', '[']) {
+            if let Some((matches, can_vanish)) = tree::glob_root_matches(root, context) {
+                every_root_can_vanish &= can_vanish;
+                return matches.iter().all(|path| proven(path));
+            }
+            // A glob the expansion refused may still match nothing.
+        } else {
+            every_root_can_vanish = false;
+        }
         let prefix: Vec<&str> = root
             .split('/')
             .take_while(|part| !part.contains(['*', '?', '[', '{']))
@@ -152,22 +180,13 @@ pub(super) fn roots_proven(roots: &[&str], globs: &[&str], context: ReadContext<
             prefix if prefix.is_empty() => ".".to_owned(),
             prefix => prefix,
         };
-        tree::expanded_operand(&prefix, context).is_some_and(|path| {
-            // A path-shaped -g glob is matched from rg's working directory,
-            // not from an explicit path operand such as src/. Reusing the
-            // search root as its match base could hide a re-included secret.
-            let at_cwd = context.cwd.is_some_and(|cwd| {
-                match (std::fs::canonicalize(&path), std::fs::canonicalize(cwd)) {
-                    (Ok(root), Ok(cwd)) => root == cwd,
-                    _ => false,
-                }
-            });
-            let narrowing = selected
-                .as_ref()
-                .filter(|filter| !filter.is_path_shaped() || at_cwd);
-            no_hidden_whitelist(&path, narrowing, context)
-        })
-    })
+        tree::expanded_operand(&prefix, context).is_some_and(|path| proven(&path))
+    });
+    // Under `nullglob` a glob the shell matches nothing for is dropped. When
+    // every root can go, rg is left with none and searches its cwd.
+    each_root
+        && (!every_root_can_vanish
+            || tree::expanded_operand(".", context).is_some_and(|cwd| proven(&cwd)))
 }
 
 #[path = "rg_whitelist_globs.rs"]

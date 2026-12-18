@@ -14,6 +14,7 @@ import stat
 import threading
 import time
 from pathlib import Path
+from typing import TypedDict
 
 from .codex_hook_launch_runtime import BoundedHookProcessResult, run_isolated_hook_process
 from .group_write_trust import trusted_owner_and_mode as _trusted_owner_and_mode
@@ -201,6 +202,15 @@ def _isolated_environment_with(keys: tuple[str, ...]) -> dict[str, str]:
     return environment
 
 
+class _BoundedInputOptions(TypedDict, total=False):
+    bounded_input: bool
+    deadline_monotonic: float
+
+
+class _BoundedDeadlineOptions(TypedDict, total=False):
+    bounded_input_deadline: float
+
+
 def _run_native_process_result(
     path: Path,
     args: tuple[str, ...],
@@ -212,6 +222,7 @@ def _run_native_process_result(
     allow_windows_breakaway: bool = False,
     windows_kill_on_job_close: bool = True,
     environment_keys: tuple[str, ...] = (),
+    bounded_input_deadline: float | None = None,
 ) -> BoundedHookProcessResult:
     """Run one bounded native invocation and keep its whole result.
 
@@ -222,6 +233,9 @@ def _run_native_process_result(
     key and a directory it could not create.
     """
 
+    bounded_options: _BoundedInputOptions = {}
+    if bounded_input_deadline is not None:
+        bounded_options = {"bounded_input": True, "deadline_monotonic": bounded_input_deadline}
     return run_isolated_hook_process(
         (str(path), *args),
         input_text=input_text,
@@ -235,6 +249,7 @@ def _run_native_process_result(
         # The binary being run is the launcher: it is already identity-checked,
         # and asking for the current runtime here would probe it through itself.
         launcher=path,
+        **bounded_options,
     )
 
 
@@ -249,7 +264,11 @@ def _run_native_process(
     allow_windows_breakaway: bool = False,
     windows_kill_on_job_close: bool = True,
     environment_keys: tuple[str, ...] = (),
+    bounded_input_deadline: float | None = None,
 ) -> str | None:
+    bounded_options: _BoundedDeadlineOptions = (
+        {} if bounded_input_deadline is None else {"bounded_input_deadline": bounded_input_deadline}
+    )
     result = _run_native_process_result(
         path,
         args,
@@ -260,6 +279,7 @@ def _run_native_process(
         windows_kill_on_job_close=windows_kill_on_job_close,
         stop_event=stop_event,
         environment_keys=environment_keys,
+        **bounded_options,
     )
     if result.returncode != 0 or result.timed_out or result.output_limit_exceeded or result.containment_failed:
         return None
@@ -295,6 +315,7 @@ def _capabilities_for_identity(
     sha256: str,
     *,
     deadline_monotonic: float | None = None,
+    backoff_on_probe_failure: bool = True,
 ) -> NativeRuntimeCapabilities | None:
     key = (path, size, mtime_ns, sha256)
     now = time.monotonic()
@@ -336,7 +357,7 @@ def _capabilities_for_identity(
                 _capabilities_cache.pop(next(iter(_capabilities_cache)))
             _capabilities_cache[key] = capabilities
             _capabilities_retry_after.pop(key, None)
-        else:
+        elif backoff_on_probe_failure:
             _capabilities_retry_after[key] = time.monotonic() + _CAPABILITIES_RETRY_BACKOFF_SECONDS
     return capabilities
 
@@ -362,7 +383,12 @@ def _status_request_key(candidates: tuple[Path, ...]) -> tuple[str, tuple[str, .
     return native_mode(), tuple(str(candidate) for candidate in candidates)
 
 
-def native_runtime_status(*, deadline_monotonic: float | None = None) -> NativeRuntimeStatus:
+def native_runtime_status(
+    *,
+    deadline_monotonic: float | None = None,
+    backoff_on_probe_failure: bool = True,
+    cached_only: bool = False,
+) -> NativeRuntimeStatus:
     preferred = preferred_key = None
     if native_mode() == "force":
         preferred = primary_candidates("force", os.environ.get(_NATIVE_BINARY_ENV), _bundled_runtime_candidate())
@@ -401,8 +427,12 @@ def native_runtime_status(*, deadline_monotonic: float | None = None) -> NativeR
     if not expired and (process := process_status(key, candidates)) is not None:
         remember_scoped_status(key, process)
         return process
+    if cached_only:
+        return NativeRuntimeStatus(mode=native_mode(), available=False, compatible=False, reason="native_unavailable")
     before = process_snapshot(candidates)
-    status = _compute_runtime_status(candidates, deadline_monotonic=deadline_monotonic)
+    status = _compute_runtime_status(
+        candidates, deadline_monotonic=deadline_monotonic, backoff_on_probe_failure=backoff_on_probe_failure
+    )
     remember_scoped_status(key, status)
     remember_process_status(key, status, before)
     if (
@@ -430,6 +460,7 @@ def _compute_runtime_status(
     candidates: tuple[Path, ...],
     *,
     deadline_monotonic: float | None = None,
+    backoff_on_probe_failure: bool = True,
 ) -> NativeRuntimeStatus:
     mode = native_mode()
     for candidate in candidates:
@@ -456,6 +487,7 @@ def _compute_runtime_status(
             identity.mtime_ns,
             identity.sha256,
             deadline_monotonic=deadline_monotonic,
+            backoff_on_probe_failure=backoff_on_probe_failure,
         )
         if capabilities is None:
             continue

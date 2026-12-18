@@ -16,26 +16,29 @@ from ..ecosystems.mcp import is_registry_mcp_manifest
 from ..models import CheckResult, Finding, Severity
 from ..path_support import (
     LICENSE_FILENAMES,
+    SECURITY_SCAN_EXCLUDED_DIRS,
     path_entry_exists,
     read_text_file_within_root,
     resolves_within_root,
 )
 from .mcp_credential_paths import check_mcp_credential_paths
+from .security_approval_defaults import RISKY_APPROVAL_PATTERNS, is_sandbox_mode_type_alias
+from .security_archives import ArchiveCoverage, exclude_binary
 from .security_binaries import UninspectedBinary, inspect_packaged_binary, uninspected_binary_check
 from .security_failures import ScanInputUnreadableError, unreadable_scan_input_failure
 from .security_secret_patterns import (
     DOCUMENTATION_EXTS,
     SECRET_PATTERNS,
     SecretPattern,
+    _documented_step_spans,
     _field_name_map_spans,
     _is_generated_token_expression,
     _is_symbolic_reference_literal,
     _python_symbolic_reference_spans,
     _screen_route_map_spans,
+    _token_union_spans,
 )
 from .security_shell_reads import ShellCredentialRead, _runtime_credential_findings, _shell_credential_reads
-
-EXCLUDED_DIRS = {"node_modules", ".git", "dist", ".next", "coverage", ".turbo", "__pycache__", ".venv", "venv"}
 
 EXAMPLE_PATH_HINTS = {
     "docs",
@@ -102,29 +105,6 @@ MAX_SECRET_MATCHES_PER_FILE = 10_000
 MAX_SCAN_DEPTH = 64
 MAX_UNINSPECTED_BINARIES = 64
 
-BINARY_EXTS = {
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".gif",
-    ".ico",
-    ".webp",
-    ".woff",
-    ".woff2",
-    ".ttf",
-    ".eot",
-    ".otf",
-    ".zip",
-    ".tar",
-    ".gz",
-    ".7z",
-    ".rar",
-    ".wasm",
-    ".pyc",
-    ".so",
-    ".dylib",
-}
-
 DANGEROUS_MCP_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"rm\s+-rf"),
     re.compile(r"\bsudo\b"),
@@ -137,11 +117,6 @@ DANGEROUS_MCP_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"cmd\s*/c", re.I),
 ]
 
-RISKY_APPROVAL_PATTERNS: list[re.Pattern[str]] = [
-    re.compile(r"danger-full-access"),
-    re.compile(r'approval[_ -]?policy["\']?\s*[:=]\s*["\']never["\']', re.I),
-    re.compile(r'approvalMode["\']?\s*[:=]\s*["\']bypass["\']', re.I),
-]
 # Markdown can name a risky value without setting it, as a rule or a changelog
 # does: "sandbox `danger-full-access`". Only a bare value alone in an inline code
 # span, outside fenced and indented code and not after an assignment or a flag,
@@ -212,6 +187,7 @@ def _scan_all_files(
     plugin_dir: Path,
     files: tuple[Path, ...] | None = None,
     uninspected: list[UninspectedBinary] | None = None,
+    archives: ArchiveCoverage | None = None,
 ) -> list[Path]:
     """Recursively find all files, skipping excluded dirs.
 
@@ -221,13 +197,14 @@ def _scan_all_files(
     """
     if files is not None:
         discovered = []
+        seen_archives: set[Path] = set()
         try:
             for path in files:
                 metadata = path.lstat()
-                if (
-                    stat.S_ISREG(metadata.st_mode)
-                    and path.suffix.lower() not in BINARY_EXTS
-                    and resolves_within_root(plugin_dir, path, require_exists=True)
+                if not stat.S_ISREG(metadata.st_mode):
+                    continue
+                if not exclude_binary(plugin_dir, path, archives, seen_archives) and resolves_within_root(
+                    plugin_dir, path, require_exists=True
                 ):
                     discovered.append(path.resolve(strict=True))
         except OSError as error:
@@ -251,13 +228,15 @@ def _scan_all_files(
             depth = len(current.relative_to(resolved_root).parts)
             if depth > MAX_SCAN_DEPTH:
                 raise ScanBudgetExceededError(f"directory depth exceeded {MAX_SCAN_DEPTH}")
-            dirs[:] = sorted(name for name in dirs if name not in EXCLUDED_DIRS and not (current / name).is_symlink())
+            dirs[:] = sorted(
+                name for name in dirs if name not in SECURITY_SCAN_EXCLUDED_DIRS and not (current / name).is_symlink()
+            )
             entries_seen += len(dirs) + len(names)
             if entries_seen > MAX_SCAN_ENTRIES:
                 raise ScanBudgetExceededError(f"filesystem entries exceeded {MAX_SCAN_ENTRIES}")
             for name in sorted(names):
                 path = current / name
-                if path.is_symlink() or not path.is_file() or path.suffix.lower() in BINARY_EXTS:
+                if path.is_symlink() or not path.is_file() or exclude_binary(resolved_root, path, archives):
                     continue
                 if not resolves_within_root(resolved_root, path, require_exists=True):
                     continue
@@ -592,7 +571,12 @@ def _first_hardcoded_secret_line(
     reads = _shell_credential_reads(relative_path, content) if shell_reads is None else shell_reads
     shell_read_spans = tuple(read.span for read in reads)
     field_name_spans = tuple(
-        sorted(_field_name_map_spans(relative_path, content) + _screen_route_map_spans(relative_path, content))
+        sorted(
+            _field_name_map_spans(relative_path, content)
+            + _screen_route_map_spans(relative_path, content)
+            + _token_union_spans(relative_path, content)
+            + _documented_step_spans(relative_path, content)
+        )
     )
     first_line = _first_private_key_line(relative_path, content, lines=lines, offsets=offsets)
     first_offset: int | None = None
@@ -644,6 +628,7 @@ def _resource_budget_failure(name: str, *, max_points: int, reason: str) -> Chec
         points=0,
         max_points=max_points,
         message=f"Security analysis incomplete: {reason}.",
+        completed=False,
         findings=(
             Finding(
                 rule_id="SCAN_RESOURCE_BUDGET_EXCEEDED",
@@ -727,7 +712,12 @@ def check_license(plugin_dir: Path) -> CheckResult:
         return CheckResult(name="LICENSE found", passed=True, points=3, max_points=3, message="LICENSE found")
     except OSError:
         return CheckResult(
-            name="LICENSE found", passed=False, points=0, max_points=3, message="LICENSE exists but could not be read"
+            name="LICENSE found",
+            passed=False,
+            points=0,
+            max_points=3,
+            message="LICENSE exists but could not be read",
+            completed=False,
         )
 
 
@@ -736,11 +726,12 @@ def _check_no_hardcoded_secrets(
     files: tuple[Path, ...] | None,
     runtime_findings: list[Finding],
     uninspected: list[UninspectedBinary],
+    archives: ArchiveCoverage | None = None,
 ) -> CheckResult:
     findings: list[tuple[str, int]] = []
     resolved_plugin_dir = plugin_dir.resolve()
     try:
-        for fpath in _scan_all_files(resolved_plugin_dir, files, uninspected):
+        for fpath in _scan_all_files(resolved_plugin_dir, files, uninspected, archives):
             relative_path = fpath.relative_to(resolved_plugin_dir)
             try:
                 content = read_text_file_within_root(
@@ -808,11 +799,12 @@ def check_credential_access(
     files: tuple[Path, ...] | None = None,
     *,
     uninspected: list[UninspectedBinary] | None = None,
+    archives: ArchiveCoverage | None = None,
 ) -> tuple[CheckResult, CheckResult]:
     """Scan once and keep literal scoring separate from advisory capabilities."""
     runtime_findings: list[Finding] = []
     skipped = uninspected if uninspected is not None else []
-    literal_check = _check_no_hardcoded_secrets(plugin_dir, files, runtime_findings, skipped)
+    literal_check = _check_no_hardcoded_secrets(plugin_dir, files, runtime_findings, skipped, archives)
     complete = all(finding.rule_id == "HARDCODED_SECRET" for finding in literal_check.findings)
     if not complete:
         skipped.clear()
@@ -828,11 +820,18 @@ def check_credential_access(
         max_points=0,
         message=message if complete else f"Runtime credential review incomplete: {literal_check.message}",
         findings=tuple(runtime_findings),
+        completed=complete,
     )
 
 
 def check_no_hardcoded_secrets(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> CheckResult:
     return check_credential_access(plugin_dir, files)[0]
+
+
+def _mcp_config_display_path(plugin_dir: Path, mcp_path: Path) -> str:
+    absolute_path = mcp_path.absolute()
+    root = plugin_dir.absolute()
+    return absolute_path.relative_to(root).as_posix() if absolute_path.is_relative_to(root) else mcp_path.name
 
 
 def check_no_dangerous_mcp(plugin_dir: Path, mcp_config_path: Path | None = None) -> CheckResult:
@@ -868,7 +867,7 @@ def check_no_dangerous_mcp(plugin_dir: Path, mcp_config_path: Path | None = None
                     title="MCP configuration could not be safely read",
                     description="The MCP configuration is not a bounded regular file inside the plugin.",
                     remediation=f"Keep {config_name} as a regular file inside the repository.",
-                    file_path=config_name,
+                    file_path=_mcp_config_display_path(plugin_dir, mcp_path),
                 ),
             ),
         )
@@ -898,7 +897,7 @@ def check_no_dangerous_mcp(plugin_dir: Path, mcp_config_path: Path | None = None
                 title="Dangerous MCP command pattern detected",
                 description=f'The MCP configuration matches the risky pattern "{pattern}".',
                 remediation="Remove destructive commands and require explicit user approval before high-risk actions.",
-                file_path=config_name,
+                file_path=_mcp_config_display_path(plugin_dir, mcp_path),
             )
             for pattern in found
         ),
@@ -1014,12 +1013,16 @@ def check_mcp_transport_security(plugin_dir: Path, mcp_config_path: Path | None 
                     title="MCP configuration is not valid JSON",
                     description=f"The {config_name} file exists but could not be parsed.",
                     remediation=f"Fix the {config_name} syntax so transport settings can be validated.",
-                    file_path=config_name,
+                    file_path=_mcp_config_display_path(plugin_dir, mcp_path),
                 ),
             ),
         )
 
     urls = _extract_mcp_urls(payload, registry=config_name == "server.json")
+    return check_mcp_transport_urls(urls, _mcp_config_display_path(plugin_dir, mcp_path))
+
+
+def check_mcp_transport_urls(urls: list[str], file_path: str) -> CheckResult:
     if not urls:
         return CheckResult(
             name="MCP remote transports are hardened",
@@ -1069,7 +1072,7 @@ def check_mcp_transport_security(plugin_dir: Path, mcp_config_path: Path | None 
                 title="MCP remote transport uses an insecure URL",
                 description=f"Remote endpoint declaration {index} requires a valid HTTPS or loopback HTTP URL.",
                 remediation="Use HTTPS and keep credentials out of URLs. Reserve HTTP for localhost.",
-                file_path=config_name,
+                file_path=file_path,
             )
             for index in issues
         ),
@@ -1193,7 +1196,7 @@ def _markdown_code_lines(lines: list[str]) -> list[bool]:
 def _has_risky_approval_default(relative_path: Path, content: str, *, declared: bool = False) -> bool:
     """Whether the file sets a risky approval or sandbox default.
 
-    Documentation may name a value in an inline code span without setting it.
+    Documentation may name a value in an inline code span or a sandbox mode type alias.
     A file an ecosystem declares as package content (``declared``), an agent
     instruction file, and every non-Markdown file are matched as before.
     """
@@ -1212,6 +1215,8 @@ def _has_risky_approval_default(relative_path: Path, content: str, *, declared: 
         for match in pattern.finditer(content):
             index = bisect.bisect_right(line_starts, match.start()) - 1
             line_start = line_starts[index]
+            if code_lines[index] and is_sandbox_mode_type_alias(MARKDOWN_BLOCKQUOTE_PREFIX_RE.sub("", lines[index])):
+                continue
             if "\n" in match.group(0) or code_lines[index]:
                 return True
             if not _is_documented_approval_value(lines[index], match.start() - line_start, match.end() - line_start):
@@ -1259,7 +1264,10 @@ def check_no_approval_bypass_defaults(
     try:
         for file_path in _scan_all_files(resolved_plugin_dir, files, []):
             relative_path = file_path.relative_to(resolved_plugin_dir)
-            if not file_path.name.endswith((".json", ".md", ".yaml", ".yml", ".toml")):
+            declared = files is not None or relative_path.as_posix() in strict_paths
+            if file_path.suffix not in {".json", ".md", ".yaml", ".yml", ".toml"} and not (
+                declared and file_path.suffix == ".mdc"
+            ):
                 continue
             try:
                 content = read_text_file_within_root(
@@ -1274,7 +1282,6 @@ def check_no_approval_bypass_defaults(
                     max_points=3,
                     path=relative_path.as_posix(),
                 )
-            declared = files is not None or relative_path.as_posix() in strict_paths
             if _has_risky_approval_default(relative_path, content, declared=declared):
                 findings.append(relative_path.as_posix())
     except ScanInputUnreadableError as exc:
@@ -1318,22 +1325,43 @@ def check_no_approval_bypass_defaults(
     )
 
 
+def run_mcp_static_checks(
+    plugin_dir: Path,
+    config_path: Path | None = None,
+    *,
+    excluded_mcp_credential_paths: frozenset[Path] = frozenset(),
+) -> tuple[CheckResult, ...]:
+    return (
+        check_no_dangerous_mcp(plugin_dir, config_path),
+        check_mcp_credential_paths(plugin_dir, config_path, excluded_paths=excluded_mcp_credential_paths),
+        check_mcp_transport_security(plugin_dir, config_path),
+    )
+
+
 def run_security_checks(
     plugin_dir: Path,
     *,
     instruction_files: tuple[Path, ...] = (),
     mcp_config_path: Path | None = None,
+    include_mcp_checks: bool = True,
+    excluded_mcp_credential_paths: frozenset[Path] = frozenset(),
 ) -> tuple[CheckResult, ...]:
     """Run the security checks; ``instruction_files`` are read as agent instructions by the approval check."""
     uninspected: list[UninspectedBinary] = []
-    credential_checks = check_credential_access(plugin_dir, uninspected=uninspected)
+    archives = ArchiveCoverage()
+    credential_checks = check_credential_access(plugin_dir, uninspected=uninspected, archives=archives)
     return (
         check_security_md(plugin_dir),
         check_license(plugin_dir),
         *credential_checks,
-        check_no_dangerous_mcp(plugin_dir, mcp_config_path),
-        check_mcp_credential_paths(plugin_dir, mcp_config_path),
-        check_mcp_transport_security(plugin_dir, mcp_config_path),
+        *(
+            run_mcp_static_checks(
+                plugin_dir, mcp_config_path, excluded_mcp_credential_paths=excluded_mcp_credential_paths
+            )
+            if include_mcp_checks
+            else ()
+        ),
         check_no_approval_bypass_defaults(plugin_dir, instruction_files=instruction_files),
         *((uninspected_binary_check(plugin_dir.resolve(), uninspected),) if uninspected else ()),
+        *archives.checks(),
     )

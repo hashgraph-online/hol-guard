@@ -6,6 +6,7 @@ import argparse
 import io
 import json
 import os
+import re
 import sys
 import zipfile
 from collections.abc import Callable
@@ -14,18 +15,22 @@ from pathlib import Path
 
 from .cli_ui import build_plain_text, build_verification_text, emit_hint, emit_scan_provenance
 from .config import DEFAULT_CONFIG_FILES, ConfigError, load_baseline_rule_ids, load_scanner_config
+from .evidence_lifetime import resolve_evidence_max_age_hours
 from .lint_fixes import apply_safe_autofixes
 from .models import ScanOptions, get_grade
 from .policy import POLICY_PROFILES, build_rule_inventory, evaluate_policy, resolve_profile
 from .quality_artifact import build_quality_artifact, write_quality_artifact
+from .quality_artifact_verification import QualityArtifactProjectionError
 from .reporting import format_json as _format_scan_json
 from .reporting import format_markdown, format_sarif, should_fail_for_severity
 from .rules import get_rule_spec, list_rule_specs
 from .rules.specs import RuleSpec
 from .safe_output import write_bytes_atomic_no_follow, write_text_atomic_no_follow
+from .sarif_projection import NativeSarifProjectionError
+from .scan_upgrade_nudge import emit_scan_upgrade_nudge
 from .scanner import scan_plugin
 from .suppressions import apply_severity_overrides, apply_suppressions, compute_effective_score
-from .verification import build_doctor_report, build_verification_payload, verify_plugin
+from .verification import build_doctor_report, build_verification_payload, verify_mcp_skill, verify_plugin
 
 RuleSpecLookup = Callable[[str], RuleSpec | None]
 
@@ -67,17 +72,13 @@ def _resolve_policy_profile(args: argparse.Namespace, plugin_dir: Path):
     trust_repository_policy = bool(getattr(args, "trust_repository_policy", True))
     requested_config = getattr(args, "config", None) if trust_repository_policy else None
     config_path = _resolve_scanner_config_path(plugin_dir, requested_config) if trust_repository_policy else None
-    try:
-        config = load_scanner_config(
-            plugin_dir,
-            requested_config,
-            auto_discover=trust_repository_policy,
-        )
-        baseline_path = (getattr(args, "baseline", None) or config.baseline_file) if trust_repository_policy else None
-        baseline_ids = load_baseline_rule_ids(plugin_dir, baseline_path)
-    except ConfigError as exc:
-        print(str(exc), file=sys.stderr)
-        raise
+    config = load_scanner_config(
+        plugin_dir,
+        requested_config,
+        auto_discover=trust_repository_policy,
+    )
+    baseline_path = (getattr(args, "baseline", None) or config.baseline_file) if trust_repository_policy else None
+    baseline_ids = load_baseline_rule_ids(plugin_dir, baseline_path)
 
     profile = resolve_profile(getattr(args, "profile", None) or config.profile)
     return profile, config, baseline_ids, config_path, _resolve_baseline_path(plugin_dir, baseline_path)
@@ -113,6 +114,20 @@ def _scan_with_policy(args: argparse.Namespace, plugin_dir: Path):
     return raw_result, result, profile, policy_eval, effective_score, config_path, baseline_path
 
 
+def _scan_evidence_age_limits(values: list[str], output_format: str) -> dict[str, int]:
+    if values and output_format != "json":
+        raise ValueError("--evidence-max-age-hours requires JSON output.")
+    overrides: dict[str, int] = {}
+    for value in values:
+        kind, _, hours = value.partition("=")
+        if not hours.isascii() or not hours.isdecimal() or len(hours) > 3:
+            raise ValueError("--evidence-max-age-hours expects KIND=HOURS with a positive whole number of hours.")
+        if kind in overrides:
+            raise ValueError("Set --evidence-max-age-hours once for each evidence kind.")
+        overrides[kind] = int(hours)
+    return resolve_evidence_max_age_hours(overrides)
+
+
 def run_scan(args: argparse.Namespace) -> int:
     plugin_dir = getattr(args, "plugin_dir", ".")
     resolved = Path(plugin_dir).resolve()
@@ -120,11 +135,21 @@ def run_scan(args: argparse.Namespace) -> int:
         print(f'Error: "{resolved}" is not a directory.', file=sys.stderr)
         return 1
     try:
+        output_format = "json" if args.json else args.format
+        evidence_max_age_hours = _scan_evidence_age_limits(
+            getattr(args, "evidence_max_age_hours", None) or [],
+            output_format,
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    try:
         raw_result, result, profile, policy_eval, effective_score, config_path, baseline_path = _scan_with_policy(
             args,
             resolved,
         )
-    except ConfigError:
+    except ConfigError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
 
     verification = verify_plugin(resolved, behavior=True) if getattr(args, "behavior", False) else None
@@ -140,7 +165,6 @@ def run_scan(args: argparse.Namespace) -> int:
             print(f"--diff-base {diff_base} must contain a JSON object.", file=sys.stderr)
             return 1
         release_baseline = baseline_value
-    output_format = "json" if args.json else args.format
     if output_format == "text":
         emit_scan_provenance(profile=profile, config_path=config_path, baseline_path=baseline_path)
     if output_format == "json":
@@ -157,11 +181,16 @@ def run_scan(args: argparse.Namespace) -> int:
             package_digest=getattr(args, "package_digest", None),
             verification=verification,
             release_baseline=release_baseline,
+            evidence_max_age_hours=evidence_max_age_hours,
         )
     elif output_format == "markdown":
         output = format_markdown(result)
     elif output_format == "sarif":
-        output = format_sarif(result)
+        try:
+            output = format_sarif(result)
+        except NativeSarifProjectionError as error:
+            print(str(error), file=sys.stderr)
+            return 2
     else:
         output = build_plain_text(result)
         print(output)
@@ -171,6 +200,12 @@ def run_scan(args: argparse.Namespace) -> int:
         print(f"Report written to {args.output}")
     elif output_format != "text":
         print(output)
+
+    if output_format == "text":
+        # One scan is a snapshot; the runtime decides whether today's findings
+        # earn the single daily line pointing at continuous watching. Machine
+        # formats never carry it.
+        emit_scan_upgrade_nudge(result)
 
     min_score = args.min_score
     if result.score < min_score:
@@ -224,7 +259,8 @@ def run_lint(args: argparse.Namespace, *, get_rule_spec_fn: RuleSpecLookup = get
             args,
             resolved,
         )
-    except ConfigError:
+    except ConfigError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
 
     payload = {
@@ -260,7 +296,22 @@ def run_verify(args: argparse.Namespace) -> int:
     if not resolved.is_dir():
         print(f'Error: "{resolved}" is not a directory.', file=sys.stderr)
         return 1
-    verification = verify_plugin(resolved, online=args.online, behavior=getattr(args, "behavior", False))
+    skill = getattr(args, "mcp_skill", None)
+    expected = getattr(args, "expect_skill_sha256", None)
+    origin = getattr(args, "expect_skill_origin_sha256", None)
+    if origin is not None and (skill is None or not re.fullmatch(r"[0-9a-fA-F]{64}", origin)):
+        print("Error: --expect-skill-origin-sha256 requires --mcp-skill and a 64-digit hex digest.", file=sys.stderr)
+        return 1
+    if expected is not None and (skill is None or not re.fullmatch(r"[0-9a-fA-F]{64}", expected)):
+        print("Error: --expect-skill-sha256 requires --mcp-skill and a 64-digit hex digest.", file=sys.stderr)
+        return 1
+    if skill is not None:
+        if args.online or getattr(args, "behavior", False):
+            print("Error: Use --mcp-skill without --online or --behavior.", file=sys.stderr)
+            return 1
+        verification = verify_mcp_skill(resolved, *skill, expected_manifest=expected, expected_origin=origin)
+    else:
+        verification = verify_plugin(resolved, online=args.online, behavior=getattr(args, "behavior", False))
     payload = build_verification_payload(verification)
     if args.format == "json":
         print(json.dumps(payload, indent=2))
@@ -279,7 +330,8 @@ def run_submit(args: argparse.Namespace) -> int:
             args,
             resolved,
         )
-    except ConfigError:
+    except ConfigError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
     if getattr(result, "scope", "plugin") != "plugin":
         print(
@@ -292,14 +344,18 @@ def run_submit(args: argparse.Namespace) -> int:
     if result.score < min_score or not policy_eval.policy_pass or not verification.verify_pass:
         print("Submission blocked: scan/policy/verify gates did not all pass.", file=sys.stderr)
         return 1
-    artifact = build_quality_artifact(
-        resolved,
-        result,
-        verification,
-        policy_eval,
-        profile,
-        raw_score=raw_result.score,
-    )
+    try:
+        artifact = build_quality_artifact(
+            resolved,
+            result,
+            verification,
+            policy_eval,
+            profile,
+            raw_score=raw_result.score,
+        )
+    except QualityArtifactProjectionError as error:
+        print(str(error), file=sys.stderr)
+        return 2
     write_quality_artifact(Path(args.attest), artifact)
     print(f"Submission artifact written to {args.attest}")
     return 0

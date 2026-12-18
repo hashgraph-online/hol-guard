@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import shutil
 from io import StringIO
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -11,7 +14,8 @@ from rich.console import Console
 
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard import native_harness_ops as harness_ops
-from codex_plugin_scanner.guard.cli.doctor_readiness import doctor_runtime_readiness
+from codex_plugin_scanner.guard import native_runtime
+from codex_plugin_scanner.guard.cli.doctor_readiness import doctor_display_readiness, doctor_runtime_readiness
 from codex_plugin_scanner.guard.cli.render import _render_doctor, emit_guard_payload
 from codex_plugin_scanner.guard.command_probes import _run_command_probe, without_command_probes
 from tests.codex_hook_state_support import legacy_live_hook_reply
@@ -168,6 +172,70 @@ def test_global_doctor_distinguishes_detection_from_missing_registration(install
     assert "Detection" in output
     detection = "Found" if installed else "Not found"
     assert f"codex {detection} Not found Unverified" in output
+
+
+@pytest.mark.parametrize(
+    ("case", "expected_reason", "expected_ops"),
+    [
+        ("native", "CLI check timed out", ["readiness_display"]),
+        ("legacy", "CLI check failed", ["readiness_display", "readiness"]),
+        ("unavailable", "CLI check failed", ["readiness_display"]),
+        ("other_refusal", "CLI check failed", ["readiness_display"]),
+        ("expired_refusal", "CLI check failed", ["readiness_display"]),
+    ],
+)
+def test_global_doctor_table_uses_native_display_reason(monkeypatch, case, expected_reason, expected_ops) -> None:
+    from codex_plugin_scanner.guard.cli import doctor_readiness
+
+    calls = []
+
+    def authority(kind, request, *, deadline_monotonic):
+        assert kind == "harness_diagnostics"
+        calls.append((request["op"], deadline_monotonic))
+        if request["op"] == "readiness_display":
+            assert request["projected_state"] == "unknown"
+            assert request["projected_reason"] == "harness_probe_failed"
+            assert "raw-projection-marker" not in json.dumps(request)
+            if case in {"legacy", "expired_refusal"}:
+                raise doctor_readiness.NativeRunnerAuthorityRefusalError("native_runner_authority_invalid")
+            if case == "unavailable":
+                raise doctor_readiness.NativeRunnerAuthorityError("native_runner_authority_resident_unavailable")
+            if case == "other_refusal":
+                raise doctor_readiness.NativeRunnerAuthorityRefusalError("native_runner_authority_request_too_large")
+            return {"readiness": {"state": "unknown", "reason_code": "harness_probe_timed_out"}}
+        assert case == "legacy" and request["op"] == "readiness"
+        # The old operation loses the known projection once raw diagnostics
+        # are omitted. The passive display still uses the accepted reason.
+        return {"readiness": {"state": "unknown", "reason_code": "hook_evaluation_unverified"}}
+
+    monkeypatch.setattr(doctor_readiness, "native_runner_authority", authority)
+    clock = iter([10.0, 15.0 if case == "expired_refusal" else 10.25])
+    monkeypatch.setattr(doctor_readiness, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    stream = StringIO()
+    console = Console(file=stream, width=120, color_system=None)
+    _render_doctor(
+        console,
+        {
+            "tables": [],
+            "adapters": [
+                {
+                    "harness": "codex",
+                    "installed": True,
+                    "setup_status": "active",
+                    "runtime_readiness": {
+                        "state": "unknown",
+                        "reason_code": "harness_probe_failed",
+                        "detail": "raw-projection-marker",
+                    },
+                }
+            ],
+        },
+    )
+    output = " ".join(stream.getvalue().split())
+    assert "Unverified" in output
+    assert expected_reason in output
+    assert "raw-projection-marker" not in output
+    assert calls == [(op, 15.0) for op in expected_ops]
 
 
 def test_doctor_readiness_does_not_echo_raw_probe_data_or_accept_claimed_health() -> None:
@@ -375,3 +443,30 @@ def test_global_doctor_text_distinguishes_partial_registration_and_probe_failure
     assert "CLI check failed" in output
     assert "raw-projection-marker" not in output
     assert "Setup broken" in output
+
+
+def test_cold_doctor_display_bounds_discovery_in_real_authority_wrapper(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A uniquely named candidate always needs a capability probe; don't launch
+    # an external process or depend on its timing to verify the passed timeout.
+    candidate = tmp_path / "probe-runtime"
+    shutil.copyfile(Path(__file__), candidate)
+    candidate.chmod(0o700)
+    monkeypatch.setattr(native_runtime, "_runtime_candidates", lambda: (candidate,))
+    monkeypatch.setattr(native_runtime, "native_mode", lambda: "auto")
+    timeouts: list[float] = []
+
+    def time_out(binary: Path, argv: tuple[str, ...], *, input_text: str, timeout_seconds: float) -> None:
+        assert binary == candidate.resolve()
+        assert argv == ("capabilities", "--json")
+        timeouts.append(timeout_seconds)
+
+    monkeypatch.setattr(native_runtime, "_run_native_process", time_out)
+    readiness = doctor_display_readiness(
+        {"runtime_readiness": {"state": "unknown", "reason_code": "harness_probe_failed"}}
+    )
+
+    assert len(timeouts) == 1 and 0 < timeouts[0] <= 5
+    assert readiness["state"] == "unknown"
+    assert readiness["reason_code"] == "harness_probe_failed"

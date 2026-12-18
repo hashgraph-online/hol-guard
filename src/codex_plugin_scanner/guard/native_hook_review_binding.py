@@ -193,6 +193,19 @@ def native_review_policy_binding(
     return binding
 
 
+def _review_settle_identity(
+    harness: str, artifact_id: str, tool_name: str, launch_target: str, workspace: Path | None
+) -> dict[str, object]:
+    return {
+        "harness": harness,
+        "artifact_id": artifact_id,
+        "artifact_name": tool_name,
+        "launch_target": launch_target,
+        "workspace": str(workspace) if workspace is not None else None,
+        "now": datetime.now(tz=timezone.utc).isoformat(),
+    }
+
+
 def native_review_settle(
     store: object,
     *,
@@ -227,14 +240,7 @@ def native_review_settle(
         return None
     if identity is None or not (launch_target or claimed):
         return None
-    identity_args: dict[str, object] = {
-        "harness": harness,
-        "artifact_id": artifact_id,
-        "artifact_name": tool_name,
-        "launch_target": launch_target,
-        "workspace": str(workspace) if workspace is not None else None,
-        "now": datetime.now(tz=timezone.utc).isoformat(),
-    }
+    identity_args = _review_settle_identity(harness, artifact_id, tool_name, launch_target, workspace)
     if claimed:
         identity_args.update(
             identity=identity,
@@ -341,6 +347,10 @@ def relay_launch(workspace: Path | None, home_dir: Path | None, *, final: bool) 
     return {"workspace": workspace and str(workspace), "home_dir": str(home_dir)}
 
 
+def admitted_call_payload(payload: Mapping[str, object]) -> dict[str, object]:
+    return {key: payload[key] for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId") if key in payload}
+
+
 @overload
 def admit_accepted_call(
     store: object,
@@ -392,9 +402,7 @@ def admit_accepted_call(
         relay_call = {} if relay_launch is None else {"relay_call": {**relay_launch, "payload": dict(payload)}}
         record_args = {
             "harness": harness,
-            "payload": {
-                key: payload[key] for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId") if key in payload
-            },
+            "payload": admitted_call_payload(payload),
             "now": datetime.now(tz=timezone.utc).isoformat(),
             "approval_reuse_status": response["approval_reuse_status"],
             **relay_call,
@@ -429,11 +437,7 @@ def admit_accepted_call(
                 with contextlib.suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
                     legacy_record(
                         harness=harness,
-                        payload={
-                            key: payload[key]
-                            for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId")
-                            if key in payload
-                        },
+                        payload=admitted_call_payload(payload),
                         now=datetime.now(tz=timezone.utc).isoformat(),
                     )
     return response

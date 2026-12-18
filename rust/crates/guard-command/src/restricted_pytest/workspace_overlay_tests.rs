@@ -1,4 +1,5 @@
 use super::*;
+use serde_json::json;
 
 struct Layers {
     workspace: PathBuf,
@@ -291,4 +292,51 @@ fn requests_must_keep_the_layers_apart() {
     )
     .unwrap();
     assert_eq!(reply["value"]["applied"], 0);
+}
+
+#[test]
+fn the_check_operation_changes_nothing() {
+    let l = layers("check");
+    write(&l.upper.join("notes.txt"), "new");
+    let request = json!({"workspace": l.workspace, "upper": l.upper, "write_denials": []});
+    let reply = evaluate("check_workspace_overlay", &request).unwrap();
+    assert_eq!(reply["value"]["checked"], 1);
+    assert!(!l.workspace.join("notes.txt").exists());
+    let reply = evaluate("apply_workspace_overlay", &request).unwrap();
+    assert_eq!(reply["value"]["applied"], 1);
+    assert_eq!(
+        fs::read_to_string(l.workspace.join("notes.txt")).unwrap(),
+        "new"
+    );
+}
+
+#[test]
+fn the_check_operation_refuses_what_the_apply_refuses() {
+    let l = layers("check-denied");
+    fs::create_dir_all(l.upper.join("vendor/.git")).unwrap();
+    let request = json!({"workspace": l.workspace, "upper": l.upper, "write_denials": []});
+    let reply = evaluate("check_workspace_overlay", &request).unwrap();
+    assert!(reply.get("value").is_none());
+    assert!(!l.workspace.join("vendor").exists());
+}
+
+#[test]
+fn a_denied_prefix_holds_every_spelling_of_its_name() {
+    let l = layers("denial-case");
+    let denied = l.workspace.join("Private");
+    fs::create_dir_all(&denied).unwrap();
+    let denials = Denials::new(&l.workspace, std::slice::from_ref(&denied)).unwrap();
+    // A case-insensitive disk opens one directory under each spelling; a
+    // case-sensitive one keeps a differently spelled name a separate path.
+    let folds = l.workspace.join("PRIVATE").is_dir();
+    assert_eq!(denials.fold, folds);
+    assert!(denials.denies(&l.workspace.join("Private/notes.txt")));
+    for spelling in ["private/notes.txt", "PRIVATE"] {
+        assert_eq!(
+            denials.denies(&l.workspace.join(spelling)),
+            folds,
+            "{spelling}"
+        );
+    }
+    assert!(!denials.denies(&l.workspace.join("public/notes.txt")));
 }

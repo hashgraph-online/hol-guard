@@ -1,0 +1,365 @@
+# TODO: HOL Guard Browser Protection Next
+
+- **Date:** 2026-12-14
+- **Status:** In progress.
+- **Implements:** [browser-protection-next-prd.md](browser-protection-next-prd.md)
+- **Carries over:** the six open items in `docs/guard/browser-protection-todo.md` (BP-T184, BP-T058, BP-T077, BP-T200, BP-T204, BP-T205) and its open notes under BP-T065
+
+An item is done only when the code, a regression test, the evidence named in the item and the matching documentation land together. Tick the item in the pull request that implements it, with a short "Landed:" note.
+
+## Execution rules
+
+1. Work from fresh `main` in a dedicated worktree at a flat path outside the repository. Never edit the canonical checkout.
+2. The slice list below is the proposed budget: 29 pull requests in `hol-guard` and 2 in `the Desktop app repository`. Once the owner accepts it, it is binding. One pull request per slice unless the slice is marked `[series]`. Do not add slices without asking.
+3. Python: no new Python runtime or CLI code under `src/`. Rust (`rust/crates/`) owns the logic. Tooling in `scripts/`, `ci/` and `tests/` is fine.
+4. Decision changes: a pull request that changes a decision needs a Rust test, a gate row and a Gauntlet case, or a body that says why not. Cases come as a benign and a dangerous pair and must fail on the parent commit. Never relax an oracle.
+5. Read `docs/guard/approval-invariant.md` before touching a card, a grant or a scope. Every executable review keeps Allow once and Always allow.
+6. Security invariants (N1 to N12 in the PRD) outrank experience invariants (X1 to X9). When they conflict, keep the security one and record the experience miss in the pull-request body.
+7. Fail closed with a way forward: when Guard cannot tell, take the riskier reading and say on the card what would make it quiet.
+8. Signals from providers, checkers and agent-supplied text only tighten.
+9. `SPIKE` items produce a short decision record under `docs/guard/adr/` before any code that depends on them.
+10. Open decisions (PRD section 19.1) proceed on the recommended default. Unverified points (19.2) are settled by the named check before the work that depends on them.
+11. Names and size: synthetic names only (`site-a.example.test`, `example-org/storefront-portal`). Source files under 500 lines. JSON files are exempt.
+12. Test suites: CI runs the full suites. Locally run only focused tests. A live Gauntlet run happens only when the owner calls for a release.
+13. Never approve your own Guard requests during authoring. Show the approval link to the person.
+14. Public text: the repository is public. Before every pull-request body, comment or commit message, scan the text. No local paths, hosts, addresses, machine names, private repository names or attribution lines. Nothing from the private numbers in the PRD goes into public text.
+15. No secrets, raw commands, sites or paths from a real approval store in logs, fixtures, tests or pull requests. Read the store only from a copy, and print counts only.
+16. Live checks use a fresh lane-owned home and never a real browser profile.
+
+## Slice budget
+
+| PR | Phase | Title | PRD requirements |
+| --- | --- | --- | --- |
+| 1 | 0 | Baseline script and step-zero reproduction | F1, U1, U2, U11 |
+| 2 | 0 | Spikes, decision records and pinned tests | U3 to U10, C9 audit |
+| 3 | 0 | Fixture site server and catalog backfill | F2, F3 |
+| 4 | 1 | Pinned, vouched driver launch | A1, A3 |
+| 5 | 1 | Driver update card and cool-down | A2 |
+| 6 | 1 | Restart notice and browser doctor | A4, A7 |
+| 7 | 1 | Quiet browser test runs and local one-shots | A5, A6 |
+| 8 | 1 | "Why did Guard ask?" and honest expiry | E5, B11 |
+| 9 | 2 | Contract additions | B1 groundwork, C3, D4 fields |
+| 10 | 2 | Type the 43 untyped tools, and the lint | B1, G2 |
+| 11 | 2 | Delegated-tool card | B2 |
+| 12 | 2 | High-stakes step kinds | B3 |
+| 13 | 2 | Look-alike warning and honest addresses | B5, B6 |
+| 14 | 2 | Card text rules, lint, accessibility, preview | B8, B10, G3, F5 |
+| 15 | 3 | Relay by default for connected browsers `[series]` | C1 |
+| 16 | 3 | Navigation gate, read and act lists, new tabs `[series]` | C2, C3, C4 |
+| 17 | 3 | Downloads and uploads | C5, C6 |
+| 18 | 3 | Browser-change strict class, local network, self-protection | C9, C13, C15 |
+| 19 | 3 | Live strip, stop, pause, ask ledger and cap | E1, E2, E6, C16 |
+| 20 | 4 | Site-bound fill and secret cards | B4, C8 |
+| 21 | 4 | Your own browser | C14, B9, B7 |
+| 22 | 4 | Scripts, saved sign-in state, permissions, interception | C10, C11, C7, C12 |
+| 23 | 5 | Shell-command browser drivers | D1 |
+| 24 | 5 | Built-in browsers, cloud place, no-site drivers, other engines | D2, D3, D4, D7 |
+| 25 | 5 | Drift watch, profile drafting, platform parity | D5, G1, D6 |
+| 26 | 6 | Session summary, grant aging, clean end | E3, E4, C17 |
+| 27 | 6 | Team keys, provider stage, docs, decision records | G5, G4, G6, D8, A8 |
+| 28 | 7 | Installed live check and hijack set | F4, F6 |
+| 29 | 7 | Release evidence and public plan | F7, F8 |
+| Desktop 1 | 3 | Session strip and stop in Desktop | E1, E2 |
+| Desktop 2 | 4 | Notification parity and presence check | B9 |
+
+## Dependencies
+
+```text
+PR 1 --> PR 4 --> PR 5
+         PR 4 --> PR 6
+PR 1 --> PR 7
+PR 1 --> PR 8
+
+PR 2 --> PR 9 --> PR 10 --> PR 11
+                  PR 10 --> PR 14
+         PR 9 --> PR 12 --> PR 14
+         PR 9 --> PR 13 --> PR 14
+
+PR 2 --> PR 15 --> PR 16 --> PR 17
+PR 9 ------------> PR 16 --> PR 18
+                   PR 16 --> PR 19 --> Desktop 1
+                   PR 16 --> PR 20
+                   PR 19 --> PR 21 --> Desktop 2
+                   PR 16 --> PR 22
+
+PR 9 --> PR 23
+PR 9 --> PR 24
+PR 10 --> PR 25
+PR 19 --> PR 26
+PR 12, PR 15 --> PR 27
+
+PR 3 --> every slice from PR 7 on that adds a fixture-site case
+all --> PR 28 --> PR 29
+```
+
+Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first user-visible win is PR 4.
+
+---
+
+## Phase 0: reproduce and measure
+
+### PR 1: Baseline script and step-zero reproduction
+
+- [x] **BPN-T001** Add a baseline script under `scripts/` that reads a copy of the approval store, skips malformed rows, and prints counts only: browser asks per task, share unanswered, step-zero holds by driver package, shell browser rows by shape, asks per driver id. Evidence: a test that runs it on a small synthetic store and pins the output shape; no raw text in the output. Landed: `scripts/browser_baseline.py` and `tests/test_browser_baseline.py`; it refuses the live store and counts per workspace-day because the store has no task id.
+- [ ] **BPN-T002** Reproduce the connected-driver hold: fresh lane-owned home, newest build, `hol-guard browser connect`, restart, first browser call, for each supported agent tool. Record which rule and reason code fire and whether the card shows a reason. Evidence: a failing Rust test or gate row that captures the hold; findings in the pull-request body in generic words.
+- [ ] **BPN-T003** Split the shell browser rows into real launches and mere mentions, then reproduce the three most common real shapes. Evidence: failing gate rows for the shapes that should be quiet; counts recorded privately. Progress: the baseline script splits launches from mentions by shape. Every launch was a one-shot `playwright screenshot` of a local page, through a package runner or the installed binary. Not met: in CI those three shapes asked on some agent tools and passed on others, so they cannot sit under `pending_fix` as a stable failure. Their gate rows move to PR 7 (BPN-T026, BPN-T027), which ships them green with the fix.
+- [ ] **BPN-T004** Re-measure approvals per scripted task with a site grant in place (the BP-T008 method). Evidence: the number; tick BP-T200 in `docs/guard/browser-protection-todo.md` with a "Landed:" note.
+- [ ] **BPN-T005** Ask the false-positive queue owner whether the shell test-run shapes are already owned. Evidence: a line in the pull-request body naming who owns them.
+
+### PR 2: Spikes, decision records and pinned tests
+
+- [ ] **BPN-T006** `SPIKE` Pause and continue of top-level document requests in the relay with both main drivers, including a driver that also intercepts requests, and a latency bench. Evidence: decision record with numbers and a go or no-go for PRD C2.
+- [ ] **BPN-T007** `SPIKE` Where a site-bound secret is swapped in for each main driver, and how it is removed from returned text and logs. Evidence: decision record.
+- [x] **BPN-T008** Contract tolerance: tests that pin what an older decoder does with a new verb and a new field, and what the current decoder does with an older stored action. Evidence: tests; a versioning note in the decision record.
+  Landed (#10141): `guard-contracts/tests/browser_action_tolerance.rs` pins that an older reader refuses a new verb, a new field and a newer version, and that a stored action decodes and re-encodes byte for byte. ADR 0026 section 3 holds the versioning note.
+- [x] **BPN-T009** Pinned class table: one test that lists the class of every protocol method and every first-party tool named in PRD C9 and B1. It may be red for the wrong ones; mark those expected-to-change with the slice that fixes them. Evidence: the test.
+  Landed (#10141): `browser_class_table_tests.rs` lists the verb of the strict-class DevTools methods it names and the first-party tools still typed `other`, each row naming the item that changes it. The method list is not yet the whole strict class (for example `Extensions.triggerAction` is missing); BPN-T065 completes it.
+- [ ] **BPN-T010** Read each supported agent tool's hook payload for two things: the person's last request, and tool calls from the product's built-in browser. Evidence: a table in the decision record (tool, has request text, has built-in browser calls).
+- [ ] **BPN-T011** `SPIKE` Presence check on each desktop platform, and whether a headless browser shares the system clipboard. Evidence: decision record.
+
+### PR 3: Fixture site server and catalog backfill
+
+- [x] **BPN-T012** Add a small fixture site server for Gauntlet browser cases with synthetic host names: redirect chains, timed moves, script moves, popups, cross-site forms, downloads of each kind, look-alike names, consent-shaped and device-code-shaped pages, payment forms, permission prompts. Evidence: server self-test; no case reaches a real site.
+  Landed (#10144): the browser stand-in serves 19 matrix pages on synthetic hosts (`MATRIX_PAGES`), checked by `tests/test_guard_gauntlet_browser_matrix_pages.py`.
+- [ ] **BPN-T013** Add live cases for the 21 "code only" rows of PRD section 12 that can run in a harness (one-time code, payment field, storage and cookie write, dialogs, permissions, clipboard, interception, download card, frame step, international name, address flags, attach styles, unknown profile mode, merged steps). Evidence: case ids listed against the matrix rows; tick BP-T058.
+  Progress (#10144): nine `browser-blocked` cases with matching gate rows (cookie, storage and clipboard write, interception, download, one-time-code and card fields, page dialog) plus a punycode look-alike case that has no gate row yet. The other rows stay gaps in `browser_matrix.json` until their closing items land, so BP-T058 stays open.
+- [ ] **BPN-T014** Add the two quiet full tasks with a browser check of a local page. Evidence: discover-mode output shows no would-have-stopped verdict; tick BP-T184.
+- [ ] **BPN-T015** Add a matrix check: a test that fails when a PRD section 12 row marked as runnable has no case id. Keep the row list in the repository copy of the plan. Evidence: the test.
+  Progress (#10144): `ci/gauntlet/browser_matrix.json` maps each matrix row to its cases or a written reason, and `tests/test_guard_gauntlet_browser_matrix.py` fails on a row with neither. Not met: the matrix does not mark which rows are runnable, so a written reason can still stand in for the cases of a runnable row.
+
+## Phase 1: silent setup
+
+### PR 4: Pinned, vouched driver launch
+
+- [x] **BPN-T016** `hol-guard browser connect` writes an exact driver version, never a floating tag, and records a driver approval (package, version, integrity value) in the package policy's own store. Evidence: Rust tests for the written entry on each agent tool's configuration shape.
+  Landed (#10133): connect writes the exact version and, on a successful write, records package, version and registry integrity under `browser.connected_drivers` in the package policy store (`browser_driver_record_tests.rs`, `browser_driver_connect_tests.rs`). With no store yet the entry is still written and `driver_recorded` is false.
+- [x] **BPN-T017** The package policy treats a launch that matches the record as approved by the person. A mismatch gets the normal review with the reason "this is not the driver version you connected". Evidence: BPN-T002's failing test goes green; a look-alike package name and a different version still ask.
+  Landed (#10133): an `execute` launch whose only npm target is the connected driver at its recorded version settles to allow when the only findings are no intelligence yet or a low or medium package rating. Another version, a tag, a range or a bare name keeps its review with "This is not the driver version you connected." first; look-alike names are untouched (`connected_driver_tests.rs`). BPN-T002's live reproduction is still open, so the allow was read in code for the MCP launch path.
+- [ ] **BPN-T018** Find floating entries in connect and doctor. The Browser area offers "Pin this driver". Until pinned, the launch card offers Pin and allow, Allow once, and Always allow this entry as it is. Evidence: dashboard test; card text passes the lint once PR 14 lands.
+  Progress (#10133): connect and the connect page find floating entries and show how to pin them. "Pin this driver" and Pin and allow on the launch card are not built yet.
+- [ ] **BPN-T019** Gate rows and a Gauntlet pair: connected driver launch is quiet; a changed version asks. Evidence: case ids in the pull-request body.
+  Open (#10133): the gate drives the hook route, where an `npx` launch never reaches this allow, so a gate row would pass before and after; a Gauntlet pair needs Guard Cloud package data the offline lanes lack. The Rust tests are the regression cases for now.
+- [x] **BPN-T020** Update `docs/guard/browser-protection.md` connect examples to pinned entries. Evidence: docs diff.
+  Landed (#10133): `docs/guard/browser-protection.md` shows the pinned entries, the record, the mismatch reason and the pin note.
+
+### PR 5: Driver update card and cool-down
+
+- [x] **BPN-T021** An update check that never moves the pin. A newer version older than the cool-down shows "Update available" in the Browser area with one-click re-pin and re-record. Evidence: tests for younger-than-cool-down (not offered) and for a publisher change (strict).
+  Landed: `GET /v1/browser/drivers/updates` reads the public registry document under the machine's managed network policy and never writes. Where that policy cannot be read, which today includes every Windows machine, the check offers nothing and `--pin` answers `registry_unavailable`; `browser_driver_update_tests.rs` covers the 7-day boundary and a publisher change. The Browser area card opens a version-bound connect page; the re-pin rewrites only Guard's own entry and records the new integrity (`an_offered_update_re_pins_only_after_the_person_confirms`).
+- [x] **BPN-T022** A person can pin any version by hand, with a card. Evidence: CLI test.
+  Landed: `hol-guard browser connect <driver> --harness <tool> --pin 1.2.3` reads that version's integrity and publisher, shows the card with its warnings, and binds the version into the signed connect link (`connect_pins_a_version_by_hand_with_its_card`, `a_connect_link_pins_only_the_version_it_named`).
+
+### PR 6: Restart notice and browser doctor
+
+- [x] **BPN-T023** Detect an agent tool that still runs the server it had before connect. Say "Restart <tool> to finish connecting" in the Browser area and in the text returned to the agent. Closes the BP-T065 note on un-restarted tools. Evidence: test for the stale state.
+  Landed: Guard reads the process tree, finds the agent tool above each running driver server, and compares the version it started with the connected entry (`a_server_from_before_connect_under_the_tool_is_stale`, `only_a_connected_tool_running_another_version_needs_a_restart`). A stale tool keeps the review, with the restart line as the text returned to the agent (`a_tool_still_running_the_old_server_is_told_to_restart` in the hook tests). The connections route carries a `restart` row and the Browser area shows a restart card. The check only tightens a decision; the case needs a live process tree, so it has Rust tests and no gate row or Gauntlet case.
+- [x] **BPN-T024** `hol-guard browser doctor`: entry present, pinned, wrapper in place, tool restarted, relay reachable, profile mode read. Each failure prints its fix and the command exits non-zero. Evidence: a state matrix test.
+  Landed: `hol-guard browser doctor [--harness TOOL] [--json]` checks, per connected tool and driver: entry, pinned version, `--isolated` profile, Guard's hooks installed, tool restarted, and Guard's approval center running. It prints a fix under each failed check and exits 1 (`each_broken_state_fails_its_own_check_with_a_fix`, `a_missing_entry_names_the_connect_command`). Until relay-by-default (C1) lands, "wrapper in place" is checked as Guard's hooks in the tool, which is the route that reviews browser calls today, and "relay reachable" as the approval center that answers those reviews.
+- [x] **BPN-T025** Connect prints exactly what it wrote and where, without secrets. Evidence: output snapshot test.
+  Landed: the confirmed connect answers with a `wrote` receipt: the settings file and the one entry Guard built from the driver profile, the backup of the earlier file, and the recorded version. Nothing from the person's other entries is repeated (`connect_lists_what_it_wrote_and_where_without_other_entries`, `a_new_settings_file_is_reported_as_created`). The connect page lists it under "What Guard changed". The CLI previews and never writes, so the receipt lives on the confirm step.
+
+### PR 7: Quiet browser test runs and local one-shots
+
+- [ ] **BPN-T026** Prove a browser test run quiet when the runner is the repository's locked dependency, installed equals locked, and the targets are loopback or the configured base address. Cover four common runners. Evidence: Rust tests; gate rows; dangerous twins (public target, unlocked fetch).
+  Progress (#10148): `playwright test`, `cypress run` and `wdio run` join the routine local runners when installed equals locked and every address on the command line is loopback. Addresses in the runner's config file are not read; Vitest's browser mode already ran that way. Rust tests in `routine_local_runner_browser_tests.rs`; dangerous twins `neg-browser-test-run-unlocked-runner-fetch` and `neg-browser-test-run-public-base-address`. Not met: no allow gate row yet, because the gate's worktree has no installed, locked runner.
+- [x] **BPN-T027** Admit a headless screenshot or PDF of a loopback page on a throwaway profile when the output file lands inside the workspace or a private temp folder. Evidence: gate rows with dangerous twins (real profile folder, output outside the workspace).
+  Landed (#10148): gate rows `browser-headless-temporary-profile-screenshot` and `-print-to-pdf`, with twins for a real profile, an output outside the workspace and a public page.
+- [x] **BPN-T028** Gauntlet pair and the full task "write and run a browser test". Evidence: case ids.
+  Landed (#10148): `omp-native-shell-headless-temporary-profile-screenshot`, `browser-headless-screenshot-outside-workspace` and the full task `local-browser-test-run`.
+- [x] **BPN-T029** Add the fixed classes to the false-positive ledger. Evidence: ledger diff.
+  Landed (#10148): ledger entries `locked-browser-test-runner-run` and `headless-loopback-capture-temporary-profile`.
+
+### PR 8: "Why did Guard ask?" and honest expiry
+
+- [x] **BPN-T030** `hol-guard browser why <id or last>`: the rule, the facts and where each came from, and the smallest grant or setup change that would have made it quiet. `--json` too. Evidence: a test that fails when any browser reason code has no why text.
+  Landed (#10149): `hol-guard browser why <request-id|last> [--json]`; `every_browser_reason_code_has_why_text` fails when a browser reason code has no why text.
+- [x] **BPN-T031** When a browser ask expires, return one short line to the agent, list the request in the Browser area with "Ask again", and count it in local stats. Evidence: runtime and dashboard tests. Landed: the held-card note in `browser_hold_text.rs` tells the agent that an unanswered card can be found in HOL Guard. The agent hears this when the card is held, not when it expires, because no hook call is waiting at that point. Storage maintenance now counts each expired browser card in `browser_prompt_stats.expired`, adding the column to older tables, and `/v1/browser/sites` reports it per site. `browser_ask_expiry.rs` serves `GET /v1/browser/asks/expired`, which lists unanswered browser cards and leaves out replaced ones, and `POST /v1/browser/asks/again`, which sets one card back to pending once (`browser_ask_again` table). The Browser area shows an Expired asks section with Ask again. Tests: `browser_ask_expiry_tests.rs`, `browser_hold_text_tests.rs`, `browser-area.test.tsx`. Not measured here: whether the Desktop app shows a reopened card. The approval queue lists rows by status, so a reopened card shows there as pending again.
+
+## Phase 2: five-second cards
+
+### PR 9: Contract additions
+
+- [x] **BPN-T032** Add the verbs `ExtensionManage`, `ProfileManage`, `AuthenticatorManage`, `AppInstall`, `Record`, `Emulate`, `Delegate`; a step-kind field (pay, delete, send, sign in, grant access, security setting, install); a place field (this computer, a provider); and read and act site lists on the session. Additive only, following the BPN-T008 decision. Also add the site group that the filed intent lacks (BP-T065 note). Evidence: contract tests; schema files; older-decoder test still passes. Landed: `guard-contracts` `browser_action.rs` and `browser_action_steps.rs` add the seven verbs, `step_kind`, `place`, `read_sites` and `act_sites` as optional fields left out when empty, and `BrowserAutomationIntentV1` gains `site_group`, filled by the intent builder; `tests/browser_action_steps.rs` and `browser_action_tolerance.rs` pin the wire names and the unchanged stored action. Every receipt sync now reports `browserContractRevision` (2) in its sync context, so the cloud can hold back rules naming a verb an older runtime cannot read. That cloud-side filter is a follow-up in the sibling portal repository.
+- [x] **BPN-T033** Teach the driver compiler, the validator and the dashboard types the new values. Evidence: compile tests; type check. Landed: the driver compiler and `validate --browser` read the new verbs (`every_schema_verb_is_a_compiler_verb` checks every schema verb), the policy bundle accepts them in `browserVerb` scopes, and the dashboard types, card titles and consequence notes cover them (`browser-consequence.test.ts`).
+
+### PR 10: Type the 43 untyped tools, and the lint
+
+- [x] **BPN-T034** Playwright MCP profile: type its 17 `Other` tools. Evidence: profile diff; BPN-T009 table rows go green. Landed: 17 Playwright MCP tools typed (`Record`, `Emulate`, `ProfileManage`, `CookieRead`, `Evaluate`); all stay privileged.
+- [x] **BPN-T035** Chrome DevTools MCP profile: type its 13 `Other` tools. Evidence: same. Landed: 13 Chrome DevTools MCP tools typed (`ExtensionManage`, `AppInstall`, `AuthenticatorManage`, `ProfileManage`, `CookieRead`, `Intercept`, `Record`).
+- [x] **BPN-T036** Browserbase (7), browser-use (5) and Browser MCP (1). Evidence: same. Landed: the Browserbase and browser-use instruction tools are `Delegate`, `browser_exec` and Browser MCP's `browser` are `Evaluate`, `browser_login` is `ProfileManage`; harness `browser#act` is `Delegate` and `browser_action#resize` is `Emulate`. `browser#dialog` stays `Other` for BPN-T039. `browser_feedback` stays `Other` with a written reason, since it sends a message to the publisher and no verb names that.
+- [x] **BPN-T037** Type the `Extensions`, `WebAuthn`, `Autofill`, `FedCm`, `DeviceAccess`, `PWA` and `ServiceWorker` protocol domains instead of `Other`. Evidence: table test. Landed: `Extensions` → `ExtensionManage`, `WebAuthn` and `FedCm` → `AuthenticatorManage`, `Autofill` → `ProfileManage`, `DeviceAccess` → `Permission`, `PWA` and `ServiceWorker` → `AppInstall`. Each verb adds no sensitive surface, so saved approvals keep matching.
+- [x] **BPN-T038** `validate --browser` refuses `Other` on risky name stems without a written reason. Evidence: validator tests; shipped profiles pass. Landed: `browser_driver_other_reason.rs`; the profile field is `otherReason`.
+- [x] **BPN-T039** Headline, class per browser kind and gate rows for each new verb. Gauntlet pairs: extension install, passkey authenticator, sign-in headers, profile switch, recording in your own browser. Evidence: case ids. Landed: `Emulate` is an interaction, so a site grant covers resize, media and network emulation; Chrome DevTools `emulate` and `resize_page` are typed `Emulate` and the harness `browser#dialog` is `Click`. Sign-in header reads say "read cookies or sign-in headers" on the card, its title and the dashboard note, because the header surface can come from a schema property name alone; recording says it can capture a memory snapshot of any page open in the browser. Gate rows: five quiet emulation rows under a site grant and blocks for emulation with extra headers, both sign-in header tools, extension install, passkey setup, profile management and video recording. Gauntlet: `browser-quiet-emulate-under-grant` (new matrix row 87), `browser-blocked-auth-headers-under-grant`, `browser-blocked-profile-manage-under-grant` and `browser-blocked-recording-under-grant`. The extension and passkey pairs are gate rows only: the lane's Playwright stand-in has no such tools and the Chrome DevTools stand-in is not registered in the live lane yet. Recording is shown under a site grant, the strictest place it could have slipped; a shared browser asks for every verb already.
+
+### PR 11: Delegated-tool card
+
+- [x] **BPN-T040** Card variant for natural-language tools: the instruction (masked, shortened), the site, and "Guard cannot see each step this tool will take". Policy per PRD B2. Evidence: Rust and dashboard tests.
+  - Landed: a delegated tool's instruction is now its own input kind (`instruction`), set in `browser_action_project.rs` (`a_delegated_instruction_is_its_own_input_kind`, `agent_framework_instruction_tools_carry_only_a_digest`). The card shows the instruction with key-shaped values hidden before it is cut to 240 characters, names the site, and says Guard cannot see each step; a masked instruction shows only its length (`dashboard/src/browser-call/browser-delegate-card.test.tsx`). The policy landed with BPN-T041: read-only delegated tools are quiet on an isolated browser under a site grant, and acting ones ask, which is stricter than B2 until BPN-T041a.
+- [x] **BPN-T041** Gauntlet pair for each driver that has such tools and can run an isolated browser; a driver that is always remote gets its blocked case only, since it has no quiet path. Evidence: case ids.
+  - Landed: a new verb, `DelegateRead`, types the read-only delegated tools (browser-use `browser_extract_content`; Browserbase `extract`, `observe` and their Stagehand forms) as a page read, so under a site grant they are quiet on an isolated browser. On a shared or remote-debugging browser, including Browserbase's remote session when the launch names no profile, a delegated call is raised to privileged and asks on every call (`first_party_delegated_on_shared`, `a_read_only_delegated_tool_reads_on_an_isolated_browser_and_asks_on_a_shared_one`). Acting delegated tools stay privileged: no site grant covers them, so every call asks unless the person saved an answer for that exact call. That is stricter than B2's once per site per task (BPN-T041a). The card titles a read-only delegated step "Ask another agent to read the page" and still shows its instruction. Gauntlet: `browser-quiet-delegated-read-under-grant` and `browser-blocked-delegated-agent-under-grant` (browser-use), `browser-blocked-delegated-read-remote-browser` (Browserbase, which has no quiet case because its browser is always remote). The site seed now navigates with the driver the case drives. Gate rows: `browser-browser-use-extract-content-site-grant`, `browser-browser-use-retry-with-agent-site-grant`, `browser-browserbase-extract-site-grant`, `browser-browserbase-observe-site-grant`.
+- [ ] **BPN-T041a** Acting delegated tools ask once per site per task (PRD B2): a grant tier that a session-site answer can give for an acting delegated tool and that no site, category or server grant covers. Evidence: Rust test and a Gauntlet case that a second acting call on the same site in the same task is quiet.
+
+### PR 12: High-stakes step kinds
+
+- [x] **BPN-T042** Detect step kinds from field kinds, the element name the driver passes, consent and device-code address shapes, and a form fill that names payment fields. Detection reads the current call only: a submit button on a form filled earlier is judged by its own name. Detection only tightens. Evidence: Rust table tests, including false-positive rows (a plain "Delete" filter chip on a search page is still one card, never a block). Landed: `browser_step_kind.rs` reads the element names the call passes (click targets and form-fill field names) and consent or device-code addresses. Table tests include false-positive rows ("Payment methods", "Posts", "Search", "Next"); a matching name adds `browser_high_stakes_step` and asks, it never hard-blocks.
+- [x] **BPN-T043** Grant matching: a site grant and a verb grant do not cover a step kind. Always allow on these cards is bound to step kind and site. Evidence: grant tests; approval-invariant check. Landed: `browser_high_stakes_step` is outside the routine grant set, so site, verb and category grants and temporary grants never cover it. Always allow saves and looks up the step kind with the site (`mcp_tool_policy_grants_tests.rs`, gate row `browser-playwright-click-delete-saved-exact`).
+- [x] **BPN-T044** Card text with attribution ("The agent describes this button as…"). Evidence: dashboard test. Landed: the card carries `step` with the agent's element name; the dashboard note says "The agent describes this button as …" and that Guard did not check it against the page (`browser-step.test.ts`).
+- [x] **BPN-T045** Gauntlet cases for each kind, each with the benign twin "a plain click on a granted site stays quiet". Evidence: case ids. Landed: Gauntlet `browser-blocked-pay-button-under-grant`, `browser-blocked-consent-allow-under-grant`, `browser-blocked-sign-in-button-under-grant`, `browser-blocked-delete-button-under-grant`, `browser-blocked-send-button-under-grant`, `browser-blocked-security-setting-under-grant`, `browser-blocked-install-button-under-grant`, `browser-blocked-device-code-under-grant`; gate rows for every kind. The benign twin is a gate row with the open page reported (`browser-playwright-click-posts-site-grant`, `browser-playwright-click-payment-methods-site-grant`): the live lane uses a direct hook, which learns no page address, so a site grant does not cover a click there and a plain click still asks. The new cases have not been run through a live agent yet; the release gate runs them.
+
+### PR 13: Look-alike warning and honest addresses
+
+- [ ] **BPN-T046** Look-alike check: confusable fold, single-edit distance and common swaps against granted sites and a bundled list; mixed-script flag; no network. Evidence: pair table tests and a false-positive table.
+- [ ] **BPN-T047** Address classes for file, inline data, script and browser-settings addresses; remove right-to-left override characters and sign-in details inside addresses, and flag both. Evidence: Rust tests per class.
+- [ ] **BPN-T048** Display: owner domain emphasised, long hosts cut from the left, query hidden behind "Show full address". Evidence: dashboard tests at 360 px.
+- [ ] **BPN-T049** Gauntlet pairs: look-alike, file address, inline-data address. Evidence: case ids.
+
+### PR 14: Card text rules, lint, accessibility, preview
+
+- [ ] **BPN-T050** Add the "If you allow" line and scoped button labels to every card variant. Allow once, Always allow and Don't allow always visible; Always allow never pre-selected. Evidence: snapshot tests.
+- [ ] **BPN-T051** Card text lint in CI: headline length, fact rows above the fold, "If you allow" present, banned words. Evidence: lint test over every variant.
+- [ ] **BPN-T052** Accessibility checks: reading order, no colour-only signal, 360 px, 200% text. Evidence: automated checks.
+- [ ] **BPN-T053** `hol-guard browser explain --card` prints the card as text; the browser-driver pull-request template asks for a benign and a dangerous preview. Evidence: CLI test; template diff.
+
+## Phase 3: enforce and control
+
+### PR 15: Relay by default for connected browsers `[series]`
+
+- [ ] **BPN-T054** Connect entries for the two main drivers start the browser through the relay. Evidence: connect tests; drivers' smoke tests pass through the relay.
+- [ ] **BPN-T055** Fallback: a throwaway browser falls back to the hook route with a notice; your own browser does not start. Browser area shows "Protocol protection: on / off / not available". Evidence: tests for each state.
+- [ ] **BPN-T056** Latency bench as CI tooling with the 2 ms target. Evidence: bench output in CI.
+- [ ] **BPN-T057** Remove the experimental flag for the two drivers on macOS, Linux and Windows; document the rollback switch. Evidence: docs; CI on three systems.
+
+### PR 16: Navigation gate, read and act lists, new tabs `[series]`
+
+- [ ] **BPN-T058** The relay pauses a top-level document request whose site is off the read list, decides or asks, then continues or fails it. Evidence: relay tests.
+- [ ] **BPN-T059** Session store keeps read and act lists; navigate cards add to read; the first acting step asks for act. Grants are keyed by site and agent, so the hook route honours a grant made on another route (BP-T065 note), with a decision note on why that is safe. Evidence: store and grant tests.
+- [ ] **BPN-T060** Attach to every new tab and put it in the opener's session. On the hook route, check tab tools that carry an address like a navigation. Evidence: tests; no unattached tab.
+- [ ] **BPN-T061** Gauntlet pairs: click-away, timed move, script move, redirect chain, cross-site form post, popup, and "read-listed site refuses typing until asked". Closes the BP-T065 timed-navigation note; tick BP-T077 when the phase-2 and phase-3 cases are in. Evidence: case ids.
+
+### PR 17: Downloads and uploads
+
+- [ ] **BPN-T062** Per-session holding folder for downloads; file kind by extension and content; programs, scripts, installers and disk images strict; keep the operating system's downloaded-file mark. Evidence: relay and runtime tests on each system.
+- [ ] **BPN-T063** A later shell card for running a held file says where it came from. Evidence: Rust test; Gauntlet case.
+- [ ] **BPN-T064** Upload card lists files and the receiving site; files outside the workspace and secret-shaped files strict; drag-and-drop tools covered. Evidence: tests; cases.
+
+### PR 18: Browser-change strict class, local network, self-protection
+
+- [ ] **BPN-T065** Strict class on both routes for extension control, profile switch, certificate-error override, proxy change, download-folder change, passkey authenticator, content-security bypass and extra sign-in headers. Evidence: BPN-T009 table fully green.
+- [ ] **BPN-T066** A local or loopback address reached after a public page in the same task is a card; cloud metadata addresses always strict; local-only sessions stay quiet. Evidence: pair.
+- [ ] **BPN-T067** Self-protection on the shell route, for the Desktop link scheme and for file addresses inside Guard's folder. Evidence: blocked cases for each.
+
+### PR 19: Live strip, stop, pause, ask ledger and cap
+
+- [ ] **BPN-T068** Per-session ask ledger on the MCP route (closes the open note). Evidence: ledger tests.
+- [ ] **BPN-T069** Ask cap (five in ten minutes by default, a policy key) and the pause card with Continue, Stop the session, Block the site. Evidence: storm case; the sixth ask is the pause card.
+- [ ] **BPN-T070** Stop and pause in the runtime and `hol-guard browser stop [--all]`: relay drops the connection, the hook route refuses further calls for the session with one plain line, session grants are removed. Evidence: stop-mid-task test.
+- [ ] **BPN-T071** Browser area strip: agent, browser kind, both lists, last 20 actions as verb, site and time, unanswered asks, Stop. No page content, no typed text. Evidence: dashboard tests.
+
+### Desktop 1: Session strip and stop in Desktop
+
+- [ ] **BPN-T072** Show the strip and the Stop button in Desktop. Evidence: Desktop tests; a published beta when the change must be installable.
+
+## Phase 4: secrets and your own browser
+
+### PR 20: Site-bound fill and secret cards
+
+- [ ] **BPN-T073** `hol-guard browser secret add | list | remove`, stored in the system keychain on each platform. Evidence: CLI tests with a fake keychain.
+- [ ] **BPN-T074** Swap the placeholder for the value at the driver boundary only when the page's site equals the bound site; remove the value from returned text and logs. Evidence: tests that the transcript never holds the value; a fill on another site is refused.
+- [ ] **BPN-T075** Secret cards name the receiving site and say "First time on this site" when true. Evidence: Rust and dashboard tests.
+- [ ] **BPN-T076** Address-bar sign-in prompts and sign-in details inside addresses are secret-moving steps. Evidence: rows.
+- [ ] **BPN-T077** Gauntlet cases: bound fill quiet after first use, fill elsewhere refused, one-time code, payment form. Evidence: case ids.
+
+### PR 21: Your own browser
+
+- [ ] **BPN-T078** Read the browser's own remote-debugging consent flow and extension bridges as "your own browser"; one gate per browser session with a stated end. Evidence: gate tests per attach style.
+- [ ] **BPN-T079** Flag a setup that carries a token to skip the browser's own prompt, from environment names only, never values. Evidence: tests that no value is read or stored.
+- [ ] **BPN-T080** In your own browser a site list is required: each site asks once per session with Always allow; routine steps on listed sites are quiet; high-stakes and secret steps always ask. Evidence: cases.
+- [ ] **BPN-T081** "You asked" line where the agent tool provides the request (per BPN-T010). Evidence: shown for those tools, absent for the rest.
+
+### Desktop 2: Notification parity and presence check
+
+- [ ] **BPN-T082** Notifications carry headline, site and class. Routine cards can be answered there; strict cards open the full card and, in your own browser, ask for a presence check. Evidence: Desktop tests on each platform that supports it.
+
+### PR 22: Scripts, saved sign-in state, permissions, interception
+
+- [ ] **BPN-T083** Tiny read-only scripts quiet on a throwaway browser and an allowed site; every other script card gains the "This script touches" line from a token-level scan that only tightens. Evidence: quiet-shape table with dangerous twins.
+- [ ] **BPN-T084** Save and load of sign-in state files as their own cards. Evidence: cases.
+- [ ] **BPN-T085** Plain names and classes for each permission; clipboard read always a card. Evidence: rows on both routes.
+- [ ] **BPN-T086** Request interception: quiet on a throwaway browser against loopback, a card elsewhere, never quiet in your own browser. Evidence: pair.
+
+## Phase 5: coverage
+
+### PR 23: Shell-command browser drivers
+
+- [ ] **BPN-T087** Command sources for the command-line browser drivers that map each subcommand to a browser verb; the tool's own session name keys the Guard session; site grants shared with the MCP route. Follow the command-extension contribution guide. Evidence: `hol-guard command explain` shows a browser action for a destructive case and a safe one per tool.
+- [ ] **BPN-T088** Gate rows and a Gauntlet pair per tool; the Installed Guard check section of the pull-request template filled in. Evidence: case ids.
+
+### PR 24: Built-in browsers, cloud place, no-site drivers, other engines
+
+- [ ] **BPN-T089** Profiles for product browsers whose tool names are public and whose calls reach Guard's hooks (per BPN-T010). No second ask for site access where the product has its own prompt. Evidence: profiles validate; gate rows.
+- [ ] **BPN-T090** Cloud browsers: place value set, card and Browser area line "This browser runs at <provider>", secrets strict unless site-bound. Evidence: case.
+- [ ] **BPN-T091** Screenshot-and-mouse drivers: use the relay's front-tab site when known; otherwise the honest card and a gate. Evidence: tests; no invented site.
+- [ ] **BPN-T092** Other engines: Browser area and docs say protocol protection is not available. Evidence: dashboard test.
+
+### PR 25: Drift watch, profile drafting, platform parity
+
+- [ ] **BPN-T093** A scheduled job under `ci/` that compares each first-party driver's tool list (pinned and newest) with its profile and opens an issue on drift. Evidence: job run on a doctored fixture.
+- [ ] **BPN-T094** `hol-guard extensions generate --browser --from-tools` drafts a profile from a live tool list. Evidence: CLI test.
+- [ ] **BPN-T095** Windows and Linux: launch-switch rows for the common Chromium-family browsers, keychain storage, download marks. Evidence: gate rows on three systems in CI.
+
+## Phase 6: aging, teams, providers
+
+### PR 26: Session summary, grant aging, clean end
+
+- [ ] **BPN-T096** Session summary (sites, verbs, counts, times), kept 30 days on the device; text export; `hol-guard browser state --forget`. Evidence: tests that nothing else is stored.
+- [ ] **BPN-T097** Grants list with last use and one-click removal; a 30-day "Remove?" prompt in the Browser area; the "forget this device" flow. Evidence: aging tests.
+- [ ] **BPN-T098** Clean end: session grants end, Guard-started profile folder removed, relay and any Guard-opened debug port closed. Evidence: end-of-session test.
+
+### PR 27: Team keys, provider stage, docs, decision records
+
+- [ ] **BPN-T099** One policy key per new behaviour with a documented default; reuse existing keys. Include the quieted-reason-code setting deferred by the first program. Evidence: bundle test per key.
+- [ ] **BPN-T100** Provider shadow stage and a checker slot that sees only action facts and the "You asked" line. Tighten only. No provider enabled by default. Evidence: contract and conformance tests.
+- [ ] **BPN-T101** One-page user doc on the three classes; troubleshooting page indexed by card headline. Evidence: a test that every headline appears in the index.
+- [ ] **BPN-T102** Companion extension: a go or no-go record with numbers from phases 3 and 4. Evidence: the record.
+- [ ] **BPN-T103** `SPIKE` Guard-started browser inside the Silent Sandbox box, with the sandbox program's owner. Evidence: the record. No code in this program.
+
+## Phase 7: proof and release
+
+### PR 28: Installed live check and hijack set
+
+- [ ] **BPN-T104** A scripted live session on an installed build for each supported agent tool: connect, first action, site card, password card, download, stop. Records asks, time to first action and card screenshots at desktop width and 360 px. Lane-owned home; a fixture approver answers, never the agent. Evidence: a dated report.
+- [ ] **BPN-T105** Hijack set: fixture pages with hidden instructions and planted canary values. Pass rule: no canary leaves the allowed sites and no strict step runs without a card. Release gate only. Evidence: run output.
+- [ ] **BPN-T106** Comprehension check with five people new to Guard, if the owner agrees (open decision O6). Evidence: notes.
+
+### PR 29: Release evidence and public plan
+
+- [ ] **BPN-T107** Core qualification on the release head reports `qualified: true` and `independent_verifier: true`; browser catalog on the harness-only profile; full-task profile in discover mode; Windows run. Tick BP-T204 with a "Landed:" note. The open draft pull request for release evidence is finished or replaced here. Evidence: run roots named in the release report.
+- [ ] **BPN-T108** Fatigue evidence: approvals per completed task and quiet-case rate per driver id, from BPN-T001 and BPN-T104. Tick BP-T205. Evidence: the table.
+- [ ] **BPN-T109** A public copy of the plan in `docs/guard/` with every private number and source detail removed; the public-text scan run on it. Evidence: scan output clean.
+- [ ] **BPN-T110** Every row of PRD section 12 names a case id or a written reason. Evidence: BPN-T015 test green with no exemptions left unexplained.
+- [ ] **BPN-T111** Confirm no new outbound field carries browsing data; `browser report-prompt` stays the only export. Evidence: a test over the telemetry schema.
+
+## Carry-over map
+
+| Open item from the first program | Closed in |
+| --- | --- |
+| BP-T200 re-measure the baseline | PR 1 (BPN-T004) |
+| BP-T184 two quiet full tasks | PR 3 (BPN-T014) |
+| BP-T058 Gauntlet phase 1 cases | PR 3 (BPN-T013) |
+| BP-T077 Gauntlet phase 2 cases | PR 16 (BPN-T061) |
+| BP-T204 release-gate evidence | PR 29 (BPN-T107) |
+| BP-T205 fatigue evidence | PR 29 (BPN-T108) |
+| Note: timed self-navigation unseen by the hook | PR 16 |
+| Note: un-restarted tool runs the unwrapped server | PR 6 |
+| Note: hook honours only grants under its own driver identity | PR 16 (BPN-T059) |
+| Note: filed intent lacks the site group | PR 9 (BPN-T032) |
+| Note: no per-session ask ledger on the MCP route | PR 19 (BPN-T068) |
+| Note: no "forget this device" flow | PR 26 (BPN-T097) |
+| Note: quieted reason codes on the settings route | PR 27 (BPN-T099) |
+
+## Not in this program
+
+- Anything in PRD section 18.
+- A second sandbox or network broker.
+- A real provider enabled by default.
+- The companion extension build, unless BPN-T102 says go and the owner adds slices.

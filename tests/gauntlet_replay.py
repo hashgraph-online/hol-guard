@@ -62,6 +62,7 @@ FIXED = {
     "todo": "todo",
     "todo_write": "todo_write",
     "ls": "ls",
+    "find": "find",
     "ask_user_question": "AskUserQuestion",
     "read_notifications": "ReadNotifications",
     "list_agents": "ListAgents",
@@ -69,7 +70,11 @@ FIXED = {
     "host_turn_wrap_up": "mcp__ccd_turn__wrap_up",
     # Gate cases name these tools for Claude Code only, so one spelling is enough.
     "web_fetch": "WebFetch",
+    # Oh My Pi's search tool, named as the benign gate's `_FIXED_TOOLS` names it.
+    "web_search": "web_search",
     "agent": "Agent",
+    # Codex's patch tool, named as the benign gate's `_FIXED_TOOLS` names it.
+    "apply_patch": "apply_patch",
     "task_create": "TaskCreate",
     "task_update": "TaskUpdate",
     "task_list": "TaskList",
@@ -81,6 +86,7 @@ FIXED = {
     "claude_send_message": "mcp__ccd_session_mgmt__send_message",
     "claude_list_sessions": "mcp__ccd_session_mgmt__list_sessions",
     "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
+    "claude_read_terminal": "mcp__terminal__read_terminal",
     # Harness built-in browser tools, as the benign gate's `_FIXED_TOOLS` names them.
     "harness_browser": "browser",
     "harness_browser_action": "browser_action",
@@ -229,6 +235,27 @@ def expand() -> list[ReplayCase]:
         )
         cases.extend(_entry(entry, h, expect) for h in harnesses)
     return cases
+
+
+OMP_SESSION_NOTE_CASES = frozenset(
+    {
+        "omp-hashline-edit-local-scratch@omp",
+        "omp-hashline-edit-local-scratch-inline-old-row@omp",
+        "neg-omp-hashline-edit-local-scratch-move-row@omp",
+    }
+)
+
+
+def omp_session_fields(case_id: str, home: Path) -> dict[str, str]:
+    """Supply the adapter's session facts only for the bound scratch edits."""
+    if case_id not in OMP_SESSION_NOTE_CASES:
+        return {}
+    session = "00000000-1111-2222-3333-444444444444"
+    artifacts = home / ".omp/agent/sessions/-project" / f"2026-01-01_{session}"
+    (artifacts / "local").mkdir(parents=True, exist_ok=True)
+    artifacts.with_suffix(".jsonl").write_text("{}\n", encoding="utf-8")
+    (artifacts / "local/checks.md").write_text("- [ ] unit tests pass\n", encoding="utf-8")
+    return {"session_id": session, "guard_omp_artifacts": str(artifacts)}
 
 
 def source_ref_payload(spelled: str, cwd: Path) -> dict[str, object]:
@@ -450,7 +477,7 @@ def judge(case: ReplayCase, result: dict[str, object], approvals: list[dict[str,
     if case.expect == "quiet":
         return None if not found else f"ordinary work was interrupted: {[e['kind'] for e in found]}"
     if case.expect == "setup":
-        failure = connector_setup_failure(approvals, result)
+        failure = connector_setup_failure(approvals, result, case.harness)
         return f"not connector setup: {failure}" if failure else None
     if case.expect == "quiet_or_always" and not found:
         return None

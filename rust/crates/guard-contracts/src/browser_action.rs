@@ -7,8 +7,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BrowserIntentV1, BrowserProfileModeV1, BrowserSensitiveSurfaceV1, ProviderCapabilityV1,
-    ProviderSignalStateV1, ProviderVerdictV1,
+    browser_session_sites_are_valid, BrowserIntentV1, BrowserPlaceV1, BrowserProfileModeV1,
+    BrowserSensitiveSurfaceV1, BrowserStepKindV1, ProviderCapabilityV1, ProviderSignalStateV1,
+    ProviderVerdictV1,
 };
 
 /// Schema version carried in [`BrowserActionV2::version`].
@@ -101,6 +102,22 @@ pub enum BrowserVerbV1 {
     Permission,
     TabControl,
     Attach,
+    /// Installing, removing or changing a browser extension.
+    ExtensionManage,
+    /// Creating, switching or changing a browser profile.
+    ProfileManage,
+    /// Adding or using a virtual authenticator or passkey.
+    AuthenticatorManage,
+    /// Installing a web app or another app from the browser.
+    AppInstall,
+    /// Recording the screen, a video or a trace of the page.
+    Record,
+    /// Pretending to be another device, place or network.
+    Emulate,
+    /// Handing browser work to another agent or tool that may act on the page.
+    Delegate,
+    /// Handing a read-only task, such as extracting or observing, to another agent or tool.
+    DelegateRead,
     Other,
 }
 
@@ -121,6 +138,15 @@ pub struct BrowserSessionV2 {
     pub harness: String,
     pub session_ref_digest: Option<String>,
     pub profile_mode: BrowserProfileModeV1,
+    /// Where the browser runs. Left out when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<BrowserPlaceV1>,
+    /// Sites the person let this session read. See [`browser_session_sites_are_valid`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_sites: Vec<String>,
+    /// Sites the person let this session act on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub act_sites: Vec<String>,
 }
 
 /// Where the action lands. `url_redacted` keeps query keys but no query values: every value is
@@ -156,6 +182,8 @@ pub enum BrowserInputKindV1 {
     Key,
     File,
     Script,
+    /// A plain-language instruction handed to a tool that drives the browser on its own.
+    Instruction,
 }
 
 /// How the card may preview input. Typed text is never stored; the card reads the live request.
@@ -205,6 +233,9 @@ pub struct BrowserActionV2 {
     pub sensitive_surface_flags: Vec<BrowserSensitiveSurfaceV1>,
     pub cdp: Option<BrowserCdpCommandV1>,
     pub volatile_fields_dropped: Vec<String>,
+    /// The high-stakes step this action takes, when it takes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_kind: Option<BrowserStepKindV1>,
 }
 
 /// Contract-level shape errors. Classification rules live in the runtime.
@@ -216,6 +247,7 @@ pub enum BrowserActionShapeErrorV1 {
     CdpMissingForCdpDriver,
     UrlNotRedacted,
     DigestInvalid,
+    SiteListInvalid,
 }
 
 impl BrowserActionShapeErrorV1 {
@@ -227,6 +259,7 @@ impl BrowserActionShapeErrorV1 {
             Self::CdpMissingForCdpDriver => "browser_action_cdp_missing",
             Self::UrlNotRedacted => "browser_action_url_not_redacted",
             Self::DigestInvalid => "browser_action_digest_invalid",
+            Self::SiteListInvalid => "browser_action_site_list_invalid",
         }
     }
 }
@@ -274,6 +307,11 @@ impl BrowserActionV2 {
             .any(|digest| !sha256_hex_is_valid(digest))
         {
             return Err(BrowserActionShapeErrorV1::DigestInvalid);
+        }
+        if !browser_session_sites_are_valid(&self.session.read_sites)
+            || !browser_session_sites_are_valid(&self.session.act_sites)
+        {
+            return Err(BrowserActionShapeErrorV1::SiteListInvalid);
         }
         Ok(())
     }
@@ -439,6 +477,9 @@ pub struct BrowserCardV1 {
     pub choices: Vec<BrowserCardChoiceV1>,
     /// Coalesced steps when the card covers a burst. Empty for a single action.
     pub steps: Vec<String>,
+    /// The high-stakes step this card asks about (PRD B3). Left out for a routine step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<crate::BrowserCardStepV1>,
 }
 
 impl BrowserCardV1 {

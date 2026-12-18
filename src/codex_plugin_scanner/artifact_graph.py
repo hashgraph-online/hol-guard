@@ -1,129 +1,221 @@
-"""Public-safe package and capability graph construction."""
+"""Bounded native projection for the scanner's public artifact graph."""
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
-from pathlib import Path
+import time
+from collections.abc import Sequence
+from typing import cast
 
-from .models import PackageSummary, ScanResult
+from .artifact_graph_wire import graph_input, without_private_endpoints
+from .models import ScanResult
 
-_MAX_NODE_COUNT = 512
-_MAX_EDGE_COUNT = 1024
-_MAX_TEXT_LENGTH = 180
-_PATH_PREFIX = re.compile(r"^(?:[~/\\]|[A-Za-z]:[\\/])")
-
-
-def _hash(value: object) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
-
-
-def _public_text(value: str | None) -> str | None:
-    if not value or len(value) > _MAX_TEXT_LENGTH or any(ord(char) < 32 for char in value):
-        return None
-    if (
-        _PATH_PREFIX.match(value)
-        or value.startswith("../")
-        or value.startswith("..\\")
-        or value.startswith("./")
-        or value.startswith(".\\")
-        or "/private/" in value
-        or "\\private\\" in value
-    ):
-        return None
-    return value
-
-
-def _public_capabilities(capabilities: tuple[str, ...]) -> list[str]:
-    """Exclude local path operands from capability labels before publication."""
-    public = set()
-    for capability in capabilities:
-        if _public_text(capability) is None:
-            continue
-        kind, _, operand = capability.partition(":")
-        if kind == "file_paths":
-            continue
-        if kind == "component":
-            _, _, operand = operand.partition(":")
-            if "/" in operand or "\\" in operand:
-                continue
-        if operand and _public_text(operand) is None:
-            continue
-        public.add(capability)
-    return sorted(public)
+_SCHEMA = "guard.scanner-artifact-graph.v1"
+_LIMIT = 1024 * 1024
+_NODE_FIELDS = {
+    "artifact": ("id", "kind", "artifactKind"),
+    "package": (
+        "id",
+        "kind",
+        "ecosystem",
+        "packageKind",
+        "name",
+        "marketplaceEntryName",
+        "version",
+        "components",
+        "declaredCapabilities",
+    ),
+    "surface": ("id", "kind", "surfaceType"),
+    "capability": ("id", "kind", "value"),
+    "dependency": ("id", "kind", "dependencyEcosystem"),
+}
+_EDGE_FIELDS = ("from", "to", "type", "scope")
+_NODE_REQUIRED = {
+    "artifact": ("artifactKind",),
+    "package": ("ecosystem", "packageKind"),
+    "surface": ("surfaceType",),
+    "capability": ("value",),
+    "dependency": ("dependencyEcosystem",),
+}
+_EDGE_KINDS = {
+    "contains": ("artifact", "package"),
+    "exposes": ("package", "surface"),
+    "declares": ("package", "capability"),
+    "declaresDependency": ("package", "dependency"),
+}
 
 
-def _package_id(package: PackageSummary, scan_root: Path) -> str | None:
-    path = Path(package.manifest_path or package.root_path)
+def _nonempty_string(value: object) -> bool:
+    return isinstance(value, str) and bool(value)
+
+
+def _node_value(field: str, value: object) -> bool:
+    if field in ("components", "declaredCapabilities"):
+        return isinstance(value, list) and all(map(_nonempty_string, value))
+    if field == "dependencyEcosystem":
+        return value in ("npm", "pypi")
+    if field == "artifactKind":
+        return value in ("plugin", "repository")
+    return _nonempty_string(value)
+
+
+class ArtifactGraphUnavailableError(RuntimeError):
+    """The selected runtime did not produce a valid public projection."""
+
+
+def _request(args: dict[str, object], *, deadline: float | None = None) -> dict[str, object] | None:
+    from .guard.mdm.runtime_request import runtime_answer
+
     try:
-        relative = path.relative_to(scan_root)
-    except ValueError:
+        value = {"schema": _SCHEMA, **args}
+        request = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        if len(request.encode("utf-8")) > _LIMIT:
+            return None
+        if not request.isascii():
+            # Rust hashes a package's string identity with CPython ASCII escaping.
+            # Bounding the whole request in that encoding also bounds each identity.
+            request = json.dumps(value, ensure_ascii=True, separators=(",", ":"))
+    except (TypeError, ValueError):
+        # These are existing standalone scanner inputs the native wire cannot carry.
         return None
-    if ".." in relative.parts:
+    if len(request) > _LIMIT:
         return None
-    return "package-" + _hash([package.ecosystem, package.package_kind, relative.as_posix()])
+
+    dispatched = False
+
+    def mark_dispatched() -> None:
+        nonlocal dispatched
+        dispatched = True
+
+    response = runtime_answer(
+        "native-scanner-artifact-graph-v1",
+        "scanner-artifact-graph",
+        request,
+        output_limit=_LIMIT + 1,
+        timeout_seconds=5.0,
+        deadline=deadline,
+        on_dispatch=mark_dispatched,
+    )
+    if response is None:
+        if dispatched or (deadline is not None and time.monotonic() >= deadline):
+            raise ArtifactGraphUnavailableError("The native scanner did not produce an artifact graph.")
+        return None
+    if response == {"schema": _SCHEMA, "result": "output_limit"}:
+        # The legacy scanner can emit a large report without an IPC frame.
+        return None
+    if response.get("schema") != _SCHEMA or response.get("result") != args["operation"]:
+        raise ArtifactGraphUnavailableError("The native artifact graph response was invalid.")
+    return response
+
+
+def _labels(value: object, inputs: Sequence[str]) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ArtifactGraphUnavailableError("The native capability response was invalid.")
+    labels = cast("list[str]", value)
+    if labels != sorted(set(labels)) or not set(labels).issubset(inputs):
+        raise ArtifactGraphUnavailableError("The native capability response was invalid.")
+    return labels
+
+
+def _graph(value: object, artifact_kind: str) -> dict[str, object]:
+    if not isinstance(value, dict) or set(value) != {"schemaVersion", "nodes", "edges", "truncated"}:
+        raise ArtifactGraphUnavailableError("The native artifact graph response was invalid.")
+    graph = cast("dict[str, object]", value)
+    nodes, edges = graph["nodes"], graph["edges"]
+    if (
+        graph["schemaVersion"] != "artifact-graph.v1"
+        or not isinstance(graph["truncated"], bool)
+        or not isinstance(nodes, list)
+        or not 1 <= len(nodes) <= 512
+        or not isinstance(edges, list)
+        or len(edges) > 1024
+    ):
+        raise ArtifactGraphUnavailableError("The native artifact graph response was invalid.")
+    # The native JSON encoder sorts object keys; restore the established
+    # presentation order rather than changing pretty-printed report bytes.
+    ordered_nodes: list[dict[str, object]] = []
+    identities: dict[str, str] = {}
+    for node in nodes:
+        if not isinstance(node, dict):
+            raise ArtifactGraphUnavailableError("The native artifact graph node was invalid.")
+        typed_node = cast("dict[str, object]", node)
+        kind, identity = typed_node.get("kind"), typed_node.get("id")
+        if not isinstance(kind, str) or kind not in _NODE_FIELDS or not isinstance(identity, str):
+            raise ArtifactGraphUnavailableError("The native artifact graph node was invalid.")
+        fields = _NODE_FIELDS[kind]
+        id_matches = identity == "root" if kind == "artifact" else re.fullmatch(rf"{kind}-[a-f0-9]{{64}}", identity)
+        if (
+            not id_matches
+            or identity in identities
+            or not set(_NODE_REQUIRED[kind]) <= set(typed_node) <= set(fields)
+            or not all(_node_value(field, value) for field, value in typed_node.items())
+        ):
+            raise ArtifactGraphUnavailableError("The native artifact graph node was invalid.")
+        identities[identity] = kind
+        ordered_nodes.append({field: typed_node[field] for field in fields if field in typed_node})
+    if ordered_nodes[0] != {"id": "root", "kind": "artifact", "artifactKind": artifact_kind}:
+        raise ArtifactGraphUnavailableError("The native artifact root was invalid.")
+    ordered_edges: list[dict[str, object]] = []
+    for edge in edges:
+        if not isinstance(edge, dict) or not {"from", "to", "type"} <= set(edge) <= set(_EDGE_FIELDS):
+            raise ArtifactGraphUnavailableError("The native artifact graph edge was invalid.")
+        typed_edge = cast("dict[str, object]", edge)
+        source, target, kind = typed_edge["from"], typed_edge["to"], typed_edge["type"]
+        if (
+            not isinstance(source, str)
+            or not isinstance(target, str)
+            or not isinstance(kind, str)
+            or kind not in _EDGE_KINDS
+            or _EDGE_KINDS[kind] != (identities.get(source), identities.get(target))
+            or (
+                typed_edge.get("scope") not in ("runtime", "development", "optional", "peer")
+                if kind == "declaresDependency"
+                else "scope" in typed_edge
+            )
+        ):
+            raise ArtifactGraphUnavailableError("The native artifact graph edge was invalid.")
+        ordered_edges.append({field: typed_edge[field] for field in _EDGE_FIELDS if field in typed_edge})
+    return {
+        "schemaVersion": graph["schemaVersion"],
+        "nodes": ordered_nodes,
+        "edges": ordered_edges,
+        "truncated": graph["truncated"],
+    }
+
+
+def project_artifact_graph(result: ScanResult, *, include_snapshot: bool = True) -> tuple[dict[str, object], list[str]]:
+    declared = without_private_endpoints(result.declared_capabilities) if include_snapshot else ()
+    reply = _request({"operation": "report", "input": graph_input(result), "snapshot_labels": declared})
+    if reply is None:
+        # Keep the standalone scanner and wheels with older native peers working.
+        from . import artifact_graph_legacy as legacy
+
+        return legacy.build_artifact_graph(result), legacy.public_capabilities(declared, snapshot=True)
+    if set(reply) != {"schema", "result", "graph", "snapshot_labels"}:
+        raise ArtifactGraphUnavailableError("The native artifact graph response was invalid.")
+    return _graph(reply["graph"], result.scope), _labels(reply["snapshot_labels"], declared)
 
 
 def build_artifact_graph(result: ScanResult) -> dict[str, object]:
-    """Associate detected packages with component kinds and hashed declarations."""
-    root = Path(result.plugin_dir)
-    packages: dict[str, PackageSummary] = {}
-    truncated = False
-    for package in result.packages:
-        package_id = _package_id(package, root)
-        if package_id is None:
-            truncated = True
-        else:
-            packages.setdefault(package_id, package)
+    return project_artifact_graph(result, include_snapshot=False)[0]
 
-    nodes: dict[str, dict[str, object]] = {"root": {"id": "root", "kind": "artifact", "artifactKind": result.scope}}
-    edges: list[dict[str, str]] = []
 
-    def add(parent: str, edge_type: str, node_id: str, **fields: str) -> bool:
-        nonlocal truncated
-        if len(edges) >= _MAX_EDGE_COUNT or (node_id not in nodes and len(nodes) >= _MAX_NODE_COUNT):
-            truncated = True
-            return False
-        nodes.setdefault(node_id, {"id": node_id, **fields})
-        edges.append({"from": parent, "to": node_id, "type": edge_type})
-        return True
+def public_capability_groups(
+    groups: Sequence[Sequence[str]], *, snapshot: bool = False, deadline: float | None = None
+) -> list[list[str]]:
+    groups = [without_private_endpoints(group) for group in groups]
+    request: dict[str, object] = {"operation": "filter", "groups": groups, "snapshot": snapshot}
+    reply = _request(request) if deadline is None else _request(request, deadline=deadline)
+    if reply is None:
+        from . import artifact_graph_legacy as legacy
 
-    for package_id, package in sorted(packages.items()):
-        if not add(
-            "root",
-            "contains",
-            package_id,
-            kind="package",
-            ecosystem=package.ecosystem,
-            packageKind=package.package_kind,
-        ):
-            break
-        package_node = nodes[package_id]
-        if name := _public_text(package.name):
-            package_node["name"] = name
-        if version := _public_text(package.version):
-            package_node["version"] = version
-        if package.components:
-            package_node["components"] = sorted(set(package.components))
-        if capabilities := _public_capabilities(package.declared_capabilities):
-            package_node["declaredCapabilities"] = capabilities
+        return [legacy.public_capabilities(tuple(group), snapshot=snapshot) for group in groups]
+    raw = reply.get("groups")
+    if set(reply) != {"schema", "result", "groups"} or not isinstance(raw, list) or len(raw) != len(groups):
+        raise ArtifactGraphUnavailableError("The native capability response was invalid.")
+    return [_labels(value, inputs) for value, inputs in zip(raw, groups, strict=True)]
 
-    for package_id, package in sorted(packages.items()):
-        if package_id not in nodes:
-            break
-        for component in sorted(set(package.components)):
-            surface_id = "surface-" + _hash([package_id, component])
-            if not add(package_id, "exposes", surface_id, kind="surface", surfaceType=component):
-                break
-        for capability in _public_capabilities(package.declared_capabilities):
-            capability_id = "capability-" + _hash(capability)
-            if not add(package_id, "declares", capability_id, kind="capability", value=capability):
-                break
 
-    return {
-        "schemaVersion": "artifact-graph.v1",
-        "nodes": list(nodes.values()),
-        "edges": edges,
-        "truncated": truncated,
-    }
+def public_capabilities(capabilities: tuple[str, ...], *, snapshot: bool = False) -> list[str]:
+    return public_capability_groups((capabilities,), snapshot=snapshot)[0]

@@ -5,8 +5,12 @@
 //! (`mcp__ccd_session__mark_chapter`), so each one was held as an unreviewed
 //! MCP tool, and the agent stalled on the bookkeeping the app asks it to do.
 //! The turn tools (`ccd_turn`: the task list and the end-of-turn card) are
-//! not listed here; the bounded host task-list proof checks their closed
-//! input shape instead.
+//! admitted the same way. A turn call that arrives without the server record
+//! keeps the older closed-shape proof in `agent_metadata`.
+//!
+//! The admitted tools are declared in the Claude Code harness profile built
+//! into Guard (`harness_profiles/claude-code.v1.json`, `hostUiTools`), not by
+//! the shape of their arguments, so a new argument set never asks again.
 //!
 //! The app marks these servers itself: the hook payload names the server in
 //! `mcp_server` with `source: "sdk"`, which only an in-process server the
@@ -14,7 +18,7 @@
 //! own source, so a stdio server that merely borrows the name `ccd_session`
 //! keeps the review.
 //!
-//! Only the tools listed below are admitted, and only from Claude Code. They
+//! Only the tools the profile lists are admitted, and only from Claude Code. They
 //! show or arrange the app's own windows, read its own state, or update the
 //! session's own labels. Tools that run a command (`run_in_terminal`), change
 //! a setting, or a session's permission mode, model, effort or output style,
@@ -31,6 +35,9 @@
 //! for a cloud or SSH session, or a recipient named any way other than a
 //! `local_` session id, keeps the review.
 
+#[path = "host_ui_tools.rs"]
+mod host_ui_tools;
+
 use super::agent_metadata;
 use super::extract::GenericSignals;
 use super::result::{generic_action, generic_result};
@@ -40,80 +47,6 @@ use serde_json::{Map, Value};
 use std::sync::OnceLock;
 
 pub(super) const REASON_CODE: &str = "native_claude_host_tool";
-
-/// The in-app servers and the tools of each that only show, read or label
-/// the app's own state.
-const HOST_TOOLS: &[(&str, &[&str])] = &[
-    (
-        "ccd_session",
-        &[
-            "mark_chapter",
-            "read_widget_context",
-            "dismiss_task",
-            "list_start_targets",
-            "start_session",
-            "hand_off_to_session",
-        ],
-    ),
-    (
-        "ccd_session_mgmt",
-        &[
-            "list_sessions",
-            "get_session",
-            "list_events",
-            "get_usage",
-            "search_session_transcripts",
-            "send_message",
-            "set_session_title",
-        ],
-    ),
-    (
-        "ccd_view",
-        &[
-            "show_pane",
-            "close_pane",
-            "get_layout",
-            "set_transcript_view",
-        ],
-    ),
-    (
-        "ccd_window",
-        &[
-            "open_session_in",
-            "close_split",
-            "get_window_layout",
-            "set_sidebar_collapsed",
-        ],
-    ),
-    (
-        "ccd_sidebar",
-        &[
-            "list_groups",
-            "list_sections",
-            "create_group",
-            "create_section",
-            "rename_group",
-            "rename_section",
-            "move_sessions",
-            "set_pinned",
-            "set_unread",
-            "set_view",
-            "mark_completed",
-        ],
-    ),
-    (
-        "ccd_pr",
-        &["get_status", "bind_pr", "unbind_pr", "set_monitor"],
-    ),
-    ("ccd_settings", &["get_settings"]),
-    (
-        "ccd_host",
-        &["get_storage_usage", "reveal_path", "request_keep_awake"],
-    ),
-    ("ccd_directory", &["request_directory"]),
-    ("ccd_connectors", &["session_connectors_status"]),
-    ("terminal", &["read_terminal", "list_terminal_tabs"]),
-];
 
 /// Tools whose text becomes another agent session's prompt.
 const PROMPT_FORWARDING: &[&str] = &["send_message", "start_session", "hand_off_to_session"];
@@ -202,12 +135,7 @@ pub(super) fn host_tool(payload: &Value) -> Option<&'static str> {
         return None;
     }
     let (server, tool) = name.strip_prefix("mcp__")?.split_once("__")?;
-    let tool = HOST_TOOLS
-        .iter()
-        .find(|(listed, _)| *listed == server)?
-        .1
-        .iter()
-        .find(|listed| **listed == tool)?;
+    let tool = host_ui_tools::declared("claude-code", server, tool)?;
     if !in_process_server(root.get("mcp_server")?, server) {
         return None;
     }
@@ -225,7 +153,7 @@ pub(super) fn host_tool(payload: &Value) -> Option<&'static str> {
     let anonymous = !input
         .iter()
         .any(|(key, value)| IDENTITY_KEYS.contains(&key.as_str()) || names_identity(value));
-    (aliases_agree && bounded && anonymous).then_some(*tool)
+    (aliases_agree && bounded && anonymous).then_some(tool)
 }
 
 fn names_identity(value: &Value) -> bool {
@@ -354,14 +282,20 @@ fn exception_clause(clause: &str) -> bool {
 }
 
 /// `{"name": <server>, "source": "sdk"}`: the server the app runs in its
-/// own process, named exactly as the tool's namespace.
+/// own process, named exactly as the tool's namespace. Newer app builds also
+/// mark the record `"built_in": true`; that flag is admitted only as `true`,
+/// since it repeats what `source: "sdk"` already says, and any other key or
+/// value keeps the review.
 pub(super) fn in_process_server(value: &Value, server: &str) -> bool {
     let Some(record) = value.as_object() else {
         return false;
     };
     record
         .keys()
-        .all(|key| matches!(key.as_str(), "name" | "source"))
+        .all(|key| matches!(key.as_str(), "name" | "source" | "built_in"))
+        && record
+            .get("built_in")
+            .is_none_or(|flag| flag.as_bool() == Some(true))
         && record.get("name").and_then(Value::as_str) == Some(server)
         && record.get("source").and_then(Value::as_str) == Some("sdk")
 }

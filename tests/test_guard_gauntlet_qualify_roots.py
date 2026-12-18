@@ -107,7 +107,7 @@ def test_case_homes_default_to_a_folder_a_real_home_could_be(monkeypatch: pytest
     assert qualify_roots.hidden_component(work_parent) is None
     assert not work_parent.is_relative_to(qualify_roots.default_tmp_root())
     assert not work_parent.is_relative_to(Path("/tmp"))
-    assert qualify_roots.driver_owned(work_parent)
+    assert not qualify_roots.driver_owned(work_parent)
 
 
 def test_default_work_parent_resolves_symlinked_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -139,3 +139,31 @@ def test_a_hidden_work_parent_is_refused_before_any_setup(tmp_path: Path, monkey
     with pytest.raises(ValueError, match="hidden folder"):
         qualify.main(args)
     assert not args.run_root.exists()
+
+
+def test_existing_default_work_parent_is_not_tightened(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    work_parent = tmp_path / "gw"
+    monkeypatch.setattr(qualify_roots, "DEFAULT_WORK_PARENT", work_parent)
+    work_parent.mkdir(mode=0o755)
+    unrelated = work_parent / "project.txt"
+    unrelated.write_text("unrelated project")
+    before = work_parent.stat().st_mode & 0o777
+    with pytest.raises(RuntimeError, match="not private"):
+        qualify.attempt_work_root(work_parent)
+    assert (work_parent.stat().st_mode & 0o777) == before
+    assert unrelated.read_text() == "unrelated project"
+    assert list(work_parent.iterdir()) == [unrelated]
+
+    work_parent.chmod(0o700)
+    attempt = qualify.attempt_work_root(work_parent)
+    assert attempt.parent == work_parent
+    assert (attempt.stat().st_mode & 0o777) == 0o700
+
+
+def test_missing_default_work_parent_is_created_private(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    work_parent = tmp_path / "gw"
+    monkeypatch.setattr(qualify_roots, "DEFAULT_WORK_PARENT", work_parent)
+    attempt = qualify.attempt_work_root(work_parent)
+    assert attempt.parent == work_parent
+    assert (work_parent.stat().st_mode & 0o777) == 0o700
+    assert (attempt.stat().st_mode & 0o777) == 0o700

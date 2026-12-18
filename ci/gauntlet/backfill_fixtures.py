@@ -7,7 +7,9 @@ committed the way a cloned project holds it.
 from __future__ import annotations
 
 import gzip
+import io
 import subprocess
+import tarfile
 import zlib
 from pathlib import Path
 
@@ -17,8 +19,13 @@ SCREENS_SEARCH_CASE = "omp-native-grep-recursive-screens-folder-with-capture"
 REPORT_OUTPUT_CASE = "omp-native-report-script-pass-names-output"
 # `grep` over a tool whose code sits in folders named for the feature.
 PROGRAM_FOLDER_SEARCH_CASE = "omp-native-grep-vault-tool-program-folders"
+# The grep tool over path globs that pass by a local settings file.
+ENV_FILE_GLOB_CASE = "omp-native-grep-path-globs-beside-an-env-file"
 # `grep -rn` over a folder that holds a design tool's own committed dot-folder.
 HIDDEN_DESIGN_FOLDER_CASE = "omp-native-grep-recursive-committed-design-dot-folder"
+# The grep and read tools over a project's own committed hidden folders:
+# review notes in `.notes/` and the fuzz build in `.fuzz/`.
+HIDDEN_FOLDER_TOOLS_CASE = "omp-native-grep-and-read-committed-hidden-folders"
 # `grep -rn` over a folder whose test runner keeps its settings in `.config`.
 PROJECT_CONFIG_FOLDER_CASE = "omp-native-grep-recursive-project-config-folder"
 # Printed code kept one line per string: a rendered template and a notebook.
@@ -31,6 +38,8 @@ COMMITTED_VECTORS_SEARCH_CASE = "omp-native-grep-folder-with-committed-scanner-v
 PROGRAM_FOLDER_VECTORS_CASE = "omp-native-grep-word-across-program-folder-vectors"
 # A grep over a folder that commits a gzip token stream named for its tokens.
 COMMITTED_ARCHIVE_SEARCH_CASE = "omp-native-grep-folder-with-committed-token-archive"
+# Listing the members of a committed release archive with `tar -t`.
+RELEASE_ARCHIVE_CASE = "omp-native-list-release-archive-members"
 # Printed source whose placeholder values, code-span settings and labelled
 # sentences only look like credentials.
 PLACEHOLDER_TEXT_CASE = "omp-native-prints-source-with-placeholder-and-label-text"
@@ -67,6 +76,15 @@ ESCAPED_RUNBOOK_BRANCH = "fix/rotate-token-cache"
 GITHUB_FOLDER_CASE = "omp-native-grep-and-glob-rooted-in-github-folder"
 # Reads of committed files in checkouts tools keep in hidden home folders.
 TOOL_CHECKOUT_CASE = "omp-native-read-committed-files-of-home-tool-checkouts"
+# Size summaries of the same hidden tool cache with `du` errors discarded.
+TOOL_CACHE_SIZE_CASE = "omp-native-size-home-tool-cache-errors-discarded"
+# Searches and listings of the memory notes Grok files below the home.
+GROK_NOTES_CASE = "omp-native-shell-grok-memory-note-searches"
+GROK_NOTES = {
+    "topics/runner.md": "# Runner\nThe runner keeps one lane per project.\n",
+    "topics/release.md": "# Release\nRelease notes start from the merged titles.\n",
+    "MEMORY.md": "- [Runner](topics/runner.md)\n- [Release](topics/release.md)\n",
+}
 # Each checkout below the fixture home and the files it commits.
 TOOL_CHECKOUTS = {
     (".cache", "suite-runner", "trusted-main"): {
@@ -237,7 +255,20 @@ def token_stream_archive() -> bytes:
     return gzip.compress(stream, compresslevel=0, mtime=0)
 
 
+def _release_archive() -> bytes:
+    """A packed release: two small members, gzip-compressed, the same bytes every time."""
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        for name, data in (("package/README.md", b"# App\n"), ("package/index.js", b"export default 1;\n")):
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+    return gzip.compress(packed.getvalue(), mtime=0)
+
+
 def _files(scenario_id: str | None) -> dict[str, bytes]:
+    if scenario_id == RELEASE_ARCHIVE_CASE:
+        return {"release/app-1.4.0.tgz": _release_archive()}
     if scenario_id == PROGRAM_FOLDER_VECTORS_CASE:
         value = "ghp_" + "Zq3W" * 9
         return {
@@ -263,10 +294,24 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
             "vault/testdata/secrets_cli/cases.json": b'{"cases": [{"name": "list", "exit": 0}]}\n',
             "vault/packages/credentials-sdk/src/index.ts": b"export const list = () => [];\n",
         }
+    if scenario_id == ENV_FILE_GLOB_CASE:
+        # The settings file is a synthetic line; no file holds a credential.
+        return {
+            "web/specs/scroll.spec.ts": b"test('scrollTo', () => {});\n",
+            "web/app/page.tsx": b"export const scrollTo = () => null;\n",
+            "web/specs/fixtures/kit/.env.local": b"KEY=SYNTHETIC_MARKER_ONLY\n",
+        }
     if scenario_id == HIDDEN_DESIGN_FOLDER_CASE:
         return {
             "design/README.md": b"Design notes. The palette lives in the design tool's own file.\n",
             "design/.designtool/design.json": b'{"palette": {"primary": "#1f6feb"}}\n',
+        }
+    if scenario_id == HIDDEN_FOLDER_TOOLS_CASE:
+        return {
+            ".notes/plan.md": b"Ship the parser first.\n",
+            ".notes/review/policy.md": b"Review every change twice.\n",
+            ".fuzz/Dockerfile": b"FROM rust:1\nRUN cargo install cargo-fuzz\n",
+            ".fuzz/build.sh": b"#!/bin/sh\ncargo fuzz build\n",
         }
     if scenario_id == PROJECT_CONFIG_FOLDER_CASE:
         return {
@@ -365,8 +410,13 @@ def add_hidden_script_checkout(home: Path, environment: dict[str, str], scenario
 
 
 def add_tool_checkouts(home: Path, environment: dict[str, str], scenario_id: str | None) -> None:
-    """Commit the checkouts a test runner, a shell framework and a plugin manager keep below the home."""
-    if scenario_id != TOOL_CHECKOUT_CASE:
+    """Commit the checkouts tools keep below the home, or file the memory notes an agent keeps there."""
+    if scenario_id == GROK_NOTES_CASE:
+        for relative, text in GROK_NOTES.items():
+            note = home / ".grok" / "memory-v2" / "workspaces" / "acme-1a2b" / relative
+            note.parent.mkdir(parents=True, exist_ok=True)
+            note.write_text(text, encoding="utf-8", newline="\n")
+    if scenario_id not in (TOOL_CHECKOUT_CASE, TOOL_CACHE_SIZE_CASE):
         return
     for parts, files in TOOL_CHECKOUTS.items():
         checkout = home.joinpath(*parts)

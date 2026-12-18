@@ -8,20 +8,17 @@ import subprocess
 import sys
 from pathlib import Path
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.ci.plan_changes import focused_tests_for_source
+
 
 def _changed_files(root: Path, base: str, head: str) -> list[str]:
     output = subprocess.check_output(
         ["git", "-C", str(root), "diff", "-z", "--name-only", "--diff-filter=d", base, head, "--", "src", "tests"],
     )
     return [path.decode() for path in output.split(b"\0") if path]
-
-
-def _tests_for_sources(root: Path, sources: list[str]) -> list[str]:
-    selected: set[str] = set()
-    for path in sources:
-        stem = Path(path).stem
-        selected.update(str(candidate.relative_to(root)) for candidate in (root / "tests").glob(f"test_*{stem}*.py"))
-    return sorted(selected)
 
 
 def _run_pytest(root: Path, files: list[str]) -> None:
@@ -42,7 +39,8 @@ def main() -> int:
     test_files = [path for path in changed if path.startswith("tests/") and path.endswith(".py")]
     for path in source_files:
         py_compile.compile(str(root / path), doraise=True)
-    targets = sorted(set(test_files) | set(_tests_for_sources(root, source_files)))
+    matched_tests = {test for path in source_files for test in focused_tests_for_source(path, root=root)}
+    targets = sorted(set(test_files) | matched_tests)
     if not targets:
         raise RuntimeError("no focused tests map to the changed Python sources")
     _run_pytest(root, targets)

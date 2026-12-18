@@ -12,9 +12,9 @@
 
 use guard_contracts::{
     provider_id_is_valid, BrowserActionV2, BrowserCardChoiceV1, BrowserCardDetailV1,
-    BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserCardSiteV1, BrowserCardV1,
-    BrowserInputPreviewClassV1, BrowserVerbV1, ProviderVerdictV1, BROWSER_CARD_MAX_REASON_LABELS,
-    PROVIDER_CARD_MAX_ROWS,
+    BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserCardSiteV1, BrowserCardStepV1,
+    BrowserCardV1, BrowserInputPreviewClassV1, BrowserSensitiveSurfaceV1, BrowserVerbV1,
+    ProviderVerdictV1, BROWSER_CARD_MAX_REASON_LABELS, PROVIDER_CARD_MAX_ROWS,
 };
 
 use crate::browser_card_site;
@@ -117,17 +117,60 @@ fn verb_phrase(verb: BrowserVerbV1) -> &'static str {
         Permission => "change site permissions",
         TabControl => "manage browser tabs",
         Attach => "attach to a browser",
+        ExtensionManage => "change browser extensions",
+        ProfileManage => "change browser profiles",
+        AuthenticatorManage => "use a passkey or security key",
+        AppInstall => "install an app",
+        Record => "record the browser",
+        Emulate => "pretend to be another device or place",
+        Delegate => "hand browser work to another agent",
+        DelegateRead => "ask another agent to read the page",
         Other => "control the browser",
     }
 }
 
-fn headline(agent: &str, verb: BrowserVerbV1, site: Option<&str>) -> String {
-    match (verb, site) {
+/// The phrase for one action. A sign-in header tool is typed `CookieRead` and carries the
+/// auth-headers surface (PRD B1). That surface can also come from a schema property name alone,
+/// so the card names both and never drops the cookie warning.
+fn action_phrase(action: &BrowserActionV2) -> &'static str {
+    let headers = action
+        .sensitive_surface_flags
+        .contains(&BrowserSensitiveSurfaceV1::AuthHeaders);
+    if action.verb == BrowserVerbV1::CookieRead && headers {
+        return "read cookies or sign-in headers";
+    }
+    verb_phrase(action.verb)
+}
+
+fn headline(agent: &str, action: &BrowserActionV2, site: Option<&str>) -> String {
+    match (action.verb, site) {
         (BrowserVerbV1::Navigate, Some(site)) => format!("{agent} wants to open {site}"),
         (BrowserVerbV1::Navigate, None) => format!("{agent} wants to open a page"),
-        (_, Some(site)) => format!("{agent} wants to {} on {site}", verb_phrase(verb)),
-        (_, None) => format!("{agent} wants to {} in the browser", verb_phrase(verb)),
+        (_, Some(site)) => format!("{agent} wants to {} on {site}", action_phrase(action)),
+        (_, None) => format!("{agent} wants to {} in the browser", action_phrase(action)),
     }
+}
+
+/// The high-stakes step, with the name the agent gave the element (BPN-T044). The name is the
+/// agent's description, so surfaces attribute it to the agent. Characters that reorder or hide
+/// text are dropped, so the quoted name reads the way the agent wrote it.
+fn step(action: &BrowserActionV2) -> Option<BrowserCardStepV1> {
+    action.step_kind.map(|kind| BrowserCardStepV1 {
+        kind,
+        agent_named: action
+            .element
+            .as_ref()
+            .and_then(|element| display_name(element.name_preview.as_deref()?)),
+    })
+}
+
+/// An element name without the characters that reorder or hide text, or none when nothing is left.
+fn display_name(name: &str) -> Option<String> {
+    let shown: String = name
+        .chars()
+        .filter(|character| !is_unsafe_display_char(*character))
+        .collect();
+    (!shown.trim().is_empty()).then_some(shown)
 }
 
 fn detail(action: &BrowserActionV2) -> BrowserCardDetailV1 {
@@ -136,7 +179,7 @@ fn detail(action: &BrowserActionV2) -> BrowserCardDetailV1 {
         element.is_some_and(|element| element.is_password || element.is_payment);
     let input = action.input.as_ref();
     BrowserCardDetailV1 {
-        element_preview: element.and_then(|element| element.name_preview.clone()),
+        element_preview: element.and_then(|element| display_name(element.name_preview.as_deref()?)),
         input_kind: input.map(|input| input.kind),
         input_length: input.map(|input| input.length),
         input_masked: input.is_some_and(|input| {
@@ -207,6 +250,10 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
     let origin = action.target.origin.as_deref().and_then(display_origin);
     let site = origin.as_deref().and_then(site_label);
     let host = origin.as_deref().and_then(browser_card_site::origin_host);
+    let address_flags = origin
+        .as_deref()
+        .map(browser_card_site::origin_address_flags)
+        .unwrap_or_default();
     let mut risk_chips = Vec::with_capacity(action.sensitive_surface_flags.len());
     for flag in &action.sensitive_surface_flags {
         if !risk_chips.contains(flag) {
@@ -215,7 +262,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
     }
     let (provider_findings, more_provider_findings) = ordered_findings(&request.provider_findings);
     let card = BrowserCardV1 {
-        headline: headline(&agent, action.verb, site.as_deref()),
+        headline: headline(&agent, action, site.as_deref()),
         verb: action.verb,
         site: BrowserCardSiteV1 {
             origin,
@@ -224,10 +271,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
             registrable_domain: host
                 .as_deref()
                 .and_then(browser_card_site::registrable_domain),
-            address_flags: host
-                .as_deref()
-                .map(browser_card_site::address_flags)
-                .unwrap_or_default(),
+            address_flags,
         },
         profile_line: action.session.profile_mode.into(),
         detail: detail(action),
@@ -240,6 +284,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
             BrowserCardChoiceV1::Deny,
         ],
         steps: Vec::new(),
+        step: step(action),
     };
     debug_assert!(card.keeps_approval_invariant());
     Ok(card)

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hol.org/schemas/guard/effects/host-triggers.v1.schema.json",
+  "title": "HOL Guard host-trigger catalog",
+  "description": "The repository files, workspace files and configuration keys host tools act on without being asked. The box compiles its host-trigger denials from this catalog; nothing in it is ever writable from a box.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "comment", "surfaces", "upstreamKeys"],
+  "properties": {
+    "schemaVersion": {"const": "guard.host-triggers.v1"},
+    "comment": {"type": "string", "maxLength": 600},
+    "surfaces": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "summary"],
+        "anyOf": [
+          {"required": ["gitDirectory"]},
+          {"required": ["workspaceFiles"]},
+          {"required": ["workspaceDirectories"]}
+        ],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$"},
+          "summary": {"type": "string", "minLength": 1, "maxLength": 200},
+          "gitDirectory": {"$ref": "#/$defs/relativePaths"},
+          "workspaceFiles": {"$ref": "#/$defs/names"},
+          "workspaceDirectories": {"$ref": "#/$defs/relativePaths"},
+          "configKeys": {"$ref": "#/$defs/configKeys"}
+        }
+      }
+    },
+    "upstreamKeys": {"$ref": "#/$defs/configKeys"}
+  },
+  "$defs": {
+    "names": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^\\.?[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$"}
+    },
+    "relativePaths": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^\\.?[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}(/\\.?[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}){0,3}$"}
+    },
+    "configKeys": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9-]*(\\.(\\*|[A-Za-z][A-Za-z0-9-]*))?\\.(\\*|[A-Za-z][A-Za-z0-9-]*)$"}
+    }
+  }
+}

@@ -1,13 +1,9 @@
-//! Upload local receipts to Guard Cloud (`runner.sync_receipts`, up to the
-//! Cloud answers). The caller builds the sync context, the fleet posture and
-//! the workspace assessment summary, and applies the policy bundle and review
-//! keys the answers carry. The upload applies the advisories and alert
-//! preferences itself ([`crate::cloud_receipt_answers`]).
+//! Upload receipts and apply advisories and alert preferences. The caller
+//! supplies context, posture and workspace assessments, then applies policy
+//! bundles and review keys from the response.
 //!
-//! The upload runs inside [`crate::cloud_bundle_fetch::brokered`]. Each round
-//! resumes from [`UploadState`]: batches an earlier round delivered and
-//! recorded are not sent again, and the batch a round left pending is rebuilt
-//! byte for byte, so the next round reads its answer.
+//! Each [`crate::cloud_bundle_fetch::brokered`] round resumes from [`UploadState`],
+//! rebuilding the pending batch byte for byte and skipping delivered batches.
 
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -44,6 +40,7 @@ pub(crate) struct UploadRequest {
     pub(crate) device_name: String,
     /// The local clock the sync started at.
     pub(crate) now: String,
+    #[serde(deserialize_with = "crate::cloud_receipt_upload_rows::sync_context_with_revisions")]
     pub(crate) sync_context: Map<String, Value>,
     /// Rides on the first request only.
     #[serde(default)]
@@ -370,6 +367,12 @@ fn record_batch(
     {
         store.save(DETAIL_BACKFILL_MARKER, &updated, &stamp)?;
         state.marker = Some(updated);
+    } else if index == 0 {
+        // Persist the starting boundary before the forward cursor advances.
+        // The planned page end is unsafe until its historical rows succeed.
+        if let Some(start) = &plan.history_start {
+            store.save(DETAIL_BACKFILL_MARKER, start, &stamp)?;
+        }
     }
     if let Some(latest) = tally.latest_rowid {
         store.save(

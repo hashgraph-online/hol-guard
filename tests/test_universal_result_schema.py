@@ -1,6 +1,8 @@
 """Check the published result schema against scanner output."""
 
+import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -8,7 +10,7 @@ from jsonschema import Draft202012Validator
 
 from codex_plugin_scanner import action_runner
 from codex_plugin_scanner.cli import main
-from codex_plugin_scanner.models import ScanResult
+from codex_plugin_scanner.models import ScanResult, build_severity_counts
 from codex_plugin_scanner.policy import PolicyEvaluation
 from codex_plugin_scanner.quality_artifact import build_quality_artifact
 from codex_plugin_scanner.reporting import build_json_payload
@@ -87,6 +89,45 @@ def test_scan_json_matches_schema(tmp_path, capsys, validator, fixture, surface,
     assert universal["artifact"]["packageDigest"] == "b" * 64
 
 
+@pytest.mark.parametrize("runtime_first", [True, False])
+def test_runtime_receipts_match_both_public_schemas(validator, runtime_first):
+    envelope = json.loads((TESTS.parent / "schemas" / "scan-result.v1.json").read_text(encoding="utf-8"))
+    scan = ScanResult(
+        score=94,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-30T00:00:00Z",
+        plugin_dir="sample",
+        severity_counts=build_severity_counts(()),
+    )
+    report = build_json_payload(scan)
+    universal = report["universal"]
+    static = universal["evidence"][0]
+    receipt = {
+        "type": "runtime",
+        "transport": "runtime",
+        "protocolVersion": None,
+        "capabilities": ["tools"],
+        "evidenceHash": "a" * 64,
+        "redacted": True,
+        "timedOut": False,
+    }
+    runtime = {
+        **static,
+        "type": "runtime",
+        "producer": "guard-runtime",
+        "evidenceHash": "b" * 64,
+        "receipts": [receipt],
+    }
+    universal["evidence"] = [runtime, static] if runtime_first else [static, runtime]
+    for schema, payload in ((validator, universal), (Draft202012Validator(envelope), report)):
+        schema.validate(payload)
+        for invalid in ({"redacted": False}, {"evidenceHash": "short"}, {"transport": "unknown"}, {"stdout": "raw"}):
+            runtime["receipts"] = [{**receipt, **invalid}]
+            assert not schema.is_valid(payload)
+        runtime["receipts"] = [receipt]
+
+
 @pytest.mark.parametrize("output_format", ["markdown", "sarif"])
 def test_action_json_sidecar_matches_schema(monkeypatch, tmp_path, validator, output_format):
     sidecar = tmp_path / "universal.json"
@@ -117,13 +158,34 @@ def test_action_json_sidecar_matches_schema(monkeypatch, tmp_path, validator, ou
 
 
 def test_quality_artifact_preserves_redacted_behavior_and_remote_receipts(validator):
-    scan = ScanResult(score=94, grade="A", categories=(), timestamp="2026-11-30T00:00:00Z", plugin_dir="sample")
+    scan = ScanResult(
+        score=94,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-30T00:00:00Z",
+        plugin_dir="sample",
+        ecosystems=("skill", "mcp", "skill"),
+    )
     verification = VerificationResult(
         verify_pass=True,
         cases=(),
         workspace="sample",
         traces=(
-            RuntimeTrace("mcp", "stdio", (), 0, "{}", "", transport="stdio", evidence_hash="a" * 64),
+            RuntimeTrace(
+                "mcp",
+                "stdio",
+                (),
+                0,
+                "{}",
+                "",
+                transport="stdio",
+                evidence_hash="a" * 64,
+                discovery_complete=True,
+                capabilities=("tools",),
+                tool_inventory_sha256="d" * 64,
+                captured_stdout_bytes=138,
+                captured_stderr_bytes=0,
+            ),
             RuntimeTrace(
                 "mcp",
                 "remote",
@@ -142,7 +204,77 @@ def test_quality_artifact_preserves_redacted_behavior_and_remote_receipts(valida
     universal = artifact["scan"]["universal"]
     validator.validate(universal)
     assert [entry["type"] for entry in universal["evidence"]] == ["static", "behavior", "remote"]
+    envelope = json.loads((TESTS.parent / "schemas" / "scan-result.v1.json").read_text(encoding="utf-8"))
+    embedded = Draft202012Validator({"$defs": envelope["$defs"], "$ref": "#/$defs/universalResult"})
+    embedded.validate(universal)
+    support = universal.pop("dimensionEvidence")
+    for schema in (validator, embedded):
+        schema.validate(universal)
+        for invalid in (
+            {"maintenanceReliability": {**support["maintenanceReliability"], "confidence": "high"}},
+            {"runtimeBehavior": {**support["runtimeBehavior"], "evidenceHash": None}},
+            {"transparency": {**support["transparency"], "expiresAt": 123}},
+        ):
+            assert not schema.is_valid({**universal, "dimensionEvidence": {**support, **invalid}})
+    assert universal["evidence"][1]["receipts"][0]["toolInventorySha256"] == "d" * 64
+    receipt = universal["evidence"][1]["receipts"][0]
+    assert receipt["capturedStdoutBytes"] == 138
+    assert receipt["exitCode"] == 0
+    assert "exitCode" not in universal["evidence"][2]["receipts"][0]
+    assert receipt["capturedStderrBytes"] == 0
+    for schema in (validator, embedded):
+        for field, invalid in (
+            ("capturedStdoutBytes", 262145),
+            ("capturedStderrBytes", -1),
+            ("exitCode", -128),
+            ("exitCode", 256),
+            ("exitCode", False),
+        ):
+            previous = receipt[field]
+            receipt[field] = invalid
+            assert not schema.is_valid(universal)
+            receipt[field] = previous
     assert universal["evidence"][2]["receipts"][0]["statusCode"] == 200
+    digest = hashlib.sha256(b'["scanner-surfaces.v1",["mcp","skill"]]').hexdigest()
+    assert universal["artifact"]["surfaceDigest"] == digest
+    assert all(entry["surfaceDigest"] == digest for entry in universal["evidence"])
+    changed = build_quality_artifact(
+        TESTS / "fixtures" / "good-plugin", replace(scan, ecosystems=("mcp",)), verification, policy, "default"
+    )["scan"]["universal"]
+    assert changed["artifact"]["surfaceDigest"] != digest
+    for before, after in zip(universal["evidence"], changed["evidence"], strict=True):
+        assert before["evidenceHash"] != after["evidenceHash"]
+
+
+def test_surface_digest_is_optional_and_independent_of_detection_order(validator):
+    scan = ScanResult(score=94, grade="A", categories=(), timestamp="2026-11-30T00:00:00Z", plugin_dir="sample")
+    legacy = build_json_payload(scan)["universal"]
+    assert "surfaceDigest" not in legacy["artifact"]
+    assert "surfaceDigest" not in legacy["evidence"][0]
+    validator.validate(legacy)
+    first = build_json_payload(replace(scan, ecosystems=("skill", "mcp", "skill")))["universal"]
+    second = build_json_payload(replace(scan, ecosystems=("mcp", "skill")))["universal"]
+    assert first["artifact"]["surfaceDigest"] == second["artifact"]["surfaceDigest"]
+    assert first["decision"] == second["decision"]
+    assert first["artifact"]["surfaces"] == ["skill", "mcp", "skill"]
+    envelope = json.loads((TESTS.parent / "schemas" / "scan-result.v1.json").read_text(encoding="utf-8"))
+    embedded = Draft202012Validator({"$defs": envelope["$defs"], "$ref": "#/$defs/universalResult"})
+    embedded.validate(second)
+    del second["artifact"]["surfaceDigest"]
+    for schema in (validator, embedded):
+        assert not schema.is_valid(second)
+    del second["evidence"][0]["surfaceDigest"]
+    validator.validate(second)
+    embedded.validate(second)
+    second["artifact"]["surfaceDigest"] = first["artifact"]["surfaceDigest"]
+    for schema in (validator, embedded):
+        assert not schema.is_valid(second)
+    first["artifact"]["surfaceDigest"] = "invalid"
+    first["evidence"][0]["surfaceDigest"] = "invalid"
+    assert {tuple(error.path) for error in validator.iter_errors(first)} == {
+        ("artifact", "surfaceDigest"),
+        ("evidence", 0, "surfaceDigest"),
+    }
 
 
 @pytest.mark.parametrize(
@@ -175,7 +307,8 @@ def test_artifact_graph_contract_matches_scan_report_and_preserves_graphless_rep
     graph["nodes"] *= 513
     graph["edges"] = [{"from": "root", "to": "root", "type": "contains"}] * 1025
     assert {tuple(error.path) for error in validator.iter_errors(universal)} == {
-        ("artifactGraph", "nodes"), ("artifactGraph", "edges"),
+        ("artifactGraph", "nodes"),
+        ("artifactGraph", "edges"),
     }
     del universal["artifactGraph"]
     validator.validate(universal)

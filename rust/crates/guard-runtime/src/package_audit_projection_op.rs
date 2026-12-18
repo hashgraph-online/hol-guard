@@ -117,6 +117,9 @@ fn cloud_payload_from_inventory(
 
 fn project(request: &PackageAuditProjectionRequestV1) -> Result<Value, String> {
     match &request.query {
+        PackageAuditQueryV1::BatchMetadata(query) => {
+            crate::workspace_audit_batch_metadata::reduce(&query.evaluations_json)
+        }
         PackageAuditQueryV1::Receipt(query) => {
             let bundle = match query.store_path.as_deref() {
                 Some(store_path) => cached_bundle(store_path, &request.guard_home)?,

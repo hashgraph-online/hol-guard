@@ -125,6 +125,25 @@ def test_build_consumer_mode_contract_includes_rebased_cisco_mcp_integration(
 
 
 @pytest.mark.parametrize("command", ["scan", "preflight", "explain"])
+def test_local_scan_context_is_visible_without_json(command: str, capsys: pytest.CaptureFixture[str]) -> None:
+    payload = _complete_contract()
+    payload["scanner_context"] = {
+        "schema_version": "guard.local-scan-context.v1",
+        "declared": ["tools:[red]forecast[/red]", "read", "write", "connect", "list", "hidden-sixth"],
+        "profile": "local-install",
+        "cisco_policy": "strict",
+        "freshness": "stale",
+        "expires_at": "2026-12-01T00:00:00Z",
+    }
+    emit_guard_payload(command, payload, as_json=False)
+    output = capsys.readouterr().out
+    assert "tools:[red]forecast[/red]" in output
+    assert "1 more" in output and "hidden-sixth" not in output
+    assert "strict" in output and "local-install" in output
+    assert "stale" in output and "2026-12-01T00:00:00Z" in output
+
+
+@pytest.mark.parametrize("command", ["scan", "preflight", "explain"])
 def test_guard_render_surfaces_cisco_evidence_for_local_mcp_artifact(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -246,6 +265,7 @@ def test_guard_explain_threads_cisco_mode_for_local_paths(
 def _fake_scan_result(path: Path, options: ScanOptions | None = None) -> ScanResult:
     return ScanResult(
         score=71,
+        declared_capabilities=("tools:forecast",),
         grade="C",
         categories=(),
         timestamp="2026-04-13T00:00:00+00:00",
@@ -316,7 +336,13 @@ def test_build_consumer_mode_contract_ships_the_scan_to_the_native_kind(
 
     def fake_authority(kind: str, args: dict[str, object]) -> dict[str, object]:
         calls.append((kind, args))
-        return {"contract": {"cisco_evidence": {}, **_complete_contract()}}
+        return {
+            "contract": {
+                "cisco_evidence": {},
+                "scanner_context": {"declared": ["tools:forecast"]},
+                **_complete_contract(),
+            }
+        }
 
     module = "codex_plugin_scanner.guard.schemas.consumer_mode"
     monkeypatch.setattr(f"{module}.scan_plugin", _fake_scan_result)
@@ -326,6 +352,7 @@ def test_build_consumer_mode_contract_ships_the_scan_to_the_native_kind(
 
     assert list(payload)[:2] == ["schema_version", "generated_at"]
     assert list(payload)[-1] == "cisco_evidence"
+    assert payload["scanner_context"] == {"declared": ["tools:forecast"]}
     assert calls == [
         (
             "consumer_mode_contract",
@@ -335,6 +362,8 @@ def test_build_consumer_mode_contract_ships_the_scan_to_the_native_kind(
                 "intended_harness": "codex",
                 "scan": {
                     "score": 71,
+                    "declared_capabilities": ["tools:forecast"],
+                    "cisco_policy": "balanced",
                     "grade": "C",
                     "timestamp": "2026-04-13T00:00:00+00:00",
                     "plugin_dir": str(tmp_path),

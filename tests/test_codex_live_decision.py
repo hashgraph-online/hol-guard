@@ -10,10 +10,11 @@ import pytest
 
 from codex_plugin_scanner.guard.approval_once_eligibility import requires_local_once_approval
 from codex_plugin_scanner.guard.approvals import apply_approval_resolution
-from codex_plugin_scanner.guard.codex_live_decision import complete_codex_live_decision
 from codex_plugin_scanner.guard.codex_resume import seed_request_resume_record
 from codex_plugin_scanner.guard.live_process_identity import current_process_identity
 from codex_plugin_scanner.guard.models import GuardApprovalRequest
+from codex_plugin_scanner.guard.native_approval_resolution import ApprovalResolutionPlanUnavailableError
+from codex_plugin_scanner.guard.native_runner_authority import NativeRunnerAuthorityError
 from codex_plugin_scanner.guard.review_correlation import cloud_review_correlation_id
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -150,7 +151,7 @@ def test_local_file_read_approval_records_exact_continuation_authority(
         persist_policy=persist_policy,
     )
 
-    result = complete_codex_live_decision(store, request_id=request_id, now=now, fresh_allow_authorized=True)
+    result = store.complete_codex_live_decision(request_id, now=now, fresh_allow_authorized=True)
     assert result["completed"] is True
     assert result["action"] == "allow"
 
@@ -175,6 +176,34 @@ def test_live_hook_authority_eligibility_does_not_expand_to_unbound_requests(
     assert not requires_local_once_approval({**request, **change})
 
 
+def test_snapshot_authority_outage_cannot_downgrade_a_live_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, now = _seed_waiting_request(tmp_path, request_id="live-unavailable")
+    before = store.get_approval_request("live-unavailable")
+    assert before is not None
+
+    def unavailable(kind: str, *_args: object, **kwargs: object) -> None:
+        assert kind == "continuation_validate_snapshot"
+        assert kwargs["guard_home"] == store.guard_home
+        raise NativeRunnerAuthorityError("unavailable")
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.continuation_snapshot.native_runner_authority", unavailable)
+    with pytest.raises(ApprovalResolutionPlanUnavailableError) as refused:
+        apply_approval_resolution(
+            store=store,
+            request_id="live-unavailable",
+            action="allow",
+            scope="artifact",
+            workspace="/workspace/project",
+            reason="reviewed file read",
+            now=now,
+            persist_policy=True,
+        )
+    assert isinstance(refused.value.__cause__, NativeRunnerAuthorityError)
+    assert store.get_approval_request("live-unavailable") == before
+
+
 def test_allow_consumes_exact_authority_and_records_terminal_continuation(tmp_path: Path) -> None:
     request_id = "request-live-allow"
     store, now = _seed_resolved_request(
@@ -184,9 +213,8 @@ def test_allow_consumes_exact_authority_and_records_terminal_continuation(tmp_pa
         with_exact_allow=True,
     )
 
-    result = complete_codex_live_decision(
-        store,
-        request_id=request_id,
+    result = store.complete_codex_live_decision(
+        request_id,
         now=now,
         fresh_allow_authorized=True,
     )
@@ -219,9 +247,8 @@ def test_allow_completes_after_inline_wait_but_before_outer_deadline(tmp_path: P
     )
     completed_at = (datetime.fromisoformat(observed_at) + timedelta(seconds=3)).isoformat()
 
-    result = complete_codex_live_decision(
-        store,
-        request_id=request_id,
+    result = store.complete_codex_live_decision(
+        request_id,
         now=completed_at,
         fresh_allow_authorized=True,
     )
@@ -239,7 +266,7 @@ def test_allow_without_fresh_policy_revalidation_stays_closed(tmp_path: Path) ->
         with_exact_allow=False,
     )
 
-    result = complete_codex_live_decision(store, request_id=request_id, now=now)
+    result = store.complete_codex_live_decision(request_id, now=now)
 
     assert result == {"completed": False, "error": "fresh_policy_revalidation_failed"}
     resume = store.get_request_resume(request_id)
@@ -256,9 +283,8 @@ def test_allow_fails_when_fresh_review_has_no_exact_authority(tmp_path: Path) ->
         with_exact_allow=False,
     )
 
-    result = complete_codex_live_decision(
-        store,
-        request_id=request_id,
+    result = store.complete_codex_live_decision(
+        request_id,
         now=now,
         fresh_allow_authorized=True,
     )
@@ -277,18 +303,16 @@ def test_allow_replay_still_requires_fresh_policy_revalidation(tmp_path: Path) -
         action="allow",
         with_exact_allow=True,
     )
-    first = complete_codex_live_decision(
-        store,
-        request_id=request_id,
+    first = store.complete_codex_live_decision(
+        request_id,
         now=now,
         fresh_allow_authorized=True,
     )
     assert first["completed"] is True
 
-    rejected = complete_codex_live_decision(store, request_id=request_id, now=now)
-    replayed = complete_codex_live_decision(
-        store,
-        request_id=request_id,
+    rejected = store.complete_codex_live_decision(request_id, now=now)
+    replayed = store.complete_codex_live_decision(
+        request_id,
         now=now,
         fresh_allow_authorized=True,
     )
@@ -318,9 +342,8 @@ def test_allow_claim_rolls_back_when_continuation_finalization_fails(tmp_path: P
         )
 
     with pytest.raises(sqlite3.IntegrityError, match="injected finalization failure"):
-        complete_codex_live_decision(
-            store,
-            request_id=request_id,
+        store.complete_codex_live_decision(
+            request_id,
             now=now,
             fresh_allow_authorized=True,
         )
@@ -339,9 +362,8 @@ def test_allow_claim_rolls_back_when_continuation_finalization_fails(tmp_path: P
     with sqlite3.connect(store.path) as connection:
         connection.execute("drop trigger fail_continuation_effect_insert")
 
-    result = complete_codex_live_decision(
-        store,
-        request_id=request_id,
+    result = store.complete_codex_live_decision(
+        request_id,
         now=now,
         fresh_allow_authorized=True,
     )
@@ -369,7 +391,7 @@ def test_block_records_terminal_continuation_without_allow_authority(tmp_path: P
         with_exact_allow=False,
     )
 
-    result = complete_codex_live_decision(store, request_id=request_id, now=now)
+    result = store.complete_codex_live_decision(request_id, now=now)
 
     assert result["completed"] is True
     assert result["action"] == "block"

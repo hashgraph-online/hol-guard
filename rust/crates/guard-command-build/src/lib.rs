@@ -15,6 +15,8 @@ pub mod action_lattice;
 pub mod approval_reuse;
 #[path = "../../guard-command/src/audit_receipt.rs"]
 pub mod audit_receipt;
+#[path = "../../guard-command/src/browser_guard_origin.rs"]
+pub mod browser_guard_origin;
 #[path = "../../guard-command/src/bundle_metadata.rs"]
 mod bundle_metadata;
 #[path = "../../guard-command/src/canonical_command.rs"]
@@ -81,6 +83,8 @@ mod command_structured_matchers;
 mod command_tokens;
 #[path = "../../guard-command/src/contained_argv.rs"]
 pub mod contained_argv;
+#[path = "../../guard-command/src/contained_entry.rs"]
+pub mod contained_entry;
 #[path = "../../guard-command/src/contained_expectation.rs"]
 mod contained_expectation;
 #[path = "../../guard-command/src/contained_git.rs"]
@@ -91,13 +95,21 @@ mod contained_inline_target;
 mod contained_node_tool;
 #[path = "../../guard-command/src/contained_package_test.rs"]
 pub mod contained_package_test;
+#[path = "../../guard-command/src/contained_path_classes.rs"]
+pub mod contained_path_classes;
 #[path = "../../guard-command/src/contained_prefix.rs"]
 mod contained_prefix;
+#[cfg(unix)]
+#[path = "../../guard-command/src/contained_prompt_reads.rs"]
+pub mod contained_prompt_reads;
 #[path = "../../guard-command/src/contained_run_prefix.rs"]
 mod contained_run_prefix;
 #[cfg(unix)]
 #[path = "../../guard-command/src/contained_runner/mod.rs"]
 pub mod contained_runner;
+#[cfg(unix)]
+#[path = "../../guard-command/src/contained_session_tmp.rs"]
+pub mod contained_session_tmp;
 #[path = "../../guard-command/src/containment_compatibility.rs"]
 mod containment_compatibility;
 #[path = "../../guard-command/src/contributed_mcp_decision.rs"]
@@ -167,6 +179,9 @@ pub mod harness_identity;
 mod home_path_text;
 #[path = "../../guard-command/src/homebrew_intent.rs"]
 pub mod homebrew_intent;
+#[cfg(unix)]
+#[path = "../../guard-command/src/host_trigger_catalog.rs"]
+mod host_trigger_catalog;
 #[path = "../../guard-command/src/inline_shell_quoting.rs"]
 mod inline_shell_quoting;
 #[path = "../../guard-command/src/install_time_event.rs"]
@@ -235,6 +250,8 @@ mod parser_find_removal;
 mod parser_segments;
 #[path = "../../guard-command/src/parser_wrappers.rs"]
 mod parser_wrappers;
+#[path = "../../guard-command/src/parser_xargs_edit.rs"]
+mod parser_xargs_edit;
 #[path = "../../guard-command/src/parser_xargs_signal.rs"]
 mod parser_xargs_signal;
 #[path = "../../guard-command/src/passthrough_launcher.rs"]
@@ -407,6 +424,10 @@ pub use guard_hook_payload::{
 
 #[path = "../../guard-command/src/command_parse_surface.rs"]
 mod command_parse_surface;
+#[path = "../../guard-command/src/harness_delivery.rs"]
+pub mod harness_delivery;
+#[path = "../../guard-command/src/harness_profile_set.rs"]
+pub mod harness_profile_set;
 #[path = "../../guard-command/src/adapters/hook/hook_adapter_envelope_tables.rs"]
 mod hook_adapter_envelope_tables;
 #[path = "../../guard-command/src/adapters/hook/hook_adapter_envelope_text.rs"]
@@ -460,3 +481,4 @@ pub use command_parse_surface::{
 use parser_executables::*;
 use parser_find_removal::find_regenerated_removal;
 use parser_segments::*;
+use parser_xargs_edit::xargs_sed_edit;

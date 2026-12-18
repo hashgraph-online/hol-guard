@@ -98,6 +98,10 @@ pub(super) fn dispatch(
         "detect" => codex_detect_op::detect(spec, ctx, fields),
         "prepare_install" => codex_prepare::prepare_install(spec, ctx, fields),
         "manifest_spec" => codex_spec::manifest_spec(ctx, fields),
+        "authorize_shell_launch" => {
+            let spec_fields = codex_spec::with_spec(ctx, fields)?;
+            codex_live_state::authorize_shell_launch(ctx, &spec_fields)
+        }
         "live_hook_state" => {
             let spec_fields = codex_spec::with_spec(ctx, fields)?;
             codex_live_state::live_hook_state(ctx, &spec_fields)

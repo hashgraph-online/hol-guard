@@ -1,8 +1,55 @@
-//! The local Dashboard projection for experimental Network state.
+//! The local Dashboard projection for experimental Cluster state.
 use super::core::{invite_public_key, load};
 use super::*;
 
-pub(crate) fn status(home: &Path) -> (u16, Value) {
+// Local inventory only. These hints never select an executable or confer access.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn desktop_apps(root: &Path) -> Vec<&'static str> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = |path: &Path| path.symlink_metadata().is_ok_and(|m| m.is_dir());
+    [("muse", "Muse"), ("grok_bot", "Grok Bot")]
+        .into_iter()
+        .filter_map(|(id, name)| {
+            let bundle = root.join(format!("{name}.app"));
+            let contents = bundle.join("Contents");
+            let bin = contents.join("MacOS");
+            (directory(&bundle)
+                && directory(&contents)
+                && directory(&bin)
+                && contents
+                    .join("Info.plist")
+                    .symlink_metadata()
+                    .is_ok_and(|m| m.is_file())
+                && bin
+                    .join(name)
+                    .symlink_metadata()
+                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+            .then_some(id)
+        })
+        .collect()
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn desktop_hints_require_local_bundles_and_never_expose_paths() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let root = tempfile::tempdir().unwrap();
+    let apps = root.path();
+    let contents = apps.join("Muse.app/Contents");
+    let bin = contents.join("MacOS/Muse");
+    std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    std::fs::write(contents.join("Info.plist"), b"").unwrap();
+    std::fs::write(&bin, b"").unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(desktop_apps(apps).is_empty());
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+    symlink(apps.join("Muse.app"), apps.join("Grok Bot.app")).unwrap();
+    std::fs::hard_link(&bin, contents.join("MacOS/Grok Bot")).unwrap();
+    assert_eq!(desktop_apps(apps), ["muse"]);
+}
+
+pub(crate) fn status(home: &Path, local_dashboard: bool) -> (u16, Value) {
     if !crate::guard_config_load::network_alpha_eligible() {
         return (404, json!({"error":"not_found"}));
     }
@@ -48,8 +95,15 @@ pub(crate) fn status(home: &Path) -> (u16, Value) {
         #[cfg(not(feature = "agent_network_mls"))]
         item
     }).collect();
-    (
-        200,
-        json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":true,"device_key_id":state.device_key_id,"networks":state.networks.len(),"local_networks":local_networks,"pending_envelopes":state.pending.len(),"agents":state.agents.len(),"work":state.work.len(),"hook_effects":state.hook_effects.len(),"audit":state.audit.len(),"recovery_required":state.recovery.required,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"}),
-    )
+    let mut body = json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":true,"enrollment_auth":"cloud_dpop_v1","device_key_id":state.device_key_id,"networks":state.networks.len(),"local_networks":local_networks,"pending_envelopes":state.pending.len(),"agents":state.agents.len(),"work":state.work.len(),"hook_effects":state.hook_effects.len(),"audit":state.audit.len(),"recovery_required":state.recovery.required,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"});
+    if local_dashboard && !state.recovery.required {
+        #[cfg(target_os = "macos")]
+        let apps = desktop_apps(Path::new("/Applications"));
+        #[cfg(not(target_os = "macos"))]
+        let apps: Vec<&str> = Vec::new();
+        if !apps.is_empty() {
+            body["desktop_apps"] = json!(apps);
+        }
+    }
+    (200, body)
 }

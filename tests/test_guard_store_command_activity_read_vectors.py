@@ -18,11 +18,11 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard import store_command_activity_privacy, store_review_event_outbox
+from codex_plugin_scanner.guard import store_review_event_outbox
 from codex_plugin_scanner.guard.native_guard_store import _raise_for_code
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_command_activity_wire import shadow_wire
-from tests import native_store_shims
+from tests import guard_command_activity_diagnostics_shim, guard_command_activity_read_shims, native_store_shims
 
 # pyright: reportAny=false, reportPrivateUsage=false, reportUnknownMemberType=false
 # pyright: reportUnknownVariableType=false, reportUnknownArgumentType=false
@@ -65,26 +65,28 @@ def recorded_diagnostic_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
         for extension_id in catalog["extension_ids"]
     )
     monkeypatch.setattr(
-        store_command_activity_privacy,
+        guard_command_activity_diagnostics_shim,
         "BUILT_IN_COMMAND_EXTENSION_REGISTRY",
         SimpleNamespace(extensions=extensions),
     )
-    monkeypatch.setattr(store_command_activity_privacy, "command_activity_harnesses", lambda: catalog["harnesses"])
+    monkeypatch.setattr(
+        guard_command_activity_diagnostics_shim, "command_activity_harnesses", lambda: catalog["harnesses"]
+    )
 
 
 def test_diagnostics_allowlists_include_new_catalog_entries(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Historical replay must not freeze the production catalog projection."""
+    """Historical replay must not freeze the fixture catalog projection."""
     extension = SimpleNamespace(
         extension_id="command.new-contribution",
         rules=(SimpleNamespace(rule_id="command.new-contribution.write"),),
     )
-    registry = store_command_activity_privacy.BUILT_IN_COMMAND_EXTENSION_REGISTRY
+    registry = guard_command_activity_diagnostics_shim.BUILT_IN_COMMAND_EXTENSION_REGISTRY
     monkeypatch.setattr(
-        store_command_activity_privacy,
+        guard_command_activity_diagnostics_shim,
         "BUILT_IN_COMMAND_EXTENSION_REGISTRY",
         SimpleNamespace(extensions=(*registry.extensions, extension)),
     )
-    allowlists = store_command_activity_privacy._allowlists()
+    allowlists = guard_command_activity_diagnostics_shim._allowlists()
     assert allowlists["extension_ids"] == sorted(
         {item.extension_id for item in registry.extensions} | {extension.extension_id}
     )
@@ -105,7 +107,10 @@ def _cases() -> list[tuple[str, int, dict[str, Any], dict[str, Any]]]:
 def _invoke(store: GuardStore, source: dict[str, Any]) -> object:
     args, kwargs = source.get("args", ()), source.get("kwargs", {})
     # Ops only tests reach have no store wrapper; their shim takes the store first.
-    shim = getattr(native_store_shims, source["method"], None)
+    method = source["method"]
+    if method == "command_activity_diagnostics":
+        return guard_command_activity_diagnostics_shim.command_activity_diagnostics(store)
+    shim = getattr(guard_command_activity_read_shims, method, None) or getattr(native_store_shims, method, None)
     if shim is not None:
         return shim(store, *args, **kwargs)
     return getattr(store, source["method"])(*args, **kwargs)

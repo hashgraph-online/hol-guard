@@ -15,6 +15,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -45,6 +46,7 @@ const PROCESS_LIMIT_SCRIPT: &str = concat!(
 #[derive(Default)]
 struct Running {
     child: Option<i32>,
+    restricted_reply_committed: bool,
     scratch: Vec<PathBuf>,
     overlay: Option<PathBuf>,
 }
@@ -55,6 +57,11 @@ pub(super) struct Signals {
     running: Arc<Mutex<Running>>,
     /// The redirections of the wrapper being run.
     pub(super) output: Shaping,
+    /// Whether a sandboxed command started, so a failure after it keeps the
+    /// run's record.
+    launched: AtomicBool,
+    /// Whether a sandboxed command started without the run's denial tag.
+    untagged: AtomicBool,
 }
 
 impl Signals {
@@ -79,7 +86,60 @@ impl Signals {
         Self {
             running,
             output: Shaping::default(),
+            launched: AtomicBool::new(false),
+            untagged: AtomicBool::new(false),
         }
+    }
+
+    pub(super) fn try_install() -> std::io::Result<Self> {
+        use nix::sys::signal::{pthread_sigmask, SigmaskHow};
+
+        let running = Arc::new(Mutex::new(Running::default()));
+        let mut set = SigSet::empty();
+        set.add(Signal::SIGINT);
+        set.add(Signal::SIGTERM);
+        let mut previous = SigSet::empty();
+        pthread_sigmask(SigmaskHow::SIG_BLOCK, Some(&set), Some(&mut previous))?;
+        let shared = Arc::clone(&running);
+        if let Err(error) = std::thread::Builder::new()
+            .name("contained-sink-signals".to_owned())
+            .spawn(move || loop {
+                let signal = set.wait().unwrap_or(Signal::SIGKILL);
+                forward(&shared, signal);
+                if signal == Signal::SIGKILL {
+                    break;
+                }
+            })
+        {
+            let _ = previous.thread_set_mask();
+            return Err(error);
+        }
+        Ok(Self {
+            running,
+            output: Shaping::default(),
+            launched: AtomicBool::new(false),
+            untagged: AtomicBool::new(false),
+        })
+    }
+
+    /// Note a sandboxed command starting, with or without the run's denial
+    /// tag in its profile.
+    fn launching(&self, tagged: bool) {
+        self.launched.store(true, Ordering::SeqCst);
+        if !tagged {
+            self.untagged.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Whether a sandboxed command started.
+    pub(super) fn launched(&self) -> bool {
+        self.launched.load(Ordering::SeqCst)
+    }
+
+    /// Whether a sandboxed command started and every one carried the run's
+    /// denial tag.
+    pub(super) fn tagged(&self) -> bool {
+        self.launched() && !self.untagged.load(Ordering::SeqCst)
     }
 
     /// Remove `scratch` should a signal end the sink between commands.
@@ -107,6 +167,8 @@ impl Signals {
         Self {
             running: Arc::new(Mutex::new(Running::default())),
             output: Shaping::default(),
+            launched: AtomicBool::new(false),
+            untagged: AtomicBool::new(false),
         }
     }
 
@@ -121,6 +183,9 @@ fn forward(running: &Mutex<Running>, signal: Signal) {
     let Ok(running) = running.lock() else {
         std::process::exit(128 + signal as i32);
     };
+    if running.restricted_reply_committed {
+        return;
+    }
     match running.child {
         Some(child) => {
             if killpg(Pid::from_raw(child), signal).is_err() {
@@ -142,16 +207,28 @@ fn forward(running: &Mutex<Running>, signal: Signal) {
 /// The note a failed run's output earns.
 pub(super) enum Notes<'a> {
     /// The workspace sandbox's notes, read from the output; the callback
-    /// hears of a blocked connection to this machine.
-    Workspace(&'a dyn Fn()),
+    /// hears of a blocked connection to this machine or a refused upstream.
+    Workspace(&'a dyn Fn(Seen)),
     /// A fixed note for output that names a denied write.
     ReadOnly(&'static str),
     /// No note.
     Silent,
 }
 
+/// What a workspace run's output showed.
+pub(super) enum Seen {
+    LoopbackDenied,
+    /// Git could not record an upstream; the denial note it would get.
+    UpstreamRefused(Option<&'static str>),
+    /// Git could not write repository configuration; the denial note it
+    /// would get.
+    ConfigRefused(Option<&'static str>),
+}
+
 /// Run `backend` (the `sandbox-exec` argv) in its own session under the
 /// sandbox's resource limits, replay its output, and answer its exit code.
+/// `tagged` says whether its profile carries the run's denial tag.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run_backend(
     backend: &[String],
     environment: &BTreeMap<String, String>,
@@ -160,7 +237,13 @@ pub(super) fn run_backend(
     signals: &Signals,
     timeout_seconds: u64,
     notes: Notes<'_>,
+    tagged: bool,
 ) -> Outcome<i32> {
+    // A read-only Node run names its memory bound before the backend.
+    box_start::preflight(match backend {
+        [word, rest @ ..] if word == NODE_MEMORY => rest,
+        all => all,
+    })?;
     let ceiling = ceiling()?;
     let launcher = std::env::current_exe().map_err(|error| not_started(&error))?;
     let stdout = capture_file(scratch, "stdout")?;
@@ -178,28 +261,45 @@ pub(super) fn run_backend(
         .stdin(Stdio::null())
         .stdout(clone(&stdout)?)
         .stderr(clone(if merge { &stdout } else { &stderr })?);
-    let (status, timed_out) = run_tracked(&mut command, signals, timeout_seconds, true)
-        .map_err(|error| not_started(&error))?;
-    let stdout_text = signals.output.replay_out(stdout);
-    let stderr_text = signals.output.replay_err(stderr);
+    signals.launching(tagged);
+    let (ran, streamed) = super::output::streaming(&signals.output, &stdout, &stderr, || {
+        run_tracked(&mut command, signals, timeout_seconds, true)
+    });
+    let (status, timed_out) = ran.map_err(|error| not_started(&error))?;
+    let stdout_text = signals.output.replay_out(stdout, &streamed.0);
+    let stderr_text = signals.output.replay_err(stderr, &streamed.1);
     if timed_out {
         return Err(Failure::with_exit(
             "pytest_restricted_timeout",
-            format!("Restricted pytest exceeded its {timeout_seconds}-second execution deadline."),
+            format!("The run exceeded its {timeout_seconds}-second deadline."),
             124,
         ));
     }
     let code = status.map_or(1, exit_code);
+    let errors = if merge { &stdout_text } else { &stderr_text };
+    if box_start::never_started(code, errors) {
+        return Err(box_start::failure());
+    }
     let outputs = [stdout_text.as_slice(), stderr_text.as_slice()];
     let note = match notes {
-        _ if code == 0 => None,
-        Notes::Workspace(on_loopback_denied) => {
-            let note = denial_note(&outputs);
+        Notes::Workspace(seen) => {
+            let note = (code != 0).then(|| denial_note(&outputs)).flatten();
             if note.is_some() && loopback_denied(&outputs) {
-                on_loopback_denied();
+                seen(Seen::LoopbackDenied);
+            }
+            // The sink prints the held note only if it records no upstream.
+            if super::upstream::refused(&outputs) {
+                seen(Seen::UpstreamRefused(note));
+                return Ok(code);
+            }
+            // The sink prints the held note only if no review settles it.
+            if super::config_held::refused(&outputs) {
+                seen(Seen::ConfigRefused(note));
+                return Ok(code);
             }
             note
         }
+        _ if code == 0 => None,
         Notes::ReadOnly(note) => super::readonly::names_denied_write(&outputs).then_some(note),
         Notes::Silent => None,
     };
@@ -243,7 +343,7 @@ pub(super) fn run_tracked(
     timeout_seconds: u64,
     sweep: bool,
 ) -> std::io::Result<(Option<ExitStatus>, bool)> {
-    let child = {
+    let mut child = {
         let mut running = signals
             .running
             .lock()
@@ -253,29 +353,34 @@ pub(super) fn run_tracked(
         child
     };
     let group = i32::try_from(child.id()).ok().map(Pid::from_raw);
-    let (sender, receiver) = mpsc::channel();
-    let waiter = std::thread::spawn(move || {
-        let mut child = child;
-        let _ = sender.send(child.wait());
-    });
-    let waited = receiver.recv_timeout(Duration::from_secs(timeout_seconds));
-    let timed_out = waited.is_err();
-    if let Some(group) = group.filter(|_| sweep || timed_out) {
-        let _ = killpg(group, Signal::SIGKILL);
-    }
-    let status = match waited {
-        Ok(status) => status.ok(),
-        Err(_) => receiver.recv().ok().and_then(Result::ok),
+    let deadline = std::time::Instant::now() + Duration::from_secs(timeout_seconds);
+    let (waited, timed_out) = loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break (Ok(()), false),
+            Err(error) => break (Err(error), false),
+            Ok(None) => {}
+        }
+        if std::time::Instant::now() >= deadline {
+            break (Ok(()), true);
+        }
+        std::thread::sleep(Duration::from_millis(10));
     };
-    let _ = waiter.join();
+    let terminate = timed_out || waited.is_err();
+    if let Some(group) = group.filter(|_| sweep || terminate) {
+        if killpg(group, Signal::SIGKILL).is_err() && terminate {
+            let _ = child.kill();
+        }
+    }
+    let status = child.wait();
     signals.track(None);
-    Ok((status, timed_out))
+    waited?;
+    Ok((Some(status?), timed_out))
 }
 
 fn not_started(error: &std::io::Error) -> Failure {
     Failure::new(
         SANDBOX_UNAVAILABLE,
-        format!("Restricted pytest sandbox could not start; execution was not started: {error}"),
+        format!("{}: {error}", box_start::LAUNCH_FAILED),
     )
 }
 
@@ -441,14 +546,20 @@ fn launch_failed(detail: &str) -> i32 {
     let mut stderr = std::io::stderr().lock();
     let _ = writeln!(
         stderr,
-        "{SANDBOX_UNAVAILABLE}: Restricted pytest sandbox could not start; execution was not started: {detail}"
+        "{SANDBOX_UNAVAILABLE}: {}: {detail}",
+        box_start::LAUNCH_FAILED
     );
     let _ = stderr.flush();
     126
 }
 
+#[path = "contained_workspace_sink_box_start.rs"]
+mod box_start;
 #[path = "contained_workspace_sink_limits.rs"]
 mod limits;
+#[path = "restricted_backend_unix.rs"]
+mod restricted_backend;
+pub(crate) use restricted_backend::supervise_backend;
 
 #[cfg(test)]
 #[path = "contained_workspace_sink_process_tests.rs"]

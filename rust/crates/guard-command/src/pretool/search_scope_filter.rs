@@ -54,7 +54,7 @@ pub(super) enum Override {
     Undecided,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(super) struct SearchFilter {
     include: Vec<String>,
     exclude: Vec<String>,
@@ -72,6 +72,9 @@ pub(super) struct SearchFilter {
     /// host's match base is unknown: an entry is selected when any of them,
     /// joined to its path from the root, matches. Empty means `base` alone.
     bases: Vec<String>,
+    /// The host opens everything below a folder an inclusion names, so an
+    /// entry is selected when its own name or any folder above it matches.
+    whole_folders: bool,
 }
 
 impl SearchFilter {
@@ -102,6 +105,7 @@ impl SearchFilter {
             base: String::new(),
             fold_case: false,
             bases: Vec::new(),
+            whole_folders: false,
         };
         if let Some(kind) = input.get("type") {
             let kind = kind.as_str()?;
@@ -223,6 +227,7 @@ impl SearchFilter {
             base: String::new(),
             fold_case: false,
             bases: Vec::new(),
+            whole_folders: false,
         })
     }
 
@@ -244,6 +249,18 @@ impl SearchFilter {
         let folded = pattern.to_lowercase();
         let mut filter = Self::from_rg_inclusions(&[folded.as_str()])?;
         filter.fold_case = true;
+        Some(filter)
+    }
+
+    /// The last components of an Oh My Pi `grep` path glob. The host opens a
+    /// file one of them names and every file below a folder one names, and
+    /// reading each at any depth selects at least what the whole glob does.
+    pub(super) fn from_path_glob_names(names: &[&str]) -> Option<Self> {
+        let folded: Vec<String> = names.iter().map(|name| name.to_lowercase()).collect();
+        let folded: Vec<&str> = folded.iter().map(String::as_str).collect();
+        let mut filter = Self::from_rg_inclusions(&folded).filter(|filter| !filter.path_shaped)?;
+        filter.fold_case = true;
+        filter.whole_folders = true;
         Some(filter)
     }
 
@@ -362,7 +379,8 @@ impl SearchFilter {
                     .iter()
                     .any(|reading| glob_matches(pattern, &self.folded(reading)).unwrap_or(true))
             } else {
-                glob_matches(pattern, &self.folded(name)).unwrap_or(true)
+                let named = |name: &str| glob_matches(pattern, &self.folded(name)).unwrap_or(true);
+                named(name) || (self.whole_folders && relative.split('/').any(named))
             }
         })
     }

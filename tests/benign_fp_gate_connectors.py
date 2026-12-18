@@ -100,19 +100,26 @@ def _identity_hash(home: Path, guard_home: Path) -> str:
     return identity.identity_hash
 
 
-def connector_setup_failure(rows: list[dict[str, object]], result: dict[str, object]) -> str | None:
+def connector_setup_failure(rows: list[dict[str, object]], result: dict[str, object], harness: str) -> str | None:
     """Why a result and its new approval rows are not the connector-setup outcome, or None when they are."""
     if result.get("policy_action") != "block":
         return "connector setup must block the call"
     if result.get("prompted") is True:
         return "connector setup must not prompt the agent"
     text = " ".join(_strings(result))
-    # A generic per-action review reads "requires review"; setup names the connector and tells
-    # the agent its call waits for the user's approval in the inbox
-    # (docs/guard/approval-invariant.md), with the approval link.
-    if connector_setup_reason(UNSET_CLI, "cli", ask=False) not in text:
+    # Silent OMP keeps the setup cause and review, but replaces the wait with independent work.
+    setup = connector_setup_reason(UNSET_CLI, "cli", ask=False)
+    if harness == "omp":
+        cause, separator, _ = setup.partition(" It is waiting")
+        if not separator or cause not in text:
+            return "missing local CLI setup cause"
+        if "It is waiting" in text or "approvals wait" in text:
+            return "silent setup still directs OMP to wait"
+        if any(part not in text for part in ("next tool call", "Leave this action pending", "Do not poll")):
+            return "silent setup lost its independent next step"
+    elif setup not in text:
         return "not worded as setup"
-    if "waiting for the user's approval" not in text:
+    elif "waiting for the user's approval" not in text:
         return "setup lost the wait for the user's approval"
     if SAFE_ALTERNATIVE_GUIDANCE in text:
         return "an approvable local CLI setup review must not redirect the agent away from the approval"
@@ -129,10 +136,16 @@ def connector_setup_failure(rows: list[dict[str, object]], result: dict[str, obj
 
 
 def assert_connector_setup(
-    rows: list[dict[str, object]], result: dict[str, object], description: str, *, home: Path, guard_home: Path
+    rows: list[dict[str, object]],
+    result: dict[str, object],
+    description: str,
+    *,
+    harness: str,
+    home: Path,
+    guard_home: Path,
 ) -> None:
-    """A never-decided CLI is held as setup: grouped row, setup wording, approval wait and link."""
-    failure = connector_setup_failure(rows, result)
+    """A never-decided CLI retains its grouped row, setup wording and approval link."""
+    failure = connector_setup_failure(rows, result, harness)
     assert failure is None, f"{failure}: {description}"
     group = CONNECTOR_GROUP_ID.fullmatch(str(rows[0]["queue_group_id"]))
     assert group is not None

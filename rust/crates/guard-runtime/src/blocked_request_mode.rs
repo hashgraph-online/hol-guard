@@ -121,18 +121,125 @@ mod wait_hint_tests {
     }
 }
 
-/// `SAFE_ALTERNATIVE_GUIDANCE`.
 const SAFE_ALTERNATIVE_GUIDANCE: &str = "This action remains blocked. Continue with a safe, \
      permitted alternative that respects the same protection. Do not retry an equivalent \
      command, bypass Guard, or seek permission to run it. If no safe alternative can complete \
      the task, explain the limitation.";
-/// `_APPROVAL_WAIT`.
-/// Says only what the agent acts on: the approval choices are the user's, so the
-/// card names them, not this text every later request carries.
+/// The review card lists the user's choices separately.
 const APPROVAL_WAIT: &str = "It is waiting for the user's approval in the HOL Guard inbox \
      (`hol-guard approvals`). \
      Do not retry it until it is approved; continue with other work meanwhile.";
-/// `_NOT_QUEUED`.
+/// A replacement can finish the original task. Keep its approval binding,
+/// but never schedule a second commit on a later approval.
+#[derive(Debug, PartialEq)]
+pub(crate) enum NextStep {
+    Wait,
+    Independent,
+    Replacement,
+}
+
+pub(crate) fn suggest_next_step(
+    harness: &str,
+    ask: bool,
+    local_setup: bool,
+    code: &str,
+    guard_home: &str,
+    home_dir: &str,
+    reason: &mut String,
+) -> NextStep {
+    if ask || harness != "omp" || !reason.ends_with(APPROVAL_WAIT) {
+        return NextStep::Wait;
+    }
+    let discovery = !local_setup
+        && code == "native_command_review_required"
+        && reason.starts_with(DISCOVERY_PREFIX);
+    let step = match code {
+        _ if local_setup => {
+            "Check an independent task now. For example, read a relevant project document \
+             or glob for related tests without running the pending tool."
+        }
+        _ if discovery => {
+            "Use the path-only check above as your next tool call. It does not run the program."
+        }
+        "native_pre_tool_unknown_review" => {
+            "Choose an independent task. If project instructions would help, read a short \
+             excerpt with `head -n 12 README.md`."
+        }
+        "native_command_review_required" if reason.starts_with(guard_command::pretool::GIT_COMMIT_HOOKS) => {
+            "Keep the hooks enabled. Check `git rev-parse HEAD` once if needed, then continue \
+             in another checkout or draft the PR locally. If done, report the hook review once."
+        }
+        "native_command_review_required" | "native_file_read_review" => {
+            "Choose a narrower permitted read, such as a line range in one source file. \
+             For a held write, check an independent task instead."
+        }
+        "native_file_write_review" | "native_policy_reapproval_required" => {
+            "Read a related test or draft the change in memory and check an independent task."
+        }
+        // Inventory overrides require review. Never suggest a custom store.
+        "native_unsupported_omp_read_selector"
+            if !home_dir.is_empty()
+                && std::path::Path::new(home_dir).join(".hol-guard")
+                    == std::path::Path::new(guard_home) =>
+        {
+            "For MCP discovery, run `hol-guard mcp list` now for local inventory only. \
+             It does not confirm live resource access."
+        }
+        "native_unsupported_omp_read_selector" => {
+            "For discovery use tools already listed in this session."
+        }
+        "native_git_execution_context_review" | "native_git_helper_context_review" => {
+            "Keep the entire Git command pending, including any writes. For commit metadata, \
+             use `git rev-parse HEAD` and `git diff --no-ext-diff --no-textconv --cached --stat` in the target checkout. \
+             Verify a published signature separately through the hosting service."
+        }
+        _ => return NextStep::Wait,
+    };
+    reason.truncate(reason.len() - APPROVAL_WAIT.len());
+    if !local_setup
+        && code == "native_command_review_required"
+        && reason.starts_with(guard_command::pretool::GIT_MESSAGE_FILE)
+    {
+        reason.push_str(
+            "Leave the file request pending. Run `git rev-parse HEAD` and \
+             `git diff --no-ext-diff --no-textconv --cached --stat` in the checkout now. \
+             If the commit is still needed and its exact message and changes are authorized, \
+             submit a fresh Guard check replacing only the file option with literal -m arguments, \
+             one per verified paragraph. Preserve identity, signing and hooks. Never substitute \
+             file contents in the shell, retry the pending request or duplicate the commit.",
+        );
+        return NextStep::Replacement;
+    }
+    if !local_setup && code == "native_command_review_required" && reason.starts_with(SIGNER_PREFIX)
+    {
+        reason.push_str(
+            "Check staged changes with `git diff --no-ext-diff --no-textconv --cached --stat` now. If authorized, submit \
+             the direct signing command above with the intended message for a fresh Guard check. \
+             Do not retry the pending helper, poll, or ask the user to run it.",
+        );
+        return NextStep::Replacement;
+    }
+    if !discovery {
+        reason.push_str(
+            "If safe work remains, make your next tool call before replying, even on resume. ",
+        );
+    }
+    reason.push_str(step);
+    reason.push_str(if !local_setup && code == "native_unsupported_omp_read_selector" {
+        " If the user separately named an ordinary local source file, use native read \
+            now with a short line range on that file (example: README.md:1-10) for a fresh Guard check. \
+            Never infer a path from a URI or access protected content. Leave the original selector \
+            pending. Do not poll, retry the selector or ask the user to run it."
+    } else {
+        " Leave this action pending in HOL Guard. Do not poll or ask the user to run it. \
+         Do not retry or perform it another way without approval."
+    });
+    NextStep::Independent
+}
+
+const DISCOVERY_PREFIX: &str = "Check availability now with `type -p NAME`";
+const SIGNER_PREFIX: &str = "HOL Guard could not verify the configured Git signing helper.";
+
 const NOT_QUEUED: &str = "No approval is waiting in HOL Guard for this action. Do not retry the \
      same action or work around the block; continue with a permitted alternative or tell the user what is \
      blocked.";
@@ -157,7 +264,6 @@ const CONNECTOR_SETUP_WAIT: &str = "Setting it up is a one-time decision for the
 /// up for is an ordinary review, which the user's Allow once or Always allow
 /// releases.
 const CONNECTOR_APPROVAL_WAIT: &str = APPROVAL_WAIT;
-/// `CONNECTOR_SETUP_REASON_PREFIX`.
 const CONNECTOR_SETUP_REASON_PREFIX: &str = "HOL Guard has not been set up for `";
 /// The start every connector setup reason shares, including the one for a
 /// file that changed after the user allowed it.
@@ -347,9 +453,17 @@ pub(crate) fn safe_alternative_reason_with_retry(
     if reason_code.is_none() && approval_queued.is_none() {
         return py_strip(&format!("{reason} {SAFE_ALTERNATIVE_GUIDANCE}")).to_owned();
     }
-    let hint = if [BUILD_REVIEW_PREFIX, READ_REVIEW_PREFIX, CHAIN_REVIEW_PREFIX]
-        .iter()
-        .any(|prefix| reason.starts_with(prefix))
+    let hint = if [
+        BUILD_REVIEW_PREFIX,
+        READ_REVIEW_PREFIX,
+        CHAIN_REVIEW_PREFIX,
+        DISCOVERY_PREFIX,
+        SIGNER_PREFIX,
+        guard_command::pretool::GIT_COMMIT_HOOKS,
+        guard_command::pretool::GIT_MESSAGE_FILE,
+    ]
+    .iter()
+    .any(|prefix| reason.starts_with(prefix))
     {
         ""
     } else if reason.starts_with(UNPROVEN_REVIEW_PREFIX)

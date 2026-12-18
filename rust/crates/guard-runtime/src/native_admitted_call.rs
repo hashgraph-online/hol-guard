@@ -36,6 +36,28 @@ const MAX_CALL_ID_BYTES: usize = 512;
 const BUSY_TIMEOUT_MS: u64 = 250;
 const PRUNE_BATCH: i64 = 64;
 
+pub(crate) fn codex_review_admission_args(
+    now: &str,
+    relay_call: Value,
+) -> Option<Map<String, Value>> {
+    let payload = relay_call.get("payload")?.as_object()?;
+    let witness = ["tool_name", "tool_use_id"]
+        .into_iter()
+        .filter_map(|key| {
+            payload
+                .get(key)
+                .map(|value| (key.to_owned(), value.clone()))
+        })
+        .collect();
+    Some(Map::from_iter([
+        ("harness".to_owned(), json!("codex")),
+        ("now".to_owned(), json!(now)),
+        ("approval_reuse_status".to_owned(), json!("accepted")),
+        ("payload".to_owned(), Value::Object(witness)),
+        ("relay_call".to_owned(), relay_call),
+    ]))
+}
+
 /// The top-level call id each harness sends unchanged on both `PreToolUse`
 /// and `PostToolUse`, as `edge_identity` reads it. Codex stamps
 /// `tool_use_id`, like Claude Code; it sends no `tool_call_id`.
@@ -142,13 +164,60 @@ pub(crate) fn record_method(
     args: &Args,
 ) -> StoreResult<Value> {
     let recorded = record(connection, args)?;
+    let first = recorded == json!(true) || args_key(args)?.is_none();
+    // The shell shim, where installed, runs the approved call on the host,
+    // as the approval invariant requires (ADR 0028). A duplicate witness is
+    // an admission whose receipt was already issued.
+    #[cfg(unix)]
+    if first {
+        issue_shell_receipt(guard_home, args);
+    }
     // A duplicate witness is an admission already recorded: handing it over again would replace a
     // relay row that call already spent with an unclaimed one. A call with no witness key has no
     // duplicate to tell apart.
-    if method == REVIEW_METHOD && (recorded == json!(true) || args_key(args)?.is_none()) {
+    if method == REVIEW_METHOD && first {
         let _ = crate::relay_approved_call::record_admitted(connection, guard_home, args.0);
     }
     Ok(recorded)
+}
+
+/// Stages a host receipt for an accepted call's shell command, published once
+/// the store write commits. Best effort: a call left without one runs in the box.
+#[cfg(unix)]
+fn issue_shell_receipt(guard_home: &str, args: &Args) {
+    let Ok(harness) = args.str("harness") else {
+        return;
+    };
+    let witness = args.0.get("payload").and_then(Value::as_object);
+    // A saved approval's producer sends only the call's identity as the
+    // witness and the full call in `relay_call`; that call counts only when
+    // it is the same call.
+    let relayed = args
+        .0
+        .get("relay_call")
+        .and_then(|relay| relay.get("payload"))
+        .and_then(Value::as_object)
+        .filter(|full| {
+            witness.is_some_and(|witness| {
+                call_key(harness, full).is_some()
+                    && call_key(harness, full) == call_key(harness, witness)
+            })
+        });
+    let Some(call) = relayed
+        .or(witness)
+        .and_then(crate::shell_receipt::approved_call)
+    else {
+        return;
+    };
+    if !accepted(args.0.get("approval_reuse_status"))
+        && args.0.contains_key("approval_reuse_status")
+    {
+        return;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    crate::shell_receipt::stage_for_shim(Path::new(guard_home), harness, call, now);
 }
 
 /// Deletes up to `PRUNE_BATCH` of the oldest witnesses that have left the

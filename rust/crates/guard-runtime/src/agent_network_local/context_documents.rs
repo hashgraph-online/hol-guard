@@ -1,4 +1,5 @@
 //! Portable evidence is sealed before it leaves its authoring endpoint.
+use super::broker::profiles::{SenderSelection, SenderSnapshot};
 use super::mls_lifecycle::encode;
 use super::*;
 use crate::agent_network_crypto::{open, seal, NONCE_BYTES};
@@ -12,6 +13,7 @@ const DOCUMENTS_LIMIT: usize = 32;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ContextDocumentDraft {
+    pub(super) sender: Option<SenderSelection>,
     pub(super) recipient_key_id: String,
     package_id: String,
     disclosure_class: String,
@@ -19,11 +21,30 @@ pub(super) struct ContextDocumentDraft {
     documents: Vec<ContextDocument>,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NamedContext<T> {
+    sender_v1: SenderSnapshot,
+    documents: T,
+}
+
 impl Drop for ContextDocumentDraft {
     fn drop(&mut self) {
         for document in &mut self.documents {
             document.text.zeroize();
         }
+    }
+}
+
+impl ContextDocumentDraft {
+    pub(super) fn relay_expiry(&self, epoch: u64) -> Option<&str> {
+        if self.disclosure_class == "work-request-v1" {
+            let deadline = super::work::offer_deadline(&self.documents, &self.package_id, epoch)?;
+            if deadline != self.expires_at {
+                return None;
+            }
+        }
+        Some(&self.expires_at)
     }
 }
 
@@ -124,19 +145,22 @@ pub(super) fn prepare(
     network: &str,
     mut draft: ContextDocumentDraft,
     group: &LocalMlsGroup,
+    sender: Option<SenderSnapshot>,
 ) -> Result<AgentNetworkContextDeliveryV1, &'static str> {
+    if draft.sender.is_some() != sender.is_some() {
+        return Err("network_selection_changed");
+    }
     source_digest(&draft.documents)?;
     let source = workspace_source(network, &draft.package_id);
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(100);
-    for document in &mut draft.documents {
-        let scan =
-            guard_scanner::scan_text(&document.text, true, false, DOCUMENT_BYTES, Some(deadline));
-        if scan.budget_exhausted
-            || scan.bytes_scanned != document.text.len()
-            || !scan.matches.is_empty()
-        {
+    let names = sender.iter().map(|profile| &profile.name);
+    for text in names.chain(draft.documents.iter().map(|document| &document.text)) {
+        let scan = guard_scanner::scan_text(text, true, false, DOCUMENT_BYTES, Some(deadline));
+        if scan.budget_exhausted || scan.bytes_scanned != text.len() || !scan.matches.is_empty() {
             return Err("network_context_disclosure_blocked");
         }
+    }
+    for document in &mut draft.documents {
         document.id = format!(
             "{source}:{}",
             hex::encode(&Sha256::digest(document.id.as_bytes())[..16])
@@ -156,9 +180,15 @@ pub(super) fn prepare(
         ciphertext: String::new(),
         provenance_signature: String::new(),
     };
-    let material = Zeroizing::new(
-        serde_json::to_vec(&draft.documents).map_err(|_| "network_context_documents_invalid")?,
-    );
+    // Preserve the original array encoding for unnamed messages and old peers.
+    let encoded = match sender {
+        None => serde_json::to_vec(&draft.documents),
+        Some(sender_v1) => serde_json::to_vec(&NamedContext {
+            sender_v1,
+            documents: &draft.documents,
+        }),
+    };
+    let material = Zeroizing::new(encoded.map_err(|_| "network_context_documents_invalid")?);
     let ciphertext = seal(
         &key,
         &material,
@@ -201,7 +231,7 @@ pub(super) fn verify(
     ) {
         return Err("network_context_signature_invalid");
     }
-    let mut documents = open_documents(&source.network_id, recipient, package, key)?;
+    let (mut documents, _) = open_documents(&source.network_id, recipient, package, key)?;
     for document in &mut documents {
         document.text.zeroize();
     }
@@ -213,7 +243,7 @@ pub(super) fn open_documents(
     recipient: &str,
     package: &AgentNetworkContextPackageV1,
     key: &ContextContentKey,
-) -> Result<Vec<ContextDocument>, &'static str> {
+) -> Result<(Vec<ContextDocument>, Option<SenderSnapshot>), &'static str> {
     let codec = base64::engine::general_purpose::URL_SAFE_NO_PAD;
     let mut decoded = Zeroizing::new(
         codec
@@ -234,8 +264,23 @@ pub(super) fn open_documents(
         .try_into()
         .map_err(|_| "network_context_ciphertext_invalid")?;
     let plaintext = open(&key, ciphertext, &aad(network, recipient, package)?, nonce)?;
-    let mut documents: Vec<ContextDocument> =
-        serde_json::from_slice(&plaintext).map_err(|_| "network_context_documents_invalid")?;
+    let invalid = "network_context_documents_invalid";
+    let (mut documents, sender) = if plaintext.first() == Some(&b'{') {
+        let mut named: NamedContext<Vec<ContextDocument>> =
+            serde_json::from_slice(&plaintext).map_err(|_| invalid)?;
+        if !named.sender_v1.valid() {
+            for document in &mut named.documents {
+                document.text.zeroize();
+            }
+            return Err(invalid);
+        }
+        (named.documents, Some(named.sender_v1))
+    } else {
+        (
+            serde_json::from_slice(&plaintext).map_err(|_| invalid)?,
+            None,
+        )
+    };
     let namespace = format!("{}:", workspace_source(network, &package.package_id));
     if documents.iter().any(|document| {
         document.id.strip_prefix(&namespace).is_none_or(|id| {
@@ -251,5 +296,57 @@ pub(super) fn open_documents(
         }
         return Err("network_context_source_digest_mismatch");
     }
-    Ok(documents)
+    Ok((documents, sender))
+}
+
+#[test]
+fn named_context_binds_the_original_profile_to_the_signed_delivery() {
+    use crate::agent_network_mls::{join_group_from_serialized, LocalMlsMember};
+    let (network, sender, target) = ("team", "owner", "recipient");
+    let mut owner = LocalMlsMember::new(sender.as_bytes())
+        .unwrap()
+        .create_group(network.as_bytes())
+        .unwrap();
+    let recipient = LocalMlsMember::new(target.as_bytes()).unwrap();
+    let welcome = owner
+        .add_member(recipient.key_package().unwrap().key_package())
+        .unwrap();
+    let peer = join_group_from_serialized(
+        recipient,
+        &welcome,
+        network.as_bytes(),
+        &owner.serialized_ratchet_tree().unwrap(),
+    )
+    .unwrap();
+    let draft = serde_json::from_value(json!({
+        "recipient_key_id":target, "package_id":"named-context", "disclosure_class":"summary",
+        "expires_at":"2099-01-01T00:00:00Z",
+        "documents":[{"id":"draft","text":"Review notes","start_line":1}],
+        "sender":{"name":"River","profile_id":"ab58bd48-df58-4521-8d86-3b99b618a950","scope":"local"}
+    })).unwrap();
+    let snapshot =
+        serde_json::from_value(json!({"name":"River","profile_tag":"a".repeat(64)})).unwrap();
+    let delivery = prepare(network, draft, &owner, Some(snapshot)).unwrap();
+    let encoded = serde_json::to_string(&delivery).unwrap();
+    assert!(
+        !encoded.contains("\"River\"")
+            && !encoded.contains("ab58bd48")
+            && !encoded.contains("profile_tag")
+    );
+    let key = ContextContentKey(delivery.content_key.unwrap());
+    let source = VerifiedContextSource {
+        network_id: network.into(),
+        sender_key_id: sender.into(),
+        ciphertext_digest: String::new(),
+        relay_envelope_digest: None,
+    };
+    let mut package = delivery.package;
+    verify(&peer, &source, target, &package, &key).unwrap();
+    let (docs, name) = open_documents(network, target, &package, &key).unwrap();
+    assert_eq!(docs.len(), 1);
+    assert_eq!(docs[0].text, "Review notes");
+    assert_eq!(json!(name)["name"], "River");
+    assert!(verify(&peer, &source, "other-member", &package, &key).is_err());
+    package.ciphertext.push('A');
+    assert!(verify(&peer, &source, target, &package, &key).is_err());
 }

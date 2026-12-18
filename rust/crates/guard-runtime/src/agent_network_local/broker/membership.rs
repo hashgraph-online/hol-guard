@@ -145,26 +145,70 @@ fn report_context_displays(home: &Path, runtime_id: &str, mut send: impl FnMut(&
     let _ = save(home, &state);
 }
 
+fn read_inbox(raw: &[u8]) -> Result<Inbox, (u16, Value)> {
+    serde_json::from_slice(raw)
+        .ok()
+        .filter(|inbox: &Inbox| inbox.ciphertext && inbox.items.len() <= MEMBERSHIP_INBOX_LIMIT)
+        .ok_or_else(|| (502, json!({"error":"broker_membership_inbox_invalid"})))
+}
+
+fn preview(home: &Path, body: &Value) -> Reply {
+    use membership_outbox::direct_invite;
+    gate(home)?;
+    let (request, address) = direct_invite::preview_request(body)?;
+    let current = |state: &State| {
+        preferred_addressed_grant(home, state)
+            .filter(|g| !state.recovery.required && g.relay_uaid.as_deref() == Some(address))
+            .ok_or_else(|| (409, json!({"error":"network_membership_route_changed"})))
+    };
+    let read_state = || {
+        let _lock = NETWORK_STATE_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        load(home)
+    };
+    let grant = current(&read_state())?;
+    let token = &grant.token;
+    let raw = exchange(
+        home,
+        BrokerOperation::MembershipInbox { token },
+        &Value::Null,
+    )?;
+    let inbox = read_inbox(&raw)?;
+    gate(home)?;
+    let state = read_state();
+    if current(&state)?.grant_id != grant.grant_id {
+        return Err((409, json!({"error":"network_membership_route_changed"})));
+    }
+    let member = crate::agent_network_local::mls_lifecycle::pending_member(&state)?;
+    let device = &state.device_key_id;
+    let invite = inbox
+        .items
+        .iter()
+        .filter(|item| item.message_id == item.envelope.message_id && is_uuid(&item.message_id))
+        .find_map(|item| {
+            direct_invite::preview(&member, device, &request, address, &item.envelope)
+        });
+    Ok(json!({"invite":invite}))
+}
+
+pub(crate) fn preview_invite(home: &Path, body: &Value) -> (u16, Value) {
+    preview(home, body).map_or_else(|answer| answer, |reply| (200, reply))
+}
+
 fn process_batch(
     raw: &[u8],
     lane: InboxLane,
     mut apply: impl FnMut(&AgentNetworkCiphertextEnvelopeV1) -> (u16, Value),
     mut acknowledge: impl FnMut(&str, &Value) -> Result<(), (u16, Value)>,
 ) -> Reply {
-    let inbox: Inbox = serde_json::from_slice(raw)
-        .ok()
-        .filter(|inbox: &Inbox| inbox.ciphertext && inbox.items.len() <= MEMBERSHIP_INBOX_LIMIT)
-        .ok_or_else(|| (502, json!({"error":"broker_membership_inbox_invalid"})))?;
+    let inbox = read_inbox(raw)?;
     let mut items = inbox.items;
     items.sort_by(|a, b| {
         (&a.envelope.network_id, a.envelope.epoch).cmp(&(&b.envelope.network_id, b.envelope.epoch))
     });
     let mut acknowledged = 0;
     let mut deferred = 0;
-    let acknowledgment = match lane {
-        InboxLane::Membership => json!({}),
-        InboxLane::Context => json!({"decrypted":true}),
-    };
     for item in items {
         if item.message_id != item.envelope.message_id
             || !is_uuid(&item.message_id)
@@ -181,6 +225,11 @@ fn process_batch(
             deferred += 1;
             continue;
         }
+        let acknowledgment = match (lane, receipt.get("peer_signature").and_then(Value::as_str)) {
+            (InboxLane::Membership, _) => json!({}),
+            (InboxLane::Context, Some(proof)) => json!({"decrypted":true,"peer_signature":proof}),
+            (InboxLane::Context, None) => json!({"decrypted":true}),
+        };
         acknowledge(&item.message_id, &acknowledgment)?;
         acknowledged += 1;
     }
@@ -315,7 +364,10 @@ mod tests {
             &raw,
             InboxLane::Context,
             |envelope| match envelope.epoch {
-                2 => (202, json!({"message_id":durable})),
+                2 => (
+                    202,
+                    json!({"message_id":durable,"peer_signature":"receipt"}),
+                ),
                 3 => (202, json!({"message_id":rejected})),
                 _ => (403, json!({"error":"network_mls_context_unverified"})),
             },
@@ -327,7 +379,10 @@ mod tests {
         .unwrap();
         assert_eq!(
             acknowledged,
-            [(durable.to_owned(), json!({"decrypted":true}))]
+            [(
+                durable.to_owned(),
+                json!({"decrypted":true,"peer_signature":"receipt"})
+            )]
         );
         assert_eq!(result, json!({"acknowledged":1,"deferred":2}));
     }

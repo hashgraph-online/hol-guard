@@ -403,14 +403,9 @@ fn continuation_snapshot(
         "now": facts["now"],
     }))
     .map_err(|code| ItemError("runtime", code.to_owned()))?;
-    let offer = &offer["offer"];
-    Ok(json!({
-        "correlationId": offer["correlation_id"],
-        "capability": offer["capability"],
-        "hookAttached": offer["original_hook_attached"],
-        "opaqueTargetId": offer["opaque_target_id"],
-        "waitDeadline": offer["wait_deadline"],
-    }))
+    Ok(continuation_authority_op::public::offer_fields(
+        &offer["offer"],
+    ))
 }
 
 /// `uuid.uuid4().hex`.

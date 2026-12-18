@@ -146,7 +146,6 @@ from ..policy.engine import build_decision_v2
 from ..protect import build_protect_payload
 from ..receipts import build_receipt
 from ..risk import artifact_risk_profile, artifact_risk_summary
-from ..runtime.actions import GuardActionEnvelope, command_text_from_tool_payload, normalize_harness_payload
 from ..runtime.guard_run_evaluation import prompt_requests_to_artifacts
 from ..runtime.harness_attribution import resolve_runtime_hook_harness
 from ..runtime.package_intent_common import build_package_request_artifact
@@ -194,7 +193,6 @@ from .connect_flow import (
     run_guard_device_connect_command,
     run_guard_disconnect_command,
 )
-from .docs import build_install_connect_docs_payload
 from .install_commands import (
     apply_managed_install,
     build_harness_setup_plan,

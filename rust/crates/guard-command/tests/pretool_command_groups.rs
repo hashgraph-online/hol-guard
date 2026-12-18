@@ -308,6 +308,10 @@ fn a_brace_group_the_shell_may_not_have_run_carries_no_directory_out_of_it() {
     let root = std::fs::canonicalize(root).unwrap();
     let project = root.join("project");
     std::fs::write(project.join("one.txt"), "ordinary fixture\n").unwrap();
+    // The same name beside the group leads to the secret file, so a read the
+    // shell runs there must not be answered for the one inside it.
+    std::fs::write(root.join(".env"), "SYNTHETIC_ONLY=fixture\n").unwrap();
+    std::os::unix::fs::symlink(root.join(".env"), root.join("one.txt")).unwrap();
     let inside = project.display().to_string();
 
     for harness in ["omp", "zcode", "claude-code", "codex", "cursor"] {
@@ -318,9 +322,14 @@ fn a_brace_group_the_shell_may_not_have_run_carries_no_directory_out_of_it() {
             (format!("{{ cd {inside}; }}; cat one.txt"), true),
             // An operator before the group decides whether the list runs, so
             // the directory after it is not one Guard can read.
-            (format!("false && {{ cd {inside}; }} && cat one.txt"), false),
+            (
+                format!("test -d x && {{ cd {inside}; }}; cat one.txt"),
+                false,
+            ),
             (format!("false && {{ cd {inside}; }}; cat one.txt"), false),
             (format!("false || {{ cd {inside}; }}; cat one.txt"), false),
+            // `&&` on both sides skips the read together with the group.
+            (format!("false && {{ cd {inside}; }} && cat one.txt"), true),
             // `||` after the group runs what follows only when the group
             // failed, so the directory the list opened is not the one the
             // next command stands in.
@@ -377,7 +386,9 @@ fn a_descriptor_sink_inside_a_group_reads_as_written() {
             // file `1}` and writes it.
             ("(cat package.json >&1}) && ls", false),
             ("{ cat package.json >&1} ; } && ls", false),
-            ("(cat package.json >& out) && ls", false),
+            // `>& out` is the older spelling of `&> out`, judged as that write.
+            ("(cat package.json >& out) && ls", true),
+            ("(cat package.json >& ~/out) && ls", false),
             ("(cat package.json 2>/dev/null </dev/null) && ls", false),
             // A sink after the group opens no file either. The blanked text
             // hands it to the last command only, which changes where output
@@ -406,6 +417,54 @@ fn a_descriptor_sink_inside_a_group_reads_as_written() {
         ] {
             assert_eq!(
                 evaluate(harness, command, &project) == "allow",
+                allowed,
+                "{harness}: {command}"
+            );
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// `cd web && { echo a; cat one.txt; }` runs its list only after the `cd`
+/// succeeded, so every command in it stands in `web`. The group was kept whole
+/// because the flattened text runs `cat` even when `cd` fails, and the whole
+/// group then reached the workspace sandbox while `cd web && echo a && cat
+/// one.txt` was allowed. The decision now reads the list, which can only judge
+/// its commands in more cases; what any of them is refused for still refuses.
+#[test]
+fn a_list_group_behind_a_conditional_is_read_as_the_list_inside_it() {
+    let nonce = crate::unique_nanos::unique_nanos();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/command-group-fixtures")
+        .join(format!("conditional-list-{}-{nonce}", std::process::id()));
+    std::fs::create_dir_all(root.join("project")).unwrap();
+    let root = std::fs::canonicalize(root).unwrap();
+    let project = root.join("project");
+    std::fs::write(project.join("one.txt"), "ordinary fixture\n").unwrap();
+    std::fs::write(project.join(".env"), "SYNTHETIC_ONLY=fixture\n").unwrap();
+    let inside = project.display().to_string();
+
+    for harness in ["omp", "zcode", "claude-code", "codex", "cursor"] {
+        for (command, allowed) in [
+            (format!("cd {inside} && {{ echo a; cat one.txt; }}"), true),
+            (format!("cd {inside} && {{ echo a && cat one.txt; }}"), true),
+            (
+                format!("cat {inside}/one.txt || {{ echo a; ls {inside}; }}"),
+                true,
+            ),
+            // The list's own commands are still judged on their merits.
+            (format!("cd {inside} && {{ echo a; cat .env; }}"), false),
+            (format!("cd {inside} && {{ echo a; rm one.txt; }}"), false),
+            ("cd /etc && { echo a; cat passwd; }".to_owned(), false),
+            (format!("cd {inside} && {{ cd /etc; cat passwd; }}"), false),
+            // A list group that feeds or precedes more text keeps its group.
+            (
+                format!("cd {inside} && {{ echo a; cat one.txt; }} | sh"),
+                false,
+            ),
+        ] {
+            assert_eq!(
+                evaluate(harness, &command, &root) == "allow",
                 allowed,
                 "{harness}: {command}"
             );

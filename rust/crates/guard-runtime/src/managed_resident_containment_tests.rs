@@ -52,7 +52,10 @@ fn the_token_handed_to_a_child_is_cleared_after_the_write() {
 /// Reaped child handles must not authorize rediscovery of a reused PID.
 #[test]
 fn a_reaped_child_never_adopts_a_replacement_process_identity() {
-    let mut child = std::process::Command::new("/bin/false").spawn().unwrap();
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", "exit 1"])
+        .spawn()
+        .unwrap();
     assert!(!child.wait().unwrap().success());
     // Once reaped, this PID is eligible for reuse, even by this runtime. The
     // cleanup must fail without adopting an identity sampled from that PID.

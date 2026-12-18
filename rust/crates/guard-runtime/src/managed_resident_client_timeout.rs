@@ -80,6 +80,8 @@ pub(crate) fn client_timeout(payload: &[u8]) -> Duration {
         Some("codex_request_resume") => CODEX_REQUEST_RESUME_TIMEOUT_CEILING_MS,
         Some("native_bash_execute") => guard_contracts::NATIVE_BASH_EXECUTE_MAX_TIMEOUT_MS + 1_000,
         Some("daemon_lifecycle_decide") => DAEMON_LIFECYCLE_TIMEOUT_CEILING_MS,
+        // Candidate admission runs two separately bounded edge evaluations.
+        Some("hook_protection_admission") => crate::hook_protection_admission_op::MAX_BUDGET_MS,
         // A store call may wait out its own busy timeout; the caller's
         // deadline still bounds the wait.
         Some("guard_store") => crate::guard_store_op::MAX_BUSY_TIMEOUT_MS + 5_000,
@@ -88,14 +90,14 @@ pub(crate) fn client_timeout(payload: &[u8]) -> Duration {
     let budget = value
         .as_ref()
         .and_then(|value| value.get("deadline_budget_ms")?.as_u64())
-        .unwrap_or(750)
+        .unwrap_or(crate::hook_direct::DEFAULT_DEADLINE_BUDGET_MS)
         .clamp(1, ceiling);
     let settles_rule = value.as_ref().is_some_and(|value| {
-        value.get("schema").and_then(|schema| schema.as_str())
-            == Some(guard_contracts::GUARD_HOOK_ENVELOPE_V2_SCHEMA)
-            && value
-                .get("local_cli_rules")
-                .is_some_and(|rules| !rules.is_null())
+        crate::resident_hook_edge_envelope::is_hook_envelope(
+            value.get("schema").and_then(|schema| schema.as_str()),
+        ) && value
+            .get("local_cli_rules")
+            .is_some_and(|rules| !rules.is_null())
     });
     let timeout = Duration::from_millis(
         budget
@@ -114,7 +116,10 @@ pub(crate) fn client_timeout(payload: &[u8]) -> Duration {
 /// The absolute hook deadline includes time already spent reaching the client.
 /// Older envelopes carry only the ordinary relative timeout.
 pub(super) fn hook_adapter_time_left(value: &serde_json::Value) -> Option<Duration> {
-    if value["operation"] != "hook_adapter" {
+    if !matches!(
+        value["operation"].as_str(),
+        Some("hook_adapter" | "codex_live_input")
+    ) {
         return None;
     }
     let deadline = Duration::from_micros(value["deadline_at_unix_micros"].as_u64()?);

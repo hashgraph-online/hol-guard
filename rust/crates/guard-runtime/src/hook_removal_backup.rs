@@ -27,9 +27,9 @@ const MANIFEST_NAME: &str = "manifest.json";
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct BackupEntry {
-    harness: String,
-    original_path: String,
-    backup_path: String,
+    pub(super) harness: String,
+    pub(super) original_path: String,
+    pub(super) backup_path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sha256: Option<String>,
 }
@@ -154,22 +154,31 @@ fn sync_directory(directory: &Path) -> io::Result<()> {
 pub(super) fn finalize(request: &Request) -> Result<Value, String> {
     let directory = absolute(request.backup_dir.as_deref().ok_or_else(invalid)?)?;
     let stamp = request.stamp.as_deref().ok_or_else(invalid)?;
-    if request.harness.is_some()
-        || !request.candidates.is_empty()
-        || !request.skip.is_empty()
-        || request.entries.len() > MAX_FINALIZE_ENTRIES
-    {
+    if request.harness.is_some() || !request.candidates.is_empty() || !request.skip.is_empty() {
+        return Err(invalid());
+    }
+    let kept = finalize_entries(&directory, stamp, &request.entries)?;
+    let backup_dir = (!kept.is_empty()).then_some(&directory);
+    Ok(json!({ "backup_dir": backup_dir, "files": kept }))
+}
+
+pub(super) fn finalize_entries(
+    directory: &Path,
+    stamp: &str,
+    entries: &[BackupEntry],
+) -> Result<Vec<BackupEntry>, String> {
+    if entries.len() > MAX_FINALIZE_ENTRIES {
         return Err(invalid());
     }
     // Every entry is checked before the first removal, so a refused request
     // never costs a copy.
     let mut checked: Vec<(&BackupEntry, PathBuf, PathBuf)> = Vec::new();
-    for entry in &request.entries {
+    for entry in entries {
         let original = absolute(&entry.original_path)?;
         let copy = absolute(&entry.backup_path)?;
         // Only a copy this pass wrote, directly inside the backup directory,
         // is ever removed.
-        if copy.parent() != Some(directory.as_path()) || entry.sha256.is_none() {
+        if copy.parent() != Some(directory) || entry.sha256.is_none() {
             return Err(invalid());
         }
         checked.push((entry, original, copy));
@@ -179,7 +188,7 @@ pub(super) fn finalize(request: &Request) -> Result<Value, String> {
         if current_digest(&original).as_deref() == entry.sha256.as_deref() {
             let removal_error = fs::remove_file(&copy).err();
             if removal_error.is_none_or(|error| error.kind() == io::ErrorKind::NotFound) {
-                let _ = fs::remove_file(recovery_path(&directory, &entry.backup_path));
+                let _ = fs::remove_file(recovery_path(directory, &entry.backup_path));
                 continue;
             }
         }
@@ -189,13 +198,13 @@ pub(super) fn finalize(request: &Request) -> Result<Value, String> {
         });
     }
     if kept.is_empty() {
-        let _ = fs::remove_dir(&directory);
-        return Ok(json!({ "backup_dir": null, "files": [] }));
+        let _ = fs::remove_dir(directory);
+    } else {
+        // The copies are already in place; a manifest that cannot be written
+        // costs only the summary, as before.
+        let _ = write_manifest(directory, stamp, &kept);
     }
-    // The copies are already in place; a manifest that cannot be written
-    // costs only the summary, as before.
-    let _ = write_manifest(&directory, stamp, &kept);
-    Ok(json!({ "backup_dir": request.backup_dir, "files": kept }))
+    Ok(kept)
 }
 
 fn backup_directory(request: &Request) -> Result<PathBuf, String> {

@@ -86,14 +86,18 @@ pub struct PathContext<'a> {
 }
 
 mod brace_group;
+mod contained_workspace_root;
 mod contained_wrapper;
 mod contained_wrapper_plan;
+mod dotted_env_member;
 mod git_format_value;
 mod glob_brace_alternatives;
+mod readonly_sink_shape;
 pub mod windows_workspace;
 pub use contained_wrapper_plan::{
     contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,
-    ContainedWrapperPlan, CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRAPPER_PLAN_UNSUPPORTED,
+    ContainedWrapperPlan, CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON,
+    CONTAINED_WRAPPER_PLAN_UNSUPPORTED,
 };
 
 /// Whether `program <arguments>` is a matcher stage the contained sink may
@@ -106,6 +110,7 @@ mod claude_session_outputs;
 pub(crate) mod curl_reads;
 mod cursor_session_outputs;
 mod in_process_scope;
+pub mod package_broker;
 pub use curl_reads::bound_curl_read_destinations;
 
 /// Whether this host runs Guard's contained execution sink for a read-only
@@ -126,6 +131,7 @@ mod http_reads;
 mod inert_environment;
 pub(crate) mod kubectl_reads;
 mod loopback_ports;
+pub use loopback_ports::guard_daemon_ports;
 pub(crate) use loopback_ports::{
     conventional_dev_port, daemon_env_port, daemon_state_port, GUARD_DAEMON_DEFAULT_PORT,
 };
@@ -139,6 +145,8 @@ mod workspace_contained;
 pub(crate) use contained_exact_shape::{
     exact_shape as workspace_exact_shape, runs_whole as workspace_runs_whole,
 };
+#[cfg(unix)]
+pub(crate) use workspace_contained::entry::raw_shape as workspace_entry_shape;
 #[cfg(unix)]
 pub(crate) use workspace_contained::Shape;
 #[cfg(unix)]
@@ -166,6 +174,7 @@ mod fanout_reads;
 mod filter_pattern_text;
 mod find_reads;
 mod for_loop_find_words;
+mod for_loop_glob_words;
 mod for_loop_unroll;
 mod gem_reads;
 pub(crate) mod git_apply_check;
@@ -207,6 +216,8 @@ pub(crate) mod git_history_reads;
 mod git_hook_files;
 pub(crate) mod git_listing_reads;
 mod git_local_writes;
+pub const GIT_MESSAGE_FILE: &str = "Git reads the commit message from a file. ";
+pub const GIT_COMMIT_HOOKS: &str = "Guard could not rule out Git commit hooks. Changing the message or signer does not prevent hooks from running.";
 mod git_ls_remote;
 mod git_output_target;
 mod git_probe;
@@ -229,6 +240,7 @@ mod guard_diagnostics;
 mod guard_home_option;
 pub use guard_home_option::{guard_approval_inspection_command, guard_safety_guide_read_command};
 mod guard_names;
+mod headless_browser_captures;
 mod headless_browser_peers;
 mod headless_browser_reads;
 mod helm_usage;
@@ -239,6 +251,7 @@ mod hook_neutering;
 mod host_facts;
 mod installed_program_path;
 mod list_wrapper;
+mod listed_commits;
 mod listing_reads;
 mod listing_temporary;
 mod liveness_probes;
@@ -263,8 +276,10 @@ mod process_stops;
 mod property_list_reads;
 mod pytest_contained;
 mod shell_limits;
+mod sqlite_dot_reads;
 mod sqlite_reads;
 mod status_facts;
+mod subshell_list;
 mod tool_bin_listing;
 mod trailing_group;
 mod trusted_location;
@@ -274,6 +289,7 @@ pub(crate) use git_routes::{
     git_dir_route_within_scope, git_route_within_workspace, git_route_without_repository,
     reads_without_repository,
 };
+mod apply_patch_split;
 mod apply_patch_writes;
 mod ci_workflow_writes;
 mod data_heredocs;
@@ -292,7 +308,7 @@ mod python_filter;
 mod read_paths;
 mod source_file_words;
 mod source_reads;
-use source_reads::{plain_source_code_path, sensitive_command_input, source_file_read_segment};
+use source_reads::{plain_source_code_path, sensitive_command_input};
 mod recursive_copy;
 mod ref_name_words;
 mod restricted_test_commands;
@@ -310,6 +326,7 @@ mod safe_writes;
 pub(crate) use safe_writes::protected_checkout_destination;
 mod script_content;
 pub(crate) use script_content::{argv_script, ArgvScript};
+pub use script_content::{register_network_broker_probe, NetworkBrokerProbe};
 mod decompress_reads;
 mod dump_filter_options;
 mod name_pattern_text;
@@ -328,6 +345,9 @@ mod search_scope_ignore;
 mod search_scope_listing;
 mod search_scope_plain_skips;
 pub(crate) mod search_scope_tracked;
+
+pub use literal_secret_document::document_holds_literal_secret;
+mod literal_secret_document;
 
 /// Whether `value`, a path as a hook payload spelled it, resolves to a
 /// committed dotenv template: the repository's index lists it and the secret
@@ -381,6 +401,9 @@ mod workspace_contained_credential_names_tests;
 #[path = "workspace_contained_effects_tests.rs"]
 mod workspace_contained_effects_tests;
 #[cfg(test)]
+#[path = "workspace_contained_find_sed_group_tests.rs"]
+mod workspace_contained_find_sed_group_tests;
+#[cfg(test)]
 #[path = "workspace_contained_git_tests.rs"]
 mod workspace_contained_git_tests;
 #[cfg(test)]
@@ -396,6 +419,9 @@ mod workspace_contained_package_tests;
 #[path = "workspace_contained_qoder_tests.rs"]
 mod workspace_contained_qoder_tests;
 #[cfg(test)]
+#[path = "workspace_contained_runner_broker_tests.rs"]
+mod workspace_contained_runner_broker_tests;
+#[cfg(test)]
 #[path = "workspace_contained_runner_tests.rs"]
 mod workspace_contained_runner_tests;
 #[cfg(test)]
@@ -407,6 +433,9 @@ mod workspace_contained_sibling_tests;
 #[cfg(test)]
 #[path = "workspace_contained_tests.rs"]
 mod workspace_contained_tests;
+#[cfg(test)]
+#[path = "workspace_contained_xargs_sed_tests.rs"]
+mod workspace_contained_xargs_sed_tests;
 mod worktree_add;
 mod worktree_maintenance;
 mod worktree_writes;
@@ -434,6 +463,7 @@ pub(crate) use git_step_preserves::{
     git_step_overwrites_what_runs_next, step_preserves_later_programs,
 };
 pub(crate) use mid_chain_cd::entered_mid_chain;
+pub use read_paths::allowances::agent_notes::proven_agent_notes_document;
 pub use read_paths::{proven_repository_hidden_document, repository_git_config_text_free};
 pub use safe_scalar::PsqlEnvironment;
 #[cfg_attr(not(unix), allow(unused_imports))]
@@ -446,11 +476,10 @@ pub(crate) use script_content::{
 };
 pub use search_scope_tracked::proven_project_document;
 pub(crate) use segment_proof::{
-    benign_command_segments, leading_cd_segment, segments_safe_alone, without_stderr_merge,
+    benign_command_segments, git_read_cwd_compound_context, leading_cd_segment,
+    segments_safe_alone, verified_leading_cd_target, without_stderr_merge,
 };
-pub(crate) use worktree_add::entered_checkouts;
-pub(crate) use worktree_add::new_checkout_route;
-pub(crate) use worktree_add::verified_leading_cd;
+pub(crate) use worktree_add::{entered_checkouts, new_checkout_route, verified_leading_cd};
 
 /// Whether this evaluation already proved `segment` as a safe `origin`
 /// refresh or feature push.
@@ -1014,7 +1043,8 @@ fn holds_credential_keyword(lowered: &str) -> bool {
 
 /// Credential locations and environment reads: `.env`, `~/.ssh`,
 /// `process.env` and the like. A dotted read of a port variable such as
-/// `process.env.PORT` reads no secret.
+/// `process.env.PORT` reads no secret, and a called member such as
+/// `jinja2.Environment()` names no `.env` file.
 fn sensitive_location_text(value: &str) -> bool {
     let lowered = normalized_haystack(value);
     let lowered = crate::environment_secret_dump::without_node_port_reads(&lowered);
@@ -1043,9 +1073,9 @@ fn sensitive_location_text(value: &str) -> bool {
         "~/.env",
         "id_rsa",
         "id_ed25519",
-        ".env",
     ];
     needles.iter().any(|needle| lowered.contains(needle))
+        || dotted_env_member::env_file_mention(&lowered)
         || crate::environment_secret_dump::printenv_may_print_secret(&lowered)
         || lowered.contains("os.environ")
         || lowered.contains("process.env")
@@ -1330,12 +1360,10 @@ pub(super) fn evaluate_pre_tool_with_reported_guard_home(
 }
 
 /// How many rewrites one submission may go through. A wrapper around a loop
-/// needs two (the wrapper comes off, then the loop unrolls); the bound stops
-/// recognizers that read each other's output from running without end.
+/// needs two (the wrapper comes off, then the loop unrolls); the bound ends it.
 const MAX_REWRITE_ROUNDS: usize = 3;
 
-/// The command list a rewrite reads this text as, in the order the
-/// recognizers are tried.
+/// The command list a rewrite reads this text as, in recognizer order.
 fn rewritten_command_list(command: &str) -> Option<String> {
     rewritten_command_list_at(command, None)
 }
@@ -1344,7 +1372,8 @@ fn rewritten_command_list(command: &str) -> Option<String> {
 /// read without its comments, as the parser reads every step.
 fn rewritten_command_list_at(command: &str, home_dir: Option<&str>) -> Option<String> {
     let command = &crate::shell_comment_lines::mask_comments(command);
-    for_loop_unroll::unroll_at(command, home_dir)
+    listed_commits::rewritten(command, home_dir)
+        .or_else(|| for_loop_unroll::unroll_at(command, home_dir))
         .or_else(|| control_flow_flatten::flatten(command))
         .or_else(|| control_flow_chain::spliced(command, home_dir))
         .or_else(|| list_wrapper::unwrapped(command))
@@ -1378,6 +1407,19 @@ fn evaluate_rewritten(
     // there admits the construct, a block is never softened, and a review
     // carries the rewritten model so later layers judge modeled commands.
     if let Some(allowed) = piped_group::decision(
+        request,
+        home_dir,
+        cwd,
+        deadline,
+        execution_environment,
+        guard_home,
+        round,
+    ) {
+        return Ok(allowed);
+    }
+    // `(cd web && ls); (cd api && ls)`: no element of a list of subshells
+    // and tests changes where a later one runs, so each is read alone.
+    if let Some(allowed) = subshell_list::decision(
         request,
         home_dir,
         cwd,
@@ -1465,7 +1507,7 @@ fn evaluate_rewritten(
 /// list is the same as the command: a subshell `( ... )` and a brace group
 /// `{ ...; }`. `None` leaves the command exactly as it was submitted.
 pub(crate) fn ungrouped_command_list(command: &str) -> Option<String> {
-    trailing_group::unwrap(command).or_else(|| brace_group::unwrap(command))
+    trailing_group::unwrap(command).or_else(|| brace_group::unwrap_for_decision(command))
 }
 
 /// The command list a trailing group runs, when that list run in the group's
@@ -1881,6 +1923,9 @@ mod fixed_glob_option_boundary_tests;
 #[cfg(test)]
 #[path = "for_loop_bracket_word_tests.rs"]
 mod for_loop_bracket_word_tests;
+#[cfg(test)]
+#[path = "for_loop_counted_label_tests.rs"]
+mod for_loop_counted_label_tests;
 #[cfg(test)]
 #[path = "for_loop_sequence_tests.rs"]
 mod for_loop_sequence_tests;

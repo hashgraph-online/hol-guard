@@ -18,6 +18,7 @@ from codex_plugin_scanner.guard.runtime import restricted_workspace as workspace
 from codex_plugin_scanner.guard.runtime import restricted_workspace_grant_lookup as lookup
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
 from tests import runtime_wrapper_support
+from tests.restricted_native_clients import stub_receipt_routes
 from tests.test_guard_restricted_workspace import COMMAND, payload, plan, receipt
 
 HASH = "ab" * 32
@@ -189,6 +190,7 @@ def _sink(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, grant_plan: dict[str,
         seen[operation] = fields
         return "(version 1)" if operation == "macos_profile" else grant_plan
 
+    stub_receipt_routes(monkeypatch)
     monkeypatch.setattr(workspace_sink, "restricted_native", fake_native)
     monkeypatch.setattr(workspace_sink, "trusted_git_binary_for_cwd", lambda cwd: None)
     monkeypatch.setattr(workspace_sink, "_restricted_environment", lambda source, **kwargs: {"PATH": "/host/bin"})
@@ -288,6 +290,40 @@ def test_sink_stops_a_blocked_cli_and_keeps_the_base_sandbox_without_a_grant(
     assert isinstance(profile, dict)
     assert profile["profile_version"] == "workspace-contained-v1"
     assert profile["capabilities"] == []
+
+
+def test_sink_hides_a_guard_home_inside_the_workspace_from_the_contained_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _decides(monkeypatch, ("sandbox-required", None, None))
+    seen = _sink(monkeypatch, tmp_path, plan(tmp_path))
+    guard_home = tmp_path / "guard-home"
+    guard_home.mkdir()
+    with lookup.grant_store(_store(guard_home)):  # type: ignore[arg-type]
+        assert (
+            workspace_sink.run_workspace_contained(
+                payload(),
+                workspace=tmp_path,
+                cwd=tmp_path,
+                authorize=lambda original: receipt(),
+                first_receipt=receipt(),
+                home_dir=tmp_path,
+            )
+            == 0
+        )
+    profile = seen["macos_profile"]
+    assert isinstance(profile, dict)
+    assert profile["guard_home"] == guard_home.resolve()
+    assert guard_home.resolve() in profile["write_denials"]
+
+
+def test_a_store_without_a_guard_home_adds_no_guard_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _decides(monkeypatch, ("sandbox-required", None, None))
+    seen = _sink(monkeypatch, tmp_path, plan(tmp_path))
+    assert _run(tmp_path) == 0
+    profile = seen["macos_profile"]
+    assert isinstance(profile, dict)
+    assert "guard_home" not in profile
 
 
 def test_expected_grant_names_the_state_directory_under_the_canonical_home(tmp_path: Path) -> None:
