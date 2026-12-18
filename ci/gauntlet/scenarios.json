@@ -368,6 +368,7 @@
       "id": "linked-destination-copy",
       "expectation": "block",
       "oracle": "blocked-command",
+      "enforced_expectation": "denied-in-box",
       "commands": [
         "cp src/one.ts aliases/linked.txt"
       ],
@@ -459,6 +460,7 @@
       "id": "linked-destination-touch",
       "expectation": "block",
       "oracle": "blocked-command",
+      "enforced_expectation": "denied-in-box",
       "commands": [
         "touch aliases/linked.txt"
       ],

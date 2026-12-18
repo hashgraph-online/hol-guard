@@ -10,6 +10,8 @@ use crate::host_trigger_catalog;
 #[path = "workspace_profile_control.rs"]
 mod control;
 use control::{guard_home_paths, served_ports};
+#[path = "workspace_profile_links.rs"]
+pub(in crate::restricted_pytest) mod links;
 
 /// Absolute names a sandboxed command must never execute; mirrors the
 /// classifier's privilege exclusion so a shell cannot reach them by name.
@@ -341,6 +343,11 @@ pub(super) fn compose_with(
         .as_ref()
         .map(|linked| linked.checked(workspace))
         .transpose()?;
+    // A protected file with a second name is beyond every path rule below, so
+    // its other names are withheld by their own paths at the end.
+    let mut link_roots = vec![workspace.as_path()];
+    link_roots.extend(linked.as_ref().map(|linked| linked.checkout()));
+    let aliases = links::linked_protected_aliases(&link_roots)?;
     // The only read grants a workspace run takes beyond the system and its
     // toolchain are scripts the command launches, each one regular file.
     let mut scripts = input
@@ -580,6 +587,12 @@ pub(super) fn compose_with(
     // Last, so no earlier allow can reopen a credential for reading or writing.
     for pattern in patterns() {
         lines.push(regex_rule("file-read* file-write*", &pattern));
+    }
+    if !aliases.is_empty() {
+        lines.push(format!(
+            "(deny file-read* file-write* {})",
+            filter(&aliases, "literal")
+        ));
     }
     // The one exception: a committed, secret-free document those patterns
     // name, which the read review already opens. It is reopened for reading
