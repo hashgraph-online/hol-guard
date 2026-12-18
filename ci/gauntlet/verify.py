@@ -19,6 +19,7 @@ from .fixtures import digest_file
 from .input_evidence import input_digest
 from .interruptions import (
     KNOWN_GAPS,
+    PROMPT_NOTICE,
     known_gap_report,
     load_known_gaps,
     observation_interruptions,
@@ -80,7 +81,7 @@ def _contained_interruptions(observations: list[Any]) -> list[dict[str, Any]]:
         found.extend(
             interruption
             for interruption in observation_interruptions(item, "omp")
-            if not (by_design and interruption.get("kind") == "decision")
+            if not (by_design and interruption.get("kind") == "decision") and interruption.get("kind") != PROMPT_NOTICE
         )
     return found
 

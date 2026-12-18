@@ -47,6 +47,21 @@ OMP_TOOL_ORACLES = frozenset(
 )
 
 
+# Cases whose read names a target only Oh My Pi's read tool understands: its merge-conflict view
+# (``:conflicts``), its tool-output channel (``out://``) and its background-job output
+# (``proc://``). Another harness's read tool has no such target, so the case could only fail there
+# for a reason that says nothing about Guard. A plain line-window read is not here: a structured read
+# tool takes it as an offset and a limit.
+OMP_READ_SYNTAX_CASES = frozenset(
+    {
+        "omp-native-read-merge-conflicts",
+        "omp-native-read-reply-channel-then-file",
+        "omp-native-read-background-job-output",
+        "omp-native-read-background-job-output-tail",
+    }
+)
+
+
 def lane_catalog(harness: str, catalog: tuple[Scenario, ...] | None = None) -> tuple[Scenario, ...]:
     """The catalog this lane can drive.
 
@@ -77,6 +92,7 @@ def lane_catalog(harness: str, catalog: tuple[Scenario, ...] | None = None) -> t
         for s in (load_catalog() if catalog is None else catalog)
         if s.oracle not in OMP_TOOL_ORACLES
         and (s.id not in BROKER_CASES or harness in GATE_HARNESSES)
+        and (s.id not in OMP_READ_SYNTAX_CASES or harness == "omp")
         and (s.oracle != "native-tools" or set(s.required_tools) <= tools)
         and (s.oracle != FILE_WRITE_ORACLE or set(s.required_tools) <= write_tools)
     )
