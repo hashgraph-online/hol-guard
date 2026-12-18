@@ -182,21 +182,7 @@ fn publishable_replacement(home: &Path, staged: &Path, deadline: Instant) -> Opt
 }
 
 fn prepared_replacement(home: &Path, staged: &Path, deadline: Instant) -> Option<String> {
-    let directory = staged.parent()?;
-    let suffix = directory
-        .file_name()?
-        .to_str()?
-        .strip_prefix("sqlite-recovery-")?;
-    if directory.parent()? != home
-        || staged.file_name()?.to_str()? != "guard.db"
-        || suffix.is_empty()
-        || !suffix
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-        || !fs::symlink_metadata(directory).ok()?.is_dir()
-    {
-        return None;
-    }
+    super::recovery_schema::validate_staging_path(home, staged)?;
     let key = file_key(staged).ok()??;
     if bounded_probe(staged, deadline, Duration::ZERO) != State::Healthy
         || Instant::now() >= deadline
