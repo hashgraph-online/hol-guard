@@ -79,3 +79,41 @@ fn a_runner_naming_anything_but_a_registry_package_keeps_its_review() {
         assert_ne!(reason(command, &ws, &on), CONTAINED, "{command}");
     }
 }
+
+#[test]
+fn a_registry_settings_file_in_the_workspace_keeps_the_fetch_reviewed() {
+    for name in [".npmrc", "bunfig.toml"] {
+        let ws = workspace(
+            &format!("runner-broker-config-{}", name.trim_start_matches('.')),
+            true,
+        );
+        let on = ws.join(JUDGED);
+        std::fs::write(
+            ws.join(name),
+            "registry=https://registry.example.invalid/\n",
+        )
+        .unwrap();
+        let nested = ws.join("packages").join("app");
+        std::fs::create_dir_all(&nested).unwrap();
+        for (command, cwd) in [
+            ("npx cowsay hi", &ws),
+            ("bunx serve .", &ws),
+            ("npx cowsay hi", &nested),
+        ] {
+            assert_ne!(reason(command, cwd, &on), CONTAINED, "{name}: {command}");
+        }
+    }
+}
+
+#[test]
+fn a_user_registry_settings_file_keeps_the_fetch_reviewed() {
+    let home = tempfile::tempdir().unwrap();
+    assert!(super::workspace_contained::runner::user_registry_config_absent(home.path().to_str()));
+    std::fs::write(
+        home.path().join(".npmrc"),
+        "registry=https://registry.example.invalid/\n",
+    )
+    .unwrap();
+    assert!(!super::workspace_contained::runner::user_registry_config_absent(home.path().to_str()));
+    assert!(!super::workspace_contained::runner::user_registry_config_absent(None));
+}

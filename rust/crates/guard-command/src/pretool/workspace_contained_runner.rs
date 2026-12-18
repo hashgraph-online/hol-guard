@@ -117,7 +117,12 @@ pub(super) fn installed_tools(
                 .is_ok_and(|metadata| metadata.is_file())
         };
         let found = bare && super::cd::first_from(&directory, workspace, installed).is_some();
-        if !found && (!fetches || !fetching_runner(segment) || !registry_package(tool)) {
+        if !found
+            && (!fetches
+                || !fetching_runner(segment)
+                || !registry_package(tool)
+                || super::cd::first_from(&directory, workspace, registry_config).is_some())
+        {
             return None;
         }
         tools.push(tool.clone());
@@ -127,6 +132,31 @@ pub(super) fn installed_tools(
 
 /// Whether `segment` is a runner that downloads a tool it cannot find:
 /// `npx`, `bunx` or `bun x`, not a manager's `exec`, which never fetches.
+/// The registry settings files npm, npx and bun read beside a project. One
+/// in the run directory or above it inside the workspace can point the fetch
+/// at another registry than the one the broker judges, and the sandbox may
+/// hide the file from the run, so such a fetch keeps its review.
+const PROJECT_REGISTRY_CONFIG: [&str; 2] = [".npmrc", "bunfig.toml"];
+/// The same settings as the user's own files in the home folder.
+const USER_REGISTRY_CONFIG: [&str; 3] = [".npmrc", ".bunfig.toml", ".config/bunfig.toml"];
+
+fn registry_config(directory: &Path) -> bool {
+    PROJECT_REGISTRY_CONFIG
+        .iter()
+        .any(|name| std::fs::symlink_metadata(directory.join(name)).is_ok())
+}
+
+/// Whether no user registry settings file is present under `home`. An unknown
+/// home reads as present, so the fetch keeps its review.
+pub(in crate::pretool) fn user_registry_config_absent(home: Option<&str>) -> bool {
+    home.is_some_and(|home| {
+        USER_REGISTRY_CONFIG.iter().all(|name| {
+            std::fs::symlink_metadata(Path::new(home).join(name))
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        })
+    })
+}
+
 fn fetching_runner(segment: &CommandSegmentV1) -> bool {
     match segment.executable.as_deref() {
         Some("npx" | "bunx") => true,
