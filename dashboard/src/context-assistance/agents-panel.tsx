@@ -43,7 +43,7 @@ function accessChanged() {
 type Props = {
   maxActiveWorkspaces?: number;
   managing: boolean;
-  onRemove: (scopeId: string) => void;
+  onRemove: (scopeId: string, keepProject: string) => void;
   onRefresh: () => void;
   ready: boolean; enabled: boolean; dirty: boolean; generation: string | null; scopes: ContextWorkspaceScope[];
   gate: GuardApprovalGatePublicConfig | null; sharingAllowed?: boolean;
@@ -233,7 +233,7 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
                     <summary className="cursor-pointer py-2 font-semibold">Review removal<span className="sr-only"> of {name} for {scope.workspace}</span></summary>
                     <p>Remove this saved entry and stop access through it? Your files stay on this computer.</p>
                     <button className={versionQuiet + " text-red-700"} type="button" disabled={busy || dirty || managing}
-                      onClick={() => onRemove(scope.scope_id)}>Remove this entry</button>
+                      onClick={() => onRemove(scope.scope_id, review.workspace)}>Remove this entry</button>
                   </details>}
                 </li>;
               })}</ul>

@@ -58,9 +58,14 @@ for (const limit of [1, 2]) {
     const scopes = [{ ...project, app: "dashboard", scope_id: "scope:dashboard" },
       { ...project, app: "cursor", scope_id: "scope:cursor" }].slice(0, limit);
     const removed: string[] = [];
+    let failNextList = false;
     const respond = (result: unknown) => ({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result } });
     await page.route("**/v1/context-assistance/workspace", async route => {
       const agent_sessions = [{ session_id: "new", phase: "pending", scope_id: null, expires_in_seconds: 200 }];
+      if (failNextList && route.request().postDataJSON().input.action === "list") {
+        failNextList = false;
+        return route.fulfill({ status: 503, json: {} });
+      }
       await route.fulfill(respond(route.request().postDataJSON().input.action === "list_agents" ? { agent_sessions } : { scopes }));
     });
     await page.route("**/v1/context-assistance/workspace-access", async route => {
@@ -68,6 +73,7 @@ for (const limit of [1, 2]) {
       expect(input).toEqual({ action: "revoke", scope_id: "scope:cursor" });
       removed.push(input.scope_id);
       scopes.pop();
+      failNextList = true;
       await route.fulfill(respond({ revoked: true, scope_id: input.scope_id }));
     });
     await page.setViewportSize({ width: 375, height: 800 });
@@ -95,6 +101,9 @@ for (const limit of [1, 2]) {
     expect(removed).toEqual([]);
     await review.click();
     await remove.click();
+    await expect(page.getByText(/Guard couldn’t verify which projects/)).toBeVisible();
+    await expect(panel.getByText(/Review removal/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Refresh list" }).click();
     await expect(warning).toHaveCount(0);
     expect(removed).toEqual(["scope:cursor"]);
     await panel.getByRole("button", { name: "Connect", exact: true }).click();

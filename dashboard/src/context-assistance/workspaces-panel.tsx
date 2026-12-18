@@ -118,14 +118,32 @@ export function ContextWorkspacesPanel({ ready, waking = false, generation, dirt
     return granted;
   }
 
-  function manage(action: "refresh" | "withdraw" | "revoke" | "clear", scopeId?: string, sourceId?: string) {
+  function manage(action: "refresh" | "withdraw" | "revoke" | "clear", scopeId?: string, sourceId?: string, keepProject?: string) {
     void perform(async (signal) => {
       if (action === "refresh") { if (brief) setPrevious(brief.value); }
       else setPrevious(null);
       setBrief(null);
-      await manageContextWorkspace(action, scopeId, sourceId, signal);
-      const values = await listContextWorkspaces(signal);
-      if (!signal.aborted) setScopes(values);
+      if (keepProject) {
+        const latest = await listContextWorkspaces(signal);
+        if (signal.aborted) return;
+        setScopes(latest);
+        if (!latest.some(scope => scope.scope_id === scopeId)
+          || !latest.some(scope => !scope.revoked && scope.workspace === keepProject && scope.scope_id !== scopeId)) {
+          throw new Error("Project access changed. Review the list before removing an entry.");
+        }
+      }
+      let removed = false;
+      try {
+        await manageContextWorkspace(action, scopeId, sourceId, signal);
+        removed = action === "revoke";
+        if (removed && !signal.aborted) setScopes(values => values.filter(scope => scope.scope_id !== scopeId));
+        const values = await listContextWorkspaces(signal);
+        if (!signal.aborted) setScopes(values);
+      } catch (cause) {
+        if (signal.aborted || action !== "revoke") throw cause;
+        if (!removed) setScopes([]);
+        throw new Error("Guard couldn’t verify which projects are still open. Choose Refresh list before trying again.");
+      }
       if (action === "revoke" || action === "clear" || action === "withdraw") setPrevious(null);
       if (action === "clear" && !signal.aborted) { clearRecentProjects(); setCleared((value) => value + 1); }
     });
@@ -225,7 +243,7 @@ export function ContextWorkspacesPanel({ ready, waking = false, generation, dirt
       maxActiveWorkspaces={maxActiveWorkspaces}
       active={scopes.filter((scope) => !scope.revoked).map((scope) => scope.workspace)} onGrant={grant} /> : null}
     <ContextAgentsPanel ready={ready} enabled={agentsAllowed} dirty={dirty} generation={generation} scopes={scopes} gate={gate}
-      managing={busy} maxActiveWorkspaces={maxActiveWorkspaces} onRemove={(id) => manage("revoke", id)} onRefresh={refreshScopes}
+      managing={busy} maxActiveWorkspaces={maxActiveWorkspaces} onRemove={(id, keep) => manage("revoke", id, undefined, keep)} onRefresh={refreshScopes}
       sharingAllowed={sharingAllowed} onGranted={(scope) => setScopes((values) => [...values, scope])} />
   </div>;
 }
