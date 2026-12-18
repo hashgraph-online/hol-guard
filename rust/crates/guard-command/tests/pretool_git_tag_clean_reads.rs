@@ -239,7 +239,7 @@ fn git_previews_only_screened_text_patches_in_notes() {
     std::fs::create_dir_all(&notes).unwrap();
     let patch = notes.join("feature.patch");
     let body = "diff --git a/widget.txt b/widget.txt\nnew file mode 100644\n--- /dev/null\n+++ b/widget.txt\n@@ -0,0 +1 @@\n+green\n";
-    let edit = "diff --git a/one b/one\nindex 1234567..abc1234 100755\n--- a/one\n+++ b/one\n@@ -1 +1 @@\n-red\n+blue\n";
+    let edit = "diff --git a/one b/one\nindex 1234567..abc1234 100755\n--- a/one\n+++ b/one\n@@ -1 +1 @@\n--- old comment\n+++ counter\n@@ -5,2 +5,2 @@ label\n context\n-red\n+blue\n";
     std::fs::write(&patch, format!("{edit}{body}")).unwrap();
     let path = patch.display();
     let repo = repository.display();
@@ -268,12 +268,21 @@ fn git_previews_only_screened_text_patches_in_notes() {
         body.replace("+++ b/widget.txt", "+++ b/other"),
         body.replace("100644", "120000"),
         edit.replace("100755", "120000"),
+        edit.replace("-1 +1", "-1,2 +1"),
+        format!("{body}--- a/other\n+++ b/other\n@@ -1 +1 @@\n-old\n+new\n"),
         format!("{body}GIT binary patch\n"),
         format!("{body}\0"),
     ] {
         std::fs::write(&patch, format!("{edit}{invalid}")).unwrap();
         assert_ne!(decide("omp", &check, &home, &repository).0, "allow");
     }
+    let sub = repository.join("sub");
+    std::fs::create_dir_all(sub.join("sub")).unwrap();
+    std::fs::write(&patch, body.replace("widget.txt", "sub/widget.txt")).unwrap();
+    std::os::unix::fs::symlink(&patch, sub.join("sub/widget.txt")).unwrap();
+    assert_eq!(decide("omp", &check, &home, &sub).0, "allow");
+    std::os::unix::fs::symlink(&patch, sub.join("widget.txt")).unwrap();
+    assert_ne!(decide("omp", &check, &home, &sub).0, "allow");
     std::fs::write(&patch, body).unwrap();
     std::fs::write(
         repository.join(".git/config"),

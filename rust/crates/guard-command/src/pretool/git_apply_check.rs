@@ -111,9 +111,29 @@ pub(super) fn safe_inputs(
                 && default_depth
                 && super::digest_reads::note_patch(patch, routed).is_some_and(|(path, bytes)| {
                     super::digest_check_list::closed_input(&path)
-                        && std::str::from_utf8(&bytes).is_ok_and(|text| safe_diff(text, directory))
+                        && patch_root(directory).is_some_and(|root| {
+                            std::str::from_utf8(&bytes).is_ok_and(|text| safe_diff(text, &root))
+                        })
                 }))
     })
+}
+
+// Git opens the patch relative to the selected directory but resolves
+// paths inside it from the worktree root, even when invoked below it.
+fn patch_root(directory: &std::path::Path) -> Option<std::path::PathBuf> {
+    let start = std::fs::canonicalize(directory).ok()?;
+    for root in start.ancestors() {
+        match root.join(".git").symlink_metadata() {
+            Ok(marker) => {
+                return (marker.is_dir()
+                    || (marker.is_file() && super::git_routes::linked_worktree(root)))
+                .then(|| root.to_owned());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
 // Accept ordinary text edits, additions and deletions. Git has other
@@ -172,15 +192,53 @@ fn safe_diff(text: &str, directory: &std::path::Path) -> bool {
         }
         lines.next().and_then(|line| line.strip_prefix("--- ")) == Some(before)
             && lines.next().and_then(|line| line.strip_prefix("+++ ")) == Some(after)
-            && lines.peek().is_some_and(|line| line.starts_with("@@ -"))
-            && lines.all(|line| {
-                line.starts_with("@@ -")
-                    || line == "\\ No newline at end of file"
-                    || (line.starts_with([' ', '+', '-'])
-                        && !line.starts_with("--- ")
-                        && !line.starts_with("+++ "))
-            })
+            && valid_hunks(lines)
     })
+}
+
+// A deleted line can itself start with two dashes. Only the declared
+// counts distinguish that content from a second pair of file headers.
+fn valid_hunks<'a>(lines: impl Iterator<Item = &'a str>) -> bool {
+    let mut seen = false;
+    let mut lines = lines.peekable();
+    while let Some(header) = lines.next() {
+        let Some((mut old, mut new)) = hunk_counts(header) else {
+            return false;
+        };
+        seen = true;
+        while old != 0 || new != 0 {
+            match lines.next().and_then(|line| line.as_bytes().first()) {
+                Some(b' ') if old > 0 && new > 0 => {
+                    old -= 1;
+                    new -= 1;
+                }
+                Some(b'-') if old > 0 => old -= 1,
+                Some(b'+') if new > 0 => new -= 1,
+                _ => return false,
+            }
+            lines.next_if_eq(&"\\ No newline at end of file");
+        }
+    }
+    seen
+}
+
+fn hunk_counts(header: &str) -> Option<(u32, u32)> {
+    fn count(range: &str) -> Option<u32> {
+        let (start, length) = range.split_once(',').unwrap_or((range, "1"));
+        if !start
+            .bytes()
+            .chain(length.bytes())
+            .all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        start.parse::<u32>().ok()?;
+        length.parse().ok()
+    }
+    let (ranges, _) = header.strip_prefix("@@ -")?.split_once(" @@")?;
+    let (old, new) = ranges.split_once(" +")?;
+    let counts = (count(old)?, count(new)?);
+    (counts != (0, 0)).then_some(counts)
 }
 
 fn safe_name(name: &str, directory: &std::path::Path) -> bool {
