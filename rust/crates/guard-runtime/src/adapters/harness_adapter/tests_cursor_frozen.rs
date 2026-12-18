@@ -70,3 +70,24 @@ fn cursor_rejects_a_missing_hook_script() {
     let answer = ask(&home, "frozen_hook_script", &fields).unwrap();
     assert_eq!(answer, json!({"accepted": false}));
 }
+
+#[cfg(unix)]
+#[test]
+fn frozen_cursor_launcher_checks_relative_scripts_and_rejects_symlinks() {
+    use std::os::unix::fs::symlink;
+    use std::path::Path;
+
+    let home = Home::new();
+    let script = Path::new(".cursor/hooks/hol-guard-cursor-hook.py");
+    write(&home.home().join(script), "raise SystemExit(79)\n");
+    assert!(crate::harness_adapter::accepts_frozen_cursor_script(
+        script,
+        Some(&home.home())
+    ));
+    let alias = Path::new("linked/.cursor/hooks/hol-guard-cursor-hook.py");
+    symlink(home.home(), home.home().join("linked")).unwrap();
+    assert!(!crate::harness_adapter::accepts_frozen_cursor_script(
+        alias,
+        Some(&home.home())
+    ));
+}

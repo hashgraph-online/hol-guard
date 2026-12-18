@@ -60,6 +60,27 @@ def test_omp_continues_while_review_stays_pending(
         assert command in reason
 
 
+def test_mixed_search_keeps_document_discovery_available(
+    gate_environment: tuple[BenignFixture, HookWorker],  # noqa: F811
+) -> None:
+    fixture, worker = gate_environment
+
+    def review(tool: str, name: str):
+        path = "${HOME}/.codex/plans/" + name
+        case = GateCase(name, "discovery", "read", "omp", tool, {"path": path}, "org", "allow")
+        return _review(case, fixture, worker)
+
+    held, created = review("glob", "*")
+    assert _decision(held) == "deny" and created == 1
+    assert held["reason_code"] == "native_file_read_review"
+    assert "*.md" in held["reason"] and "fresh Guard check" in held["reason"]
+    pending = worker.store.list_approval_requests(status="pending")
+    assert any(row["request_id"] == held["approval_resume"]["request_id"] for row in pending)
+    assert _quiet_allow(*review("glob", "*.md"))
+    assert _quiet_allow(*review("read", "acme-plan-todo.md"))
+    assert worker.store.list_approval_requests(status="pending") == pending
+
+
 def test_selector_hold_keeps_the_local_line_window_available(
     gate_environment: tuple[BenignFixture, HookWorker],  # noqa: F811
 ) -> None:

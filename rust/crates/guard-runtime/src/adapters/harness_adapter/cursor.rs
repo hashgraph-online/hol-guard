@@ -440,11 +440,7 @@ pub(crate) fn dispatch(
                     .and_then(Value::as_str)
                     .ok_or(Failure::Invalid)?,
             );
-            let legacy = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.eq_ignore_ascii_case(SCRIPT_NAME));
-            if !legacy || !super::cursor_files::live_script(ctx, path) {
+            if !super::cursor_files::accepts_frozen_cursor_script(path, ctx.cwd.as_deref()) {
                 return Ok(json!({ "accepted": false }));
             }
             // Prepare the timeout reply before bridge discovery consumes the

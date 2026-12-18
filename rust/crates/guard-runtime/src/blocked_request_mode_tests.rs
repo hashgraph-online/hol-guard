@@ -1,5 +1,53 @@
 use super::*;
 
+mod wait_hint_tests {
+    use super::approval_wait_hint;
+
+    #[test]
+    fn only_a_literal_request_id_is_a_shell_wait_hint() {
+        assert!(approval_wait_hint("req-1").contains("approvals wait req-1 --json"));
+        for id in ["", "-x", "req;id", "$(id)", "req/1", "réq"] {
+            assert!(approval_wait_hint(id).is_empty(), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_custom_home_wait_names_the_store_without_weakening_its_review_gate() {
+        let hint = super::approval_wait_hint_for_home("req-1", "/custom guard", "/user");
+        assert!(hint.contains("--json --home '/custom guard'"));
+        let default = super::approval_wait_hint_for_home("req-1", "/user/.hol-guard", "/user");
+        assert!(!default.contains("--home"));
+        let projected = super::wait_hint_projection(&serde_json::json!({
+            "request_id": "req-1", "guard_home": "/custom guard", "home_dir": "/user"
+        }))
+        .unwrap();
+        assert_eq!(projected["hint"], hint);
+    }
+}
+
+#[test]
+fn only_silent_omp_file_reviews_offer_document_discovery() {
+    let code = "native_file_read_review";
+    for (host, ask, setup) in [
+        ("omp", false, false),
+        ("omp", true, false),
+        ("omp", false, true),
+        ("pi", false, false),
+    ] {
+        let mut reason = safe_alternative_reason("Review.", Some(code), Some(true));
+        let step = suggest_next_step(host, ask, setup, code, "", "", &mut reason);
+        if host == "omp" && !ask && !setup {
+            assert_eq!(step, NextStep::Independent);
+            assert!(reason.contains("native glob"));
+            assert!(reason.contains("fresh Guard check"));
+            assert!(reason.contains("Leave the original pending"));
+            assert!(reason.contains("Do not poll"));
+        } else {
+            assert!(!reason.contains("native glob"));
+        }
+    }
+}
+
 #[test]
 fn a_selector_hold_distinguishes_a_new_bounded_read_from_a_retry() {
     let code = "native_unsupported_omp_read_selector";

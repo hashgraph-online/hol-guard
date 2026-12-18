@@ -215,6 +215,17 @@ def check_mcp_http(
                             "auth-required",
                         )
                     )
+                elif status == 405:
+                    cases.append(
+                        VerificationCase(
+                            "mcp",
+                            "remote reachability",
+                            True,
+                            f"GET returned 405 for {endpoint_label}. Discovery unverified. "
+                            "Use --mcp-discovery URL VERSION only with permission to send POST requests.",
+                            "discovery-skipped",
+                        )
+                    )
                 elif 200 <= status < 300:
                     traces.append(
                         _remote_probe_trace(

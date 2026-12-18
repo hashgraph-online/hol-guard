@@ -9461,6 +9461,23 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-inline-socket-address-helpers-contained",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import socket; print(socket.inet_pton(socket.AF_INET6, \"::1\").hex())'"
+      },
+      "cwd": "home_project",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-inline-password-prompt-label-contained",
       "fix_area": "shell",
       "harnesses": [
@@ -22447,6 +22464,34 @@
       },
       "cwd": "org",
       "expect": "allow"
+    },
+    {
+      "id": "omp-note-glob-markdown-only",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/.codex/plans/*.md"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-note-glob-mixed-files",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/.codex/plans/*"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
     },
     {
       "id": "neg-omp-note-glob-plan-logs",

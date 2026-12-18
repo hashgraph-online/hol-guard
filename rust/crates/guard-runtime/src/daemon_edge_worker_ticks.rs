@@ -11,11 +11,10 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 
 use super::super::super::reads::{NativeReads, ReadConfig};
+use crate::guard_store_cmd_maintenance::activity_args;
 use crate::policy_bundle_time::micros_to_utc_isoformat;
 
 const MICROS_PER_DAY: i64 = 86_400_000_000;
-/// Command-activity aggregates are kept for this many calendar months.
-const AGGREGATE_MONTHS: i64 = 13;
 const ACTIVITY_BATCH_SIZE: i64 = 5_000;
 const STORAGE_BATCH_SIZE: i64 = 500;
 const UPLOADED_CLOUD_EVENT_LIMIT: i64 = 10_000;
@@ -245,7 +244,7 @@ pub(super) fn maintain(reads: &NativeReads, config: &ReadConfig) -> bool {
     else {
         return false;
     };
-    let Some(args) = activity_args(now, retain_days) else {
+    let Some(args) = activity_args(now, retain_days, ACTIVITY_BATCH_SIZE) else {
         return false;
     };
     // A command-activity backlog keeps the pass on its short retry, as an
@@ -283,28 +282,6 @@ pub(super) fn maintain(reads: &NativeReads, config: &ReadConfig) -> bool {
         );
     }
     completed && activity_done
-}
-
-/// `maintain_command_activity`'s instants and calendar boundaries for `now`.
-pub(super) fn activity_args(now: i64, retain_days: i64) -> Option<Value> {
-    let instant = isoformat(now)?;
-    let today = instant.get(..10)?.to_owned();
-    Some(json!({
-        "now": instant,
-        "today": today,
-        "detail_cutoff": isoformat(now.checked_sub(retain_days.checked_mul(MICROS_PER_DAY)?)?)?,
-        "aggregate_cutoff": aggregate_cutoff(&today)?,
-        "batch_size": ACTIVITY_BATCH_SIZE,
-    }))
-}
-
-/// The first day of the oldest month whose command-activity aggregates are
-/// kept, for `today` as `YYYY-MM-DD`.
-pub(super) fn aggregate_cutoff(today: &str) -> Option<String> {
-    let year: i64 = today.get(..4)?.parse().ok()?;
-    let month: i64 = today.get(5..7)?.parse().ok()?;
-    let index = year * 12 + month - 1 - (AGGREGATE_MONTHS - 1);
-    Some(format!("{:04}-{:02}-01", index / 12, index % 12 + 1))
 }
 
 pub(super) fn storage_args(
