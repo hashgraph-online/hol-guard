@@ -185,7 +185,13 @@ host compares those bytes with the challenge. No host directory is mounted.
 
 A separate unprivileged process starts a Linux inotify watch before the
 server starts. It watches the scratch directory through shutdown. It also
-measures changes in loopback byte counters. The local `observations` record
+measures changes in loopback byte counters. During the server run,
+`scratchReadEvents` counts read notifications, including interpreter
+access to the script. Reading the challenge file before the independent
+readback sets `probeRead` and requests review. The observer samples
+TCP and UDP peer classes for the server user, including connected sockets
+that never send data. A sampled loopback or other peer requests review.
+The local `observations` record
 contains no names, packet contents or addresses. A created and deleted
 scratch entry can trigger review even if the final directory looks normal.
 Inotify can combine events, so the count is not a count of system calls.
@@ -199,7 +205,14 @@ child may be missed, and the count cannot identify programs. Process
 identifiers and command lines stay out of the report.
 
 With a fresh write receipt, the report includes `writeObservation` and
-the probe version, image ID and protocol. To check `evidenceSha256`, remove
+the probe version, image ID and protocol. For `linux-write.v2`,
+`policySha256` covers the launch limits, accepted isolation settings,
+bootstrap, observer, readback program and required write permission.
+Recompute it with the trusted runner's policy_digest function. Check
+the image ID separately. Before launch the runner checks the configured
+image, disabled logging and IPC isolation. It also checks the open file
+and core dump limits inside the sandbox.
+To check `evidenceSha256`, remove
 that field and hash the remaining report as ASCII JSON with sorted keys,
 compact separators and non-ASCII characters escaped. The digest detects
 changes only when compared to a trusted copy. It does not authenticate the
@@ -211,7 +224,9 @@ for a mismatch, false success, tool error, extra scratch changes or
 loopback traffic or additional processes. Exit 2 means insufficient evidence, including unsupported
 commands or missing declarations. The JSON result omits the request,
 answer, local paths and server diagnostics. This check cannot identify
-file reads, environment reads, network destinations or blocked attempts.
+reads outside scratch, environment reads, exact destinations or blocked
+attempts. Short connections can escape sampling. No sampled peer does
+not rule out network activity.
 Never treat it as evidence of overall safety.
 
 The Linux worker requires cgroup v2, a read-only root, no external network,
