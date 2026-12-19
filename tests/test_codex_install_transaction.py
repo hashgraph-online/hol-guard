@@ -14,11 +14,11 @@ import pytest
 from codex_plugin_scanner.guard import native_caller
 from codex_plugin_scanner.guard.codex_harness_client import codex_native_hook_state
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
-from codex_plugin_scanner.guard.codex_hook_runtime_trust import validate_codex_hook_launch
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction, require_codex_install_owner
 from tests import codex_hook_publication_helpers as publication_helpers
 from tests import harness_ops_support as harness_support
+from tests.codex_hook_integrity_fixtures import validate_codex_hook_launch
 from tests.codex_hook_paths_support import hook_manifest_path
 
 
