@@ -215,16 +215,18 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
     )
     readiness_receipts: list[object] = []
     consumer_receipts: list[object] = []
-    attempts: list[str | None] = []
+    attempts: list[tuple[str | None, int | None]] = []
     monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", lambda **_kwargs: {})
 
-    def publish(make_head, relay, *, business, readiness_receipt, windows_evidence_receipt, renewal_receipt):
+    def publish(
+        make_head, relay, *, business, readiness_receipt, windows_evidence_receipt, renewal_receipt, observation_receipt
+    ):
         assert not business
         head, _ = make_head(features)
         binding = json.loads(head.splitlines()[0])["direct_lane"]
         assert ("workspace_readiness_lease" in binding) is readiness
         assert ("evidence_consumer" in binding) is consumer
-        relay(b"{}", 10)
+        relay(b"{}", 10, 17 if consumer else None)
         if lost_reply:
             raise transport.NativePolicySnapshotError("native_policy_snapshot_deadline_exceeded")
         readiness_receipt(publication if readiness else None)
@@ -232,7 +234,7 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
         return {}, 17
 
     def client(**_values: object) -> None:
-        assert attempts == [publication if consumer else None]
+        assert attempts == ([(publication, 17)] if consumer else [(None, None)])
 
     monkeypatch.setattr(transport, "_run_publish", publish)
 
@@ -252,7 +254,7 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
             },
             readiness_receipt=readiness_receipts.append,
             consumer_receipt=consumer_receipts.append,
-            consumer_attempt=attempts.append,
+            consumer_attempt=lambda nonce, generation: attempts.append((nonce, generation)),
         )
 
     if lost_reply:
@@ -279,10 +281,12 @@ def test_windows_consumer_uses_its_own_receipt(
     if windows_supported:
         features.add(WINDOWS_EVIDENCE_CONSUMER_FEATURE)
     consumer_receipts: list[object] = []
-    attempts: list[str | None] = []
+    attempts: list[tuple[str | None, int | None]] = []
     monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", lambda **_kwargs: {})
 
-    def publish(make_head, relay, *, business, readiness_receipt, windows_evidence_receipt, renewal_receipt):
+    def publish(
+        make_head, relay, *, business, readiness_receipt, windows_evidence_receipt, renewal_receipt, observation_receipt
+    ):
         assert not business
         head, _ = make_head(features)
         binding = json.loads(head.splitlines()[0])["direct_lane"]
@@ -309,7 +313,7 @@ def test_windows_consumer_uses_its_own_receipt(
             renew_after_generation=None,
             direct_lane={"evidence_consumer": publication},
             consumer_receipt=consumer_receipts.append,
-            consumer_attempt=attempts.append,
+            consumer_attempt=lambda nonce, generation: attempts.append((nonce, generation)),
         )
 
     if lost_reply:
@@ -317,7 +321,7 @@ def test_windows_consumer_uses_its_own_receipt(
             publish_snapshot()
     else:
         publish_snapshot()
-    assert attempts == [publication if windows_supported else None]
+    assert attempts == [(publication if windows_supported else None, None)]
     assert consumer_receipts == ([publication] if windows_supported and not lost_reply else [])
 
 

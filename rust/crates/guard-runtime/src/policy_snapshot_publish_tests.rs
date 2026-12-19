@@ -7,6 +7,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "policy_snapshot_publish_observation_tests.rs"]
+mod observation;
+#[path = "policy_snapshot_publish_program_tests.rs"]
+mod program;
+
 const KEY: [u8; VERIFIER_KEY_BYTES] = [7; VERIFIER_KEY_BYTES];
 
 fn home(label: &str) -> PathBuf {

@@ -99,6 +99,8 @@ pub(crate) use filters::matched_within;
 use guard_command::contained_expectation::{same_chain, workspace_chain};
 pub(crate) use plan_check::entered_sibling;
 pub(crate) use process::{launch, supervise_backend};
+#[cfg(test)]
+pub(crate) use readonly::readonly_route;
 pub(crate) use readonly::readonly_shape;
 #[cfg(test)]
 pub(crate) use split::PUBLISH_REASON;

@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
 from codex_plugin_scanner.guard import native_policy_snapshot_publisher_transport as transport
+from codex_plugin_scanner.guard.native_command_control_binding import capture_native_command_control_binding
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
     _PUBLISH_STARTUP_TIMEOUT_SECONDS,
@@ -17,6 +18,7 @@ from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
     POSTURE_RETIREMENT_FEATURE,
     NativePolicySnapshotError,
 )
+from codex_plugin_scanner.guard.native_policy_snapshot_policy import GUARD_HOME_SCOPE_FEATURE
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher_transport import _publish_snapshot_v3
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -132,3 +134,60 @@ def test_posture_retirement_carries_startup_budget_through_request_preparation(
         renew_after_generation=None,
         posture_authority=postures,
     ) == ({}, 1)
+
+
+def test_packaged_program_binding_follows_selected_publisher_capability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = {"program_digest": "1" * 64, "catalog_digest": "2" * 64, "trust_digest": "3" * 64}
+    actual_program = "4" * 64
+    capabilities = SimpleNamespace(**{**original, "program_digest": actual_program, "rule_digest": "5" * 64})
+    feature = transport._PACKAGED_PROGRAM_BINDING_FEATURE
+
+    def build_request(*, command_extensions: dict, **_kwargs: object) -> dict:
+        assert command_extensions == original
+        return {
+            "guard_home": str(tmp_path),
+            "command_extensions": capture_native_command_control_binding(command_extensions),
+        }
+
+    def run_publish(make_head, _relay, **_kwargs):
+        head, _ = make_head(frozenset())
+        settings, request = map(json.loads, head.splitlines())
+        assert "bind_packaged_program" not in settings
+        assert request["scope_contract"]["kind"] == "guard-home"
+        assert request["command_extensions"] == {**original, "program_digest": actual_program}
+
+        head, _ = make_head(frozenset({feature, GUARD_HOME_SCOPE_FEATURE}))
+        settings, request = map(json.loads, head.splitlines())
+        assert settings["bind_packaged_program"] is True
+        assert "scope_contract" not in request
+        assert request["command_extensions"] == original
+        return {}, 1
+
+    monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", build_request)
+    monkeypatch.setattr(transport, "_run_publish", run_publish)
+    assert _publish_snapshot_v3(
+        publisher=SimpleNamespace(guard_home=tmp_path, _snapshot=None, _wall_clock=time.time),
+        identity=SimpleNamespace(sha256="6" * 64),
+        capabilities=capabilities,
+        config=_config(),
+        command_extensions=MappingProxyType(original),
+        master_key=b"",
+        client=lambda **_kwargs: None,
+        renew_after_generation=None,
+    ) == ({}, 1)
+
+
+def test_native_resident_observation_keeps_the_post_ack_sample() -> None:
+    fallback_paths = (("resident-v3-old", 1, 2),)
+    publisher = SimpleNamespace(
+        _current_input_fingerprint=lambda: ((), fallback_paths),
+        _resident_directory_fingerprint=lambda: (3, 4),
+    )
+    observation = {"paths": [["resident-v3-ack", 5, 6]], "directory": [7, 8]}
+    assert transport.publication_resident_observation(publisher, [observation]) == (
+        (("resident-v3-ack", 5, 6),),
+        (7, 8),
+    )
+    assert transport.publication_resident_observation(publisher, []) == (fallback_paths, (3, 4))

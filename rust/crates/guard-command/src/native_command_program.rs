@@ -358,6 +358,22 @@ pub fn packaged_program_digests() -> (String, String, String) {
         .unwrap_or_default()
 }
 
+/// Build-time binding identities without parsing the program in a short-lived publisher.
+pub fn packaged_program_binding_digests() -> Option<(&'static str, &'static str, &'static str)> {
+    #[cfg(not(guard_source_bootstrap))]
+    {
+        Some((
+            PACKAGED_COMMAND_PROGRAM_ID,
+            guard_command_catalog_data::PROGRAM_CATALOG_ID,
+            guard_command_catalog_data::PROGRAM_TRUST_ID,
+        ))
+    }
+    #[cfg(guard_source_bootstrap)]
+    {
+        None
+    }
+}
+
 pub fn digest_value(domain: &[u8], value: &impl serde::Serialize) -> Result<String, &'static str> {
     let canonical = serde_json::to_value(value).map_err(|_| "native_command_encoding_failed")?;
     digest_json_value(domain, &canonical)

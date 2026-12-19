@@ -124,7 +124,12 @@ def test_session_note_judge_only_accepts_the_named_uri() -> None:
 def test_session_note_proof_is_required_only_on_supported_hosts() -> None:
     catalog = load_catalog()
     assert supported_scenarios(catalog, "linux") == supported_scenarios(catalog, "darwin") == catalog
-    unix_only = {"omp-native-edit-session-note", "omp-native-edit-local-scratch-note", *BROKER_CASES}
+    unix_only = {
+        "omp-native-edit-session-note",
+        "omp-native-edit-local-scratch-note",
+        "omp-native-shell-enters-skill-folder-then-reads",
+        *BROKER_CASES,
+    }
     windows = tuple(s for s in catalog if s.id not in unix_only)
     assert supported_scenarios(catalog, "windows") == windows
 
