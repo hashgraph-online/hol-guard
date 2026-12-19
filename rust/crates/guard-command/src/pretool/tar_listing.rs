@@ -107,27 +107,9 @@ impl Listing<'_> {
                 && !self.members.is_empty()
                 && self.members.iter().all(|member| {
                     !member.contains(WILDCARDS)
-                        && names_a_file(member)
                         && !crate::pretool::sensitive_read_path_argument(member)
                 }))
     }
-}
-
-/// Whether a member name reads as one file. tar selects everything below a
-/// member that is a directory, and those names are never screened, so a
-/// bare name such as `config` or `package/` keeps the command under review.
-/// A member must end in a name with an extension, as a file in a release
-/// archive does.
-fn names_a_file(member: &str) -> bool {
-    !member.ends_with('/')
-        && member
-            .rsplit('/')
-            .next()
-            .and_then(|leaf| leaf.get(1..))
-            .and_then(|rest| rest.rsplit_once('.'))
-            .is_some_and(|(_, extension)| {
-                !extension.is_empty() && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
-            })
 }
 
 pub(super) fn safe_tar_arguments(
@@ -156,7 +138,40 @@ pub(super) fn safe_tar_arguments(
                 archive_readable(archive, own_word, listing.force_local, context)
             }
         }
+        && (!listing.extracts || members_are_files(&listing, context))
 }
+
+/// Whether the archive an extraction reads stores each named member only as
+/// regular files of that name. tar also prints everything stored below a
+/// member, which a name cannot rule out, so the archive's own headers are
+/// read. An archive from standard input or a pattern cannot be read here.
+fn members_are_files(listing: &Listing<'_>, context: PathContext<'_>) -> bool {
+    let Some((archive, own_word)) = listing.archive else {
+        return false;
+    };
+    if archive == "-" || archive.contains(WILDCARDS) {
+        return false;
+    }
+    let path = match archive.strip_prefix('~') {
+        Some(rest) if own_word && (rest.is_empty() || rest.starts_with('/')) => {
+            match context.home_dir {
+                Some(home) => std::path::Path::new(home).join(rest.trim_start_matches('/')),
+                None => return false,
+            }
+        }
+        Some(_) if own_word => return false,
+        _ if std::path::Path::new(archive).is_absolute() => std::path::PathBuf::from(archive),
+        _ => match context.cwd {
+            Some(cwd) => std::path::Path::new(cwd).join(archive),
+            None => return false,
+        },
+    };
+    !listing.members.iter().any(|member| member.contains('\\'))
+        && members::only_files(&path, &listing.members)
+}
+
+#[path = "tar_members.rs"]
+mod members;
 
 fn parse(arguments: &[String]) -> Option<Listing<'_>> {
     let mut listing = Listing::default();

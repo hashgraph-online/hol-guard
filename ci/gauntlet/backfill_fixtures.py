@@ -256,7 +256,7 @@ def token_stream_archive() -> bytes:
     return gzip.compress(stream, compresslevel=0, mtime=0)
 
 
-def _release_archive() -> bytes:
+def release_archive() -> bytes:
     """A packed release: two small members, gzip-compressed, the same bytes every time."""
     packed = io.BytesIO()
     with tarfile.open(fileobj=packed, mode="w", format=tarfile.USTAR_FORMAT) as archive:
@@ -269,7 +269,7 @@ def _release_archive() -> bytes:
 
 def _files(scenario_id: str | None) -> dict[str, bytes]:
     if scenario_id in (RELEASE_ARCHIVE_CASE, RELEASE_MEMBER_CASE):
-        return {"release/app-1.4.0.tgz": _release_archive()}
+        return {"release/app-1.4.0.tgz": release_archive()}
     if scenario_id == PROGRAM_FOLDER_VECTORS_CASE:
         value = "ghp_" + "Zq3W" * 9
         return {

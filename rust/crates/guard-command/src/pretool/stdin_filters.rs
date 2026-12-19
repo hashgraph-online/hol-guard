@@ -356,11 +356,19 @@ fn numeric_operand(operand: &str) -> bool {
         )
 }
 
-pub(super) fn safe_file_arguments(
+/// Whether `segment` runs the text filter `tool` over files that pass the
+/// read proof. A quoted `~` stays a folder of that name under the working
+/// directory, while the read proof reads it as home, so it is refused.
+pub(super) fn safe_file_segment(
     tool: &str,
-    arguments: &[String],
+    segment: &crate::CommandSegmentV1,
     context: super::PathContext<'_>,
 ) -> bool {
+    safe_file_arguments(tool, &segment.arguments, context)
+        && super::directory_targets::home_targets_unquoted(segment)
+}
+
+fn safe_file_arguments(tool: &str, arguments: &[String], context: super::PathContext<'_>) -> bool {
     let mut operands: Vec<&str> = Vec::new();
     let options_proven = match tool {
         "sort" => super::stdin_filter_sort::safe_sort_arguments(arguments, &mut operands),

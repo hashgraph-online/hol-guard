@@ -10,8 +10,33 @@ fn write(path: PathBuf, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-/// A home with a project and, beside it, a folder of downloaded archives. The
-/// bytes do not matter: the decision reads only the command and the names.
+/// A ustar archive of regular files, with no directory entries, as many
+/// packers write one.
+fn tar(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut archive = Vec::new();
+    for (name, data) in entries {
+        let mut header = [0_u8; 512];
+        header[..name.len()].copy_from_slice(name.as_bytes());
+        header[100..107].copy_from_slice(b"0000644");
+        header[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+        header[136..147].copy_from_slice(b"00000000000");
+        header[156] = b'0';
+        header[257..263].copy_from_slice(b"ustar\0");
+        header[263..265].copy_from_slice(b"00");
+        header[148..156].copy_from_slice(b"        ");
+        let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+        header[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+        archive.extend_from_slice(&header);
+        archive.extend_from_slice(data);
+        archive.resize(archive.len().div_ceil(512) * 512, 0);
+    }
+    archive.resize(archive.len() + 1024, 0);
+    archive
+}
+
+/// A home with a project and, beside it, a folder of downloaded archives.
+/// The tar archives are real, since printing a member reads their headers;
+/// the other files only need their names.
 fn home() -> (tempfile::TempDir, PathBuf) {
     let parent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pretool-archive-members");
     std::fs::create_dir_all(&parent).unwrap();
@@ -23,9 +48,22 @@ fn home() -> (tempfile::TempDir, PathBuf) {
     let project = home.join("project");
     std::fs::create_dir_all(project.join(".git")).unwrap();
     write(project.join("README.md"), "# Fixture\n");
+    let packed = tar(&[
+        ("package/README.md", b"# App\n"),
+        ("package/package.json", b"{}\n"),
+        ("a/one.txt", b"one\n"),
+        ("b/two.txt", b"two\n"),
+        ("docs/\u{e9}t\u{e9}.txt", b"summer\n"),
+        ("app-1.4.0/.env", b"TOKEN=synthetic\n"),
+        ("package.txt/README.md", b"# Notes\n"),
+        ("package.txt/.env", b"TOKEN=synthetic\n"),
+    ]);
+    std::fs::create_dir_all(home.join("downloads")).unwrap();
+    std::fs::write(home.join("downloads/app.tar"), &packed).unwrap();
+    let mut compressed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    std::io::Write::write_all(&mut compressed, &packed).unwrap();
+    std::fs::write(home.join("downloads/app.tgz"), compressed.finish().unwrap()).unwrap();
     for name in [
-        "app.tar",
-        "app.tgz",
         "app.zip",
         "run.log.gz",
         "run.log.bz2",
@@ -78,6 +116,8 @@ fn a_member_printed_to_standard_output_proceeds() {
         "tar --to-stdout -xzf ~/downloads/app.tgz package/README.md | head -40",
         "bsdtar -xOf ../downloads/app.tar package/README.md",
         "tar -xOf ../downloads/app.tar a/one.txt b/two.txt | wc -l",
+        "tar -xOf ../downloads/app.tar docs/\u{e9}t\u{e9}.txt",
+        "tar -xOf ../downloads/app.tar package.txt/README.md",
         "unzip -p dist/app.zip docs/notes.txt",
         "unzip -c dist/app.zip docs/notes.txt | head",
         "unzip -pq dist/app.zip docs/notes.txt",
@@ -152,10 +192,20 @@ fn an_extraction_that_writes_or_reads_a_secret_keeps_its_review() {
         // The proof must read the name the shell opens, padding included.
         "gunzip -c '../downloads/run.log.gz '",
         "zcat ' ../downloads/run.log.gz'",
+        // A quoted `~` opens a folder of that name in the project.
+        "gzip -dcf '~/downloads/run.log.gz'",
+        "zcat \"~/downloads/run.log.gz\"",
         // A member that may be a directory selects everything below it.
         "tar -xOf ../downloads/app.tar package",
         "tar -xOf ../downloads/app.tar package/",
         "tar -xOf ../downloads/app.tar package/README.md config",
+        // A dotted name can still be a folder, and tar prints what is below
+        // it even when the archive has no entry for the folder itself.
+        "tar -xOf ../downloads/app.tar app-1.4.0",
+        "tar -xzOf ../downloads/app.tgz app-1.4.0",
+        "tar -xOf ../downloads/app.tar package.txt",
+        // A member the archive does not hold proves nothing.
+        "tar -xOf ../downloads/app.tar package/missing.md",
     ] {
         let decided = action(&home, "claude-code", command);
         assert!(!decided.starts_with("allow"), "{command}: {decided}");

@@ -1,0 +1,102 @@
+use super::only_files;
+
+fn header(name: &str, size: usize, kind: u8) -> [u8; 512] {
+    let mut header = [0_u8; 512];
+    header[..name.len()].copy_from_slice(name.as_bytes());
+    header[124..135].copy_from_slice(format!("{size:011o}").as_bytes());
+    header[156] = kind;
+    header[257..263].copy_from_slice(b"ustar\0");
+    header
+}
+
+fn archive(entries: &[(&str, &[u8], u8)]) -> Vec<u8> {
+    let mut packed = Vec::new();
+    for (name, data, kind) in entries {
+        packed.extend_from_slice(&header(name, data.len(), *kind));
+        packed.extend_from_slice(data);
+        packed.resize(packed.len().div_ceil(512) * 512, 0);
+    }
+    packed.resize(packed.len() + 1024, 0);
+    packed
+}
+
+fn holds_only_files(packed: &[u8], members: &[&str]) -> bool {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("app.tar");
+    std::fs::write(&path, packed).unwrap();
+    only_files(&path, members)
+}
+
+fn gzip(packed: &[u8]) -> Vec<u8> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    std::io::Write::write_all(&mut encoder, packed).unwrap();
+    encoder.finish().unwrap()
+}
+
+#[test]
+fn a_member_stored_as_one_regular_file_is_proven() {
+    let packed = archive(&[
+        ("package/", b"", b'5'),
+        ("package/README.md", b"# App\n", b'0'),
+        ("./docs/\u{e9}.txt", b"text\n", b'0'),
+    ]);
+    assert!(holds_only_files(&packed, &["package/README.md"]));
+    assert!(holds_only_files(&packed, &["docs/\u{e9}.txt"]));
+    assert!(holds_only_files(&gzip(&packed), &["package/README.md"]));
+}
+
+#[test]
+fn a_member_with_anything_stored_below_it_is_not_proven() {
+    let packed = archive(&[
+        ("app-1.4.0/README.md", b"# App\n", b'0'),
+        ("app-1.4.0/.env", b"TOKEN=synthetic\n", b'0'),
+        ("notes.txt/.env", b"TOKEN=synthetic\n", b'0'),
+        ("folder", b"", b'5'),
+    ]);
+    for member in [
+        "app-1.4.0",
+        "app-1.4.0/",
+        "./app-1.4.0",
+        "notes.txt",
+        "folder",
+    ] {
+        assert!(!holds_only_files(&packed, &[member]), "{member}");
+        assert!(!holds_only_files(&gzip(&packed), &[member]), "{member}");
+    }
+}
+
+#[test]
+fn a_link_a_missing_member_or_an_unread_archive_is_not_proven() {
+    let packed = archive(&[
+        ("link.txt", b"", b'2'),
+        ("hard.txt", b"", b'1'),
+        ("README.md", b"# App\n", b'0'),
+    ]);
+    assert!(!holds_only_files(&packed, &["link.txt"]));
+    assert!(!holds_only_files(&packed, &["hard.txt"]));
+    assert!(!holds_only_files(&packed, &["missing.md"]));
+    assert!(!holds_only_files(&packed, &["README.md", "missing.md"]));
+    assert!(!holds_only_files(b"not an archive", &["README.md"]));
+    let mut truncated = archive(&[("README.md", &[b'x'; 2048], b'0')]);
+    truncated.truncate(1024);
+    assert!(!holds_only_files(&truncated, &["README.md"]));
+}
+
+#[test]
+fn an_extended_header_name_is_the_one_tar_compares() {
+    let record = "path=notes/.env\n";
+    let length = record.len() + 3;
+    let pax = format!("{length} {record}");
+    let packed = archive(&[
+        ("PaxHeader/decoy", pax.as_bytes(), b'x'),
+        ("notes/decoy.txt", b"TOKEN=synthetic\n", b'0'),
+    ]);
+    assert!(!holds_only_files(&packed, &["notes/decoy.txt"]));
+    assert!(!holds_only_files(&packed, &["notes"]));
+    let long = archive(&[
+        ("././@LongLink", b"notes/real.txt\0", b'L'),
+        ("notes/short", b"text\n", b'0'),
+    ]);
+    assert!(holds_only_files(&long, &["notes/real.txt"]));
+    assert!(!holds_only_files(&long, &["notes/short"]));
+}
