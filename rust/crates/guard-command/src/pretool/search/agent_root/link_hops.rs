@@ -64,12 +64,18 @@ fn spelled_target(parent: &Path, target: &Path, homes: [&Path; 2]) -> Option<Pat
                     if !current.pop() || !at_or_below_home(&current, homes) {
                         return None;
                     }
-                } else if !current.pop() {
+                } else if symlink_off_home_route(&current, homes) || !current.pop() {
                     return None;
                 }
             }
             Component::Normal(name) => {
                 current.push(name);
+                // A symlink above home can make a later `..` leave the path
+                // the lexical walk returns. A prefix of the home spelling
+                // itself may be a symlink, as `/var` is on macOS.
+                if symlink_off_home_route(&current, homes) {
+                    return None;
+                }
                 if below_home(&current, homes) {
                     let entry = std::fs::symlink_metadata(&current).ok()?;
                     if entry.file_type().is_symlink() {
@@ -99,6 +105,14 @@ fn below_home(path: &Path, homes: [&Path; 2]) -> bool {
 
 fn at_or_below_home(path: &Path, homes: [&Path; 2]) -> bool {
     homes.iter().any(|home| path.starts_with(home))
+}
+
+/// Whether `path` is a symlink that is not a prefix of either home spelling.
+fn symlink_off_home_route(path: &Path, homes: [&Path; 2]) -> bool {
+    if at_or_below_home(path, homes) || homes.iter().any(|home| home.starts_with(path)) {
+        return false;
+    }
+    std::fs::symlink_metadata(path).is_ok_and(|entry| entry.file_type().is_symlink())
 }
 
 /// A path inside the home folder, spelled from either name of it, that

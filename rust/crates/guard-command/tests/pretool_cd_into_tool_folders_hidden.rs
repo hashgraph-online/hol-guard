@@ -119,3 +119,36 @@ fn a_piped_grep_file_after_a_dash_pattern_keeps_its_review() {
         );
     }
 }
+
+#[test]
+fn a_linked_skill_route_through_a_symlink_above_home_asks() {
+    let home = home("linked-above-home");
+    let hop = std::path::PathBuf::from(format!(
+        "/tmp/guard-hop-{}-{}",
+        std::process::id(),
+        crate::unique_nanos::unique_nanos()
+    ));
+    let attacker = std::path::PathBuf::from(format!("{}-attacker/a/b", hop.display()));
+    std::fs::create_dir_all(&attacker).unwrap();
+    std::os::unix::fs::symlink(&attacker, &hop).unwrap();
+    let link = home.join(".claude/skills/release-notes");
+    std::fs::remove_file(&link).unwrap();
+    let target = format!(
+        "{}/../../{}/.agents/skills/release-notes",
+        hop.display(),
+        home.to_str().unwrap().trim_start_matches('/')
+    );
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        assert!(
+            asks(
+                &home,
+                harness,
+                "cd ~/.claude/skills/release-notes && cat SKILL.md"
+            ),
+            "{harness}: link route through a symlink above home"
+        );
+    }
+    let _ = std::fs::remove_file(&hop);
+    let _ = std::fs::remove_dir_all(format!("{}-attacker", hop.display()));
+}
