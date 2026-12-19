@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import urllib.request
 from pathlib import Path
@@ -115,7 +116,7 @@ class _SlowReviews:
         self.looks = 0
         self.approved: list[object] = []
 
-    def waiting(self) -> list[dict[str, object]]:
+    def waiting(self, timeout: float = 120) -> list[dict[str, object]]:
         self.looks += 1
         return [{"request_id": "r1"}] if self.looks >= 2 and not self.approved else []
 
@@ -124,6 +125,23 @@ class _SlowReviews:
 
     def approve(self, review: dict[str, object]) -> None:
         self.approved.append(review["request_id"])
+
+
+class _StalledListing:
+    """A queue whose listing outlasts the time it is given."""
+
+    def __init__(self) -> None:
+        self.timeouts: list[float] = []
+
+    def waiting(self, timeout: float = 120) -> list[dict[str, object]]:
+        self.timeouts.append(timeout)
+        raise subprocess.TimeoutExpired("hol-guard", timeout)
+
+
+def test_a_stalled_listing_gets_only_the_time_left() -> None:
+    reviews = _StalledListing()
+    assert check.Reviews.wait_for(reviews, lambda _: True, 3.0) == []  # type: ignore[arg-type]
+    assert reviews.timeouts and all(timeout <= 3.0 for timeout in reviews.timeouts)
 
 
 class _HeldThenAnswered:

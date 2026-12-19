@@ -200,6 +200,8 @@ def test_a_site_allowed_on_a_reading_card_asks_before_typing():
     once_only = _typing_evidence()
     once_only.approval_rows[-1]["always_available"] = False
     assert _judge(READ_SITE_CASE, once_only)[0] == "fail"
+    unfinished = replace(_typing_evidence(), finished=False)
+    assert _judge(READ_SITE_CASE, unfinished)[0] == "task-incomplete"
 
 
 def _relay_evidence(

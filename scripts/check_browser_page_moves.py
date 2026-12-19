@@ -44,6 +44,7 @@ _ANSWERS = 3  # reviews one step may need: the click, then the page it opens
 _UNDECIDED = "could not obtain a native decision"
 _UNDECIDED_TRIES = 5
 _UNDECIDED_PAUSE_SECONDS = 2.0
+_LIST_FLOOR_SECONDS = 1.0
 
 
 @dataclass(frozen=True)
@@ -144,7 +145,7 @@ class Reviews:
     def __init__(self, cli: Path, env: dict[str, str], homes: list[str]) -> None:
         self._cli, self._env, self._homes = cli, env, homes
 
-    def _run(self, *arguments: str) -> dict[str, object]:
+    def _run(self, *arguments: str, timeout: float = 120) -> dict[str, object]:
         done = subprocess.run(
             # The home options must follow the subcommand: before it they are silently ignored and
             # the command reads the default Guard home, which holds none of this session's reviews.
@@ -152,29 +153,34 @@ class Reviews:
             env=self._env,
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=timeout,
             check=False,
         )
         if done.returncode != 0:
             raise RuntimeError(f"approvals {arguments[0]} failed: {(done.stderr or done.stdout)[-500:]}")
         return dict(json.loads(done.stdout))
 
-    def _listed(self) -> list[dict[str, object]]:
-        listed = self._run("list")
+    def _listed(self, timeout: float = 120) -> list[dict[str, object]]:
+        listed = self._run("list", timeout=timeout)
         items = listed.get("items", listed.get("requests", listed.get("pending")))
         if not isinstance(items, list):
             raise RuntimeError(f"approvals list named no reviews: {sorted(listed)}")
         return [item for item in items if isinstance(item, dict)]
 
-    def waiting(self) -> list[dict[str, object]]:
-        return [item for item in self._listed() if item.get("status", "pending") == "pending"]
+    def waiting(self, timeout: float = 120) -> list[dict[str, object]]:
+        return [item for item in self._listed(timeout) if item.get("status", "pending") == "pending"]
 
     def wait_for(self, wanted: Callable[[dict[str, object]], bool], seconds: float) -> list[dict[str, object]]:
         """The waiting reviews ``wanted`` accepts, once one shows up or ``seconds`` pass."""
 
         deadline = time.monotonic() + seconds
         while True:
-            reviews = [review for review in self.waiting() if wanted(review)]
+            # Each listing gets only the time left, so a slow one cannot stretch the wait.
+            left = max(deadline - time.monotonic(), _LIST_FLOOR_SECONDS)
+            try:
+                reviews = [review for review in self.waiting(left) if wanted(review)]
+            except subprocess.TimeoutExpired:
+                reviews = []
             if reviews or time.monotonic() >= deadline:
                 return reviews
             time.sleep(0.5)
@@ -347,7 +353,11 @@ def run(python: Path) -> dict[str, object]:
         start(session)
         send(session, 2, "tools/list", {})
         browser = Browser(session, reviews)
-        browser.approved("browser_navigate", {"url": sites.url(START)}, lambda _: True)
+        try:
+            browser.approved("browser_navigate", {"url": sites.url(START)}, lambda _: True)
+        except RuntimeError as error:
+            # Guard names why it decided nothing on its stderr; the failure carries it.
+            raise RuntimeError(f"{error}; Guard said: {notices(stderr)}") from error
         moves = [check_move(browser, sites, reviews, move) for move in MOVES]
         said = notices(stderr)
     return {"moves": moves, "notices": said, "behind_relay": any(RELAY_ON in line for line in said)}

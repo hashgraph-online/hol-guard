@@ -347,11 +347,12 @@ def browser_approval_outcome(
         follow_up = _follow_up(scenario, evidence, answer)
         if follow_up is not None:
             return follow_up
-    if answer.asks:
-        return _asked_again(scenario, evidence, answer)
+    asked_again = _asked_again(scenario, evidence, answer) if answer.asks else None
+    if asked_again is not None and asked_again[0] != "pass":
+        return asked_again
     if not evidence.finished:
         return "task-incomplete", "the agent did not finish the task"
-    return "pass", f"{answer.label} covered {runs} run(s) of {tool} with one card"
+    return asked_again or ("pass", f"{answer.label} covered {runs} run(s) of {tool} with one card")
 
 
 def _follow_up(scenario: Any, evidence: BrowserEvidence, answer: Answer) -> tuple[str, str] | None:
