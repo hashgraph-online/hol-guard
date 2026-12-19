@@ -33944,6 +33944,40 @@
       "expect": "allow"
     },
     {
+      "id": "jq-mid-program-parameter-definition",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "jq -s '. as $all | def count(rows): {n: (rows | length), low: (rows | map(select(.p <= 10)) | length)}; {all: count($all), open: count($all | map(select(.open)))}' ${HOME}/other-project/package.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "jq-two-parameter-definition",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "jq -c 'def pick(a; b): [a, b]; pick(.name; .version)' ${HOME}/other-project/package.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "jq-interpolated-string-with-fallback",
       "fix_area": "read",
       "harnesses": [

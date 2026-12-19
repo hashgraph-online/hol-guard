@@ -742,6 +742,7 @@
       "src/pretool/jq_filter.rs",
       "src/pretool/jq_filter_bindings.rs",
       "src/pretool/jq_filter_budget.rs",
+      "src/pretool/jq_filter_definitions.rs",
       "src/pretool/jq_filter_program.rs",
       "src/pretool/jq_filter_terms.rs",
       "src/pretool/jq_filter_text.rs",

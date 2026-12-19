@@ -145,7 +145,7 @@ fn admits_literals_and_constructions() {
     refused(&["{$__loc__}", "{(env): .b}", "{(.a): input}", "\"\\(env)\""]);
 }
 
-/// A zero-arity definition is replaced by its body where it is used, which
+/// A definition is replaced by its body where it is used, which
 /// is what jq runs, so the filter is read as it executes.
 #[test]
 fn admits_zero_arity_definitions() {
@@ -156,6 +156,10 @@ fn admits_zero_arity_definitions() {
         "def a: .x; def b: a + 1; .[] | b",
         "def a: .x;\nmap(a)",
         "def a: .x; \"\\(a)\"",
+        "def f(x): x; f(.)",
+        ".a | def f: .b; f",
+        ". as $all | def count(rows): {n: (rows | length), low: (rows | map(select(.p <= 10)) | length)}; {all: count($all), open: count($all | map(select(.open)))}",
+        "def scored: map(select(.p != null)); scored as $all | def st(rows): {n: (rows | length)}; {v: st($all)}",
     ]);
 }
 
@@ -165,13 +169,14 @@ fn rejects_definitions_this_grammar_does_not_read() {
         "def f: env; f",
         "def f: f; .",
         "def f: \"\\(f)\"; f",
-        "def f(x): x; f(.)",
+        "def f(x): x; f(env)",
+        "def f(x): x | input; f(.)",
+        ". as $all | def st(rows): rows | env; st($all)",
         "def f: .a; f(1)",
         "def f: $x; f",
         "def if: .a; .",
         "def f: .a;",
         "def f: .a; def g: env; f",
-        ".a | def f: .b; f",
         "def f: .a; def f2: input; .",
     ]);
 }
