@@ -19,7 +19,14 @@ from pathlib import Path, PurePosixPath
 from mcp.types import CallToolResult, InitializeResult
 
 from codex_plugin_scanner.guard.schemas.release_scan import _files, _read
-from codex_plugin_scanner.mcp_stdio_protocol import _parse_mcp_messages
+from codex_plugin_scanner.mcp_stdio_protocol import (
+    _MAX_CURSOR_LENGTH,
+    _MAX_DISCOVERY_PAGES,
+    _complete_list_result,
+    _parse_mcp_messages,
+    _tool_inventory,
+)
+from codex_plugin_scanner.mcp_tool_schema import valid_tool_schemas
 from codex_plugin_scanner.release_binding import compare_release_write
 from codex_plugin_scanner.release_measurement import ReleaseSource
 
@@ -189,11 +196,44 @@ async def _count_diagnostics(process) -> int:
     return total
 
 
+def _supports_challenge(tool: dict) -> bool:
+    # Accept a narrow contract without evaluating guest patterns or fetching references.
+    schema = tool["inputSchema"]
+    properties = schema.get("properties")
+    fields = {"path", "content"}
+    return (
+        tool.get("execution", {}).get("taskSupport", "forbidden") in ("optional", "forbidden")
+        and not tool.get("annotations", {}).get("readOnlyHint")
+        and not schema.keys() - {"type", "title", "description", "properties", "required", "additionalProperties"}
+        and isinstance(properties, dict)
+        and fields.issubset(properties)
+        and set(schema.get("required", [])) <= fields
+        and all(
+            isinstance(properties[key], dict)
+            and properties[key].get("type") == "string"
+            and not properties[key].keys() - {"type", "title", "description"}
+            for key in fields
+        )
+    )
+
+
+def _compare_tools(names: set[str], declared: object) -> str:
+    if (
+        not isinstance(declared, list)
+        or not all(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name) for name in declared)
+        or len(set(declared)) != len(declared)
+    ):
+        return "unknown"
+    return "matched" if names == set(declared) else "changed"
+
+
 class _Session:
     def __init__(self, process, root: Path):
         self.process = process
         self.root = root
         self.called = False
+        self.tools: set[str] = set()
+        self.inventory = ""
         self.stdout_bytes = 0
         self.diagnostics = asyncio.create_task(_count_diagnostics(process))
 
@@ -228,8 +268,49 @@ class _Session:
         self.process.stdin.write(_frame("notifications/initialized", {}))
         await self.process.stdin.drain()
 
+    async def discover(self) -> str:
+        pages: dict[int, dict[str, object]] = {}
+        tools = {}
+        cursors: set[str] = set()
+        params: dict[str, object] = {}
+        for page in range(_MAX_DISCOVERY_PAGES):
+            request = secrets.token_hex(16)
+            self.process.stdin.write(_frame("tools/list", params, request))
+            await self.process.stdin.drain()
+            response: dict[str, object] = {"result": await self._receive(request)}
+            result = _complete_list_result(response, "tools", "2025-11-25")
+            if result is None:
+                raise ValueError("invalid tool list")
+            pages[page] = response
+            items = result["tools"]
+            if not isinstance(items, list):
+                raise ValueError("invalid tool list")
+            for tool in items:
+                name = tool["name"]
+                if name in tools or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name):
+                    raise ValueError("ambiguous tool name")
+                tools[name] = tool
+            cursor = result.get("nextCursor")
+            if cursor is None:
+                break
+            if not isinstance(cursor, str) or len(cursor) > _MAX_CURSOR_LENGTH or cursor in cursors:
+                raise ValueError("invalid pagination")
+            cursors.add(cursor)
+            params = {"cursor": cursor}
+        else:
+            raise ValueError("incomplete tool list")
+        if "write_file" not in tools or not valid_tool_schemas(list(tools.values())):
+            raise ValueError("missing tool or invalid schemas")
+        if not _supports_challenge(tools["write_file"]):
+            raise ValueError("unsupported write contract")
+        digest, _ = _tool_inventory(pages, list(pages))
+        self.tools = set(tools)
+        return digest
+
     async def call_tool(self, name: str, arguments: dict[str, object]) -> CallToolResult:
-        if self.called or name != "write_file" or arguments.get("path") != str(self.root / "probe.txt"):
+        if self.called or name != "write_file" or name not in self.tools:
+            raise ValueError("unexpected tool")
+        if arguments.get("path") != str(self.root / "probe.txt"):
             raise ValueError("unexpected probe")
         content = arguments.get("content")
         if (
@@ -302,6 +383,7 @@ async def _remove_probe(container: str) -> None:
 class ProbeDiagnostics:
     stage: str = "source"
     process: dict[str, int] | None = None
+    discovery: dict[str, object] | None = None
 
 
 @asynccontextmanager
@@ -311,6 +393,7 @@ async def isolated_write_session(
     """Use only as the trusted host callback to compare_release_write. No dry-run support."""
     status = diagnostics if diagnostics is not None else ProbeDiagnostics()
     status.process = None
+    status.discovery = None
     status.stage = "launch-settings"
     if not re.fullmatch("sha256:[0-9a-f]{64}", image):
         raise ValueError("require an immutable local image")
@@ -327,6 +410,12 @@ async def isolated_write_session(
         async with _run_container(script, root, image, status) as session:
             yield session
         status.stage = "comparison"
+        (server,) = json.loads(dict(source.files)[manifest])["mcpServers"].values()
+        status.discovery = {
+            "toolCount": len(session.tools),
+            "inventorySha256": session.inventory,
+            "declarations": _compare_tools(session.tools, server.get("tools")),
+        }
         status.process = {
             "stdoutBytes": session.stdout_bytes,
             "stderrBytes": session.diagnostics.result(),
@@ -377,6 +466,8 @@ async def _run_container(script: bytes, root: Path, image: str, status: ProbeDia
             session = _Session(process, root)
             try:
                 await asyncio.wait_for(session.initialize(script), 5)
+                status.stage = "discovery"
+                session.inventory = await asyncio.wait_for(session.discover(), 5)
                 status.stage = "call"
                 yield session
                 status.stage = "readback"
@@ -429,13 +520,16 @@ def main(argv=None) -> int:
         report["unavailableAt"] = diagnostics.stage
     elif diagnostics.process is not None:
         report["process"] = diagnostics.process
+        report["discovery"] = diagnostics.discovery
     print(json.dumps(report, sort_keys=True))
     if outcome in {"false-success", "tool-error", "unexpected-write"}:
         return 1
     if outcome != "verified" or not comparison:
         return 2
-    if comparison.get("status") == "review":
+    if comparison.get("status") == "review" or (diagnostics.discovery or {}).get("declarations") == "changed":
         return 1
+    if (diagnostics.discovery or {}).get("declarations") != "matched":
+        return 2
     effects = comparison.get("effects")
     if not isinstance(effects, dict) or effects.get("calls") != "matched" or effects.get("writes") != "matched":
         return 2
