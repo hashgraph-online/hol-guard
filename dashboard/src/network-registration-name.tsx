@@ -5,6 +5,27 @@ import { profileLabels } from "./network-choice-labels";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { deviceProfiles, NetworkConsentRequired, type DeviceProfilePage } from "./network-enrollment-api";
 
+// The session recheck temporarily unmounts the form when Guard regains focus.
+export function useNameSelection(checking: boolean) {
+  const nameInput = useRef<HTMLInputElement>(null);
+  const selection = useRef<[number, number, "forward" | "backward" | "none"] | null>(null);
+  const rememberSelection = useCallback(() => {
+    const input = nameInput.current;
+    if (input && !input.readOnly && document.activeElement === input)
+      selection.current = [input.selectionStart ?? 0, input.selectionEnd ?? 0, input.selectionDirection ?? "none"];
+  }, []);
+  useEffect(() => {
+    if (checking) return;
+    const range = selection.current;
+    selection.current = null;
+    const input = nameInput.current;
+    if (!range || !input || input.readOnly || document.activeElement !== document.body) return;
+    input.focus();
+    input.setSelectionRange(...range);
+  }, [checking]);
+  return { nameInput, rememberSelection };
+}
+
 // Choosing a work name copies a label into the publication preview. It grants
 // no profile access and never sends a profile identifier with the registration.
 export function useRegistrationName() {

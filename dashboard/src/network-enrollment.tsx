@@ -6,7 +6,7 @@ import { field, label, managedAgents, useAgentPicker } from "./network-agent-pic
 import type { AgentNetworkLocalStatus } from "./guard-api";
 import { NetworkAccessError, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
-import { useRegistrationName } from "./network-registration-name";
+import { useNameSelection, useRegistrationName } from "./network-registration-name";
 import { networkLabels } from "./network-choice-labels";
 import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentQuote } from "./network-enrollment-api";
 import { EarlierReceipt, loadConfirmation, receiptSlot, runtimeIdPattern, saveConfirmation, switchReceipt, validEnrollmentName, type SavedConfirmation } from "./network-enrollment-receipts";
@@ -160,6 +160,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
     return () => window.removeEventListener("blur", invalidate);
   }, [saved]);
 
+  const { nameInput, rememberSelection } = useNameSelection(checking);
   useEffect(() => {
     if (connected) return;
     const recheck = () => {
@@ -172,13 +173,14 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
         return;
       }
       enrollmentVersion++;
+      rememberSelection();
       setRuntime(undefined);
       setChecking(true);
       setRefresh(value => value + 1);
     };
     window.addEventListener("focus", recheck);
     return () => window.removeEventListener("focus", recheck);
-  }, [saved, connected, checking, locked, needsConsent]);
+  }, [saved, connected, checking, locked, needsConsent, rememberSelection]);
   function reload() {
     clearLookup();
     setChecking(true);
@@ -432,7 +434,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
           </select></label>
           {picker}
           {owned === undefined && workName}
-          {(owned === undefined || choice) && <label className={label + " sm:col-span-2"}>Agent name<input className={field} maxLength={120} readOnly={!!profileScope} value={name} onChange={e => setName(e.target.value)}
+          {(owned === undefined || choice) && <label className={label + " sm:col-span-2"}>Agent name<input ref={nameInput} className={field} maxLength={120} readOnly={!!profileScope} value={name} onChange={e => setName(e.target.value)}
             aria-invalid={invalidName || undefined} aria-describedby={invalidName ? id+"-error" : undefined} /></label>}
           {invalidName && <p id={id+"-error"}>Use up to 120 characters and remove any control characters.</p>}
         </fieldset>}
