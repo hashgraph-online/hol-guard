@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import base64
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -19,14 +20,7 @@ from pathlib import Path, PurePosixPath
 from mcp.types import CallToolResult, InitializeResult
 
 from codex_plugin_scanner.guard.schemas.release_scan import _files, _read
-from codex_plugin_scanner.mcp_stdio_protocol import (
-    _MAX_CURSOR_LENGTH,
-    _MAX_DISCOVERY_PAGES,
-    _complete_list_result,
-    _parse_mcp_messages,
-    _tool_inventory,
-)
-from codex_plugin_scanner.mcp_tool_schema import valid_tool_schemas
+from codex_plugin_scanner.mcp_stdio_protocol import _parse_mcp_messages
 from codex_plugin_scanner.release_binding import compare_release_write
 from codex_plugin_scanner.release_measurement import ReleaseSource
 
@@ -196,35 +190,19 @@ async def _count_diagnostics(process) -> int:
     return total
 
 
-def _supports_challenge(tool: dict) -> bool:
-    # Accept a narrow contract without evaluating guest patterns or fetching references.
-    schema = tool["inputSchema"]
-    properties = schema.get("properties")
-    fields = {"path", "content"}
-    return (
-        tool.get("execution", {}).get("taskSupport", "forbidden") in ("optional", "forbidden")
-        and not tool.get("annotations", {}).get("readOnlyHint")
-        and not schema.keys() - {"type", "title", "description", "properties", "required", "additionalProperties"}
-        and isinstance(properties, dict)
-        and fields.issubset(properties)
-        and set(schema.get("required", [])) <= fields
-        and all(
-            isinstance(properties[key], dict)
-            and properties[key].get("type") == "string"
-            and not properties[key].keys() - {"type", "title", "description"}
-            for key in fields
-        )
-    )
+def _load_discovery():
+    # Isolated mode excludes the script directory. Load only this trusted
+    # sibling without adding any search paths for later imports.
+    path = Path(__file__).resolve().with_name("scanner_discovery.py")
+    spec = importlib.util.spec_from_file_location("scanner_discovery", path)
+    if spec is None or spec.loader is None:
+        raise ImportError("discovery module unavailable")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-def _compare_tools(names: set[str], declared: object) -> str:
-    if (
-        not isinstance(declared, list)
-        or not all(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name) for name in declared)
-        or len(set(declared)) != len(declared)
-    ):
-        return "unknown"
-    return "matched" if names == set(declared) else "changed"
+_discovery = _load_discovery()
 
 
 class _Session:
@@ -268,43 +246,14 @@ class _Session:
         self.process.stdin.write(_frame("notifications/initialized", {}))
         await self.process.stdin.drain()
 
+    async def _list_page(self, params: dict[str, object]) -> dict[str, object]:
+        request = secrets.token_hex(16)
+        self.process.stdin.write(_frame("tools/list", params, request))
+        await self.process.stdin.drain()
+        return await self._receive(request)
+
     async def discover(self) -> str:
-        pages: dict[int, dict[str, object]] = {}
-        tools = {}
-        cursors: set[str] = set()
-        params: dict[str, object] = {}
-        for page in range(_MAX_DISCOVERY_PAGES):
-            request = secrets.token_hex(16)
-            self.process.stdin.write(_frame("tools/list", params, request))
-            await self.process.stdin.drain()
-            response: dict[str, object] = {"result": await self._receive(request)}
-            result = _complete_list_result(response, "tools", "2025-11-25")
-            if result is None:
-                raise ValueError("invalid tool list")
-            pages[page] = response
-            items = result["tools"]
-            if not isinstance(items, list):
-                raise ValueError("invalid tool list")
-            for tool in items:
-                name = tool["name"]
-                if name in tools or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name):
-                    raise ValueError("ambiguous tool name")
-                tools[name] = tool
-            cursor = result.get("nextCursor")
-            if cursor is None:
-                break
-            if not isinstance(cursor, str) or len(cursor) > _MAX_CURSOR_LENGTH or cursor in cursors:
-                raise ValueError("invalid pagination")
-            cursors.add(cursor)
-            params = {"cursor": cursor}
-        else:
-            raise ValueError("incomplete tool list")
-        if "write_file" not in tools or not valid_tool_schemas(list(tools.values())):
-            raise ValueError("missing tool or invalid schemas")
-        if not _supports_challenge(tools["write_file"]):
-            raise ValueError("unsupported write contract")
-        digest, _ = _tool_inventory(pages, list(pages))
-        self.tools = set(tools)
+        self.tools, digest = await _discovery.discover(self._list_page)
         return digest
 
     async def call_tool(self, name: str, arguments: dict[str, object]) -> CallToolResult:
@@ -414,7 +363,7 @@ async def isolated_write_session(
         status.discovery = {
             "toolCount": len(session.tools),
             "inventorySha256": session.inventory,
-            "declarations": _compare_tools(session.tools, server.get("tools")),
+            "declarations": _discovery.compare_tools(session.tools, server.get("tools")),
         }
         status.process = {
             "stdoutBytes": session.stdout_bytes,
@@ -460,6 +409,8 @@ async def _run_container(script: bytes, root: Path, image: str, status: ProbeDia
         await _docker("start", container)
         status.stage = "preflight"
         await _docker("exec", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _CHECK)
+        status.stage = "validator"
+        _discovery.check_validator()
         status.stage = "initialize"
         process = await _start("exec", "-i", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _BOOT)
         try:

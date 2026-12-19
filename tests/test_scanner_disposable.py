@@ -280,7 +280,9 @@ def test_disposable_server(tmp_path, monkeypatch, body, expected):
         assert not records
 
 
-@pytest.mark.parametrize("fault", ["same", "changed", "revision", "volume", "mount", "network", "preflight"])
+@pytest.mark.parametrize(
+    "fault", ["same", "changed", "revision", "volume", "mount", "network", "preflight", "validator"]
+)
 def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
     root = tmp_path / "scan"
     root.mkdir()
@@ -308,13 +310,14 @@ def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
             if fault == "network":
                 return b"bridge false true private 0"
             return b"none false true private 0"
-        if args[0] == "exec":
+        if args[0] == "exec" and fault != "validator":
             raise RuntimeError("private error")
         if args[0] == "rm":
             return args[-1].encode()
         return b""
 
     monkeypatch.setattr(worker, "_docker", docker)
+    monkeypatch.setattr(worker._discovery, "valid_tool_schemas", lambda tools: False)
     monkeypatch.setattr(worker, "_start", lambda *args: pytest.fail("unexpected launch"))
     assert (
         worker.main(
@@ -338,6 +341,7 @@ def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
     )
     expected = {
         "preflight": ["image", "create", "container", "start", "exec", "rm"],
+        "validator": ["image", "create", "container", "start", "exec", "rm"],
         "volume": ["image"],
         "mount": ["image", "create", "container", "rm"],
         "network": ["image", "create", "container", "rm"],
@@ -352,6 +356,7 @@ def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
         "mount": "isolation",
         "network": "isolation",
         "preflight": "preflight",
+        "validator": "validator",
     }.get(fault, "source")
 
 
@@ -477,7 +482,8 @@ def test_inventory_ignores_order_and_pagination_but_tracks_contract(tmp_path):
     assert first == asyncio.run(_discover_pages(tmp_path, pages))
     extra["description"] = "changed"
     assert first != asyncio.run(_discover_pages(tmp_path, pages))
-    assert worker._compare_tools({"other", "write_file"}, ["write_file", "other"]) == "matched"
-    assert worker._compare_tools({"write_file"}, ["other", "write_file"]) == "changed"
-    assert worker._compare_tools({"write_file"}, ["write_file", "write_file"]) == "unknown"
-    assert worker._compare_tools({"write_file"}, None) == "unknown"
+    compare = worker._discovery.compare_tools
+    assert compare({"other", "write_file"}, ["write_file", "other"]) == "matched"
+    assert compare({"write_file"}, ["other", "write_file"]) == "changed"
+    assert compare({"write_file"}, ["write_file", "write_file"]) == "unknown"
+    assert compare({"write_file"}, None) == "unknown"

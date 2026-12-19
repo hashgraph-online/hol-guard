@@ -128,7 +128,9 @@ dedicated test host with a trusted local Docker daemon. Never run a copy of
 the checker from the server under test. Keep access to Docker away from the
 server, and supply the image and commit pins independently of its manifest.
 
-The host needs two separate, complete snapshots with the same Git contents
+Keep `scanner_disposable.py` and `scanner_discovery.py` together in the
+trusted scripts directory outside both snapshots. The host needs two
+separate, complete snapshots with the same Git contents
 and the raw commit body outside both directories. Use the same text and path
 restrictions as the release scan. The check supports one server with
 `"command": "python"` and `"args": ["-I", "server.py"]`. Only that sibling
