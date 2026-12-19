@@ -358,7 +358,7 @@ def test_claude_daemon_hook_command_without_a_native_runtime_asks_for_repair(tmp
     context = _build_context(tmp_path)
 
     with pytest.raises(RuntimeError, match="hol-guard repair"):
-        claude_code.claude_argv("daemon", context)
+        harness_support.claude_argv("daemon", context)
 
 
 def test_claude_install_replaces_prior_session_start_guard_handlers_when_context_changes(tmp_path):
@@ -428,7 +428,7 @@ def test_claude_install_and_uninstall_preserve_unrelated_nested_hooks(tmp_path):
 def test_claude_install_migrates_legacy_flat_guard_hook_entries(tmp_path):
     context = _build_context(tmp_path)
     settings_path = context.home_dir / ".claude" / "settings.json"
-    legacy_command = claude_code.claude_hook_command(context)
+    legacy_command = harness_support.claude_hook_command(context)
     _write_json(
         settings_path,
         {
