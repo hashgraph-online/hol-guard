@@ -42,7 +42,7 @@ def add_linked_skill(home: Path, scenario_id: str | None) -> None:
     link.symlink_to(shared, target_is_directory=True)
     # Guard follows the link only when nobody else may change a folder on
     # either path, so the fixture must not depend on the runner's umask.
-    for folder in (shared, link.parent):
+    for folder in (shared, shared / "scripts", link.parent):
         owner_only_chain(home, folder)
 
 
