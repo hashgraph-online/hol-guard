@@ -9,6 +9,7 @@ import re
 import socket
 import time
 import urllib.parse
+from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 
@@ -39,7 +40,7 @@ from .verification_case import VerificationCase
 from .verification_case import VerificationResult as VerificationResult
 from .verification_payload import build_verification_payload as build_verification_payload
 
-MARKDOWN_LINK_RE = re.compile(r"\[[^]]+\]\(([^)]+)\)")
+MARKDOWN_LINK_START = re.compile(r"\[[^\[\]]+\]\(")
 INTERFACE_REQUIRED_FIELDS = (
     "displayName",
     "shortDescription",
@@ -505,6 +506,18 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
     return cases + _check_skill_directory(plugin_dir, plugin_dir / skills_root)
 
 
+def _skill_link_targets(content: str) -> Iterator[str]:
+    """Consume each target once and stop if the remaining text has no closing delimiter."""
+    offset = 0
+    while match := MARKDOWN_LINK_START.search(content, offset):
+        end = content.find(")", match.end())
+        if end < 0:
+            return
+        if end > match.end():
+            yield content[match.end() : end].strip()
+        offset = end + 1
+
+
 def _check_skill_directory(plugin_dir: Path, skills_dir: Path) -> list[VerificationCase]:
     if skills_dir.is_symlink():
         return [VerificationCase("skills", "skills directory", False, "Linked skills directory", "schema")]
@@ -537,8 +550,7 @@ def _check_skill_directory(plugin_dir: Path, skills_dir: Path) -> list[Verificat
         fields = parse_skill_metadata(content, verify=True)
         if fields is None or not has_required_skill_frontmatter(fields):
             frontmatter_issues.append(f"{label} needs valid YAML with one nonempty name and description")
-        for link, match in enumerate(MARKDOWN_LINK_RE.finditer(content), 1):
-            target = match.group(1).strip()
+        for link, target in enumerate(_skill_link_targets(content), 1):
             if not target or target.startswith(("#", "http://", "https://", "mailto:")):
                 continue
             try:

@@ -12,7 +12,7 @@ from codex_plugin_scanner.integrations.cisco_skill_tree import skill_directories
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.scanner import scan_plugin
 from codex_plugin_scanner.trust_skill_scoring import _skill_files
-from codex_plugin_scanner.verification import _check_skills
+from codex_plugin_scanner.verification import _check_skills, _skill_link_targets
 from tests.skill_fixture_support import symlink_or_skip
 
 
@@ -56,6 +56,11 @@ def test_linked_child_is_incomplete(tmp_path, fields):
     assert not check_skill_frontmatter(plugin).completed
     assert any(f.rule_id == "CISCO-SCANNER-UNAVAILABLE" for f in scan_plugin(plugin).findings)
     assert any(not case.passed for case in _check_skills(plugin))
+
+
+def test_malformed_markdown_preserves_complete_references():
+    content = "[" * 64000 + "[first](notes.md) [second](missing.md)" + "[unfinished](" * 64000
+    assert list(_skill_link_targets(content)) == ["notes.md", "missing.md"]
 
 
 def test_ignored_directory_is_not_scored_as_loaded(tmp_path):
