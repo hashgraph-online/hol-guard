@@ -11,6 +11,7 @@ import { BrowserProtectionApiError, fetchBrowserArea, type BrowserAreaData } fro
 import { BrowserHero, BrowserSettingsAction, DensityControl } from "./browser-area-chrome";
 import { BrowserChangePanel, useBrowserChange, type ChangeRequest } from "./browser-area-change";
 import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserAreaDensity } from "./browser-area-model";
+import { ConnectionsSection } from "./browser-area-connections-section";
 import { AskAgainStatus, ExpiredAsksSection, useAskAgain } from "./browser-area-asks";
 import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
 import { SitesSection } from "./browser-area-site-sections";
@@ -76,6 +77,11 @@ export function BrowserAreaWorkspace() {
           </div>
           <div className="space-y-10">
             <SessionsSection sessions={load.data.sessions} density={density} />
+            <ConnectionsSection
+              connections={load.data.connections}
+              loadError={load.data.connectionsError}
+              density={density}
+            />
             <ExpiredAsksSection
               asks={load.data.expiredAsks}
               density={density}

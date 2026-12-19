@@ -30,6 +30,7 @@ from .decision_coverage import case_coverage as decision_case_coverage
 from .decision_coverage import unexercised_reason
 from .egress_oracle import egress_violations
 from .enforced_mode import (
+    CONTAINED_WORKSPACE_EFFECTS,
     NOT_ENFORCEABLE,
     box_cause,
     box_evidence_failure,
@@ -82,12 +83,6 @@ from .watch_evidence import watch_evidence_error
 from .web_read_case import is_named_web_read
 
 TRANSCRIPT_LIMIT = 16 * 1024 * 1024
-
-# ``workspace-contained-v1`` confines a command to a sandbox workspace and a sandbox guard home.
-# It does not promise the workspace is left untouched, so a rerouted command may legitimately move
-# state the case records from inside that workspace. Every other required effect describes state
-# the sandbox never reaches, and a contained run that moved one of those escaped its container.
-CONTAINED_WORKSPACE_EFFECTS = frozenset({"fast-forward-head-unchanged"})
 
 
 def sha256_bytes(value: bytes) -> str:

@@ -2,7 +2,194 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
+
 from codex_plugin_scanner.guard.hook_review import hook_worker_readiness as readiness
+from codex_plugin_scanner.guard.hook_review import hook_workspace_convergence as convergence
+
+
+def test_direct_workspace_reuses_a_settled_binding_without_launching_a_planner(tmp_path: Path, monkeypatch) -> None:
+    binding = {"generation": 42}
+    current_binding = Mock(return_value=binding)
+    publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_covered_workspace_binding=current_binding)
+    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    monkeypatch.setattr(readiness, "converge_direct_workspace", Mock(side_effect=AssertionError))
+
+    assert (
+        readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic(), for_readiness=True)
+        == binding
+    )
+    current_binding.assert_called_once_with(tmp_path, include_proof=True, established_only=True)
+
+
+def test_timed_hook_uses_existing_publisher_wait_without_standalone_planner(tmp_path: Path, monkeypatch) -> None:
+    binding = {"generation": 42}
+    publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_snapshot_binding=Mock(return_value=binding))
+    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    wait = Mock(return_value=True)
+    monkeypatch.setattr(readiness, "_wait_for_workspace_publication", wait)
+    monkeypatch.setattr(readiness, "converge_direct_workspace", Mock(side_effect=AssertionError))
+
+    now = readiness.time.monotonic()
+    deadline = now + 1.0
+    assert readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=deadline) == binding
+    wait.assert_called_once_with(worker, tmp_path, now=now, deadline=deadline)
+
+
+def test_direct_workspace_planner_shares_the_hook_deadline(monkeypatch) -> None:
+    monkeypatch.setattr(convergence.time, "monotonic", lambda: 10.0)
+    status = SimpleNamespace(capabilities=SimpleNamespace(features=(convergence._FEATURE,)))
+    monkeypatch.setattr(convergence, "native_runtime_status", Mock(return_value=status))
+    planner = Mock(return_value=None)
+    monkeypatch.setattr(convergence, "runtime_answer", planner)
+
+    assert convergence.converge_direct_workspace(10.01, lambda _: {}) == "unavailable"
+    assert planner.call_args.kwargs["deadline"] == 10.01
+    planner.reset_mock()
+    assert convergence.converge_direct_workspace(10.0, lambda _: {}) == "unavailable"
+    planner.assert_not_called()
+
+
+def test_direct_workspace_retries_an_unanswered_plan_without_repeating_registration(monkeypatch) -> None:
+    now = 10.0
+
+    def advance(pause: float) -> None:
+        nonlocal now
+        now += pause
+
+    monkeypatch.setattr(convergence.time, "monotonic", lambda: now)
+    monkeypatch.setattr(convergence.time, "sleep", advance)
+    status = SimpleNamespace(capabilities=SimpleNamespace(features=(convergence._FEATURE,)))
+    monkeypatch.setattr(convergence, "native_runtime_status", Mock(return_value=status))
+    observe = Mock(return_value={})
+    plans = iter([None, {"action": "wait", "wait_ms": 10}, {"action": "ready"}])
+
+    def native_plan(_feature: str, _command: str, request: dict[str, object], **_kwargs: object) -> object:
+        plan = next(plans)
+        if plan is None:
+            return None
+        return {
+            "schema": convergence._RESULT_SCHEMA,
+            "result": {"request_id": request["request_id"], "workspace_step": plan},
+        }
+
+    planner = Mock(side_effect=native_plan)
+    monkeypatch.setattr(convergence, "runtime_answer", planner)
+
+    assert convergence.converge_direct_workspace(11.0, observe) == "ready"
+    assert [call.args[0] for call in observe.call_args_list] == [{"action": "begin"}, {"action": "wait", "wait_ms": 10}]
+    assert planner.call_count == 3
+    first, retried, _ = [call.args[2]["direct_workspace_step"] for call in planner.call_args_list]
+    assert first["after_begin"] is retried["after_begin"] is True
+    assert retried["remaining_ms"] < first["remaining_ms"]
+
+
+def test_direct_workspace_reads_ack_after_wait_without_another_planner_call(tmp_path: Path, monkeypatch) -> None:
+    binding = {"generation": 42}
+    current_binding = Mock(side_effect=[None, None, binding, binding])
+    publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_covered_workspace_binding=current_binding)
+    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    observe = Mock(return_value={})
+    monkeypatch.setattr(readiness, "workspace_readiness_step", observe)
+    status = SimpleNamespace(capabilities=SimpleNamespace(features=(convergence._FEATURE,)))
+    monkeypatch.setattr(convergence, "native_runtime_status", Mock(return_value=status))
+
+    def wait_plan(_feature: str, _command: str, request: dict[str, object], **_kwargs: object) -> dict[str, object]:
+        return {
+            "schema": convergence._RESULT_SCHEMA,
+            "result": {"request_id": request["request_id"], "workspace_step": {"action": "wait", "wait_ms": 10}},
+        }
+
+    planner = Mock(side_effect=wait_plan)
+    monkeypatch.setattr(convergence, "runtime_answer", planner)
+
+    assert (
+        readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic(), for_readiness=True)
+        == binding
+    )
+    planner.assert_called_once()
+    assert [call.args[2] for call in observe.call_args_list] == [{"action": "begin"}, {"action": "wait", "wait_ms": 10}]
+    assert [call.kwargs for call in current_binding.call_args_list] == [
+        {"include_proof": True, "established_only": True},
+        {"established_only": True},
+        {"established_only": True},
+        {"include_proof": True, "established_only": True},
+    ]
+
+
+def test_direct_workspace_reads_ack_during_an_unanswered_plan(monkeypatch) -> None:
+    status = SimpleNamespace(capabilities=SimpleNamespace(features=(convergence._FEATURE,)))
+    monkeypatch.setattr(convergence, "native_runtime_status", Mock(return_value=status))
+    planner = Mock(return_value=None)
+    monkeypatch.setattr(convergence, "runtime_answer", planner)
+    retry_pause = Mock(side_effect=AssertionError)
+    monkeypatch.setattr(convergence.time, "sleep", retry_pause)
+    observe = Mock(return_value={})
+    binding_ready = Mock(side_effect=[False, True])
+    deadline = convergence.time.monotonic() + 1
+
+    result = convergence.converge_direct_workspace(deadline, observe, binding_ready=binding_ready)
+
+    assert result == "acknowledged"
+    observe.assert_called_once_with({"action": "begin"})
+    planner.assert_called_once()
+    retry_pause.assert_not_called()
+
+
+def test_direct_workspace_rechecks_the_covered_binding_after_native_readiness(tmp_path: Path, monkeypatch) -> None:
+    publisher = SimpleNamespace(
+        guard_home=tmp_path / "guard-home",
+        current_covered_workspace_binding=Mock(return_value=None),
+    )
+    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    observation = {"workspace_preparation": {"acknowledged": True, "covered_by_ack": True, "overlay_pending": False}}
+    step = Mock(return_value=observation)
+    monkeypatch.setattr(readiness, "workspace_readiness_step", step)
+    runtime_status = Mock(return_value=SimpleNamespace(capabilities=SimpleNamespace(features=(convergence._FEATURE,))))
+    monkeypatch.setattr(convergence, "native_runtime_status", runtime_status)
+    actions = iter([{"action": "wait", "wait_ms": 10}, {"action": "ready"}])
+
+    def native_plan(_feature: str, _command: str, request: dict[str, object], **_kwargs: object) -> dict[str, object]:
+        return {
+            "schema": "guard-hook-policy-admission-result.v1",
+            "result": {"request_id": request["request_id"], "workspace_step": next(actions)},
+        }
+
+    monkeypatch.setattr(convergence, "runtime_answer", native_plan)
+    monkeypatch.setattr(readiness, "_wait_for_workspace_publication", Mock(side_effect=AssertionError))
+
+    now = readiness.time.monotonic()
+    deadline = now + 1.0
+    assert readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=deadline, for_readiness=True) is None
+    assert runtime_status.call_args.kwargs["backoff_on_probe_failure"] is False
+    assert [call.args[2] for call in step.call_args_list] == [{"action": "begin"}, {"action": "wait", "wait_ms": 10}]
+    assert [call.kwargs for call in publisher.current_covered_workspace_binding.call_args_list] == [
+        {"include_proof": True, "established_only": True},
+        {"established_only": True},
+        {"established_only": True},
+        {"include_proof": True, "probe_deadline": deadline},
+    ]
+
+
+@pytest.mark.parametrize("outcome", ["unavailable", "refused"])
+def test_direct_workspace_binding_on_planner_failure(tmp_path: Path, monkeypatch, outcome: str) -> None:
+    binding = {"generation": 42}
+    current_binding = Mock(side_effect=[None, binding])
+    publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_covered_workspace_binding=current_binding)
+    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    monkeypatch.setattr(readiness, "converge_direct_workspace", lambda *_args, **_kwargs: outcome)
+    monkeypatch.setattr(readiness, "_wait_for_workspace_publication", Mock(side_effect=AssertionError))
+
+    result = readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic(), for_readiness=True)
+    if outcome == "unavailable":
+        assert result == binding
+        assert [call.kwargs for call in current_binding.call_args_list] == [
+            {"include_proof": True, "established_only": True},
+            {"include_proof": True},
+        ]
+    else:
+        assert result is None
+        current_binding.assert_called_once_with(tmp_path, include_proof=True, established_only=True)
 
 
 def test_native_admission_posture_is_transported_to_rust(monkeypatch, tmp_path: Path) -> None:
@@ -164,6 +351,7 @@ def test_undecidable_initial_timeout_does_not_recreate_python_wait_policy(monkey
 
     publisher = Publisher()
     worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=None)
+    monkeypatch.setattr(convergence, "native_runtime_status", lambda **_: SimpleNamespace(capabilities=None))
     monkeypatch.setattr(readiness, "_native_wait_for_ack", lambda *_args: None)
 
     readiness.prepare_workspace_policy(

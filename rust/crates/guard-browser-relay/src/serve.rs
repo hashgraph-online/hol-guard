@@ -18,7 +18,7 @@ use crate::http;
 use crate::peer;
 use crate::pump::Pump;
 use crate::targets::Tracker;
-use crate::upstream::Upstream;
+use crate::upstream::{StartedBrowser, Upstream, STARTED_BROWSER_PATH};
 
 /// How long a peer has to finish its opening request, and the browser to answer one.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -41,6 +41,40 @@ pub struct RelayConfig {
     pub upstream_header: Option<(String, String)>,
 }
 
+/// The browser one listener relays to.
+enum Browser {
+    Running(RelayConfig),
+    /// Started when the first driver connects, and stopped when that driver leaves.
+    Started(Arc<dyn StartedBrowser>),
+}
+
+impl Browser {
+    /// Where the browser answers now, starting it when it is the relay's to start.
+    fn upstream(&self) -> io::Result<Upstream> {
+        match self {
+            Self::Running(config) => Ok(config.upstream.clone()),
+            Self::Started(browser) => browser.start(),
+        }
+    }
+
+    /// A header the browser requires on the upgrade.
+    fn header(&self) -> Option<(&str, &str)> {
+        match self {
+            Self::Running(config) => config
+                .upstream_header
+                .as_ref()
+                .map(|(name, value)| (name.as_str(), value.as_str())),
+            Self::Started(_) => None,
+        }
+    }
+
+    fn finished(&self) {
+        if let Self::Started(browser) = self {
+            browser.finished();
+        }
+    }
+}
+
 /// A bound listener and its capability.
 pub struct Relay {
     listener: TcpListener,
@@ -49,7 +83,7 @@ pub struct Relay {
 
 struct Shared {
     capability: Capability,
-    config: RelayConfig,
+    browser: Browser,
     listen: String,
     local: SocketAddr,
     active: AtomicBool,
@@ -59,13 +93,25 @@ struct Shared {
 impl Relay {
     /// Binds the loopback listener and mints its capability.
     pub fn bind(config: RelayConfig) -> io::Result<Self> {
+        let port = config.listen_port;
+        Self::bind_browser(Browser::Running(config), port)
+    }
+
+    /// Binds a listener on a free port for a browser the relay starts itself, on the first driver
+    /// connection. A driver that wants a browser socket is given [`STARTED_BROWSER_PATH`] under
+    /// [`Relay::endpoint`].
+    pub fn bind_started(browser: Arc<dyn StartedBrowser>) -> io::Result<Self> {
+        Self::bind_browser(Browser::Started(browser), 0)
+    }
+
+    fn bind_browser(browser: Browser, port: u16) -> io::Result<Self> {
         let capability =
             Capability::new().map_err(|_| io::Error::other("no randomness for a capability"))?;
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, config.listen_port))?;
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         let local = listener.local_addr()?;
         let shared = Shared {
             capability,
-            config,
+            browser,
             listen: format!("{}:{}", Ipv4Addr::LOCALHOST, local.port()),
             local,
             active: AtomicBool::new(false),
@@ -154,13 +200,17 @@ fn handle(shared: &Shared, mut stream: TcpStream, decider: &DeciderFactory) {
             let Some(Route::Socket(path)) = shared.capability.route(&upgrade.path) else {
                 return http::status(&mut stream, 404, "Not Found");
             };
-            if !browser_socket_allowed(&shared.config.upstream, path) {
-                return http::status(&mut stream, 403, "Forbidden");
+            if let Browser::Running(config) = &shared.browser {
+                if !browser_socket_allowed(&config.upstream, path) {
+                    return http::status(&mut stream, 403, "Forbidden");
+                }
             }
             if shared.active.swap(true, Ordering::SeqCst) {
                 return http::status(&mut stream, 409, "Conflict");
             }
             relay(shared, stream, leftover, path, &upgrade.key, decider);
+            // Before the slot frees, so the next driver never reaches a browser that is stopping.
+            shared.browser.finished();
             shared.active.store(false, Ordering::SeqCst);
         }
     }
@@ -176,8 +226,13 @@ fn browser_socket_allowed(upstream: &Upstream, path: &str) -> bool {
 }
 
 fn discovery(shared: &Shared, stream: &mut TcpStream, kind: DiscoveryKind, path: &str) {
-    let answer = connect(&shared.config.upstream)
-        .and_then(|mut browser| http::fetch(&mut browser, shared.config.upstream.host(), path))
+    let answer = shared
+        .browser
+        .upstream()
+        .and_then(|upstream| {
+            let mut browser = connect(&upstream)?;
+            http::fetch(&mut browser, upstream.host(), path)
+        })
         .ok()
         .and_then(|body| rewrite(&body, kind, &shared.listen, &shared.capability).ok());
     match answer {
@@ -200,7 +255,7 @@ fn relay(
         // A driver may not send frames before it has the upgrade answer.
         return http::status(&mut client, 400, "Bad Request");
     }
-    let Some((upstream, upstream_leftover)) = open_upstream(&shared.config, path) else {
+    let Some((upstream, upstream_leftover)) = open_upstream(&shared.browser, path) else {
         return http::status(&mut client, 502, "Bad Gateway");
     };
     if std::io::Write::write_all(&mut client, &upgrade_response(client_key)).is_err()
@@ -225,20 +280,27 @@ fn relay(
 }
 
 /// Opens the browser socket at `path` and completes its upgrade.
-fn open_upstream(config: &RelayConfig, path: &str) -> Option<(TcpStream, Vec<u8>)> {
-    let mut browser = connect(&config.upstream).ok()?;
+fn open_upstream(browser: &Browser, path: &str) -> Option<(TcpStream, Vec<u8>)> {
+    let upstream = browser.upstream().ok()?;
+    let path = started_path(browser, &upstream, path)?;
+    let mut stream = connect(&upstream).ok()?;
     let key = new_client_key().ok()?;
-    let header = config
-        .upstream_header
-        .as_ref()
-        .map(|(name, value)| (name.as_str(), value.as_str()));
-    let request = client_request(config.upstream.host(), path, &key, header).ok()?;
-    std::io::Write::write_all(&mut browser, &request).ok()?;
-    let checked = http::read_head(&mut browser, |buf| {
+    let request = client_request(upstream.host(), path, &key, browser.header()).ok()?;
+    std::io::Write::write_all(&mut stream, &request).ok()?;
+    let checked = http::read_head(&mut stream, |buf| {
         check_upgrade_response(buf, &key).map(|done| done.map(|used| ((), used)))
     });
     let ((), leftover) = checked.ok()?.ok()?;
-    Some((browser, leftover))
+    Some((stream, leftover))
+}
+
+/// The socket path to open for the path the driver asked for. A browser the relay started serves
+/// its own browser socket, under its real path or [`STARTED_BROWSER_PATH`], and its page sockets.
+fn started_path<'a>(browser: &Browser, upstream: &'a Upstream, path: &'a str) -> Option<&'a str> {
+    if matches!(browser, Browser::Started(_)) && path == STARTED_BROWSER_PATH {
+        return upstream.browser_path();
+    }
+    browser_socket_allowed(upstream, path).then_some(path)
 }
 
 fn connect(upstream: &Upstream) -> io::Result<TcpStream> {

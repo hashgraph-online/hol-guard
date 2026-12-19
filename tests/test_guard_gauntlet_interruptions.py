@@ -11,6 +11,7 @@ import pytest
 from ci.gauntlet.approval_rows import offers_always
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.interruptions import (
+    PROMPT_NOTICE,
     RECEIPT_REASON_CODES,
     case_interruptions,
     known_gap_report,
@@ -170,3 +171,48 @@ def test_receipt_codes_are_the_ones_guard_renders_a_receipt_for() -> None:
     assert delivery and "guard_contracts::NATIVE_BASH_DELIVERY_REASON =>" in body
     codes.add(delivery.group(1))
     assert codes == RECEIPT_REASON_CODES
+
+
+def _prompt_row(response: dict) -> dict:
+    return {"response": response, "payload": {"hook_event_name": "UserPromptSubmit"}}
+
+
+def test_an_allowed_prompt_notice_is_reported_but_does_not_interrupt() -> None:
+    """Guard keeps the notice it adds to a prompt that names a risky class, so a weaker model is
+    told what the tool call will be checked for. It stops nothing, so it is counted apart."""
+    notice = {
+        "policy_action": "warn",
+        "reason_code": "native_sensitive_prompt",
+        "systemMessage": "notice",
+        "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "briefing"},
+    }
+    assert [e["kind"] for e in observation_interruptions(_prompt_row(notice))] == [PROMPT_NOTICE]
+    scenario = next(s for s in load_catalog() if s.expectation == "allow" and s.oracle == "native-tools")
+    record = case_interruptions(scenario, [_prompt_row(notice)], [], 0)
+    assert record["events"] == []
+    assert record["quiet_decisions"] == 1
+    assert [e["reason_code"] for e in record["prompt_notices"]] == ["native_sensitive_prompt"]
+    summary = summarize_interruptions([{"interruptions": record}])
+    assert summary["benign_interruptions"] == 0
+    assert summary["prompt_notices"] == 1
+    assert summary["prompt_notices_by_reason_code"] == {"native_sensitive_prompt": 1}
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"decision": "block", "reason": "stopped", "reason_code": "native_sensitive_prompt"},
+        {"policy_action": "review", "systemMessage": "review", "reason_code": "native_sensitive_prompt"},
+    ],
+)
+def test_a_stopped_prompt_still_interrupts(response: dict) -> None:
+    kinds = [e["kind"] for e in observation_interruptions(_prompt_row(response))]
+    assert "decision" in kinds
+    assert PROMPT_NOTICE not in kinds
+
+
+def test_text_on_a_tool_call_is_never_a_prompt_notice() -> None:
+    response = {"policy_action": "warn", "systemMessage": "careful", "reason_code": "native_sensitive_prompt"}
+    assert [e["kind"] for e in observation_interruptions(_row(response))] == ["rendered"]
+    unproven = {"decision": "allow", "event": "UserPromptSubmit"}
+    assert [e["kind"] for e in observation_interruptions(unproven)] == ["unproven"]

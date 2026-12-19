@@ -9,9 +9,12 @@
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use crate::hook_workspace_convergence::DirectWorkspaceStep;
 use crate::resident_protocol::encode_response;
 
 pub(crate) const HOOK_POLICY_ADMISSION_FEATURE: &str = "hook-policy-admission-v1";
+pub(crate) const DIRECT_WORKSPACE_CONVERGENCE_FEATURE: &str =
+    "hook-workspace-direct-convergence-v1";
 pub(crate) const CLI_COMMAND: &str = "hook-policy-admission";
 const REQUEST_SCHEMA: &str = "guard-hook-policy-admission-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-policy-admission-result.v1";
@@ -47,6 +50,8 @@ pub(crate) struct HookPolicyAdmissionRequestV1 {
     pub(crate) last_error: Option<String>,
     #[serde(default)]
     pub(crate) resident_failure_streak: Option<u64>,
+    #[serde(default)]
+    pub(crate) direct_workspace_step: Option<DirectWorkspaceStep>,
 }
 
 fn resident_class_error(code: &str) -> bool {
@@ -122,7 +127,7 @@ pub(crate) fn evaluate(request: &HookPolicyAdmissionRequestV1) -> Result<Vec<u8>
     validate_request(request)?;
     encode_response(&json!({
         "schema": RESULT_SCHEMA,
-        "result": admission_result(request),
+        "result": admission_result(request)?,
     }))
 }
 
@@ -145,12 +150,18 @@ fn validate_request(request: &HookPolicyAdmissionRequestV1) -> Result<(), String
     Ok(())
 }
 
-fn admission_result(request: &HookPolicyAdmissionRequestV1) -> Value {
-    json!({
+fn admission_result(request: &HookPolicyAdmissionRequestV1) -> Result<Value, String> {
+    if let Some(step) = &request.direct_workspace_step {
+        return Ok(json!({
+            "request_id": request.request_id,
+            "workspace_step": step.response()?,
+        }));
+    }
+    Ok(json!({
         "request_id": request.request_id,
         "reason": reason(request.last_error.as_deref(), request.resident_failure_streak.unwrap_or(0)),
         "wait_for_ack": waits_for_ack(request.last_error.as_deref(), request.resident_failure_streak.unwrap_or(0)),
-    })
+    }))
 }
 
 /// Answer the same bounded posture query without an existing resident.
@@ -164,7 +175,7 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
     validate_request(&request)?;
     Ok(json!({
         "schema": RESULT_SCHEMA,
-        "result": admission_result(&request),
+        "result": admission_result(&request)?,
     }))
 }
 

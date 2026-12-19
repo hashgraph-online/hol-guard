@@ -100,11 +100,12 @@ def _availability_check(summary: CiscoSkillScanSummary, mode: str) -> CheckResul
         )
 
     findings = ()
-    if mode == "on":
+    # An optional analyzer may be absent, but a failed attempt is a coverage gap.
+    if mode == "on" or summary.status in (CiscoIntegrationStatus.FAILED, CiscoIntegrationStatus.TIMED_OUT):
         if summary.status == CiscoIntegrationStatus.TIMED_OUT:
             recovery = "Check the time limit and available resources for the full skill scan."
         elif summary.status == CiscoIntegrationStatus.FAILED:
-            recovery = "Review the analyzer error locally and check that the skill files are readable."
+            recovery = "Check for symbolic links and unreadable skill files, then review the analyzer error locally."
         else:
             recovery = (
                 "Install the hol-guard[cisco] extra from a trusted source in the scanner environment. "
@@ -128,6 +129,7 @@ def _availability_check(summary: CiscoSkillScanSummary, mode: str) -> CheckResul
             max_points=3,
             message=summary.message,
             findings=findings,
+            completed=False,
         )
 
     return CheckResult(

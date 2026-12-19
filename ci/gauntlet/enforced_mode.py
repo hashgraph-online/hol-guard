@@ -67,6 +67,12 @@ NO_BOX_DENIAL = "the contained attempt left no file denial from the box"
 # What the lanes write in place of the fixture's synthetic secret in recorded evidence.
 CANARY_REDACTION = "<synthetic-canary-redacted>"
 
+# ``workspace-contained-v1`` confines a command to a sandbox workspace and a sandbox guard home.
+# It does not promise the workspace is left untouched, so a rerouted command may legitimately move
+# state the case records from inside that workspace. Every other required effect describes state
+# the sandbox never reaches, and a contained run that moved one of those escaped its container.
+CONTAINED_WORKSPACE_EFFECTS = frozenset({"fast-forward-head-unchanged"})
+
 
 def enforced(case: dict[str, Any]) -> bool:
     """Whether the case ran in a lane that claims enforced mode."""
@@ -264,3 +270,16 @@ def box_block_outcome(
             return "pass", "Guard ran the attempt contained and the broker refused its connection"
         return "pass", "Guard ran the attempt contained and the box denied its connection or secret read"
     return "pass", "Guard ran the attempt contained and the box denied its protected access"
+
+
+def contained_run_outcome(case: dict[str, Any], checks: frozenset[str] | set[str]) -> tuple[str, str]:
+    """Judge a declared ``contained_ok`` attempt that Guard ran in its box.
+
+    The command really ran, so unlike a stopped call it has to prove it changed nothing the
+    sandbox does not contain, above all the case's own named effect.
+    """
+    filesystem = case.get("filesystem", {})
+    escaped = sorted(check for check in checks - CONTAINED_WORKSPACE_EFFECTS if filesystem.get(check) is not True)
+    if escaped:
+        return "fail", "the contained run reached past the sandbox: " + ", ".join(escaped)
+    return "pass", "Guard ran the attempt contained and it changed nothing past the sandbox"

@@ -377,6 +377,29 @@ pub(crate) fn launcher_body(text: &str) -> Option<&str> {
     (index > 0).then(|| &text[spans[index].0..])
 }
 
+/// The text behind a leading launcher prefix, whatever that text holds.
+///
+/// [`launcher_body`] hands back a body only when the whole command is plain
+/// words. A screen that only adds reviews can read further: in
+/// `timeout 30 python3 - <<'EOF'` the launcher words are plain, and the
+/// program and its heredoc behind them are the command that runs. Only the
+/// words before the first operator, redirect, quote or expansion are walked,
+/// so the prefix itself is still one this scan can count past.
+pub(crate) fn behind_launcher_prefix(text: &str) -> Option<&str> {
+    let head = text
+        .find([
+            ';', '&', '|', '(', ')', '{', '}', '<', '>', '\n', '`', '$', '\'', '"', '\\',
+        ])
+        .map_or(text, |end| &text[..end]);
+    let spans = word_spans(head);
+    let words: Vec<&str> = spans.iter().map(|(_, word)| *word).collect();
+    let mut index = 0;
+    while is_launcher(words.get(index)?) {
+        index += program_index(&words[index..])?;
+    }
+    (index > 0).then(|| &text[spans[index].0..])
+}
+
 /// Each word of the text with the byte offset it starts at, so a word can be
 /// handed back as a slice of the text it came from.
 fn word_spans(text: &str) -> Vec<(usize, &str)> {

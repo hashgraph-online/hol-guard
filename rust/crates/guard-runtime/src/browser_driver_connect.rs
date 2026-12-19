@@ -22,6 +22,8 @@ use crate::cloud_actions_host_config::{
     active_servers, entry_turned_off, plan_server_replace, plan_server_text, ServerPlan,
 };
 
+#[path = "browser_driver_connect_protocol.rs"]
+mod protocol;
 #[cfg(test)]
 #[path = "browser_driver_connect_tests.rs"]
 mod tests;
@@ -33,6 +35,7 @@ mod launch;
 
 pub(crate) use self::launch::exact_version;
 use self::launch::Started;
+pub(crate) use self::protocol::chrome_installed;
 pub(crate) use self::write::{backups_dir, Failure};
 
 /// One driver Guard can connect.
@@ -171,6 +174,8 @@ pub(crate) struct Plan {
     /// The version this plan pins: the shipped one unless the person chose
     /// another.
     pub(crate) pin: Pin,
+    /// The protocol protection of the active entries in `started`.
+    pub(crate) protection: Option<protocol::Protection>,
 }
 
 impl Plan {
@@ -351,11 +356,20 @@ pub(crate) fn plan_pinned(
         })
         .ok_or_else(|| Failure::new("harness_unknown", "Guard does not edit this AI tool."))?;
     let replaced = (server.action == "repin").then_some(driver.server);
-    let started: Vec<Started> = active_servers(harness, text.unwrap_or_default())
-        .iter()
+    let active: Vec<_> = active_servers(harness, text.unwrap_or_default())
+        .into_iter()
         .filter(|entry| Some(entry.name.as_str()) != replaced)
+        .collect();
+    let started: Vec<Started> = active
+        .iter()
         .filter_map(|entry| driver.started(entry))
         .collect();
+    let protection = active
+        .iter()
+        .filter(|entry| driver.launches(&entry.entry))
+        .fold(None, |known, entry| {
+            protocol::joined(known, harness, &entry.entry)
+        });
     let floating = started
         .iter()
         .filter(|entry| entry.floats())
@@ -371,6 +385,7 @@ pub(crate) fn plan_pinned(
         floating,
         started,
         pin,
+        protection,
     })
 }
 

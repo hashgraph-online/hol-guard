@@ -14,6 +14,7 @@ use guard_browser_relay::serve::{DeciderFactory, Relay, RelayConfig};
 use guard_browser_relay::upstream::Upstream;
 use guard_command::browser_relay_action::RELAY_SERVER_NAME;
 
+use crate::browser_relay_call_cover::Coverage;
 use crate::browser_relay_decider::AuthorityDecider;
 use crate::mcp_relay_args::{normalize_workspace, RelayArgs};
 use crate::mcp_relay_lane::{note, startup, DaemonKick, Gate, STARTUP_BUDGET};
@@ -172,7 +173,7 @@ pub(crate) fn relay_args(options: &Options, command: String) -> RelayArgs {
 pub(crate) fn connection_decider(
     args: &RelayArgs,
     launch: &Launch,
-    managed: bool,
+    coverage: Coverage,
 ) -> Box<dyn RelayDecider> {
     let mut authority = ResidentRelayAuthority::new(args, launch, &ProcessFacts::current());
     let workspace = authority.lane_workspace().unwrap_or_default().to_owned();
@@ -185,7 +186,7 @@ pub(crate) fn connection_decider(
     note(&gate);
     let warming = matches!(gate, Gate::NotReady(_));
     let authority = authority.with_kick(Box::new(kick)).warming(warming);
-    Box::new(AuthorityDecider::new(authority, Vec::new()).covered(managed))
+    Box::new(AuthorityDecider::new(authority, Vec::new()).covered(coverage))
 }
 
 fn fail(reason: &str, status: i32) -> i32 {
@@ -236,7 +237,8 @@ pub(crate) fn run(argv: &[String]) -> i32 {
     };
     // The endpoint carries the capability: printed once, here, and never logged.
     println!("{}", relay.endpoint());
-    let factory: Arc<DeciderFactory> = Arc::new(move || connection_decider(&args, &launch, false));
+    let factory: Arc<DeciderFactory> =
+        Arc::new(move || connection_decider(&args, &launch, Coverage::None));
     match relay.serve(factory) {
         Ok(()) => 0,
         Err(error) => fail(&format!("listener stopped: {error}"), 1),

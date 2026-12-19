@@ -25,6 +25,7 @@
 use serde_json::Value;
 
 use crate::browser_page_scope::web_page_origin;
+use crate::browser_relay_call_cover::Coverage;
 use crate::mcp_relay_browser_probe_report::probed_page_url;
 use crate::provider_script_set::MAX_SCRIPT_HASHES;
 
@@ -70,7 +71,7 @@ pub(crate) struct BrowserPage {
     probe_answered: bool,
     /// This relay started the protocol relay in its own process (managed mode), so an allowed
     /// call's destination covers the driver's command to it (`browser_relay_cover.rs`).
-    covering: bool,
+    covering: Coverage,
     /// Every site a page of this session was reported on, oldest first, at most
     /// [`MAX_SEEN_ORIGINS`].
     seen_origins: Vec<String>,
@@ -116,36 +117,38 @@ impl BrowserPage {
     }
 
     /// The protocol relay runs in this process, so allowed calls open covers.
-    pub(crate) fn cover_protocol_commands(&mut self) {
-        self.covering = true;
+    pub(crate) fn cover_protocol_commands(&mut self, coverage: Coverage) {
+        self.covering = coverage;
     }
 
     /// The allowed call `message` will be written: it opens a cover for its destination, or a
     /// page cover for the known page's origin when it names none, armed only when the call is
     /// written (`browser_relay_cover.rs`).
     pub(crate) fn cover(&self, message: &Value) {
-        let (true, Some(call)) = (self.covering, crate::browser_relay_cover::call_key(message))
-        else {
+        let Some(call) = crate::browser_relay_cover::call_key(message) else {
             return;
         };
-        let destination = message
-            .get("params")
-            .and_then(Value::as_object)
-            .and_then(crate::browser_relay_cover::call_destination);
-        if let Some(url) = destination {
-            crate::browser_relay_cover::open(&call, url);
-        } else if let Some(origin) = self
+        let params = message.get("params").and_then(Value::as_object);
+        let page = self
             .current()
-            .and_then(guard_browser_relay::targets::origin)
-        {
-            crate::browser_relay_cover::open_page(&call, &origin);
+            .and_then(guard_browser_relay::targets::origin);
+        let destination = params.and_then(crate::browser_relay_cover::call_destination);
+        match (self.covering, params, destination, page) {
+            (Coverage::Started(package), Some(params), _, page) => {
+                crate::browser_relay_call_cover::open(&call, package, params, page);
+            }
+            (Coverage::Named, _, Some(url), _) => crate::browser_relay_cover::open(&call, url),
+            (Coverage::Named, _, None, Some(origin)) => {
+                crate::browser_relay_cover::open_page(&call, &origin);
+            }
+            _ => {}
         }
     }
 
     /// The call `message` was answered or not written, so its own cover closes.
     pub(crate) fn uncover(&self, message: &Value) {
-        if let Some(call) = crate::browser_relay_cover::call_key(message).filter(|_| self.covering)
-        {
+        let covering = self.covering != Coverage::None;
+        if let Some(call) = crate::browser_relay_cover::call_key(message).filter(|_| covering) {
             crate::browser_relay_cover::close(&call);
         }
     }

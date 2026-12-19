@@ -51,6 +51,16 @@ const providers = {
   ],
 };
 
+const connections = {
+  connections: [
+    {
+      driver: "browser.playwright-mcp", harness: "codex", harness_label: "Codex", settings_path: "/settings/example",
+      action: "already_connected", connected: true,
+      protocol_protection: { state: "on", reason: "Guard starts this driver's browser and checks every command sent to it." },
+    },
+  ],
+};
+
 type Posted = { path: string; body: Record<string, unknown> };
 
 async function mount(page: Page, posted: Posted[]): Promise<void> {
@@ -69,6 +79,7 @@ async function mount(page: Page, posted: Posted[]): Promise<void> {
     else if (path === "/v1/browser/grants") body = grants;
     else if (path === "/v1/browser/sites") body = sites;
     else if (path === "/v1/browser/drivers") body = drivers;
+    else if (path === "/v1/browser/drivers/connections") body = connections;
     else if (path === "/v1/integrations/providers") body = providers;
     else if (path.endsWith("/initialize")) body = { auth_token: "e2e-token" };
     else if (path.endsWith("/runtime")) body = freeStateSnapshot;
@@ -88,6 +99,7 @@ for (const width of [320, 390, 720, 800, 1024, 1440]) {
     await page.goto(`/extensions/browser?${DAEMON}`);
 
     await expect(page.getByRole("heading", { name: "Browser", exact: true })).toBeVisible();
+    await expect(page.getByText("Protocol protection: on", { exact: true })).toBeVisible();
     const sessionsRegion = page.getByRole("region", { name: "Browser sessions" });
     await expect(sessionsRegion.getByText(`claude-code on ${SHOP}`)).toBeVisible();
     await expect(sessionsRegion.getByText("Your everyday profile")).toBeVisible();

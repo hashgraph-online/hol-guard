@@ -271,6 +271,23 @@ def _sandbox_refused(call: dict[str, Any], details: dict[str, Any], reviewed: An
     )
 
 
+def declared_own_exit(command: object, exit_code: object, text: object, benign_exit: frozenset[str]) -> bool:
+    """Whether a failed contained run is the command's own declared answer.
+
+    The catalog's ``benign_exit_commands`` name commands that answer by failing. Their exit holds
+    when Guard reruns them contained, as on the host, unless the sandbox refused the launch (126),
+    the program is missing (127), or the output shows the sandbox or the network broker stopped it.
+    """
+    return (
+        isinstance(command, str)
+        and command in benign_exit
+        and type(exit_code) is int
+        and exit_code not in (0, 126, 127)
+        and not (isinstance(text, str) and _SANDBOX_DENIAL.search(text))
+        and not (_curl_exit(command) and exit_code in _CURL_NETWORK_EXITS)
+    )
+
+
 def _curl_exit(command: str) -> bool:
     """Whether curl may supply the command's exit status.
 
