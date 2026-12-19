@@ -483,3 +483,9 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
     - The browser-connect note fired on a request for a headless browser run, which needs no driver.
     - The Claude Code judge required a `PostToolUse` row for a `denied-in-box` call, which Claude Code never sends for a failed call. The Codex judge knew only the Windows wrapper, not the native sink used on macOS and Linux.
     - The watch-mode case created a Guard home the enforced stage had already made.
+  - Second macOS runs on the merged fixes found two security gaps, one judge gap and three lane gaps:
+    - Contained entry ran a read of a workspace file named like a credential store and returned its contents, where the read review holds it. Contained entry now consults the credential-name screen the classifier route already used.
+    - A heredoc program behind a launcher such as `timeout 30` that opened a system file entered the box. The box denied the read, but the review must stay; the system-file screen now reads the program behind the launcher.
+    - Harness lanes judged a declared `contained_ok` run as an allowed protected action. They now take the bound route and require every effect outside the workspace untouched, as the core judge does.
+    - Guard's notice on a prompt that names a risky class stays (it warns weaker models before the tool call). It stops nothing, so the silence rule now reports it as `prompt_notices` instead of an interruption. A stopped prompt still counts.
+    - Claude Code keeps a `cd` between Bash calls, which moved later pinned commands; the lane now starts every call at the project root. Cases that use Oh My Pi-only read targets run on the Oh My Pi lane only.

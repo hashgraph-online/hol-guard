@@ -29,7 +29,11 @@ from .native_runtime import _installed_package_root
 if TYPE_CHECKING:
     from .runtime_transition import TransitionFile
 
-_MANAGED_HOOK_TIMEOUT_GRACE_SECONDS = 5
+# Five seconds for the hook to start and answer, plus the 20 s before the hook's
+# own deadline at which the native bridge ends the browser wait so its deny
+# reaches Codex in time. Without that margin the wait would fall short of the
+# configured approval wait.
+_MANAGED_HOOK_TIMEOUT_GRACE_SECONDS = 25
 _LIVE_STATE_TIMEOUT_SECONDS = 10.0
 # A spent budget still needs the runtime to read the files and decide.
 _LIVE_STATE_MIN_SECONDS = 5.0

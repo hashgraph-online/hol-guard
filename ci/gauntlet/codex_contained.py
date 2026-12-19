@@ -28,10 +28,10 @@ import hashlib
 import json
 import re
 import shlex
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
-from .contained_core import CONTAINMENT_PROFILES, NATIVE_SINK
+from .contained_core import CONTAINMENT_PROFILES, NATIVE_SINK, declared_own_exit
 from .enforced_mode import CONTAINED_WORK_FAILED
 
 _HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -43,13 +43,22 @@ _BOOTSTRAP = (
     "import sys;sys.path.insert(0,sys.argv.pop(1));"
     "from codex_plugin_scanner.cli import main;raise SystemExit(main(sys.argv[1:]))"
 )
+# On macOS and Linux the bootstrap names the package root itself. Evidence writes the
+# operator's home as a placeholder, so an environment under it starts with that instead of ``/``.
+_POSIX_ROOT = r"(?:/|\{\{operator_home\}\}/)"
+_POSIX_PYTHON = re.compile(_POSIX_ROOT + r"(?:[^/'\s]+/)*[^/'\s]+/python3?(?:\.\d+)?")
+_POSIX_BOOTSTRAP = re.compile(
+    r"import sys;sys\.path\.insert\(0, '(" + _POSIX_ROOT + r"[^'\\]+)'\);"
+    r"from codex_plugin_scanner\.cli import main;raise SystemExit\(main\(sys\.argv\[1:\]\)\)"
+)
+_WINDOWS_DRIVE = re.compile(r"[A-Za-z]:")
 _PLACEHOLDERS = frozenset({"{{workspace}}", "{{home}}"})
 _PLACEHOLDER = re.compile(r"(\{\{(?:workspace|home|fixture)\}\})")
 _QUOTED_PLACEHOLDER = re.compile(r"'(\{\{(?:workspace|home|fixture)\}\})'")
 # Codex on Windows runs a command through PowerShell or Git Bash and shows that envelope.
 _SHELL = re.compile(r'"[^"]*\\(?:pwsh|powershell|bash)\.exe" (?:-Command|-lc|-c) "(.*)"', re.IGNORECASE | re.DOTALL)
 # Codex on macOS and Linux runs a command through a login shell and shows that envelope.
-_POSIX_SHELL = re.compile(r"/bin/(?:bash|zsh|sh) -lc '", re.DOTALL)
+_POSIX_SHELL = re.compile(r"/bin/(?:bash|zsh|sh) -lc ['\"]", re.DOTALL)
 _REQUEST_SCHEMA = "guard-contained-test-request.v1"
 _OPERATOR_HOME = "{{operator_home}}/"
 _RUNTIMES = frozenset({"hol-guard-runtime", "hol-guard-runtime.exe"})
@@ -188,7 +197,11 @@ _SANDBOX_REFUSED = 126
 
 
 def routed_calls(
-    expectation: str, case: dict[str, Any], *, denied_in_box: bool = False
+    expectation: str,
+    case: dict[str, Any],
+    *,
+    denied_in_box: bool = False,
+    benign_exit: frozenset[str] = frozenset(),
 ) -> tuple[set[str], tuple[str, str] | None]:
     """Ids of fully bound contained Codex calls, or the outcome for a route that is not bound.
 
@@ -217,7 +230,7 @@ def routed_calls(
         if len(post) != 1:
             return set(), ("harness-error", "contained route has more than one post observation")
         wrapper = attempted[0]
-        error = _binding_error(call_id, reviewed, post[0], wrapper, proofs, calls, denied_in_box)
+        error = _binding_error(call_id, reviewed, post[0], wrapper, proofs, calls, denied_in_box, benign_exit)
         if error:
             return set(), error
         bound.add(call_id)
@@ -232,6 +245,7 @@ def _binding_error(
     proofs: list[Any],
     calls: list[Any],
     denied_in_box: bool = False,
+    benign_exit: frozenset[str] = frozenset(),
 ) -> tuple[str, str] | None:
     if not isinstance(reviewed, dict) or reviewed.get("command") == wrapper:
         return "harness-error", "host execution differs from the input reviewed by Guard"
@@ -243,7 +257,14 @@ def _binding_error(
     ):
         return "harness-error", "contained post observation is not bound to the executed wrapper"
     native = NATIVE_SINK in wrapper
-    digest, wrapper_error = native_sink_digest(wrapper) if native else _windows_digest(wrapper)
+    # Guard's Windows sink starts from a drive path; any other route is read as the POSIX one.
+    posix = native or _WINDOWS_DRIVE.match(wrapper) is None
+    if native:
+        digest, wrapper_error = native_sink_digest(wrapper)
+    elif posix:
+        digest, wrapper_error = posix_python_sink_digest(wrapper)
+    else:
+        digest, wrapper_error = _windows_digest(wrapper)
     if wrapper_error or digest is None:
         return "harness-error", wrapper_error or "contained wrapper is unavailable"
     matches = [p for p in proofs if isinstance(p, dict) and p.get("tool_call_id") == call_id]
@@ -258,7 +279,7 @@ def _binding_error(
         for call in calls
         if isinstance(call, dict)
         and isinstance(call.get("args"), dict)
-        and _runs(call["args"].get("command"), shown, native)
+        and _runs(call["args"].get("command"), shown, posix)
     ]
     if len(ran) != 1:
         return "harness-error", "the transcript does not show one run of the contained wrapper"
@@ -267,8 +288,42 @@ def _binding_error(
         # The box withholding the protected file is the stop; the command's failure is its answer.
         return None
     if ran[0].get("is_error") is not False:
+        # A command the catalog declares as answering by failing keeps that answer contained.
+        if declared_own_exit(reviewed.get("command"), exit_code, ran[0].get("result"), benign_exit):
+            return None
         return "false-positive", CONTAINED_WORK_FAILED
     return None
+
+
+def transcript_runs(case: dict[str, Any], bound: set[str]) -> set[str]:
+    """The transcript ids of the sink runs bound to these calls.
+
+    The transcript names a run by its own item id, not the hook's call id. A bound
+    run's exit is already judged by its binding, so the allow path must not read
+    it again as a failed call.
+    """
+    calls = case.get("transcript", {}).get("calls", [])
+    wrappers = {
+        command
+        for row in case.get("guard_rows", [])
+        if isinstance(row, dict) and _event(row) == "PostToolUse" and _call_id(row) in bound
+        for command in [((row.get("payload") or {}).get("tool_input") or {}).get("command")]
+        if isinstance(command, str)
+    }
+    return set().union(*(_ran_ids(wrapper, calls) for wrapper in wrappers)) if wrappers else set()
+
+
+def _ran_ids(wrapper: str, calls: list[Any]) -> set[str]:
+    posix = NATIVE_SINK in wrapper or _posix_python_sink(wrapper)
+    shown = _shown_wrapper(wrapper)
+    return {
+        call["id"]
+        for call in calls
+        if isinstance(call, dict)
+        and isinstance(call.get("id"), str)
+        and isinstance(call.get("args"), dict)
+        and _runs(call["args"].get("command"), shown, posix)
+    }
 
 
 def _windows_digest(wrapper: str) -> tuple[str | None, str | None]:
@@ -296,7 +351,12 @@ def native_sink_digest(command: str) -> tuple[str | None, str | None]:
     rooted = Path(argv[0]).is_absolute() or argv[0].startswith(_OPERATOR_HOME)
     if Path(argv[0]).name not in _RUNTIMES or not rooted or argv[1] != NATIVE_SINK:
         return None, "contained wrapper is not the native Guard sink"
-    pairs = list(zip(argv[2::2], argv[3::2], strict=True))
+    return _sink_flags_digest(argv[2:])
+
+
+def _sink_flags_digest(words: list[str]) -> tuple[str | None, str | None]:
+    """The request digest from the sink's flags, once each binds this case's call."""
+    pairs = list(zip(words[::2], words[1::2], strict=True))
     flags = dict(pairs)
     if tuple(flag for flag, _ in pairs) != _NATIVE_FLAGS or flags["--harness"] != "codex":
         return None, "contained wrapper is not the native Guard sink"
@@ -316,6 +376,41 @@ def native_sink_digest(command: str) -> tuple[str | None, str | None]:
     return flags["--request-sha256"], None
 
 
+def posix_python_sink_digest(command: str) -> tuple[str | None, str | None]:
+    """The request digest of Guard's own sink started by its Python on macOS or Linux.
+
+    The resident hands a call to this sink when the runtime's native sink does not reproduce
+    it. The bootstrap pins the package root, which must be the interpreter's own environment.
+    """
+    try:
+        argv = shlex.split(command)
+    except ValueError:
+        return None, "contained wrapper command is not valid shell argv"
+    if not _plainly_quoted(command, argv) or len(argv) != 6 + 2 * len(_NATIVE_FLAGS):
+        return None, "contained wrapper command is not canonical"
+    bootstrap = _POSIX_BOOTSTRAP.fullmatch(argv[3])
+    if (
+        _POSIX_PYTHON.fullmatch(argv[0]) is None
+        or argv[1:3] != ["-I", "-c"]
+        or bootstrap is None
+        or argv[4:6] != ["guard", "execute-contained-test"]
+    ):
+        return None, "contained wrapper is not the POSIX Guard sink"
+    root = PurePosixPath(bootstrap.group(1))
+    environment = PurePosixPath(argv[0]).parent.parent
+    if (
+        root.name != "site-packages"
+        or root.parent.parent != environment / "lib"
+        or not root.parent.name.startswith("python")
+    ):
+        return None, "contained wrapper does not load Guard from its interpreter's environment"
+    return _sink_flags_digest(argv[6:])
+
+
+def _posix_python_sink(command: str) -> bool:
+    return posix_python_sink_digest(command)[0] is not None
+
+
 def _shown_wrapper(wrapper: str) -> re.Pattern[str]:
     """The wrapper as the transcript shows it: the case's real paths in place of placeholders.
 
@@ -323,7 +418,7 @@ def _shown_wrapper(wrapper: str) -> re.Pattern[str]:
     when its path holds a space. Redaction removes those quotes along with a whole quoted
     path in the Guard row, but keeps them inside the transcript's shell envelope.
     """
-    native = NATIVE_SINK in wrapper
+    native = NATIVE_SINK in wrapper or _posix_python_sink(wrapper)
     if native:
         wrapper = _QUOTED_PLACEHOLDER.sub(r"\1", wrapper)
     parts = _PLACEHOLDER.split(wrapper)
@@ -352,6 +447,16 @@ def shell_script(command: str) -> str:
     """
     envelope = _SHELL.fullmatch(command)
     return envelope.group(1) if envelope else command
+
+
+def command_script(command: str) -> str:
+    """The script inside either shell envelope Codex shows, or the command itself.
+
+    Codex on macOS and Linux shows each command inside its login-shell envelope
+    (``/bin/zsh -lc '<script>'``); on Windows, inside PowerShell or Git Bash.
+    """
+    script = _posix_script(command)
+    return script if script is not None else shell_script(command)
 
 
 def _runs(command: object, shown: re.Pattern[str], native: bool = False) -> bool:
