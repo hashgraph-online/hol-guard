@@ -3521,6 +3521,32 @@
       "rule_id": "command.remote.ssh.credential-forwarding"
     },
     {
+      "command": "ssh -o SendEnv='*' -vl -G web-1 true",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_credential_send_environment_clustered_login_value",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh -o ControlPersist=10m -vS -O web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_persistent_control_persist_clustered_socket_value",
+      "rule_id": "command.remote.ssh.persistent-session"
+    },
+    {
       "command": "ssh web-1 true -O",
       "disabled_permissions": [],
       "enabled_extensions": [
@@ -3863,6 +3889,17 @@
       "expected_action": "review",
       "expected_effective_segments": [],
       "id": "ssh_safe_control_exit_after_destination",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh web-1 printf -o SendEnv='*'",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_environment_option_in_remote_command",
       "rule_id": "command.remote.ssh.credential-forwarding"
     },
     {

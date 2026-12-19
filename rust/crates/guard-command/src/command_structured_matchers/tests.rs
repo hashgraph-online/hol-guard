@@ -327,6 +327,8 @@ fn option_value_key_forbidden_flags_stop_at_the_remote_command() {
         &["-o", "SendEnv=*", "web-1", "true", "-O"][..],
         &["-o", "SendEnv=*", "web-1", "--", "-O", "exit"][..],
         &["-S", "/tmp/ctl", "-o", "SendEnv=*", "web-1", "echo", "-O"][..],
+        &["-o", "SendEnv=*", "-vS", "-O", "web-1"][..],
+        &["-o", "SendEnv=*", "-vS", "-O", "web-1", "true"][..],
     ] {
         assert_eq!(
             matcher.match_segments(&command(vec![segment("ssh", arguments, &[])])),
@@ -338,6 +340,7 @@ fn option_value_key_forbidden_flags_stop_at_the_remote_command() {
         &["-O", "exit", "-o", "SendEnv=*", "web-1"][..],
         &["-S", "/tmp/ctl", "-o", "SendEnv=*", "web-1", "-O", "exit"][..],
         &["-o", "SendEnv=*", "-Oexit", "web-1"][..],
+        &["web-1", "printf", "-o", "SendEnv=*"][..],
     ] {
         assert_eq!(
             matcher.match_segments(&command(vec![segment("ssh", arguments, &[])])),

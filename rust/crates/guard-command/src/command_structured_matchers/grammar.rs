@@ -186,40 +186,52 @@ pub(super) fn split_option_setting(value: &str) -> Result<(String, String), &'st
     Ok((lowercase(key)?, lowercase(setting)?))
 }
 
-/// Flags in the option region of an OpenSSH-style command line: everything
-/// before the second operand. The client parses options before the
-/// destination and again right after it, then stops at the first word of
-/// the remote command, so a flag inside that command never changes what the
-/// client does.
-pub(super) fn leading_option_flags(
+/// The option region of an OpenSSH-style command line and the flags in it.
+///
+/// The region is everything before the second operand: the client parses
+/// options before the destination and again right after it, then stops at
+/// the first word of the remote command, so a word inside that command never
+/// changes what the client does. Flags are collected in the same pass that
+/// finds the region, so a value consumed by a short-option cluster such as
+/// the login name in `-vl -G` is never read as a flag.
+pub(super) fn option_region(
     arguments: &[String],
     options_with_values: &BTreeSet<String>,
-) -> BTreeSet<String> {
+) -> (BTreeSet<String>, usize) {
+    let mut flags = BTreeSet::new();
     let mut operands = 0;
     let mut index = 0;
-    let mut end = arguments.len();
     while index < arguments.len() {
         let argument = &arguments[index];
         if argument == "--" {
-            end = index;
-            break;
+            return (flags, index);
         }
         if !argument.starts_with('-') || argument == "-" {
             operands += 1;
             if operands == 2 {
-                end = index;
-                break;
+                return (flags, index);
             }
             index += 1;
             continue;
         }
+        flags.insert(argument.clone());
         let option_name = argument.split('=').next().unwrap_or("");
+        if argument.contains('=') {
+            flags.insert(option_name.to_owned());
+        }
         let mut takes_next = options_with_values.contains(option_name) && !argument.contains('=');
-        if !takes_next && !argument.starts_with("--") {
-            // A short-option cluster consumes the next word only when its
-            // last value-taking option is also its final character.
+        if !argument.starts_with("--") && argument.chars().nth(2).is_some() {
+            // A short-option cluster ends at its first value-taking option.
+            // That option reads the rest of the word, or the next word when
+            // it is the final character.
             for (offset, character) in argument.char_indices().skip(1) {
-                if options_with_values.contains(&format!("-{character}")) {
+                if !python_is_alphanumeric(character) {
+                    continue;
+                }
+                let flag = format!("-{character}");
+                let takes_value = options_with_values.contains(&flag);
+                flags.insert(flag);
+                if takes_value {
                     takes_next = offset + character.len_utf8() == argument.len();
                     break;
                 }
@@ -227,7 +239,7 @@ pub(super) fn leading_option_flags(
         }
         index += if takes_next { 2 } else { 1 };
     }
-    present_flags(&arguments[..end.min(arguments.len())], options_with_values)
+    (flags, arguments.len())
 }
 
 pub(crate) fn present_flags(
