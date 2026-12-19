@@ -271,7 +271,7 @@ fn relay(
                     .holding_folder()
                     .map(|holding| Arc::new(Downloads::new(holding, deciders.clone())));
                 let behavior = downloads.as_ref().map(|downloads| downloads.behavior(None));
-                let gate = PageGate::attach_holding(socket, leftover, behavior)?;
+                let gate = PageGate::attach(socket, leftover, behavior)?;
                 Some((driver, Some(gate), downloads))
             }
         }

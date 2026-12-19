@@ -113,7 +113,7 @@ fn attaching_with(downloads: Option<Value>) -> Running {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let mut decider = OneSite(asked.clone());
     let gate = std::thread::spawn(move || {
-        let Some(gate) = PageGate::attach_holding(ours, Vec::new(), downloads) else {
+        let Some(gate) = PageGate::attach(ours, Vec::new(), downloads) else {
             return false;
         };
         gate.run(&mut decider);

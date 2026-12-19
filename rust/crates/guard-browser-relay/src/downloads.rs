@@ -368,8 +368,14 @@ fn move_new(from: &Path, to: &Path) -> io::Result<()> {
         .write(true)
         .create_new(true)
         .open(to)?;
-    io::copy(&mut source, &mut target)?;
-    target.sync_all()?;
+    let copied = io::copy(&mut source, &mut target)
+        .and_then(|_| target.sync_all())
+        .and_then(|()| crate::download_mark::carry(from, to));
+    if let Err(error) = copied {
+        // A half-written copy, or one without its mark, never reaches the driver.
+        let _ = fs::remove_file(to);
+        return Err(error);
+    }
     fs::remove_file(from)
 }
 

@@ -24,6 +24,7 @@
 use std::time::Instant;
 
 use guard_browser_relay::command::{CommandFacts, RelayDecider, RelayDecision};
+use guard_browser_relay::downloads::Download;
 use guard_browser_relay::page_gate::PageLoad;
 use guard_browser_relay::targets::origin;
 use guard_command::browser_guard_origin::is_guard_origin;
@@ -51,6 +52,8 @@ const NO_CALL: &str =
 
 /// The hold reason for a page load before the driver listed the tool that opens pages.
 const NO_TOOLS: &str = "Guard has not seen this browser driver's tools yet";
+/// A downloaded file whose content contradicts its name, such as a program named as a document.
+const MISMATCH: &str = "The downloaded file's content does not match its name, so Guard deleted it";
 
 /// Decides relayed commands through a relay authority.
 pub(crate) struct AuthorityDecider<A> {
@@ -356,6 +359,19 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
         };
         ask(authority, catalog, self.next_id, params, None, Some(url))
     }
+
+    /// BPN-T062: a held download is asked about as the download command on its source site, so
+    /// Always allow covers that kind of file from that site and no temporary grant covers any.
+    fn download(&mut self, download: &Download) -> RelayDecision {
+        if download.mismatch {
+            return hold(MISMATCH);
+        }
+        let facts = crate::browser_relay_download::download_facts(download);
+        if let Some(reason) = self.guard_page(&facts) {
+            return hold(&reason);
+        }
+        self.ask_protocol(&facts, None)
+    }
 }
 
 /// Puts one `tools/call` to `authority`. `before` is the page it acts on and `after` the page it
@@ -416,6 +432,9 @@ fn ask<A: RelayAuthority>(
 #[cfg(test)]
 #[path = "browser_relay_decider_call_tests.rs"]
 mod call_tests;
+#[cfg(test)]
+#[path = "browser_relay_decider_download_tests.rs"]
+mod download_tests;
 #[cfg(test)]
 #[path = "browser_relay_decider_page_tests.rs"]
 mod page_tests;

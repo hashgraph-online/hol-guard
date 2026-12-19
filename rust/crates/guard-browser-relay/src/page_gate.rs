@@ -103,15 +103,11 @@ pub(crate) struct PageGate {
 
 impl PageGate {
     /// Attaches to every tab of the browser behind `stream`, an open browser socket. `None` when
-    /// any open tab could not be covered.
-    pub(crate) fn attach(stream: TcpStream, leftover: Vec<u8>) -> Option<Self> {
-        Self::attach_holding(stream, leftover, None)
-    }
-
-    /// [`PageGate::attach`], first sending every download to the holding folder `downloads`
-    /// names (BPN-T062). Chrome follows the last connection that chose, so the gate chooses before
-    /// the driver can send a command. `None` when the browser refuses.
-    pub(crate) fn attach_holding(
+    /// any open tab could not be covered. With `downloads`, it first sends every download to the
+    /// holding folder those settings name (BPN-T062): Chrome follows the last connection that
+    /// chose, so the gate chooses before the driver can send a command, and `None` when the
+    /// browser refuses.
+    pub(crate) fn attach(
         stream: TcpStream,
         leftover: Vec<u8>,
         downloads: Option<Value>,

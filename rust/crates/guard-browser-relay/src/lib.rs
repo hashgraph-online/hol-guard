@@ -11,6 +11,7 @@
 pub mod capability;
 pub mod command;
 pub mod discovery;
+mod download_mark;
 pub mod downloads;
 pub mod file_kind;
 pub mod frame;
