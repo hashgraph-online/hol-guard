@@ -45,6 +45,8 @@ pub(super) struct Whole {
     rest: Option<String>,
     /// The line naming the hunks left out because they only rename a name.
     left: Option<String>,
+    /// Whether that line names every file the left-out hunks were in.
+    named_all: bool,
     /// Whether the diff is of every change, the working tree's included, in
     /// a tree holding no file Git neither tracks nor ignores.
     everything: bool,
@@ -73,7 +75,10 @@ pub(super) fn whole(
     if shown_files(&diff, texts) {
         let mut whole = small(diff, texts, format!("git diff -U1 {short}"), None)?;
         // Against one commit, the diff compares the working tree.
-        whole.everything = against.len() == 1 && unseen(git, against[0], until) == Some(false);
+        // Told the note holds every change, an agent must be able to find
+        // the left-out lines from the files it names.
+        whole.everything =
+            whole.named_all && against.len() == 1 && unseen(git, against[0], until) == Some(false);
         return Some(whole);
     }
     let changed: BTreeSet<String> = hunks(&diff).into_iter().map(|hunk| hunk.path).collect();

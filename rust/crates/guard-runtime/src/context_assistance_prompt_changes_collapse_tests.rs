@@ -109,3 +109,46 @@ fn a_file_guard_did_not_read_is_never_shown() {
     texts.pop();
     assert!(small(diff, &texts, "git diff".to_owned(), None).is_none());
 }
+
+#[test]
+fn a_final_newline_change_or_a_number_is_not_a_rename() {
+    let newline =
+        "@@ -1 +1 @@\n-items._reset()\n+items._reset_impl()\n\\ No newline at end of file\n";
+    let number = "@@ -1 +1 @@\n-size = 0x10\n+size = 0x20\n";
+    assert_eq!(renamed(newline), None);
+    assert_eq!(renamed(number), None);
+}
+
+#[test]
+fn a_header_recording_a_mode_change_stays_when_its_hunks_are_left_out() {
+    let (diff, texts) = renamed_diff();
+    let diff = diff.replacen(
+        "index 1..2 100644\n",
+        "old mode 100644\nnew mode 100755\nindex 1..2\n",
+        1,
+    );
+    let whole = small(diff, &texts, "git diff".to_owned(), None).expect("shown");
+    assert!(
+        whole.shown().contains("new mode 100755"),
+        "{}",
+        whole.shown()
+    );
+}
+
+#[test]
+fn a_cut_file_list_does_not_name_every_file() {
+    let (diff, texts) = renamed_diff();
+    let whole = small(diff, &texts, "git diff".to_owned(), None).expect("shown");
+    assert!(!whole.named_all);
+    let (diff, texts) = renamed_diff();
+    let cut = diff.find("diff --git a/pkg/mod_4.py").unwrap();
+    let core = diff.find("diff --git a/pkg/core.py").unwrap();
+    let diff = format!("{}{}", &diff[..cut], &diff[core..]);
+    let mut short = small(diff.clone(), &texts, "git diff".to_owned(), None);
+    if diff.len() <= MAX_WHOLE_DIFF {
+        // Too short to need leaving anything out: shown whole.
+        assert!(short.take().is_some_and(|whole| whole.left.is_none()));
+    } else {
+        assert!(short.is_some_and(|whole| whole.named_all));
+    }
+}

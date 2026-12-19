@@ -7,6 +7,7 @@
 //! A hunk changing anything else stays whole.
 use super::super::{clean, shown_files};
 use super::{Whole, MAX_WHOLE_DIFF};
+use std::collections::BTreeMap;
 
 /// The fewest hunks one rename must account for before they are left out.
 const MIN_RENAMED_HUNKS: usize = 3;
@@ -25,11 +26,11 @@ pub(super) fn small(
     if diff.is_empty() || !shown_files(&diff, texts) {
         return None;
     }
-    let (diff, left) = if diff.len() > MAX_WHOLE_DIFF {
-        let (kept, left) = without_renames(&diff)?;
-        (kept, Some(left))
+    let (diff, left, named_all) = if diff.len() > MAX_WHOLE_DIFF {
+        let (kept, left, named_all) = without_renames(&diff)?;
+        (kept, Some(left), named_all)
     } else {
-        (diff, None)
+        (diff, None, true)
     };
     let screened = format!("{diff}\n{}", left.as_deref().unwrap_or(""));
     if diff.len() > MAX_WHOLE_DIFF || !clean(&screened) {
@@ -40,6 +41,7 @@ pub(super) fn small(
         diff,
         rest,
         left,
+        named_all,
         everything: false,
     })
 }
@@ -67,21 +69,19 @@ impl Whole {
 }
 
 /// `diff` without the hunks whose changed lines differ only in one renamed
-/// name, and a line naming that rename and the files those hunks were in.
-/// Nothing when no one rename accounts for enough hunks.
-fn without_renames(diff: &str) -> Option<(String, String)> {
+/// name, a line naming that rename and the files those hunks were in, and
+/// whether that line names every one of them. A file header that records
+/// more than the file's name, such as a mode change, stays. Nothing when no
+/// one rename accounts for enough hunks.
+fn without_renames(diff: &str) -> Option<(String, String, bool)> {
     let files = split(diff);
-    let mut counts: Vec<((&str, &str), usize)> = Vec::new();
+    let mut counts: BTreeMap<(&str, &str), usize> = BTreeMap::new();
     for (_, hunks) in &files {
-        for hunk in hunks {
-            if let Some(pair) = renamed(hunk) {
-                match counts.iter_mut().find(|(seen, _)| *seen == pair) {
-                    Some((_, count)) => *count += 1,
-                    None => counts.push((pair, 1)),
-                }
-            }
+        for pair in hunks.iter().filter_map(|hunk| renamed(hunk)) {
+            *counts.entry(pair).or_insert(0) += 1;
         }
     }
+    // On a tie, the last pair in name order.
     let (pair, count) = counts.into_iter().max_by_key(|(_, count)| *count)?;
     if count < MIN_RENAMED_HUNKS {
         return None;
@@ -99,7 +99,7 @@ fn without_renames(diff: &str) -> Option<(String, String)> {
         if !left.is_empty() {
             named.push(path(header));
         }
-        if !shown.is_empty() {
+        if !shown.is_empty() || more_than_names(header) {
             kept.push_str(header);
             shown.iter().for_each(|hunk| kept.push_str(hunk));
         }
@@ -113,7 +113,7 @@ fn without_renames(diff: &str) -> Option<(String, String)> {
     let left = format!(
         "(left out: {lines} changed lines that only rename `{old}` to `{new}`, in {files})"
     );
-    Some((kept.trim_end().to_owned(), left))
+    Some((kept.trim_end().to_owned(), left, more == 0))
 }
 
 /// Each file's header and its hunks, every part but the last ending in its
@@ -140,6 +140,13 @@ fn split(diff: &str) -> Vec<(&str, Vec<&str>)> {
     files
 }
 
+/// Whether a file header has a line besides the four every changed file
+/// has: a mode change, a new or deleted file, a copy or a move.
+fn more_than_names(header: &str) -> bool {
+    let usual = ["diff --git ", "index ", "--- ", "+++ "];
+    (header.lines()).any(|line| !usual.iter().any(|start| line.starts_with(start)))
+}
+
 /// The path a file header names after `b/`.
 fn path(header: &str) -> &str {
     let first = header.lines().next().unwrap_or("");
@@ -159,6 +166,10 @@ fn renamed(hunk: &str) -> Option<(&str, &str)> {
     let mut removed: Vec<&str> = Vec::new();
     let mut added: Vec<&str> = Vec::new();
     for line in hunk.lines().skip(1).chain([" "]) {
+        // A change to the final newline is more than a rename.
+        if line.starts_with('\\') {
+            return None;
+        }
         if let Some(old) = line.strip_prefix('-').filter(|_| added.is_empty()) {
             removed.push(old);
             continue;
@@ -190,13 +201,14 @@ fn renamed(hunk: &str) -> Option<(&str, &str)> {
     pair
 }
 
-/// `line` as names and single other characters.
+/// `line` as words (names, or numbers such as `0x10`) and single other
+/// characters.
 fn tokens(line: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut chars = line.char_indices().peekable();
     while let Some((start, c)) = chars.next() {
         let mut end = start + c.len_utf8();
-        if c == '_' || c.is_ascii_alphabetic() {
+        if c == '_' || c.is_ascii_alphanumeric() {
             while let Some(&(at, next)) = chars.peek() {
                 if next != '_' && !next.is_ascii_alphanumeric() {
                     break;
