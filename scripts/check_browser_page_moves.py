@@ -38,6 +38,7 @@ START = "page-moves-start.test"
 # How long a page may take to move after its step answered. The timed page waits half a second.
 _MOVE_SECONDS = 3.0
 _ARRIVE_SECONDS = 15.0
+_REVIEW_WAIT_SECONDS = 20.0  # how long a stopped call may take to save its review
 _ANSWERS = 3  # reviews one step may need: the click, then the page it opens
 
 
@@ -159,6 +160,30 @@ class Reviews:
             raise RuntimeError(f"approvals list named no reviews: {sorted(listed)}")
         return [item for item in items if isinstance(item, dict) and item.get("status", "pending") == "pending"]
 
+    def wait_for(self, wanted: Callable[[dict[str, object]], bool], seconds: float) -> list[dict[str, object]]:
+        """The waiting reviews ``wanted`` accepts, once one shows up or ``seconds`` pass."""
+
+        deadline = time.monotonic() + seconds
+        while True:
+            reviews = [review for review in self.waiting() if wanted(review)]
+            if reviews or time.monotonic() >= deadline:
+                return reviews
+            time.sleep(0.5)
+
+    def summary(self) -> str:
+        """What the queue holds, for a report: each review's status, tool and reason."""
+
+        items = self._run("list").get("items")
+        rows = items if isinstance(items, list) else []
+        return (
+            "; ".join(
+                f"{row.get('status')} {row.get('artifact_name')} {str(row.get('reason', ''))[:80]}"
+                for row in rows[:5]
+                if isinstance(row, dict)
+            )
+            or "empty"
+        )
+
     def approve(self, review: dict[str, object]) -> None:
         self._run("approve", str(review["request_id"]))
 
@@ -216,7 +241,11 @@ class Browser:
             if went and not reviews:
                 return text
             if not reviews:
-                raise RuntimeError(f"{tool} was stopped with no review to approve: {text[:300]}")
+                # The review a stopped call queued is saved just after its answer.
+                reviews = self.reviews.wait_for(wanted, _REVIEW_WAIT_SECONDS)
+            if not reviews:
+                held = self.reviews.summary()
+                raise RuntimeError(f"{tool} was stopped with no review to approve: {text[:300]} (queue: {held})")
             for review in reviews:
                 self.reviews.approve(review)
         raise RuntimeError(f"{tool} kept asking")

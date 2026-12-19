@@ -106,3 +106,39 @@ def test_an_error_that_is_not_guard_still_breaks_the_run() -> None:
     broken = {"error": {"code": -32603, "message": "driver crashed"}}
     with pytest.raises(RuntimeError, match="driver crashed"):
         check.Browser(_Session(broken), reviews=None).call("browser_snapshot", {})  # type: ignore[arg-type]
+
+
+class _SlowReviews:
+    """A queue whose review shows up on the second look."""
+
+    def __init__(self) -> None:
+        self.looks = 0
+        self.approved: list[object] = []
+
+    def waiting(self) -> list[dict[str, object]]:
+        self.looks += 1
+        return [{"request_id": "r1"}] if self.looks >= 2 and not self.approved else []
+
+    def wait_for(self, wanted: object, seconds: float) -> list[dict[str, object]]:
+        return check.Reviews.wait_for(self, wanted, 0.0)  # type: ignore[arg-type]
+
+    def approve(self, review: dict[str, object]) -> None:
+        self.approved.append(review["request_id"])
+
+
+class _HeldThenAnswered:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def request(self, message: dict[str, object]) -> tuple[float, dict[str, object]]:
+        self.calls += 1
+        if self.calls == 1:
+            return 0.0, {"id": message["id"], "error": {"code": -32001, "message": "held"}}
+        return 0.0, {"id": message["id"], "result": {"content": [{"type": "text", "text": "opened"}]}}
+
+
+def test_a_review_saved_just_after_the_stop_is_still_approved() -> None:
+    reviews = _SlowReviews()
+    browser = check.Browser(_HeldThenAnswered(), reviews)  # type: ignore[arg-type]
+    assert browser.approved("browser_navigate", {"url": "x"}, lambda _: True) == "opened"
+    assert reviews.approved == ["r1"]
