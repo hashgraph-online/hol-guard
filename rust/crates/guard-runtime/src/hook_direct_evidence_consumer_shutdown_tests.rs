@@ -11,7 +11,11 @@ fn an_expired_budget_cannot_take_an_idle_gate() {
 
 #[test]
 fn a_failed_shutdown_retry_preserves_committed_counts_and_acknowledgement() {
-    for error in [BUSY, STALE] {
+    for (error, is_commit_failure) in [
+        (BUSY, false),
+        (STALE, false),
+        ("fixture commit failure", true),
+    ] {
         let consumer = NativeEvidenceConsumer::default();
         let first = ConsumerReply {
             outcome: CommittedBatch {
@@ -26,9 +30,13 @@ fn a_failed_shutdown_retry_preserves_committed_counts_and_acknowledgement() {
         let deadline = Instant::now() + Duration::from_secs(2);
         let reply = consumer
             .request_until_settled(true, deadline, || {
-                first
-                    .take()
-                    .ok_or_else(|| AttemptError::Admission(error.into()))
+                first.take().ok_or_else(|| {
+                    if is_commit_failure {
+                        AttemptError::Commit(error.into())
+                    } else {
+                        AttemptError::Admission(error.into())
+                    }
+                })
             })
             .unwrap();
         assert_eq!(reply.outcome.pages, 2);
@@ -36,7 +44,10 @@ fn a_failed_shutdown_retry_preserves_committed_counts_and_acknowledgement() {
         assert_eq!(reply.acknowledged.as_deref(), Some("recovery-ack"));
         assert_eq!(reply.outcome.failure.as_deref(), Some(error));
         assert!(!reply.quiesced);
-        assert_eq!(consumer.status(reply.quiesced)["totals"]["failures"], 1);
+        assert_eq!(
+            consumer.status(reply.quiesced)["totals"]["failures"],
+            usize::from(is_commit_failure)
+        );
     }
 }
 

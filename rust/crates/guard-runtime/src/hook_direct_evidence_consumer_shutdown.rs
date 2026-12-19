@@ -39,9 +39,15 @@ impl NativeEvidenceConsumer {
             }
             let mut next = match attempt() {
                 Ok(next) => next,
-                Err(AttemptError::Admission(error) | AttemptError::Commit(error)) => {
-                    self.note_failure();
-                    reply.outcome.failure = Some(error);
+                Err(error) => {
+                    let reason = match error {
+                        AttemptError::Admission(reason) => reason,
+                        AttemptError::Commit(reason) => {
+                            self.note_failure();
+                            reason
+                        }
+                    };
+                    reply.outcome.failure = Some(reason);
                     break;
                 }
             };
