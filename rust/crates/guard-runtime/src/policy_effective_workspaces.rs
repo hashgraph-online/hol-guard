@@ -1,0 +1,175 @@
+//! The local publisher reads home and workspace policy under one machine policy.
+
+use std::path::PathBuf;
+
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+
+use crate::guard_config_load::load_under;
+use crate::managed_policy_floor::effective_managed_policy;
+use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
+
+use super::{observed::Observed, publication, views, Fail, CONFIG_BUDGET_BYTES, POLICY_INVALID};
+
+// Only the policy and direct-lane fields charged to the publication budget.
+const PUBLICATION_FIELDS: &[&str] = &[
+    "artifact_actions",
+    "blocked_request_mode",
+    "changed_hash_action",
+    "default_action",
+    "harness_actions",
+    "harness_postures",
+    "harness_risk_actions",
+    "managed_locked_settings",
+    "managed_policy_hash",
+    "managed_policy_status",
+    "mcp_provider_actions",
+    "mcp_provider_catalog_hash",
+    "mcp_tool_actions",
+    "mode",
+    "new_network_domain_action",
+    "protection_posture",
+    "protection_posture_explicit",
+    "publication_settings",
+    "publisher_actions",
+    "receipt_redaction_level",
+    "risk_actions",
+    "sandbox_analysis",
+    "security_level",
+    "subprocess_action",
+    "unknown_publisher_action",
+];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PublicationSource {
+    guard_home: PathBuf,
+    workspaces: Vec<PathBuf>,
+}
+
+pub(super) fn publish(
+    source: PublicationSource,
+    observed: Option<Observed>,
+) -> Result<Map<String, Value>, Fail> {
+    if !source.guard_home.is_absolute() || source.workspaces.iter().any(|path| !path.is_absolute())
+    {
+        return Err(POLICY_INVALID);
+    }
+    publish_with_authority(source, observed, &ManagedPolicySource::native())
+}
+
+fn publish_with_authority(
+    source: PublicationSource,
+    observed: Option<Observed>,
+    authority: &ManagedPolicySource,
+) -> Result<Map<String, Value>, Fail> {
+    let state = load_managed_policy(authority);
+    let policy = effective_managed_policy(&state);
+    let status = state.status.as_str();
+    let hash = policy.as_ref().map(|policy| &policy.content_hash);
+    let locked = policy
+        .as_ref()
+        .map_or_else(|| json!([]), |policy| json!(policy.locked_settings));
+    let structured = json!({
+        "managed_policy_status": status,
+        "managed_policy_hash": hash,
+        "managed_locked_settings": locked,
+        "managed_policy": policy.as_ref().map(|policy| {
+            let settings = policy.settings.get("data_control")
+                .and_then(|control| control.get("structured_output"))
+                .map_or_else(|| json!({}), |value| json!({"data_control": {"structured_output": value}}));
+            json!({"content_hash": policy.content_hash, "settings": settings})
+        }),
+    });
+    let structured = views::stable_structured_output(&structured).then_some(structured);
+
+    let mut configs = Vec::new();
+    let mut config_bytes = 2_u64;
+    for workspace in
+        std::iter::once(None).chain(source.workspaces.iter().map(|p| Some(p.as_path())))
+    {
+        let mut loaded = load_under(&source.guard_home, workspace, policy.as_ref())
+            .map_err(|_| "native_policy_snapshot_policy_unavailable")?;
+        let config = loaded.as_object_mut().ok_or(POLICY_INVALID)?;
+        config.insert("managed_policy_status".into(), json!(status));
+        config.insert("managed_policy_hash".into(), json!(hash));
+        config.insert("managed_locked_settings".into(), locked.clone());
+        config.insert(
+            "publication_settings".into(),
+            json!({
+                "watch": {
+                    "auto_revert_hours": config["watch_auto_revert_hours"],
+                    "protection_posture": config["protection_posture"],
+                    "watch_entered_at": config["watch_entered_at"],
+                    "harness_postures": config["harness_postures"],
+                    "harness_watch_entered_at": config["harness_watch_entered_at"],
+                },
+            }),
+        );
+        config.retain(|name, _| PUBLICATION_FIELDS.contains(&name.as_str()));
+        config_bytes += serde_json::to_vec(config)
+            .map_err(|_| POLICY_INVALID)?
+            .len() as u64
+            + 1;
+        if config_bytes > CONFIG_BUDGET_BYTES {
+            return Err("policy_effective_request_too_large");
+        }
+        configs.push(std::mem::take(config));
+    }
+    let mut result = publication(&configs, observed)?;
+    // A single authority supplied every workspace's structured-output view.
+    if let Some(structured) = structured {
+        result.get_mut("views").ok_or(POLICY_INVALID)?["publication_settings"]
+            ["structured_output"] = structured;
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::managed_policy_load::MachineSystem;
+    use crate::package_authority_config::{HOME_CONFIG_FILENAME, WORKSPACE_CONFIG_FILENAMES};
+
+    #[test]
+    fn publication_combines_workspace_policy_with_home_watch_deadlines() {
+        let home = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let mut authority = ManagedPolicySource::native();
+        authority.system = MachineSystem::Other;
+        authority.machine_root = Some(home.path().to_owned());
+        std::fs::write(
+            home.path().join(HOME_CONFIG_FILENAME),
+            "protection_posture = 'watch'\nwatch_entered_at = '2026-10-01T00:00:00Z'\nwatch_auto_revert_hours = 1\n",
+        )
+        .unwrap();
+        std::fs::write(
+            workspace.path().join(WORKSPACE_CONFIG_FILENAMES[1]),
+            "subprocess_action = 'block'\nwatch_entered_at = '2026-09-30T23:30:00Z'\n",
+        )
+        .unwrap();
+        let publication = publish_with_authority(
+            PublicationSource {
+                guard_home: home.path().to_owned(),
+                workspaces: vec![workspace.path().to_owned()],
+            },
+            None,
+            &authority,
+        )
+        .unwrap();
+        assert_eq!(publication["policy"]["subprocess_action"], "warn");
+        let settings = &publication["views"]["publication_settings"];
+        assert_eq!(
+            settings["watch_ends"]["protection_posture"],
+            1_790_814_600_000_000_i64
+        );
+        assert_eq!(
+            settings["structured_output"]["managed_policy_status"],
+            "absent"
+        );
+        assert_eq!(
+            settings["structured_output"]["managed_locked_settings"],
+            json!([])
+        );
+    }
+}

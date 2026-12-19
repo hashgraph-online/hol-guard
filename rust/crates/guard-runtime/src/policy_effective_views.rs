@@ -226,6 +226,10 @@ fn stable(value: &Value) -> bool {
     plain(value, 0) && encoded_len(value) <= MAX_VIEW_BYTES
 }
 
+pub(super) fn stable_structured_output(value: &Value) -> bool {
+    plain(value, 0) && encoded_len(value) <= 65_536
+}
+
 fn plain(value: &Value, depth: usize) -> bool {
     if depth > MAX_JSON_DEPTH {
         return false;
@@ -311,7 +315,7 @@ mod publication_settings_tests {
             ],
         });
         let command = crate::policy_effective::run_command(request.to_string().as_bytes()).unwrap();
-        let resident = crate::policy_effective::evaluate_resident(&request).unwrap();
+        let resident = crate::policy_effective::evaluate_resident(&request, false).unwrap();
         assert_eq!(command, resident);
         let values: Value = serde_json::from_slice(&command).unwrap();
         let settings = &values["views"]["publication_settings"];
