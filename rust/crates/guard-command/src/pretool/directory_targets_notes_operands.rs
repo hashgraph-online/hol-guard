@@ -82,17 +82,13 @@ fn spelled_file_operands(step: &CommandSegmentV1) -> Vec<&str> {
             operands.push(word.as_str());
         }
     }
-    // The metadata reader lets a format-shaped word through without a path
-    // proof, so the route check does the same rather than treating `.%N` as
-    // a hidden file.
-    if executable == Some("stat") {
-        operands.retain(|word| !inert_stat_format(word));
-    }
     operands
 }
 
-/// A `stat` format the metadata reader does not treat as a path.
-fn inert_stat_format(value: &str) -> bool {
+/// A `stat` format the metadata reader does not treat as a path. A missing
+/// name of this shape stays a format. An existing name is a file the route
+/// check still has to open.
+pub(super) fn inert_stat_format(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 256
         && value.contains('%')

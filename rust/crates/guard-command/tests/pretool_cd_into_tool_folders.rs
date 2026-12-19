@@ -204,6 +204,40 @@ fn a_stat_format_is_not_checked_as_a_hidden_file_after_the_cd() {
 }
 
 #[test]
+fn an_existing_stat_format_name_keeps_its_route_check() {
+    let home = home("stat-format-link");
+    let skill = home.join(".agents/skills/release-notes");
+    std::fs::create_dir_all(skill.join(".private")).unwrap();
+    std::fs::write(skill.join(".private/notes.md"), "# Notes\n").unwrap();
+    std::os::unix::fs::symlink(skill.join(".private/notes.md"), skill.join("%N")).unwrap();
+    std::os::unix::fs::symlink(home.join(".ssh/id_ed25519"), skill.join("%s")).unwrap();
+    std::fs::write(skill.join("%n"), "# Rules\n").unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        for command in [
+            "cd ~/.agents/skills/release-notes && stat %N SKILL.md",
+            "cd ~/.agents/skills/release-notes && stat -L %N SKILL.md",
+            "cd ~/.agents/skills/release-notes && stat -L %s SKILL.md",
+            "cd ~/.agents/skills/release-notes && stat -- %N SKILL.md",
+        ] {
+            assert_ne!(
+                action(&home, harness, command),
+                "allow",
+                "{harness}: {command}"
+            );
+        }
+        assert_eq!(
+            action(
+                &home,
+                harness,
+                "cd ~/.agents/skills/release-notes && stat %n SKILL.md"
+            ),
+            "allow",
+            "{harness}: visible format-shaped file"
+        );
+    }
+}
+
+#[test]
 fn listing_or_printing_after_entering_a_tool_folder_is_allowed() {
     let home = home("allowed");
     for harness in ["claude-code", "codex", "omp"] {

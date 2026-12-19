@@ -159,11 +159,7 @@ fn safe_head_tail_with_targets(
     let mut targets = 0usize;
     for argument in operands {
         if argument == "-" {
-            if allow_target {
-                return false;
-            }
-            targets += 1;
-            continue;
+            return false;
         }
         if !allow_target || !command_read_target(argument, context, false) {
             return false;

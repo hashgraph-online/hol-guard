@@ -100,6 +100,12 @@ fn linked_skill_folder(value: &str, context: super::super::PathContext<'_>) -> O
 /// where it can pass screens its full path from the session does not.
 fn names_hidden_entry(step: &CommandSegmentV1) -> bool {
     file_operands(step).any(|word| {
+        // A missing `.%N` is a `stat` format, not a hidden file. An existing
+        // name of that shape is checked with the other operands once the
+        // entered folder is known.
+        if step.executable.as_deref() == Some("stat") && operands::inert_stat_format(word) {
+            return false;
+        }
         word.split('/')
             .any(|part| part.starts_with('.') && part != "." && part != "..")
     })
@@ -126,6 +132,20 @@ fn resolves_outside_visible_names(
         let Some(joined) = operand_path(directory, word, context) else {
             return true;
         };
+        // GNU `stat` looks up a format-shaped name in the working directory.
+        // An absent name prints an error. An existing name, including a link
+        // to a hidden file, is a real operand and takes the checks below.
+        if step.executable.as_deref() == Some("stat") && operands::inert_stat_format(word) {
+            if std::fs::symlink_metadata(&joined).is_err() {
+                return false;
+            }
+            if word
+                .split('/')
+                .any(|part| part.starts_with('.') && part != "." && part != "..")
+            {
+                return true;
+            }
+        }
         let Ok(canonical) = std::fs::canonicalize(&joined) else {
             // A missing leaf still opens through every directory that exists
             // now. Someone who can write one of those directories can put a
