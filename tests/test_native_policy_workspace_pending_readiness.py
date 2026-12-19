@@ -329,11 +329,17 @@ def test_deferred_subdirectory_that_gains_an_overlay_queues_its_publish(
     publisher, worker, existing = _subdirectory_worker(tmp_path, monkeypatch)
     nested = existing / "src"
     nested.mkdir()
+    overlay = nested / ".hol-guard.toml"
+    monkeypatch.setattr(
+        readiness,
+        "_workspace_overlay_readiness",
+        lambda *_args: frozenset() if overlay.exists() else frozenset({"settled_ancestor", "acknowledged_snapshot"}),
+    )
     try:
         assert worker.prepare_workspace_policy(nested, deadline=time.monotonic() + 2.0) is not None
         publisher._publish_event.clear()
 
-        (nested / ".hol-guard.toml").write_text('sandbox_analysis = "strict"\n', encoding="utf-8")
+        _overlay(nested)
         assert not publisher.workspace_admissible_without_overlay(nested)
         assert worker.prepare_workspace_policy(nested, deadline=time.monotonic() + 0.1) is None
         assert publisher._publish_event.is_set(), "The new overlay must queue its own publish"

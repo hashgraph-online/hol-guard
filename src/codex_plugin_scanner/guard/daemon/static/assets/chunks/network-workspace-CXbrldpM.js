@@ -550,10 +550,12 @@ class NetworkConsentRequired extends Error {
 }
 class NetworkAuthorizationUnavailable extends Error {
 }
-class NetworkAlphaAccessRequired extends Error {
-  constructor() {
-    super("This device needs current Clusters alpha access. Ask your alpha administrator to renew access for this build, then try again.");
+class NetworkAccessError extends Error {
+  constructor(reason) {
+    super(reason === "service" ? "The Clusters service is unavailable. Try again later. If this continues, ask your administrator to check service access for this build." : "This device needs current Clusters alpha access. Ask your alpha administrator to renew access for this build, then try again.");
+    this.reason = reason;
   }
+  reason;
 }
 class NetworkSelectionChanged extends Error {
 }
@@ -571,7 +573,8 @@ async function enrollmentRequest(action, payload) {
   const reason = (await response.json().catch(() => null))?.error;
   if (reason === "network_consent_required") throw new NetworkConsentRequired();
   if (reason === "network_authorization_unavailable") throw new NetworkAuthorizationUnavailable();
-  if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAlphaAccessRequired();
+  if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAccessError("alpha");
+  if (reason === "broker_network_unavailable" || reason === "broker_unavailable") throw new NetworkAccessError("service");
   if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
   if (reason === "network_run_ended") throw new NetworkRunEnded();
   if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();
@@ -1142,7 +1145,7 @@ function currentWork(proposal, work) {
   return !!work && work.network_id === proposal.verified_source?.network_id && work.sender_key_id === proposal.verified_source.sender_key_id && work.source_digest === proposal.package.source_digest && (work.mode === "plan" || work.mode === "run") && Number.isSafeInteger(work.budget_units) && work.budget_units > 0 && /^[a-f0-9]{64}$/.test(work.capability_pack_digest) && Date.parse(work.deadline_at) > Date.now() && Date.parse(work.deadline_at) <= Date.parse(proposal.package.expires_at);
 }
 function projectLabel(scope) {
-  const app = scope.app === "dashboard" ? "Every app" : harnessDisplayName(scope.app);
+  const app = scope.app === "dashboard" ? "Project prompts" : harnessDisplayName(scope.app);
   return scope.workspace + " · " + (app === "Unknown app" ? scope.app : app);
 }
 function matchesSource(review, proposal) {
@@ -1617,7 +1620,7 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
     }).catch((reason) => {
       if (!current) return;
       setLookupFailed(true);
-      if (reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired) failure(reason);
+      if (reason instanceof NetworkConsentRequired || reason instanceof NetworkAccessError) failure(reason);
       else setError(lookupError);
     });
     return () => {
@@ -1974,7 +1977,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
     if (reason instanceof NetworkConsentRequired) {
       setNeedsConsent(true);
       setError("Choose Clusters when you connect Guard Cloud. You’ll confirm any fee separately.");
-    } else if (reason instanceof NetworkAlphaAccessRequired) {
+    } else if (reason instanceof NetworkAccessError) {
       setError(reason.message);
     } else if (reason instanceof NetworkSelectionChanged) {
       setError("Check your Cloud workspace and the selected agent. Guard could not verify this registration.");
@@ -2145,8 +2148,9 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
       }
       if (!saved && quote && profileScope) {
         const epoch = previewEpoch.current;
-        const current = await recheckWorkName().catch(() => false);
+        const current = await recheckWorkName().catch((reason) => reason instanceof NetworkAccessError && reason.reason === "service" ? reason : false);
         if (version !== enrollmentVersion || epoch !== previewEpoch.current) return;
+        if (current instanceof NetworkAccessError) throw current;
         if (!current) {
           setQuote(void 0);
           clearLookup();
@@ -2231,7 +2235,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
         await findReplacement(version);
         return;
       }
-      const accessChanged = reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired;
+      const accessChanged = reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired || reason instanceof NetworkAccessError && reason.reason === "alpha";
       if (accessChanged) {
         if (profileScope) setName("");
         setSaved(void 0);
@@ -2829,9 +2833,9 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     return () => onInviteSetup(false);
   }, [pending, onInviteSetup]);
   reactExports.useEffect(() => {
-    if (consent || error instanceof NetworkAlphaAccessRequired) return;
+    if (consent || error instanceof NetworkAccessError) return;
     const hide = () => {
-      if (document.hidden) close();
+      if (document.hidden && !resume.current) close();
     };
     document.addEventListener("visibilitychange", hide);
     return () => document.removeEventListener("visibilitychange", hide);
@@ -2849,14 +2853,20 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     try {
       const result = await deviceProfiles(input);
       if (ticket !== generation.current) return;
+      if (resume.current && document.hidden) {
+        setError("Refresh profiles when you return to Guard to verify your account.");
+        return;
+      }
       setPage(result);
       const saved = resume.current;
       resume.current = void 0;
       const restore = saved && saved.scope === result.scope && (saved.action === "setup" && !result.profiles.length || saved.action === "create" && result.profiles[0]?.thisDevice || saved.action === "rename" && result.profiles.some((p) => p.thisDevice && p.id === saved.profile_id && p.name === saved.expected_name));
-      if (restore && "name" in saved) {
+      const exists = saved && saved.scope === result.scope && "name" in saved && result.profiles.some((p) => p.name.normalize("NFC") === saved.name.normalize("NFC"));
+      if (restore && !exists && "name" in saved) {
         setName(saved.name);
         setNotice("Review your work name and save again to finish.");
       } else {
+        if (exists) setNotice("A profile with this name already exists. Check the list before making changes.");
         setEdit(void 0);
         setName(void 0);
       }
@@ -2873,7 +2883,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     } catch (reason) {
       if (ticket !== generation.current) return;
       setPage(void 0);
-      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable || reason instanceof NetworkAlphaAccessRequired) && "name" in input) resume.current = input;
+      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable || reason instanceof NetworkAccessError) && "name" in input) resume.current = input;
       if (reason instanceof NetworkConsentRequired) {
         setConsent(true);
         return;
@@ -2882,7 +2892,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
         setEdit(void 0);
         setName(void 0);
       }
-      if (reason instanceof NetworkAlphaAccessRequired) setError(reason);
+      if (reason instanceof NetworkAccessError) setError(reason);
       else if (reason instanceof NetworkAuthorizationUnavailable) {
         setError("Guard couldn’t verify your sign-in. Check your connection, unlock your device if needed, then refresh profiles.");
       } else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
@@ -2894,6 +2904,10 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     }
   }
   if (inviteExpired && !open) return null;
+  let retryLabel = "Refresh profiles";
+  if (error instanceof NetworkAccessError) {
+    retryLabel = error.reason === "service" ? "Check availability" : "Check alpha access";
+  }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Device profiles", className: "rounded-2xl border border-brand-dark/15 bg-white p-5 text-sm text-brand-dark", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniComputerDesktop, { "aria-hidden": "true", className: "size-6" }),
@@ -2912,7 +2926,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
       consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void run() }),
       error && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: typeof error === "string" ? error : error.message }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void run(), children: error instanceof NetworkAlphaAccessRequired ? "Check alpha access" : "Refresh profiles" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void run(), children: retryLabel })
       ] }),
       page && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-slate-600", children: [
@@ -4254,8 +4268,8 @@ function NetworkWorkspace(props) {
     activeTab === "agents" && rosterState === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard could not read the live agent roster." }),
     activeTab === "agents" && (!routeNetworkId || selectedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", "aria-live": "polite", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-dashed border-slate-300 p-4", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-3", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1 basis-64", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: "Advanced · Pair by public key" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs text-slate-500", children: "Use this for an external agent with its own keys. This only adds a local identity record. Keep private keys with the agent." })
           ] }),

@@ -4,7 +4,7 @@ import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { NetworkAppChecks, type AppChecks } from "./network-app-checks";
 import { field, label, managedAgents, useAgentPicker } from "./network-agent-picker";
 import type { AgentNetworkLocalStatus } from "./guard-api";
-import { NetworkAlphaAccessRequired, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
+import { NetworkAccessError, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
 import { useRegistrationName } from "./network-registration-name";
 import { networkLabels } from "./network-choice-labels";
@@ -81,7 +81,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
     if (reason instanceof NetworkConsentRequired) {
       setNeedsConsent(true);
       setError("Choose Clusters when you connect Guard Cloud. You’ll confirm any fee separately.");
-    } else if (reason instanceof NetworkAlphaAccessRequired) {
+    } else if (reason instanceof NetworkAccessError) {
       setError(reason.message);
     } else if (reason instanceof NetworkSelectionChanged) {
       setError("Check your Cloud workspace and the selected agent. Guard could not verify this registration.");
@@ -254,8 +254,10 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
       }
       if (!saved && quote && profileScope) {
         const epoch = previewEpoch.current;
-        const current = await recheckWorkName().catch(() => false);
+        const current = await recheckWorkName().catch(reason =>
+          reason instanceof NetworkAccessError && reason.reason === "service" ? reason : false);
         if (version !== enrollmentVersion || epoch !== previewEpoch.current) return;
+        if (current instanceof NetworkAccessError) throw current;
         if (!current) {
           setQuote(undefined);
           clearLookup();
@@ -339,7 +341,8 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }: Enrol
         await findReplacement(version);
         return;
       }
-      const accessChanged = reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired;
+      const accessChanged = reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired ||
+        (reason instanceof NetworkAccessError && reason.reason === "alpha");
       if (accessChanged) {
         if (profileScope) setName("");
         setSaved(undefined); setRuntime(undefined); setQuote(undefined);

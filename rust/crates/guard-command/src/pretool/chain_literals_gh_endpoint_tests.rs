@@ -112,7 +112,7 @@ fn a_value_that_could_be_more_than_part_of_the_endpoint_stays_opaque() {
         // The inner command expands a variable of its own.
         "gh api \"repos/example-org/example-repo/pulls/$(gh pr view $N --json number)\"",
         // The chain could change what the inner command reads.
-        "cd /tmp && gh api \"repos/example-org/example-repo/pulls/$(cat n)\"",
+        "pwd && cd /tmp && gh api \"repos/example-org/example-repo/pulls/$(cat n)\"",
         "GH_HOST=example.com gh api \"repos/example-org/example-repo/pulls/$(cat n)\"",
         "export GH_HOST=example.com; gh api \"repos/example-org/example-repo/pulls/$(cat n)\"",
         "for d in a b; do gh api \"repos/example-org/example-repo/pulls/$(cat n)\"; cd $d; done",

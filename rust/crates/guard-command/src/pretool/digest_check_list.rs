@@ -56,7 +56,7 @@ pub(super) fn listed_files(operand: &str, context: super::PathContext<'_>) -> Op
 }
 
 /// A list named by a plain path: the shell would expand anything else first.
-fn resolve(operand: &str, context: super::PathContext<'_>) -> Option<PathBuf> {
+pub(super) fn resolve(operand: &str, context: super::PathContext<'_>) -> Option<PathBuf> {
     if !plain_name(operand) {
         return None;
     }
@@ -118,6 +118,12 @@ fn plain_name(name: &str) -> bool {
                     b'\\' | b'$' | b'`' | b'*' | b'?' | b'[' | b']' | b'{' | b'}' | b'"' | b'\''
                 )
         })
+}
+
+pub(super) fn closed_input(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| {
+        metadata.is_file() && steady(path, &metadata) && written_path_closed(path)
+    })
 }
 
 /// The user owns the list and nobody else can write it, and every directory

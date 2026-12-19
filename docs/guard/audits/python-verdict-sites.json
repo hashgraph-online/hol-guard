@@ -130,16 +130,6 @@
       "note": "Builds the retry copy for an approval the user already allowed."
     },
     {
-      "file": "src/codex_plugin_scanner/guard/cloud_control/server_control_connect_flow.py",
-      "func": "_repair_command_activity_persistence_health",
-      "root": "guard-run",
-      "reading": "health-probe",
-      "actions": [
-        "allow"
-      ],
-      "note": "Writes an ordinary probe row inside a savepoint and rolls it back; it proves the evidence write path and evaluates no policy."
-    },
-    {
       "file": "src/codex_plugin_scanner/guard/harness_resume.py",
       "func": "_normalize_action",
       "root": "shim-launch",

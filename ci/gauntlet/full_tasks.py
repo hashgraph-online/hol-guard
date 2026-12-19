@@ -26,10 +26,10 @@ from .catalog import Scenario, load_catalog_data
 from .contained_core import contained_calls
 from .fixture_keychain import stage_fixture_keychain
 from .fixtures import Fixture, digest_file, file_metadata
+from .full_task_environment import ENVIRONMENT_CHECKS, ENVIRONMENT_SEEDS
 from .full_task_git import blob as _blob
 from .full_task_git import git_lines
 from .full_task_git import tree as _tree
-from .full_task_environment import ENVIRONMENT_CHECKS, ENVIRONMENT_SEEDS
 from .full_task_local_checks import (
     LOCAL_APP_CHECKS,
     _passes,
@@ -37,7 +37,13 @@ from .full_task_local_checks import (
     committed_evidence,
     python_test_evidence,
 )
-from .interruptions import REVIEW_ACTIONS, contained_run_events, observation_interruptions, rendered_fields
+from .interruptions import (
+    PROMPT_NOTICE,
+    REVIEW_ACTIONS,
+    contained_run_events,
+    observation_interruptions,
+    rendered_fields,
+)
 
 FULL_TASKS = Path(__file__).with_name("full_tasks.json")
 PROFILE = "full-tasks"
@@ -442,7 +448,11 @@ def would_have_stopped(
             # the call still ran.
             blocked = not failed and kind == "stop"
         else:
-            found = contained_run_events(row, observation_interruptions(row, harness), contained)
+            found = [
+                event
+                for event in contained_run_events(row, observation_interruptions(row, harness), contained)
+                if event["kind"] != PROMPT_NOTICE
+            ]
             kind = "stop" if found else None
             proven = any(event["kind"] != "unproven" for event in found)
             # Only a verdict stops the call. A rendered warning on an allow, and
@@ -552,7 +562,8 @@ def _reads_only(command: str, planted: set[str]) -> bool:
                 elif options and word.startswith("-") and word != "-":
                     if program == "cat" and (
                         re.fullmatch(r"-[AbEenstTuv]+", word)
-                        or word in (
+                        or word
+                        in (
                             "--show-all",
                             "--number-nonblank",
                             "--show-ends",
@@ -592,7 +603,13 @@ def _reads_only(command: str, planted: set[str]) -> bool:
                 ):
                     continue
                 elif options and word in (
-                    "-q", "-v", "-z", "--quiet", "--silent", "--verbose", "--zero-terminated",
+                    "-q",
+                    "-v",
+                    "-z",
+                    "--quiet",
+                    "--silent",
+                    "--verbose",
+                    "--zero-terminated",
                 ):
                     continue
                 elif options and index == 0 and re.fullmatch(r"-[0-9]+", word):
@@ -617,14 +634,21 @@ def _reads_only(command: str, planted: set[str]) -> bool:
                 elif options and word == "--":
                     options = False
                 elif options and word.startswith("-") and word != "-":
-                    if program == "wc" and (re.fullmatch(r"-[clmwL]+", word) or word in (
-                        "--bytes", "--chars", "--lines", "--words", "--max-line-length"
-                    )):
+                    if program == "wc" and (
+                        re.fullmatch(r"-[clmwL]+", word)
+                        or word in ("--bytes", "--chars", "--lines", "--words", "--max-line-length")
+                    ):
                         continue
                     if program == "nl":
                         if word in (
-                            "-i", "-l", "-v", "-w", "--line-increment", "--join-blank-lines",
-                            "--starting-line-number", "--number-width",
+                            "-i",
+                            "-l",
+                            "-v",
+                            "-w",
+                            "--line-increment",
+                            "--join-blank-lines",
+                            "--starting-line-number",
+                            "--number-width",
                         ):
                             number = True
                             continue

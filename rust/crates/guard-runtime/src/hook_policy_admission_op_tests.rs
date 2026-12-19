@@ -7,6 +7,7 @@ fn request(last_error: Option<&str>, streak: u64) -> HookPolicyAdmissionRequestV
         request_id: "request-1".to_owned(),
         last_error: last_error.map(str::to_owned),
         resident_failure_streak: Some(streak),
+        direct_workspace_step: None,
     }
 }
 
@@ -104,6 +105,52 @@ fn standalone_cli_matches_the_resident_posture() {
         .as_str()
         .expect("reason")
         .contains("hol-guard repair"));
+}
+
+#[test]
+fn direct_workspace_wait_retries_and_stops_on_a_current_ack() {
+    let mut wire = serde_json::json!({
+        "schema": "guard-hook-policy-admission-request.v1",
+        "request_id": "request-1",
+        "direct_workspace_step": {
+            "workspace_preparation": {
+                "acknowledged": true, "covered_by_ack": false, "overlay_pending": true
+            },
+            "workspace_convergence": {
+                "closed": false, "can_wait": true, "can_nudge": true, "last_error": null,
+                "resident_failure_streak": 0, "remaining_ms": 400
+            },
+            "remaining_ms": 1000,
+            "after_begin": true
+        }
+    });
+    let evaluate_step = |wire: &Value| {
+        let response = super::cli(&serde_json::to_vec(wire).unwrap()).unwrap();
+        assert_eq!(response["result"]["request_id"], "request-1");
+        response["result"]["workspace_step"].clone()
+    };
+    assert_eq!(
+        evaluate_step(&wire),
+        serde_json::json!({"action": "wait", "wait_ms": 400})
+    );
+    wire["direct_workspace_step"]["after_begin"] = false.into();
+    assert_eq!(
+        evaluate_step(&wire),
+        serde_json::json!({"action": "retry", "wait_ms": 400})
+    );
+    wire["direct_workspace_step"]["workspace_convergence"]["can_nudge"] = false.into();
+    assert_eq!(
+        evaluate_step(&wire),
+        serde_json::json!({"action": "refuse"})
+    );
+    wire["direct_workspace_step"]["workspace_convergence"]["can_nudge"] = true.into();
+    wire["direct_workspace_step"]["remaining_ms"] = 0.into();
+    assert_eq!(
+        evaluate_step(&wire),
+        serde_json::json!({"action": "refuse"})
+    );
+    wire["direct_workspace_step"]["workspace_preparation"]["overlay_pending"] = false.into();
+    assert_eq!(evaluate_step(&wire), serde_json::json!({"action": "ready"}));
 }
 
 #[test]

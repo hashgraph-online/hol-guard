@@ -2381,10 +2381,10 @@
   {
    "verdict": "windows-unsupported",
    "note": "Off Unix a shutdown drain for a publication the live ACK does not attest keeps the earlier stale reply. The peer-ACK hand-off is read from the Unix ACK file and readiness leases; the Windows binding check (policy_store_direct_lane_windows_evidence.rs) has its own ACK records and no peer-ACK reader yet, so this is a known gap, not a proven equivalent.",
-   "file": "rust/crates/guard-runtime/src/hook_direct_evidence_consumer.rs",
-   "item": "fn handed_off( _store: &PolicySnapshotStore, _queue: &crate::hook_direct_evidence::DirectEvidenceQueue, _publication: &str, ) -> Option<Handoff>",
+   "file": "rust/crates/guard-runtime/src/hook_direct_evidence_consumer_handoff.rs",
+   "item": "pub(super) fn handed_off( _store: &PolicySnapshotStore, _queue: &DirectEvidenceQueue, _publication: &str, ) -> Option<Handoff>",
    "cfg": "not(unix)",
-   "body": "05cba9485180"
+   "body": "e04a33c541e9"
   },
   {
    "verdict": "windows-unsupported",
@@ -2635,6 +2635,14 @@
    "body": "4cb3973546d8"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Windows releases process and job handles without a Unix-style wait. Managed child resume clears job kill-on-close, so releasing the handles leaves the resident running.",
+   "file": "rust/crates/guard-runtime/src/managed_resident_start_wait.rs",
+   "item": "fn reap_writer -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "44cb960496ad"
+  },
+  {
    "file": "rust/crates/guard-runtime/src/managed_resident_stop.rs",
    "item": "fn endpoint_is_contained(state: &ResidentState) -> bool",
    "verdict": "windows-permissive",
@@ -2705,6 +2713,14 @@
    "note": "There are no termination signals, so the exit code is the whole status.",
    "cfg": "not(unix)",
    "body": "fe315411eb3b"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Unix ties Chrome to Guard with a debugging pipe, which closes when Guard ends. Windows starts Chrome in a kill-on-close job instead, so it needs no pipe argument and Chrome still ends with Guard.",
+   "file": "rust/crates/guard-runtime/src/mcp_relay_started_browser.rs",
+   "item": "fn chrome_arguments -- cfg! expression",
+   "cfg": "unix",
+   "body": "4de954a2a634"
   },
   {
    "verdict": "posix-primitive",

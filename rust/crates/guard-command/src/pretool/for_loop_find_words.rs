@@ -12,16 +12,25 @@
 //! loop is then judged by the ordinary unroller and proofs, path by path, so
 //! a sensitive file under the tree still reaches its review.
 //!
-//! Only a narrow `find` is read: one start directory, `-type f`, and at most a
-//! `-name` pattern made of literal characters, `*` and `?`, and a
-//! `-maxdepth`. Anything else, a changed `IFS`, an unreadable directory, a
+//! Only a narrow `find` is read: one start directory, `-type f`, at most one
+//! `-name` pattern made of literal characters, `*` and `?` (or a group of
+//! them joined by `-o`), a `-maxdepth`, and a final `-exec grep -l WORD {}`
+//! that keeps the files holding WORD (see `for_loop_find_filters`). Anything
+//! else, a changed `IFS`, an unreadable directory, a
 //! path that is not plain, or more paths than the unroller writes out keeps
 //! the substitution opaque. So does any word that can move the shell to
 //! another directory, anywhere in the command: the walk reads `cwd`, and a
 //! `cd` before the loop, or one a loop body runs before the next pass, would
-//! leave `find` listing a different tree than the one walked here.
+//! leave `find` listing a different tree than the one walked here. The one
+//! exception is a leading `cd DIR &&` whose plain absolute DIR is the working
+//! directory itself: it moves nowhere, so the rest is read as if it were
+//! written alone.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+
+#[path = "for_loop_find_filters.rs"]
+mod filters;
 
 /// The most paths written into one loop, the unroller's own word bound.
 const MAX_PATHS: usize = 32;
@@ -35,6 +44,7 @@ const MAX_DEPTH: usize = 16;
 /// one of them cannot be written out.
 pub(super) fn expand(command: &str, cwd: Option<&str>) -> Option<String> {
     let cwd = Path::new(cwd?);
+    let command = without_cd_to_cwd(command, cwd).unwrap_or(command);
     if !cwd.is_absolute()
         || !command.is_ascii()
         || command.contains("IFS")
@@ -47,7 +57,7 @@ pub(super) fn expand(command: &str, cwd: Option<&str>) -> Option<String> {
     let mut replaced = false;
     while let Some(start) = rest.find("$(find ") {
         let (before, from) = rest.split_at(start);
-        let end = from.find(')')?;
+        let end = filters::substitution_end(from)?;
         let after = &from[end + 1..];
         if !loop_list_opens(&out, before) || !list_ends(after) {
             return None;
@@ -58,14 +68,44 @@ pub(super) fn expand(command: &str, cwd: Option<&str>) -> Option<String> {
         if replaced || !steps_before_leave_tree(loop_opener(before)?) {
             return None;
         }
-        let paths = found_paths(&from["$(find ".len()..end], cwd)?;
-        out.push_str(before);
-        out.push_str(&paths.join(" "));
+        let found = found_paths(&from["$(find ".len()..end], cwd)?;
+        let opener = loop_opener(before)?;
+        out.push_str(opener);
+        // `grep` opens every candidate, not only the files it lists, so its
+        // read of all of them is judged ahead of the loop.
+        if let Some(word) = &found.grep {
+            out.push_str(&format!(
+                "grep -lF {word} {} >/dev/null; ",
+                found.read.join(" ")
+            ));
+        }
+        out.push_str(&before[opener.len()..]);
+        out.push_str(&found.listed.join(" "));
         rest = after;
         replaced = true;
     }
     out.push_str(rest);
     replaced.then_some(out)
+}
+
+/// The rest of `cd DIR && REST` when DIR is a plain absolute path naming the
+/// same directory as `cwd`, so the `cd` leaves the shell where it was.
+///
+/// A `.` or `..` step is refused: the shell's `cd` drops `link/..` by text,
+/// while the path resolution here would follow `link` first, so the two
+/// could name different directories. Without such steps both follow every
+/// link the same way and reach the same directory.
+fn without_cd_to_cwd<'a>(command: &'a str, cwd: &Path) -> Option<&'a str> {
+    let (target, rest) = command.strip_prefix("cd ")?.split_once(" && ")?;
+    let plain_target = target.starts_with('/')
+        && target
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+        && target.split('/').all(|step| step != "." && step != "..");
+    if !plain_target {
+        return None;
+    }
+    (std::fs::canonicalize(target).ok()? == std::fs::canonicalize(cwd).ok()?).then_some(rest)
 }
 
 /// Commands that read the tree, or print, and change nothing in it.
@@ -215,13 +255,26 @@ fn list_ends(after: &str) -> bool {
 
 struct Query {
     start: String,
-    pattern: Option<String>,
+    /// The `-name` patterns, any one of which a name must match; empty
+    /// matches every name.
+    patterns: Vec<String>,
+    /// The word a final `-exec grep -l` keeps files holding.
+    grep: Option<String>,
+    /// The bytes the content filter may still read.
+    read_left: Cell<u64>,
     /// The `-maxdepth` given, if any.
     depth: Option<usize>,
 }
 
 /// The paths `find ARGUMENTS` prints from `cwd`, each a plain word.
-fn found_paths(arguments: &str, cwd: &Path) -> Option<Vec<String>> {
+/// The paths a `find` prints, and every file its filter reads to pick them.
+struct Found {
+    listed: Vec<String>,
+    read: Vec<String>,
+    grep: Option<String>,
+}
+
+fn found_paths(arguments: &str, cwd: &Path) -> Option<Found> {
     let query = query(arguments)?;
     let root = if Path::new(&query.start).is_absolute() {
         PathBuf::from(&query.start)
@@ -233,11 +286,16 @@ fn found_paths(arguments: &str, cwd: &Path) -> Option<Vec<String>> {
     if !std::fs::symlink_metadata(&root).ok()?.file_type().is_dir() {
         return None;
     }
-    let mut paths = Vec::new();
+    let mut found = Found {
+        listed: Vec::new(),
+        read: Vec::new(),
+        grep: query.grep.clone(),
+    };
     let mut budget = MAX_ENTRIES;
-    walk(&root, &query.start, &query, 1, &mut budget, &mut paths)?;
-    paths.sort();
-    (!paths.is_empty()).then_some(paths)
+    walk(&root, &query.start, &query, 1, &mut budget, &mut found)?;
+    found.listed.sort();
+    found.read.sort();
+    (!found.listed.is_empty()).then_some(found)
 }
 
 fn walk(
@@ -246,7 +304,7 @@ fn walk(
     query: &Query,
     depth: usize,
     budget: &mut usize,
-    paths: &mut Vec<String>,
+    found: &mut Found,
 ) -> Option<()> {
     // Below a given `-maxdepth` `find` prints nothing more; a tree deeper
     // than the walk reads with no bound given would leave paths unread.
@@ -259,43 +317,77 @@ fn walk(
         *budget = budget.checked_sub(1)?;
         let entry = entry.ok()?;
         let name = entry.file_name().into_string().ok()?;
+        let kind = entry.file_type().ok()?;
         // `find` matches `?` against one character of the locale, and this
         // matcher against one byte, so a name past ASCII ends the snapshot.
+        // Without `?`, an ASCII pattern matches UTF-8 bytes exactly as it
+        // matches characters, so a file no pattern matches is left out the
+        // way `find` leaves it out.
         if !name.is_ascii() {
-            return None;
-        }
-        let path = format!("{}/{name}", printed.trim_end_matches('/'));
-        let kind = entry.file_type().ok()?;
-        if kind.is_dir() {
-            walk(&entry.path(), &path, query, depth + 1, budget, paths)?;
-        } else if kind.is_file()
-            && query
-                .pattern
-                .as_deref()
-                .is_none_or(|pattern| matches(pattern.as_bytes(), name.as_bytes()))
-        {
-            if !plain(&path) || paths.len() == MAX_PATHS {
+            if kind.is_dir() || !misses_every_pattern(&query.patterns, &name) {
                 return None;
             }
-            paths.push(path);
+            continue;
+        }
+        let path = format!("{}/{name}", printed.trim_end_matches('/'));
+        if kind.is_dir() {
+            walk(&entry.path(), &path, query, depth + 1, budget, found)?;
+        } else if kind.is_file()
+            && (query.patterns.is_empty()
+                || query
+                    .patterns
+                    .iter()
+                    .any(|pattern| matches(pattern.as_bytes(), name.as_bytes())))
+        {
+            if !plain(&path) {
+                return None;
+            }
+            if let Some(word) = &query.grep {
+                if found.read.len() == MAX_PATHS {
+                    return None;
+                }
+                found.read.push(path.clone());
+                if !filters::holds(&entry.path(), word, &query.read_left)? {
+                    continue;
+                }
+            }
+            if found.listed.len() == MAX_PATHS {
+                return None;
+            }
+            found.listed.push(path);
         }
     }
     Some(())
 }
 
-/// `START -type f [-name PATTERN] [-maxdepth N]`, in any order after the
-/// start.
+/// Whether `name` is a file name no pattern can match, judged byte by byte;
+/// only sound when no pattern holds `?` and at least one pattern is given.
+fn misses_every_pattern(patterns: &[String], name: &str) -> bool {
+    !patterns.is_empty()
+        && patterns
+            .iter()
+            .all(|pattern| !pattern.contains('?') && !matches(pattern.as_bytes(), name.as_bytes()))
+}
+
+/// `START -type f [-name PATTERN | \( -name A -o -name B ... \)]
+/// [-maxdepth N]`, in any order after the start, then at most a final
+/// `-exec grep -l WORD {} \;`.
 fn query(arguments: &str) -> Option<Query> {
     let mut words = arguments.split([' ', '\t']).filter(|word| !word.is_empty());
     let start = words.next()?.to_owned();
     if !plain(&start) {
         return None;
     }
-    let (mut typed, mut pattern, mut depth) = (false, None, None);
+    let (mut typed, mut patterns, mut depth, mut grep) = (false, Vec::new(), None, None);
     while let Some(word) = words.next() {
         match word {
             "-type" if !typed && words.next()? == "f" => typed = true,
-            "-name" if pattern.is_none() => pattern = Some(name_pattern(words.next()?)?),
+            "-name" if patterns.is_empty() => patterns.push(name_pattern(words.next()?)?),
+            group if filters::opens_group(group) && patterns.is_empty() => {
+                patterns = filters::name_group(&mut words)?;
+            }
+            // `grep_list` reads to the end, so `-exec` is the last test.
+            "-exec" => grep = Some(filters::grep_list(&mut words)?),
             "-maxdepth" if depth.is_none() => {
                 depth = Some(words.next()?.parse().ok().filter(|n| *n <= MAX_DEPTH)?);
             }
@@ -304,7 +396,9 @@ fn query(arguments: &str) -> Option<Query> {
     }
     typed.then_some(Query {
         start,
-        pattern,
+        patterns,
+        grep,
+        read_left: Cell::new(filters::MAX_READ_BYTES),
         depth,
     })
 }

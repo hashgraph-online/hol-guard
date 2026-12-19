@@ -6,7 +6,11 @@ import pytest
 from codex_plugin_scanner.guard import native_hook_review_pause as pause
 
 
-def test_disposition_decodes_bound_resident_plan(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("deadline", [None, 10.5, 12.0])
+def test_disposition_decodes_bound_resident_plan(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, deadline: float | None
+) -> None:
+    monkeypatch.setattr(pause, "time", SimpleNamespace(monotonic=lambda: 10.0))
     monkeypatch.setattr(
         pause,
         "native_runtime_status",
@@ -18,6 +22,7 @@ def test_disposition_decodes_bound_resident_plan(monkeypatch: pytest.MonkeyPatch
         assert isinstance(request, dict)
         assert "include_reuse_fallback" not in request
         assert kwargs["required_feature"] == pause.FEATURE
+        assert kwargs["deadline_monotonic"] == (min(deadline, 11.0) if deadline is not None else None)
         return {
             "schema": pause.RESULT_SCHEMA,
             "result": {"request_id": request["request_id"], "action": "custom_block"},
@@ -37,7 +42,26 @@ def test_disposition_decodes_bound_resident_plan(monkeypatch: pytest.MonkeyPatch
             "retry_peek": False,
         },
         guard_home=tmp_path,
+        deadline=deadline,
     ) == pause.PausePlan("custom_block")
+
+
+def test_cached_only_plan_skips_resident_request_on_a_cold_runtime(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(pause, "time", SimpleNamespace(monotonic=lambda: 10.0))
+
+    def runtime_status(**kwargs: object) -> object:
+        assert kwargs == {"deadline_monotonic": 10.05, "cached_only": True}
+        return SimpleNamespace(identity=None)
+
+    monkeypatch.setattr(pause, "native_runtime_status", runtime_status)
+    monkeypatch.setattr(pause, "_resident_request", lambda **_: pytest.fail("no verified runtime in cache"))
+
+    with pytest.raises(pause.NativeHookReviewPauseError, match="unavailable"):
+        pause.native_hook_review_pause(
+            {"reuse": "pending"}, guard_home=tmp_path, deadline=10.05, cached_runtime_only=True
+        )
 
 
 def test_malformed_plan_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -75,8 +99,14 @@ def test_malformed_plan_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert failures == [("a" * 64, tmp_path)]
 
 
-def test_expired_plan_does_not_start_a_resident_request(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("expires_during_probe", [False, True])
+def test_expired_plan_does_not_start_a_resident_request(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, expires_during_probe: bool
+) -> None:
     calls: list[object] = []
+    clock = iter([1.0, 2.0] if expires_during_probe else [2.0])
+    monkeypatch.setattr(pause, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    monkeypatch.setattr(pause, "native_runtime_status", lambda **_: SimpleNamespace(identity=object()))
     monkeypatch.setattr(pause, "_resident_request", lambda **kwargs: calls.append(kwargs))
 
     with pytest.raises(pause.NativeHookReviewPauseError, match="unavailable"):
@@ -93,7 +123,7 @@ def test_expired_plan_does_not_start_a_resident_request(monkeypatch: pytest.Monk
                 "retry_peek": True,
             },
             guard_home=tmp_path,
-            deadline=0.0,
+            deadline=2.0,
         )
     assert calls == []
 

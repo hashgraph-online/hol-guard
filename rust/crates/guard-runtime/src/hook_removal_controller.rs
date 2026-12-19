@@ -12,6 +12,10 @@ use super::progress::{
 };
 use super::{absolute, invalid};
 
+#[path = "hook_removal_controller_report.rs"]
+mod report;
+use report::{display_report, display_unconfirmed_report};
+
 pub(crate) const FEATURE: &str = "native-hook-removal-controller-v1";
 const TARGET_TIMEOUT: Duration = Duration::from_secs(60);
 const TARGET_LOST: &str = "native hook removal result unavailable";
@@ -107,8 +111,21 @@ impl Controller {
                 interrupted_workflow: recover,
                 transport_error: TARGET_LOST.to_owned(),
             };
-            let report = receipt::interrupted(&interrupted)
-                .or_else(|_| self.read_only_report(workflow, Some(TARGET_LOST)))?;
+            let report = match receipt::observe_interrupted(&interrupted) {
+                Ok(receipt::InterruptedReport::Observed(report)) => {
+                    display_unconfirmed_report(report.clone(), Some(&report))
+                }
+                Ok(receipt::InterruptedReport::Finalizer(report)) => {
+                    // This result did not observe a receipt for the unanswered
+                    // target. Keep backup proof within the same known prefix.
+                    let verified = self.read_only_report(workflow, Some(TARGET_LOST)).ok();
+                    display_unconfirmed_report(report, verified.as_ref())
+                }
+                Err(_) => {
+                    let report = self.read_only_report(workflow, Some(TARGET_LOST))?;
+                    display_unconfirmed_report(report.clone(), Some(&report))
+                }
+            };
             return Ok(json!({"report": report}));
         }
         let finished = FinishWorkflow {
@@ -121,8 +138,13 @@ impl Controller {
             verify_report: false,
         };
         match finish(&finished) {
-            Ok(report) => Ok(json!({"report": report, "completed_workflow": workflow})),
-            Err(_) => Ok(json!({"report": self.read_only_report(workflow, None)?})),
+            Ok(report) => {
+                Ok(json!({"report": display_report(report), "completed_workflow": workflow}))
+            }
+            Err(_) => {
+                let report = self.read_only_report(workflow, None)?;
+                Ok(json!({"report": display_unconfirmed_report(report.clone(), Some(&report))}))
+            }
         }
     }
 
@@ -133,14 +155,19 @@ impl Controller {
         if self.transport.is_some() {
             return Err(invalid());
         }
-        let mut workflow = self.workflow.clone();
+        let workflow = self.acknowledged_prefix(self.workflow.clone());
+        let report = self.read_only_report(workflow, Some(TARGET_LOST))?;
+        Ok(json!({"report": display_unconfirmed_report(report.clone(), Some(&report))}))
+    }
+
+    fn acknowledged_prefix(&self, mut workflow: Progress) -> Progress {
         while workflow.next_harness().is_some() {
             let Ok(next) = receipt::acknowledged_successor(&self.receipt_request(&workflow)) else {
                 break;
             };
             workflow = next;
         }
-        Ok(json!({"report": self.read_only_report(workflow, Some(TARGET_LOST))?}))
+        workflow
     }
 
     fn receipt_request(&self, workflow: &Progress) -> receipt::RecoverWorkflow {
@@ -179,6 +206,15 @@ mod tests {
 
     #[test]
     fn interrupted_controller_keeps_confirmed_backups_without_dispatching_the_tail() {
+        assert_interrupted_controller("codex");
+    }
+
+    #[test]
+    fn interrupted_controller_confirms_the_backup_from_a_lost_first_reply() {
+        assert_interrupted_controller("claude-code");
+    }
+
+    fn assert_interrupted_controller(lost_harness: &str) {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
         let guard = temp.path().join("guard");
@@ -204,6 +240,14 @@ mod tests {
         }))
         .unwrap();
 
+        let before = controller.recover().unwrap();
+        assert_eq!(before["report"]["outcome_unconfirmed"], true);
+        assert_eq!(before["report"]["backup_dir"], Value::Null);
+        assert_eq!(
+            before["report"]["possible_backup_dir"],
+            json!(guard.join("backups").join("hook-removal-20261217T000000Z"))
+        );
+
         let mut dispatched = Vec::new();
         let result = controller
             .drive(|harness, workflow| {
@@ -217,26 +261,47 @@ mod tests {
                     "adapter_error": "fixture adapter unavailable",
                 }))?;
                 assert_eq!(answer["next_harness"], if harness == "claude-code" { "codex" } else { "cursor" });
-                if harness == "codex" {
+                if harness == lost_harness {
                     return Err(TARGET_LOST.to_owned());
                 }
                 Ok(answer)
             })
             .unwrap();
-        assert_eq!(dispatched, ["claude-code", "codex"]);
+        let lost_index = if lost_harness == "codex" { 1 } else { 0 };
+        assert!(dispatched
+            .iter()
+            .map(String::as_str)
+            .eq(["claude-code", "codex"].into_iter().take(lost_index + 1)));
         assert!(result.get("completed_workflow").is_none());
         let report = &result["report"];
         assert_eq!(report["status"], "partial");
+        assert_eq!(report["outcome_unconfirmed"], true);
+        assert_eq!(report["possible_backup_dir"], Value::Null);
+        for key in ["removed_hook_count", "affected_harness_count", "remaining"] {
+            assert_eq!(report[key], Value::Null);
+        }
         assert_eq!(
-            report["harnesses"][1]["adapter_error"],
+            report["harnesses"][lost_index]["adapter_error"],
             "fixture adapter unavailable"
         );
-        assert_eq!(report["harnesses"][2]["adapter_uninstall"], "skipped");
+        assert_eq!(
+            report["harnesses"][lost_index + 1]["adapter_uninstall"],
+            "skipped"
+        );
         let backup = report["backups"][0]["backup_path"].as_str().unwrap();
         assert_eq!(fs::read_to_string(backup).unwrap(), original);
         let recovered = controller.recover().unwrap();
+        assert_eq!(recovered["report"]["outcome_unconfirmed"], true);
+        assert_eq!(recovered["report"]["backup_dir"], report["backup_dir"]);
+        assert_eq!(recovered["report"]["possible_backup_dir"], Value::Null);
+        for key in ["removed_hook_count", "affected_harness_count", "remaining"] {
+            assert_eq!(recovered["report"][key], Value::Null);
+        }
         assert_eq!(recovered["report"]["backups"], report["backups"]);
-        assert_eq!(recovered["report"]["harnesses"][1], report["harnesses"][1]);
+        assert_eq!(
+            recovered["report"]["harnesses"][lost_index],
+            report["harnesses"][lost_index]
+        );
         assert_eq!(fs::read_to_string(backup).unwrap(), original);
     }
 }

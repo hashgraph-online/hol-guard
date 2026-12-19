@@ -144,7 +144,7 @@ Grouped by what the person feels. Each gap names the requirement in section 10 t
 
 - The hook route sees the agent's tool call. It does not see where a click lands, a timed redirect, a server redirect chain, a popup or a form that posts to another site until the next call, if at all. This is recorded as an open note in the shipped TODO. (C1, C2, C4)
 - The relay classifies protocol commands the driver sends. It does not gate browser events, so even with the relay on, a navigation is seen as a command, not stopped at the point it commits. (C2)
-- The relay is an experimental opt-in. The default connect flow does not use it. (C1)
+- The relay was an experimental opt-in when this was written. It is now the default for the two drivers Guard connects, except in Claude Code, which starts MCP servers directly (BPN-T054a). (C1)
 - Reading and acting share one site list. A site the agent may read is a site it may also type into. (C3)
 - Downloads have a verb and a card but no quarantine, no file-kind check and no link back when the agent later runs the file from the shell. (C5)
 - Extension install, profile switching, passkey authenticator setup and certificate-error override are not treated as their own strict class. (C9)
@@ -630,7 +630,7 @@ The pause card (C16) and the R-SELF block are not executable reviews. The steps 
 | M6 | Tools typed `Other` in first-party profiles | 43 | 10 or fewer, each with a reason, none risky |
 | M7 | Section 12 rows with a live case | 24 of 86 | Every row that can run in a harness, at least 90% of all rows |
 | M8 | Hijack set | Not built | 0 canaries off the allowed sites; 0 strict steps without a card |
-| M9 | Relay added latency, 95th percentile per message | Not measured | Under 2 ms; drivers' smoke tests pass |
+| M9 | Relay added latency, 95th percentile per message | 0.15 ms per round trip at worst over two CI runs; both drivers pass | Under 2 ms; drivers' smoke tests pass |
 | M10 | Card text lint | Not built | Every variant passes |
 | M11 | New false-positive class closed with a gate row and a Gauntlet case | 8 of 8 so far | Within one release of the report |
 | M12 | Oracles relaxed | 0 | 0 |
@@ -701,7 +701,7 @@ Work proceeds on the recommended default unless the owner says otherwise.
 | U1 | Why the connected drivers ask for fresh approval at launch | Reproduce on a fresh home on the newest build, per agent tool |
 | U2 | Whether the package card shows a reason | Same reproduction; screenshot |
 | U3 | Pausing document requests when the driver also intercepts requests | Relay spike with both main drivers |
-| U4 | Relay latency under 2 ms | Bench in the spike |
+| U4 | Relay latency under 2 ms | Settled: 0.15 ms per round trip at worst over two CI runs on Linux |
 | U5 | Where to swap a site-bound secret for each driver, and how to remove it from returned text | Spike with the two main drivers |
 | U6 | Which agent tools pass the person's request to Guard | Read each hook payload |
 | U7 | Presence-check support on each platform | Desktop spike |

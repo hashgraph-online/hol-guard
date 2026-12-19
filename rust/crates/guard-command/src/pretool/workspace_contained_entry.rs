@@ -12,9 +12,15 @@
 //! * effects the sandbox cannot undo: removing the workspace, losing work
 //!   Git does not hold, a destructive Git verb, a rule whose risk the
 //!   sandbox does not bound;
+//! * Guard's own state, programs and controls, which stay a review so an
+//!   agent never reaches them silently;
 //! * text that is already disclosure: a literal secret or a printed
 //!   identification number lands in the transcript whether or not it runs;
 //! * a hook switched off or a commit that needs the user's keyring;
+//! * an existing file named like a credential store, such as
+//!   `brand-github-token.txt`. The sandbox withholds only the fixed secret
+//!   class by path, so it would hand such a file's contents back where the
+//!   read review holds it;
 //! * package installs and one-shot executions, which supply-chain admission
 //!   owns;
 //! * network clients and privilege escalation. Both would only fail in the
@@ -112,6 +118,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             &workspace,
             call.context.home_dir.map(Path::new),
         )
+        || super::credential_names::names_credential_path(model, Path::new(cwd))
         || removal::destroys_workspace(result, model, &workspace)
         || removal::loses_work(result, model, call.context, call.execution_environment)
         || find_delete::leaves_workspace(model, Path::new(cwd), &workspace)
@@ -274,7 +281,10 @@ pub(crate) fn text_keeps_review(
     home: Option<&Path>,
 ) -> bool {
     let text = command_text.unwrap_or(&model.normalized_text);
-    super::super::literal_secrets::holds_literal_secret(&model.normalized_text)
+    // Guard's own state and controls keep their review: an agent must never
+    // reach them silently, even where the sandbox would deny the write.
+    super::super::reaches_guard(model)
+        || super::super::literal_secrets::holds_literal_secret(&model.normalized_text)
         || super::super::literal_secrets::holds_literal_secret(text)
         || super::super::literal_ssn_echo::echoes_ssn(&model.normalized_text)
         || super::super::hook_neutering::neuters_git_hooks(&model.normalized_text)

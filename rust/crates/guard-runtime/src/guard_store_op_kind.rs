@@ -295,6 +295,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "forget_review_rejection_counts"
         | "record_command_activity"
         | "probe_command_activity_persistence"
+        | "probe_command_activity_repair"
         | "transition_command_activity"
         | "record_command_activity_persistence_failure"
         | "record_command_activity_observation_conflict"

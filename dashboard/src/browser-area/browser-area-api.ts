@@ -1,4 +1,5 @@
 import { fetchBrowserProtectionApi } from "../guard-api";
+import { normalizeConnections, type BrowserConnectionRow } from "./browser-area-connections";
 
 /** Mirrors the `profile_mode` text of `/v1/browser/sessions`. */
 export type BrowserProfileMode = "isolated" | "dedicated" | "remote-debugging" | "shared" | "unknown";
@@ -265,25 +266,42 @@ export type BrowserAreaData = {
   expiredAsks: BrowserExpiredAsk[];
   /** Why the expired asks could not be read, or null. A Core without the route lists nothing. */
   expiredAsksError: string | null;
+  connections: BrowserConnectionRow[];
+  /** Why the connected drivers could not be read, or null. */
+  connectionsError: string | null;
 };
 
-/** Read the expired asks. Only a Core without the route (404) answers an empty list. */
-async function getExpiredAsks(): Promise<{ payload: unknown; error: string | null }> {
+/** Read a list newer than the page's other ones. Only a Core without the route (404) answers an empty list. */
+async function getOptional(path: string): Promise<{ present: boolean; payload: unknown; error: string | null }> {
   try {
-    return { payload: await get("/v1/browser/asks/expired"), error: null };
+    return { present: true, payload: await get(path), error: null };
   } catch (failure: unknown) {
-    if (failure instanceof BrowserProtectionApiError && failure.status === 404) return { payload: null, error: null };
-    return { payload: null, error: failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed" };
+    if (failure instanceof BrowserProtectionApiError && failure.status === 404) {
+      return { present: false, payload: null, error: null };
+    }
+    return { present: false, payload: null, error: failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed" };
+  }
+}
+
+/** The connected drivers. A list this page cannot read never hides the rest of the page. */
+async function getConnections(): Promise<Pick<BrowserAreaData, "connections" | "connectionsError">> {
+  const { present, payload, error } = await getOptional("/v1/browser/drivers/connections");
+  if (!present) return { connections: [], connectionsError: error };
+  try {
+    return { connections: normalizeConnections(payload), connectionsError: null };
+  } catch {
+    return { connections: [], connectionsError: "browser_answer_invalid" };
   }
 }
 
 export async function fetchBrowserArea(): Promise<BrowserAreaData> {
-  const [sessions, grants, sites, drivers, expiredAsks] = await Promise.all([
+  const [sessions, grants, sites, drivers, expiredAsks, connected] = await Promise.all([
     get("/v1/browser/sessions"),
     get("/v1/browser/grants"),
     get("/v1/browser/sites"),
     get("/v1/browser/drivers"),
-    getExpiredAsks(),
+    getOptional("/v1/browser/asks/expired"),
+    getConnections(),
   ]);
   return {
     sessions: normalizeSessions(sessions),
@@ -293,6 +311,7 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
     promptCounts: normalizePromptCounts(sites),
     expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
     expiredAsksError: expiredAsks.error,
+    ...connected,
   };
 }
 

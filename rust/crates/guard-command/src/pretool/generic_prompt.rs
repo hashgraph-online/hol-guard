@@ -62,7 +62,11 @@ fn referential_access_pattern() -> &'static Regex {
 fn prompt_requests_secret(value: &str) -> bool {
     static VALUE_REQUEST: OnceLock<Regex> = OnceLock::new();
     static CLAUSE_BREAK: OnceLock<Regex> = OnceLock::new();
-    let lowered = mask_credential_categories(&value.to_ascii_lowercase().replace('\\', "/"));
+    // A whole environment handed to a child process is judged on the raw
+    // text, where an escaped quote and a path ending in a slash differ.
+    let lowered = value.to_ascii_lowercase();
+    let lowered = crate::environment_child_call::without_child_environment(&lowered);
+    let lowered = mask_credential_categories(&lowered.replace('\\', "/"));
     // A named, non-credential environment variable (`os.environ['PAGER']`)
     // is no secret; `os.environ` alone, a dump and a credential name still
     // count. Names are judged whole, before credential words are cut out, so

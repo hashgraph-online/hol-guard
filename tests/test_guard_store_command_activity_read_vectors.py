@@ -18,10 +18,10 @@ from typing import Any
 
 import pytest
 
+from ci.command_activity_wire import shadow_wire
 from codex_plugin_scanner.guard import store_review_event_outbox
 from codex_plugin_scanner.guard.native_guard_store import _raise_for_code
 from codex_plugin_scanner.guard.store import GuardStore
-from codex_plugin_scanner.guard.store_command_activity_wire import shadow_wire
 from tests import guard_command_activity_diagnostics_shim, guard_command_activity_read_shims, native_store_shims
 
 # pyright: reportAny=false, reportPrivateUsage=false, reportUnknownMemberType=false

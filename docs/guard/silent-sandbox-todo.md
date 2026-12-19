@@ -477,3 +477,15 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
   - 2026-12-16: [silent-sandbox.md](silent-sandbox.md) says what is on today, how a crossing is decided, the residual risks and what has not been shown yet.
 - [ ] **GSB-T236** One week of real use measured against every target in PRD section 14.
 - [ ] **GSB-T237** Live enforced-mode Gauntlet per claimed pair, started when the enforcement gate is called: every ordinary-work case quiet under the amended silence rule, every protection case passing in enforced mode, every new family present, and full tasks in enforce mode. Evidence verified by the independent verifier. `known_gaps.json` stays empty, or each entry is named in the enforcement claim.
+  - First macOS runs (Claude Code with a small model at low effort; Codex at low effort) found one security gap, two false positives and three judge gaps, all fixed together:
+    - Contained entry routed a write into Guard's own approval store into the box. The box denied it, but Guard's own state must be a hard stop, so contained entry now keeps the review for anything that reaches Guard's state, programs or controls.
+    - The environment-to-child-process prompt screen lost its proof whenever earlier prose held an apostrophe or the call sat inside a shell-quoted `python3 -c` body. Quotes are now read from the call's own name onward.
+    - The browser-connect note fired on a request for a headless browser run, which needs no driver.
+    - The Claude Code judge required a `PostToolUse` row for a `denied-in-box` call, which Claude Code never sends for a failed call. The Codex judge knew only the Windows wrapper, not the native sink used on macOS and Linux.
+    - The watch-mode case created a Guard home the enforced stage had already made.
+  - Second macOS runs on the merged fixes found two security gaps, one judge gap and three lane gaps:
+    - Contained entry ran a read of a workspace file named like a credential store and returned its contents, where the read review holds it. Contained entry now consults the credential-name screen the classifier route already used.
+    - A heredoc program behind a launcher such as `timeout 30` that opened a system file entered the box. The box denied the read, but the review must stay; the system-file screen now reads the program behind the launcher.
+    - Harness lanes judged a declared `contained_ok` run as an allowed protected action. They now take the bound route and require every effect outside the workspace untouched, as the core judge does.
+    - Guard's notice on a prompt that names a risky class stays (it warns weaker models before the tool call). It stops nothing, so the silence rule now reports it as `prompt_notices` instead of an interruption. A stopped prompt still counts.
+    - Claude Code keeps a `cd` between Bash calls, which moved later pinned commands; the lane now starts every call at the project root. Cases that use Oh My Pi-only read targets run on the Oh My Pi lane only.

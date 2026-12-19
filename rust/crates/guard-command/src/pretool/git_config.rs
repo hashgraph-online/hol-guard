@@ -712,6 +712,7 @@ fn probe(
         .flatten()
         .filter(|_| !super::git_hash_object::filters_disabled(&remaining[1..]));
     let filtered = matches!(operation, "status" | "diff-files")
+        || (operation == "apply" && remaining[1..].iter().any(|arg| arg == "--check"))
         || (matches!(operation, "diff" | "diff-index")
             && filters::reads_working_tree(operation, &remaining[1..]))
         || super::git_history_reads::cleans_working_tree(operation, &remaining[1..])
@@ -729,7 +730,11 @@ fn probe(
             execution_environment,
             deadline,
             hashed.as_deref().unwrap_or_default(),
-            operation == "status",
+            match operation {
+                "status" => filters::Scope::Status,
+                "apply" => filters::Scope::Patch,
+                _ => filters::Scope::Ordinary,
+            },
             diff_tracked::tracked_only(operation, &remaining[1..]).as_deref(),
         )?;
     // A child told to page with no program of its own reads `core.pager`

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { enrollmentRef, readSwarm } from "./swarm/api";
-import { listOwnedAgents, NetworkAlphaAccessRequired, NetworkConsentRequired, type OwnedPage } from "./network-enrollment-api";
+import { listOwnedAgents, NetworkAccessError, NetworkConsentRequired, type OwnedPage } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
 import { ambiguousLabels } from "./network-choice-labels";
 
@@ -66,7 +66,7 @@ export function useAgentPicker(active: boolean, refresh: number, setName: (value
     }).catch(reason => {
       if (!current) return;
       setLookupFailed(true);
-      if (reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired) failure(reason);
+      if (reason instanceof NetworkConsentRequired || reason instanceof NetworkAccessError) failure(reason);
       else setError(lookupError);
     });
     return () => { current = false; };

@@ -50,6 +50,22 @@ fn drain_health_accepts_a_healthy_wal_without_another_open_connection() {
 }
 
 #[test]
+fn drain_health_accepts_first_read_of_a_closed_wal_store() {
+    let (_dir, root) = tempdir();
+    let database = root.join("guard.db");
+    healthy_store(&database);
+    let writer = Connection::open(&database).unwrap();
+    writer.execute_batch("pragma journal_mode=WAL;").unwrap();
+    drop(writer);
+    assert!(!suffixed(&database, "-wal").exists());
+    assert!(!suffixed(&database, "-shm").exists());
+    assert_eq!(
+        observe_store_health(&database, Instant::now() + WAIT),
+        ObservedStoreHealth::Healthy
+    );
+}
+
+#[test]
 fn drain_health_distinguishes_in_place_shm_updates_from_replacement() {
     let (_dir, root) = tempdir();
     let database = root.join("guard.db");
@@ -151,6 +167,110 @@ fn quarantine_requires_the_storage_gate_and_stable_corruption() {
         "wal"
     );
     assert_eq!(fs::read(&destination).unwrap(), b"not a SQLite database");
+}
+
+#[test]
+fn a_fresh_replacement_is_created_and_published_by_the_recovery_command() {
+    use crate::hook_evidence_store_gate::hold_storage_gate;
+
+    let (_dir, root) = tempdir();
+    let store = root.join("guard.db");
+    let corrupt = b"not a SQLite database";
+    fs::write(&store, corrupt).unwrap();
+    drop(hold_storage_gate(&root, WAIT).unwrap());
+    let scratch = tempfile::Builder::new()
+        .prefix("sqlite-recovery-")
+        .tempdir_in(&root)
+        .unwrap();
+    let staged = scratch.path().join("guard.db");
+    assert!(super::recovery_schema::stage(&root, &store).is_err());
+    fs::write(&staged, b"existing scratch").unwrap();
+    assert!(super::recovery_schema::stage(&root, &staged).is_err());
+    assert_eq!(fs::read(&staged).unwrap(), b"existing scratch");
+    fs::remove_file(&staged).unwrap();
+    let stamp = super::stamp(&store).unwrap();
+    let request = json!({
+        "schema": "sqlite-store-probe.v1",
+        "op": "quarantine_fresh",
+        "path": text(&store),
+        "guard_home": text(&root),
+        "quarantine_id": "fresh",
+        "staged": text(&staged),
+        "expected_stamp": &stamp[..4],
+        "wait_seconds": 5,
+    });
+    assert_eq!(answer(&request)["status"], "reinitialized");
+    assert_eq!(
+        fs::read(root.join("guard.db.corrupt-fresh")).unwrap(),
+        corrupt
+    );
+    let connection = Connection::open(&store).unwrap();
+    let installation: String = connection
+        .query_row("select installation_id from guard_devices", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(installation.len(), 32);
+    assert_eq!(&installation[12..13], "4");
+    assert!(matches!(
+        installation.as_bytes()[16],
+        b'8' | b'9' | b'a' | b'b'
+    ));
+    assert_eq!(
+        connection
+            .query_row("pragma auto_vacuum", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    assert!(!staged.exists());
+    assert!(scratch.path().is_dir());
+}
+
+#[test]
+fn the_evidence_writer_recovers_only_a_proven_store_failure() {
+    use crate::hook_evidence_store_gate::hold_storage_gate;
+
+    let (_dir, root) = tempdir();
+    let store = root.join("guard.db");
+    let corrupt = b"not a SQLite database";
+    fs::write(&store, corrupt).unwrap();
+    let key = super::evidence_store_key(&store).unwrap().unwrap();
+    let recover = |code| super::recover_evidence_store(&root, code, &key, Duration::from_secs(5));
+    assert!(!recover("native_guard_store_sqlite_corrupt"));
+    assert_eq!(fs::read(&store).unwrap(), corrupt);
+    drop(hold_storage_gate(&root, WAIT).unwrap());
+    assert!(!recover("native_guard_store_busy"));
+    assert_eq!(fs::read(&store).unwrap(), corrupt);
+    assert!(recover("native_guard_store_sqlite_corrupt"));
+    // A lost response can be retried against the old key when the recovery
+    // receipt binds it to the installed healthy replacement.
+    assert!(recover("native_guard_store_sqlite_io"));
+    let healthy_key = super::evidence_store_key(&store).unwrap().unwrap();
+    assert!(super::recover_evidence_store(
+        &root,
+        "native_guard_store_sqlite_io",
+        &healthy_key,
+        Duration::from_secs(5),
+    ));
+    assert_eq!(
+        bounded_probe(&store, Instant::now() + WAIT, WAIT),
+        State::Healthy
+    );
+
+    let names: Vec<_> = fs::read_dir(&root)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(!names
+        .iter()
+        .any(|name| name.starts_with("sqlite-recovery-")));
+    let quarantined = names
+        .iter()
+        .find(|name| name.starts_with("guard.db.corrupt-") && !name.ends_with(".json"))
+        .unwrap();
+    assert_eq!(fs::read(root.join(quarantined)).unwrap(), corrupt);
+    assert!(root.join(format!("{quarantined}.forensics.json")).is_file());
 }
 
 #[test]

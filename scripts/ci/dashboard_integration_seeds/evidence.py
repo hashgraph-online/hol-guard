@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from ci.command_activity_wire import evidence_wire
 from codex_plugin_scanner.guard.models import GuardReceipt
 from codex_plugin_scanner.guard.runtime.actions import GuardActionEnvelope
 from codex_plugin_scanner.guard.runtime.command_activity_contract import (
@@ -37,7 +38,6 @@ from codex_plugin_scanner.guard.runtime.command_activity_contract import (
 )
 from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind
 from codex_plugin_scanner.guard.runtime.extension_evidence import EvidenceSeverity, ExtensionRuleIdentity
-from codex_plugin_scanner.guard.store_command_activity_wire import evidence_wire
 
 from . import SeedContext
 
