@@ -96,8 +96,14 @@ impl DirectWorkspaceStep {
         {
             return Err("hook_workspace_convergence_payload_invalid".to_owned());
         }
-        let remaining = Duration::from_millis(self.remaining_ms.min(progress.remaining_ms))
-            .min(MAX_PUBLICATION_WAIT);
+        // A direct publisher without a retry nudge uses one condition wait
+        // for the whole remaining budget. It can still report an ACK on return.
+        let remaining = if self.after_begin || progress.can_nudge {
+            Duration::from_millis(self.remaining_ms.min(progress.remaining_ms))
+                .min(MAX_PUBLICATION_WAIT)
+        } else {
+            Duration::ZERO
+        };
         let step = select(
             &self.workspace_preparation,
             progress,

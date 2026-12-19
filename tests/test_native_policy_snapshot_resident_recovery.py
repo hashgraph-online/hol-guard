@@ -295,6 +295,9 @@ def test_waiting_hook_does_not_sit_out_the_publisher_backoff(tmp_path: Path, mon
     # Without a nudge the publisher backs off for five seconds after the first
     # failure, longer than the hook is willing to wait.
     publisher, calls = _publisher_with_flaky_resident(tmp_path, monkeypatch, failures=2, poll_interval_seconds=5.0)
+    # The injected resident supplies the ACK. Keep its fixture independent of
+    # verifier provisioning and resident startup when measuring retry backoff.
+    monkeypatch.setattr(publisher, "_provision_verifier_key", lambda: None)
     worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=publisher.store)
     started = time.monotonic()
     try:

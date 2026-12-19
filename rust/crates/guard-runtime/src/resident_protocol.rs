@@ -91,7 +91,6 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         crate::mcp_relay_servers::MCP_RELAY_SERVER_REPORT_FEATURE.into(),
         "hook-envelope-v2".into(),
         "hook-harness-response-v1".into(),
-        // The edge checks its own result and receipt before it answers.
         "edge-self-check-v1".into(),
         // The result and receipt echo the request ID from the envelope.
         crate::edge::REQUEST_BINDING_FEATURE.into(),

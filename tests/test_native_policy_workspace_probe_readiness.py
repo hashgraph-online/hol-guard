@@ -123,6 +123,31 @@ def test_overlay_baseline_changes_invalidate_the_hint_timeout_fallback(
         publisher.close()
 
 
+@pytest.mark.parametrize("fresh_coverage", [True, False])
+def test_direct_binding_rechecks_coverage_before_the_first_overlay_sample(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fresh_coverage: bool
+) -> None:
+    publisher, _resident, existing = _published(tmp_path, monkeypatch)
+    workspace = existing / "candidate"
+    workspace.mkdir()
+    registration_probe = _coverage_hint(workspace, monkeypatch)
+    answers = iter([_COVERAGE_BASES, _COVERAGE_BASES if fresh_coverage else frozenset()])
+    monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_args: next(answers))
+    try:
+        assert publisher.register_workspace(workspace, registration_probe=registration_probe)
+        assert publisher._input_fingerprint is None
+        assert publisher.workspace_admissible_without_overlay(workspace)
+        assert publisher.current_covered_workspace_binding(workspace) is None
+        if not fresh_coverage:
+            _overlay(workspace)
+
+        binding = publisher.current_covered_workspace_binding(workspace, probe_deadline=time.monotonic() + 1.0)
+        assert binding == (publisher.current_snapshot_binding() if fresh_coverage else None)
+        assert publisher.current_covered_workspace_binding(workspace) is None
+    finally:
+        publisher.close()
+
+
 def test_expired_hook_deadline_skips_overlay_probes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     publisher, worker, existing = _subdirectory_worker(tmp_path, monkeypatch)
     nested = existing / "src"

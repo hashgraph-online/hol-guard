@@ -252,17 +252,20 @@ def prepare_workspace_policy(
         if deadline is not None:
             readiness_deadline = min(readiness_deadline, deadline)
         ready = converge_direct_workspace(
-            guard_home,
             readiness_deadline,
             lambda step: workspace_readiness_step(
                 worker, workspace, step, deadline=readiness_deadline, include_proof=for_readiness, allow_late_ready=True
             ),
         )
         if ready is not None:
-            if not ready:
-                return None
+            # An ACK already established under this publisher remains usable
+            # if the planner misses its deadline. Only a ready plan permits a
+            # fresh coverage probe for a workspace without established coverage.
             return observed_workspace_policy_binding(
-                worker.policy_snapshot_publisher, workspace, include_proof=for_readiness
+                worker.policy_snapshot_publisher,
+                workspace,
+                include_proof=for_readiness,
+                probe_deadline=readiness_deadline if ready else None,
             )
 
     covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
@@ -380,16 +383,20 @@ def workspace_readiness_step(
 
 
 def observed_workspace_policy_binding(
-    publisher: object, workspace: Path | None, *, include_proof: bool = False
+    publisher: object, workspace: Path | None, *, include_proof: bool = False, probe_deadline: float | None = None
 ) -> dict[str, object] | None:
-    """Re-read current ACK coverage without registering or waiting."""
+    """Re-read current ACK coverage without registering or waiting for publication."""
 
     if workspace is None:
         current_binding = getattr(publisher, "current_snapshot_binding", None)
         binding = current_binding() if callable(current_binding) else None
     else:
         current_binding = getattr(publisher, "current_covered_workspace_binding", None)
-        kwargs = {"include_proof": True} if include_proof else {}
+        kwargs: dict[str, object] = {}
+        if include_proof:
+            kwargs["include_proof"] = True
+        if probe_deadline is not None:
+            kwargs["probe_deadline"] = probe_deadline
         binding = current_binding(workspace, **kwargs) if callable(current_binding) else None
     return binding if isinstance(binding, dict) else None
 

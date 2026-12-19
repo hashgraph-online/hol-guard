@@ -138,6 +138,12 @@ fn direct_workspace_wait_retries_and_stops_on_a_current_ack() {
         evaluate_step(&wire),
         serde_json::json!({"action": "retry", "wait_ms": 400})
     );
+    wire["direct_workspace_step"]["workspace_convergence"]["can_nudge"] = false.into();
+    assert_eq!(
+        evaluate_step(&wire),
+        serde_json::json!({"action": "refuse"})
+    );
+    wire["direct_workspace_step"]["workspace_convergence"]["can_nudge"] = true.into();
     wire["direct_workspace_step"]["remaining_ms"] = 0.into();
     assert_eq!(
         evaluate_step(&wire),

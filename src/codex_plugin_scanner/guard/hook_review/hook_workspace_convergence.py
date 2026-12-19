@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from pathlib import Path
 from uuid import uuid4
 
 from ..mdm.runtime_request import runtime_answer
-from ..native_execution import _resident_request
 from ..native_runtime import native_runtime_status
 
 _FEATURE = "hook-workspace-direct-convergence-v1"
@@ -17,7 +15,6 @@ _PROBE_BUDGET = 0.15
 
 
 def converge_direct_workspace(
-    guard_home: Path,
     deadline: float,
     observe: Callable[[dict[str, object]], dict[str, object]],
 ) -> bool | None:
@@ -31,11 +28,8 @@ def converge_direct_workspace(
         observation = observe(step)
         after_begin = step["action"] == "begin"
         started = time.monotonic()
-        # The final observation can report an already acknowledged workspace
-        # at the wait boundary. The extra operation cannot authorize a wait.
-        probe_deadline = started + _PROBE_BUDGET
-        if started < deadline:
-            probe_deadline = min(deadline, probe_deadline)
+        # A bounded planner reply may confirm an ACK at the wait boundary.
+        # The original deadline still governs all registration and waits.
         request_id = uuid4().hex
         request = {
             "schema": "guard-hook-policy-admission-request.v1",
@@ -47,26 +41,11 @@ def converge_direct_workspace(
                 "after_begin": after_begin,
             },
         }
-        timeout = min(0.05, probe_deadline - time.monotonic())
-        response = (
-            _resident_request(
-                operation="hook_policy_admission",
-                request=request,
-                guard_home=guard_home,
-                timeout_seconds=timeout,
-                required_feature=_FEATURE,
-                response_schema=_RESULT_SCHEMA,
-                status=status,
-                record_resilience=False,
-                diagnostic=True,
-            )
-            if timeout > 0
-            else None
+        # Publication may be waiting for a busy resident. This pure planning
+        # command runs independently of the resident stream and its backoff.
+        response = runtime_answer(
+            _FEATURE, "hook-policy-admission", request, output_limit=64 * 1024, deadline=started + _PROBE_BUDGET
         )
-        if response is None:
-            response = runtime_answer(
-                _FEATURE, "hook-policy-admission", request, output_limit=64 * 1024, deadline=probe_deadline
-            )
         result = response.get("result") if response is not None and response.get("schema") == _RESULT_SCHEMA else None
         plan = (
             result.get("workspace_step")

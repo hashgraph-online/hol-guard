@@ -220,20 +220,37 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             return candidate in publisher._pending_workspace_paths
 
     def current_covered_workspace_binding(
-        self, workspace: Path, *, include_proof: bool = False
+        self, workspace: Path, *, include_proof: bool = False, probe_deadline: float | None = None
     ) -> dict[str, object] | None:
-        """Read the current ACK using only the publisher's established coverage."""
+        """Read the current ACK, optionally probing a deferred workspace within budget."""
 
         publisher = cast("NativePolicySnapshotPublisher", self)
         candidate = publisher._resolved_workspace(workspace)
         with publisher._condition:
             if candidate not in publisher._workspace_paths:
                 return None
-            if candidate in publisher._pending_workspace_paths:
-                readiness = _readiness_or_last_proven(publisher, candidate, None)
-                if not publisher._covered_by_ack_locked(candidate, readiness):
-                    return None
-            return publisher.current_snapshot_binding(readiness_workspace=candidate if include_proof else None)
+            proof_workspace = candidate if include_proof else None
+            if candidate not in publisher._pending_workspace_paths:
+                return publisher.current_snapshot_binding(readiness_workspace=proof_workspace)
+            readiness = _readiness_or_last_proven(publisher, candidate, None)
+            if publisher._covered_by_ack_locked(candidate, readiness):
+                return publisher.current_snapshot_binding(readiness_workspace=proof_workspace)
+            if probe_deadline is None or candidate not in publisher._deferred_workspace_paths:
+                return None
+
+        # A registration hint may precede the first overlay sample. Use a
+        # fresh probe for this read without caching it for future timeouts.
+        observed = _workspace_overlay_readiness(publisher, candidate, probe_deadline)
+        with publisher._condition:
+            if candidate not in publisher._workspace_paths or (
+                candidate in publisher._pending_workspace_paths
+                and (
+                    candidate not in publisher._deferred_workspace_paths
+                    or not publisher._covered_by_ack_locked(candidate, observed)
+                )
+            ):
+                return None
+            return publisher.current_snapshot_binding(readiness_workspace=proof_workspace)
 
     def workspace_admissible_without_overlay(self, workspace: Path | None, *, deadline: float | None = None) -> bool:
         """True when the ACKed snapshot already holds this pending workspace's policy.
