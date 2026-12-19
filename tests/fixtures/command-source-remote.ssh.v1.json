@@ -545,21 +545,21 @@
               "family": null,
               "matcher": {
                 "config": {},
-                "consumer": {
-                  "config": {},
-                  "matchers": [
-                    {
-                      "config": {
-                        "executables": [
-                          "ssh",
-                          "ssh.cmd",
-                          "ssh.exe"
-                        ],
-                        "required_arguments": []
-                      },
-                      "op": "arguments.v1"
+                "matchers": [
+                  {
+                    "config": {
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "required_arguments": []
                     },
-                    {
+                    "op": "arguments.v1"
+                  },
+                  {
+                    "config": {},
+                    "consumer": {
                       "config": {
                         "executables": [
                           "ssh",
@@ -603,64 +603,64 @@
                         ]
                       },
                       "op": "leading-operand-count.v1"
+                    },
+                    "op": "pipeline.v1",
+                    "producer": {
+                      "config": {
+                        "executables": [
+                          "awk",
+                          "base32",
+                          "base64",
+                          "bash",
+                          "bzcat",
+                          "cat",
+                          "column",
+                          "curl",
+                          "cut",
+                          "echo",
+                          "envsubst",
+                          "find",
+                          "git",
+                          "grep",
+                          "gunzip",
+                          "gzip",
+                          "head",
+                          "jq",
+                          "ls",
+                          "node",
+                          "openssl",
+                          "paste",
+                          "perl",
+                          "printf",
+                          "python",
+                          "python3",
+                          "rev",
+                          "ruby",
+                          "sed",
+                          "seq",
+                          "sh",
+                          "sort",
+                          "tac",
+                          "tail",
+                          "tee",
+                          "tr",
+                          "type",
+                          "uniq",
+                          "wget",
+                          "xxd",
+                          "xzcat",
+                          "yes",
+                          "zcat",
+                          "zsh",
+                          "zstdcat"
+                        ],
+                        "required_arguments": []
+                      },
+                      "op": "arguments.v1"
                     }
-                  ],
-                  "op": "all.v1"
-                },
-                "op": "pipeline.v1",
-                "producer": {
-                  "config": {
-                    "executables": [
-                      "awk",
-                      "base32",
-                      "base64",
-                      "bash",
-                      "bzcat",
-                      "cat",
-                      "column",
-                      "curl",
-                      "cut",
-                      "echo",
-                      "envsubst",
-                      "find",
-                      "git",
-                      "grep",
-                      "gunzip",
-                      "gzip",
-                      "head",
-                      "jq",
-                      "ls",
-                      "node",
-                      "openssl",
-                      "paste",
-                      "perl",
-                      "printf",
-                      "python",
-                      "python3",
-                      "rev",
-                      "ruby",
-                      "sed",
-                      "seq",
-                      "sh",
-                      "sort",
-                      "tac",
-                      "tail",
-                      "tee",
-                      "tr",
-                      "type",
-                      "uniq",
-                      "wget",
-                      "xxd",
-                      "xzcat",
-                      "yes",
-                      "zcat",
-                      "zsh",
-                      "zstdcat"
-                    ],
-                    "required_arguments": []
-                  },
-                  "op": "arguments.v1"
-                }
+                  }
+                ],
+                "op": "all.v1"
               },
               "native_capability": null,
               "permission_id": "command.remote.ssh.permission.execution",
@@ -851,7 +851,7 @@
                 "SSH port forwarding command"
               ],
               "default_mode": "review",
-              "description": "Identifies SSH commands that open local (-L), remote (-R), or dynamic (-D) port forwards or tun devices (-w).",
+              "description": "Identifies SSH commands that open local (-L), remote (-R), or dynamic (-D) port forwards, stdio forwards (-W), or tun devices (-w).",
               "family": null,
               "matcher": {
                 "config": {},
@@ -984,6 +984,50 @@
                       ],
                       "required_flags": [
                         "-D"
+                      ]
+                    },
+                    "op": "operand-gated-flags.v1"
+                  },
+                  {
+                    "config": {
+                      "excluded_first_arguments": [],
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-G",
+                        "-Q",
+                        "-V"
+                      ],
+                      "minimum_operands": 1,
+                      "options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ],
+                      "required_flags": [
+                        "-W"
                       ]
                     },
                     "op": "operand-gated-flags.v1"
@@ -2484,6 +2528,19 @@
       "rule_id": "command.remote.ssh.configured-execution"
     },
     {
+      "command": "ssh -W db.example.invalid:5432 bastion",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_forward_stdio",
+      "rule_id": "command.remote.ssh.port-forwarding"
+    },
+    {
       "command": "sort commands.txt | ssh web-1",
       "disabled_permissions": [],
       "enabled_extensions": [
@@ -3210,6 +3267,28 @@
       "expected_action": "review",
       "expected_effective_segments": [],
       "id": "ssh_safe_pipe_ssh_no_stdin",
+      "rule_id": "command.remote.ssh.stdin-execution"
+    },
+    {
+      "command": "echo uptime | ssh -G web-1; ssh web-2",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_pipe_resolved_config_then_login",
+      "rule_id": "command.remote.ssh.stdin-execution"
+    },
+    {
+      "command": "echo uptime | ssh -n web-1; ssh web-2",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_pipe_no_stdin_then_login",
       "rule_id": "command.remote.ssh.stdin-execution"
     }
   ],

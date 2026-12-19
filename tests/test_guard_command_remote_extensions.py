@@ -123,6 +123,11 @@ REMOTE_REVIEW_CASES: tuple[tuple[str, str, str], ...] = (
         "command.remote.ssh.port-forwarding",
     ),
     (
+        "ssh -W db.example.invalid:5432 bastion.example",
+        "SSH port forwarding command",
+        "command.remote.ssh.port-forwarding",
+    ),
+    (
         "ssh -A host.example",
         "SSH credential forwarding command",
         "command.remote.ssh.credential-forwarding",
