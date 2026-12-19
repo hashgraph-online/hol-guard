@@ -64,8 +64,9 @@ pub(super) fn blocks(
             let found = spelled.and_then(|word| {
                 let new = renamed_to(&asked.renames, word);
                 let counted = (asked.exact.iter()).find(|(held, _)| held == word);
-                let word = (Some(word.as_str()), new, counted.map(|(_, count)| *count));
-                every_line(files, &kept, item, word, until)
+                let spelled = (Some(word.as_str()), new, counted.map(|(_, count)| *count));
+                let listed = every_line(files, &kept, item, spelled, until);
+                listed.map(|found| share::unread::added(found, files, &kept, asked, word))
             });
             found.or_else(|| every_line(files, &kept, item, (None, None, None), until))
         })
@@ -320,8 +321,7 @@ fn every_line(
         ),
         None => format!("Lines naming `{name}` in the files read; other files may hold it too:"),
     };
-    // Only for a list that is whole and builds no longer name, which one
-    // replacement would break.
+    // Only for a whole list building no longer name, which one rewrite breaks.
     let rewrite = if whole && building.is_empty() {
         exact.zip(new)
     } else {
