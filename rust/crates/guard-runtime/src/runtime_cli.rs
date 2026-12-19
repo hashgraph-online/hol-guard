@@ -209,6 +209,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if command == crate::hook_watch_posture::ACKED_BINDING_COMMAND && flag == "--stdin" => {
             write_json(&crate::hook_watch_posture::acked_binding_command(read_stdin_bounded()?)?)
         }
+        [command, flag] if command == crate::hook_watch_posture::VAULT_ACKED_BINDING_COMMAND && flag == "--stdin" => {
+            write_json(&crate::hook_watch_posture::vault_acked_binding_command(&read_stdin_bounded()?)?)
+        }
+        [command, flag] if command == crate::hook_watch_posture::POSTURE_COMMIT_COMMAND && flag == "--stdin" => {
+            write_json(&crate::hook_watch_posture::commit_posture_command(&read_stdin_bounded()?)?)
+        }
         [command, flag] if policy_snapshot_build::is_command(command) && flag == "--stdin" => {
             let response = policy_snapshot_build::run_command(command, io::stdin().lock())?;
             write_bytes_response(&response)

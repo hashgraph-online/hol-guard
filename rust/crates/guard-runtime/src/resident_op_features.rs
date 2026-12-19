@@ -331,12 +331,10 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-policy-snapshot-inspect-v1",
     "native-policy-snapshot-materialize-v1",
     "native-policy-snapshot-publish-v1",
-    // Existing Windows posture sidecars inherit their ACL. Keep the legacy
-    // readers there until publication creates a protected leaf ACL.
-    #[cfg(not(windows))]
     crate::policy_snapshot_publish::POSTURE_RETIREMENT_FEATURE,
-    #[cfg(not(windows))]
     crate::hook_watch_posture::ACKED_BINDING_FEATURE,
+    crate::hook_watch_posture::VAULT_ACKED_BINDING_FEATURE,
+    crate::hook_watch_posture::POSTURE_COMMIT_FEATURE,
     "native-business-policy-retained-floor-v1",
     "native-business-policy-document-compile-v1",
     "native-removal-evidence-v1",

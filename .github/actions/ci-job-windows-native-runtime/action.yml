@@ -100,6 +100,12 @@ runs:
         $PSNativeCommandUseErrorActionPreference = $true
         cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib windows_workspace_readiness -- --nocapture
         cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib -- --exact policy_snapshot_publish::tests::changed_posture_retires_the_sidecar_generation_before_push
+    - name: Test Windows hook posture sidecar upgrade
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib -- --exact hook_watch_posture::tests::commits_postures_only_for_the_persisted_ack hook_watch_posture::tests::reads_the_signed_postures_from_an_inherited_windows_sidecar hook_watch_posture::tests::vault::binds_the_acked_snapshot_to_the_current_vault_key
     - name: Test Windows heredoc workspace spelling
       shell: pwsh
       run: |

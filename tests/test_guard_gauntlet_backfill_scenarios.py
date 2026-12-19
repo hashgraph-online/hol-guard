@@ -36,6 +36,7 @@ BACKFILLED_CASES = (
     "omp-native-git-commit-message-credential-word",
     "omp-native-sed-counted-print-range-sibling-file",
     "omp-native-shell-loops-over-a-folder-variable",
+    "omp-native-shell-enters-skill-folder-then-reads",
     "omp-native-shell-reports-a-kept-exit-status",
     "omp-native-ls-long-listing-of-shared-temp-patterns",
     "omp-native-ls-missing-name-in-sibling-hidden-folder",

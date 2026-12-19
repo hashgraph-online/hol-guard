@@ -10,9 +10,29 @@ use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, 
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
+struct Home {
+    root: PathBuf,
+    path: PathBuf,
+}
+
+impl std::ops::Deref for Home {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
 /// The root stays below the target directory: `$TMPDIR` on macOS resolves
 /// under `/private/var`, which the sensitive-root screen rejects.
-fn home(name: &str) -> PathBuf {
+fn home(name: &str) -> Home {
+    use std::os::unix::fs::PermissionsExt;
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/pretool-cd-into-agent-notes")
         .join(format!(
@@ -49,7 +69,29 @@ fn home(name: &str) -> PathBuf {
     ] {
         std::fs::write(home.join(path), contents).unwrap();
     }
-    std::fs::canonicalize(home).unwrap()
+    // The tool-folder fallback admits only folders the home owner alone can
+    // change. A fixture left at the process umask would fail that check.
+    let mut pending = vec![home.clone()];
+    while let Some(directory) = pending.pop() {
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                pending.push(entry.path());
+            }
+        }
+    }
+    Home {
+        path: std::fs::canonicalize(&home).unwrap(),
+        root,
+    }
+}
+
+/// `warn` still lets the command run, so a negative case must not accept it.
+fn asks(home: &Path, harness: &str, command: &str) -> bool {
+    !matches!(action(home, harness, command).as_str(), "allow" | "warn")
 }
 
 fn action(home: &Path, harness: &str, command: &str) -> String {
@@ -113,19 +155,43 @@ fn the_notes_directory_is_no_wider_door() {
             "cd ~/.codex/plans && cat ../auth.json",
             "cd ~/.codex/plans && grep -rn model ..",
             "cd ~/.codex && cat config.toml",
-            "cd ~/.codex/plans/.drafts && ls",
             "cd ~/.codex/plans/../sessions && ls",
             "cd ~/.claude/projects/sample-app && cat session.jsonl",
-            "cd ~/.claude/projects/sample-app/logs && ls",
-            "cd ~/.claude/projects/.hidden-app/memory && ls",
             "cd ~/.codex/plans && touch draft.md",
             "cd ~/.codex/plans && echo step > plan-todo.md",
             "cd ~/.codex/plans && rm plan-todo.md",
         ] {
-            assert_ne!(
-                action(&home, harness, command),
-                "allow",
-                "{harness}: {command}"
+            assert!(asks(&home, harness, command), "{harness}: {command}");
+        }
+    }
+}
+
+/// A listing prints names only, so a folder beside the notes answers as its
+/// direct listing does, while a transcript or a credential file stays under
+/// review in both spellings.
+#[test]
+fn a_folder_beside_the_notes_lists_like_its_direct_form() {
+    let home = home("listing");
+    for harness in ["claude-code", "codex", "omp"] {
+        for folder in [
+            "~/.codex/plans/.drafts",
+            "~/.claude/projects/sample-app/logs",
+            "~/.claude/projects/.hidden-app/memory",
+        ] {
+            let entered = action(&home, harness, &format!("cd {folder} && ls"));
+            let direct = action(&home, harness, &format!("ls {folder}"));
+            assert_eq!(entered, direct, "{harness}: {folder}");
+        }
+        for (folder, file) in [
+            ("~/.claude/projects/sample-app", "session.jsonl"),
+            ("~/.codex", "auth.json"),
+        ] {
+            let entered = action(&home, harness, &format!("cd {folder} && cat {file}"));
+            let direct = action(&home, harness, &format!("cat {folder}/{file}"));
+            assert_eq!(entered, direct, "{harness}: {folder}/{file}");
+            assert!(
+                !matches!(entered.as_str(), "allow" | "warn"),
+                "{harness}: {folder}/{file}"
             );
         }
     }
@@ -148,11 +214,7 @@ fn a_linked_notes_root_is_not_proved() {
             "cd ~/.codex/memories && cat auth.json",
             "cd ~/.codex/memories && ls",
         ] {
-            assert_ne!(
-                action(&home, harness, command),
-                "allow",
-                "{harness}: {command}"
-            );
+            assert!(asks(&home, harness, command), "{harness}: {command}");
         }
     }
 }
@@ -162,14 +224,17 @@ fn a_tilde_is_proved_only_against_the_declared_home() {
     let home = home("shell-home");
     let other = home.join("work/project");
     for harness in ["claude-code", "codex", "omp"] {
-        assert_ne!(
-            action_with_shell_home(
-                &home,
-                &other,
-                harness,
-                "cd ~/.codex/plans && sed -n 1,5p plan-todo.md"
+        assert!(
+            !matches!(
+                action_with_shell_home(
+                    &home,
+                    &other,
+                    harness,
+                    "cd ~/.codex/plans && sed -n 1,5p plan-todo.md"
+                )
+                .as_str(),
+                "allow" | "warn"
             ),
-            "allow",
             "{harness}"
         );
     }

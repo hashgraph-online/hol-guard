@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 import codex_plugin_scanner.guard.config as config_module
+import codex_plugin_scanner.guard.native_policy_snapshot_harness_postures as posture_sidecar
 from codex_plugin_scanner.guard.config import (
     GuardConfig,
     load_guard_config,
@@ -26,6 +27,7 @@ from codex_plugin_scanner.guard.harness_posture import (
     protection_settings_payload,
 )
 from codex_plugin_scanner.guard.mdm.contracts import ManagedPolicy, ManagedPolicyState
+from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.native_policy_snapshot_harness_postures import (
     read_harness_postures_sidecar,
     sidecar_generation_to_retire,
@@ -33,6 +35,38 @@ from codex_plugin_scanner.guard.native_policy_snapshot_harness_postures import (
     write_harness_postures_sidecar,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+
+
+def test_native_posture_commit_requires_the_persisted_override_receipt(tmp_path, monkeypatch):
+    runtime = tmp_path / "runtime"
+    postures = {"claude-code": "watch"}
+    watch_ends = (None, {"claude-code": 123_456})
+    response = json.dumps({"harness_postures": postures})
+
+    def native_process(path, args, *, input_text, timeout_seconds, bounded_input_deadline, output_limit):
+        assert path == runtime
+        assert args == ("policy-snapshot-commit-postures", "--stdin")
+        assert json.loads(input_text) == {
+            "guard_home": str(tmp_path),
+            "generation": 11,
+            "policy_digest": "b" * 64,
+            "postures": {
+                "harness_postures": postures,
+                "harness_watch_ends_at_us": watch_ends[1],
+                "watch_ends_at_us": None,
+            },
+        }
+        assert timeout_seconds > 0
+        assert bounded_input_deadline > timeout_seconds
+        assert output_limit == 16 * 1024
+        return response
+
+    monkeypatch.setattr(posture_sidecar, "_run_native_process", native_process)
+    options = dict(generation=11, policy_digest="b" * 64, postures=postures, watch_ends=watch_ends)
+    assert posture_sidecar.commit_native_harness_postures(runtime, tmp_path, **options) == postures
+    response = '{"harness_postures":{}}'
+    with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_posture_commit_failed"):
+        posture_sidecar.commit_native_harness_postures(runtime, tmp_path, **options)
 
 
 def _managed(settings: dict[str, object], locked: set[str]) -> ManagedPolicyState:

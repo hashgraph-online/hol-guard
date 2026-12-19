@@ -81,6 +81,8 @@ pub mod pretool_cd_canonical_workspace;
 pub mod pretool_cd_chain_entered_directory;
 pub mod pretool_cd_into_agent_notes;
 pub mod pretool_cd_into_agent_notes_windows;
+pub mod pretool_cd_into_tool_folders;
+pub mod pretool_cd_into_tool_folders_hidden;
 pub mod pretool_cd_parenthesized_directory;
 pub mod pretool_cd_quoted_bracket_directory;
 pub mod pretool_chain_git_diff_output;
