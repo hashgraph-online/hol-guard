@@ -288,10 +288,15 @@ fn a_session_lookup_or_a_brace_expanded_edit_keeps_its_review() {
         // file the command never names as written.
         "find src -type f -exec sed -i '' {d,README.md} {} +",
         "sed -i {s/a/b/,README.md} notes.txt",
+        "{sed,-i} d notes.txt",
     ] {
         let before = decide("omp", command, &ws, &off);
         let after = decide("omp", command, &ws, &on);
-        assert_ne!(after.reason_code, CONTAINED, "{command}");
+        // Entry adds no sandbox run of its own; one the classifier already
+        // chose with entry off stays as it was.
+        if before.reason_code != CONTAINED {
+            assert_ne!(after.reason_code, CONTAINED, "{command}");
+        }
         assert_eq!(after.minimum_action, before.minimum_action, "{command}");
         assert_eq!(after.reason_code, before.reason_code, "{command}");
     }

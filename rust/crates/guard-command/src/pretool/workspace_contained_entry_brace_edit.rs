@@ -24,9 +24,17 @@ pub(super) fn expands_braces_into_an_edit(model: &crate::CanonicalCommandV1) -> 
             .iter()
             .chain(segment.executable.iter())
             .chain(&segment.tokens)
-            .any(|word| EDITORS.contains(&super::super::super::executable_basename(word)))
+            .any(|word| names_an_editor(word))
             && holds_brace_expansion(&segment.text)
     })
+}
+
+/// Whether `word` runs an editor, or is a brace word such as `{sed,-i}` one
+/// of whose alternatives may name one. The second test is loose on purpose:
+/// it only adds review candidates.
+fn names_an_editor(word: &str) -> bool {
+    EDITORS.contains(&super::super::super::executable_basename(word))
+        || (holds_brace_expansion(word) && EDITORS.iter().any(|editor| word.contains(editor)))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -63,7 +71,10 @@ fn holds_brace_expansion(text: &str) -> bool {
             (None, '\'') => quote = Some(Quote::Single),
             (None, '"') => quote = Some(Quote::Double),
             (None, '\\') => {
-                chars.next();
+                // Bash drops an unquoted backslash-newline before expansion.
+                if chars.next() == Some('\n') {
+                    continue;
+                }
             }
             (None, '{') => open.push(false),
             (None, '}') => {
@@ -91,7 +102,17 @@ fn holds_brace_expansion(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::holds_brace_expansion;
+    use super::{holds_brace_expansion, names_an_editor};
+
+    #[test]
+    fn a_brace_word_that_may_name_an_editor_is_a_candidate() {
+        for word in ["sed", "/usr/bin/gsed", "perl", "{sed,-i}", "{x,perl}"] {
+            assert!(names_an_editor(word), "{word}");
+        }
+        for word in ["cat", "{a,b}", "sedate", "notes.txt"] {
+            assert!(!names_an_editor(word), "{word}");
+        }
+    }
 
     #[test]
     fn an_unquoted_list_or_range_expands_at_any_depth() {
@@ -106,6 +127,7 @@ mod tests {
             "sed -i.bak {d,src/a{}} src/b.txt",
             "sed -i {d,README{.md}} notes.txt",
             "sed -i -e $'s/\\'//' {x,README.md} file",
+            "perl -pi -e 's/a/b/' file{1.\\\n.3}.txt",
         ] {
             assert!(holds_brace_expansion(text), "{text}");
         }
