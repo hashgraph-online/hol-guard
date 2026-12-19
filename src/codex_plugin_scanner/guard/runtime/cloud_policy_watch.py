@@ -1,0 +1,62 @@
+"""Follow policy on paired devices without a command lease."""
+
+from __future__ import annotations
+
+import threading
+from typing import TYPE_CHECKING
+
+from .cloud_policy_revision import cloud_policy_store_key, observe_cloud_policy_revision
+from .command_queue import command_queue_should_poll
+from .command_queue_authority import command_queue_oauth_target
+from .command_queue_http import request_json
+from .runner import _resolve_guard_sync_auth_context
+
+if TYPE_CHECKING:
+    from ..store import GuardStore
+
+
+def watch_unleased_policy(store: GuardStore, wake: threading.Event, stop: threading.Event) -> None:
+    """The native transport only reads a hint. Signed sync owns all policy changes."""
+    target = None
+    cursor: dict[str, object] = {}
+    delay = 3
+    while not stop.wait(delay):
+        try:
+            if command_queue_should_poll(store):
+                # The active lease already carries revision hints.
+                cursor.clear()
+                delay = 5
+                continue
+            binding = command_queue_oauth_target(store)
+            if binding != target:
+                cursor.clear()
+                target = binding
+            device, workspace = binding
+            auth = _resolve_guard_sync_auth_context(store)
+            if stop.is_set():
+                return
+            response = request_json(
+                auth,
+                method="POST",
+                base_path="/api/guard/policy/sync",
+                path="/watch",
+                payload={"workspaceId": workspace, "deviceId": device, **cursor},
+            )
+            if stop.is_set():
+                return
+            revision = response["policyRevision"]
+            if revision is not None and (not isinstance(revision, str) or not 0 < len(revision) <= 128):
+                raise ValueError("Invalid policy revision")
+            if binding != command_queue_oauth_target(store) or command_queue_should_poll(store):
+                cursor.clear()
+                delay = 3
+                continue
+            moved = observe_cloud_policy_revision(cloud_policy_store_key(store), response)
+            if not cursor and revision is not None and not moved:
+                # Cover activation between startup sync and the baseline response.
+                wake.set()
+            cursor["previous"] = revision
+            delay = 2
+        except Exception:
+            # Disconnected, offline or an older server. Periodic sync remains independent.
+            delay = min(60, max(5, delay * 2))

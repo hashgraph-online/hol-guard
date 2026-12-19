@@ -198,8 +198,17 @@ class WorkerHost:
 
     def _start_policy_watcher(self) -> None:
         from ..runtime.cloud_policy_revision import start_policy_watcher
+        from ..runtime.cloud_policy_watch import watch_unleased_policy
 
         self._threads.append(start_policy_watcher(self.store, self._policy_wake, self.stop, self._record))
+        watch = threading.Thread(
+            target=watch_unleased_policy,
+            args=(self.store, self._policy_wake, self.stop),
+            name="guard-worker-policy-watch",
+            daemon=True,
+        )
+        watch.start()
+        self._threads.append(watch)
 
     def start_background_workers(self) -> None:
         """Starts the workers no hook waits on.
