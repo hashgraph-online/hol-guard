@@ -35,8 +35,31 @@ pub(super) fn prepared(filter: &str) -> Option<String> {
         return None;
     }
     let spaced = plain_whitespace(filter)?;
+    if comment_outside_strings(&spaced) {
+        return None;
+    }
     let program = inline_definitions(spaced.trim())?;
     (program.len() <= MAX_PROGRAM && nesting_bounded(&program)).then_some(program)
+}
+
+/// Whether a `#` stands outside every string. jq reads it as a comment that
+/// runs to the line break, which the grammar does not: a comment inside a
+/// helper argument the body drops would hide code jq runs, so the whole
+/// filter is checked before any argument can be dropped.
+fn comment_outside_strings(filter: &str) -> bool {
+    let bytes = filter.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'"' => match string_end(bytes, index) {
+                Some(end) => index = end + 1,
+                None => return true,
+            },
+            b'#' => return true,
+            _ => index += 1,
+        }
+    }
+    false
 }
 
 fn plain_whitespace(filter: &str) -> Option<String> {

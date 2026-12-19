@@ -103,3 +103,21 @@ fn a_chain_that_discards_its_doubled_arguments_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_comment_in_a_dropped_argument_is_refused() {
+    // jq reads `#` to the line break as a comment, so the `"` after it opens
+    // no string and the stage after the call runs. The argument the helper
+    // drops must not take that stage out of the program the grammar checks.
+    let safe_filter = super::super::super::safe_filter;
+    assert!(safe_filter("def f(a): .; f(.) | .name"));
+    for term in ["env", "$ENV", "input", "debug", "stderr"] {
+        for filter in [
+            format!("def f(a): .; f(. #\"\n) | {term} | .FOO #\")"),
+            format!("def f(a): .; f(.) | .name #\n | {term}"),
+        ] {
+            assert!(!safe_filter(&filter), "{filter:?}");
+        }
+    }
+    assert!(safe_filter("def f(a): .; f(\"#tag\") | .name"));
+}
