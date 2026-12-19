@@ -38,6 +38,8 @@ const COUNT_VALUE: &str = "12";
 /// Stand-in for the text a `git log` filter compares.
 const TEXT_VALUE: &str = "hol-guard-filter";
 
+/// `gh run list` and `gh pr list` options that take no value.
+const GH_FLAGS: &str = "--draft --web -d -w";
 /// `git log` options that take a value and only pick commits by it.
 const TEXT_FILTERS: &str =
     "--after --author --before --committer --grep --since --since-as-filter --until -G -S";
@@ -81,7 +83,8 @@ pub(super) fn stand_in(
             (place.rest.is_empty() && looked_up).then_some(NAME_VALUE)
         }
         ["git", rest @ ..] => git(subcommand(rest)?, &place, body),
-        ["head" | "tail", options @ ..] => {
+        // After `--` every word is a file.
+        ["head" | "tail", options @ ..] if !options.contains(&"--") => {
             let counts = match options {
                 [.., "-n"] => matches!(place.glued.as_str(), "" | "+" | "-"),
                 _ => matches!(place.glued.as_str(), "-n" | "-"),
@@ -110,17 +113,35 @@ fn gh_names(words: &[&str], glued: &str) -> Option<Slot> {
         _ => return None,
     };
     let taken = match glued.strip_suffix('=') {
-        Some(option) => option.starts_with("--") && listed(options, option),
-        None => glued.is_empty() && words.last().is_some_and(|word| listed(options, word)),
+        Some(option) => option.starts_with("--") && listed(options, option) && !valued(words),
+        None => {
+            glued.is_empty()
+                && words
+                    .split_last()
+                    .is_some_and(|(last, before)| listed(options, last) && !valued(before))
+        }
     };
     taken.then_some(Slot::Option)
+}
+
+/// Whether the word after the `gh` read `words` is the value of an option.
+/// `gh pr list --search --head X` searches for `--head`, so an option this
+/// does not know as a flag takes the next word.
+fn valued(words: &[&str]) -> bool {
+    let mut waiting = false;
+    for word in words.iter().skip(2) {
+        waiting =
+            !waiting && word.starts_with('-') && !word.contains('=') && !listed(GH_FLAGS, word);
+    }
+    waiting
 }
 
 /// Whether `body` prints one count. An `awk` program that prints a count for
 /// each line can print several, and unquoted each becomes a word of its own:
 /// `head -n $(awk …) README.md` would read a file named by the second.
 fn one_count(body: &str, quoted: bool) -> bool {
-    prints_count(body) && (quoted || !body.contains("int($"))
+    let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
+    prints_count(body) && (quoted || !compact.contains("int($"))
 }
 
 fn git(words: &[&str], place: &Place, body: &str) -> Option<&'static str> {
@@ -147,7 +168,11 @@ fn git(words: &[&str], place: &Place, body: &str) -> Option<&'static str> {
             return one_count(body, place.quoted).then_some(COUNT_VALUE);
         }
     }
-    (current_branch(body) && behind_a_ref(glued) && ends_a_ref(&place.rest)).then_some(NAME_VALUE)
+    // A bare `origin/BRANCH` names a path when no such remote ref exists;
+    // the dots of a range keep it a revision.
+    let range = glued.contains("..") || place.rest.starts_with("..");
+    (current_branch(body) && behind_a_ref(glued) && ends_a_ref(&place.rest) && range)
+        .then_some(NAME_VALUE)
 }
 
 /// The option that takes the word after `arguments` as its value, `""` when

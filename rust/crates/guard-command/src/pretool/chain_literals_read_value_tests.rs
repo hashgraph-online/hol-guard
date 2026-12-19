@@ -12,6 +12,10 @@ fn a_looked_up_value_that_narrows_a_read_takes_a_stand_in() {
             "gh run list --branch \"current-branch\" --limit 3",
         ),
         (
+            "gh run list --limit 5 --web --branch=$(git branch --show-current)",
+            "gh run list --limit 5 --web --branch=current-branch",
+        ),
+        (
             "gh run list -b $(git rev-parse --abbrev-ref HEAD)",
             "gh run list -b current-branch",
         ),
@@ -110,6 +114,18 @@ fn a_value_that_could_do_more_than_narrow_a_read_stays_opaque() {
         "git log --output=$(git branch --show-current)",
         // A longer word around a filter's value.
         "gh run list --branch \"$(git branch --show-current)-old\"",
+        // An earlier option takes the filter option as its value.
+        "gh pr list --search --head \"$(git branch --show-current)\"",
+        "gh run list --limit --branch=\"$(git branch --show-current)\"",
+        // After `--`, `-n` and the count are files.
+        "head -- -n $(git rev-list --count HEAD)",
+        "tail -n 3 -- $(git rev-list --count HEAD)",
+        // A per-line count spelled with blanks.
+        "head -n $(awk '{print int( $1)}' counts.txt) README.md",
+        "head -n $(awk '{ print int ( $1 ) }' counts.txt) README.md",
+        // Without a range, a missing remote ref is read as a path.
+        "git log origin/$(git branch --show-current)",
+        "git diff upstream/$(git branch --show-current)",
         "git log --author \"$(git config user.name)\" > \"$(git config user.name)\"",
     ] {
         assert_eq!(projected(command), None, "{command}");
