@@ -101727,6 +101727,50 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-playwright-navigate-near-name-site-grant",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://paypal.example.test/docs"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-navigate-lookalike-saved-exact",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://paypal.com.account-check.test/signin"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-navigate-direction-control-site-grant",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/\u202efdp.exe"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-navigate-inline-data-saved-exact",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "data:text/html,<h1>Report</h1>"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-playwright-click-link-site-grant",
       "server": "playwright",
       "tool": "browser_click",

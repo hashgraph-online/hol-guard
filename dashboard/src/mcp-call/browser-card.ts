@@ -1,4 +1,5 @@
 import type {
+  GuardBrowserAddressClassV1,
   GuardBrowserCardV1,
   GuardBrowserProfileLineV1,
   GuardBrowserSiteAddressFlagV1,
@@ -79,9 +80,23 @@ const SURFACES: Record<GuardBrowserSurfaceV1, string> = {
 
 const ADDRESS_FLAGS: Record<GuardBrowserSiteAddressFlagV1, string> = {
   international: "Uses international letters. Check the spelling",
+  mixed_script: "Mixes letters from different alphabets, as fake sites do",
   ip_address: "A bare IP address, not a site name",
   local_network: "On a private network, not the public web",
+  right_to_left_override: "Hid characters that reverse text direction. Guard removed them",
+  sign_in_details: "Carried sign-in details. Guard removed them",
 };
+
+const ADDRESS_CLASSES: Record<GuardBrowserAddressClassV1, string> = {
+  local_file: "A file on this computer",
+  inline_data: "A page held inside the address itself",
+  script: "Code that runs in the open page",
+  browser_settings: "The browser's own settings or internal page",
+};
+
+export function browserAddressClassLabel(addressClass: GuardBrowserAddressClassV1): string {
+  return ADDRESS_CLASSES[addressClass];
+}
 
 /** A plain host name (letters, digits, dots, hyphens), or null. */
 function hostOrNull(value: unknown): string | null {
@@ -118,6 +133,19 @@ function lengthOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
+/**
+ * The page address under the site, kept only when it extends the shown origin and holds no control
+ * or direction-control character.
+ */
+function addressOrNull(value: unknown, origin: string | null): string | null {
+  if (typeof value !== "string" || origin === null || !value.startsWith(origin)) return null;
+  const rest = value.slice(origin.length);
+  if (rest !== "" && !/^[/?#]/.test(rest)) return null;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(value)) return null;
+  return rest === "" || rest === "/" ? null : value;
+}
+
 /** The card Core attached, or null when the value is not a well-formed card. */
 export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
   if (!isRecord(value) || typeof value.headline !== "string" || value.headline.trim().length === 0) return null;
@@ -139,6 +167,12 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
       first_visit_in_task: site.first_visit_in_task === true,
       left_granted_site: site.left_granted_site === true,
       registrable_domain: hostOrNull(site.registrable_domain),
+      looks_like: hostOrNull(site.looks_like),
+      address_class:
+        typeof site.address_class === "string" && Object.hasOwn(ADDRESS_CLASSES, site.address_class)
+          ? (site.address_class as GuardBrowserAddressClassV1)
+          : null,
+      address: addressOrNull(site.address, stringOrNull(site.origin)),
       address_flags: Array.isArray(site.address_flags)
         ? [...new Set(site.address_flags.filter((flag): flag is GuardBrowserSiteAddressFlagV1 =>
             typeof flag === "string" && Object.hasOwn(ADDRESS_FLAGS, flag)))]

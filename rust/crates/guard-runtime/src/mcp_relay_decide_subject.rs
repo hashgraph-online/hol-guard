@@ -38,10 +38,13 @@ pub(super) fn subject(
             command: artifact.command.clone(),
             // The artifact hash is computed before this, so the page never changes which saved
             // decisions match.
-            metadata: with_step_page(
-                &artifact.metadata,
-                &crate::browser_grant_scope::arguments_map(&request.arguments),
-                request.browser_page.as_ref().map(|page| page.url.as_str()),
+            metadata: super::page::with_granted_site(
+                with_step_page(
+                    &artifact.metadata,
+                    &crate::browser_grant_scope::arguments_map(&request.arguments),
+                    request.browser_page.as_ref().map(|page| page.url.as_str()),
+                ),
+                request.browser_page.as_ref(),
             ),
         },
         artifact_type: "tool_call".to_owned(),
