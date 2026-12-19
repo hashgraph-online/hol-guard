@@ -40,7 +40,9 @@ fn a_partial_rename_list_counts_the_files_left_out() {
     assert!(
         text.contains(
             "\n\nLines naming `_old_name` in 2 of the 5 project files holding it; \
-             the other 3 also need the rename:\nsrc/core.py:1:def _old_name():"
+             the other 3 also need the rename, so rename every use instead of keeping \
+             `_old_name` as an alias, in one script over all 5 files rather than an edit \
+             each:\nsrc/core.py:1:def _old_name():"
         ),
         "{text}"
     );
@@ -98,7 +100,7 @@ fn a_busy_file_leaves_the_other_files_their_rename_lines() {
     assert!(
         text.contains(
             "Lines naming `_old_name` in 2 of the 3 project files holding it; \
-             the other 1 also need the rename:"
+             the other 1 also need the rename, so rename every use"
         ),
         "{text}"
     );

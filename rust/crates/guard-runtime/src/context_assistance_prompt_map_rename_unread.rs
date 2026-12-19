@@ -71,3 +71,15 @@ pub(in super::super) fn added<R>(
     ));
     (blocks, rewrite)
 }
+
+/// The title of a list naming `name` in `listed` of the `count` files holding
+/// it. Codex, told only that the others also need the rename, renamed the
+/// definition, kept the old name as an alias and left over 200 calls to it.
+pub(in super::super) fn partial_title(name: &str, listed: usize, count: usize) -> String {
+    format!(
+        "Lines naming `{name}` in {listed} of the {count} project files holding it; the other {} \
+also need the rename, so rename every use instead of keeping `{name}` as an alias, in one \
+script over all {count} files rather than an edit each:",
+        count - listed
+    )
+}
