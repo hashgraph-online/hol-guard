@@ -25,6 +25,7 @@ fn a_failed_shutdown_retry_preserves_committed_counts_and_acknowledgement() {
             },
             acknowledged: Some("recovery-ack".into()),
             quiesced: false,
+            writer_health_busy: false,
         };
         let mut first = Some(first);
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -48,6 +49,50 @@ fn a_failed_shutdown_retry_preserves_committed_counts_and_acknowledgement() {
             consumer.status(reply.quiesced)["totals"]["failures"],
             usize::from(is_commit_failure)
         );
+    }
+}
+
+#[test]
+fn shutdown_preserves_fatal_until_writer_health_is_observed_again() {
+    for writer_health_busy in [true, false] {
+        let consumer = NativeEvidenceConsumer::default();
+        let fatal = json!({"kind": "fixture-store-fatal"});
+        let first = ConsumerReply {
+            outcome: CommittedBatch {
+                store_fatal: Some(fatal.clone()),
+                failure: Some("fixture page failure".into()),
+                ..CommittedBatch::default()
+            },
+            acknowledged: None,
+            quiesced: false,
+            writer_health_busy: false,
+        };
+        let next = ConsumerReply {
+            outcome: CommittedBatch::default(),
+            acknowledged: None,
+            quiesced: !writer_health_busy,
+            writer_health_busy,
+        };
+        let mut attempts = [first, next].into_iter();
+        let reply = consumer
+            .request_until_settled(true, Instant::now() + Duration::from_secs(2), || {
+                Ok(attempts.next().unwrap_or_else(|| ConsumerReply {
+                    outcome: CommittedBatch::default(),
+                    acknowledged: None,
+                    quiesced: false,
+                    writer_health_busy,
+                }))
+            })
+            .unwrap();
+        assert_eq!(
+            reply.outcome.store_fatal,
+            writer_health_busy.then_some(fatal)
+        );
+        assert_eq!(
+            reply.outcome.failure.as_deref(),
+            Some("fixture page failure")
+        );
+        assert_eq!(reply.quiesced, !writer_health_busy);
     }
 }
 

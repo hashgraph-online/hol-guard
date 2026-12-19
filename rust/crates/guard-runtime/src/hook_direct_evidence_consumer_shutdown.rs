@@ -57,6 +57,11 @@ impl NativeEvidenceConsumer {
                 .record_count
                 .saturating_add(reply.outcome.record_count);
             next.acknowledged = next.acknowledged.or(reply.acknowledged);
+            if next.writer_health_busy {
+                // A busy writer slot cannot confirm that a known fatal cleared.
+                next.outcome.store_fatal = next.outcome.store_fatal.or(reply.outcome.store_fatal);
+            }
+            next.outcome.failure = next.outcome.failure.or(reply.outcome.failure);
             reply = next;
         }
         Ok(reply)

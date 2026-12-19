@@ -58,6 +58,7 @@ struct ConsumerReply {
     outcome: CommittedBatch,
     acknowledged: Option<String>,
     quiesced: bool,
+    writer_health_busy: bool,
 }
 
 impl NativeEvidenceConsumer {
@@ -161,22 +162,26 @@ impl NativeEvidenceConsumer {
                     .or_else(|| acknowledge(store, batch))
                     .or_else(|| self.healthy_acknowledgement(store, batch));
                 let mut outcome = CommittedBatch::default();
-                let quiesced = match handoff {
+                let (quiesced, writer_health_busy) = match handoff {
                     // The live peer's own drains report its writer's health.
-                    Handoff::LivePeer => true,
+                    Handoff::LivePeer => (true, false),
                     // No publisher is left to report it, so this drain does.
                     Handoff::RetiredPeer => match drained_writer_health(store.guard_home()) {
                         DrainedWriterHealth::Observed(fatal) => {
                             outcome.store_fatal = fatal.filter(|fatal| !fatal.is_null());
-                            outcome.store_fatal.is_none() && settled(store, queue)
+                            (
+                                outcome.store_fatal.is_none() && settled(store, queue),
+                                false,
+                            )
                         }
-                        DrainedWriterHealth::Busy => false,
+                        DrainedWriterHealth::Busy => (false, true),
                     },
                 };
                 return Ok(ConsumerReply {
                     outcome,
                     acknowledged: acknowledged.map(str::to_owned),
                     quiesced,
+                    writer_health_busy,
                 });
             }
         }
@@ -229,6 +234,7 @@ impl NativeEvidenceConsumer {
                 outcome: observed,
                 acknowledged: acknowledged.map(str::to_owned),
                 quiesced: false,
+                writer_health_busy: false,
             });
         }
 
@@ -266,6 +272,7 @@ impl NativeEvidenceConsumer {
             outcome,
             acknowledged: acknowledged.map(str::to_owned),
             quiesced,
+            writer_health_busy: !observed,
         })
     }
 
