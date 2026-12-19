@@ -126,6 +126,8 @@ fn a_value_that_could_do_more_than_narrow_a_read_stays_opaque() {
         // A per-line count spelled with blanks.
         "head -n $(awk '{print int( $1)}' counts.txt) README.md",
         "head -n $(awk '{ print int ( $1 ) }' counts.txt) README.md",
+        // `--left-right` prints two counts, and unquoted the second is a file.
+        "head -n $(git rev-list --left-right --count main...HEAD) README.md",
         // Without a range, a missing remote ref is read as a path.
         "git log origin/$(git branch --show-current)",
         "git diff upstream/$(git branch --show-current)",

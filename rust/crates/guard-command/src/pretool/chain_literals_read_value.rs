@@ -138,10 +138,11 @@ fn valued(words: &[&str]) -> bool {
 
 /// Whether `body` prints one count. An `awk` program that prints a count for
 /// each line can print several, and unquoted each becomes a word of its own:
-/// `head -n $(awk …) README.md` would read a file named by the second.
+/// `head -n $(awk …) README.md` would read a file named by the second, and
+/// `git rev-list --left-right --count` prints two.
 fn one_count(body: &str, quoted: bool) -> bool {
     let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
-    prints_count(body) && (quoted || !compact.contains("int($"))
+    prints_count(body) && (quoted || !(compact.contains("int($") || body.contains("--left-right")))
 }
 
 fn git(words: &[&str], place: &Place, body: &str) -> Option<&'static str> {
