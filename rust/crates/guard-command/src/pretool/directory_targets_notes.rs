@@ -120,7 +120,12 @@ fn resolves_outside_visible_names(
             return true;
         };
         let Ok(canonical) = std::fs::canonicalize(&joined) else {
-            return false;
+            // A missing leaf still opens through every directory that exists
+            // now. Someone who can write one of those directories can put a
+            // link there before the shell reads it.
+            return home.as_ref().is_none_or(|home| {
+                unresolved_operand_leaves_owner_chain(&base, &joined, home)
+            });
         };
         let Ok(relative) = canonical.strip_prefix(&base) else {
             return true;
@@ -211,6 +216,33 @@ fn option_takes_separate_value(executable: &str, flag: &str) -> bool {
         "stat" => matches!(flag, "-c" | "--format" | "--printf"),
         _ => false,
     }
+}
+
+/// Whether a name that does not resolve yet still passes through a hidden
+/// entry, a link, or a directory someone else can change.
+fn unresolved_operand_leaves_owner_chain(base: &Path, joined: &Path, home: &Path) -> bool {
+    let Ok(relative) = joined.strip_prefix(base) else {
+        return true;
+    };
+    if relative.components().any(|component| {
+        !matches!(component, Component::Normal(name) if !name.to_string_lossy().starts_with('.'))
+    }) {
+        return true;
+    }
+    let mut current = base.to_path_buf();
+    let mut deepest = base.to_path_buf();
+    for component in relative.components() {
+        let Component::Normal(name) = component else {
+            return true;
+        };
+        current.push(name);
+        match std::fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_type().is_symlink() => return true,
+            Ok(_) => deepest = current.clone(),
+            Err(_) => break,
+        }
+    }
+    !descendant_directories_owner_only(base, &deepest, home)
 }
 
 /// Whether every directory from the entered folder down to `canonical` is

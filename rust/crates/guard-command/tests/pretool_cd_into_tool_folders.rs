@@ -238,6 +238,7 @@ fn a_credential_store_or_an_odd_folder_keeps_its_review() {
 
 #[test]
 fn a_hidden_entry_keeps_its_review_behind_the_cd() {
+    use std::os::unix::fs::PermissionsExt;
     let home = home("hidden");
     let checkout = home.join(".workspace/app");
     std::fs::create_dir_all(checkout.join(".git")).unwrap();
@@ -251,6 +252,9 @@ fn a_hidden_entry_keeps_its_review_behind_the_cd() {
         std::os::unix::fs::symlink(folder.join(".private/notes.md"), folder.join("-notes.md"))
             .unwrap();
     }
+    let shared = home.join(".config/tool/shared");
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o775)).unwrap();
     for harness in ["claude-code", "codex", "omp"] {
         for command in [
             "cd ~/.workspace/app && cat .private/notes.md",
@@ -263,6 +267,7 @@ fn a_hidden_entry_keeps_its_review_behind_the_cd() {
             "cd ~/.config/tool && cat public/notes.md",
             "cd ~/.workspace/app && cat -- -notes.md",
             "cd ~/.agents/skills/release-notes; cat SKILL.md",
+            "cd ~/.config/tool && cat shared/notes.md",
         ] {
             assert_ne!(
                 action(&home, harness, command),
