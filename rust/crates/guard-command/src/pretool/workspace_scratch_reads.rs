@@ -75,7 +75,7 @@ fn checkout_under_home(root: &Path, home: &Path) -> bool {
 /// A checkout marker is a `.git` directory with a regular `HEAD` file and an
 /// `objects` directory, or a regular gitfile whose target is a worktree
 /// gitdir that points back at this folder. A planted `HEAD`, or a gitfile
-/// that names an unrelated folder, is not a checkout. A symlink is not a
+/// that names an unrelated repository, is not a checkout. A symlink is not a
 /// marker: a dangling link would otherwise make a session folder look like a
 /// checkout.
 fn checkout_marker(directory: &Path) -> bool {
@@ -121,7 +121,9 @@ fn checkout_marker(directory: &Path) -> bool {
     } else {
         directory.join(target)
     };
-    checkout_repository(&resolved) || worktree_points_back(&resolved, directory)
+    // A gitfile names this folder's own worktree. A full repository
+    // directory somewhere else is not this folder's checkout.
+    worktree_points_back(&resolved, directory)
 }
 
 /// A repository `.git` directory holds `HEAD` and `objects`. `HEAD` alone is
@@ -318,6 +320,12 @@ mod tests {
             Some(pointed.to_str().unwrap()),
         ));
         std::fs::write(unrelated.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        assert!(!workspace_scratch_read(
+            &pointed_scratch,
+            Some(home_text),
+            Some(pointed.to_str().unwrap()),
+        ));
+        std::fs::create_dir_all(unrelated.join("objects")).unwrap();
         assert!(!workspace_scratch_read(
             &pointed_scratch,
             Some(home_text),
