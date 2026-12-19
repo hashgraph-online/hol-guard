@@ -50,8 +50,8 @@ function Connection({ agent, label }: { agent: AgentNetworkAgent; label: string 
   </div>;
 }
 
-export function NetworkSwarm({ networkName, agents, loading, unavailable }: {
-  networkName: string; agents: AgentNetworkAgent[]; loading: boolean; unavailable: boolean;
+export function NetworkSwarm({ agents, loading, unavailable, canAdd }: {
+  agents: AgentNetworkAgent[]; loading: boolean; unavailable: boolean; canAdd?: boolean;
 }) {
   const [selected, select] = useState("");
   const [list, setList] = useState(false);
@@ -59,7 +59,13 @@ export function NetworkSwarm({ networkName, agents, loading, unavailable }: {
   if (unavailable) return <p role="status">Agent records unavailable. Check recovery and reconnect.</p>;
   if (loading) return <p role="status">Checking agents…</p>;
   const members = agents.filter(agent => agent.state !== "revoked");
-  if (!members.length) return <p role="status" className="wrap-anywhere">No agents paired or pending in {networkName}. Open Agents to add one.</p>;
+  if (!members.length) return <div role="status" className="space-y-2 text-brand-dark">
+    <HiMiniComputerDesktop aria-hidden="true" className="size-10 rounded-xl bg-white p-2 text-blue-700 shadow-sm" />
+    <h2 className="text-xl font-semibold">No agents yet</h2>
+    <p className="text-sm text-slate-700">{canAdd
+      ? "Choose an app on this device to work with your Cluster."
+      : "Open Agents to check your setup on this device."}</p>
+  </div>;
   const current = members.find(agent => agent.agent_id === selected) ?? members[0];
   if (!current) return null;
   const labels = rosterLabels(members);
@@ -68,6 +74,7 @@ export function NetworkSwarm({ networkName, agents, loading, unavailable }: {
   const results = term ? members.filter(agent =>
     [agent.display_name, agent.agent_id, agent.provider].some(field => field.toLowerCase().includes(term))) : members;
   return <>
+    <p className="text-sm text-slate-700">Saved on this device. Guard can’t tell who’s online.</p>
     <div className="flex flex-wrap gap-3 text-sm text-brand-dark">
       <label className="min-w-0 flex-1 font-semibold">Inspect agent
         <select className="mt-1 block min-h-11 w-full rounded-lg border border-slate-400 px-2 font-normal"

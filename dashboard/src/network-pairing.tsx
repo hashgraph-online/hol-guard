@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
 import { NetworkProfiles } from "./network-profiles";
-import { RequestCheck } from "./network-request-check";
+import { InviteCheck, RequestCheck } from "./network-request-check";
 import { joinAgentNetwork, maxInviteLength, NetworkInviteProfileMismatch, NetworkInviteRejected, previewClusterInvite, readInvite } from "./network-enrollment-api";
 import type { GuardCloudUserProfile } from "./guard-types";
 
@@ -116,7 +116,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
   const [inviteText, setInviteText] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState<"request" | "check" | "join" | null>(null);
-  const [waiting, setWaiting] = useState(false);
+  const [waiting, setWaiting] = useState<boolean | "more">(false);
   const [received, setReceived] = useState(false);
   const [profilePending, setProfilePending] = useState(false);
   const onInviteSetup = useCallback((saving: boolean) => {
@@ -141,9 +141,12 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
     setWaiting(false);
     setError("");
     try {
-      const result = await previewClusterInvite(request.key_package, relayAddress);
+      let result = await previewClusterInvite(request.key_package, relayAddress);
+      for (let page = 1; page < 3 && !result.invite && result.more === true; page++) {
+        result = await previewClusterInvite(request.key_package, relayAddress);
+      }
       if (!result.invite) {
-        setWaiting(true);
+        setWaiting(result.more === true ? "more" : true);
         return;
       }
       const text = JSON.stringify(result.invite);
@@ -216,12 +219,8 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
         {!request && <ActionButton variant="quiet" disabled={busy} onClick={() => setHasInvite(true)}>I already have an invite</ActionButton>}
       </section>}
       {(request || hasInvite) && <section className="border-t border-brand-dark/15 pt-5" aria-label="Check the owner’s invite">
-        {request && relayAddress && !inviteText && <div className="mb-4">
-          <ActionButton variant="outline" disabled={busy} onClick={() => void checkInvite()}>
-            {pending === "check" ? "Checking…" : "Check for invite"}
-          </ActionButton>
-          {waiting && <p role="status" className="mt-2 text-sm">No invite yet. Check again after the owner approves your request.</p>}
-        </div>}
+        {request && relayAddress && !inviteText && <InviteCheck checking={pending === "check"}
+          waiting={waiting} disabled={busy} onCheck={() => void checkInvite()} />}
         {received ? <p role="status" className={labelClass}>Invite received. Verify the owner before joining.</p>
           : pending !== "check" && <TransferInput id="network-invite" label="Invite from the owner" limit={maxInviteLength}
           value={inviteText} disabled={busy}
@@ -270,11 +269,13 @@ Send me the request privately, then open my reply on the same device.`;
 
 export function InviteShortcut() {
   const { copy, status, manual } = useCopyValue(joinInstructions,
-    "Steps copied. Send them privately. No access granted.", "Copy the steps below and send them privately.");
+    "Join steps copied. Send them privately. You’ll review the request before anyone joins.", "Copy the steps below and send them privately.");
   return <div className="min-w-0 text-sm">
-    <ActionButton variant="outline" onClick={copy}>Invite a member · Copy steps</ActionButton>
-    <ActionButton variant="quiet" onClick={() =>
-      document.getElementById("network-invite-title")?.focus()}>Review a request</ActionButton>
+    <ActionButton variant="outline" onClick={copy}>Invite someone</ActionButton>
+    <ActionButton variant="quiet" onClick={() => {
+      document.querySelector<HTMLDetailsElement>("#cluster-requests")?.setAttribute("open", "");
+      document.getElementById("network-invite-title")?.focus();
+    }}>Review a request</ActionButton>
     <p role="status">{status}</p>
     {manual && <textarea aria-label="Steps to share" className="w-full rounded-lg border p-2"
       rows={8} readOnly value={joinInstructions} onFocus={event => event.currentTarget.select()} />}

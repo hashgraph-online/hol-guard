@@ -271,7 +271,7 @@ for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old 
   expect(writes).toEqual([{ action: "admit_network_context", scope_id: "scope", package_id: id, ciphertext_digest }]);
 });
 
-test("Cluster Swarm isolates memberships and clears unavailable peers", async ({ page }) => {
+test("Cluster overview isolates memberships and clears unavailable peers", async ({ page }) => {
   await openEnabledNetworks(page);
   let offline = false;
   const writes: string[] = [];
@@ -309,7 +309,7 @@ test("Cluster Swarm isolates memberships and clears unavailable peers", async ({
   membership = "online";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await choose("alpha");
-  const swarm = page.getByRole("region", { name: "Cluster Swarm" });
+  const swarm = page.getByRole("region", { name: "Cluster overview" });
   await expect(swarm).toContainText("agent-0");
   await expect(swarm).not.toContainText(/agent-[12]/);
   await page.getByRole("button", { name: "All Clusters" }).click();
