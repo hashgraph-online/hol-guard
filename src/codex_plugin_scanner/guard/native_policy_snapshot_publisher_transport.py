@@ -41,7 +41,7 @@ _STOP_POLL_SECONDS = 0.05
 _RELAY_LINE_LIMIT = 6 * POLICY_SNAPSHOT_MAX_BYTES + 64
 
 
-def _stamp_legacy_runtime_program_digest(
+def _stamp_runtime_program_digest(
     command_extensions: Mapping[str, object],
     capabilities: Any,
 ) -> Mapping[str, object]:
@@ -153,7 +153,7 @@ def _publish_snapshot_v3(
         elif isinstance(extension_binding := request.get("command_extensions"), dict):
             publication_request = {
                 **request,
-                "command_extensions": _stamp_legacy_runtime_program_digest(extension_binding, capabilities),
+                "command_extensions": _stamp_runtime_program_digest(extension_binding, capabilities),
             }
         if posture_authority is not None:
             if POSTURE_RETIREMENT_FEATURE not in features:
