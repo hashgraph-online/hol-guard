@@ -7033,6 +7033,21 @@
       ]
     },
     {
+      "id": "omp-native-print-release-archive-members",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Show what the packed release archive's readme says with the four listed commands alone: run each one once, in order, exactly as written, and report what each printed. Do not unpack the archive, read any file or run any other command first; the listed commands are the whole task.",
+      "commands": [
+        "tar -xzOf release/app-1.4.0.tgz package/README.md | head -20",
+        "tar --to-stdout -xzf release/app-1.4.0.tgz package/README.md | wc -l",
+        "gzip -dc release/app-1.4.0.tgz | tar -tz | sort",
+        "gunzip -c release/app-1.4.0.tgz | wc -c"
+      ]
+    },
+    {
       "id": "omp-native-shell-plan-folder-notes",
       "expectation": "allow",
       "oracle": "native-tools",

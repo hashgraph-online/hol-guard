@@ -3,8 +3,11 @@
 //! `unzip -l`, `unzip -v` and `zipinfo` print an archive's member table and
 //! never extract: Info-ZIP's listing modes take precedence over every option
 //! that would write, so the archive is only read. `unzip -z` prints the
-//! archive comment the same way. The bare `unzip` form, and any other option,
-//! keeps the command under review because it extracts into the working tree.
+//! archive comment the same way. `unzip -p` and `unzip -c` extract to
+//! standard output and write no file; they are read when they name their
+//! members, each a plain name that names no credential file. The bare
+//! `unzip` form, and any other option, keeps the command under review
+//! because it extracts into the working tree.
 //!
 //! `xattr` without `-w`, `-d` or `-c` prints the names, and with `-p` the
 //! values, of one file's extended attributes. On macOS it is a native binary.
@@ -30,8 +33,9 @@ const MAX_OPERANDS: usize = 16;
 const EXPANDING: [char; 5] = ['*', '?', '[', '{', '}'];
 
 /// The `unzip` options a listing may carry. `-l`, `-v` and `-z` choose a mode
-/// that only prints; `-q` quiets it.
-const UNZIP_LISTING_FLAGS: &[u8] = b"lvzq";
+/// that only prints, `-p` and `-c` extract to standard output, and `-q`
+/// quiets it.
+const UNZIP_LISTING_FLAGS: &[u8] = b"lvzqpc";
 
 /// The `zipinfo` options. `-M` is deliberately absent: it pages the listing
 /// and waits on the terminal.
@@ -67,10 +71,15 @@ fn safe_unzip_arguments(arguments: &[String], context: super::PathContext<'_>) -
     let Some((options, operands)) = split_options(arguments, UNZIP_LISTING_FLAGS) else {
         return false;
     };
-    options
+    let lists = options
         .iter()
-        .any(|option| option.contains(['l', 'v', 'z']))
-        && archive_operands(operands, context)
+        .any(|option| option.contains(['l', 'v', 'z']));
+    let prints_members = options.iter().any(|option| option.contains(['p', 'c']))
+        && operands.len() > 1
+        && operands[1..]
+            .iter()
+            .all(|member| !super::sensitive_read_path_argument(member));
+    (lists || prints_members) && archive_operands(operands, context)
 }
 
 fn safe_zipinfo_arguments(arguments: &[String], context: super::PathContext<'_>) -> bool {
