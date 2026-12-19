@@ -47,8 +47,10 @@ enum Quote {
 
 /// Whether `text` holds an unquoted `{a,b}` or `{1..3}` the shell expands,
 /// at any nesting depth. `{}` and a brace with no comma or range inside pass
-/// through unchanged. A `${...}` parameter expansion that holds a comma reads
-/// as an expansion too, which only keeps a review.
+/// through unchanged. Separators do not close a group: bash still expands
+/// `{d,$(echo a b)}`, and a non-breaking space is part of a word. Reading a
+/// spaced `{ a, b }` or a `${...}` with a comma as an expansion only keeps a
+/// review.
 fn holds_brace_expansion(text: &str) -> bool {
     let mut quote = None::<Quote>;
     // One entry per open brace: whether a comma or range was seen at its level.
@@ -92,7 +94,6 @@ fn holds_brace_expansion(text: &str) -> bool {
                     *top = true;
                 }
             }
-            (None, _) if ch.is_whitespace() || ";&|()<>".contains(ch) => open.clear(),
             (None, _) => {}
         }
         previous = ch;
@@ -128,6 +129,10 @@ mod tests {
             "sed -i {d,README{.md}} notes.txt",
             "sed -i -e $'s/\\'//' {x,README.md} file",
             "perl -pi -e 's/a/b/' file{1.\\\n.3}.txt",
+            "sed -i {d,$(echo README.md)} notes.txt",
+            "sed -i {d,$((1+2))} notes.txt",
+            "sed -i {d,${x:-a b}} notes.txt",
+            "sed -i {d,README\u{a0}.md} notes.txt",
         ] {
             assert!(holds_brace_expansion(text), "{text}");
         }
