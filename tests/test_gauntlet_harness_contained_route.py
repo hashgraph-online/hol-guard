@@ -108,6 +108,8 @@ def test_oh_my_pi_read_targets_stay_on_the_oh_my_pi_lane() -> None:
     assert catalog >= OMP_READ_SYNTAX_CASES
     for harness in ("claude-code", "codex"):
         assert not {scenario.id for scenario in lane_catalog(harness)} & OMP_READ_SYNTAX_CASES
+    # Claude Code's Read takes a file path, so a web page read stays with Oh My Pi's read tool.
+    assert "omp-native-read-public-web-pages" in OMP_READ_SYNTAX_CASES
     # A line-window read is a plain offset and limit to a structured read tool.
     assert "omp-native-read-source-windows" in {scenario.id for scenario in lane_catalog("claude-code")}
 
