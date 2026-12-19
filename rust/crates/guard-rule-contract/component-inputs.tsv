@@ -39,6 +39,7 @@ guard-command-native-command-program	../guard-command/src/native_command_program
 guard-command-native-command-program-admission	../guard-command/src/native_command_program_admission.rs
 guard-command-native-command-program-compile	../guard-command/src/native_command_program_compile.rs
 guard-command-native-command-program-evaluation	../guard-command/src/native_command_program_evaluation.rs
+guard-command-native-command-program-pipeline-side	../guard-command/src/native_command_program_pipeline_side.rs
 guard-command-native-command-program-observations	../guard-command/src/native_command_program_observations.rs
 guard-command-native-command-program-wire	../guard-command/src/native_command_program_wire.rs
 guard-command-pretool-search-glob-class	../guard-command/src/pretool/search/glob_class.rs

@@ -233,3 +233,28 @@ fn bounds_range_and_refuses_unbounded_generators() {
 fn rejects_comments_and_stray_separators() {
     refused(&[".a # env", ".a;", ".a; .b", "(.a; .b)", "\"\\(.a; .b)\""]);
 }
+
+/// `(.requests // .approvals // .items // .pending // [])` tries one field
+/// after another. Each side is a filter admitted on its own, so a longer
+/// chain reaches no further than its widest side.
+#[test]
+fn admits_a_fallback_chain_as_long_as_a_pipeline() {
+    let fields: Vec<String> = (0..15).map(|n| format!(".f{n}")).collect();
+    let longest = format!("{} // []", fields.join(" // "));
+    for filter in [
+        ".a // .b // .c // .d // []",
+        "(.requests // .approvals // .items // .pending // []) | .[] | .id",
+        ".[] | \"\\(.id // .request_id // .key // .name // \"?\")\"",
+        longest.as_str(),
+    ] {
+        assert!(safe_filter(filter), "expected admitted: {filter}");
+    }
+    let too_long = format!("{longest} // null");
+    for filter in [
+        too_long.as_str(),
+        ".a // .b // env // .c // .d",
+        ".a // .b // .c // .d // input",
+    ] {
+        assert!(!safe_filter(filter), "expected rejected: {filter}");
+    }
+}

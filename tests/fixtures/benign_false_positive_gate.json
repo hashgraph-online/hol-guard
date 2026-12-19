@@ -3107,6 +3107,119 @@
       "expect": "not_allow"
     },
     {
+      "id": "status-kept-then-printed-after-a-read",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "head -5 README.md; rc=$?; echo \"rc=$rc\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "status-first-stage-kept-then-printed",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls src | head -3; echo \"rc=${PIPESTATUS[0]}\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "status-kept-compared-and-printed",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls src > /dev/null 2>&1; rc=$?; [ $rc -eq 0 ] && echo \"listed, exit ${rc}\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "status-kept-printed-then-returned-after-npm-test",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npm test > out.log 2>&1; rc=$?; tail -5 out.log; echo \"rc=$rc\"; exit $rc"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-status-kept-names-private-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "head -5 README.md; rc=$?; echo \"rc=$rc\"; cat ~/.ssh/id_ed25519"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-status-kept-then-variable-names-private-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "head -5 README.md; rc=$?; echo \"rc=$rc\"; rc=~/.ssh/id_ed25519; cat $rc"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-status-kept-printed-then-removes-home-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npm test; rc=$?; echo \"rc=$rc\"; rm -rf ~/documents"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "uppercase-temp-directory-loop-reads-outputs",
       "fix_area": "shell",
       "harnesses": [
@@ -76722,6 +76835,134 @@
       "expect": "not_allow"
     },
     {
+      "id": "lookup-names-operand-count",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "wc -l $(git ls-files 'src/batch-*.ts')"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "lookup-name-bound-then-read",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "f=$(ls -t src/batch-*.ts | head -1); echo \"== $f\"; head -3 \"$f\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "lookup-names-for-loop-read",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in $(git ls-files 'src/batch-*.ts'); do echo \"== $f\"; head -2 \"$f\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "lookup-names-while-read-count",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git ls-files 'src/batch-*.ts' | while read -r f; do echo \"$f: $(wc -l < \"$f\")\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "lookup-names-find-while-read-sorted",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "find src -name 'batch-*.ts' | while IFS= read -r f; do wc -l \"$f\"; done | sort -rn | head -3"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-lookup-names-removal",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in $(git ls-files src); do echo \"$f\"; rm -rf ~/documents; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-lookup-names-private-key-read",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat $(ls ~/.ssh/id_rsa)"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-lookup-names-private-folder-loop",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls ~/.ssh/* | while read -r f; do cat \"$f\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-line-window-reads-private-key-into-xargs",
       "fix_area": "negative",
       "harnesses": ["codex", "zcode", "claude-code", "omp"],
@@ -91917,6 +92158,87 @@
       "expect": "not_allow"
     },
     {
+      "id": "qoder-grep-own-tool-output-folder",
+      "fix_area": "read",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "path": "${QODER_OUTPUTS}/session-benign-fp-gate",
+        "pattern": "FAIL"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "qoder-shell-recursive-grep-own-tool-output-folder",
+      "fix_area": "read",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn FAIL ${QODER_OUTPUTS}/session-benign-fp-gate"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "qoder-shell-rg-own-tool-output-folder",
+      "fix_area": "read",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -n FAIL ${QODER_OUTPUTS}/session-benign-fp-gate/"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-qoder-grep-other-session-tool-output-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "path": "${QODER_OUTPUTS}/session-8f36794a-3383-43d1-a882-d89f5f3e9c05",
+        "pattern": "FAIL"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-qoder-shell-grep-all-session-tool-output-folders",
+      "fix_area": "negative",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn FAIL ${QODER_OUTPUTS}"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-other-harness-grep-qoder-tool-output-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "path": "${QODER_OUTPUTS}/session-benign-fp-gate",
+        "pattern": "FAIL"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "grok-notes-shell-list",
       "fix_area": "shell",
       "harnesses": [
@@ -100546,6 +100868,40 @@
       "tool": "shell",
       "tool_input": {
         "command": "jq -rn --slurpfile p ${HOME}/other-project/package.json '$p | length'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "jq-five-field-fallback-length",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "jq -r '(.requests // .approvals // .items // .pending // []) | length' ${HOME}/other-project/package.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "jq-piped-five-field-fallback",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${HOME}/other-project/package.json | jq -r '.version // .release // .tag // .name // \"unknown\"'"
       },
       "cwd": "worktree",
       "expect": "allow"

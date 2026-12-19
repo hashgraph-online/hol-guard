@@ -205,15 +205,6 @@ def submit_dispatched_evidence(guard_home: Path, args: Mapping[str, object]) -> 
             _run_quietly(lambda: submit(**fields))
 
 
-def recover_dispatched_store(guard_home: Path, fatal: Mapping[str, object]) -> str | None:
-    """Use the library's storage recovery for a native evidence failure."""
-    writer = _dispatched_writer(guard_home)
-    if writer is None:
-        return None
-    with background_resident_requests(BACKGROUND_LABEL), background_resident_lane():
-        return writer.recover_drain_store_fatal(fatal)
-
-
 def _dispatched_writer(guard_home: Path) -> ResidentEvidenceClient | None:
     with SERVERS_LOCK:
         server = SERVERS.get(str(guard_home))

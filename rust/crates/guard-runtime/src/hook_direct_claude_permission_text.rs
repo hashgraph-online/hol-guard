@@ -2,12 +2,10 @@
 //!
 //! Claude raises `PermissionRequest` only after `PreToolUse` let the call
 //! continue. The daemon's `claude_permission_request_response` peeks the
-//! pending Guard notice, marks it seen and builds the reply from the helpers
-//! in `commands_support_claude_approval`. These functions repeat that reply
-//! text exactly; the caller does the peek and the mark-seen. A notice that
-//! expects an explicit answer denies Claude's dialog and directs Claude to
-//! the Guard approval question; any other notice shows its review reason and
-//! defers to Claude's dialog.
+//! pending Guard notice, marks it seen, and renders the reply with these
+//! helpers. A notice that expects an explicit answer denies Claude's dialog
+//! and directs Claude to the Guard approval question. Other notices show the
+//! review reason and defer to Claude's dialog.
 
 use guard_command::workspace_inventory::python_strip;
 use serde_json::{json, Map, Value};

@@ -65,8 +65,38 @@ def test_failed_native_input_retains_only_event_metadata(monkeypatch: pytest.Mon
     raw = json.dumps({"event": "Stop", "tool_input": {"command": "pwd"}})
     assert native_payload_facts.native_cli_hook_input(raw_text=raw, started_at=10.0) == (
         {"event": "Stop"},
-        (None, 10.0, None, None),
+        native_payload_facts.CliAdmission(None, 10.0, None),
     )
+
+
+@pytest.mark.parametrize("supports_attribution", [False, True])
+def test_event_file_admission_negotiates_attribution(tmp_path, monkeypatch, supports_attribution) -> None:
+    from codex_plugin_scanner.guard import hook_execution_environment
+    from codex_plugin_scanner.guard.runtime import harness_attribution
+
+    event_file = str(tmp_path / "event.json")
+    for name in harness_attribution.CLI_HOOK_MARKERS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CURSOR_SESSION_ID", "fixture-session")
+    monkeypatch.setattr(hook_execution_environment, "cli_hook_environment_inputs", lambda: None)
+
+    def answer(feature, command, request, **kwargs):
+        assert feature == "native-hook-cli-event-file-v1"
+        assert command == "hook-cli-input"
+        features = (harness_attribution.CLI_ATTRIBUTION_FEATURE,) if supports_attribution else ()
+        wire = json.loads(request.build(features))
+        assert wire.pop("event_file") == event_file
+        if supports_attribution:
+            assert wire == {"attribution": {"requested_harness": "claude-code", "markers": {"CURSOR_SESSION_ID": "1"}}}
+            return {"input_error": "invalid", "resolved_harness": "cursor"}
+        assert not wire
+        return {"input_error": "invalid"}
+
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
+    _, admission = native_payload_facts.native_cli_hook_input(
+        event_file=event_file, started_at=time.monotonic(), requested_harness="claude-code"
+    )
+    assert admission.resolved_harness == ("cursor" if supports_attribution else None)
 
 
 def test_native_cli_stdin_decodes_the_inherited_pipe(native_hook_force: Path) -> None:
@@ -83,6 +113,10 @@ def test_native_cli_stdin_decodes_the_inherited_pipe(native_hook_force: Path) ->
 
 def test_native_cli_stdin_admits_the_inherited_pipe(native_hook_force: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOL_GUARD_HOOK_STDIN_ENVIRONMENT", json.dumps({"PATH": "/synthetic/bin"}))
+    monkeypatch.setenv(
+        "HOL_GUARD_HOOK_STDIN_ATTRIBUTION",
+        json.dumps({"requested_harness": "claude-code", "markers": {"CURSOR_SESSION_ID": "1"}}),
+    )
     completed = subprocess.run(
         [str(native_hook_force), "hook-cli-stdin-admit", "--stdin", "2000"],
         input=json.dumps(_PAYLOAD).encode(),
@@ -96,6 +130,9 @@ def test_native_cli_stdin_admits_the_inherited_pipe(native_hook_force: Path, mon
     assert result["event_name"] == "PreToolUse"
     assert result["execution_environment"]["path"] == "/synthetic/bin"
     assert 0 <= result["capture_elapsed_ms"] <= 2_000
+    capabilities = native_runtime_status().capabilities
+    if capabilities and "native-hook-cli-attribution-v1" in capabilities.features:
+        assert result["resolved_harness"] == "cursor"
 
 
 def test_native_cli_stdin_refuses_a_partial_read(native_hook_force: Path) -> None:
@@ -185,14 +222,17 @@ def test_cli_routes_native_stdin_without_rereading_it(
         now = 12.0
         return native_payload_facts.NativeCliStdinCapture(text if complete else None)
 
-    def admit(*, raw_text: str, started_at: float) -> tuple[dict[str, object], native_payload_facts.CliAdmission]:
+    def admit(
+        *, raw_text: str, started_at: float, requested_harness: str
+    ) -> tuple[dict[str, object], native_payload_facts.CliAdmission]:
         assert complete and raw_text == text and started_at == 12.0
+        assert requested_harness == "copilot"
         return dict(_PAYLOAD), native_payload_facts.CliAdmission("PreToolUse", 12.3, None)
 
     def review(_args, *, started_at, payload, admission, **_kwargs):
         assert started_at == (12.0 if complete else 10.0)
         assert payload == (_PAYLOAD if complete else {})
-        assert admission == ("PreToolUse", 12.3 if complete else 10.0, None, None)
+        assert admission == native_payload_facts.CliAdmission("PreToolUse", 12.3 if complete else 10.0, None)
         return 0
 
     monkeypatch.setattr(commands_hook, "time", SimpleNamespace(monotonic=lambda: now))
@@ -219,14 +259,20 @@ def test_cli_routes_combined_native_stdin_without_reopening_or_readmitting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remaining_ms: int | None, expected_deadline: float, expired: bool
 ) -> None:
     from codex_plugin_scanner.guard import hook_execution_environment
+    from codex_plugin_scanner.guard.runtime import harness_attribution
 
     _mock_os_stdin(monkeypatch)
+    for name in harness_attribution.CLI_HOOK_MARKERS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CURSOR_SESSION_ID", "fixture-session")
     native = tmp_path / "runtime"
     status = SimpleNamespace(
         available=True,
         compatible=True,
         identity=SimpleNamespace(path=native),
-        capabilities=SimpleNamespace(features=("native-hook-cli-stdin-v1", "native-hook-cli-stdin-admit-v1")),
+        capabilities=SimpleNamespace(
+            features=("native-hook-cli-stdin-v1", "native-hook-cli-stdin-admit-v1", "native-hook-cli-attribution-v1")
+        ),
     )
     times = iter([10.0, 10.1, 10.34])
     clock = SimpleNamespace(monotonic=lambda: next(times))
@@ -243,31 +289,39 @@ def test_cli_routes_combined_native_stdin_without_reopening_or_readmitting(
         assert argv[:3] == [str(native), "hook-cli-stdin-admit", "--stdin"]
         assert stdin is None
         assert json.loads(env["HOL_GUARD_HOOK_STDIN_ENVIRONMENT"]) == {"PATH": "/synthetic/bin"}
+        assert json.loads(env["HOL_GUARD_HOOK_STDIN_ATTRIBUTION"]) == {
+            "requested_harness": "claude-code",
+            "markers": {"CURSOR_SESSION_ID": "1"},
+        }
         result = {
             "payload": original,
             "event_name": "PreToolUse",
             "budget_seconds": 2 if remaining_ms is None else 0.1,
             "capture_elapsed_ms": 200,
+            "resolved_harness": "cursor",
         }
         return subprocess.CompletedProcess(argv, 0, stdout=(json.dumps(result) + "\n").encode())
 
     def reject_again(*_args, **_kwargs):
         pytest.fail("the combined native stdin response already owns capture and admission")
 
-    def review(_args, *, started_at, payload, admission, **_kwargs):
+    def review(args, *, started_at, payload, admission, **_kwargs):
+        assert args.harness == "cursor"
         assert started_at == pytest.approx(10.3)
         assert payload == ({"hook_event_name": "PreToolUse"} if expired else original)
-        assert admission == (None if expired else "PreToolUse", pytest.approx(expected_deadline), None, None)
+        assert admission == native_payload_facts.CliAdmission(
+            None if expired else "PreToolUse", pytest.approx(expected_deadline), None, resolved_harness="cursor"
+        )
         return 0
 
     monkeypatch.setattr(subprocess, "run", run)
-    monkeypatch.setattr(commands_hook, "resolve_runtime_hook_harness", lambda harness: harness)
+    monkeypatch.setattr(commands_hook, "resolve_runtime_hook_harness", reject_again)
     monkeypatch.setattr(commands_hook, "native_cli_hook_input", reject_again)
     monkeypatch.setattr(commands_hook, "route_native_hook", review)
     context = HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path / "guard")
     assert (
         commands_hook._run_guard_hook_command(
-            Namespace(harness="copilot", event_file=None),
+            Namespace(harness="claude-code", event_file=None),
             guard_home=context.guard_home,
             context=context,
             store=GuardStore(context.guard_home),
@@ -289,7 +343,7 @@ def test_native_cli_input_reads_relative_event_file_in_the_caller_directory(
     result = native_payload_facts.native_cli_hook_input(event_file=str(path), started_at=started_at)
 
     assert result is not None
-    payload, (event, deadline, _, _) = result
+    payload, (event, deadline, *_) = result
     assert payload == _PAYLOAD
     assert event == "PreToolUse"
     assert deadline > started_at
@@ -317,7 +371,7 @@ def test_event_file_timeout_never_reopens_the_file_or_restarts_admission(
     def review(_args, *, started_at, admission, payload, **_kwargs):
         assert started_at == 10.0
         assert payload == {}
-        assert admission == ("PreToolUse", 20.0, None, None)
+        assert admission == native_payload_facts.CliAdmission("PreToolUse", 20.0, None)
         return 0
 
     monkeypatch.setattr(commands_hook, "route_native_hook", review)
@@ -356,7 +410,9 @@ def test_native_event_file_refusal_does_not_open_the_file_in_python(
 
     def review(_args, *, payload, admission, started_at, **_kwargs):
         assert payload == {}
-        assert admission == ("PreToolUse", started_at, None, None)
+        assert admission._replace(resolved_harness=None) == native_payload_facts.CliAdmission(
+            "PreToolUse", started_at, None
+        )
         return 2
 
     monkeypatch.setattr(Path, "open", reject_python_read)
@@ -384,7 +440,7 @@ def test_native_event_file_respects_an_expired_embedded_limit(monkeypatch: pytes
 
     result = native_payload_facts.native_cli_hook_input(event_file="hook.json", started_at=10.0)
 
-    assert result == ({"hook_event_name": "PreToolUse"}, (None, 10.03, None, None))
+    assert result == ({"hook_event_name": "PreToolUse"}, native_payload_facts.CliAdmission(None, 10.03, None))
 
 
 @pytest.mark.parametrize("limit", [False, None, -1, 11, "1", float("nan")])
@@ -392,7 +448,7 @@ def test_invalid_capture_limit_expires_without_forwarding_tool_input(monkeypatch
     reply = {"payload": _PAYLOAD, "event_name": "PreToolUse", "budget_seconds": 2, "transport_seconds": limit}
     monkeypatch.setattr(native_payload_facts, "runtime_answer", lambda *_a, **_kw: reply)
     result = native_payload_facts.native_cli_hook_input(event_file="hook.json", started_at=10.0)
-    assert result == ({"hook_event_name": "PreToolUse"}, (None, 10.0, None, None))
+    assert result == ({"hook_event_name": "PreToolUse"}, native_payload_facts.CliAdmission(None, 10.0, None))
 
 
 def test_capture_uses_native_transport_limit_without_reinterpreting_hints(monkeypatch, tmp_path):
@@ -408,4 +464,4 @@ def test_capture_uses_native_transport_limit_without_reinterpreting_hints(monkey
     monkeypatch.setattr(native_payload_facts, "time", SimpleNamespace(monotonic=lambda: 10.01))
     monkeypatch.setattr(native_payload_facts, "_cli_admission_wire", lambda *_a: pytest.fail("second admission"))
     result = native_payload_facts.native_cli_hook_input(event_file="hook.json", started_at=10.0)
-    assert result == (payload, ("PreToolUse", 10.03, None, tmp_path))
+    assert result == (payload, native_payload_facts.CliAdmission("PreToolUse", 10.03, None, tmp_path))

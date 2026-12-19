@@ -15,7 +15,7 @@ import pytest
 
 from codex_plugin_scanner.cli import _build_parser
 from codex_plugin_scanner.guard import codex_harness_client as codex_adapter
-from codex_plugin_scanner.guard import codex_hook_runtime_trust, frozen_codex_runtime, native_caller
+from codex_plugin_scanner.guard import frozen_codex_runtime, native_caller
 from codex_plugin_scanner.guard import native_daemon_manage as daemon_api
 from codex_plugin_scanner.guard.frozen_runtime_commands import (
     FROZEN_DAEMON_RECOVER_ARG,
@@ -24,6 +24,7 @@ from codex_plugin_scanner.guard.frozen_runtime_commands import (
 )
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_daemon_peer import DaemonArtifactBinding
+from tests import codex_hook_integrity_fixtures as hook_integrity
 from tests import harness_ops_support as harness_support
 from tests.codex_legacy_roles import without_package_roles
 from tests.codex_toml_support import read_toml_payload
@@ -326,7 +327,7 @@ def test_frozen_codex_install_and_runtime_trust_validate_without_source_files(
     assert bridge_config["fallback_command"][0] == invocation
     assert bridge_config["start_command"][0] == invocation
 
-    trusted = codex_hook_runtime_trust.validate_codex_hook_launch(
+    trusted = hook_integrity.validate_codex_hook_launch(
         manifest_path=bridge_config["manifest_path"],
         state_path=bridge_config["state_path"],
         fallback_command=bridge_config["fallback_command"],
@@ -359,7 +360,7 @@ def test_frozen_codex_hook_runs_behind_the_durable_native_bridge(
     bridge_config = json.loads(bridge_config_json)
     assert bridge_config["start_command"][:2] == [invocation, "--_hol-guard-codex-daemon-recover"]
 
-    codex_hook_runtime_trust.validate_codex_hook_launch(
+    hook_integrity.validate_codex_hook_launch(
         manifest_path=bridge_config["manifest_path"],
         state_path=bridge_config["state_path"],
         fallback_command=bridge_config["fallback_command"],
@@ -402,10 +403,10 @@ def test_retained_frozen_hook_can_be_validated_against_exact_transition_artifact
     before_manifest = manifest_path.read_bytes()
     monkeypatch.setattr(sys, "executable", str(candidate))
     with pytest.raises(ValueError, match="executable identity"):
-        codex_hook_runtime_trust.validate_codex_hook_launch(**kwargs)
+        hook_integrity.validate_codex_hook_launch(**kwargs)
     binding = DaemonArtifactBinding(previous, hashlib.sha256(previous.read_bytes()).hexdigest(), __version__)
-    trusted = codex_hook_runtime_trust.validate_codex_hook_launch(**kwargs, expected_artifact=binding)
-    assert isinstance(trusted, codex_hook_runtime_trust.TrustedCodexHookLaunch)
+    trusted = hook_integrity.validate_codex_hook_launch(**kwargs, expected_artifact=binding)
+    assert isinstance(trusted, hook_integrity.TrustedCodexHookLaunch)
     assert config.read_bytes() == before and manifest_path.read_bytes() == before_manifest
     assert sys.executable == str(candidate)  # No process-wide identity override.
     for invalid in (
@@ -414,9 +415,9 @@ def test_retained_frozen_hook_can_be_validated_against_exact_transition_artifact
         replace(binding, package_version="0.0.0"),
     ):
         with pytest.raises(ValueError, match="transition artifact identity"):
-            codex_hook_runtime_trust.validate_codex_hook_launch(**kwargs, expected_artifact=invalid)
+            hook_integrity.validate_codex_hook_launch(**kwargs, expected_artifact=invalid)
     with pytest.raises(ValueError, match="fallback"):
-        codex_hook_runtime_trust.validate_codex_hook_launch(
+        hook_integrity.validate_codex_hook_launch(
             manifest_path=bridge["manifest_path"],
             state_path=bridge["state_path"],
             fallback_command=[*bridge["fallback_command"], "foreign"],
@@ -430,10 +431,10 @@ def test_retained_frozen_hook_can_be_validated_against_exact_transition_artifact
         pytest.raises(CodexHookIntegrityError, match="operation deadline"),
         hook_validation_deadline(time.monotonic() - 1),
     ):
-        codex_hook_runtime_trust.validate_codex_hook_launch(**kwargs, expected_artifact=binding)
+        hook_integrity.validate_codex_hook_launch(**kwargs, expected_artifact=binding)
     previous.write_bytes(b"changed frozen artifact")
     with pytest.raises(CodexHookIntegrityError):
-        codex_hook_runtime_trust.validate_codex_hook_launch(**kwargs, expected_artifact=binding)
+        hook_integrity.validate_codex_hook_launch(**kwargs, expected_artifact=binding)
 
 
 def test_frozen_runtime_trust_rejects_bridge_command_tampering(
@@ -453,7 +454,7 @@ def test_frozen_runtime_trust_rejects_bridge_command_tampering(
     tampered_fallback.append("--policy-action=allow")
 
     with pytest.raises(ValueError, match=r"fallback contract|bridge config"):
-        codex_hook_runtime_trust.validate_codex_hook_launch(
+        hook_integrity.validate_codex_hook_launch(
             manifest_path=bridge_config["manifest_path"],
             state_path=bridge_config["state_path"],
             fallback_command=tampered_fallback,
