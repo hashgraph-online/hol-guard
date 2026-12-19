@@ -128,3 +128,50 @@ fn a_title_that_fits_shows_every_quoted_row_it_counted() {
     assert!(done.text.contains("a.py:1:x"), "{}", done.text);
     assert!(done.text.contains("b.py:1:x"), "{}", done.text);
 }
+
+/// A partial list said how many files were left out but not which, so an
+/// agent renamed what it was shown and left the other files calling the old
+/// name. The files the walk counted that the note did not read are named by
+/// path after the list; files already listed are not named again.
+#[test]
+fn a_partial_rename_list_names_the_files_it_left_out() {
+    let list = files(&[
+        ("src/core.py", "def _old_name():\n    return 1\n"),
+        (
+            "tests/test_core.py",
+            "def test_old():\n    assert _old_name() == 1\n",
+        ),
+    ]);
+    let terms = [("oldname".to_owned(), true)];
+    let held = [
+        "src/core.py",
+        "tests/test_core.py",
+        "tests/test_more.py",
+        "docs/api.rst",
+    ];
+    let asked = |count: usize| Asked {
+        everywhere: true,
+        spellings: vec!["_old_name".to_owned()],
+        exact: vec![("_old_name".to_owned(), count)],
+        exact_in: vec![held.iter().map(|path| (*path).to_owned()).collect()],
+        ..Asked::default()
+    };
+    let walk = Walk {
+        checked: 200,
+        holding: vec![4],
+        words: vec![4],
+        spelled: vec![4],
+        complete: true,
+        ..Walk::default()
+    };
+    let found = sought(&walk, &terms, &[]);
+    let text = map(&list, &found, &asked(4), later()).unwrap().text;
+    let block = "The other project files holding `_old_name`:\ntests/test_more.py\ndocs/api.rst";
+    assert!(text.contains(block), "{text}");
+    assert!(!text.contains("(and more files)"), "{text}");
+    assert!(!text.contains("\nsrc/core.py\n"), "{text}");
+
+    // More files hold it than the walk kept paths for.
+    let text = map(&list, &found, &asked(30), later()).unwrap().text;
+    assert!(text.contains("docs/api.rst\n(and more files)"), "{text}");
+}

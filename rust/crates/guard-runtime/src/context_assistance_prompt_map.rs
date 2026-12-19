@@ -129,6 +129,8 @@ pub(super) struct Asked {
     /// How many project files hold each spelling as a word, when the walk
     /// read them all.
     pub(super) exact: Vec<(String, usize)>,
+    /// The first paths of the files holding each of `exact`, in its order.
+    pub(super) exact_in: Vec<Vec<String>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,6 +233,7 @@ pub(super) fn mapped(
         root: root.to_path_buf(),
         kept_out,
         exact: walk.exact.clone(),
+        exact_in: walk.exact_in.clone(),
     };
     let mapped = map(&texts, &sought, &asked, until);
     let mapped = withheld::added(mapped, &asked.kept_out, &sought, &asked, until);

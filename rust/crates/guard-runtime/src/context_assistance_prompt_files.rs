@@ -137,6 +137,8 @@ pub(crate) struct Walk {
     /// How many files hold each name `walk_exact` was given, as a word, when
     /// the walk read them all; empty when it did not.
     pub(crate) exact: Vec<(String, usize)>,
+    /// The first paths of the files holding each of `exact`, in its order.
+    pub(crate) exact_in: Vec<Vec<String>>,
 }
 
 impl Walk {
