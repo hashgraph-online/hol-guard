@@ -80,6 +80,7 @@ fn a_build_that_reports_its_status_runs_in_the_sandbox() {
         "make build; echo \"rc=$?\"",
         "make build; rc=$?; printf 'rc=%u\\n' \"$rc\"; echo \"$rc\"",
         "make build; rc=$?; echo \"rc=$rc\"; exit $rc",
+        "make build; rc=$?; printf 'rc=%u\\n' \"${rc}\"; echo \"$rc\"",
     ] {
         assert_eq!(
             decision(&root, "omp", command),
@@ -103,6 +104,7 @@ fn a_status_set_again_or_tested_as_a_file_keeps_its_own_answer() {
         "make build; rc=$?; [ -e $rc ] && echo found",
         "make build; rc=$?; echo \"${rc:=../notes.md}\"; test -f \"$rc\"",
         "make build; rc=$?; echo $(rc=../notes.md); test -f \"$rc\"",
+        "make build; rc=$?; echo \"${a[rc=0]}\"; test -f \"$rc\"",
     ] {
         assert_ne!(
             decision(&root, "omp", command),

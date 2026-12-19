@@ -69,18 +69,33 @@ pub(super) fn spelled(model: &CanonicalCommandV1, index: usize) -> Cow<'_, Comma
 
 /// Whether an earlier segment may change `name`. A reporting command changes
 /// it only through `printf -v`, so a label such as `rc=` in the text it
-/// prints keeps the saved status; a `${...}` form, which may assign, or a
-/// substitution, which may run anything, counts as a change.
+/// prints keeps the saved status. A `${...}` form other than a plain
+/// `${name}`, which may assign, or a substitution, which may run anything,
+/// counts as a change.
 fn rebinds(earlier: &CommandSegmentV1, name: &str) -> bool {
     let text = &earlier.text;
     let reporter = earlier
         .executable
         .as_deref()
         .is_some_and(|executable| REPORTERS.contains(&executable));
-    if !reporter || text.contains("${") || text.contains("$(") || text.contains('`') {
+    if !reporter || operator_expansion(text) || text.contains("$(") || text.contains('`') {
         return names_bare(text, name);
     }
     sets(earlier.executable.as_deref(), &earlier.arguments, name)
+}
+
+/// Whether `text` holds a `${...}` form that is not a plain `${name}`, such
+/// as `${rc:=x}` or `${a[i=1]}`, either of which may assign.
+fn operator_expansion(text: &str) -> bool {
+    text.split("${").skip(1).any(|rest| {
+        rest.find('}').is_none_or(|end| {
+            let inner = &rest[..end];
+            inner.is_empty()
+                || !inner
+                    .bytes()
+                    .all(|b| b == b'_' || b.is_ascii_alphanumeric())
+        })
+    })
 }
 
 /// Whether `text` names `name` other than as `$name` or `${name}`: as an
