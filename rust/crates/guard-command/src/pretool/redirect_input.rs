@@ -23,6 +23,8 @@ use super::trailing_word;
 pub(super) struct InputSite {
     list_only: bool,
     piped: bool,
+    /// Whether any command before this one wrote into a pipe.
+    pipe_seen: bool,
     segment_start: usize,
 }
 
@@ -31,6 +33,7 @@ impl InputSite {
         Self {
             list_only: true,
             piped: false,
+            pipe_seen: false,
             segment_start: 0,
         }
     }
@@ -44,8 +47,10 @@ impl InputSite {
             self.segment_start = out.len() + chars[index].len_utf8();
         } else if plain_pipe(chars, index) {
             self.piped = true;
+            self.pipe_seen = true;
         } else {
             self.list_only = false;
+            self.pipe_seen |= chars[index] == '|';
         }
     }
 
@@ -65,6 +70,64 @@ impl InputSite {
             (self.list_only && !self.piped && !saw_stdin_data).then_some(self.segment_start)
         }
     }
+}
+
+/// Words that open or continue a compound command, whose body shares the
+/// standard input of the whole.
+const COMPOUND_WORDS: &[&str] = &[
+    "while", "until", "for", "select", "if", "then", "elif", "else", "do", "case",
+];
+
+impl InputSite {
+    /// Whether no pipe feeds the command a redirect seen now belongs to.
+    ///
+    /// Taking standard input away from a command a pipe feeds changes what it
+    /// reads: `ls | rg word` filters the listing, and `ls | rg word
+    /// </dev/null` searches the folder. A loop or group after a pipe passes
+    /// the pipe on to each command in it, so after any pipe only a plain list
+    /// is followed.
+    fn unpiped(&self, out: &str) -> bool {
+        !self.pipe_seen
+            || (self.list_only
+                && !self.piped
+                && !out
+                    .split(|value: char| value.is_whitespace() || value == ';')
+                    .any(|word| COMPOUND_WORDS.contains(&word)))
+    }
+}
+
+/// The index after `< /dev/null` at `start`, which hands the command an empty
+/// standard input: no file is read, so the command is the one left without
+/// it. `None` for any other redirect, and for a command a pipe feeds.
+///
+/// A word glued to the operator is the command's own operand
+/// (`cat notes.md</dev/null`) unless it is a descriptor, by number or as
+/// `{name}`; only `0`, standard input itself, is dropped with the redirect.
+fn remove_null(chars: &[char], start: usize, out: &mut String, site: &InputSite) -> Option<usize> {
+    let mut index = start + 1;
+    while matches!(chars.get(index), Some(' ' | '\t')) {
+        index += 1;
+    }
+    let length = chars[index..]
+        .iter()
+        .take_while(|value| !value.is_whitespace() && !matches!(value, ';' | '|' | '&' | ')'))
+        .count();
+    let target: String = chars[index..index + length].iter().collect();
+    let descriptor = trailing_word(out);
+    let numbered = !descriptor.is_empty() && descriptor.bytes().all(|value| value.is_ascii_digit());
+    if !matches!(
+        target.as_str(),
+        "/dev/null" | "'/dev/null'" | "\"/dev/null\""
+    ) || (numbered && descriptor != "0")
+        || descriptor.ends_with('}')
+        || !site.unpiped(out)
+    {
+        return None;
+    }
+    if numbered {
+        out.pop();
+    }
+    Some(index + length)
 }
 
 /// `;`, a newline, or either half of `&&` or `||`.
@@ -122,6 +185,11 @@ pub(super) fn remove(
     input_sources: &mut Vec<(String, usize)>,
 ) -> Option<usize> {
     let (site, separated, saw_stdin_data) = site;
+    if !saw_stdin_data {
+        if let Some(end) = remove_null(chars, start, out, site) {
+            return Some(end);
+        }
+    }
     let at = site.start(separated, saw_stdin_data)?;
     let descriptor = trailing_word(out);
     if input_sources.last().is_some_and(|(_, last)| *last >= at)
