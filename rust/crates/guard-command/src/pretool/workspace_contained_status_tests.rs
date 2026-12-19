@@ -1,0 +1,14 @@
+use super::status_for;
+
+#[test]
+fn only_the_named_variable_is_written_as_the_status() {
+    for (text, expected) in [
+        ("echo \"rc=$rc\"", "echo \"rc=$?\""),
+        ("echo ${rc}x $rc", "echo $?x $?"),
+        ("exit $rc", "exit $?"),
+        ("echo $rcs ${rcs} $HOME rc", "echo $rcs ${rcs} $HOME rc"),
+        ("echo ${rc:-x} $rc[1] $", "echo ${rc:-x} $rc[1] $"),
+    ] {
+        assert_eq!(status_for(text, "rc"), expected);
+    }
+}

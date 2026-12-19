@@ -137,6 +137,10 @@ fn expansion_end(chars: &[char], index: usize) -> Option<usize> {
         Some('(') => super::expand::shape_end(chars, index),
         Some('\'' | '"' | '[') => None,
         Some('{') => {
+            // `${PIPESTATUS[0]}` is one expansion: a stage's exit status.
+            if let Some(length) = super::exit_status::stage_status(&chars[index..]) {
+                return Some(index + length);
+            }
             let close = chars[index + 2..].iter().position(|&c| c == '}')? + index + 2;
             let name: String = chars[index + 2..close].iter().collect();
             if identifier(&name) {
