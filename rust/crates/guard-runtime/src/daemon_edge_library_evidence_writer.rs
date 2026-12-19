@@ -17,6 +17,7 @@ use crate::hook_evidence_writer_op::{
 use crate::managed_resident::{request_evidence_owner, EVIDENCE_SUBMISSION_UNCERTAIN};
 use crate::package_authority_op::request_digest_with_limit;
 use crate::policy_integrity_resolver::existing_vault_material;
+use crate::policy_store::VERIFIER_KEY_FILE_NAME;
 use crate::policy_verifier_key_provision::provision_verifier_key;
 use crate::sqlite_store_probe::start_evidence_store_recovery;
 
@@ -225,17 +226,25 @@ impl Writer {
 fn state_directory(home: &Path) -> Option<PathBuf> {
     let home = home.canonicalize().ok()?;
     let state = home.join("native-runtime");
-    match state.symlink_metadata() {
-        Ok(metadata) if metadata.is_dir() => Some(state),
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            // The vault already belongs to this home. Homes that need a new
-            // key or legacy keyring access still use the installed worker.
-            let material = existing_vault_material(&home)?;
-            provision_verifier_key(&state, &material.raw_key).ok()?;
-            Some(state)
-        }
-        _ => None,
+    let existing = match state.symlink_metadata() {
+        Ok(metadata) if metadata.is_dir() => true,
+        Err(error) if error.kind() == ErrorKind::NotFound => false,
+        _ => return None,
+    };
+    if existing
+        && !matches!(
+            state.join(VERIFIER_KEY_FILE_NAME).symlink_metadata(),
+            Err(error) if error.kind() == ErrorKind::NotFound
+        )
+    {
+        return Some(state);
     }
+    // A prior attempt may have created the directory before publishing the
+    // verifier. Retry from the selected vault without replacing any key.
+    let provisioned = existing_vault_material(&home)
+        .is_some_and(|material| provision_verifier_key(&state, &material.raw_key).is_ok());
+    // An existing directory may still have a live resident that can answer.
+    (provisioned || existing).then_some(state)
 }
 
 fn effect(call: &[u8]) -> Option<Value> {

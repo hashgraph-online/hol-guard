@@ -314,6 +314,14 @@ fn the_selected_vault_provisions_cold_evidence_state() {
         provision_verifier_key(&state, &master).unwrap(),
         VerifierKeyProvision::Verified
     );
+
+    // A transient publication failure can leave the private directory empty.
+    std::fs::remove_file(state.join(VERIFIER_KEY_FILE_NAME)).unwrap();
+    assert_eq!(state_directory(&home), Some(state.clone()));
+    assert_eq!(
+        provision_verifier_key(&state, &master).unwrap(),
+        VerifierKeyProvision::Verified
+    );
 }
 
 #[cfg(unix)]
