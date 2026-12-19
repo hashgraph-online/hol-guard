@@ -18,13 +18,14 @@ def run(monkeypatch, tmp_path: Path):
     reset_cloud_policy_revisions()
     monkeypatch.setattr(watch, "command_queue_should_poll", lambda _: False)
     monkeypatch.setattr(watch, "command_queue_oauth_target", lambda _: ("device", "workspace"))
-    monkeypatch.setattr(watch, "_resolve_guard_sync_auth_context", lambda _: {"auth": "local"})
+    monkeypatch.setattr(watch, "_resolve_guard_sync_auth_context", lambda _: {"sync_url": "test-sync"})
+    monkeypatch.setattr(watch, "guard_api_base_path", lambda _: "")
 
     def execute(*responses, record=None):
         delays, requests, wakes = [], [], []
 
         def request(auth, **options):
-            assert auth == {"auth": "local"}
+            assert auth == {"sync_url": "test-sync"}
             requests.append(options)
             response = responses[len(requests) - 1]
             if isinstance(response, Exception):
@@ -59,6 +60,16 @@ def test_publication_and_undo_without_generic_commands(run):
         "payload": {"workspaceId": "workspace", "deviceId": "device"},
     }
     assert [r["payload"]["previous"] for r in requests[1:]] == [None, "v2@2", "v2@2", "v1@3"]
+
+
+def test_watch_uses_the_configured_api_prefix(run, monkeypatch):
+    def prefix(issuer):
+        assert issuer == "test-sync"
+        return "/custom"
+
+    monkeypatch.setattr(watch, "guard_api_base_path", prefix)
+    _, requests, _ = run({"policyRevision": None})
+    assert requests[0]["base_path"] == "/custom/api/guard/policy/sync"
 
 
 def test_first_live_revision_covers_startup_race(run):

@@ -6,6 +6,7 @@ import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from ..cli.oauth_client import guard_api_base_path
 from .cloud_policy_revision import cloud_policy_store_key, observe_cloud_policy_revision
 from .command_queue import command_queue_should_poll
 from .command_queue_authority import command_queue_oauth_target
@@ -43,7 +44,7 @@ def watch_unleased_policy(
             response = request_json(
                 auth,
                 method="POST",
-                base_path="/api/guard/policy/sync",
+                base_path=f"{guard_api_base_path(str(auth['sync_url']))}/api/guard/policy/sync",
                 path="/watch",
                 payload={"workspaceId": workspace, "deviceId": device, **cursor},
             )
