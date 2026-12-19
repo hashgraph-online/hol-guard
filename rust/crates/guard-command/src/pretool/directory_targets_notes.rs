@@ -274,15 +274,14 @@ fn prints_named_files(step: &CommandSegmentV1) -> bool {
             }
             saw_flag && quiet
         }
+        // The stdin proof stops at `--`, so a dash word after it is the
+        // pattern and a later word is a file. It also accepts `-e`.
         Some("grep") => {
-            let plain = |flag: &String| {
-                flag == "--"
-                    || (flag.len() > 1 && flag[1..].chars().all(|c| "ivEcnFox".contains(c)))
-            };
             step.pipeline_index > 0
-                && matches!(step.arguments.as_slice(), [flags @ .., pattern]
-                    if !pattern.starts_with('-')
-                        && flags.iter().all(|flag| flag.starts_with('-') && plain(flag)))
+                && crate::pretool::search::safe_grep_stdin_arguments(
+                    &step.arguments,
+                    &crate::pretool::listing_reads::literal_words(&step.text),
+                )
         }
         _ => false,
     }
