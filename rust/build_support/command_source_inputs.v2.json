@@ -283,6 +283,7 @@
       "src/native_command_program_observations.rs",
       "src/native_command_program_pack_cache.rs",
       "src/native_command_program_pack_validation.rs",
+      "src/native_command_program_pipeline_side.rs",
       "src/native_command_program_wire.rs",
       "src/native_command_program_work_stats.rs",
       "src/native_command_quarantine.rs",
