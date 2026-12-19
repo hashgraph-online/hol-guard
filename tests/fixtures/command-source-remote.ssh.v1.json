@@ -1526,6 +1526,7 @@
                       ],
                       "forbidden_flags": [
                         "-G",
+                        "-O",
                         "-Q",
                         "-V"
                       ],
@@ -3429,6 +3430,19 @@
       "rule_id": "command.remote.ssh.persistent-session"
     },
     {
+      "command": "ssh -o 'ControlPersist = 10m' web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_persistent_control_persist_spaced",
+      "rule_id": "command.remote.ssh.persistent-session"
+    },
+    {
       "command": "ssh -o SendEnv='*' web-1",
       "disabled_permissions": [],
       "enabled_extensions": [
@@ -3478,6 +3492,19 @@
         0
       ],
       "id": "ssh_credential_send_environment_after_none",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh -o 'SetEnv EXAMPLE_TOKEN=example-value' web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_credential_set_environment_spaced",
       "rule_id": "command.remote.ssh.credential-forwarding"
     },
     {
@@ -3765,6 +3792,17 @@
       "expected_effective_segments": [],
       "id": "ssh_safe_control_exit",
       "rule_id": "command.remote.ssh.persistent-session"
+    },
+    {
+      "command": "ssh -O exit -o SendEnv=EXAMPLE_TOKEN -S /tmp/example-ctl web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_control_exit_with_environment",
+      "rule_id": "command.remote.ssh.credential-forwarding"
     },
     {
       "command": "ssh -G -M web-1",

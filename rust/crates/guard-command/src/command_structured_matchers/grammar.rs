@@ -162,21 +162,20 @@ fn clustered_short_value<'a>(
 }
 
 pub(super) fn split_option_setting(value: &str) -> Result<(String, String), &'static str> {
+    // OpenSSH reads the keyword up to the first whitespace or `=`, then
+    // accepts one optional `=` surrounded by whitespace before the argument,
+    // so `SetEnv NAME=value` and `ControlPersist = 10m` keep their keyword.
     let normalized = python_trim(value);
-    let (key, setting) = if let Some(parts) = normalized.split_once('=') {
-        parts
-    } else if let Some((index, character)) = normalized
+    let key_end = normalized
         .char_indices()
-        .find(|(_, character)| python_is_whitespace(*character))
-    {
-        (
-            &normalized[..index],
-            &normalized[index + character.len_utf8()..],
-        )
-    } else {
-        (normalized, "")
-    };
-    Ok((lowercase(key)?, lowercase(python_trim(setting))?))
+        .find(|(_, character)| *character == '=' || python_is_whitespace(*character))
+        .map_or(normalized.len(), |(index, _)| index);
+    let key = &normalized[..key_end];
+    let mut setting = python_trim(&normalized[key_end..]);
+    if let Some(rest) = setting.strip_prefix('=') {
+        setting = python_trim(rest);
+    }
+    Ok((lowercase(key)?, lowercase(setting)?))
 }
 
 pub(crate) fn present_flags(

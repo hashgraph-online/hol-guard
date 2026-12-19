@@ -261,3 +261,38 @@ fn expired_deadline_never_returns_empty_or_partial_evidence() {
         }
     }
 }
+
+#[test]
+fn option_value_key_reads_openssh_keyword_separators() {
+    let matcher = StructuredMatcher::from_config(
+        "option-value-key.v1",
+        json!({
+            "executables":["ssh"],
+            "option_names":["-o"],
+            "value_keys":["setenv","controlpersist"],
+            "ignored_values":["no"]
+        }),
+    )
+    .unwrap();
+    for setting in [
+        "SetEnv EXAMPLE_TOKEN=example-value",
+        "SetEnv=EXAMPLE_TOKEN=example-value",
+        "ControlPersist = 10m",
+        "ControlPersist =10m",
+        "ControlPersist\t10m",
+    ] {
+        assert_eq!(
+            matcher.match_segments(&command(vec![segment("ssh", &["-o", setting, "web-1"], &[])])),
+            Ok(vec![0]),
+            "{setting}"
+        );
+    }
+    for setting in ["ControlPersist = no", "ControlPersist no", "SetEnvironment=x"] {
+        assert_eq!(
+            matcher.match_segments(&command(vec![segment("ssh", &["-o", setting, "web-1"], &[])])),
+            Ok(vec![]),
+            "{setting}"
+        );
+    }
+}
+
