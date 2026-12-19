@@ -67,6 +67,31 @@ def test_direct_workspace_retries_an_unanswered_plan_without_repeating_registrat
     assert retried["remaining_ms"] < first["remaining_ms"]
 
 
+def test_direct_workspace_reads_ack_after_wait_without_another_planner_call(tmp_path: Path, monkeypatch) -> None:
+    binding = {"generation": 42}
+    current_binding = Mock(side_effect=[None, None, binding, binding])
+    publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_covered_workspace_binding=current_binding)
+    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    observe = Mock(return_value={})
+    monkeypatch.setattr(readiness, "workspace_readiness_step", observe)
+    status = SimpleNamespace(capabilities=SimpleNamespace(features=(convergence._FEATURE,)))
+    monkeypatch.setattr(convergence, "native_runtime_status", Mock(return_value=status))
+
+    def wait_plan(_feature: str, _command: str, request: dict[str, object], **_kwargs: object) -> dict[str, object]:
+        return {
+            "schema": convergence._RESULT_SCHEMA,
+            "result": {"request_id": request["request_id"], "workspace_step": {"action": "wait", "wait_ms": 10}},
+        }
+
+    planner = Mock(side_effect=wait_plan)
+    monkeypatch.setattr(convergence, "runtime_answer", planner)
+
+    assert readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic()) == binding
+    planner.assert_called_once()
+    assert [call.args[2] for call in observe.call_args_list] == [{"action": "begin"}, {"action": "wait", "wait_ms": 10}]
+    assert all(call.kwargs == {"established_only": True} for call in current_binding.call_args_list)
+
+
 def test_direct_workspace_rechecks_the_covered_binding_after_native_readiness(tmp_path: Path, monkeypatch) -> None:
     publisher = SimpleNamespace(
         guard_home=tmp_path / "guard-home",
@@ -96,6 +121,8 @@ def test_direct_workspace_rechecks_the_covered_binding_after_native_readiness(tm
     assert [call.args[2] for call in step.call_args_list] == [{"action": "begin"}, {"action": "wait", "wait_ms": 10}]
     assert [call.kwargs for call in publisher.current_covered_workspace_binding.call_args_list] == [
         {"established_only": True},
+        {"established_only": True},
+        {"established_only": True},
         {"probe_deadline": deadline},
     ]
 
@@ -106,7 +133,7 @@ def test_direct_workspace_binding_on_planner_failure(tmp_path: Path, monkeypatch
     current_binding = Mock(side_effect=[None, binding])
     publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_covered_workspace_binding=current_binding)
     worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
-    monkeypatch.setattr(readiness, "converge_direct_workspace", lambda *_args: outcome)
+    monkeypatch.setattr(readiness, "converge_direct_workspace", lambda *_args, **_kwargs: outcome)
     monkeypatch.setattr(readiness, "_wait_for_workspace_publication", Mock(side_effect=AssertionError))
 
     result = readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic())

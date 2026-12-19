@@ -19,7 +19,9 @@ _PLANNER_RETRY_PAUSE = 0.05
 def converge_direct_workspace(
     deadline: float,
     observe: Callable[[dict[str, object]], dict[str, object]],
-) -> Literal["unsupported", "unavailable", "refused", "ready"]:
+    *,
+    binding_ready: Callable[[], bool] | None = None,
+) -> Literal["unsupported", "unavailable", "refused", "ready", "acknowledged"]:
     """Carry the planner's outcome back to the publisher."""
 
     status = native_runtime_status(
@@ -30,6 +32,10 @@ def converge_direct_workspace(
     step: dict[str, object] = {"action": "begin"}
     while True:
         observation = observe(step)
+        # A current ACK needs no decision about how long to wait for one.
+        # This also covers a publication completed during the condition wait.
+        if binding_ready is not None and binding_ready():
+            return "acknowledged"
         after_begin = step["action"] == "begin"
         response, request_id = _plan_step(observation, deadline, after_begin=after_begin)
         if response is None:

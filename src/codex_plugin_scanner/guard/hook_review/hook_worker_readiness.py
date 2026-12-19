@@ -261,10 +261,14 @@ def prepare_workspace_policy(
             lambda step: workspace_readiness_step(
                 worker, workspace, step, deadline=readiness_deadline, include_proof=for_readiness, allow_late_ready=True
             ),
+            binding_ready=lambda: (
+                observed_workspace_policy_binding(worker.policy_snapshot_publisher, workspace, established_only=True)
+                is not None
+            ),
         )
         if outcome == "refused":
             return None
-        if outcome in ("ready", "unavailable"):
+        if outcome in ("acknowledged", "ready", "unavailable"):
             # An ACK already established under this publisher remains usable
             # if the planner misses its deadline. Only a ready plan permits a
             # fresh coverage probe for a workspace without established coverage.
@@ -273,6 +277,7 @@ def prepare_workspace_policy(
                 workspace,
                 include_proof=for_readiness,
                 probe_deadline=readiness_deadline if outcome == "ready" else None,
+                established_only=outcome == "acknowledged",
             )
 
     covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
