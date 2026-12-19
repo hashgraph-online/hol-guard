@@ -145,7 +145,7 @@ fn admits_literals_and_constructions() {
     refused(&["{$__loc__}", "{(env): .b}", "{(.a): input}", "\"\\(env)\""]);
 }
 
-/// A zero-arity definition is replaced by its body where it is used, which
+/// A definition is replaced by its body where it is used, which
 /// is what jq runs, so the filter is read as it executes.
 #[test]
 fn admits_zero_arity_definitions() {
@@ -156,6 +156,10 @@ fn admits_zero_arity_definitions() {
         "def a: .x; def b: a + 1; .[] | b",
         "def a: .x;\nmap(a)",
         "def a: .x; \"\\(a)\"",
+        "def f(x): x; f(.)",
+        ".a | def f: .b; f",
+        ". as $all | def count(rows): {n: (rows | length), low: (rows | map(select(.p <= 10)) | length)}; {all: count($all), open: count($all | map(select(.open)))}",
+        "def scored: map(select(.p != null)); scored as $all | def st(rows): {n: (rows | length)}; {v: st($all)}",
     ]);
 }
 
@@ -165,13 +169,14 @@ fn rejects_definitions_this_grammar_does_not_read() {
         "def f: env; f",
         "def f: f; .",
         "def f: \"\\(f)\"; f",
-        "def f(x): x; f(.)",
+        "def f(x): x; f(env)",
+        "def f(x): x | input; f(.)",
+        ". as $all | def st(rows): rows | env; st($all)",
         "def f: .a; f(1)",
         "def f: $x; f",
         "def if: .a; .",
         "def f: .a;",
         "def f: .a; def g: env; f",
-        ".a | def f: .b; f",
         "def f: .a; def f2: input; .",
     ]);
 }
@@ -227,4 +232,29 @@ fn bounds_range_and_refuses_unbounded_generators() {
 #[test]
 fn rejects_comments_and_stray_separators() {
     refused(&[".a # env", ".a;", ".a; .b", "(.a; .b)", "\"\\(.a; .b)\""]);
+}
+
+/// `(.requests // .approvals // .items // .pending // [])` tries one field
+/// after another. Each side is a filter admitted on its own, so a longer
+/// chain reaches no further than its widest side.
+#[test]
+fn admits_a_fallback_chain_as_long_as_a_pipeline() {
+    let fields: Vec<String> = (0..15).map(|n| format!(".f{n}")).collect();
+    let longest = format!("{} // []", fields.join(" // "));
+    for filter in [
+        ".a // .b // .c // .d // []",
+        "(.requests // .approvals // .items // .pending // []) | .[] | .id",
+        ".[] | \"\\(.id // .request_id // .key // .name // \"?\")\"",
+        longest.as_str(),
+    ] {
+        assert!(safe_filter(filter), "expected admitted: {filter}");
+    }
+    let too_long = format!("{longest} // null");
+    for filter in [
+        too_long.as_str(),
+        ".a // .b // env // .c // .d",
+        ".a // .b // .c // .d // input",
+    ] {
+        assert!(!safe_filter(filter), "expected rejected: {filter}");
+    }
 }

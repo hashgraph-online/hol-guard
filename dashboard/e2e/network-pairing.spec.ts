@@ -260,6 +260,7 @@ test("the same request code reaches both devices and a failed check cannot admit
     } }));
     await page.getByText("Browse Clusters", { exact: true }).click();
     await page.getByRole("button", { name: "Team", exact: true }).click();
+    await page.getByRole("button", { name: "Review a request" }).click();
     const input = page.locator('input[type="file"]');
     await input.setInputFiles(file(request));
     await expect(page.getByTestId("request-code")).toHaveText(await codes.first().innerText());
@@ -283,8 +284,11 @@ test("checking a queued invite preserves its reply route across a profile mismat
     await member.route("**/v1/agent-network/status", route => route.fulfill({ json: { enabled: true, networks: 0 } }));
     await member.route("**/v1/agent-network/key-package", route => route.fulfill({ json: request }));
     let invitation: unknown = null;
+    let checks = 0;
     await member.route("**/v1/agent-network/invite-preview", route => {
       expect(route.request().postDataJSON()).toEqual(request);
+      checks++;
+      if (checks <= 3 || checks === 5) return route.fulfill({ json: { invite: null, more: true } });
       return route.fulfill({ json: { invite: invitation } });
     });
     await member.getByText("Browse Clusters", { exact: true }).click();
@@ -292,6 +296,10 @@ test("checking a queued invite preserves its reply route across a profile mismat
     await member.getByRole("button", { name: "Create join request" }).click();
     const check = member.getByRole("button", { name: "Check for invite" });
     await check.click();
+    const more = member.getByRole("button", { name: "Keep checking" });
+    await expect(more).toBeVisible();
+    expect(checks).toBe(3);
+    await more.click();
     await expect(member.getByText(/No invite yet/)).toBeVisible();
     await openEnabledNetworks(page);
     await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
@@ -314,6 +322,7 @@ test("checking a queued invite preserves its reply route across a profile mismat
     });
     await page.getByText("Browse Clusters", { exact: true }).click();
     await page.getByRole("button", { name: "Team", exact: true }).click();
+    await page.getByRole("button", { name: "Review a request" }).click();
     await page.locator('input[type="file"]').setInputFiles(file(await member.locator("#network-join-request").inputValue()));
     await page.getByLabel("Send the encrypted invite", { exact: false }).check();
     const approve = page.getByRole("button", { name: "Approve and send invite" });
@@ -323,6 +332,7 @@ test("checking a queued invite preserves its reply route across a profile mismat
     await expect(page.getByText(/Encrypted invite queued/)).toBeVisible();
     await check.click();
     await expect(member.getByText(/Unverified Cluster/)).toBeVisible();
+    expect(checks).toBe(6);
     const join = member.getByRole("button", { name: "Join verified Cluster" });
     await expect(join).toBeDisabled();
     await member.route("**/v1/agent-network/join", route => {
@@ -358,6 +368,7 @@ test("a full relay queue permits a separately verified manual invite", async ({ 
   });
   await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
+  await page.getByRole("button", { name: "Review a request" }).click();
   const request = { key_package: "fixture_package", relay_uaid: "uaid:first" };
   await page.locator('input[type="file"]').setInputFiles(file(JSON.stringify(request)));
   await page.getByLabel("Send the encrypted invite").check();
@@ -387,6 +398,7 @@ test("an uncertain approval cannot be repeated after losing the response", async
   });
   await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
+  await page.getByRole("button", { name: "Review a request" }).click();
   const input = page.locator('input[type="file"]');
   await input.setInputFiles(file("fixture_package"));
   const approve = page.getByRole("button", { name: "Approve and create invite" });
@@ -429,6 +441,7 @@ test("a prepared reply survives a failed refresh without exporting membership up
   } }));
   await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
+  await page.getByRole("button", { name: "Review a request" }).click();
   await page.getByText("Paste text instead").click();
   await page.getByRole("textbox", { name: "Member’s join request" }).fill("fixture_package");
   await page.getByLabel("The full request code matches.").check();

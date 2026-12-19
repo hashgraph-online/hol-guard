@@ -48,7 +48,7 @@ export function readInvite(input: string): AgentNetworkJoinInvite | null {
   }
 }
 
-export async function previewClusterInvite(keyPackage: string, address: string): Promise<{ invite: AgentNetworkJoinInvite | null }> {
+export async function previewClusterInvite(keyPackage: string, address: string): Promise<{ invite: AgentNetworkJoinInvite | null; more?: boolean }> {
   const response = await fetchWithGuardAuth("/v1/agent-network/invite-preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

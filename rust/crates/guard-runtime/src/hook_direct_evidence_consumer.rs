@@ -25,7 +25,6 @@ mod shutdown;
 use self::handoff::{handed_off, Handoff};
 #[cfg(any(unix, windows))]
 pub(crate) use scheduler::start_native_consumer;
-use shutdown::AttemptError;
 
 #[cfg(any(unix, windows))]
 const POLL: Duration = Duration::from_millis(250);
@@ -54,11 +53,16 @@ struct Totals {
     failures: usize,
 }
 
-struct ConsumerReply {
-    outcome: CommittedBatch,
-    acknowledged: Option<String>,
-    quiesced: bool,
-    writer_health_busy: bool,
+pub(super) struct ConsumerReply {
+    pub(super) outcome: CommittedBatch,
+    pub(super) acknowledged: Option<String>,
+    pub(super) quiesced: bool,
+    pub(super) writer_health_busy: bool,
+}
+
+pub(super) enum AttemptError {
+    Admission(String),
+    Commit(String),
 }
 
 impl NativeEvidenceConsumer {
@@ -122,6 +126,15 @@ impl NativeEvidenceConsumer {
             Some(self.status(reply.quiesced)),
             Some(batch),
         )
+    }
+
+    pub(super) fn settle_unmanaged(
+        wait_for_quiescence: bool,
+        deadline: Instant,
+        attempt: impl FnMut() -> Result<ConsumerReply, AttemptError>,
+    ) -> Result<ConsumerReply, String> {
+        // An unmanaged commit cannot change the managed consumer's totals.
+        shutdown::settle_until_deadline(wait_for_quiescence, deadline, attempt, || {})
     }
 
     fn request_once(

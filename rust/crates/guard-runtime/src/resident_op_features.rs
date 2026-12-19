@@ -47,6 +47,8 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE,
     #[cfg(any(unix, windows))]
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE,
+    #[cfg(any(unix, windows))]
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE,
     #[cfg(windows)]
     crate::hook_direct_evidence::WINDOWS_EVIDENCE_CONSUMER_FEATURE,
     crate::context_assistance_op::FEATURE,
@@ -154,6 +156,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::discovery_placement_op::DISCOVERY_PLACEMENT_FEATURE,
     crate::release_feed_op::RELEASE_FEED_FEATURE,
     crate::policy_effective::RESIDENT_FEATURE,
+    crate::policy_effective::WORKSPACE_PUBLICATION_RESIDENT_FEATURE,
     crate::guard_config_load::RESIDENT_FEATURE,
     guard_contracts::GIT_EXECUTION_SAFETY_FEATURE,
     guard_contracts::COMPOUND_GIT_INSPECTION_FEATURE,
@@ -382,6 +385,8 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-onefile-extraction-reclaim-v1",
     "native-policy-effective-v1",
     "native-policy-effective-publish-v1",
+    crate::policy_effective::WORKSPACE_PUBLICATION_FEATURE,
+    crate::policy_effective::WORKSPACE_MCP_PUBLICATION_FEATURE,
     "native-policy-file-io-v1",
     "native-hook-removal-sweep-v1",
     crate::hook_removal_presence::FEATURE,
@@ -393,6 +398,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_cli_input::EVENT_FILE_FEATURE,
     crate::hook_cli_input::STDIN_FEATURE,
     crate::hook_cli_input::STDIN_ADMISSION_FEATURE,
+    crate::hook_cli_input::ATTRIBUTION_FEATURE,
     crate::hook_payload_facts_op::CLI_AVAILABILITY_FEATURE,
     crate::hook_evidence_writer_op::contained_failure::RECORD_FEATURE,
     crate::hook_evidence_writer_op::contained_failure::RECORD_DIAGNOSIS_FEATURE,

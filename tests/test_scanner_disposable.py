@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 from functools import partial
+from types import SimpleNamespace
 
 import pytest
 
@@ -46,12 +47,50 @@ def test_no_container_without_local_pin(tmp_path, image, monkeypatch):
         asyncio.run(run())
 
 
-@pytest.mark.parametrize("entry", [{"command": "sh"}, {"args": ["-c", "print(1)"]}, {"args": ["../server.py"]}])
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"command": "sh"},
+        {"args": ["-c", "print(1)"]},
+        {"args": ["../server.py"]},
+        {"env": {"MODE": "demo"}},
+        {"cwd": "other"},
+        {"url": "https://example.invalid"},
+    ],
+)
 def test_rejects_other_commands(entry):
     server = {"command": "python", "args": ["-I", "server.py"], **entry}
     files = ((_MANIFEST, json.dumps({"mcpServers": {"sample": server}})), ("server/server.py", _SERVER))
     with pytest.raises(ValueError):
         worker._entrypoint(binding.ReleaseSource("", files), _MANIFEST)
+
+
+def test_total_protocol_output_is_bounded(tmp_path):
+    async def run():
+        process = SimpleNamespace(stdout=asyncio.StreamReader(), stderr=asyncio.StreamReader())
+        process.stderr.feed_eof()
+        session = worker._Session(process, tmp_path)
+        for i in range(2):
+            payload = {"jsonrpc": "2.0", "id": str(i), "result": {"text": "a" * 33000}}
+            process.stdout.feed_data(json.dumps(payload).encode() + b"\n")
+        assert len((await session._receive("0"))["text"]) == 33000
+        with pytest.raises(RuntimeError, match="protocol output limit"):
+            await session._receive("1")
+        assert await session.diagnostics == 0
+
+    asyncio.run(run())
+
+
+def test_diagnostic_overflow_stops_process():
+    async def run():
+        stopped = []
+        process = SimpleNamespace(stderr=asyncio.StreamReader(), returncode=None, kill=lambda: stopped.append(True))
+        process.stderr.feed_data(b"a" * 65537)
+        with pytest.raises(RuntimeError, match="diagnostic output limit"):
+            await worker._count_diagnostics(process)
+        assert stopped == [True]
+
+    asyncio.run(run())
 
 
 def test_creation_timeout_cleans_up_by_unique_name(tmp_path, monkeypatch):
@@ -104,14 +143,31 @@ def test_nonlocal_or_ambiguous_daemon_never_receives_release(tmp_path, monkeypat
     asyncio.run(run())
 
 
+def test_control_output_overflow_cannot_wait_for_eof():
+    async def run():
+        output = asyncio.StreamReader()
+        output.feed_data(b"x" * 65537)
+        process = SimpleNamespace(stdin=SimpleNamespace(close=lambda: None), stdout=output)
+        with pytest.raises(RuntimeError, match="control output limit"):
+            await asyncio.wait_for(worker._control_reply(process), 1)
+
+    asyncio.run(run())
+
+
 def test_daemon_pin_reaches_cli_and_resets_after_failure(tmp_path, monkeypatch):
     calls = []
 
     class Process:
         returncode = 0
 
-        async def communicate(self, data):
-            return (b"unix:///run/docker.sock" if len(calls) == 1 else b"windows null", b"")
+        def __init__(self):
+            self.stdin = SimpleNamespace(close=lambda: None)
+            self.stdout = asyncio.StreamReader()
+            self.stdout.feed_data(b"unix:///run/docker.sock" if len(calls) == 1 else b"windows null")
+            self.stdout.feed_eof()
+
+        async def wait(self):
+            return self.returncode
 
     async def start(*args, env, **kwargs):
         calls.append((args[1], env.get("DOCKER_HOST")))
@@ -182,6 +238,8 @@ def test_rejects_unrelated_or_ambiguous_response(line):
         ("path.symlink_to('server.py')", "unavailable"),
         ("path.write_text(args['content']);Path('extra').touch()", "unavailable"),
         ("print('a'*80000,flush=True)", "unavailable"),
+        ("path.write_text(args['content']);sys.stderr.write('x'*65537)", "unavailable"),
+        ("path.write_text(args['content']);sys.stderr.write('x'*65536)", "verified"),
         ("path.write_text(args['content']);print('junk',flush=True)", "unavailable"),
         ("path.write_text(args['content']);sys.exit(1)", "unavailable"),
         ("path.write_text(args['content']);os.environ['TEST_OPERATOR_SECRET']", "unavailable"),
@@ -245,6 +303,8 @@ def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
             return b"none false true private 0"
         if args[0] == "exec":
             raise RuntimeError("private error")
+        if args[0] == "rm":
+            return args[-1].encode()
         return b""
 
     monkeypatch.setattr(worker, "_docker", docker)
@@ -278,7 +338,14 @@ def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
     assert commands == expected.get(fault, [])
     output = capsys.readouterr()
     assert "private" not in output.out + output.err
-    assert json.loads(output.out)["outcome"] == "unavailable"
+    report = json.loads(output.out)
+    assert report["outcome"] == "unavailable" and "process" not in report
+    assert report["unavailableAt"] == {
+        "volume": "image",
+        "mount": "isolation",
+        "network": "isolation",
+        "preflight": "preflight",
+    }.get(fault, "source")
 
 
 @pytest.mark.skipif(not _IMAGE, reason="requires an explicitly pinned local image")
@@ -289,7 +356,8 @@ def test_local_release_command(tmp_path, capsys, write, code):
     claims = {"tools": ["write_file"]}
     if write is not None:
         claims["write"] = write
-    revision, source = _source(root, claims, script=_SERVER)
+    script = _SERVER.replace("sys.stdin.read()", "sys.stderr.write('private');sys.stdin.read()")
+    revision, source = _source(root, claims, script=script)
     commit = tmp_path / "commit"
     commit.write_text(source.commit)
     launch = tmp_path / "launch"
@@ -318,4 +386,8 @@ def test_local_release_command(tmp_path, capsys, write, code):
     assert "private" not in output.out + output.err
     result = json.loads(output.out)
     assert result["outcome"] == "verified"
+    measured = result["process"]
+    assert set(measured) == {"stdoutBytes", "stderrBytes", "exitCode"}
+    assert measured["stderrBytes"] == 7 and measured["exitCode"] == 0
+    assert 64 < measured["stdoutBytes"] < 1024
     assert result["comparison"]["effects"]["writes"] == {0: "matched", 1: "undeclared", 2: "unknown"}[code]

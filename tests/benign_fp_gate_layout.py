@@ -42,7 +42,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from tests.benign_fp_gate_claude_outputs import claude_project_path
+from tests.benign_fp_gate_claude_outputs import claude_project_path, qoder_outputs_path
 from tests.benign_fp_gate_cursor_project import cursor_project_path
 from tests.benign_fp_gate_developer_checkout import head_commit
 from tests.benign_fp_gate_feature_app import feature_app_path
@@ -144,6 +144,8 @@ class BenignFixture:
             "${CURSOR_PROJECT}": str(cursor_project_path(self.home, self.worktree)),
             # Claude Code's directory for the session workspace; the gate's session is `benign-fp-gate`.
             "${CLAUDE_PROJECT}": str(claude_project_path(self.home, self.worktree)),
+            # Qoder's spilled tool output for the session workspace, one folder per session.
+            "${QODER_OUTPUTS}": str(qoder_outputs_path(self.home, self.worktree)),
             **service_tokens(self.home),
         }
 

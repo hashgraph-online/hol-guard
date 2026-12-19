@@ -217,7 +217,7 @@ fn safe_walk_target(
     if parent_component(value) {
         return false;
     }
-    if !super::super::safe_reads::bounded_read_target(value, context.home_dir, context.cwd, true) {
+    if !super::super::claude_session_outputs::walk_root(value, context.home_dir, context.cwd) {
         return false;
     }
     let Some(root) = expanded_operand(value, context) else {

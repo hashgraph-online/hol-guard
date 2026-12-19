@@ -1,6 +1,7 @@
 //! Submit settled daemon evidence to the native resident.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, LazyLock, Mutex};
@@ -15,11 +16,43 @@ use crate::hook_evidence_writer_op::{
 };
 use crate::managed_resident::{request_evidence_owner, EVIDENCE_SUBMISSION_UNCERTAIN};
 use crate::package_authority_op::request_digest_with_limit;
+use crate::policy_integrity_resolver::existing_vault_material;
+use crate::policy_store::VERIFIER_KEY_FILE_NAME;
+use crate::policy_verifier_key_provision::provision_verifier_key;
 use crate::sqlite_store_probe::start_evidence_store_recovery;
 
 const WRITER_TIMEOUT: Duration = Duration::from_secs(5);
 static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 static RECOVERIES: LazyLock<Mutex<HashMap<String, Recovery>>> = LazyLock::new(Mutex::default);
+static INSPECTING_HOMES: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+static PROVISIONING_HOMES: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
+struct StateAccessLease {
+    home: PathBuf,
+    active: &'static Mutex<HashSet<PathBuf>>,
+}
+
+impl StateAccessLease {
+    fn acquire(home: &Path, active: &'static Mutex<HashSet<PathBuf>>) -> Option<Self> {
+        active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(home.to_owned())
+            .then(|| Self {
+                home: home.to_owned(),
+                active,
+            })
+    }
+}
+
+impl Drop for StateAccessLease {
+    fn drop(&mut self) {
+        self.active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.home);
+    }
+}
 
 #[derive(Clone, PartialEq, Eq)]
 struct RecoveryScope {
@@ -185,13 +218,19 @@ impl Writer {
         if payload.len() > MAX_REQUEST_BYTES {
             return split_post_tool(call).map_or(Outcome::Forward, Outcome::Split);
         }
-        let Some(state) = state_directory(Path::new(&self.guard_home)) else {
+        let deadline = Instant::now() + WRITER_TIMEOUT;
+        let Some(state) = state_directory(Path::new(&self.guard_home), deadline) else {
             return Outcome::Forward;
         };
         let Ok(digest) = request_digest_with_limit(&request, MAX_REQUEST_BYTES) else {
             return Outcome::Forward;
         };
-        match request_evidence_owner(&state, &payload, Instant::now() + WRITER_TIMEOUT) {
+        let Some(reply) = owner_before_deadline(deadline, Instant::now, || {
+            request_evidence_owner(&state, &payload, deadline)
+        }) else {
+            return Outcome::Forward;
+        };
+        match reply {
             Ok(reply) => match reply_outcome(&reply, &request.request_id, &digest) {
                 Ok(outcome) => {
                     if request.store_fatal_ack.is_some() {
@@ -218,10 +257,96 @@ impl Writer {
     }
 }
 
-fn state_directory(home: &Path) -> Option<PathBuf> {
-    let state = home.canonicalize().ok()?.join("native-runtime");
-    let metadata = state.symlink_metadata().ok()?;
-    metadata.is_dir().then_some(state)
+fn owner_before_deadline<T>(
+    deadline: Instant,
+    now: impl FnOnce() -> Instant,
+    request: impl FnOnce() -> T,
+) -> Option<T> {
+    (now() < deadline).then(request)
+}
+
+fn state_directory(home: &Path, deadline: Instant) -> Option<PathBuf> {
+    let StateDirectory {
+        home,
+        path,
+        existing,
+        needs_verifier,
+    } = access_state_before(home, deadline, &INSPECTING_HOMES, inspect_state_directory)??;
+    if !needs_verifier {
+        return Some(path);
+    }
+    // Keep inspection separate from provisioning so a stalled write does
+    // not prevent the next submission from reaching an existing resident.
+    let state_to_provision = path.clone();
+    let provisioned = access_state_before(&home, deadline, &PROVISIONING_HOMES, move |home| {
+        let material = existing_vault_material(home);
+        #[cfg(target_os = "linux")]
+        let material = material.or_else(|| {
+            crate::policy_integrity_resolver::mirrored_read::existing_material(home, deadline)
+        });
+        material.is_some_and(|material| {
+            Instant::now() < deadline
+                && provision_verifier_key(&state_to_provision, &material.raw_key).is_ok()
+        })
+    })
+    .unwrap_or(false);
+    (provisioned || existing).then_some(path)
+}
+
+struct StateDirectory {
+    home: PathBuf,
+    path: PathBuf,
+    existing: bool,
+    needs_verifier: bool,
+}
+
+fn inspect_state_directory(home: &Path) -> Option<StateDirectory> {
+    let home = home.canonicalize().ok()?;
+    let path = home.join("native-runtime");
+    let existing = match path.symlink_metadata() {
+        Ok(metadata) if metadata.is_dir() => true,
+        Err(error) if error.kind() == ErrorKind::NotFound => false,
+        _ => return None,
+    };
+    // A prior attempt may have created the directory before publishing the
+    // verifier. Retry from the selected vault without replacing any key.
+    let needs_verifier = !existing
+        || matches!(
+            path.join(VERIFIER_KEY_FILE_NAME).symlink_metadata(),
+            Err(error) if error.kind() == ErrorKind::NotFound
+        );
+    Some(StateDirectory {
+        home,
+        path,
+        existing,
+        needs_verifier,
+    })
+}
+
+fn access_state_before<T: Send + 'static>(
+    home: &Path,
+    deadline: Instant,
+    active: &'static Mutex<HashSet<PathBuf>>,
+    access: impl FnOnce(&Path) -> T + Send + 'static,
+) -> Option<T> {
+    if Instant::now() >= deadline {
+        return None;
+    }
+    // Filesystem access can outlive the submission. Keep the lease in the
+    // worker so subsequent submissions can fall back without queuing more work.
+    let lease = StateAccessLease::acquire(home, active)?;
+    let (sender, receiver) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("guard-evidence-state".to_owned())
+        .spawn(move || {
+            let result = access(&lease.home);
+            drop(lease);
+            let _ = sender.send(result);
+        })
+        .ok()?;
+    receiver
+        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .ok()
 }
 
 fn effect(call: &[u8]) -> Option<Value> {

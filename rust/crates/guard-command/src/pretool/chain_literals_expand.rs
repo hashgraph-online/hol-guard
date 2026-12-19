@@ -21,7 +21,10 @@
 //! The result must itself be a non-empty literal, or the expansion is left
 //! as written.
 
-use super::{identifier, listed, start, substitute_word, Binding, KEYWORDS, MAX_VALUE_CHARS};
+use super::{
+    exit_status::Receives, identifier, listed, start, substitute_word, Binding, KEYWORDS,
+    MAX_VALUE_CHARS,
+};
 use std::collections::HashMap;
 
 const MAX_DIGITS: usize = 9;
@@ -238,7 +241,7 @@ pub(super) fn resolved_value(word: &[char], bindings: &HashMap<String, Binding>)
     if !identifier(&name) {
         return None;
     }
-    let text = substitute_word(&word[equals + 1..], bindings, false)?;
+    let text = substitute_word(&word[equals + 1..], bindings, Receives::Anything)?;
     let value = text
         .strip_prefix('"')
         .and_then(|inner| inner.strip_suffix('"'))

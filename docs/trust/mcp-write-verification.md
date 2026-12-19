@@ -132,7 +132,10 @@ The host needs two separate, complete snapshots with the same Git contents
 and the raw commit body outside both directories. Use the same text and path
 restrictions as the release scan. The check supports one server with
 `"command": "python"` and `"args": ["-I", "server.py"]`. Only that sibling
-script enters the container. No dependencies are installed. Use a reviewed
+script enters the container. Only the command, arguments and optional
+`tools` and `write` declarations are supported. Other settings, such as
+`env` or `cwd`, leave the check unavailable because the runner cannot
+reproduce that launch. No dependencies are installed. Use a reviewed
 Linux image with Python at `/usr/local/bin/python3`, no embedded credentials
 and no volumes. Supply its full local image ID. The runner never pulls an image.
 The active Docker context must use a local Unix socket. The runner keeps that
@@ -149,7 +152,17 @@ python -I scripts/scanner_disposable.py \
 ```
 
 The probe negotiates MCP 2025-11-25 over newline-delimited stdio and accepts
-one correlated reply per request. It calls only `write_file` with a random
+one correlated reply per request. The two replies together may use up to
+65,536 bytes including line endings. The separate diagnostic stream has
+the same limit. After successful shutdown, readback and cleanup, the
+local command reports `process.stdoutBytes` for the replies,
+`process.stderrBytes` for diagnostics from the execution command and
+`process.exitCode`. These counts exclude the startup acknowledgment.
+No stream contents enter the report. Overflow or abnormal exit makes
+the check unavailable and prevents a write observation. The local
+`unavailableAt` field identifies the last stage reached without exposing
+exception text or attributing a host failure to the server.
+It calls only `write_file` with a random
 challenge in a private temporary filesystem. After the server exits, a
 separate process checks for surviving tasks, unexpected entries and changes
 to the script. It reads at most 64 bytes from a single regular file. The

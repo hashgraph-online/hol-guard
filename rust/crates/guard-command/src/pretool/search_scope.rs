@@ -395,7 +395,7 @@ fn unfiltered_directory_root(
 ) -> Option<PathBuf> {
     if !(super::safe_reads::bounded_omp_directory_read_target(target, home_dir, cwd)
         || super::search::metadata_directory_target(target, home_dir, cwd)
-        || super::search::skill_tree_search_root(target, home_dir, cwd))
+        || super::search::agent_search_root(target, home_dir, cwd))
     {
         return None;
     }
@@ -499,7 +499,7 @@ fn verified_directory_root(
         || target.split(['/', '\\']).any(|part| part == "..")
         || !(super::safe_reads::bounded_read_target(target, home_dir, cwd, true)
             || super::search::metadata_directory_target(target, home_dir, cwd)
-            || super::search::skill_tree_search_root(target, home_dir, cwd))
+            || super::search::agent_search_root(target, home_dir, cwd))
     {
         return None;
     }

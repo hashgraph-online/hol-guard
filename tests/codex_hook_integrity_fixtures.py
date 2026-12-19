@@ -1,4 +1,4 @@
-"""Codex hook key and manifest writers with no runtime caller, for tests.
+"""Codex hook integrity fixtures for native runtime tests.
 
 The native runtime creates and removes the hook key, signs the manifest and
 publishes both; these helpers plant one exact state at a time so tests can
@@ -9,12 +9,20 @@ from __future__ import annotations
 
 import base64
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from codex_plugin_scanner.guard import codex_hook_authority_record as authority
-from codex_plugin_scanner.guard.codex_hook_file_integrity import _native, check_hook_validation_deadline
+from codex_plugin_scanner.guard import codex_hook_runtime_trust
+from codex_plugin_scanner.guard.codex_hook_file_integrity import (
+    CodexHookIntegrityError,
+    _native,
+    active_hook_validation_deadline,
+    check_hook_validation_deadline,
+)
 from codex_plugin_scanner.guard.codex_hook_integrity import (
     HOOK_MANIFEST_MAC_ALGORITHM,
     HookSecretMaterial,
@@ -24,11 +32,16 @@ from codex_plugin_scanner.guard.codex_hook_integrity import (
     atomic_write_bytes,
     manifest_refusal,
 )
+from codex_plugin_scanner.guard.codex_hook_launch_runtime import isolated_hook_environment, native_launcher_call
 from codex_plugin_scanner.guard.local_authority_integrity import sign_local_authority_payload
+from codex_plugin_scanner.guard.native_caller import frozen_contract_active, hook_python
 from codex_plugin_scanner.guard.native_owned import record_codex_mutation_identities
 from codex_plugin_scanner.guard.native_transition_files import publication
 from codex_plugin_scanner.guard.runtime_transition import assert_transition_mutation_allowed
 from tests.codex_hook_paths_support import canonical_manifest_bytes, hook_manifest_path, hook_secret_path
+
+if TYPE_CHECKING:
+    from codex_plugin_scanner.guard.native_daemon_peer import DaemonArtifactBinding
 
 _HOOK_MANIFEST_INTEGRITY_PURPOSE = "codex-managed-hook-manifest"
 _PRIVATE_FILE_MODE = 0o600
@@ -154,4 +167,77 @@ def restore_private_file(path: Path, payload: bytes | None) -> None:
         path.parent,
         path=os.path.abspath(path.expanduser()),
         payload=None if payload is None else base64.b64encode(payload).decode("ascii"),
+    )
+
+
+_LAUNCH_INVALID = "codex_hook_launch_invalid"
+
+
+@dataclass(frozen=True, slots=True)
+class TrustedCodexHookLaunch:
+    """Authenticated launch facts without a child execution interface."""
+
+    cwd: Path
+    environment: Mapping[str, str]
+    deadline_monotonic: float | None = None
+
+
+def _checked(op: str, **fields: object) -> dict[str, object]:
+    try:
+        return _native(op, **fields)
+    except CodexHookIntegrityError as exc:
+        if exc.reason == _LAUNCH_INVALID:
+            raise ValueError(exc.message) from exc
+        if exc.message == exc.reason:
+            # The runtime names a manifest refusal by its reason alone.
+            raise manifest_refusal(exc.reason) from exc
+        raise
+
+
+def _private_hook_runtime_cwd(manifest_path: Path) -> Path:
+    """Return the authenticated manifest's private Guard-owned directory."""
+    answer = native_launcher_call({"op": "private_runtime_cwd", "manifest_path": str(manifest_path)})
+    if answer is None:
+        raise ValueError("managed Codex hook runtime directory is unavailable")
+    message = answer.get("error")
+    if isinstance(message, str):
+        raise ValueError(message)
+    path = answer.get("path")
+    if not isinstance(path, str):
+        raise ValueError("managed Codex hook runtime directory is unavailable")
+    return Path(path)
+
+
+def validate_codex_hook_launch(
+    *,
+    manifest_path: str | Path,
+    state_path: str | Path,
+    fallback_command: Sequence[str],
+    start_command: Sequence[str],
+    config_json: str,
+    expected_artifact: DaemonArtifactBinding | None = None,
+) -> TrustedCodexHookLaunch:
+    """Have the native runtime authenticate one launch, then carry its context."""
+
+    frozen = codex_hook_runtime_trust.frozen_artifact_facts(expected_artifact)
+    if frozen_contract_active():
+        if frozen is None:
+            frozen = {"executable": hook_python(), "artifact": None}
+    elif frozen is not None:
+        raise ValueError("A retained executable requires a frozen launch contract.")
+
+    _checked(
+        "launch",
+        manifest_path=str(manifest_path),
+        state_path=str(state_path),
+        fallback_command=list(fallback_command),
+        start_command=list(start_command),
+        config_json=config_json,
+        runtime_path=str(Path(codex_hook_runtime_trust.__file__)),
+        frozen=frozen,
+    )
+    return TrustedCodexHookLaunch(
+        cwd=_private_hook_runtime_cwd(Path(manifest_path)),
+        environment=isolated_hook_environment(),
+        deadline_monotonic=active_hook_validation_deadline(),
     )
