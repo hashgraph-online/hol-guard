@@ -8,6 +8,18 @@ pub struct Upstream {
     browser_path: Option<String>,
 }
 
+/// The browser socket path a driver is given for a browser that is not started yet. The relay
+/// starts the browser on the first connection and opens its real browser socket instead.
+pub const STARTED_BROWSER_PATH: &str = "/devtools/browser/guard-started";
+
+/// A browser the relay starts on demand. One driver uses it at a time.
+pub trait StartedBrowser: Send + Sync {
+    /// The running browser's socket endpoint, starting the browser when it is not running.
+    fn start(&self) -> std::io::Result<Upstream>;
+    /// The driver's connection ended: the browser is no longer needed.
+    fn finished(&self);
+}
+
 /// Why an upstream endpoint was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpstreamError {

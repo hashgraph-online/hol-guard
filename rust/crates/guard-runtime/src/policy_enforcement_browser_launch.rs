@@ -245,7 +245,7 @@ fn local_launch(entry: &Map<String, Value>) -> Option<ServerLaunch> {
 }
 
 /// Whether an entry's launch is Guard's own relay, and the launch it wraps.
-enum Relayed {
+pub(crate) enum Relayed {
     /// Not a relay launch: the entry's own command runs.
     Not,
     /// Guard's relay, which launches this server.
@@ -258,7 +258,7 @@ enum Relayed {
 /// argument is the `mcp-relay` subcommand. Any other path, including another copy of the
 /// runtime, is a wrapper the hook cannot see into and stays [`Relayed::Not`], so the package
 /// check keeps its review.
-fn relayed_launch(command: &str, args: &[String]) -> Relayed {
+pub(crate) fn relayed_launch(command: &str, args: &[String]) -> Relayed {
     if args.first().map(String::as_str) != Some("mcp-relay") || !own_executable(command) {
         return Relayed::Not;
     }

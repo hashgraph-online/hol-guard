@@ -30,6 +30,7 @@ use serde_json::{json, Value};
 
 use super::report::{self, CatalogReport, Progress};
 use super::{defer, RelayFacts, ResidentRelayAuthority};
+use crate::browser_relay_call_cover::Coverage;
 use crate::claude_hook_bridge_http::remaining;
 use crate::mcp_relay_lane::{kickable, Kick, LaneKick, RETRY_BUDGET, WARM_UP_BUDGET};
 use crate::mcp_relay_ready::MCP_RELAY_READY_SCHEMA;
@@ -53,12 +54,10 @@ impl ResidentRelayAuthority {
         self
     }
 
-    /// Managed mode started the protocol relay in this process: allowed calls cover the driver's
-    /// command to their destination (`browser_relay_cover.rs`).
-    pub(crate) fn covering(mut self, managed: bool) -> Self {
-        if managed {
-            self.page.cover_protocol_commands();
-        }
+    /// The protocol relay runs in this process: allowed calls cover the driver's commands
+    /// (`browser_relay_cover.rs`, `browser_relay_call_cover.rs`).
+    pub(crate) fn covering(mut self, coverage: Coverage) -> Self {
+        self.page.cover_protocol_commands(coverage);
         self
     }
 

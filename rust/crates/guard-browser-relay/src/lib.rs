@@ -62,6 +62,8 @@ mod peer_tests;
 #[cfg(test)]
 mod scripts_tests;
 #[cfg(test)]
+mod serve_started_tests;
+#[cfg(test)]
 mod serve_tests;
 #[cfg(test)]
 mod soak_tests;
