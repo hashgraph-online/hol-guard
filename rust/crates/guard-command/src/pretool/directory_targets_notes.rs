@@ -47,6 +47,16 @@ pub(crate) fn verified_home_directory_target(
         } else {
             linked_skill_folder(value, context)?
         };
+        // A visible name can still open a hidden entry, as `public/notes.md`
+        // does when `public` links to `.private`. The later read is then
+        // judged from inside the entered folder, where that hidden document
+        // can pass a screen its full path from the session does not.
+        if steps
+            .iter()
+            .any(|step| resolves_outside_visible_names(&directory, step))
+        {
+            return None;
+        }
         let directory = directory.to_str()?;
         super::super::read_paths::home_hidden_directory(directory, context.home_dir, context.cwd)
             .then(|| directory.to_owned())
@@ -74,6 +84,35 @@ fn names_hidden_entry(step: &CommandSegmentV1) -> bool {
     step.arguments.iter().any(|word| {
         word.split('/')
             .any(|part| part.starts_with('.') && part != "." && part != "..")
+    })
+}
+
+/// Whether a later operand resolves to a hidden entry the spelling did not
+/// name, or to a path outside the entered folder. A missing name is left to
+/// the read proof: there is no file yet for a link to redirect.
+fn resolves_outside_visible_names(directory: &Path, step: &CommandSegmentV1) -> bool {
+    step.arguments.iter().any(|word| {
+        if word.starts_with('-') || word.is_empty() {
+            return false;
+        }
+        if word.contains(['*', '?', '[']) {
+            return true;
+        }
+        let spelled = Path::new(word);
+        let joined = if spelled.is_absolute() {
+            spelled.to_path_buf()
+        } else {
+            directory.join(spelled)
+        };
+        let Ok(canonical) = std::fs::canonicalize(&joined) else {
+            return false;
+        };
+        let Ok(relative) = canonical.strip_prefix(directory) else {
+            return true;
+        };
+        relative.components().any(|component| {
+            matches!(component, Component::Normal(name) if name.to_string_lossy().starts_with('.'))
+        })
     })
 }
 

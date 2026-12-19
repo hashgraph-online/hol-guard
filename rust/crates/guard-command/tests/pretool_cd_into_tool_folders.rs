@@ -236,6 +236,7 @@ fn a_hidden_entry_keeps_its_review_behind_the_cd() {
         std::fs::create_dir_all(folder.join(".private")).unwrap();
         std::fs::write(folder.join(".private/notes.md"), "# Notes\n").unwrap();
         std::fs::write(folder.join("notes.md"), "# Notes\n").unwrap();
+        std::os::unix::fs::symlink(folder.join(".private"), folder.join("public")).unwrap();
     }
     for harness in ["claude-code", "codex", "omp"] {
         for command in [
@@ -244,6 +245,9 @@ fn a_hidden_entry_keeps_its_review_behind_the_cd() {
             "cd ~/.workspace/app && ls && cat ./.private/notes.md",
             "cd ~/.config/tool && cat .private/notes.md",
             "cd ~/.config/tool && sed -n 1,5p .private/notes.md",
+            "cd ~/.workspace/app && cat public/notes.md",
+            "cd ~/.workspace/app && ls public",
+            "cd ~/.config/tool && cat public/notes.md",
         ] {
             assert_ne!(
                 action(&home, harness, command),
