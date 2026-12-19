@@ -33,6 +33,40 @@ def test_direct_workspace_planner_shares_the_hook_deadline(monkeypatch) -> None:
     planner.assert_not_called()
 
 
+def test_direct_workspace_retries_an_unanswered_plan_without_repeating_registration(monkeypatch) -> None:
+    now = 10.0
+
+    def advance(pause: float) -> None:
+        nonlocal now
+        now += pause
+
+    monkeypatch.setattr(convergence.time, "monotonic", lambda: now)
+    monkeypatch.setattr(convergence.time, "sleep", advance)
+    status = SimpleNamespace(capabilities=SimpleNamespace(features=(convergence._FEATURE,)))
+    monkeypatch.setattr(convergence, "native_runtime_status", Mock(return_value=status))
+    observe = Mock(return_value={})
+    plans = iter([None, {"action": "wait", "wait_ms": 10}, {"action": "ready"}])
+
+    def native_plan(_feature: str, _command: str, request: dict[str, object], **_kwargs: object) -> object:
+        plan = next(plans)
+        if plan is None:
+            return None
+        return {
+            "schema": convergence._RESULT_SCHEMA,
+            "result": {"request_id": request["request_id"], "workspace_step": plan},
+        }
+
+    planner = Mock(side_effect=native_plan)
+    monkeypatch.setattr(convergence, "runtime_answer", planner)
+
+    assert convergence.converge_direct_workspace(11.0, observe) == "ready"
+    assert [call.args[0] for call in observe.call_args_list] == [{"action": "begin"}, {"action": "wait", "wait_ms": 10}]
+    assert planner.call_count == 3
+    first, retried, _ = [call.args[2]["direct_workspace_step"] for call in planner.call_args_list]
+    assert first["after_begin"] is retried["after_begin"] is True
+    assert retried["remaining_ms"] < first["remaining_ms"]
+
+
 def test_direct_workspace_rechecks_the_covered_binding_after_native_readiness(tmp_path: Path, monkeypatch) -> None:
     publisher = SimpleNamespace(
         guard_home=tmp_path / "guard-home",

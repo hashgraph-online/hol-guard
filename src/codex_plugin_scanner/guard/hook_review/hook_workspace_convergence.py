@@ -13,6 +13,7 @@ from ..native_runtime import native_runtime_status
 _FEATURE = "hook-workspace-direct-convergence-v1"
 _RESULT_SCHEMA = "guard-hook-policy-admission-result.v1"
 _PROBE_BUDGET = 0.15
+_PLANNER_RETRY_PAUSE = 0.05
 
 
 def converge_direct_workspace(
@@ -30,30 +31,7 @@ def converge_direct_workspace(
     while True:
         observation = observe(step)
         after_begin = step["action"] == "begin"
-        started = time.monotonic()
-        if started >= deadline:
-            # The caller can still read an acknowledged binding without another process.
-            return "unavailable"
-        request_id = uuid4().hex
-        request = {
-            "schema": "guard-hook-policy-admission-request.v1",
-            "request_id": request_id,
-            "direct_workspace_step": {
-                "workspace_preparation": observation.get("workspace_preparation"),
-                "workspace_convergence": observation.get("workspace_convergence"),
-                "remaining_ms": max(0, int((deadline - started) * 1_000)),
-                "after_begin": after_begin,
-            },
-        }
-        # Publication may be waiting for a busy resident. This pure planning
-        # command runs independently of the resident stream and its backoff.
-        response = runtime_answer(
-            _FEATURE,
-            "hook-policy-admission",
-            request,
-            output_limit=64 * 1024,
-            deadline=min(deadline, started + _PROBE_BUDGET),
-        )
+        response, request_id = _plan_step(observation, deadline, after_begin=after_begin)
         if response is None:
             return "unavailable"
         result = response.get("result") if response.get("schema") == _RESULT_SCHEMA else None
@@ -77,3 +55,41 @@ def converge_direct_workspace(
         ):
             return "refused"
         step = plan
+
+
+def _plan_step(
+    observation: dict[str, object], deadline: float, *, after_begin: bool
+) -> tuple[dict[str, object] | None, str]:
+    request_id = uuid4().hex
+    while True:
+        started = time.monotonic()
+        if started >= deadline:
+            # The caller can still read an acknowledged binding without another process.
+            return None, request_id
+        request = {
+            "schema": "guard-hook-policy-admission-request.v1",
+            "request_id": request_id,
+            "direct_workspace_step": {
+                "workspace_preparation": observation.get("workspace_preparation"),
+                "workspace_convergence": observation.get("workspace_convergence"),
+                "remaining_ms": max(0, int((deadline - started) * 1_000)),
+                "after_begin": after_begin,
+            },
+        }
+        # Publication may be waiting for a busy resident. This pure planning
+        # command runs independently of the resident stream and its backoff.
+        response = runtime_answer(
+            _FEATURE,
+            "hook-policy-admission",
+            request,
+            output_limit=64 * 1024,
+            deadline=min(deadline, started + _PROBE_BUDGET),
+        )
+        if response is not None:
+            return response, request_id
+        # The pure planner can be retried without replaying the registration
+        # or condition wait that produced this observation.
+        remaining = deadline - time.monotonic()
+        if remaining <= _PLANNER_RETRY_PAUSE:
+            return None, request_id
+        time.sleep(_PLANNER_RETRY_PAUSE)
