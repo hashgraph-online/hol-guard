@@ -141,12 +141,34 @@ fn local_file_path(url: &str) -> Option<String> {
     Some(decoded)
 }
 
+/// Operating-system folders. A page under one is never a page the project built, and files
+/// there (account lists, process environments, device nodes) are not for an agent to read.
+const SYSTEM_FOLDERS: &[&str] = &[
+    "/boot/",
+    "/dev/",
+    "/etc/",
+    "/library/",
+    "/private/etc/",
+    "/private/var/",
+    "/proc/",
+    "/root/",
+    "/sys/",
+    "/system/",
+    "/var/",
+    "/c:/programdata/",
+    "/c:/windows/",
+];
+
 fn local_file_is_sensitive(url: &str, home: Option<&Path>) -> bool {
     let Some(path) = local_file_path(url) else {
         // Unparseable and nonlocal file addresses always require review.
         return true;
     };
-    crate::sfrs_requests::classify_sensitive_path(&path, None, home).is_some()
+    let lower = path.to_ascii_lowercase();
+    SYSTEM_FOLDERS
+        .iter()
+        .any(|folder| lower.starts_with(folder))
+        || crate::sfrs_requests::classify_sensitive_path(&path, None, home).is_some()
 }
 
 /// Whether a browser call to `url` adds [`SPECIAL_ADDRESS_CATEGORY`].

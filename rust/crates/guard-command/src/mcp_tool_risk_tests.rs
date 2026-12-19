@@ -140,6 +140,32 @@ fn a_lookalike_destination_adds_its_own_category() {
     }
 }
 
+/// PRD B5: a destination imitating the site a grant last covered adds the look-alike category,
+/// as a bundled match does; the granted site itself and an unrelated site add nothing.
+#[test]
+fn a_destination_imitating_the_granted_site_adds_the_lookalike_category() {
+    let lookalike = crate::browser_lookalike::LOOKALIKE_CATEGORY;
+    for (url, expected) in [
+        ("https://examp1e.test/login", true),
+        ("https://example.test.other.test/login", true),
+        ("https://shop.example.test/login", false),
+        ("https://unrelated.test/", false),
+    ] {
+        let mut page = click_on(url);
+        page.metadata.insert(
+            crate::browser_lookalike::GRANTED_SITE_KEY.to_owned(),
+            serde_json::json!("https://shop.example.test"),
+        );
+        let click = serde_json::json!({"element": "Next page", "ref": "e8"});
+        let categories = evaluate_tool_risk(&page, &click).unwrap();
+        assert_eq!(
+            categories.iter().any(|name| name == lookalike),
+            expected,
+            "{url}: {categories:?}"
+        );
+    }
+}
+
 /// BPN-T042: a click the agent names as a high-stakes step adds its own category, which no site
 /// grant covers. A plain click on the same page adds nothing.
 #[test]

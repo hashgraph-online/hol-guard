@@ -71,3 +71,17 @@ fn single_edits_are_classified() {
     assert_eq!(one_edit("abcd", "abcd"), None);
     assert_eq!(one_edit("abcd", "badc"), None);
 }
+
+/// The known name counts only at a label boundary, however many labels come before it, and a
+/// known host's own subdomain is folded into its owner.
+#[test]
+fn a_known_name_ahead_of_another_owner_matches_at_label_boundaries() {
+    assert!(looks_like("paypal.com.signin.test", "paypal.com"));
+    assert!(looks_like("www.paypal.com.signin.test", "paypal.com"));
+    assert!(looks_like(
+        "bank.example.test.other.test",
+        "www.bank.example.test"
+    ));
+    assert!(!looks_like("notpaypal.com.signin.test", "paypal.com"));
+    assert!(!looks_like("paypal.example.test", "paypal.com"));
+}

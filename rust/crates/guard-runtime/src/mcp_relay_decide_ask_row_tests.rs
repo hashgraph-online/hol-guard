@@ -436,3 +436,43 @@ fn a_consent_click_files_the_step_and_site_of_its_page() {
     assert!(frame["step_kind"].is_null(), "{frame}");
     assert!(frame["target_origin"].is_null(), "{frame}");
 }
+
+/// PRD B5: the risk pass sees the site a grant last covered, so a navigation imitating it adds
+/// the look-alike category, which no grant covers, instead of only naming it on a card.
+#[test]
+fn the_risk_pass_sees_the_granted_site() {
+    let page = crate::mcp_relay_decide::BrowserPageV1 {
+        url: "https://shop.example.test/".to_owned(),
+        confirmed: false,
+        left_granted_site: false,
+        reached_mid_task: false,
+        script_hashes: Vec::new(),
+        granted_origin: Some("https://shop.example.test".to_owned()),
+    };
+    let base: serde_json::Map<String, serde_json::Value> = serde_json::from_value(json!({
+        "server_name": "playwright",
+        "mcp_tool_identity": {"tool_name": "browser_navigate"},
+    }))
+    .unwrap();
+    let unpaged = crate::mcp_relay_decide::page::with_granted_site(base.clone(), None);
+    assert_eq!(unpaged, base);
+    let artifact = guard_contracts::BrowserMcpArtifactV1 {
+        name: "playwright:browser_navigate".to_owned(),
+        command: Some("browser_navigate".to_owned()),
+        metadata: crate::mcp_relay_decide::page::with_granted_site(base, Some(&page)),
+    };
+    let lookalike = guard_command::browser_lookalike::LOOKALIKE_CATEGORY;
+    for (url, expected) in [
+        ("https://examp1e.test/login", true),
+        ("https://docs.example.test/", false),
+    ] {
+        let categories =
+            guard_command::mcp_tool_risk::evaluate_tool_risk(&artifact, &json!({"url": url}))
+                .unwrap();
+        assert_eq!(
+            categories.iter().any(|name| name == lookalike),
+            expected,
+            "{url}"
+        );
+    }
+}

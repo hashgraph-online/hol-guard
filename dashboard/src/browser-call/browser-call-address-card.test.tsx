@@ -5,11 +5,11 @@ import { assert, card, item, render } from "./browser-call-fixtures";
   const markup = render(
     item(
       "page_open",
-      { url: "https://paypa1.com/signin" },
+      { url: "https://paypal.com.account-check.test/signin" },
       card({
-        headline: "Claude Code wants to open paypa1.com",
+        headline: "Claude Code wants to open paypal.com.account-check.test",
         site: {
-          origin: "https://paypa1.com",
+          origin: "https://paypal.com.account-check.test",
           first_visit_in_task: true,
           left_granted_site: false,
           address_flags: ["mixed_script"],

@@ -12,6 +12,11 @@
 /// The risk category a look-alike or mixed-script destination adds.
 pub const LOOKALIKE_CATEGORY: &str = "browser_lookalike_site";
 
+/// The artifact metadata key holding the site a grant last covered in the session. The protocol
+/// and MCP relays know it; a destination imitating it adds [`LOOKALIKE_CATEGORY`] as a bundled
+/// match does.
+pub const GRANTED_SITE_KEY: &str = "browser_granted_site";
+
 /// High-value sites people sign in to, by registrable domain.
 const KNOWN_SITES: &[&str] = &[
     "amazon.com",
@@ -108,7 +113,10 @@ pub fn looks_like(host: &str, known: &str) -> bool {
     if owner == known_owner {
         return false;
     }
-    if host.starts_with(&format!("{known}.")) {
+    // The known name in front of another owner, at a label boundary: `paypal.com.other.test`,
+    // `www.paypal.com.other.test`, and for a known `www.bank.test`, `bank.test.other.test`.
+    let lead = host.strip_suffix(owner.as_str()).unwrap_or(&host);
+    if format!(".{lead}").contains(&format!(".{known_owner}.")) {
         return true;
     }
     let (Some((label, suffix)), Some((known_label, known_suffix))) =
@@ -159,6 +167,23 @@ pub fn mixed_script(host: &str) -> bool {
 /// Whether a call to `host` adds [`LOOKALIKE_CATEGORY`].
 pub fn lookalike_risk(host: &str) -> bool {
     bundled_lookalike(host).is_some() || mixed_script(host)
+}
+
+/// Whether a call to `destination` adds [`LOOKALIKE_CATEGORY`], counting the site a grant last
+/// covered (from `metadata`) as a known site.
+pub fn destination_lookalike_risk(
+    destination: &str,
+    metadata: &serde_json::Map<String, serde_json::Value>,
+) -> bool {
+    let Some(host) = crate::browser_card_site::origin_host(destination) else {
+        return false;
+    };
+    lookalike_risk(&host)
+        || metadata
+            .get(GRANTED_SITE_KEY)
+            .and_then(serde_json::Value::as_str)
+            .and_then(|granted| origin_imitates(destination, granted))
+            .is_some()
 }
 
 fn unicode(name: &str) -> String {

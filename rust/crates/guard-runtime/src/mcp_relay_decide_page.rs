@@ -86,6 +86,25 @@ impl BrowserPageV1 {
     }
 }
 
+/// PRD B5: `metadata` with the site a grant last covered, so the risk pass adds the look-alike
+/// category for a call whose site imitates it, as it does for a bundled match. The card reads the
+/// same fact through [`BrowserPageV1::mark_intent`].
+pub(super) fn with_granted_site(
+    mut metadata: Map<String, Value>,
+    page: Option<&BrowserPageV1>,
+) -> Map<String, Value> {
+    let granted = page
+        .and_then(|page| page.granted_origin.as_deref())
+        .filter(|granted| !granted.is_empty());
+    if let Some(granted) = granted {
+        metadata.insert(
+            guard_command::browser_lookalike::GRANTED_SITE_KEY.to_owned(),
+            Value::String(granted.to_owned()),
+        );
+    }
+    metadata
+}
+
 /// The decision source of an allow a temporary grant gave.
 const GRANT_SOURCE: &str = "temporary-mcp-grant";
 /// The signal a grant allow decided on a page Guard confirmed carries, whether

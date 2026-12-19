@@ -146,3 +146,19 @@ fn ordinary_local_file_authorities_keep_their_display_paths() {
         );
     }
 }
+
+/// A page in an operating-system folder, or a file address naming another computer, is never a
+/// page the project built.
+#[test]
+fn system_folders_and_remote_file_hosts_need_an_answer() {
+    for url in [
+        "file:///proc/self/environ",
+        "file:///etc/hosts",
+        "file:///private/etc/hosts",
+        "file:///sys/class/net",
+        "file:///C:/Windows/System32/drivers/etc/hosts",
+        "file://files.example.test/share/report.html",
+    ] {
+        assert!(risk(url), "{url}");
+    }
+}

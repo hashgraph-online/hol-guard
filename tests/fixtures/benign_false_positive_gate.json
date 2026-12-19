@@ -101248,7 +101248,7 @@
       "server": "playwright",
       "tool": "browser_navigate",
       "arguments": {
-        "url": "https://strike.com/docs"
+        "url": "https://paypal.example.test/docs"
       },
       "expect": "allow",
       "state": "site-grant",
@@ -101259,7 +101259,7 @@
       "server": "playwright",
       "tool": "browser_navigate",
       "arguments": {
-        "url": "https://paypa1.com/signin"
+        "url": "https://paypal.com.account-check.test/signin"
       },
       "expect": "allow",
       "state": "saved-exact",

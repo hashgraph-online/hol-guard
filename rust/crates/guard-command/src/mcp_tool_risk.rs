@@ -416,8 +416,9 @@ pub fn evaluate_tool_risk(
     let lookalike = browser
         .as_ref()
         .and_then(|browser| browser.destination.as_deref())
-        .and_then(crate::browser_card_site::origin_host)
-        .is_some_and(|host| crate::browser_lookalike::lookalike_risk(&host));
+        .is_some_and(|destination| {
+            crate::browser_lookalike::destination_lookalike_risk(destination, &artifact.metadata)
+        });
     let mut special_address = false;
     if let Some(browser) = browser {
         if arg & FILESYSTEM == 0 && description_bits & FILESYSTEM == 0 {
@@ -433,13 +434,19 @@ pub fn evaluate_tool_risk(
                 }
                 // A `javascript:` URL runs script in the open page instead of
                 // navigating, so it is the privileged script evaluation it acts as.
-                if navigation_argument(arguments, crate::browser_action_target::url_runs_script) {
+                // The parsed destination covers a URL nested inside the call's parameters.
+                let destination = browser.destination.as_deref();
+                let runs_script = crate::browser_action_target::url_runs_script;
+                if navigation_argument(arguments, runs_script)
+                    || destination.is_some_and(runs_script)
+                {
                     bits |= 1 << 11;
                 }
                 // A file, inline-data or settings address, or one hiding direction controls or
                 // sign-in details (PRD B6), is never routine and no grant covers it.
+                let special = crate::browser_address::special_address_risk;
                 special_address =
-                    navigation_argument(arguments, crate::browser_address::special_address_risk);
+                    navigation_argument(arguments, special) || destination.is_some_and(special);
             }
             Inspect => bits |= 1 << 8,
             Interact => bits |= 1 << 9,
