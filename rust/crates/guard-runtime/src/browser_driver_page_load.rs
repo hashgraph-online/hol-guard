@@ -48,6 +48,8 @@ pub(crate) struct PageLoads<A> {
     open: Box<dyn Fn() -> A>,
     /// Opened by the first load that needs a decision, then kept for the connection.
     ready: Option<(A, RelayCatalog)>,
+    /// The tool list `ready`'s catalog was built from.
+    listed: Vec<Value>,
 }
 
 impl<A> PageLoads<A> {
@@ -62,15 +64,21 @@ impl<A> PageLoads<A> {
             tools,
             open,
             ready: None,
+            listed: Vec::new(),
         }
     }
 
     /// The authority and the tools to decide the next load with; `None` before the driver listed
-    /// its tools.
+    /// its tools. The authority is kept for the connection; the catalog follows the driver's latest
+    /// tool list, so a changed tool schema is decided as the driver now describes it.
     pub(crate) fn authority(&mut self) -> Option<&mut (A, RelayCatalog)> {
-        if self.ready.is_none() {
-            let tools = (self.tools)()?;
-            self.ready = Some(((self.open)(), catalog(&tools)));
+        if let Some(tools) = (self.tools)() {
+            match &mut self.ready {
+                Some((_, cached)) if self.listed != tools => *cached = catalog(&tools),
+                Some(_) => {}
+                None => self.ready = Some(((self.open)(), catalog(&tools))),
+            }
+            self.listed = tools;
         }
         self.ready.as_mut()
     }

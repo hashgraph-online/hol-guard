@@ -255,6 +255,16 @@ fn it_does_not_attach_when_an_open_tab_cannot_be_covered() {
     chrome.refuse(&pause);
     assert!(!running.gate.join().unwrap());
 
+    // A tab halted while the gate attaches is not covered either when its pause is refused.
+    let mut running = attaching();
+    let chrome = &mut running.chrome;
+    let listing = chrome.expect("Target.setAutoAttach");
+    chrome.tab("T1", true);
+    chrome.accept(&listing);
+    let pause = chrome.expect("Fetch.enable");
+    chrome.refuse(&pause);
+    assert!(!running.gate.join().unwrap());
+
     let mut running = attaching();
     let listing = running.chrome.expect("Target.setAutoAttach");
     running.chrome.refuse(&listing);

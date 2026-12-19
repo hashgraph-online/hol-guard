@@ -144,7 +144,9 @@ fn sites(context: &BrowserContext<'_>) -> Result<RouteAnswer, RouteAnswer> {
     let granted: BTreeSet<String> = remembered(
         context,
         |shape| {
+            // A read-only grant covers no click or typing, so it never answers the suggestion.
             !shape.target.starts_with("deny-")
+                && shape.target != "session-site-read"
                 && ORIGIN_TARGETS.contains(&shape.target)
                 && shape
                     .origin_digest

@@ -7,7 +7,8 @@ fn store() -> Connection {
     connection
         .execute_batch(
             "create table policy_decisions (decision_id integer primary key, harness text, \
-             scope text, artifact_id text, action text, source text, updated_at text); \
+             scope text, artifact_id text, action text, source text, updated_at text, \
+             expires_at text); \
              create table guard_browser_driver_ledgers (driver_key text primary key, \
              schema_epoch integer not null);",
         )
@@ -145,5 +146,42 @@ fn one_call_tries_a_bounded_number_of_grants() {
     assert_eq!(
         found[0],
         selector(&format!("driver-{}", MAX_GRANTS + 2), SITE)
+    );
+}
+
+#[test]
+fn expired_grants_do_not_push_out_a_live_one() {
+    let connection = store();
+    let live = selector("live", SITE);
+    save(&connection, "codex", &live, "allow", "approval-gate");
+    for driver in 0..MAX_GRANTS {
+        let expired = selector(&format!("expired-{driver}"), SITE);
+        save(&connection, "codex", &expired, "allow", "approval-gate");
+        connection
+            .execute(
+                "update policy_decisions set expires_at = '2000-01-01T00:00:00+00:00' \
+                 where artifact_id = ?1",
+                params![expired],
+            )
+            .expect("expired");
+    }
+    assert_eq!(
+        elsewhere(&connection, "codex", &[selector("relay", SITE)]),
+        [live]
+    );
+}
+
+#[test]
+fn newer_grants_for_other_sites_do_not_hide_a_matching_one() {
+    let connection = store();
+    let matching = selector("hook", SITE);
+    save(&connection, "codex", &matching, "allow", "approval-gate");
+    for site in 0..600 {
+        let other = selector("hook", &format!("session:s1:site:other-{site}"));
+        save(&connection, "codex", &other, "allow", "approval-gate");
+    }
+    assert_eq!(
+        elsewhere(&connection, "codex", &[selector("relay", SITE)]),
+        [matching]
     );
 }

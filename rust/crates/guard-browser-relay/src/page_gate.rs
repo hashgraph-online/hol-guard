@@ -96,6 +96,8 @@ pub(crate) struct PageGate {
     pages: HashMap<String, String>,
     opening: HashMap<u64, Opening>,
     next_id: u64,
+    /// The gate is still covering the tabs that were open when it connected.
+    attaching: bool,
 }
 
 impl PageGate {
@@ -115,6 +117,7 @@ impl PageGate {
             pages: HashMap::new(),
             opening: HashMap::new(),
             next_id: 0,
+            attaching: true,
         };
         let params = json!({
             "autoAttach": true,
@@ -135,6 +138,7 @@ impl PageGate {
             }
             gate.handle(&message, &mut refuse).ok()?;
         }
+        gate.attaching = false;
         Some(gate)
     }
 
@@ -222,7 +226,9 @@ impl PageGate {
     }
 
     /// The browser answered command `id`. A tab whose pause is in place may run. A tab whose pause
-    /// was refused stays halted, and one that is already running ends the gate.
+    /// was refused stays halted, and one that is already running ends the gate. While the gate
+    /// attaches, any refused pause fails the attachment, so the driver is never connected to a
+    /// tab it cannot use.
     fn answered(&mut self, id: u64, accepted: bool) -> Result<(), Stop> {
         let Some(tab) = self.opening.remove(&id) else {
             return Ok(());
@@ -236,6 +242,7 @@ impl PageGate {
                 )?;
                 Ok(())
             }
+            (false, true) if self.attaching => Err(Stop::Closed),
             (true, false) | (false, true) => Ok(()),
             (false, false) => Err(Stop::Closed),
         }

@@ -72,6 +72,8 @@ fn a_tab_call_that_does_not_open_its_address_stays_privileged() {
         json!({"url": PAGE}),
         json!({"action": "new"}),
         json!({"action": "new", "url": " "}),
+        // Only the tab tool's own `url` opens an address: another destination key never does.
+        json!({"action": "new", "href": PAGE}),
     ] {
         let (verb, intent, _) = projected(&arguments);
         assert_eq!(verb, BrowserVerbV1::TabControl, "{arguments}");

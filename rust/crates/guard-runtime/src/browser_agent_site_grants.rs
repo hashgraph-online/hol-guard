@@ -36,7 +36,7 @@ pub(crate) const NEED_KIND: &str = "browser_agent_site_grants";
 /// The most grants one call tries, newest first.
 const MAX_GRANTS: usize = 4;
 /// The most saved rows one search reads.
-const MAX_ROWS: i64 = 512;
+const MAX_SCANNED_ROWS: i64 = 8192;
 /// The most schema changes of one driver whose retired identities are worked out.
 const MAX_EPOCHS: i64 = 256;
 
@@ -108,43 +108,49 @@ pub(crate) fn elsewhere(
         return Vec::new();
     }
     let own: HashSet<&str> = selectors.iter().map(String::as_str).collect();
-    let Ok(saved) = saved_site_grants(connection, harness) else {
-        return Vec::new();
-    };
-    let mut found: Vec<String> = Vec::new();
-    for selector in saved {
-        let same = site_part(&selector).is_some_and(|(_, part)| parts.contains(part));
-        if same && !own.contains(selector.as_str()) && !found.contains(&selector) {
-            found.push(selector);
-        }
-    }
-    if found.is_empty() {
-        return found;
-    }
     // A ledger that cannot be read may hide a schema change, so no grant is used.
     let Ok(Some(retired)) = retired_drivers(connection) else {
         return Vec::new();
     };
-    found.retain(|selector| {
-        site_part(selector).is_some_and(|(driver, _)| !retired.contains(driver))
+    let mut found: Vec<String> = Vec::new();
+    // The bound counts usable candidates only: another site's grant, or an expired or retired one,
+    // never pushes out an older grant that would answer the call.
+    let scanned = each_saved_site_grant(connection, harness, |selector| {
+        let usable = site_part(&selector)
+            .is_some_and(|(driver, part)| parts.contains(part) && !retired.contains(driver));
+        if usable && !own.contains(selector.as_str()) && !found.contains(&selector) {
+            found.push(selector);
+        }
+        found.len() < MAX_GRANTS
     });
-    found.truncate(MAX_GRANTS);
+    if scanned.is_err() {
+        return Vec::new();
+    }
     found
 }
 
-/// The site selectors the approval gate saved an allow under for `harness`, newest first.
-fn saved_site_grants(connection: &Connection, harness: &str) -> rusqlite::Result<Vec<String>> {
+/// Hand each live site selector the approval gate saved an allow under for `harness` to `keep`,
+/// newest first, until it returns false or `MAX_SCANNED_ROWS` rows were read.
+fn each_saved_site_grant(
+    connection: &Connection,
+    harness: &str,
+    mut keep: impl FnMut(String) -> bool,
+) -> rusqlite::Result<()> {
     let mut statement = connection.prepare_cached(
         "select artifact_id from policy_decisions \
          where action = 'allow' and harness = ?1 and scope = 'artifact' \
          and source = 'approval-gate' and substr(artifact_id, 1, length(?2)) = ?2 \
          and artifact_id >= ?2 \
+         and (expires_at is null or julianday(expires_at) > julianday('now')) \
          order by updated_at desc, decision_id desc limit ?3",
     )?;
-    let rows = statement.query_map(params![harness, SITE_GRANT_PREFIX, MAX_ROWS], |row| {
-        row.get(0)
-    })?;
-    rows.collect()
+    let mut rows = statement.query(params![harness, SITE_GRANT_PREFIX, MAX_SCANNED_ROWS])?;
+    while let Some(row) = rows.next()? {
+        if !keep(row.get(0)?) {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// Every driver identity a schema change retired, or `None` when a driver changed too often to

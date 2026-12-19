@@ -71,7 +71,11 @@ The choices are:
 - **Block on this site** stops every browser call on this origin until you forget the block.
 - **Deny** refuses this call. Deny is never hidden.
 
-A site grant covers routine actions only, and only by the same driver. It never covers a sensitive
+A site grant covers routine actions only, and only for the AI tool you gave it to. The same AI tool
+can reach one browser by more than one route, for example through Guard's MCP relay and through its
+own hook. A grant you gave on one route also answers the same action on the same site on another
+route, when every part of the grant (site, session, kind of action and profile) is equal. Another AI
+tool never uses it. It never covers a sensitive
 surface, a file transfer, a privileged action, or a password or payment field. A grant also never
 follows the agent to another site: the first action on the new site asks again. If the driver's
 tools change, for example after an update that changes a tool's schema, every grant made for the old
@@ -216,8 +220,15 @@ It is on by default for the two drivers in the table above, when all of these ar
 - Google Chrome is installed in its standard place.
 
 Guard also checks where pages go. A link, a timer, a script, a redirect, a form or a popup that leads to
-another site is held before the page loads, and you get a card for that site. After you allow a site, the
-agent can open and read its pages for the rest of the session. Clicking and typing there still ask.
+another site is held before the page loads, and you get a card for that site. The held load fails at
+once rather than waiting for your answer, so after you allow it the agent has to open the page again.
+After you allow a site, the agent can open and read its pages for the rest of the session. Clicking and
+typing there still ask.
+
+For this read list a site is wider than an origin: it is the registrable domain with its scheme. After you
+allow `https://docs.example.com`, the agent can also open and read `https://www.example.com` without a
+card. A page on another registrable domain still gets a card. An IP address or a single-label host is
+kept as its exact origin.
 
 For browsers Guard starts, it uses a fresh Chrome profile. On normal disconnect, Guard closes that
 browser and tries to remove the profile. If cleanup fails, the folder can remain on disk. Guard does

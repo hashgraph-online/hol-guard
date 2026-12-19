@@ -664,7 +664,9 @@ fn normalize_with_arguments<'a>(
     };
     let arguments = read_arguments()?;
     let target = target_url(&arguments.values);
-    let intent = intent_with_arguments(intent, operation, arguments.values.get("action"), target);
+    // Only the tab tool's own `url` opens an address; other destination keys never promote it.
+    let tab_url = optional_str(arguments.values.get("url"));
+    let intent = intent_with_arguments(intent, operation, arguments.values.get("action"), tab_url);
     Ok(Some(intent_for(
         artifact, &server, operation, intent, target, &arguments,
     )))
@@ -914,7 +916,8 @@ pub(crate) fn browser_risk_facts(
     } else {
         let intent = classify_operation(operation, &server)?;
         let url = target_url(&values);
-        let intent = intent_with_arguments(intent, operation, values.get("action"), url);
+        let tab_url = optional_str(values.get("url"));
+        let intent = intent_with_arguments(intent, operation, values.get("action"), tab_url);
         (intent, url, Vec::new())
     };
     let current_page = optional_str(artifact.metadata.get("browser_current_page_url"));

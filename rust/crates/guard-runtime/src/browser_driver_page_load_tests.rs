@@ -58,3 +58,29 @@ fn the_driver_server_is_asked_only_once_its_tools_are_known() {
     }
     assert_eq!(opened.get(), 1);
 }
+
+#[test]
+fn a_changed_tool_list_refreshes_the_catalog_and_keeps_the_authority() {
+    let opened = std::rc::Rc::new(std::cell::Cell::new(0));
+    let renamed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let (count, changed) = (opened.clone(), renamed.clone());
+    let mut pages = PageLoads::new(
+        "@playwright/mcp",
+        Box::new(move || {
+            let mut listed = tools("browser_navigate")?;
+            if changed.get() {
+                listed[0]["inputSchema"]["properties"]["waitUntil"] = json!({"type": "string"});
+            }
+            Some(listed)
+        }),
+        Box::new(move || count.set(count.get() + 1)),
+    );
+    let first = pages.authority().expect("listed").1.snapshot().fingerprint;
+    renamed.set(true);
+    let second = pages.authority().expect("listed").1.snapshot().fingerprint;
+    assert_ne!(
+        first, second,
+        "the new schema is what loads are decided with"
+    );
+    assert_eq!(opened.get(), 1, "the authority connection is kept");
+}
