@@ -78,11 +78,19 @@ pub(super) fn safe_listing_segment(
     // `nullglob` removes an unmatched bracket operand. A remaining plain,
     // quoted, or matched operand is what the shell actually lists.
     let mut surviving = 0_usize;
+    let mut options_done = false;
     for (index, argument) in arguments.iter().enumerate() {
         if argument == "-" {
             return false;
         }
-        if argument.starts_with('-') {
+        if argument == "--" {
+            options_done = true;
+            continue;
+        }
+        // After `--`, a dash-prefixed word is an operand, as in
+        // `ls -la -- -private`. Skipping it would list that directory
+        // without the listing check.
+        if !options_done && argument.starts_with('-') {
             continue;
         }
         let kind = match &kinds {

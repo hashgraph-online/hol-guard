@@ -11,6 +11,8 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_is_read_only() {
     let home = root.join("home");
     let project = home.join("work/project");
     std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::create_dir_all(project.join("-credentials")).unwrap();
+    std::fs::write(project.join("-credentials/note.txt"), "synthetic\n").unwrap();
     let stem = format!(
         "build-{}-{}",
         std::process::id(),
@@ -103,6 +105,9 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_is_read_only() {
         (format!("ls {p}* -d"), false),
         ("ls -l /tmp/id_*".to_owned(), false),
         ("ls -l /tmp/*.pem".to_owned(), false),
+        // `--` makes the next dash-prefixed word an operand. That directory
+        // still has to pass the listing check beside an allowed pattern.
+        (format!("ls -la -- -credentials {p}*.sh"), false),
     ] {
         let words: Vec<String> = command.split(' ').map(str::to_owned).collect();
         assert_eq!(

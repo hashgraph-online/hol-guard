@@ -103,11 +103,16 @@ pub(super) fn safe_listing_arguments(
     arguments: &[String],
     context: super::PathContext<'_>,
 ) -> bool {
+    let mut options_done = false;
     arguments.iter().all(|argument| {
         if argument == "-" || argument == "-R" || argument == "--recursive" {
             return false;
         }
-        if argument.starts_with('-') {
+        if argument == "--" {
+            options_done = true;
+            return true;
+        }
+        if !options_done && argument.starts_with('-') {
             return !argument.contains('R');
         }
         (command_read_target(argument, context, true)
