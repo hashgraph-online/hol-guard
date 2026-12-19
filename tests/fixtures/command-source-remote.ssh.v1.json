@@ -2650,6 +2650,22 @@
       "rule_id": "command.remote.ssh.stdin-execution"
     },
     {
+      "command": "echo ignored | ssh -n web-1; echo uptime | ssh web-2",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "id": "ssh_stdin_after_excluded_pipe",
+      "rule_id": "command.remote.ssh.stdin-execution"
+    },
+    {
       "command": "ssh -W db.example.invalid:5432 bastion",
       "disabled_permissions": [],
       "enabled_extensions": [
