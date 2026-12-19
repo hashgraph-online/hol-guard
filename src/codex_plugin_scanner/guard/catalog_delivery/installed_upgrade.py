@@ -155,8 +155,15 @@ def migrate_active(store, installed):
     )
     from ..extension_controls.extension_control_prepared import prepare_candidate
 
+    # The resident refuses an upgrade that drops an active pack, so carry the
+    # active selection forward instead of rebuilding it from the new defaults.
     candidate = prepare_candidate(
-        store, registry, mutation, effective.layers, managed_revision=effective.managed_revision
+        store,
+        registry,
+        mutation,
+        effective.layers,
+        managed_revision=effective.managed_revision,
+        keep=previous.selected,
     )
     if candidate is None:
         raise ValueError("installed command pack upgrade candidate missing")
