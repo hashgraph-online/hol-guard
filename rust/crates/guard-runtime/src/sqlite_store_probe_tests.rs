@@ -242,7 +242,9 @@ fn the_evidence_writer_recovers_only_a_proven_store_failure() {
     assert!(!recover("native_guard_store_busy"));
     assert_eq!(fs::read(&store).unwrap(), corrupt);
     assert!(recover("native_guard_store_sqlite_corrupt"));
-    assert!(!recover("native_guard_store_sqlite_io"));
+    // A lost response can be retried against the old key when the recovery
+    // receipt binds it to the installed healthy replacement.
+    assert!(recover("native_guard_store_sqlite_io"));
     let healthy_key = super::evidence_store_key(&store).unwrap().unwrap();
     assert!(super::recover_evidence_store(
         &root,

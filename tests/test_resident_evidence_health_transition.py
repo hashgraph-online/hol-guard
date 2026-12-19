@@ -168,11 +168,16 @@ def test_consumer_repair_does_not_start_after_shutdown_deadline(
 
 
 @pytest.mark.parametrize("candidate", [False, True])
-def test_shutdown_recovery_waits_for_the_native_ack(tmp_path: Path, candidate: bool) -> None:
+@pytest.mark.parametrize("native_failure_selection", [False, True])
+def test_shutdown_recovery_waits_for_the_native_ack(
+    tmp_path: Path, candidate: bool, native_failure_selection: bool
+) -> None:
     executable = tmp_path / "runtime"
     host = _host(tmp_path)
     publisher = _publisher(executable, native_consumer=True)
     publisher._last_runtime_status.capabilities.features.append("hook-direct-evidence-shutdown-recovery-v1")
+    if native_failure_selection:
+        publisher._last_runtime_status.capabilities.features.append("hook-direct-evidence-shutdown-recovery-v2")
     if candidate:
         publisher.direct_evidence_consumer = lambda: None
         publisher.direct_evidence_consumer_attempt = lambda: ("fixture-attempt", 7)
@@ -197,9 +202,13 @@ def test_shutdown_recovery_waits_for_the_native_ack(tmp_path: Path, candidate: b
     assert drain.stop(timeout_seconds=1.0)
     assert all(request["shutdown"] for request in requests)
     assert all(("consumer_candidates" in request) == candidate for request in requests)
-    assert [request.get("store_fatal_check") for request in requests] == [None, pending, pending]
-    assert [request.get("recover_store") for request in requests] == [None, True, True]
-    assert all(request["observation"]["health"]["native_check"] for request in requests)
+    if native_failure_selection:
+        assert all("store_fatal_check" not in request and request["recover_store"] is True for request in requests)
+        assert all("health" not in request["observation"] for request in requests)
+    else:
+        assert [request.get("store_fatal_check") for request in requests] == [None, pending, pending]
+        assert [request.get("recover_store") for request in requests] == [None, True, True]
+        assert all(request["observation"]["health"]["native_check"] for request in requests)
     assert drain._pending_store_fatal is None
 
 

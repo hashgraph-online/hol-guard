@@ -7,7 +7,8 @@ use super::super::super::commit_page;
 use super::super::tests::{ack_path, bind, managed_fixture, write_ack, FIRST, GENERATION, SECOND};
 use super::*;
 use crate::hook_evidence_store_gate::hold_storage_gate;
-use crate::hook_evidence_writer_op::seed_drained_fatal;
+use crate::hook_evidence_writer_op::{seed_drained_fatal, start_test_run_watcher};
+use crate::sqlite_store_probe::evidence_store_key;
 
 #[test]
 fn live_health_check_only_acknowledges_the_exact_failure_on_a_healthy_store() {
@@ -72,22 +73,74 @@ fn live_health_check_only_acknowledges_the_exact_failure_on_a_healthy_store() {
 
 #[test]
 fn live_native_recovery_quarantines_only_the_current_failure() {
-    verify_native_recovery("evidence-store-native-repair", Drain::Live);
+    verify_native_recovery("evidence-store-native-repair", Drain::Live, false);
 }
 
 #[test]
 fn shutdown_native_recovery_requires_withdrawal_before_repair_and_quiescence() {
-    verify_native_recovery("evidence-store-native-shutdown-repair", Drain::Shutdown);
+    verify_native_recovery(
+        "evidence-store-native-shutdown-repair",
+        Drain::Shutdown,
+        false,
+    );
 }
 
 #[test]
 fn candidate_shutdown_recovers_the_accepted_native_consumer_after_a_lost_reply() {
-    verify_native_recovery("evidence-store-candidate-shutdown-repair", Drain::Candidate);
+    verify_native_recovery(
+        "evidence-store-candidate-shutdown-repair",
+        Drain::Candidate,
+        false,
+    );
 }
 
 #[test]
 fn candidate_shutdown_recovers_a_sealed_legacy_drain_after_a_lost_reply() {
-    verify_native_recovery("evidence-store-legacy-shutdown-repair", Drain::SealedLegacy);
+    verify_native_recovery(
+        "evidence-store-legacy-shutdown-repair",
+        Drain::SealedLegacy,
+        false,
+    );
+}
+
+#[test]
+fn shutdown_selects_the_current_failure_without_a_client_notice() {
+    verify_native_recovery(
+        "evidence-store-native-shutdown-selection",
+        Drain::Shutdown,
+        true,
+    );
+    verify_native_recovery(
+        "evidence-store-candidate-shutdown-selection",
+        Drain::Candidate,
+        true,
+    );
+    verify_native_recovery(
+        "evidence-store-legacy-shutdown-selection",
+        Drain::SealedLegacy,
+        true,
+    );
+}
+
+#[test]
+fn selecting_a_failure_requires_a_shutdown_consumer() {
+    let fixture = managed_fixture("evidence-store-shutdown-selection-request");
+    for batch in [
+        json!({
+            "budget_ms": 50, "shutdown": false, "recover_store": true,
+            "consumer": {"resident_generation": GENERATION, "publication": FIRST}
+        }),
+        json!({"budget_ms": 50, "shutdown": true, "recover_store": true}),
+    ] {
+        let request = serde_json::from_value(json!({
+            "guard_home": fixture.store.guard_home(), "batch": batch
+        }))
+        .unwrap();
+        assert_eq!(
+            commit_page(&request, &fixture.store).unwrap_err(),
+            "direct_hook_evidence_recovery_request_invalid"
+        );
+    }
 }
 
 #[test]
@@ -120,6 +173,53 @@ fn native_recovery_scheduler_repairs_an_idle_writer_after_publication() {
         observe_store_health(&database, deadline),
         ObservedStoreHealth::Healthy
     ));
+}
+
+#[test]
+fn consumer_can_confirm_watcher_recovery_for_the_exact_healthy_store() {
+    let fixture = managed_fixture("evidence-store-watcher-repair");
+    let _lease = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let store = &fixture.store;
+    let home = store.guard_home();
+    let database = home.join(STORE_FILE_NAME);
+    fs::write(&database, [b'x'; 4096]).unwrap();
+    drop(hold_storage_gate(home, Duration::from_secs(1)).unwrap());
+    let fatal = seed_drained_fatal(home);
+    let id = fatal["id"].as_str().unwrap();
+    let expected = FatalAcknowledgement {
+        epoch: store.direct_evidence().epoch.clone(),
+        id: id.to_owned(),
+    };
+    start_test_run_watcher(home);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while drained_fatal(home) != Some(Value::Null) {
+        assert!(Instant::now() < deadline, "watcher did not finish recovery");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    let saved = home.join("recovered.db");
+    let gate = hold_storage_gate(home, Duration::from_secs(1)).unwrap();
+    fs::rename(&database, &saved).unwrap();
+    Connection::open(&database)
+        .unwrap()
+        .execute_batch("CREATE TABLE unrelated (value INTEGER);")
+        .unwrap();
+    drop(gate);
+    let verify = || {
+        check_and_recover(
+            store,
+            FIRST,
+            &expected,
+            &Mutex::new(None),
+            &mut None,
+            false,
+            Instant::now() + Duration::from_secs(1),
+        )
+    };
+    assert!(matches!(verify(), Outcome::Pending));
+    fs::rename(&saved, &database).unwrap();
+    assert!(matches!(verify(), Outcome::Acknowledged(ack) if ack == id));
 }
 
 #[test]
@@ -224,7 +324,7 @@ enum Drain {
     SealedLegacy,
 }
 
-fn verify_native_recovery(fixture_name: &str, drain: Drain) {
+fn verify_native_recovery(fixture_name: &str, drain: Drain, select_failure: bool) {
     let fixture = managed_fixture(fixture_name);
     let lease = (!matches!(drain, Drain::SealedLegacy)).then(|| {
         let lease = bind(&fixture, FIRST);
@@ -241,8 +341,10 @@ fn verify_native_recovery(fixture_name: &str, drain: Drain) {
     let id = fatal["id"].as_str().unwrap();
     let epoch = fixture.store.direct_evidence().epoch.as_str();
     let submit = |epoch: &str, id: &str| {
-        let mut batch = json!({"budget_ms": 2000, "shutdown": shutdown,
-            "store_fatal_check": {"epoch": epoch, "id": id}, "recover_store": true});
+        let mut batch = json!({"budget_ms": 2000, "shutdown": shutdown, "recover_store": true});
+        if !select_failure {
+            batch["store_fatal_check"] = json!({"epoch": epoch, "id": id});
+        }
         match drain {
             Drain::Live | Drain::Shutdown => {
                 batch["consumer"] =
@@ -271,9 +373,11 @@ fn verify_native_recovery(fixture_name: &str, drain: Drain) {
     assert!(busy["store_fatal_repair"].is_null());
     assert!(busy["store_fatal_ack"].is_null());
     drop(gate);
-    for rejected in [request("old-epoch", id), request(epoch, "old-fatal")] {
-        assert_eq!(rejected["store_fatal"], fatal);
-        assert!(rejected["store_fatal_ack"].is_null());
+    if !select_failure {
+        for rejected in [request("old-epoch", id), request(epoch, "old-fatal")] {
+            assert_eq!(rejected["store_fatal"], fatal);
+            assert!(rejected["store_fatal_ack"].is_null());
+        }
     }
     assert_eq!(fs::read(&database).unwrap(), corrupt);
 
@@ -305,7 +409,12 @@ fn verify_native_recovery(fixture_name: &str, drain: Drain) {
     } else if shutdown {
         assert_eq!(recovered["consumer"]["quiesced"], true);
     }
-    assert_eq!(request(epoch, id)["store_fatal_ack"], id);
+    let repeated = request(epoch, id);
+    if select_failure {
+        assert!(repeated["store_fatal_ack"].is_null());
+    } else {
+        assert_eq!(repeated["store_fatal_ack"], id);
+    }
     let quarantined = fs::read_dir(home)
         .unwrap()
         .filter_map(Result::ok)

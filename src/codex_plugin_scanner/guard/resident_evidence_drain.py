@@ -20,6 +20,7 @@ EVIDENCE_HEALTH_ACK_FEATURE = "hook-direct-evidence-health-ack-v1"
 _EVIDENCE_RECOVERY_FEATURE = "hook-direct-evidence-recovery-v1"
 EVIDENCE_SCHEDULED_RECOVERY_FEATURE = "hook-direct-evidence-scheduled-recovery-v1"
 EVIDENCE_SHUTDOWN_RECOVERY_FEATURE = "hook-direct-evidence-shutdown-recovery-v1"
+_EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE = "hook-direct-evidence-shutdown-recovery-v2"
 _EVIDENCE_OBSERVATION_FEATURE = "hook-direct-evidence-observation-v1"
 _EVIDENCE_HEALTH_TRANSITION_FEATURE = "hook-direct-evidence-health-transition-v1"
 _EVIDENCE_POLL_FEATURE = "hook-direct-evidence-poll-v1"
@@ -146,7 +147,11 @@ class ResidentEvidenceDrain:
             and requires_consumer_proof
             and self._supports_feature(executable, EVIDENCE_SHUTDOWN_RECOVERY_FEATURE)
         )
-        health_handoff = not scheduled_recovery and (
+        native_failure_selection = native_shutdown_recovery and self._supports_feature(
+            executable, _EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE
+        )
+        resident_owns_recovery = scheduled_recovery or native_failure_selection
+        health_handoff = not resident_owns_recovery and (
             native_shutdown_recovery or self._supports_health_handoff(executable)
         )
         ack = self._store_fatal_ack if health_handoff else None
@@ -207,6 +212,8 @@ class ResidentEvidenceDrain:
                 native_shutdown_recovery or self._supports_feature(executable, _EVIDENCE_RECOVERY_FEATURE)
             ):
                 batch_request["recover_store"] = True
+        if native_failure_selection:
+            batch_request["recover_store"] = True
         payload = json.dumps(
             {
                 "operation": "hook_direct_evidence_commit",
@@ -231,7 +238,7 @@ class ResidentEvidenceDrain:
         batch = _decode_batch(
             output,
             None
-            if scheduled_recovery or native_health_transition
+            if resident_owns_recovery or native_health_transition
             else lambda epoch, fatal, repair_id: self._recover_writer_store(
                 epoch,
                 fatal,
@@ -250,7 +257,7 @@ class ResidentEvidenceDrain:
                 decoded = json.loads(output)
             except (TypeError, ValueError):
                 decoded = None
-        if scheduled_recovery:
+        if resident_owns_recovery:
             self._pending_store_fatal = None
             self._store_fatal_ack = None
         elif native_health_transition:
