@@ -61,7 +61,7 @@ impl Drop for Scratch {
 
 fn scratch() -> Scratch {
     let stem = format!(
-        "/tmp/guard-shared-listing-{}-{}",
+        "/tmp/build-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -80,12 +80,7 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_proceeds() {
     let scratch = scratch();
     let p = &scratch.0;
     for harness in HARNESSES {
-        for command in [
-            format!("ls -lt {p}*.log 2>/dev/null | head"),
-            format!("ls -la {p}*.sh"),
-            format!("ls -d {p}-r*"),
-            "ls -lt /tmp/guard-shared-listing-absent-*.log 2>/dev/null".to_owned(),
-        ] {
+        for command in [format!("ls -la {p}*.sh"), format!("ls -d {p}-r*.sh")] {
             let decided = action(&home, harness, &command);
             assert!(
                 decided.starts_with("allow"),
@@ -104,6 +99,9 @@ fn a_listing_that_follows_links_keeps_its_review() {
         for command in [
             format!("ls {p}*.log"),
             format!("ls -1 {p}*.log"),
+            format!("ls -lt {p}*.log"),
+            format!("ls -l {p}*"),
+            format!("ls -d {p}*"),
             format!("ls -lL {p}*"),
             format!("ls -lH {p}*"),
             format!("ls -lR {p}*"),

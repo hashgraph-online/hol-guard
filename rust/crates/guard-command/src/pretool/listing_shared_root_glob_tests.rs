@@ -12,7 +12,7 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_is_read_only() {
     let project = home.join("work/project");
     std::fs::create_dir_all(project.join("src")).unwrap();
     let stem = format!(
-        "guard-shared-root-{}-{}",
+        "build-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -22,6 +22,8 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_is_read_only() {
     let shared = std::path::Path::new("/tmp");
     std::fs::write(shared.join(format!("{stem}-a.log")), "synthetic\n").unwrap();
     std::fs::write(shared.join(format!("{stem}-b.log")), "synthetic\n").unwrap();
+    std::fs::write(shared.join(format!("{stem}-a.sh")), "echo synthetic\n").unwrap();
+    std::fs::write(shared.join(format!("{stem}-b.sh")), "echo synthetic\n").unwrap();
     std::fs::create_dir_all(shared.join(format!("{stem}-run"))).unwrap();
     std::fs::write(shared.join(format!("{stem}-run/notes.txt")), "synthetic\n").unwrap();
     // A link in `/tmp` the home owner made, pointing back at `/tmp`.
@@ -57,15 +59,17 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_is_read_only() {
     };
     let p = format!("/tmp/{stem}");
     for (command, allowed) in [
-        (format!("ls -lt {p}*.log"), true),
-        (format!("ls -la {p}*.log"), true),
-        (format!("ls -l -- {p}*.log"), true),
-        (format!("ls -l {p}*"), true),
-        (format!("ls -d {p}*"), true),
-        (format!("ls -ld {p}*"), true),
+        (format!("ls -lt {p}*.sh"), true),
+        (format!("ls -la {p}*.sh"), true),
+        (format!("ls -l -- {p}*.sh"), true),
+        (format!("ls -d {p}*.sh"), true),
+        (format!("ls -ld {p}*.sh"), true),
         (format!("ls -1d {p}-r?n"), true),
-        (format!("ls --directory {p}*"), true),
-        (format!("ls -lht {p}-*.log {p}-run"), true),
+        (format!("ls --directory {p}*.sh"), true),
+        (format!("ls -lht {p}-*.sh {p}-run"), true),
+        (format!("ls -lt {p}*.log"), false),
+        (format!("ls -l {p}*"), false),
+        (format!("ls -d {p}*"), false),
         (format!("ls {p}*.log"), false),
         (format!("ls -1 {p}*.log"), false),
         (format!("ls -t {p}*"), false),
@@ -89,11 +93,11 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_is_read_only() {
         (format!("ls -l --dereference-command-line-s {p}*"), false),
         // The home owner's own link in sticky `/tmp`: no other user can
         // retarget it. Another user's link there keeps the review.
-        (format!("ls -l {p}-alias/{stem}*.log"), true),
+        (format!("ls -l {p}-alias/{stem}*.sh"), true),
         (format!("ls -l {p}-missing/*.log"), false),
         (format!("ls -l {p}-open/owned/root-link/{stem}*.log"), false),
         (format!("ls -l {p}-hop/{stem}*.log"), false),
-        (format!("ls -l {p}-owned-hop/{stem}*.log"), true),
+        (format!("ls -l {p}-owned-hop/{stem}*.sh"), true),
         // With `POSIXLY_CORRECT`, a flag after the operand is an operand.
         (format!("ls {p}*.log -l"), false),
         (format!("ls {p}* -d"), false),
@@ -107,7 +111,12 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_is_read_only() {
             "{command}"
         );
     }
-    for name in [format!("{stem}-a.log"), format!("{stem}-b.log")] {
+    for name in [
+        format!("{stem}-a.log"),
+        format!("{stem}-b.log"),
+        format!("{stem}-a.sh"),
+        format!("{stem}-b.sh"),
+    ] {
         std::fs::remove_file(shared.join(name)).unwrap();
     }
     std::fs::remove_dir_all(shared.join(format!("{stem}-run"))).unwrap();

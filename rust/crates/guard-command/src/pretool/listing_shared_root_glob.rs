@@ -66,6 +66,15 @@ pub(super) fn link_free_shared_root_glob(
         ])
         || super::super::sensitive_path_argument(value)
         || super::super::search::literal_glob_names_sensitive_path(value)
+        // `ls -l` lists a matched directory's children. A directory that
+        // appears after this check is not in the scan below, so the pattern
+        // itself must be unable to name a directory the listing check refuses.
+        || (!directories_themselves
+            && super::super::search::glob_can_select_sensitive_path(value))
+        // A key container can appear after this check. The pattern itself
+        // must be unable to name one, the same way a leaf listing screens
+        // each matched file.
+        || pattern_may_name_key_file(pattern)
     {
         return false;
     }
@@ -216,10 +225,11 @@ fn link_free_options(arguments: &[String]) -> Option<bool> {
 }
 
 /// Without `-d`, `ls -l` lists the entries of a matched directory that is not
-/// a link. A directory another user plants holds only what that user wrote,
-/// so only a match that is there now needs the listing screen. With `-d` a
-/// match prints only its own name, and only a match that holds the declared
-/// home keeps the review, as a listing of the home tree does.
+/// a link. The pattern check above keeps a later name from selecting a
+/// directory the listing screen refuses; a directory that is there now still
+/// has to pass that screen. With `-d` a match prints only its own name, and
+/// only a match that holds the declared home keeps the review, as a listing
+/// of the home tree does.
 fn matches_list_safely(
     base: &Path,
     pattern: &str,
@@ -260,8 +270,29 @@ fn matches_list_safely(
         if directory && !listed {
             return false;
         }
+        if !directory
+            && (super::search::key_file_name(&name)
+                || path
+                    .to_str()
+                    .is_some_and(super::super::sensitive_read_path_argument))
+        {
+            return false;
+        }
     }
     true
+}
+
+/// Whether `pattern` can match a key or certificate name such as `server.pem`.
+/// A fixed suffix that is not one of those extensions cannot.
+fn pattern_may_name_key_file(pattern: &str) -> bool {
+    let prefix: String = pattern
+        .chars()
+        .take_while(|character| !matches!(character, '*' | '?'))
+        .collect();
+    super::search::SECRET_EXTENSIONS.iter().any(|extension| {
+        let candidate = format!("{prefix}key.{extension}");
+        super::safe_reads::wildcard_may_match(pattern, &candidate)
+    })
 }
 
 /// A quick refusal for a name whose characters at the pattern's fixed start
