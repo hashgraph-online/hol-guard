@@ -202,11 +202,12 @@ fn owner_only_below_home(directory: &Path, home: &Path) -> bool {
         })
 }
 
-/// Windows keeps no Unix mode bits. The ordinary-folder proof there still
-/// requires the operand's own canonical spelling.
+/// Windows has no owner-and-mode check for the folders below home, so this
+/// fallback does not admit an ordinary tool folder there and the `cd` keeps
+/// its review.
 #[cfg(not(unix))]
 fn owner_only_below_home(_directory: &Path, _home: &Path) -> bool {
-    true
+    false
 }
 
 /// A step whose own proof names every path it opens, whatever folder it runs
