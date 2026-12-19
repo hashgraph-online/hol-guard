@@ -15,9 +15,27 @@ use std::path::Path;
 /// busy machine keeps thousands of names in `/tmp`; only a match is stat-ed.
 const MAX_ROOT_ENTRIES: usize = 65_536;
 
-/// Short options of GNU and BSD `ls` that take the next characters, or the
-/// next word, as their value: `-w COLS`, `-T COLS`, `-I PATTERN`, `-D FORMAT`.
-const VALUE_OPTIONS: [char; 4] = ['w', 'T', 'I', 'D'];
+/// Short options of GNU and BSD `ls` this proof reads. Each changes only
+/// which entries print and how, never which path `ls` opens. Options that take
+/// a value, follow links, recurse or are unknown keep the review.
+const SHORT_OPTIONS: &str = "aAlndtrhSsiogGFpUuckCxm1f";
+
+/// Long options of GNU `ls` this proof reads, spelled in full. GNU `ls` also
+/// accepts an unambiguous prefix, and a prefix keeps the review.
+const LONG_OPTIONS: [&str; 12] = [
+    "--all",
+    "--almost-all",
+    "--human-readable",
+    "--si",
+    "--reverse",
+    "--size",
+    "--inode",
+    "--numeric-uid-gid",
+    "--no-group",
+    "--group-directories-first",
+    "--directory",
+    "--color",
+];
 
 /// Whether `value` is a pattern for names directly below a shared temporary
 /// root, and `arguments` keep `ls` from following a link named on the command
@@ -27,13 +45,9 @@ pub(super) fn link_free_shared_root_glob(
     arguments: &[String],
     context: super::super::PathContext<'_>,
 ) -> bool {
-    if !lists_links_themselves(arguments)
-        || arguments
-            .iter()
-            .any(|argument| super::follows_links(argument) || super::is_recursive_flag(argument))
-    {
+    let Some(directories_themselves) = link_free_options(arguments) else {
         return false;
-    }
+    };
     let Some((directory, pattern)) = value.rsplit_once('/') else {
         return false;
     };
@@ -42,10 +56,12 @@ pub(super) fn link_free_shared_root_glob(
         || !pattern.contains(['*', '?', '['])
         // A `.`-led pattern can match `.` or `..`, which name the root itself
         // or the directory above it.
-        || pattern.starts_with(['.', '['])
+        || pattern.starts_with('.')
         || pattern.contains("**")
+        // A bracket class matches names the screens below would read
+        // literally, so it keeps the review.
         || pattern.contains([
-            '{', '}', '(', ')', '!', '#', '^', '~', '$', '`', '\\', '|', ';', '&', '<', '>', '\'',
+            '[', ']', '{', '}', '(', ')', '!', '#', '^', '~', '$', '`', '\\', '|', ';', '&', '<', '>', '\'',
             '"', '\n', '\r', '\0',
         ])
         || super::super::sensitive_path_argument(value)
@@ -58,7 +74,8 @@ pub(super) fn link_free_shared_root_glob(
     };
     super::super::listing_temporary::shared_temporary_root(&base)
         && settled_above(&base, context)
-        && (lists_directories_themselves(arguments) || matches_list_safely(&base, pattern, context))
+        && spelled_links_settled(directory, context)
+        && (directories_themselves || matches_list_safely(&base, pattern, context))
 }
 
 /// A spelling with no relative step, empty component or pattern character,
@@ -85,46 +102,79 @@ fn settled_above(base: &Path, context: super::super::PathContext<'_>) -> bool {
         .all(|ancestor| !super::glob_matches::another_user_may_replace(ancestor, owner))
 }
 
-/// The option words before `--`, with the value word an option takes
-/// skipped.
-fn option_clusters(arguments: &[String]) -> Vec<&str> {
-    let mut clusters = Vec::new();
-    let mut skip_next = false;
+/// Every link the spelled directory passes through belongs to root or the
+/// home owner and sits in a directory no other user can change, so the shell
+/// expands in the root screened here. Another user's link in `/tmp` could be
+/// pointed elsewhere after this check.
+fn spelled_links_settled(directory: &str, context: super::super::PathContext<'_>) -> bool {
+    let owner = context.home_dir.and_then(super::glob_matches::home_owner);
+    Path::new(directory)
+        .ancestors()
+        .all(|step| match std::fs::symlink_metadata(step) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                trusted_owner(&metadata, owner)
+                    && step.parent().is_some_and(|parent| {
+                        !super::glob_matches::another_user_may_replace(parent, owner)
+                    })
+            }
+            Ok(_) => true,
+            Err(_) => false,
+        })
+}
+
+#[cfg(unix)]
+fn trusted_owner(metadata: &std::fs::Metadata, owner: Option<u32>) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    metadata.uid() == 0 || Some(metadata.uid()) == owner
+}
+
+#[cfg(not(unix))]
+fn trusted_owner(_metadata: &std::fs::Metadata, _owner: Option<u32>) -> bool {
+    false
+}
+
+/// Whether the options leave `ls` listing a command-line link as the link
+/// itself, and if so whether `-d` lists matched directories as themselves.
+/// `-d` keeps a link unfollowed whatever the format; otherwise the last format
+/// option decides, as in `ls`, so `-lC`, `-l1` and `-lf` follow links again.
+fn link_free_options(arguments: &[String]) -> Option<bool> {
+    let (mut long, mut directory) = (false, false);
     for argument in arguments {
-        if std::mem::take(&mut skip_next) {
-            continue;
-        }
         if argument == "--" {
             break;
+        }
+        if let Some(option) = argument.strip_prefix("--") {
+            match option {
+                "directory" => directory = true,
+                "format=long" | "format=verbose" => long = true,
+                "format=across"
+                | "format=commas"
+                | "format=horizontal"
+                | "format=single-column"
+                | "format=vertical" => long = false,
+                "color=auto" | "color=always" | "color=never" => {}
+                _ if LONG_OPTIONS.contains(&argument.as_str()) => {}
+                _ => return None,
+            }
+            continue;
         }
         let Some(cluster) = argument.strip_prefix('-') else {
             continue;
         };
-        if cluster.starts_with('-') {
-            clusters.push(argument.as_str());
-            continue;
+        if cluster.is_empty() {
+            return None;
         }
-        let end = cluster.find(VALUE_OPTIONS).unwrap_or(cluster.len());
-        skip_next = end + 1 == cluster.len();
-        clusters.push(&argument[..end + 1]);
+        for letter in cluster.chars() {
+            match letter {
+                'd' => directory = true,
+                'l' | 'n' | 'o' => long = true,
+                'C' | 'x' | 'm' | '1' | 'f' => long = false,
+                _ if SHORT_OPTIONS.contains(letter) => {}
+                _ => return None,
+            }
+        }
     }
-    clusters
-}
-
-/// Whether `-l` or `-d` is given, which stops `ls` following a command-line
-/// link.
-fn lists_links_themselves(arguments: &[String]) -> bool {
-    option_clusters(arguments).iter().any(|cluster| {
-        *cluster == "--directory" || (!cluster.starts_with("--") && cluster.contains(['l', 'd']))
-    })
-}
-
-/// Whether `-d` is given, so a matched directory prints as itself and its
-/// entries are never read.
-fn lists_directories_themselves(arguments: &[String]) -> bool {
-    option_clusters(arguments).iter().any(|cluster| {
-        *cluster == "--directory" || (!cluster.starts_with("--") && cluster.contains('d'))
-    })
+    (long || directory).then_some(directory)
 }
 
 /// Without `-d`, `ls -l` lists the entries of a matched directory that is not

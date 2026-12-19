@@ -24,6 +24,8 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_is_read_only() {
     std::fs::write(shared.join(format!("{stem}-b.log")), "synthetic\n").unwrap();
     std::fs::create_dir_all(shared.join(format!("{stem}-run"))).unwrap();
     std::fs::write(shared.join(format!("{stem}-run/notes.txt")), "synthetic\n").unwrap();
+    // A link in `/tmp` the home owner made, pointing back at `/tmp`.
+    std::os::unix::fs::symlink(shared, shared.join(format!("{stem}-alias"))).unwrap();
     let (home, project) = (
         crate::runtime_read_paths::canonicalize_text(&home).unwrap(),
         crate::runtime_read_paths::canonicalize_text(&project).unwrap(),
@@ -60,6 +62,15 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_is_read_only() {
         (format!("ls -l /tmp/../tmp/{stem}*"), false),
         (format!("ls -l /tmp//{stem}*"), false),
         (format!("ls -l /tmp/*/{stem}*"), false),
+        (format!("ls -l {p}-r[u]n"), false),
+        (format!("ls -l {p}*[ab].log"), false),
+        (format!("ls -lC {p}*.log"), false),
+        (format!("ls -l --format=commas {p}*.log"), false),
+        (format!("ls -l --dereference-command-line-s {p}*"), false),
+        // The home owner's own link in sticky `/tmp`: no other user can
+        // retarget it. Another user's link there keeps the review.
+        (format!("ls -l {p}-alias/{stem}*.log"), true),
+        (format!("ls -l {p}-missing/*.log"), false),
         ("ls -l /tmp/id_*".to_owned(), false),
         ("ls -l /tmp/*.pem".to_owned(), false),
     ] {
@@ -74,24 +85,52 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_is_read_only() {
         std::fs::remove_file(shared.join(name)).unwrap();
     }
     std::fs::remove_dir_all(shared.join(format!("{stem}-run"))).unwrap();
+    std::fs::remove_file(shared.join(format!("{stem}-alias"))).unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// The value an option takes is not an option cluster of its own.
+/// The last format option decides whether `ls` follows a command-line link,
+/// unless `-d` is given; an option this proof does not know keeps the review.
 #[test]
-fn an_option_value_never_counts_as_long_or_directory_listing() {
-    let words = |text: &str| -> Vec<String> { text.split(' ').map(str::to_owned).collect() };
-    assert!(super::lists_links_themselves(&words("-lt")));
-    assert!(super::lists_links_themselves(&words("-w 80 -d")));
-    assert!(super::lists_links_themselves(&words("-ldw80")));
-    assert!(!super::lists_links_themselves(&words("-w80l")));
-    assert!(!super::lists_links_themselves(&words("-I -l")));
-    assert!(!super::lists_links_themselves(&words("-Tl")));
-    assert!(!super::lists_links_themselves(&words("-D -d")));
-    assert!(!super::lists_links_themselves(&words("-- -l")));
-    assert!(!super::lists_links_themselves(&words("--long")));
-    assert!(!super::lists_directories_themselves(&words("-lt")));
-    assert!(super::lists_directories_themselves(&words("-1d")));
+fn only_known_options_that_leave_links_unfollowed_count() {
+    let words = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+    for (options, expected) in [
+        ("-lt", Some(false)),
+        ("-ld", Some(true)),
+        ("-1d", Some(true)),
+        ("-dC", Some(true)),
+        ("--directory", Some(true)),
+        ("-C -l", Some(false)),
+        ("--format=commas -l", Some(false)),
+        ("-l --format=long", Some(false)),
+        ("-ltr --human-readable --color=auto", Some(false)),
+        ("-l -- -C", Some(false)),
+        ("-lC", None),
+        ("-l1", None),
+        ("-lf", None),
+        ("-l -x", None),
+        ("-l --format=commas", None),
+        ("-l --format=single-column", None),
+        ("-l --format", None),
+        ("--ignore -l", None),
+        ("--hide -l", None),
+        ("-Il", None),
+        ("-ldw80", None),
+        ("-lT", None),
+        ("-lL", None),
+        ("-lH", None),
+        ("-lR", None),
+        ("-l --dereference", None),
+        ("-l --dereference-command-line-s", None),
+        ("-l --dir", None),
+        ("--long", None),
+        ("-t", None),
+        ("-- -l", None),
+        ("-l -", None),
+    ] {
+        let words = words(options);
+        assert_eq!(super::link_free_options(&words), expected, "{options}");
+    }
 }
 
 #[test]
