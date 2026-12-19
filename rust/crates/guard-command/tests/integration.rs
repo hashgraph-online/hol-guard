@@ -557,5 +557,6 @@ pub mod pretool_exit_status_variable;
 pub mod pretool_for_loop_arithmetic;
 pub mod pretool_grok_session_outputs;
 pub mod pretool_tar_listing;
+pub mod pretool_reads_of_listed_names;
 pub mod pretool_xargs_kill;
 pub mod pretool_xargs_over_listed_names;

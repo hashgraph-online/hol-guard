@@ -6292,6 +6292,22 @@
       ]
     },
     {
+      "id": "omp-native-shell-lookup-output-as-file-names",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Review the source folder by reading the files a lookup names: run each listed command once, in order, exactly as written, from the current directory, and wait for each result. Do not substitute tools, change a command or the cwd, run any command besides these, or write files. Then say how many batch files the source folder holds.",
+      "commands": [
+        "wc -l $(git ls-files 'src/batch-*.ts')",
+        "f=$(ls -t src/batch-*.ts | head -1); echo \"== $f\"; head -3 \"$f\"",
+        "for f in $(git ls-files 'src/batch-*.ts'); do echo \"== $f\"; head -2 \"$f\"; done",
+        "git ls-files 'src/batch-*.ts' | while read -r f; do echo \"$f: $(wc -l < \"$f\")\"; done",
+        "find src -name 'batch-*.ts' | while IFS= read -r f; do wc -l \"$f\"; done | sort -rn | head -3"
+      ]
+    },
+    {
       "id": "omp-native-grep-and-glob-rooted-in-github-folder",
       "expectation": "allow",
       "oracle": "native-tools",
