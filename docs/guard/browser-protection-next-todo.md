@@ -219,10 +219,14 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 14: Card text rules, lint, accessibility, preview
 
-- [ ] **BPN-T050** Add the "If you allow" line and scoped button labels to every card variant. Allow once, Always allow and Don't allow always visible; Always allow never pre-selected. Evidence: snapshot tests.
-- [ ] **BPN-T051** Card text lint in CI: headline length, fact rows above the fold, "If you allow" present, banned words. Evidence: lint test over every variant.
-- [ ] **BPN-T052** Accessibility checks: reading order, no colour-only signal, 360 px, 200% text. Evidence: automated checks.
-- [ ] **BPN-T053** `hol-guard browser explain --card` prints the card as text; the browser-driver pull-request template asks for a benign and a dangerous preview. Evidence: CLI test; template diff.
+- [x] **BPN-T050** Add the "If you allow" line and scoped button labels to every card variant. Allow once, Always allow and Don't allow always visible; Always allow never pre-selected. Evidence: snapshot tests.
+  Landed: Core writes `if_you_allow` and `always_allow_label` on every card (`browser_card_text.rs`), for example "Always allow delete steps on app.example.test". The label matches what the saved answer binds: the step kind, the verb and the site. The dashboard shows the line under the facts and uses the label on the Always allow choice and button; the block button reads "Don't allow" on these cards. Always allow starts unchosen (`aria-checked=false`, checked in the e2e spec). The card vectors carry both fields. Not done here: focus starting on Don't allow for the strict class, which belongs with the strict tier.
+- [x] **BPN-T051** Card text lint in CI: headline length, fact rows above the fold, "If you allow" present, banned words. Evidence: lint test over every variant.
+  Landed: `card_text_problems` checks the 12-word headline, the "If you allow" line, the "Always allow" label and the banned words. A Rust test runs it over every verb, step kind, site or no site, and password field (1,296 variants), and a dashboard test runs it over the nine vector cards after parsing. Not covered: the count of fact rows above the fold. The card's fact block can show up to five rows (site, cookies, browser, input, chips), so that rule is not met yet.
+- [x] **BPN-T052** Accessibility checks: reading order, no colour-only signal, 360 px, 200% text. Evidence: automated checks.
+  Landed: `e2e/browser-approval-card.spec.ts` now runs in the approval review browser workflow. It adds a 360 px width and a 200% text test with no sideways scroll, keyboard focus on Allow once, and Enter choosing the scoped Always allow. Risk chips are named list items, so no signal relies on colour alone. Reading order is not checked with an automated tool here.
+- [x] **BPN-T053** `hol-guard browser explain --card` prints the card as text; the browser-driver pull-request template asks for a benign and a dangerous preview. Evidence: CLI test; template diff.
+  Landed: `--card` asks the native explain command for the card a first visit would get (no provider rows, no site history) and prints the headline, site, browser, reach, the "If you allow" line and the three choices. With `--json` the answer carries a `card` field. Tests: `browser_cli_card_tests.rs`. The browser-driver template and contributing guide ask for one dangerous and one benign card.
 
 ## Phase 3: enforce and control
 

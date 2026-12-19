@@ -22,7 +22,10 @@ const typeCard: GuardBrowserCardV1 = {
   provider_findings: [],
   choices: ["allow_once", "always_allow", "deny"],
   steps: [],
+  if_you_allow: "If you allow: the password is sent to shop.example.test. Guard still checks each later step.",
+  always_allow_label: "Always allow passwords on shop.example.test",
 };
+const ALWAYS = "Always allow passwords on shop.example.test";
 
 const browserType: GuardApprovalRequest = {
   request_id: "browser-card-e2e",
@@ -81,6 +84,16 @@ const browserType: GuardApprovalRequest = {
   },
   decision_v2_json: null,
   browser_card: typeCard,
+  // Core offers the durable site grant the Always label names.
+  temporary_mcp_approval: {
+    eligible: true,
+    server_name: "playwright",
+    server_identity_hash: "sha256-browser-card-binding",
+    category: "browser_interaction",
+    verb: "type",
+    allowed_targets: ["exact", "site-verb"],
+    allowed_durations: ["once", "always"],
+  },
 };
 
 async function mount(page: Page, bodies: Array<Record<string, unknown>>, request: GuardApprovalRequest): Promise<void> {
@@ -116,7 +129,7 @@ async function mount(page: Page, bodies: Array<Record<string, unknown>>, request
   });
 }
 
-for (const width of [320, 390, 720, 800, 1024, 1440]) {
+for (const width of [320, 360, 390, 720, 800, 1024, 1440]) {
   test(`a browser step reads from Core's card at width ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1200 });
     await mount(page, [], browserType);
@@ -129,7 +142,7 @@ for (const width of [320, 390, 720, 800, 1024, 1440]) {
     await expect(card.getByRole("heading", { name: typeCard.headline })).toHaveCount(0);
     await expect(card.getByText("shop.example.test", { exact: true })).toBeVisible();
     await expect(card.getByText("First visit in this task")).toBeVisible();
-    await expect(card.getByText("Outside the site you allowed")).toBeVisible();
+    await expect(card.getByText("Outside the site you allowed").first()).toBeVisible();
     await expect(card.getByText("Your signed-in sites and saved data are reachable.")).toBeVisible();
     await expect(card.getByText(`Hidden · ${TYPED.length} characters`)).toBeVisible();
 
@@ -144,11 +157,17 @@ for (const width of [320, 390, 720, 800, 1024, 1440]) {
     await expect(card.getByText("so Guard does not show its input.", { exact: false })).toBeVisible();
     expect(await main.innerText()).not.toContain(TYPED);
 
-    // Allow once, Always allow and Keep blocked stay offered for a browser step.
+    // The card says what allowing does, and what Guard still checks.
+    await expect(card.locator("[data-browser-if-you-allow]")).toHaveText(typeCard.if_you_allow!);
+
+    // Allow once, Always allow and Don't allow stay offered for a browser step. Always allow names
+    // what it saves and is never chosen for the person.
     await expect(main.getByRole("button", { name: "Allow once", exact: true })).toBeVisible();
-    await expect(main.getByRole("button", { name: "Keep blocked", exact: true })).toBeVisible();
+    await expect(main.getByRole("button", { name: "Don't allow", exact: true })).toBeVisible();
     const group = page.getByRole("radiogroup", { name: "How long to allow this call" });
-    await expect(group.getByRole("radio", { name: /^Always allow this call/ })).toBeVisible();
+    const always = group.getByRole("radio", { name: new RegExp(`^${ALWAYS}`) });
+    await expect(always).toBeVisible();
+    await expect(always).toHaveAttribute("aria-checked", "false");
 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     if (process.env.BROWSER_SHOT_DIR) {
@@ -157,23 +176,73 @@ for (const width of [320, 390, 720, 800, 1024, 1440]) {
   });
 }
 
-test("Always allow on a browser step saves the exact call under the scope contract", async ({ page }) => {
+test("Always allow on a browser step files the site grant its label names", async ({ page }) => {
   const bodies: Array<Record<string, unknown>> = [];
   await mount(page, bodies, browserType);
   await page.goto(`/requests/${browserType.request_id}?${DAEMON}`);
 
   const group = page.getByRole("radiogroup", { name: "How long to allow this call" });
-  await group.getByRole("radio", { name: /^Always allow this call/ }).click();
-  await page.getByRole("button", { name: "Always allow this call", exact: true }).click();
+  await group.getByRole("radio", { name: new RegExp(`^${ALWAYS}`) }).click();
+  await page.getByRole("button", { name: ALWAYS, exact: true }).click();
 
   await expect.poll(() => bodies.length).toBe(1);
   expect(bodies[0]).toMatchObject({
     action: "allow",
     scope: "artifact",
-    persist_policy: true,
+    mcp_grant_target: "site-verb",
+    mcp_grant_duration: "always",
     scope_contract_version: "guard.approval-scopes.v6",
     scope_contract_digest: "browser-card-contract-digest",
   });
+  // The grant replaces the remembered exact call; the two never ride together.
+  expect(bodies[0].persist_policy).not.toBe(true);
+});
+
+test("Always allow with no site label on the card saves only the exact call", async ({ page }) => {
+  const unlabeled: GuardApprovalRequest = {
+    ...browserType,
+    request_id: "browser-card-unlabeled",
+    browser_card: { ...typeCard, always_allow_label: null },
+  } as GuardApprovalRequest;
+  const bodies: Array<Record<string, unknown>> = [];
+  await mount(page, bodies, unlabeled);
+  await page.goto(`/requests/${unlabeled.request_id}?${DAEMON}`);
+
+  await expect(page.getByText(ALWAYS)).toHaveCount(0);
+  const group = page.getByRole("radiogroup", { name: "How long to allow this call" });
+  await group.getByRole("radio", { name: /^Always allow this call/ }).click();
+  await page.getByRole("button", { name: "Always allow this call", exact: true }).click();
+
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0]).toMatchObject({ action: "allow", persist_policy: true });
+  // The card never named the site grant, so it is not filed.
+  expect(bodies[0].mcp_grant_target).not.toBe("site-verb");
+});
+
+// Text zoomed to 200% (WCAG 1.4.4) at a 360px phone width: nothing scrolls sideways, the
+// If-you-allow line and every choice stay readable, and each choice is reachable by keyboard.
+test("the browser card holds at 200% text on a 360px screen", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 1400 });
+  await mount(page, [], browserType);
+  await page.goto(`/requests/${browserType.request_id}?${DAEMON}`);
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+
+  const card = page.locator('[data-browser-card="type"]');
+  await expect(card.locator("[data-browser-if-you-allow]")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  const main = page.locator("main");
+  const allowOnce = main.getByRole("button", { name: "Allow once", exact: true });
+  await allowOnce.focus();
+  await expect(allowOnce).toBeFocused();
+  const always = page.getByRole("radio", { name: new RegExp(`^${ALWAYS}`) });
+  await always.focus();
+  await page.keyboard.press("Enter");
+  await expect(always).toHaveAttribute("aria-checked", "true");
+  await expect(main.getByRole("button", { name: ALWAYS, exact: true })).toBeVisible();
+  if (process.env.BROWSER_SHOT_DIR) {
+    await page.screenshot({ path: `${process.env.BROWSER_SHOT_DIR}/browser-card-360-zoom.png`, fullPage: true });
+  }
 });
 
 const providerRow = (provider_id: string, provider_name: string, verdict: "danger" | "caution" | "ok") => ({

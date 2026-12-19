@@ -34,6 +34,7 @@ pub mod browser_address;
 pub mod browser_card;
 pub mod browser_card_provider;
 mod browser_card_site;
+pub mod browser_card_text;
 pub mod browser_cdp_methods;
 pub mod browser_driver_compile;
 pub mod browser_driver_enablement;
