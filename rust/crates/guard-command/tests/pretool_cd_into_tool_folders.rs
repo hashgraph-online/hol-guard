@@ -299,6 +299,7 @@ fn a_hidden_entry_keeps_its_review_behind_the_cd() {
             "cd ~/.agents/skills/release-notes; cat SKILL.md",
             "cd ~/.config/tool && cat shared/notes.md",
             "cd ~/.agents/skills/release-notes && cat public.md",
+            "cd ~/.agents/skills/release-notes && sort -tt public.md",
         ] {
             assert_ne!(
                 action(&home, harness, command),

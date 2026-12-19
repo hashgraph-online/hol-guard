@@ -226,13 +226,17 @@ fn option_takes_separate_value(executable: &str, flag: &str) -> bool {
             flag,
             "-d" | "-f" | "-b" | "-c" | "--delimiter" | "--fields" | "--bytes" | "--characters"
         ),
-        // A short cluster takes the next word when its last letter is a
-        // value flag, as in `-rt`. An attached value such as `-t:` stays on
-        // the flag itself.
+        // A short cluster takes the next word only when its first value
+        // letter is also its last, as in `-rt`. `-tt` already carries the
+        // separator, so the following word stays a file.
         "sort" => {
             matches!(flag, "-k" | "-t" | "-S" | "--key" | "--field-separator")
                 || flag.strip_prefix('-').is_some_and(|cluster| {
-                    !cluster.starts_with('-') && cluster.ends_with(['k', 't', 'S'])
+                    !cluster.starts_with('-')
+                        && cluster
+                            .char_indices()
+                            .find(|&(_, letter)| matches!(letter, 'k' | 't' | 'S'))
+                            .is_some_and(|(index, _)| index + 1 == cluster.len())
                 })
         }
         "uniq" => matches!(flag, "-f" | "-s" | "-w"),
