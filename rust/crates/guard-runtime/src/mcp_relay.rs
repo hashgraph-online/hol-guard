@@ -89,7 +89,7 @@ mod session {
         let authority = authority
             .with_kick(Box::new(kick))
             .warming(warming)
-            .covering(managed);
+            .covering(managed.coverage);
         let mut child = match spawn(&args, &launch) {
             Ok(child) => child,
             Err(reason) => return fail(&reason, 1),

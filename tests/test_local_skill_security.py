@@ -201,7 +201,7 @@ def test_scan_plugin_reports_nested_skill_paths_relative_to_plugin_root(tmp_path
                 "name": "nested-skill-plugin",
                 "version": "1.0.0",
                 "description": "Fixture for nested skill paths",
-                "skills": "src/skills",
+                "skills": "./src/skills",
             }
         ),
         encoding="utf-8",

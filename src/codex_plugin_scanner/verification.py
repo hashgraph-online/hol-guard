@@ -9,10 +9,11 @@ import re
 import socket
 import time
 import urllib.parse
+from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 
-from .checks.manifest_support import safe_manifest_path
+from .checks.manifest_support import codex_skill_path, safe_manifest_path
 from .deepseek_harness_support import dsh_runtime_verify_message, validate_dsh_package
 from .ecosystems.detect import detect_packages
 from .ecosystems.registry import get_default_adapters
@@ -32,14 +33,14 @@ from .mcp_stdio_verification import probe_mcp_stdio_server
 from .path_support import is_safe_relative_path, path_entry_exists, read_text_file_within_root
 from .pinned_https import probe_pinned_https_response, resolve_host_addresses
 from .repo_detect import discover_scan_targets
-from .skill_frontmatter import parse_skill_metadata
+from .skill_frontmatter import has_unsafe_skill_entries, parse_skill_metadata
 from .trust_helpers import has_required_skill_frontmatter
 from .verification_case import RuntimeTrace as RuntimeTrace
 from .verification_case import VerificationCase
 from .verification_case import VerificationResult as VerificationResult
 from .verification_payload import build_verification_payload as build_verification_payload
 
-MARKDOWN_LINK_RE = re.compile(r"\[[^]]+\]\(([^)]+)\)")
+MARKDOWN_LINK_START = re.compile(r"\[[^\[\]]+\]\(")
 INTERFACE_REQUIRED_FIELDS = (
     "displayName",
     "shortDescription",
@@ -485,11 +486,11 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
                 "optional",
             )
         ]
-    skills_root = manifest.get("skills")
-    if not isinstance(skills_root, str) or not skills_root:
-        return [VerificationCase("skills", "skills optional", True, "No skills field declared", "optional")]
-    if not safe_manifest_path(plugin_dir, skills_root):
-        return [
+    declared = manifest.get("skills")
+    skills_root = codex_skill_path(plugin_dir, declared)
+    cases: list[VerificationCase] = []
+    if "skills" in manifest and (not isinstance(declared, str) or not safe_manifest_path(plugin_dir, declared)):
+        cases.append(
             VerificationCase(
                 "skills",
                 "skills directory",
@@ -497,9 +498,29 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
                 'Skills path must start with "./", name a directory inside the plugin, and contain no ".."',
                 "schema",
             )
-        ]
+        )
+    if not skills_root:
+        return cases or [VerificationCase("skills", "skills optional", True, "No skills field declared", "optional")]
+    if not safe_manifest_path(plugin_dir, skills_root):
+        return cases or [VerificationCase("skills", "skills directory", False, "Unsafe skills directory", "schema")]
+    return cases + _check_skill_directory(plugin_dir, plugin_dir / skills_root)
 
-    skills_dir = plugin_dir / skills_root
+
+def _skill_link_targets(content: str) -> Iterator[str]:
+    """Consume each target once and stop if the remaining text has no closing delimiter."""
+    offset = 0
+    while match := MARKDOWN_LINK_START.search(content, offset):
+        end = content.find(")", match.end())
+        if end < 0:
+            return
+        if end > match.end():
+            yield content[match.end() : end].strip()
+        offset = end + 1
+
+
+def _check_skill_directory(plugin_dir: Path, skills_dir: Path) -> list[VerificationCase]:
+    if skills_dir.is_symlink():
+        return [VerificationCase("skills", "skills directory", False, "Linked skills directory", "schema")]
     if not skills_dir.exists():
         return [
             VerificationCase(
@@ -512,10 +533,11 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
         ]
 
     skill_files = sorted(skills_dir.rglob("SKILL.md"))
-    if not skill_files:
+    unsafe = has_unsafe_skill_entries(skills_dir)
+    if not skill_files and not unsafe:
         return [VerificationCase("skills", "skill manifests", False, "No SKILL.md found", "missing-skill")]
 
-    frontmatter_issues: list[str] = []
+    frontmatter_issues: list[str] = ["Linked or unreadable skill entry"] if unsafe else []
     reference_issues: list[str] = []
     for index, skill_file in enumerate(skill_files, 1):
         label = f"manifest {index}"
@@ -527,8 +549,7 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
         fields = parse_skill_metadata(content, verify=True)
         if fields is None or not has_required_skill_frontmatter(fields):
             frontmatter_issues.append(f"{label} needs valid YAML with one nonempty name and description")
-        for link, match in enumerate(MARKDOWN_LINK_RE.finditer(content), 1):
-            target = match.group(1).strip()
+        for link, target in enumerate(_skill_link_targets(content), 1):
             if not target or target.startswith(("#", "http://", "https://", "mailto:")):
                 continue
             try:

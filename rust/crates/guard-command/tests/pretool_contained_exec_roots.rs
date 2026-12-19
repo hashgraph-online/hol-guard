@@ -145,3 +145,21 @@ fn a_version_manager_release_named_by_its_path_runs_in_the_sandbox() {
         assert_eq!(outside.reason_code, OUTSIDE_ROOTS);
     }
 }
+
+#[test]
+fn a_tool_codex_bundles_on_its_shell_path_runs_in_the_sandbox() {
+    // Codex's standalone install puts its bundled tools in each release's
+    // `codex-path` and puts that directory first on its shells' PATH.
+    let root = fixture();
+    let bundled = root.join(".codex/packages/standalone/releases/0.1.0-synthetic/codex-path");
+    std::fs::create_dir_all(&bundled).unwrap();
+    tool(&bundled.join("lanectl"), "#!/bin/sh\necho up\n");
+    let search_path = format!("{}:/usr/bin:/bin", bundled.display());
+
+    let result = decide(&root, &search_path, "lanectl status");
+
+    assert_ne!(result.reason_code, OUTSIDE_ROOTS);
+    if cfg!(target_os = "macos") {
+        assert_eq!(result.minimum_action, "sandbox-required");
+    }
+}

@@ -17,6 +17,7 @@ from ..rules.analyzer_guidance import ANALYZER_GUIDANCE
 from .cisco_skill_coverage import extract_analyzer_gaps, extract_analyzers_used, report_findings
 from .cisco_skill_rule_ids import CISCO_SKILL_RULE_IDS
 from .cisco_skill_scanner_options import scanner_options
+from .cisco_skill_tree import skill_directories, verify_skill_directories
 from .scanner_subprocess import MAX_SCANNER_OUTPUT_BYTES, run_bounded_scanner_process, scrubbed_scanner_env
 
 DEFAULT_CISCO_SKILL_TIMEOUT_SECONDS = 30.0
@@ -100,19 +101,11 @@ def _scan_directory_payload(skills_dir: Path, policy_name: str) -> dict[str, obj
 
     policy = policy_type(preset_base=policy_name)
     scanner = scanner_type(policy=policy, **scanner_options(scanner_type, policy))
-    report = scanner.scan_directory(skills_dir)
-    # The vendor's directory scan starts at child directories and skips a root skill.
-    manifest = skills_dir / "SKILL.md"
-    if not manifest.is_symlink() and manifest.is_file():
-        try:
-            root_result = scanner.scan_skill(skills_dir)
-        except Exception:
-            # Preserve child results when the vendor cannot load or analyze the root.
-            report.skills_skipped.append({"skill_path": str(manifest)})
-        else:
-            report.add_scan_result(root_result)
+    expected = skill_directories(skills_dir)
+    # Both supported recursive walkers include a manifest at the root.
+    report = scanner.scan_directory(skills_dir, recursive=True)
     payload = report.to_dict()
-    return payload if isinstance(payload, dict) else {}
+    return verify_skill_directories(expected, payload)
 
 
 def _is_inside_prefix(path: Path) -> bool:
@@ -462,7 +455,12 @@ def run_cisco_skill_scan(
     )
 
     analyzers_used = extract_analyzers_used(results)
-    skills_skipped = _extract_skipped_skills(summary, results, plugin_dir)
+    # Recursive reports identify a skipped root by directory, unlike the former single-skill call.
+    root_label = scan_root.relative_to(plugin_dir).as_posix() if scan_root.is_relative_to(plugin_dir) else None
+    skills_skipped = tuple(
+        (Path(path) / "SKILL.md").as_posix() if path == root_label else path
+        for path in _extract_skipped_skills(summary, results, plugin_dir)
+    )
     analyzer_gaps = extract_analyzer_gaps(summary, results, report=payload)
     skills_scanned = summary.get("total_skills_scanned", 0)
     total_findings = summary.get("total_findings", len(findings))

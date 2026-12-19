@@ -1,0 +1,111 @@
+"""Carry direct publisher observations to the native workspace planner."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from typing import Literal
+from uuid import uuid4
+
+from ..mdm.runtime_request import runtime_answer
+from ..native_runtime import native_runtime_status
+
+_FEATURE = "hook-workspace-direct-convergence-v1"
+_RESULT_SCHEMA = "guard-hook-policy-admission-result.v1"
+_PROBE_BUDGET = 0.15
+_PLANNER_RETRY_PAUSE = 0.05
+
+
+def converge_direct_workspace(
+    deadline: float,
+    observe: Callable[[dict[str, object]], dict[str, object]],
+    *,
+    binding_ready: Callable[[], bool] | None = None,
+) -> Literal["unsupported", "unavailable", "refused", "ready", "acknowledged"]:
+    """Carry the planner's outcome back to the publisher."""
+
+    status = native_runtime_status(
+        deadline_monotonic=min(deadline, time.monotonic() + _PROBE_BUDGET), backoff_on_probe_failure=False
+    )
+    if status.capabilities is None or _FEATURE not in status.capabilities.features:
+        return "unsupported"
+    step: dict[str, object] = {"action": "begin"}
+    while True:
+        observation = observe(step)
+        # A current ACK needs no decision about how long to wait for one.
+        # This also covers a publication completed during the condition wait.
+        if binding_ready is not None and binding_ready():
+            return "acknowledged"
+        after_begin = step["action"] == "begin"
+        response, request_id = _plan_step(observation, deadline, after_begin=after_begin, binding_ready=binding_ready)
+        if isinstance(response, str):
+            return response
+        if response is None:
+            return "unavailable"
+        result = response.get("result") if response.get("schema") == _RESULT_SCHEMA else None
+        plan = (
+            result.get("workspace_step")
+            if isinstance(result, dict) and result.get("request_id") == request_id
+            else None
+        )
+        if not isinstance(plan, dict):
+            return "refused"
+        action = plan.get("action")
+        if plan == {"action": "ready"}:
+            return "ready"
+        wait_ms = plan.get("wait_ms")
+        if (
+            action != ("wait" if after_begin else "retry")
+            or set(plan) != {"action", "wait_ms"}
+            or type(wait_ms) is not int
+            or not 0 < wait_ms <= 25_000
+            or time.monotonic() >= deadline
+        ):
+            return "refused"
+        step = plan
+
+
+def _plan_step(
+    observation: dict[str, object],
+    deadline: float,
+    *,
+    after_begin: bool,
+    binding_ready: Callable[[], bool] | None,
+) -> tuple[dict[str, object] | Literal["acknowledged"] | None, str]:
+    request_id = uuid4().hex
+    while True:
+        started = time.monotonic()
+        if started >= deadline:
+            # The caller can still read an acknowledged binding without another process.
+            return None, request_id
+        request = {
+            "schema": "guard-hook-policy-admission-request.v1",
+            "request_id": request_id,
+            "direct_workspace_step": {
+                "workspace_preparation": observation.get("workspace_preparation"),
+                "workspace_convergence": observation.get("workspace_convergence"),
+                "remaining_ms": max(0, int((deadline - started) * 1_000)),
+                "after_begin": after_begin,
+            },
+        }
+        # Publication may be waiting for a busy resident. This pure planning
+        # command runs independently of the resident stream and its backoff.
+        response = runtime_answer(
+            _FEATURE,
+            "hook-policy-admission",
+            request,
+            output_limit=64 * 1024,
+            deadline=min(deadline, started + _PROBE_BUDGET),
+        )
+        if response is not None:
+            return response, request_id
+        # Publication can finish while an unanswered plan uses its budget.
+        # Preserve the remaining time for review once the current ACK covers it.
+        if binding_ready is not None and binding_ready():
+            return "acknowledged", request_id
+        # The pure planner can be retried without replaying the registration
+        # or condition wait that produced this observation.
+        remaining = deadline - time.monotonic()
+        if remaining <= _PLANNER_RETRY_PAUSE:
+            return None, request_id
+        time.sleep(_PLANNER_RETRY_PAUSE)
