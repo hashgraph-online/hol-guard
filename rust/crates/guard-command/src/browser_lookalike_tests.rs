@@ -130,6 +130,8 @@ fn sign_in_details_do_not_hide_a_look_alike_host() {
         "https:paypa1.com/login",
         "HTTPS:///paypa1.com/login",
         "view-source:https:/paypa1.com/",
+        "https://paypa%31.com/login",
+        "https://%70%61%79%70%61%31.com/",
     ] {
         assert_eq!(
             crate::browser_card_site::origin_host(address).as_deref(),

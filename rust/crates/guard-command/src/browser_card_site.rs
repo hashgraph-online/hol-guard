@@ -59,6 +59,8 @@ pub(crate) fn origin_host(origin: &str) -> Option<String> {
                 }
             })
     };
+    // Browsers decode percent escapes in a web host, so `paypa%31.com` opens `paypa1.com`.
+    let host = percent_decoded(host);
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     // A page can report a Unicode host; classify its ASCII (`xn--`) form so a look-alike is flagged
     // and its owner found exactly as when the driver sent the encoded name.
@@ -68,6 +70,31 @@ pub(crate) fn origin_host(origin: &str) -> Option<String> {
         idna::domain_to_ascii(&host).ok()?
     };
     (!host.is_empty()).then_some(host)
+}
+
+/// `text` with each `%XX` escape replaced by its byte, read back as UTF-8.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let escape = bytes
+            .get(index + 1..index + 3)
+            .and_then(|pair| std::str::from_utf8(pair).ok())
+            .filter(|_| bytes[index] == b'%')
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok());
+        match escape {
+            Some(byte) => {
+                decoded.push(byte);
+                index += 3;
+            }
+            None => {
+                decoded.push(bytes[index]);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
 }
 
 /// The registrable domain when it is shorter than the host, so the card can name the owner of
