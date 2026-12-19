@@ -193,26 +193,17 @@ fn success_only_chain(model: &CanonicalCommandV1) -> bool {
 /// owned by the home folder's owner and not writable by anyone else.
 #[cfg(unix)]
 fn owner_only_below_home(directory: &Path, home: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let Some(owner) = std::fs::metadata(home).ok().map(|home| home.uid()) else {
-        return false;
-    };
-    let owned = |folder: &Path| {
-        std::fs::metadata(folder).is_ok_and(|metadata| {
-            metadata.is_dir() && metadata.uid() == owner && metadata.mode() & 0o022 == 0
-        }) && std::fs::symlink_metadata(folder).is_ok_and(|entry| entry.uid() == owner)
-    };
     let Ok(relative) = directory.strip_prefix(home) else {
         return false;
     };
     let mut folder = home.to_path_buf();
-    owned(&folder)
+    owner_chain::owner_only_directory(&folder, home)
         && relative.components().all(|component| {
             let Component::Normal(name) = component else {
                 return false;
             };
             folder.push(name);
-            owned(&folder)
+            owner_chain::owner_only_directory(&folder, home)
         })
 }
 

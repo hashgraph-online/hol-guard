@@ -89,7 +89,7 @@ pub(super) fn spelled_route_leaves_owner_chain(base: &Path, joined: &Path, home:
 
 /// Whether `folder` is a directory only the home folder's owner may change.
 #[cfg(unix)]
-fn owner_only_directory(folder: &Path, home: &Path) -> bool {
+pub(super) fn owner_only_directory(folder: &Path, home: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     let Some(owner) = std::fs::metadata(home).ok().map(|home| home.uid()) else {
         return false;
@@ -109,10 +109,6 @@ fn owner_only_directory(_folder: &Path, _home: &Path) -> bool {
 /// one only the home folder's owner may change.
 #[cfg(unix)]
 fn descendant_directories_owner_only(base: &Path, canonical: &Path, home: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let Some(owner) = std::fs::metadata(home).ok().map(|home| home.uid()) else {
-        return false;
-    };
     let Ok(relative) = canonical.strip_prefix(base) else {
         return false;
     };
@@ -125,9 +121,7 @@ fn descendant_directories_owner_only(base: &Path, canonical: &Path, home: &Path)
         if !folder.is_dir() {
             return true;
         }
-        std::fs::metadata(&folder)
-            .is_ok_and(|metadata| metadata.uid() == owner && metadata.mode() & 0o022 == 0)
-            && std::fs::symlink_metadata(&folder).is_ok_and(|entry| entry.uid() == owner)
+        owner_only_directory(&folder, home)
     })
 }
 
