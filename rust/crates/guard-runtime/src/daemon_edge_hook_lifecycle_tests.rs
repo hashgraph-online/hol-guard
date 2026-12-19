@@ -202,6 +202,8 @@ fn local_claude_lifecycle_does_not_start_the_library_worker() {
         )
         .unwrap()
     };
+    let approval_question = "HOL Guard intercepted this sensitive action. What should Claude do?";
+    let approval_options = ["Allow once", "Allow during this session", "Keep blocked"];
     let mut notice = build_request("claude_record_notice", Some(&key));
     notice.tool_name = Some("Bash".to_owned());
     notice.payload = Some(json!({
@@ -211,6 +213,9 @@ fn local_claude_lifecycle_does_not_start_the_library_worker() {
         "artifact_hash": "hash",
         "command": "printf hello",
         "reason": "Approval required",
+        "approval_header": "HOL Guard",
+        "approval_question": approval_question,
+        "approval_options": approval_options,
         "saved_at": now,
     }));
     evaluate(&notice).unwrap();
@@ -257,10 +262,13 @@ fn local_claude_lifecycle_does_not_start_the_library_worker() {
         "tool_name": "AskUserQuestion",
         "tool_input": {"questions": [{
             "header": "HOL Guard",
-            "question": "HOL Guard intercepted this sensitive action. What should Claude do?",
-            "options": ["Allow once", "Allow during this session", "Keep blocked"],
+            "question": approval_question,
+            "options": approval_options,
         }]},
-        "tool_response": "Keep blocked",
+        "tool_response": {"answers": {
+            "Which format should Claude use?": "Plain text",
+            (approval_question): "Keep blocked",
+        }},
     }));
     let result = hook.lifecycle("claude-code", "PostToolUse", &answer, expires);
     let next: Value = serde_json::from_str(&vault.get_secret(&control_ref).unwrap()).unwrap();
@@ -443,10 +451,21 @@ fn a_response_without_an_answers_map_has_no_pairs() {
 }
 
 #[test]
-fn answers_to_several_questions_are_left_to_the_review() {
+fn answers_to_distinct_questions_are_projected() {
     let asked = object(json!({
         "tool_name": "AskUserQuestion",
         "tool_response": {"answers": {"a": "1", "b": "2"}},
+    }));
+    let built = question(&asked).unwrap();
+    assert_eq!(built["response_answers"], json!([["a", "1"], ["b", "2"]]));
+    assert_eq!(built["tool_response"], json!({}));
+}
+
+#[test]
+fn questions_that_normalize_to_the_same_text_are_left_to_the_review() {
+    let asked = object(json!({
+        "tool_name": "AskUserQuestion",
+        "tool_response": {"answers": {"Example text": "1", " EXAMPLE\nTEXT ": "2"}},
     }));
     assert_eq!(question(&asked), None);
 }
