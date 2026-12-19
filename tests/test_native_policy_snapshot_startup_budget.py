@@ -17,6 +17,7 @@ from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
     POSTURE_RETIREMENT_FEATURE,
     NativePolicySnapshotError,
 )
+from codex_plugin_scanner.guard.native_policy_snapshot_policy import GUARD_HOME_SCOPE_FEATURE
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher_transport import _publish_snapshot_v3
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -134,9 +135,8 @@ def test_posture_retirement_carries_startup_budget_through_request_preparation(
     ) == ({}, 1)
 
 
-@pytest.mark.parametrize("native_binding", [False, True])
 def test_packaged_program_binding_follows_selected_publisher_capability(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_binding: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     original = {"program_digest": "1" * 64, "catalog_digest": "2" * 64, "trust_digest": "3" * 64}
     actual_program = "4" * 64
@@ -145,14 +145,20 @@ def test_packaged_program_binding_follows_selected_publisher_capability(
 
     def build_request(*, command_extensions: dict, **_kwargs: object) -> dict:
         assert command_extensions == original
-        return {"command_extensions": dict(command_extensions)}
+        return {"guard_home": str(tmp_path), "command_extensions": dict(command_extensions)}
 
     def run_publish(make_head, _relay, **_kwargs):
-        head, _ = make_head(frozenset({feature}) if native_binding else frozenset())
+        head, _ = make_head(frozenset())
         settings, request = map(json.loads, head.splitlines())
-        assert settings.get("bind_packaged_program", False) is native_binding
-        expected = original["program_digest"] if native_binding else actual_program
-        assert request["command_extensions"] == {**original, "program_digest": expected}
+        assert "bind_packaged_program" not in settings
+        assert request["scope_contract"]["kind"] == "guard-home"
+        assert request["command_extensions"] == {**original, "program_digest": actual_program}
+
+        head, _ = make_head(frozenset({feature, GUARD_HOME_SCOPE_FEATURE}))
+        settings, request = map(json.loads, head.splitlines())
+        assert settings["bind_packaged_program"] is True
+        assert "scope_contract" not in request
+        assert request["command_extensions"] == original
         return {}, 1
 
     monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", build_request)

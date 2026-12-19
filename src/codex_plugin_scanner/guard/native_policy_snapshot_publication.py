@@ -470,7 +470,7 @@ class NativePolicySnapshotPublicationMixin:
                         raise NativePolicySnapshotError("native_business_source_binding_changed")
                     # Bind the ACK to the resident observed before publication,
                     # after publication, and at the barrier commit point.
-                    resident_confirmation = None
+                    resident_confirmation: dict[str, object] | None = None
                     if POSTURE_COMMIT_FEATURE in features and POSTURE_RESIDENT_CONFIRMATION_FEATURE in features:
                         resident_confirmation = {
                             "before": resident_fingerprint_before,

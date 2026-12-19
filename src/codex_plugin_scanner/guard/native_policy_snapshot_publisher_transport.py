@@ -132,7 +132,7 @@ def _publish_snapshot_v3(
 
     def make_head(features: frozenset[str]) -> tuple[bytearray, float]:
         nonlocal sent_consumer, windows_consumer_sent
-        scoped_request = materialize_scope_request(request, features)
+        publication_request = request
         # Count runtime selection and process startup against the shared
         # deadline: Rust starts the budget it is given only after launch.
         now = time.monotonic()
@@ -151,7 +151,10 @@ def _publish_snapshot_v3(
         if _PACKAGED_PROGRAM_BINDING_FEATURE in features:
             settings["bind_packaged_program"] = True
         elif isinstance(extension_binding := request.get("command_extensions"), dict):
-            request["command_extensions"] = _stamp_legacy_runtime_program_digest(extension_binding, capabilities)
+            publication_request = {
+                **request,
+                "command_extensions": _stamp_legacy_runtime_program_digest(extension_binding, capabilities),
+            }
         if posture_authority is not None:
             if POSTURE_RETIREMENT_FEATURE not in features:
                 raise NativePolicySnapshotError("native_policy_snapshot_runtime_unavailable")
@@ -180,7 +183,7 @@ def _publish_snapshot_v3(
             settings["direct_lane"] = binding
         push_budget = _PUBLISH_STARTUP_TIMEOUT_SECONDS if posture_authority is not None else publish_timeout
         lifetime = available_budget_ms / 1_000 + push_budget + 2 * _PUBLISH_STARTUP_TIMEOUT_SECONDS
-        return _publish_head(settings, scoped_request), lifetime
+        return _publish_head(settings, materialize_scope_request(publication_request, features)), lifetime
 
     def relay(payload: bytes, timeout_ms: int) -> bytes | None:
         if consumer_attempt is not None:
