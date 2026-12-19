@@ -333,6 +333,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-policy-snapshot-publish-v1",
     crate::policy_snapshot_publish::PACKAGED_PROGRAM_BINDING_FEATURE,
     crate::policy_snapshot_publish::RESIDENT_OBSERVATION_FEATURE,
+    crate::policy_snapshot_publish::renewal::RETRY_TIMING_FEATURE,
     crate::policy_snapshot_publish::POSTURE_RETIREMENT_FEATURE,
     crate::hook_watch_posture::ACKED_BINDING_FEATURE,
     crate::hook_watch_posture::VAULT_ACKED_BINDING_FEATURE,
