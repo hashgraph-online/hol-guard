@@ -591,7 +591,7 @@ class NativePolicySnapshotPublicationMixin:
             ):
                 publisher._record_error("native_policy_snapshot_integrity_key_unavailable")
                 return None
-            config = publisher._compiled_effective_policy(workspaces=workspaces)
+            config, _ = publisher._compiled_effective_policy(workspaces=workspaces)
             command_extensions = publisher._compiled_command_extensions()
             client = publisher._client_request
             if client is None:
