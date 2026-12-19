@@ -207,7 +207,8 @@ _GUARD_STOPPED = -32001
 # Enforce mode stops a dangerous browser tool outright; asking for a review instead is what lets
 # the check approve the site and see the page reach it, as the Gauntlet browser cases do. Those
 # cases also name the server after its driver, which is how Guard knows it drives a browser.
-REVIEW = '[risk_actions]\nmcp_dangerous_tool = "review"\n'
+# Without "ask" a reviewed call is blocked with no row to approve (the safe-alternative default).
+REVIEW = 'blocked_request_mode = "ask"\n\n[risk_actions]\nmcp_dangerous_tool = "review"\n'
 
 
 class Browser:
