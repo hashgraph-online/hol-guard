@@ -113,21 +113,36 @@ fn remove_null(chars: &[char], start: usize, out: &mut String, site: &InputSite)
         .take_while(|value| !value.is_whitespace() && !matches!(value, ';' | '|' | '&' | ')'))
         .count();
     let target: String = chars[index..index + length].iter().collect();
-    let descriptor = trailing_word(out);
-    let numbered = !descriptor.is_empty() && descriptor.bytes().all(|value| value.is_ascii_digit());
+    let number = descriptor(out);
     if !matches!(
         target.as_str(),
         "/dev/null" | "'/dev/null'" | "\"/dev/null\""
-    ) || (numbered && descriptor != "0")
-        || descriptor.ends_with('}')
+    ) || number.is_some_and(|number| number != "0")
+        || trailing_word(out).ends_with('}')
         || !site.unpiped(out)
     {
         return None;
     }
-    if numbered {
+    if number.is_some() {
         out.pop();
     }
     Some(index + length)
+}
+
+/// The descriptor number written right before a redirect: the digits that
+/// end `out` when they make a whole shell word, after nothing, unescaped
+/// blank space or an operator (`(0<`, `&&0<`). Digits that end a longer word,
+/// `notes\ 0<`, are part of the command's operand.
+fn descriptor(out: &str) -> Option<&str> {
+    let start = out
+        .trim_end_matches(|value: char| value.is_ascii_digit())
+        .len();
+    let before: Vec<char> = out[..start].chars().collect();
+    let separated = before.last().is_none_or(|value| {
+        (value.is_whitespace() || matches!(value, ';' | '|' | '&' | '(' | '`'))
+            && !escaped(&before, before.len() - 1)
+    });
+    (start < out.len() && separated).then_some(&out[start..])
 }
 
 /// `;`, a newline, or either half of `&&` or `||`.
@@ -255,4 +270,27 @@ pub(super) fn splice(out: &str, command: String, sources: &[(String, usize)]) ->
         text = format!("{before} cat {source} | {rest}");
     }
     Some(text.trim().to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::descriptor;
+
+    #[test]
+    fn a_descriptor_is_a_whole_word_of_digits() {
+        for (out, number) in [
+            ("cat README.md 0", Some("0")),
+            ("0", Some("0")),
+            ("(0", Some("0")),
+            ("true&&0", Some("0")),
+            ("true;0", Some("0")),
+            ("cat README.md 3", Some("3")),
+            ("cat notes\\ 0", None),
+            ("cat notes0", None),
+            ("cat README.md", None),
+            ("cat ", None),
+        ] {
+            assert_eq!(descriptor(out), number, "{out}");
+        }
+    }
 }

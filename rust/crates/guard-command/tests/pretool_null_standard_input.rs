@@ -57,6 +57,7 @@ fn a_read_with_an_empty_standard_input_is_allowed() {
             "cat README.md < '/dev/null'",
             "cat </dev/null README.md",
             "</dev/null cat README.md",
+            "true && 0</dev/null cat README.md",
             "cat README.md </dev/null 2>/dev/null",
             "cat README.md </dev/null | head -3",
             "grep -n word README.md </dev/null",
@@ -95,6 +96,7 @@ fn an_empty_standard_input_hides_neither_the_command_nor_what_it_reads() {
             "cat < .env </dev/null",
             "cat README.md 3</dev/null",
             "cat README.md {slot}</dev/null",
+            "(3</dev/null cat .env)",
             // The pipe no longer feeds the search, which reads the folder.
             "ls docs | rg SAMPLE </dev/null",
             "ls docs |& rg SAMPLE </dev/null",
