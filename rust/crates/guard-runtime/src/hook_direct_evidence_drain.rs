@@ -34,6 +34,8 @@ pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE: &str =
 pub(crate) const HOOK_DIRECT_EVIDENCE_RECOVERY_FEATURE: &str = "hook-direct-evidence-recovery-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_SHUTDOWN_RECOVERY_FEATURE: &str =
     "hook-direct-evidence-shutdown-recovery-v1";
+pub(crate) const HOOK_DIRECT_EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE: &str =
+    "hook-direct-evidence-shutdown-recovery-v2";
 pub(crate) const HOOK_DIRECT_EVIDENCE_SCHEDULED_RECOVERY_FEATURE: &str =
     "hook-direct-evidence-scheduled-recovery-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_OBSERVATION_FEATURE: &str =
@@ -93,7 +95,7 @@ struct ConsumerCandidates {
     resident_generation: Option<u64>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FatalAcknowledgement {
     epoch: String,
@@ -169,7 +171,8 @@ pub(crate) fn commit_page(
     }
     if batch.recover_store
         && ((batch.consumer.is_none() && batch.consumer_candidates.is_none())
-            || batch.store_fatal_check.is_none())
+            || (batch.store_fatal_check.is_none()
+                && (!batch.shutdown || batch.store_fatal_ack.is_some())))
     {
         return Err("direct_hook_evidence_recovery_request_invalid".to_owned());
     }
@@ -240,20 +243,16 @@ pub(crate) fn commit_page(
     } else {
         None
     };
+    let recovered = legacy_seal.as_ref().and_then(|seal| {
+        queue
+            .consumer
+            .recover_legacy_shutdown(store, seal.as_ref(), batch, &mut consumer, deadline)
+    });
     let acknowledged = if native {
         None
     } else {
-        legacy_seal
-            .as_ref()
-            .and_then(|seal| {
-                queue.consumer.recover_legacy_shutdown(
-                    store,
-                    seal.as_ref(),
-                    batch,
-                    &mut consumer,
-                    deadline,
-                )
-            })
+        recovered
+            .as_deref()
             .or_else(|| acknowledge(store, batch))
             .or_else(|| queue.consumer.healthy_acknowledgement(store, batch))
     };

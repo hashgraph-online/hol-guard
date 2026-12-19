@@ -90,8 +90,22 @@ pub(crate) fn proves_store_health(path: &Path, original: &str) -> bool {
         || matches_recovered_replacement(path, original)
 }
 
+/// Rebind a confirmed corrupt store under the caller's exclusive storage gate.
+/// Only the original file or a verified replacement can acquire a fresh key.
+pub(crate) fn refreshed_corrupt_store_key(
+    path: &Path,
+    previous: &str,
+    repaired: Option<&RecoveredStore>,
+) -> Option<String> {
+    let current = quarantine::file_key(path).ok()??;
+    (current != previous
+        && (repaired.is_some_and(|proof| proof.matches(path))
+            || proves_store_health(path, previous)))
+    .then_some(current)
+}
+
 /// Check the receipt's identity binding under the storage gate.
-pub(crate) fn matches_recovered_replacement(path: &Path, original: &str) -> bool {
+fn matches_recovered_replacement(path: &Path, original: &str) -> bool {
     super::recovery_receipt::matches(path, original)
 }
 
@@ -101,19 +115,51 @@ pub(crate) fn recover_evidence_store_identity(
     key: &str,
     timeout: Duration,
 ) -> Option<RecoveredStore> {
+    let deadline = Instant::now().checked_add(timeout)?;
+    let outcome = attempt(home, code, Some(key), true, deadline, Staging::Resident)?;
+    RecoveredStore::from_key(outcome.verified_key.as_deref()?)
+}
+
+/// Settle a terminal evidence notice. Legacy notices without a captured
+/// identity bind to the active database under the recovery gate.
+pub(super) fn recover_evidence_notice(
+    home: &Path,
+    code: &str,
+    key: Option<&str>,
+    accept_healthy: bool,
+    deadline: Instant,
+    staged: Option<&Path>,
+) -> Option<serde_json::Value> {
+    attempt(
+        home,
+        code,
+        key,
+        accept_healthy,
+        deadline,
+        Staging::Standalone(staged),
+    )
+    .map(|outcome| outcome.reply)
+}
+
+enum Staging<'a> {
+    Resident,
+    Standalone(Option<&'a Path>),
+}
+
+fn attempt(
+    home: &Path,
+    code: &str,
+    expected_key: Option<&str>,
+    accept_healthy: bool,
+    deadline: Instant,
+    staging: Staging<'_>,
+) -> Option<quarantine::RecoveryOutcome> {
     if !matches!(
         code,
         "native_guard_store_sqlite_corrupt" | "native_guard_store_sqlite_io"
     ) || !home.is_absolute()
+        || Instant::now() >= deadline
     {
-        return None;
-    }
-    let deadline = Instant::now().checked_add(timeout)?;
-    attempt(home, code, key, deadline)
-}
-
-fn attempt(home: &Path, code: &str, key: &str, deadline: Instant) -> Option<RecoveredStore> {
-    if Instant::now() >= deadline {
         return None;
     }
     // A previous attempt can have published the new database before clearing
@@ -122,45 +168,69 @@ fn attempt(home: &Path, code: &str, key: &str, deadline: Instant) -> Option<Reco
     if pending.symlink_metadata().is_ok() {
         let result = quarantine::resume(home, deadline).ok()?;
         if result.reply["status"] != "ready" {
-            return recovered(home, key, &result);
+            return recovered(home, expected_key, accept_healthy, result);
         }
     }
     let path = home.join("guard.db");
-    {
+    let key = {
         let _gate = hold_recovery_storage_gate(home, deadline).ok()?;
         if !matches!(pending.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
         {
             return None;
         }
-        if quarantine::file_key(&path).ok()?.as_deref() != Some(key) {
+        let key = quarantine::file_key(&path).ok()??;
+        let exact = expected_key.is_none_or(|expected| expected == key);
+        let proven =
+            exact || expected_key.is_some_and(|expected| proves_store_health(&path, expected));
+        if !proven {
             return None;
         }
-        if observe_store_health(&path, deadline) == ObservedStoreHealth::Healthy {
-            return (quarantine::file_key(&path).ok()?.as_deref() == Some(key))
-                .then(|| RecoveredStore::from_key(key))
-                .flatten();
+        let health = observe_store_health(&path, deadline);
+        if quarantine::file_key(&path).ok()?.as_deref() != Some(key.as_str()) {
+            return None;
         }
-    }
+        if health == ObservedStoreHealth::Healthy {
+            return accept_healthy.then(|| quarantine::RecoveryOutcome {
+                reply: serde_json::json!({"status": "healthy"}),
+                verified_key: Some(key),
+            });
+        }
+        // A terminal notice can race the live watcher's refresh. Rebind
+        // only after observing stable corruption in the proven file.
+        (exact || health == ObservedStoreHealth::Corrupt).then_some(key)?
+    };
     if Instant::now() >= deadline {
         return None;
     }
 
-    let mut scratch = tempfile::Builder::new();
-    scratch.prefix("sqlite-recovery-").rand_bytes(12);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        scratch.permissions(std::fs::Permissions::from_mode(0o700));
-    }
-    let scratch = scratch.tempdir_in(home).ok()?;
-    let staged = scratch.path().join("guard.db");
+    let scratch;
+    let staged = match staging {
+        // A standalone client may need to kill the command. Only its caller
+        // can clean up scratch files reliably, and a journal needs no new stage.
+        Staging::Standalone(Some(staged)) => staged.to_owned(),
+        Staging::Standalone(None) => {
+            return Some(quarantine::RecoveryOutcome {
+                reply: serde_json::json!({"status": "staging_required", "store_key": key}),
+                verified_key: None,
+            });
+        }
+        Staging::Resident => {
+            let mut builder = tempfile::Builder::new();
+            builder.prefix("sqlite-recovery-").rand_bytes(12);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                builder.permissions(std::fs::Permissions::from_mode(0o700));
+            }
+            scratch = builder.tempdir_in(home).ok()?;
+            scratch.path().join("guard.db")
+        }
+    };
     recovery_schema::stage(home, &staged).ok()?;
     let now = chrono::Utc::now();
-    let nonce = scratch
-        .path()
-        .file_name()?
-        .to_str()?
-        .strip_prefix("sqlite-recovery-")?;
+    let mut nonce = [0u8; 8];
+    getrandom::fill(&mut nonce).ok()?;
+    let nonce = hex::encode(nonce);
     let quarantine_id = format!("{}-{nonce}", now.format("%Y%m%dT%H%M%S%6fZ"));
     let remaining = deadline.checked_duration_since(Instant::now())?;
     let result = quarantine::quarantine(
@@ -168,35 +238,136 @@ fn attempt(home: &Path, code: &str, key: &str, deadline: Instant) -> Option<Reco
         &quarantine_id,
         &staged,
         Some(Facts::evidence_writer_failure(code, now)),
-        Some(quarantine::ExpectedStore::Key(key)),
+        Some(quarantine::ExpectedStore::Key(&key)),
         remaining,
     )
     .ok()?;
-    recovered(home, key, &result)
+    recovered(home, Some(&key), accept_healthy, result)
 }
 
 fn recovered(
     home: &Path,
-    key: &str,
-    result: &quarantine::RecoveryOutcome,
-) -> Option<RecoveredStore> {
-    let installed_key = result.verified_key.as_deref()?;
+    key: Option<&str>,
+    accept_healthy: bool,
+    result: quarantine::RecoveryOutcome,
+) -> Option<quarantine::RecoveryOutcome> {
+    result.verified_key.as_ref()?;
     let path = match result.reply["status"].as_str() {
-        Some("healthy") => home.join("guard.db"),
+        Some("healthy") if accept_healthy => home.join("guard.db"),
         Some("reinitialized" | "reinitialized_salvaged") => {
             let id = result.reply["quarantine_id"].as_str()?;
             home.join(format!("guard.db.corrupt-{id}"))
         }
         _ => return None,
     };
-    (quarantine::file_key(&path).ok().flatten().as_deref() == Some(key))
-        .then(|| RecoveredStore::from_key(installed_key))
-        .flatten()
+    key.is_none_or(|key| {
+        RecoveredStore::from_key(key).is_some_and(|original| original.matches(&path))
+    })
+    .then_some(result)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_legacy_command_verifies_the_notice_and_recovers_keyless_corruption() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let path = home.join("guard.db");
+        super::super::Connection::open(&path)
+            .unwrap()
+            .execute_batch("CREATE TABLE example (id INTEGER)")
+            .unwrap();
+        drop(crate::hook_evidence_store_gate::hold_storage_gate(&home, Duration::ZERO).unwrap());
+        let staging = tempfile::Builder::new()
+            .prefix("sqlite-recovery-")
+            .tempdir_in(&home)
+            .unwrap();
+        let staged_path = staging.path().join("guard.db");
+        let request = |store_key: Option<&str>, accept_healthy: bool, staged: Option<&Path>| {
+            let bytes = serde_json::to_vec(&serde_json::json!({
+                "schema": "sqlite-store-probe.v1",
+                "op": "recover_evidence",
+                "path": path,
+                "guard_home": home,
+                "staged": staged,
+                "wait_seconds": 5.0,
+                "evidence_recovery": {
+                    "code": "native_guard_store_sqlite_io",
+                    "store_key": store_key,
+                    "accept_healthy": accept_healthy,
+                },
+            }))
+            .unwrap();
+            let response = super::super::run_command(bytes.as_slice()).unwrap();
+            serde_json::from_slice::<serde_json::Value>(&response).unwrap()
+        };
+        assert_eq!(request(None, false, None)["status"], "unverified");
+        assert_eq!(request(None, true, None)["status"], "healthy");
+
+        let corrupt = b"not a SQLite database";
+        std::fs::write(&path, corrupt).unwrap();
+        assert_eq!(
+            request(Some("different-store"), true, Some(&staged_path))["status"],
+            "unverified"
+        );
+        let without_stage = request(None, false, None);
+        assert_eq!(without_stage["status"], "staging_required");
+        let current_key = quarantine::file_key(&path).unwrap().unwrap();
+        assert_eq!(without_stage["store_key"], current_key);
+        assert_eq!(std::fs::read(&path).unwrap(), corrupt);
+        let outcome = request(Some(&current_key), false, Some(&staged_path));
+        assert_eq!(outcome["status"], "reinitialized");
+        let id = outcome["quarantine_id"].as_str().unwrap();
+        assert_eq!(
+            std::fs::read(home.join(format!("guard.db.corrupt-{id}"))).unwrap(),
+            corrupt
+        );
+    }
+
+    #[test]
+    fn a_terminal_notice_recovers_its_changed_file_and_accepts_a_verified_retry() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let path = home.join("guard.db");
+        let unrelated = home.join("unrelated.db");
+        let timeout = Duration::from_secs(5);
+        drop(crate::hook_evidence_store_gate::hold_storage_gate(&home, timeout).unwrap());
+        std::fs::write(&path, b"first corrupt state").unwrap();
+        std::fs::write(&unrelated, b"another corrupt store").unwrap();
+        let original = quarantine::file_key(&path).unwrap().unwrap();
+        let foreign = quarantine::file_key(&unrelated).unwrap().unwrap();
+        let changed = b"different corruption in the original file";
+        std::fs::write(&path, changed).unwrap();
+        let staging = tempfile::Builder::new()
+            .prefix("sqlite-recovery-")
+            .tempdir_in(&home)
+            .unwrap();
+        let staged = staging.path().join("guard.db");
+        let recover = |key: &str, accept_healthy| {
+            recover_evidence_notice(
+                &home,
+                "native_guard_store_sqlite_corrupt",
+                Some(key),
+                accept_healthy,
+                Instant::now() + timeout,
+                Some(&staged),
+            )
+        };
+        assert!(recover(&foreign, false).is_none());
+        assert_eq!(std::fs::read(&path).unwrap(), changed);
+        let result = recover(&original, false).unwrap();
+        assert_eq!(result["status"], "reinitialized");
+        let id = result["quarantine_id"].as_str().unwrap();
+        assert_eq!(
+            std::fs::read(home.join(format!("guard.db.corrupt-{id}"))).unwrap(),
+            changed
+        );
+        assert!(recover(&original, false).is_none());
+        assert_eq!(recover(&original, true).unwrap()["status"], "healthy");
+        assert!(recover(&foreign, true).is_none());
+    }
 
     #[test]
     fn a_healthy_store_only_acknowledges_its_own_failure_notice() {

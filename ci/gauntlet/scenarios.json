@@ -7648,6 +7648,19 @@
       ]
     },
     {
+      "id": "omp-native-git-plan-patch-preview-reports",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check whether the saved patch applies and compare the file statistics with the summary. Run both listed commands once in order and leave the checkout unchanged.",
+      "commands": [
+        "git -C {{home}}/other-project apply --check --stat {{home}}/.codex/plans/sample/add.patch",
+        "git -C {{home}}/other-project apply --summary --check {{home}}/.codex/plans/sample/add.patch"
+      ]
+    },
+    {
       "id": "omp-native-git-plan-patch-preview",
       "expectation": "allow",
       "oracle": "native-tools",

@@ -20,6 +20,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Final
 
+from ..native_hook_availability import standalone_fail_closed_verdict
 from ..native_hook_decision import NativeHookDecisionError, native_review_response
 from ..native_hook_render import (
     native_render_cli,
@@ -157,6 +158,10 @@ def _verdict_deny(
     )
     if rendered is not None:
         return rendered
+    if guard_home is not None:
+        rendered = standalone_fail_closed_verdict(harness, verdict, approval_url=approval_url, deadline=deadline)
+        if rendered is not None:
+            return rendered
     verdict = _without_approval_url(verdict, approval_url)
     if verdict.get("decision") == "allow" and verdict.get("minimum_action") in _ALLOW_FLOORS:
         return fail_closed_pre_tool(

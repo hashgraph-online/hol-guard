@@ -193,65 +193,20 @@ fn inspect_unused(
         return None;
     }
     let root = std::fs::canonicalize(root).ok()?;
-    // A patch may name ignored files and descend into an untracked checkout.
-    let mut listing = vec!["ls-files", "--cached", "--others", "-z"];
-    if scope != Scope::Patch {
-        listing.push("--exclude-standard");
-    }
-    let paths = query(&listing, None, Some(&root))?;
-    if paths.is_empty() {
-        return Some(true);
-    }
-    if paths.last() != Some(&0) {
-        return None;
-    }
-    // Untracked nested repositories and linked worktrees are listed as `dir/`.
-    // Status reports them as one untracked entry and never descends into them,
-    // so they cannot run filters. Tracked gitlinks (mode 160000) are listed
-    // without a trailing slash and can make status inspect another repository,
-    // whose filter configuration this proof does not cover.
-    let mut covered = Vec::with_capacity(paths.len());
-    let mut candidates = Vec::new();
-    for path in paths
-        .split(|byte| *byte == 0)
-        .filter(|path| !path.is_empty())
-    {
-        if path.ends_with(b"/") {
-            if scope == Scope::Patch {
-                return Some(false);
-            }
-            continue;
-        }
-        candidates.push(root.join(std::str::from_utf8(path).ok()?));
-        covered.extend_from_slice(path);
-        covered.push(0);
-    }
-    if covered.is_empty() {
-        return Some(true);
-    }
-    // The attribute query and the populated-gitlink check read the same
-    // listing and answer on their own, so the file checks run while Git
-    // reports attributes. Together they used to take more than a hook's
-    // whole budget in a checkout of a few tens of thousands of files.
-    std::thread::scope(|scope| {
-        let attributes = scope
-            .spawn(|| filters_unset_in(&query, &covered, &root, deadline, ATTRIBUTE_BATCH_BYTES));
-        let nested = populated_gitlink(&candidates, deadline);
-        let attributes = attributes.join().ok()?;
-        match nested? {
-            true => Some(false),
-            false => attributes,
-        }
-    })
+    listing::inspect(&query, &root, scope, deadline)
 }
 
 /// Whether any listed path is a directory holding its own `.git`, which a
 /// tracked gitlink checked out in place looks like. `None` past the deadline.
-fn populated_gitlink(candidates: &[std::path::PathBuf], deadline: Instant) -> Option<bool> {
+fn populated_gitlink(
+    candidates: impl IntoIterator<Item = impl AsRef<Path>>,
+    deadline: Instant,
+) -> Option<bool> {
     for candidate in candidates {
         if Instant::now() >= deadline {
             return None;
         }
+        let candidate = candidate.as_ref();
         if candidate.is_dir() && candidate.join(".git").exists() {
             return Some(true);
         }
@@ -489,6 +444,9 @@ fn takes_no_separate_value(word: &str) -> bool {
         && (short.starts_with(['M', 'C', 'B'])
             || short.bytes().all(|flag| b"puszRabwWD".contains(&flag)))
 }
+
+#[path = "git_config_filter_listing.rs"]
+mod listing;
 
 #[path = "git_config_filter_sources.rs"]
 mod sources;
