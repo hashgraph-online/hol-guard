@@ -88,6 +88,8 @@ _PRINTED_SOURCE_NAMES = (
     "two.ts",
 )
 PRINTED_VALUES_AFTER_CD_CASE = "omp-native-shell-printed-values-after-cd"
+SKILL_FOLDER_READ_CASE = "omp-native-shell-enters-skill-folder-then-reads"
+_SKILL_GUIDE = "---\nname: review-loop\n---\nRun scripts/check.sh first.\n"
 
 
 def _printed_values_after_cd(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
@@ -115,6 +117,28 @@ def _printed_values_after_cd(calls: Calls, commands: tuple[str, ...], read: Read
     )
 
 
+def _skill_folder_reads(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    """`head` and `wc` still exit 0 when the guide was never read."""
+    del commands
+    outputs = [read(call) for call in calls]
+    if not outputs or any(output is None for output in outputs):
+        return False
+    listing = any("SKILL.md" in output.split() for output in outputs if output is not None)
+    piped = any(output == _SKILL_GUIDE for output in outputs)
+    printed = False
+    for output in outputs:
+        if output is None:
+            continue
+        lines = output.splitlines()
+        if (
+            len(lines) == 5
+            and "\n".join(lines[:4]) + "\n" == _SKILL_GUIDE
+            and re.fullmatch(r"[ \t]*2[ \t]+scripts/check\.sh", lines[4]) is not None
+        ):
+            printed = True
+    return listing and piped and printed
+
+
 def _single_output_containing(marker: str) -> Check:
     def check(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
         return len(calls) == 1 and marker in (read(calls[0]) or "")
@@ -140,4 +164,5 @@ PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
     # reach the agent.
     "omp-native-column-cut-test-summary-line": _single_output_containing('{"tests_pass": tru'),
     PRINTED_VALUES_AFTER_CD_CASE: _printed_values_after_cd,
+    SKILL_FOLDER_READ_CASE: _skill_folder_reads,
 }
