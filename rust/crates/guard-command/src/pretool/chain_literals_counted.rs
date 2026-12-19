@@ -15,6 +15,7 @@
 //!   that only change what matches, so it prints no file name;
 //! - `awk` whose whole program prints `int($N)` for each line, or `NR` at
 //!   its end, reading its input or one file;
+//! - any of these with its blanks taken out by `tr -d ' '`;
 //! - `git rev-list --count`, `date +%s`, `id -u` and `id -g`.
 //!
 //! Only the last stage of the pipeline decides what the value holds. Every
@@ -25,10 +26,19 @@
 const GREP_MATCH_LETTERS: &str = "ciEFvwxs";
 
 /// Whether `body` is a pipeline whose output is only digits and blanks.
-pub(super) fn prints_count(body: &str) -> bool {
-    let Some(stages) = stages(body) else {
+pub(in super::super::super) fn prints_count(body: &str) -> bool {
+    let Some(mut stages) = stages(body) else {
         return false;
     };
+    // `wc` pads its count with blanks, and `tr -d ' '` takes them out.
+    if stages.len() > 1
+        && stages.last().is_some_and(|stage| {
+            matches!(stage.as_slice(), [tr, delete, set] if tr == "tr"
+                && delete == "-d" && matches!(set.as_str(), " " | "[:space:]" | "[:blank:]"))
+        })
+    {
+        stages.pop();
+    }
     let piped = stages.len() > 1;
     let Some(last) = stages.last() else {
         return false;
