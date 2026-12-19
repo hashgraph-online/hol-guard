@@ -65,6 +65,7 @@ fn verb_noun(verb: BrowserVerbV1) -> &'static str {
         Record => "browser recording",
         Emulate => "imitating another device or place",
         Delegate => "handing work to other agents",
+        DelegateRead => "asking other agents to read pages",
         Other => "this kind of step",
     }
 }
