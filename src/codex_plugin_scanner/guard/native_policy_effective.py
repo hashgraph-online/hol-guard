@@ -332,6 +332,7 @@ def compose_native_publication(
 class PublicationSettings:
     structured_output: dict[str, object] | None
     watch_ends: tuple[int | None, dict[str, int]] | None
+    config_digest: str | None = None
 
 
 def compose_native_workspace_publication(
@@ -425,15 +426,20 @@ def _decode_publication(
     response: Mapping[str, Any],
 ) -> tuple[dict[str, object], str | None, dict[str, object], PublicationSettings | None]:
     views = response["views"]
+    digest = response.get("config_digest")
+    if digest is not None and (
+        not isinstance(digest, str) or len(digest) != 64 or not all(digit in "0123456789abcdef" for digit in digest)
+    ):
+        raise NativePolicySnapshotError(_INVALID)
     return (
         cast("dict[str, object]", response["policy"]),
         cast("str | None", views.get("blocked_request_mode")),
         cast("dict[str, object]", views["mcp_relay_harnesses"]),
-        _publication_settings(views["publication_settings"]) if "publication_settings" in views else None,
+        _publication_settings(views["publication_settings"], digest) if "publication_settings" in views else None,
     )
 
 
-def _publication_settings(value: object) -> PublicationSettings:
+def _publication_settings(value: object, config_digest: str | None) -> PublicationSettings:
     if not isinstance(value, dict) or set(value) != {"structured_output", "watch_ends"}:
         raise NativePolicySnapshotError(_INVALID)
     structured = value["structured_output"]
@@ -441,7 +447,7 @@ def _publication_settings(value: object) -> PublicationSettings:
         raise NativePolicySnapshotError(_INVALID)
     watch = value["watch_ends"]
     if watch is None:
-        return PublicationSettings(structured, None)
+        return PublicationSettings(structured, None, config_digest)
     if not isinstance(watch, dict) or set(watch) != {"protection_posture", "harnesses"}:
         raise NativePolicySnapshotError(_INVALID)
     posture = watch["protection_posture"]
@@ -450,4 +456,4 @@ def _publication_settings(value: object) -> PublicationSettings:
         raise NativePolicySnapshotError(_INVALID)
     if not all(isinstance(harness, str) and type(end) is int for harness, end in harnesses.items()):
         raise NativePolicySnapshotError(_INVALID)
-    return PublicationSettings(structured, (posture, harnesses))
+    return PublicationSettings(structured, (posture, harnesses), config_digest)

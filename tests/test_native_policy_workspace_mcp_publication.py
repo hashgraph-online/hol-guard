@@ -25,7 +25,7 @@ def test_workspace_publication_reads_observed_mcp_from_the_bound_store(monkeypat
     store = cast("GuardStore", SimpleNamespace(guard_home=tmp_path, path=tmp_path / "guard.db"))
     publisher = NativePolicySnapshotPublisher(store=store)
     try:
-        assert publisher._compiled_effective_policy() == {"default_action": "warn"}
+        assert publisher._compiled_effective_policy() == ({"default_action": "warn"}, None)
     finally:
         publisher.close()
     assert len(seen) == 1

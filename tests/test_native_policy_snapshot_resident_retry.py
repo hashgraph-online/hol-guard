@@ -201,7 +201,7 @@ def test_run_loop_preserves_failed_retry_backoff_across_stable_database_writes(
     policy = {"mode": "enforce", "blocked_capabilities": ["network"]}
     publisher._input_fingerprint = baseline
     monkeypatch.setattr(publisher, "_current_input_fingerprint", lambda: next(changed_inputs))
-    monkeypatch.setattr(publisher, "_compiled_effective_policy", lambda **_: policy)
+    monkeypatch.setattr(publisher, "_compiled_effective_policy", lambda **_: (policy, None))
     attempts: list[float | None] = []
     request_count = 0
     original_request_publish = publisher.request_publish
@@ -264,7 +264,7 @@ def test_unavailable_composer_on_a_database_hint_withdraws_the_ack(
     publisher._acked = True
     publisher._observed_policy_fingerprint = ("digest", "enforce", "controls")
 
-    def compile_policy(**_: object) -> dict[str, object]:
+    def compile_policy(**_: object) -> tuple[dict[str, object], str | None]:
         raise NativePolicySnapshotError("native_policy_effective_unavailable")
 
     monkeypatch.setattr(publisher, "_compiled_effective_policy", compile_policy)
@@ -291,7 +291,7 @@ def test_stable_database_heartbeat_does_not_reset_failed_retry_backoff(
     )
     policy = {"mode": "enforce", "blocked_capabilities": ["network"]}
     database_change = {str(publisher.guard_home / "guard.db-wal")}
-    monkeypatch.setattr(publisher, "_compiled_effective_policy", lambda **_: policy)
+    monkeypatch.setattr(publisher, "_compiled_effective_policy", lambda **_: (policy, None))
     try:
         assert publisher._policy_input_changed(database_change)
         publisher._record_error("native_policy_snapshot_resident_changed")
@@ -317,7 +317,7 @@ def test_non_database_policy_change_records_observation_before_failed_retry(
     database_change = {str(publisher.guard_home / "guard.db-wal")}
     external_change = {str(publisher.guard_home / "managed-policy-cache.json")}
     policies = iter((enforce_policy, observe_policy, observe_policy))
-    monkeypatch.setattr(publisher, "_compiled_effective_policy", lambda **_: next(policies))
+    monkeypatch.setattr(publisher, "_compiled_effective_policy", lambda **_: (next(policies), None))
     try:
         assert publisher._policy_input_changed(database_change)
         assert publisher._policy_input_changed(external_change)
@@ -345,10 +345,10 @@ def test_non_database_policy_change_revokes_readiness_before_compilation(
     publisher._snapshot = {"expires_at_ms": int(clock.wall * 1_000) + 60_000, "generation": 1}
     publisher._acked = True
 
-    def compile_policy(**_: object) -> dict[str, object]:
+    def compile_policy(**_: object) -> tuple[dict[str, object], str | None]:
         assert not publisher.is_ready()
         assert publisher.current_snapshot_binding() is None
-        return {"mode": "enforce", "blocked_capabilities": ["network"]}
+        return {"mode": "enforce", "blocked_capabilities": ["network"]}, None
 
     monkeypatch.setattr(publisher, "_compiled_effective_policy", compile_policy)
     try:
@@ -378,12 +378,12 @@ def test_config_change_revokes_readiness_before_compilation_and_preserves_retry(
     config_change = {str(publisher.guard_home / "config.toml")}
     policies = iter((enforce_policy, config_policy, config_policy))
 
-    def compile_policy(**_: object) -> dict[str, object]:
+    def compile_policy(**_: object) -> tuple[dict[str, object], str | None]:
         policy = next(policies)
         if policy is config_policy:
             assert not publisher.is_ready()
             assert publisher.current_snapshot_binding() is None
-        return policy
+        return policy, None
 
     monkeypatch.setattr(publisher, "_compiled_effective_policy", compile_policy)
     publisher._snapshot = {"expires_at_ms": int(clock.wall * 1_000) + 60_000, "generation": 1}
@@ -421,11 +421,12 @@ def test_invalid_policy_observation_then_valid_recovery_rearms_publication(
     database_change = {str(publisher.guard_home / "guard.db-wal")}
     observations: list[object] = [OSError("invalid policy"), OSError("invalid policy"), policy, policy]
 
-    def observe_policy(**_: object) -> dict[str, object]:
+    def observe_policy(**_: object) -> tuple[dict[str, object], str | None]:
         observation = observations.pop(0)
         if isinstance(observation, BaseException):
             raise observation
-        return observation
+        assert isinstance(observation, dict)
+        return observation, None
 
     monkeypatch.setattr(publisher, "_compiled_effective_policy", observe_policy)
     try:
@@ -435,8 +436,28 @@ def test_invalid_policy_observation_then_valid_recovery_rearms_publication(
         assert not publisher._policy_input_changed(database_change)
 
         mode_only_policy = {**policy, "mode": "observe"}
-        monkeypatch.setattr(publisher, "_compiled_effective_policy", lambda **_: mode_only_policy)
+        monkeypatch.setattr(publisher, "_compiled_effective_policy", lambda **_: (mode_only_policy, None))
         assert publisher._policy_input_changed(database_change)
         assert not publisher._policy_input_changed(database_change)
+    finally:
+        publisher.close()
+
+
+def test_observation_reuses_native_publication_config_digest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    publisher = NativePolicySnapshotPublisher(store=GuardStore(tmp_path / "guard-home"))
+    digest = "a" * 64
+    fingerprint = (digest, "enforce", "controls")
+    publisher._observed_policy_fingerprint = fingerprint
+    monkeypatch.setattr(publisher, "_compiled_effective_policy", lambda **_: ({"mode": "enforce"}, digest))
+    monkeypatch.setattr(publisher, "_compiled_business_source", lambda: None)
+    monkeypatch.setattr(publisher, "_compiled_command_extensions", lambda: None)
+    monkeypatch.setattr(publisher, "_source_control_fingerprint", lambda *_: "controls")
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_policy_snapshot_publisher_inputs._digest_v3",
+        lambda _: pytest.fail("native publication already computed the config digest"),
+    )
+    try:
+        assert not publisher._policy_input_changed({str(publisher.guard_home / "guard.db-wal")})
+        assert publisher._observed_policy_fingerprint == fingerprint
     finally:
         publisher.close()
