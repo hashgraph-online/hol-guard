@@ -70,6 +70,7 @@ BACKFILLED_CASES = (
     "omp-native-reads-narrowed-by-a-looked-up-value",
     "omp-native-tool-version-banners",
     "omp-native-shell-listed-names-to-readers",
+    "omp-native-shell-lookup-output-as-file-names",
     "omp-native-shell-tool-named-variables",
     "omp-native-shell-author-named-variables",
     "omp-native-shell-cd-then-clean-output-then-build",

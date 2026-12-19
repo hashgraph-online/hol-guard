@@ -38,6 +38,10 @@ hol-guard browser explain --driver browser.playwright-mcp --tool browser_navigat
   --args '{"url": "https://shop.example/cart"}'
 ```
 
+Add `--card` to see the approval card the call would get, as plain text: the headline, the site,
+the "If you allow" line and the three choices. The pull-request template asks for one dangerous and
+one benign card.
+
 ## 2. Draft the profile
 
 Export the driver's MCP `tools/list` result from a pinned release, then draft from it:

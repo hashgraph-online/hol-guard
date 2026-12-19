@@ -254,6 +254,8 @@ fn card_round_trips_and_checks_invariant() {
         ],
         steps: vec![],
         step: None,
+        if_you_allow: "If you allow: the password is sent to shop.example.test. Guard still checks each later step.".into(),
+        always_allow_label: "Always allow passwords on shop.example.test".into(),
     };
     assert_eq!(card.profile_line, BrowserCardProfileLineV1::Shared);
     assert!(card.keeps_approval_invariant());
