@@ -28,6 +28,10 @@ mod render;
 #[path = "browser_cli_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "browser_cli_card_tests.rs"]
+mod card_tests;
+
 use args::{Action, Parsed};
 
 pub(crate) const COMMAND: &str = "browser";
@@ -124,7 +128,8 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
             driver,
             tool,
             arguments,
-        } => explain(driver, tool, arguments),
+            card,
+        } => explain(driver, tool, arguments, *card),
         Action::ReportPrompt { request_id } => {
             report_prompt(command.guard_home.as_deref(), request_id)
         }
@@ -138,6 +143,7 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
         }
         Ok(answer) => {
             let text = match command.action {
+                Action::Explain { card: true, .. } => render::card(&answer),
                 Action::Explain { .. } => render::explained(&answer),
                 Action::Why { .. } => render::why(&answer),
                 Action::ReportPrompt { .. } | Action::Connect { .. } | Action::Doctor { .. } => {
@@ -209,7 +215,7 @@ fn fail(refusal: &Failure, json: bool, out: &mut dyn Write, err: &mut dyn Write)
 /// The longest `--args` value read, in bytes.
 const MAX_ARGUMENTS_BYTES: usize = 64 * 1024;
 
-fn explain(driver: &str, tool: &str, raw: &str) -> Result<Map<String, Value>, Failure> {
+fn explain(driver: &str, tool: &str, raw: &str, card: bool) -> Result<Map<String, Value>, Failure> {
     if raw.len() > MAX_ARGUMENTS_BYTES {
         return Err(failure("arguments_invalid", "--args is too long."));
     }
@@ -219,7 +225,8 @@ fn explain(driver: &str, tool: &str, raw: &str) -> Result<Map<String, Value>, Fa
             "--args must be a JSON object.",
         ));
     };
-    let request = json!({"driver": driver.trim(), "tool": tool.trim(), "arguments": arguments});
+    let request =
+        json!({"driver": driver.trim(), "tool": tool.trim(), "arguments": arguments, "card": card});
     let reply = browser_explain_command::run_command(request.to_string().as_bytes());
     answer(reply, "browser_explain", "The call could not be explained.")
 }

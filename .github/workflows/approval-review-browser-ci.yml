@@ -84,6 +84,12 @@ jobs:
         working-directory: dashboard
         run: bunx playwright test e2e/provider-integrations.spec.ts --project chromium
 
+      # The browser approval card from phone to desktop width and at 200% text:
+      # the If-you-allow line, the scoped Always allow label and keyboard reach.
+      - name: Verify the browser approval card
+        working-directory: dashboard
+        run: bunx playwright test e2e/browser-approval-card.spec.ts --project chromium
+
       - name: Verify Agent Cluster enrollment, recovery, owned identities and work controls
         working-directory: dashboard
         run: >-
