@@ -347,6 +347,19 @@ fn stalled_provisioning_releases_the_submitter_and_keeps_the_home_lease() {
     resume.send(()).unwrap();
 }
 
+#[test]
+fn an_in_flight_provisioner_preserves_access_to_an_existing_owner() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let _lease = ProvisioningLease::acquire(&home).unwrap();
+    let state_directory = || super::state_directory(&home, Instant::now() + WRITER_TIMEOUT);
+    assert!(state_directory().is_none());
+
+    let state = home.join("native-runtime");
+    std::fs::create_dir(&state).unwrap();
+    assert_eq!(state_directory(), Some(state));
+}
+
 #[cfg(unix)]
 #[test]
 fn state_cannot_redirect_startup_to_another_home() {

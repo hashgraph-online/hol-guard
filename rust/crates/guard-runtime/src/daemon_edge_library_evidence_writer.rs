@@ -268,7 +268,8 @@ fn state_directory(home: &Path, deadline: Instant) -> Option<PathBuf> {
         existing_vault_material(home).is_some_and(|material| {
             provision_verifier_key(&state_to_provision, &material.raw_key).is_ok()
         })
-    })?;
+    })
+    .unwrap_or(false);
     // An existing directory may still have a live resident that can answer.
     (provisioned || existing).then_some(state)
 }
