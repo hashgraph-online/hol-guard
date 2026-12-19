@@ -48,10 +48,6 @@ fn a_saved_exit_status_reads_as_a_number_where_it_is_reported() {
             "ls src | tail -3; rc=${PIPESTATUS[0]}; echo \"rc=0\"",
         ),
         (
-            "ls src | tail -3; rc=\"${pipestatus[1]}\"; echo $rc",
-            "ls src | tail -3; rc=\"${pipestatus[1]}\"; echo 0",
-        ),
-        (
             "ls src | tail -3; echo rc ${PIPESTATUS[0]}",
             "ls src | tail -3; echo rc 0",
         ),
@@ -64,7 +60,34 @@ fn a_saved_exit_status_reads_as_a_number_where_it_is_reported() {
             "ls src; rc=$?; test \"0\" != 0 && echo no",
         ),
     ] {
+        // The sink's shell must read `PIPESTATUS` for the stage form to count.
+        if command.contains("PIPESTATUS") && !reads_pipestatus() {
+            assert_eq!(substitute(command), None, "{command}");
+            continue;
+        }
         assert_eq!(substitute(command).as_deref(), Some(expected), "{command}");
+    }
+}
+
+fn reads_pipestatus() -> bool {
+    let after_dollar: Vec<char> = "{PIPESTATUS[0]}".chars().collect();
+    crate::pretool::workspace_contained::first_stage_status(&after_dollar).is_some()
+}
+
+/// Only the first stage's entry is read as the status.
+#[test]
+fn another_stage_status_is_not_read_as_the_status() {
+    for command in [
+        "ls src | tail -3; rc=${PIPESTATUS[1]}; echo \"rc=$rc\"",
+        "ls src | tail -3; rc=\"${pipestatus[1]}\"; echo $rc",
+        "ls src | tail -3; echo rc ${PIPESTATUS[1]}",
+    ] {
+        assert!(
+            substitute(command).is_none_or(|text| !text.contains("rc 0")
+                && !text.contains("rc=0")
+                && !text.contains("echo 0")),
+            "{command}"
+        );
     }
 }
 

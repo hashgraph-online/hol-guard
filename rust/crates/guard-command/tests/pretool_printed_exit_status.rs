@@ -36,6 +36,19 @@ fn decision(root: &Path, harness: &str, command: &str) -> (String, String) {
     (result.minimum_action, result.reason_code)
 }
 
+/// Whether `/bin/sh` reads bash's `PIPESTATUS` array.
+fn shell_reads_pipestatus() -> bool {
+    std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg("false | true; printf %s \"${PIPESTATUS[0]}\"")
+        .env_clear()
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .map(|run| run.status.success() && run.stdout == b"1")
+        .unwrap_or(false)
+}
+
 /// Ways to report the status `$?` or a pipeline stage left.
 const REPORTS: [&str; 6] = [
     "; rc=$?; echo \"rc=$rc\"",
@@ -53,6 +66,10 @@ fn a_read_that_reports_its_status_is_allowed() {
     for harness in ["codex", "omp", "claude-code"] {
         for read in ["cat src/one.ts", "grep -n x src/one.ts", "ls src"] {
             for report in REPORTS {
+                // A stage's status is read only where `/bin/sh` has the array.
+                if report.contains("PIPESTATUS") && !shell_reads_pipestatus() {
+                    continue;
+                }
                 let command = format!("{read}{report}");
                 let (action, reason) = decision(&root, harness, &command);
                 if action != "allow" {

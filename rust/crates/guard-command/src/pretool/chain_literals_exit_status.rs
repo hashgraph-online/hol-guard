@@ -43,16 +43,13 @@ fn unquoted(word: &[char]) -> &[char] {
     }
 }
 
-/// The length of the `${PIPESTATUS[N]}` that opens `rest`, or of zsh's
-/// `${pipestatus[N]}`.
+/// The length of the `${PIPESTATUS[0]}` that opens `rest`, when the shell
+/// that runs the text reads that array. Another stage's entry or zsh's
+/// `pipestatus` is not read as the status, the same rule the workspace
+/// sandbox applies.
 pub(super) fn stage_status(rest: &[char]) -> Option<usize> {
-    const NAMES: [&str; 2] = ["${PIPESTATUS[", "${pipestatus["];
-    let index = rest.get(13).filter(|c| c.is_ascii_digit())?;
-    let expansion: String = rest.get(..16)?.iter().collect();
-    NAMES
-        .iter()
-        .any(|name| expansion == format!("{name}{index}]}}"))
-        .then_some(16)
+    let after_dollar = rest.strip_prefix(&['$'])?;
+    crate::pretool::workspace_contained::first_stage_status(after_dollar).map(|length| length + 1)
 }
 
 /// What the command `words` spells (without its prefix settings) does with
