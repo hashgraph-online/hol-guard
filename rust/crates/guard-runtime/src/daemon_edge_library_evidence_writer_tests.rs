@@ -3,6 +3,34 @@ use std::thread;
 use super::*;
 
 #[test]
+fn expired_owner_handoff_never_dispatches() {
+    let deadline = Instant::now();
+    for now in [deadline, deadline + Duration::from_millis(1)] {
+        let calls = std::cell::Cell::new(0);
+        let result = owner_before_deadline(deadline, || now, || calls.set(calls.get() + 1));
+        assert_eq!(result, None);
+        assert_eq!(calls.get(), 0);
+    }
+}
+
+#[test]
+fn live_owner_handoff_preserves_the_request_result() {
+    let now = Instant::now();
+    let deadline = now + Duration::from_millis(1);
+    let calls = std::cell::Cell::new(0);
+    let result = owner_before_deadline(
+        deadline,
+        || now,
+        || {
+            calls.set(calls.get() + 1);
+            Err::<(), _>(EVIDENCE_SUBMISSION_UNCERTAIN)
+        },
+    );
+    assert_eq!(result, Some(Err(EVIDENCE_SUBMISSION_UNCERTAIN)));
+    assert_eq!(calls.get(), 1);
+}
+
+#[test]
 fn the_daemon_acknowledges_a_fatal_notice_only_after_native_recovery() {
     let temporary = tempfile::tempdir().unwrap();
     let home = temporary.path().canonicalize().unwrap();

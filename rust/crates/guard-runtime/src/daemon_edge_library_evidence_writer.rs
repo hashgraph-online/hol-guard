@@ -225,7 +225,12 @@ impl Writer {
         let Ok(digest) = request_digest_with_limit(&request, MAX_REQUEST_BYTES) else {
             return Outcome::Forward;
         };
-        match request_evidence_owner(&state, &payload, deadline) {
+        let Some(reply) = owner_before_deadline(deadline, Instant::now, || {
+            request_evidence_owner(&state, &payload, deadline)
+        }) else {
+            return Outcome::Forward;
+        };
+        match reply {
             Ok(reply) => match reply_outcome(&reply, &request.request_id, &digest) {
                 Ok(outcome) => {
                     if request.store_fatal_ack.is_some() {
@@ -250,6 +255,14 @@ impl Writer {
         );
         Outcome::Complete
     }
+}
+
+fn owner_before_deadline<T>(
+    deadline: Instant,
+    now: impl FnOnce() -> Instant,
+    request: impl FnOnce() -> T,
+) -> Option<T> {
+    (now() < deadline).then(request)
 }
 
 fn state_directory(home: &Path, deadline: Instant) -> Option<PathBuf> {
