@@ -1,0 +1,1027 @@
+{
+  "schema": "guard.command-extension-fixtures.v1",
+  "build": {
+    "schema": "guard.command-extension-build.v1",
+    "base": "packaged",
+    "sources": [
+      {
+        "schema": "guard.command-extension-source.v1",
+        "extension": {
+          "extension_id": "command.isora",
+          "version": "1.0.0",
+          "name": "Isora command protection",
+          "description": "Reviews Isora dependency repairs, partitioning, and verification or matrix options that can change local state or run tests.",
+          "homepage": "https://lmwmason.github.io/Isora/",
+          "source": "built-in",
+          "required": false,
+          "publisher": {
+            "id": "community.isora",
+            "display_name": "Isora",
+            "url": "https://lmwmason.github.io/Isora/"
+          },
+          "reference_urls": [
+            "https://lmwmason.github.io/Isora/",
+            "https://github.com/lmwmason/Isora",
+            "https://pypi.org/project/isora/"
+          ],
+          "action_classes": [
+            "isora repair command",
+            "isora partition command",
+            "isora verify command",
+            "isora matrix command"
+          ],
+          "risk_classes": [
+            "destructive_shell",
+            "filesystem_write"
+          ],
+          "aliases": [],
+          "dependencies": [],
+          "conflicts": [],
+          "ecosystem_ids": [],
+          "executables": [
+            "isora",
+            "isora.exe"
+          ],
+          "project_markers": [],
+          "permissions": [
+            {
+              "permission_id": "command.isora.permission.repair",
+              "implementation_version": "1.0.0",
+              "label": "Review dependency repair",
+              "description": "Plans dependency changes and can apply a plan to the project manifest with confirmation.",
+              "risk_tier": "high",
+              "baseline_floor": "review",
+              "default_enabled": true,
+              "configurable": true,
+              "typed_capabilities": [],
+              "action_classes": [
+                "isora repair command"
+              ],
+              "dependencies": [],
+              "conflicts": [],
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "deprecated": false,
+              "safer_guidance": [
+                "Run isora explain first, or use isora repair --dry-run on its own before applying any plan."
+              ],
+              "example_command": "isora repair"
+            },
+            {
+              "permission_id": "command.isora.permission.partition",
+              "implementation_version": "1.0.0",
+              "label": "Review dependency partitioning",
+              "description": "Computes a partition for incompatible requirements and can write a lockfile with --save.",
+              "risk_tier": "medium",
+              "baseline_floor": "review",
+              "default_enabled": true,
+              "configurable": true,
+              "typed_capabilities": [],
+              "action_classes": [
+                "isora partition command"
+              ],
+              "dependencies": [],
+              "conflicts": [],
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "deprecated": false,
+              "safer_guidance": [
+                "Use isora explain to inspect the conflict first. Omit --save when you only need to inspect the partition."
+              ],
+              "example_command": "isora partition example-package"
+            },
+            {
+              "permission_id": "command.isora.permission.verify",
+              "implementation_version": "1.0.0",
+              "label": "Review non-default verification",
+              "description": "Verification options can authorize installation, run a test command, or write a verification record.",
+              "risk_tier": "high",
+              "baseline_floor": "review",
+              "default_enabled": true,
+              "configurable": true,
+              "typed_capabilities": [],
+              "action_classes": [
+                "isora verify command"
+              ],
+              "dependencies": [],
+              "conflicts": [],
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "deprecated": false,
+              "safer_guidance": [
+                "Run isora verify without options first. Inspect any test command and record destination before authorizing them."
+              ],
+              "example_command": "isora verify --allow-install"
+            },
+            {
+              "permission_id": "command.isora.permission.matrix",
+              "implementation_version": "1.0.0",
+              "label": "Review non-default matrix testing",
+              "description": "Matrix options can authorize environment creation, run test commands, or write a report.",
+              "risk_tier": "high",
+              "baseline_floor": "review",
+              "default_enabled": true,
+              "configurable": true,
+              "typed_capabilities": [],
+              "action_classes": [
+                "isora matrix command"
+              ],
+              "dependencies": [],
+              "conflicts": [],
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "deprecated": false,
+              "safer_guidance": [
+                "Run isora matrix without options to preview the plan. Review the test command before authorizing execution."
+              ],
+              "example_command": "isora matrix --allow-install"
+            }
+          ],
+          "rules": [
+            {
+              "rule_id": "command.isora.repair",
+              "rule_version": "1.0.0",
+              "permission_id": "command.isora.permission.repair",
+              "title": "Review dependency repair",
+              "description": "Plans dependency changes and can apply a plan to the project manifest with confirmation.",
+              "severity": "high",
+              "risk_classes": [
+                "destructive_shell"
+              ],
+              "action_classes": [
+                "isora repair command"
+              ],
+              "safer_alternatives": [
+                "Run isora explain first, or use isora repair --dry-run on its own before applying any plan."
+              ],
+              "default_mode": "review",
+              "matcher": {
+                "op": "executable.v1",
+                "config": {
+                  "executables": [
+                    "isora",
+                    "isora.exe"
+                  ],
+                  "subcommands": [
+                    "repair"
+                  ]
+                }
+              },
+              "safe_variants": [
+                {
+                  "variant_id": "help",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora",
+                      "arguments": [
+                        "repair",
+                        "--help"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "help-windows",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora.exe",
+                      "arguments": [
+                        "repair",
+                        "--help"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "short-help",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora",
+                      "arguments": [
+                        "repair",
+                        "-h"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "short-help-windows",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora.exe",
+                      "arguments": [
+                        "repair",
+                        "-h"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "dry-run",
+                  "title": "Preview repair without applying a plan",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora",
+                      "arguments": [
+                        "repair",
+                        "--dry-run"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "dry-run-windows",
+                  "title": "Preview repair without applying a plan",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora.exe",
+                      "arguments": [
+                        "repair",
+                        "--dry-run"
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "rule_id": "command.isora.partition",
+              "rule_version": "1.0.0",
+              "permission_id": "command.isora.permission.partition",
+              "title": "Review dependency partitioning",
+              "description": "Computes a partition for incompatible requirements and can write a lockfile with --save.",
+              "severity": "medium",
+              "risk_classes": [
+                "filesystem_write"
+              ],
+              "action_classes": [
+                "isora partition command"
+              ],
+              "safer_alternatives": [
+                "Use isora explain to inspect the conflict first. Omit --save when you only need to inspect the partition."
+              ],
+              "default_mode": "review",
+              "matcher": {
+                "op": "executable.v1",
+                "config": {
+                  "executables": [
+                    "isora",
+                    "isora.exe"
+                  ],
+                  "subcommands": [
+                    "partition"
+                  ]
+                }
+              },
+              "safe_variants": [
+                {
+                  "variant_id": "help",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora",
+                      "arguments": [
+                        "partition",
+                        "--help"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "help-windows",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora.exe",
+                      "arguments": [
+                        "partition",
+                        "--help"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "short-help",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora",
+                      "arguments": [
+                        "partition",
+                        "-h"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "short-help-windows",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora.exe",
+                      "arguments": [
+                        "partition",
+                        "-h"
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "rule_id": "command.isora.verify",
+              "rule_version": "1.0.0",
+              "permission_id": "command.isora.permission.verify",
+              "title": "Review non-default verification",
+              "description": "Verification options can authorize installation, run a test command, or write a verification record.",
+              "severity": "high",
+              "risk_classes": [
+                "destructive_shell"
+              ],
+              "action_classes": [
+                "isora verify command"
+              ],
+              "safer_alternatives": [
+                "Run isora verify without options first. Inspect any test command and record destination before authorizing them."
+              ],
+              "default_mode": "review",
+              "matcher": {
+                "op": "executable.v1",
+                "config": {
+                  "executables": [
+                    "isora",
+                    "isora.exe"
+                  ],
+                  "subcommands": [
+                    "verify"
+                  ]
+                }
+              },
+              "safe_variants": [
+                {
+                  "variant_id": "help",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora",
+                      "arguments": [
+                        "verify",
+                        "--help"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "help-windows",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora.exe",
+                      "arguments": [
+                        "verify",
+                        "--help"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "short-help",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora",
+                      "arguments": [
+                        "verify",
+                        "-h"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "short-help-windows",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora.exe",
+                      "arguments": [
+                        "verify",
+                        "-h"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "default",
+                  "title": "Run without explicit side-effect options",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora",
+                      "arguments": [
+                        "verify"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "default-windows",
+                  "title": "Run without explicit side-effect options",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora.exe",
+                      "arguments": [
+                        "verify"
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "rule_id": "command.isora.matrix",
+              "rule_version": "1.0.0",
+              "permission_id": "command.isora.permission.matrix",
+              "title": "Review non-default matrix testing",
+              "description": "Matrix options can authorize environment creation, run test commands, or write a report.",
+              "severity": "high",
+              "risk_classes": [
+                "destructive_shell"
+              ],
+              "action_classes": [
+                "isora matrix command"
+              ],
+              "safer_alternatives": [
+                "Run isora matrix without options to preview the plan. Review the test command before authorizing execution."
+              ],
+              "default_mode": "review",
+              "matcher": {
+                "op": "executable.v1",
+                "config": {
+                  "executables": [
+                    "isora",
+                    "isora.exe"
+                  ],
+                  "subcommands": [
+                    "matrix"
+                  ]
+                }
+              },
+              "safe_variants": [
+                {
+                  "variant_id": "help",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora",
+                      "arguments": [
+                        "matrix",
+                        "--help"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "help-windows",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora.exe",
+                      "arguments": [
+                        "matrix",
+                        "--help"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "short-help",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora",
+                      "arguments": [
+                        "matrix",
+                        "-h"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "short-help-windows",
+                  "title": "Print subcommand help",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora.exe",
+                      "arguments": [
+                        "matrix",
+                        "-h"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "default",
+                  "title": "Run without explicit side-effect options",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora",
+                      "arguments": [
+                        "matrix"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "variant_id": "default-windows",
+                  "title": "Run without explicit side-effect options",
+                  "matcher": {
+                    "op": "reviewed-literal.v1",
+                    "config": {
+                      "executable": "isora.exe",
+                      "arguments": [
+                        "matrix"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "safer_alternatives": [
+            "Use isora explain to inspect dependency conflicts before planning changes.",
+            "Preview a repair without applying it and review any installation, test, or output options separately."
+          ]
+        }
+      }
+    ],
+    "trust": {
+      "schemaVersion": "guard.extension-trust-class-map.v1",
+      "classes": {
+        "external": [
+          "command.isora"
+        ],
+        "first-party": [],
+        "trusted-library": []
+      },
+      "publishers": {
+        "hol": {
+          "id": "hol",
+          "displayName": "Hashgraph Online"
+        },
+        "hol-curated": {
+          "id": "hol-curated",
+          "displayName": "HOL curated library"
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "explain-package",
+      "command": "isora explain example-package",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "help",
+      "command": "isora --help",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "version",
+      "command": "isora --version",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "repair",
+      "command": "isora repair",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "repair-extra-operand",
+      "command": "isora repair example-package",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "repair-apply",
+      "command": "isora repair --apply=1 --yes",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "repair-dry-run",
+      "command": "isora repair --dry-run",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "repair-dry-run-apply",
+      "command": "isora repair --yes --dry-run --apply 1",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "repair-help",
+      "command": "isora repair --help",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "partition",
+      "command": "isora partition 'example-package>=1'",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.partition",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "partition-save",
+      "command": "isora partition --save \"example dir/isora.lock\" example-package",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.partition",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "partition-help",
+      "command": "isora partition -h",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.partition",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "verify-default",
+      "command": "isora verify",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.verify",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "verify-install",
+      "command": "isora verify --allow-install",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.verify",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "verify-test",
+      "command": "isora verify --test \"python -V\" --allow-tests --allow-install",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.verify",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "verify-record",
+      "command": "isora verify --record=example.json",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.verify",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "verify-help",
+      "command": "isora verify --help",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.verify",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "matrix-default",
+      "command": "isora matrix",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.matrix",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "matrix-install",
+      "command": "isora matrix --allow-install --python 3.12",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.matrix",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "matrix-report",
+      "command": "isora matrix --allow-install --report report.json",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.matrix",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "matrix-help",
+      "command": "isora matrix --help",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.matrix",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "repair-windows",
+      "command": "isora.exe repair",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "repair-unknown-option",
+      "command": "isora repair --unknown-option",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "repair-chain-retains-review",
+      "command": "isora repair --help && isora repair",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "partition-pipeline",
+      "command": "isora partition example-package | cat",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.partition",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "repair-quoted-text",
+      "command": "echo \"isora repair --apply 1 --yes\"",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "allow",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "repair-inactive",
+      "command": "isora repair",
+      "enabled_extensions": [],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "repair-disabled-permission",
+      "command": "isora repair",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [
+        "command.isora.permission.repair"
+      ],
+      "expected_action": "block",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "partition-disabled-permission",
+      "command": "isora partition example-package",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [
+        "command.isora.permission.partition"
+      ],
+      "expected_action": "block",
+      "rule_id": "command.isora.partition",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "verify-disabled-permission",
+      "command": "isora verify --allow-install",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [
+        "command.isora.permission.verify"
+      ],
+      "expected_action": "block",
+      "rule_id": "command.isora.verify",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "matrix-disabled-permission",
+      "command": "isora matrix --allow-install",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [
+        "command.isora.permission.matrix"
+      ],
+      "expected_action": "block",
+      "rule_id": "command.isora.matrix",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "repair-help-after-delimiter",
+      "command": "isora repair -- --help",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": [
+        0
+      ]
+    },
+    {
+      "id": "repair-wrapped",
+      "command": "env isora repair --apply 1 --yes",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "block",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": []
+    },
+    {
+      "id": "repair-absolute-path",
+      "command": "/opt/example/bin/isora repair",
+      "enabled_extensions": [
+        "command.isora"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "rule_id": "command.isora.repair",
+      "expected_effective_segments": [
+        0
+      ]
+    }
+  ]
+}
