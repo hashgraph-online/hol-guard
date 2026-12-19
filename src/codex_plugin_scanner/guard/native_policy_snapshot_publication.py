@@ -38,6 +38,7 @@ from .native_policy_snapshot_direct_lane_structured import bound_structured_outp
 from .native_policy_snapshot_harness_postures import (
     HARNESS_POSTURES_BINDING_KEY,
     POSTURE_COMMIT_FEATURE,
+    POSTURE_RESIDENT_CONFIRMATION_FEATURE,
     commit_native_harness_postures,
     sidecar_generation_to_retire,
     signed_watch_ends,
@@ -469,26 +470,30 @@ class NativePolicySnapshotPublicationMixin:
                         raise NativePolicySnapshotError("native_business_source_binding_changed")
                     # Bind the ACK to the resident observed before publication,
                     # after publication, and at the barrier commit point.
-                    resident_fingerprint_confirmed = publisher._confirm_resident_fingerprint(
-                        resident_fingerprint_before,
-                        resident_fingerprint,
-                        resident_generation,
-                        resident_directory_fingerprint,
-                    )
-                    if (
-                        resident_fingerprint_confirmed is None
-                        and snapshot.get("mode") == "observe"
-                        and _publisher_api()._same_resident_paths(resident_fingerprint_before, resident_fingerprint)
-                        and publisher._resident_fingerprint_matches_generation(
-                            resident_fingerprint, resident_generation
+                    resident_confirmation: dict[str, object] | None = None
+                    if POSTURE_COMMIT_FEATURE in features and POSTURE_RESIDENT_CONFIRMATION_FEATURE in features:
+                        resident_confirmation = {
+                            "before": resident_fingerprint_before,
+                            "observed": resident_fingerprint,
+                            "directory": resident_directory_fingerprint,
+                            "resident_generation": resident_generation,
+                        }
+                    else:
+                        confirmed = publisher._confirm_resident_fingerprint(
+                            resident_fingerprint_before,
+                            resident_fingerprint,
+                            resident_generation,
+                            resident_directory_fingerprint,
                         )
-                    ):
-                        # Hook reviews touch resident generation files in flight; Watch
-                        # still matches the resident that ACKed, so do not drop it.
-                        resident_fingerprint_confirmed = resident_fingerprint
-                    if resident_fingerprint_confirmed is None:
-                        publisher._acked = False
-                        raise NativePolicySnapshotError("native_policy_snapshot_resident_changed")
+                        if confirmed is None and not (
+                            snapshot.get("mode") == "observe"
+                            and _publisher_api()._same_resident_paths(resident_fingerprint_before, resident_fingerprint)
+                            and publisher._resident_fingerprint_matches_generation(
+                                resident_fingerprint, resident_generation
+                            )
+                        ):
+                            publisher._acked = False
+                            raise NativePolicySnapshotError("native_policy_snapshot_resident_changed")
                     generation = cast(int, snapshot["generation"])
                     policy_digest = cast(str, snapshot["policy_digest"])
                     if POSTURE_COMMIT_FEATURE in features:
@@ -500,10 +505,12 @@ class NativePolicySnapshotPublicationMixin:
                                 policy_digest=policy_digest,
                                 postures=bound_postures,
                                 watch_ends=bound_watch_ends,
+                                resident_confirmation=resident_confirmation,
                             )
-                        except NativePolicySnapshotError:
+                        except NativePolicySnapshotError as error:
                             publisher._acked = False
-                            publisher._close_direct_lane_ack()
+                            if str(error) != "native_policy_snapshot_resident_changed":
+                                publisher._close_direct_lane_ack()
                             raise
                     else:
                         persisted_postures = write_harness_postures_sidecar(
@@ -521,7 +528,7 @@ class NativePolicySnapshotPublicationMixin:
                     # before publication so a config change observed during the
                     # request still forces a republish on the next poll.
                     if publisher._input_fingerprint is not None:
-                        publisher._input_fingerprint = (publisher._input_fingerprint[0], resident_fingerprint_confirmed)
+                        publisher._input_fingerprint = (publisher._input_fingerprint[0], resident_fingerprint)
                     publisher._snapshot = snapshot
                     publisher._resident_startup_required = False
                     publisher._published_config_digest = cast(str, snapshot["config_digest"])

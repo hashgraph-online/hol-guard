@@ -214,12 +214,16 @@ fn main() {
         "host/target compiler identity mismatch"
     );
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
-    println!(
-        "cargo:rustc-env=GUARD_PACKAGED_PROGRAM_ID={}",
-        compiled.program["program_digest"]
+    for (variable, field) in [
+        ("GUARD_PACKAGED_PROGRAM_ID", "program_digest"),
+        ("GUARD_PACKAGED_PROGRAM_CATALOG_ID", "catalog_digest"),
+        ("GUARD_PACKAGED_PROGRAM_TRUST_ID", "trust_digest"),
+    ] {
+        let digest = compiled.program[field]
             .as_str()
-            .expect("program identity")
-    );
+            .expect("program binding digest");
+        println!("cargo:rustc-env={variable}={digest}");
+    }
     let required: Vec<_> = compiled.program["extensions"]
         .as_array()
         .expect("program extensions")

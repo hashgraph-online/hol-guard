@@ -18,6 +18,7 @@ use crate::hook_watch_posture::PublicationPostures;
 use crate::policy_store::policy_snapshot_materialize::{
     materialize, now_ms, parse_request, runtime_directory,
 };
+use guard_contracts::NativeCommandControlBindingV1;
 use guard_policy_snapshot::{
     canonical_json_bytes, WorkspaceReadinessLease, POLICY_SNAPSHOT_ACK_REQUIRES_NEW_GENERATION,
     POLICY_SNAPSHOT_MAX_BYTES, POLICY_SNAPSHOT_PUSH_SCHEMA,
@@ -43,6 +44,8 @@ const LOCK_WAIT_PERMILLE: u128 = 800;
 const MAX_LOCK_WAIT_MS: u64 = 60_000;
 
 pub(crate) const POSTURE_RETIREMENT_FEATURE: &str = "native-policy-snapshot-posture-retirement-v1";
+pub(crate) const PACKAGED_PROGRAM_BINDING_FEATURE: &str =
+    "native-policy-snapshot-packaged-program-v1";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,6 +62,8 @@ struct Settings {
     direct_lane: Option<Value>,
     #[serde(default)]
     posture_authority: Option<PostureAuthority>,
+    #[serde(default)]
+    bind_packaged_program: bool,
 }
 
 #[derive(Deserialize)]
@@ -142,6 +147,20 @@ fn renewal_due_ms(expires: u64, now: u64, generation: u64, digest: &str) -> u64 
         .saturating_add((remaining - lead - jitter).max(0.0) as u64)
 }
 
+fn bind_packaged_program(binding: &mut NativeCommandControlBindingV1) {
+    let Some((program, catalog, trust)) =
+        guard_command::native_command_program::packaged_program_binding_digests()
+    else {
+        return;
+    };
+    if binding.catalog_digest == catalog
+        && binding.trust_digest == trust
+        && binding.program_digest != program
+    {
+        binding.program_digest = program.to_owned();
+    }
+}
+
 fn publish(
     settings: &Settings,
     request_bytes: &[u8],
@@ -152,6 +171,13 @@ fn publish(
     let mut renewal: Option<u64> = None;
     loop {
         let mut request = parse_request(request_bytes)?;
+        if let Some(binding) = request
+            .command_extensions
+            .as_mut()
+            .filter(|_| settings.bind_packaged_program)
+        {
+            bind_packaged_program(binding);
+        }
         let retirement = settings.posture_authority.as_ref().and_then(|authority| {
             authority
                 .postures

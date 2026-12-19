@@ -57,6 +57,11 @@ pub(crate) const VAULT_ACKED_BINDING_FEATURE: &str =
     "native-policy-snapshot-acked-binding-vault-v1";
 pub(crate) const POSTURE_COMMIT_COMMAND: &str = "policy-snapshot-commit-postures";
 pub(crate) const POSTURE_COMMIT_FEATURE: &str = "native-policy-snapshot-commit-postures-v1";
+pub(crate) const POSTURE_RESIDENT_CONFIRMATION_FEATURE: &str =
+    "native-policy-snapshot-resident-confirmation-v1";
+
+#[path = "policy_snapshot_resident_confirmation.rs"]
+mod resident_confirmation;
 const POSTURES: [&str; 3] = ["protected", "extra_careful", "watch"];
 const WATCH: &str = "watch";
 const OBSERVE_MODE: &str = "observe";
@@ -167,6 +172,8 @@ struct PostureCommit {
     generation: u64,
     policy_digest: String,
     postures: PublicationPostures,
+    #[serde(default)]
+    resident_confirmation: Option<resident_confirmation::ResidentConfirmation>,
 }
 
 pub(crate) fn commit_posture_command(input: &[u8]) -> Result<Value, String> {
@@ -199,6 +206,13 @@ pub(crate) fn commit_posture_command(input: &[u8]) -> Result<Value, String> {
             .ok_or_else(|| "native_policy_snapshot_posture_ack_changed".to_owned())
     };
     let snapshot = current_snapshot()?;
+    if request
+        .resident_confirmation
+        .as_ref()
+        .is_some_and(|confirmation| !confirmation.matches(&state_base, snapshot.mode == "observe"))
+    {
+        return Ok(serde_json::json!({"resident_changed": true}));
+    }
     let invalid = || "native_policy_snapshot_posture_request_invalid".to_owned();
     let to_timestamp = |timestamp| u64::try_from(timestamp).map_err(|_| invalid());
     let mut sidecar = Sidecar {
