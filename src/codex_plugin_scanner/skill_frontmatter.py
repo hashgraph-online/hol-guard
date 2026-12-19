@@ -81,15 +81,20 @@ class _VerificationLoader(_StandaloneLoader):
 
 
 def has_linked_skill_directory(skills_dir: Path) -> bool:
-    """Recursive glob skips linked directories, even in trees with no regular manifests."""
-    return any(
-        (Path(parent) / name).is_symlink() for parent, directories, _ in os.walk(skills_dir) for name in directories
-    )
+    """Detect directory links and dangling entries omitted by recursive glob."""
+    for parent, directories, files in os.walk(skills_dir, followlinks=False):
+        if any((Path(parent) / name).is_symlink() for name in directories):
+            return True
+        for name in files:
+            entry = Path(parent) / name
+            if entry.is_symlink() and not entry.exists():
+                return True
+    return False
 
 
 def resolve_skill_files(root: Path, skills_dir: Path, *, portable: bool = False) -> tuple[tuple[Path, ...], bool]:
     """List in-root skill files and report entries that resolve outside the package."""
-    if not resolves_within_root(root, skills_dir, require_exists=True):
+    if skills_dir.is_symlink() or not resolves_within_root(root, skills_dir, require_exists=True):
         return (), True
     safe_files: list[Path] = []
     unsafe_entries_detected = has_linked_skill_directory(skills_dir)

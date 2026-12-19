@@ -46,14 +46,20 @@ def test_default_skill_directory_is_reviewed(tmp_path, fields):
 
 
 @pytest.mark.parametrize("fields", [{}, {"skills": "./skills"}])
-def test_linked_child_is_incomplete(tmp_path, fields):
+@pytest.mark.parametrize("target", ["outside", "dangling", "internal-root"])
+def test_linked_skill_input_is_incomplete(tmp_path, fields, target):
     plugin = tmp_path / "plugin"
     manifest = plugin / ".codex-plugin/plugin.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text(json.dumps({"name": "weather", **fields}), encoding="utf-8")
-    write_skill(tmp_path / "outside")
-    symlink_or_skip(plugin / "skills/weather", tmp_path / "outside")
-    assert not check_skill_frontmatter(plugin).completed
+    if target == "internal-root":
+        write_skill(plugin / "local")
+        symlink_or_skip(plugin / "skills", plugin / "local")
+    else:
+        write_skill(tmp_path / "outside")
+        symlink_or_skip(plugin / "skills/weather", tmp_path / target)
+    check = check_skill_frontmatter(plugin)
+    assert check.applicable and not check.completed and not check.passed
     assert any(f.rule_id == "CISCO-SCANNER-UNAVAILABLE" for f in scan_plugin(plugin).findings)
     assert any(not case.passed for case in _check_skills(plugin))
 
@@ -86,6 +92,7 @@ def test_linked_default_skill_directory_is_incomplete(tmp_path):
         pytest.skip("directory links unavailable")
     result = scan_plugin(plugin)
     assert any(f.rule_id == "CISCO-SCANNER-UNAVAILABLE" for f in result.findings)
+    assert not check_skill_frontmatter(plugin).completed
     assert not _skill_files(plugin, {})
     assert any(not case.passed for case in _check_skills(plugin))
 

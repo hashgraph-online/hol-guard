@@ -158,17 +158,18 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
                 message="No skills field declared, check not applicable",
                 applicable=False,
             )
-        if not isinstance(skills, str) or not is_safe_relative_path(plugin_dir, skills):
+        if not is_safe_relative_path(plugin_dir, skills):
             return CheckResult(
                 name="SKILL.md frontmatter",
                 passed=False,
+                completed=False,
                 points=0,
                 max_points=4,
                 message='Manifest "skills" field must be a string path within the plugin',
                 findings=(),
             )
         skills_root = plugin_dir / skills
-        if skills_root.is_symlink() or not skills_root.is_dir():
+        if not skills_root.is_symlink() and not skills_root.is_dir():
             return CheckResult(
                 name="SKILL.md frontmatter",
                 passed=True,
