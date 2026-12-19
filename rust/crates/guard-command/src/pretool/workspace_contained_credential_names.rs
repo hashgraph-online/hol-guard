@@ -36,7 +36,17 @@ fn credential_pattern(word: &str, cwd: &Path) -> bool {
     if brace_list(word) {
         return true;
     }
-    match shell_words(word, cwd) {
+    // An absolute pattern under the working directory, as an agent writes
+    // with the full workspace path, expands the same entries as its
+    // relative spelling. Any other absolute pattern stays unknown.
+    let root = std::fs::canonicalize(cwd).ok();
+    let relative = [Some(cwd), root.as_deref()]
+        .into_iter()
+        .flatten()
+        .find_map(|base| Path::new(word).strip_prefix(base).ok())
+        .and_then(Path::to_str)
+        .filter(|rest| !rest.is_empty());
+    match shell_words(relative.unwrap_or(word), cwd) {
         Some(words) => words.iter().any(|word| credential_operand(word, cwd)),
         None => true,
     }

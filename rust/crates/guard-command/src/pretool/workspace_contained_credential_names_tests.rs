@@ -54,6 +54,8 @@ fn a_wildcard_or_brace_list_that_reaches_a_credential_named_file_keeps_its_revie
     ] {
         assert_ne!(reason("omp", command, &ws, true), CONTAINED, "{command}");
     }
+    let absolute = format!("cat {}/docs/design/*", ws.display());
+    assert_ne!(reason("omp", &absolute, &ws, true), CONTAINED, "{absolute}");
     let _ = std::fs::remove_dir_all(&ws);
 }
 
@@ -73,6 +75,11 @@ fn a_wildcard_over_ordinary_files_still_runs_contained() {
         ] {
             assert_eq!(reason("omp", command, &ws, true), CONTAINED, "{command}");
         }
+        let absolute = format!(
+            "npm run build -- --config {}/docs/design/*.json",
+            ws.display()
+        );
+        assert_eq!(reason("omp", &absolute, &ws, true), CONTAINED, "{absolute}");
     }
     let _ = std::fs::remove_dir_all(&ws);
 }
