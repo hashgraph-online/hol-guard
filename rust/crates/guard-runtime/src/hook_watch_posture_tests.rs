@@ -84,7 +84,7 @@ fn snapshot_in_mode(home: &Path, mode: &str) -> PolicySnapshotV3 {
 /// posture sidecar beside it.
 fn guard_home(label: &str, snapshot: &PolicySnapshotV3, sidecar: Option<&[u8]>) -> PathBuf {
     let home = test_root(&format!("watch-{label}"));
-    write_posture_state(&home, snapshot, sidecar);
+    write_posture_state(&home, snapshot, &KEY, sidecar);
     home
 }
 
@@ -98,20 +98,25 @@ pub(crate) fn sign_postures(home: &Path, mode: &str, postures: &[(&str, &str)]) 
         &snapshot.policy_digest,
         postures,
     ));
-    write_posture_state(home, &snapshot, Some(&signed));
+    write_posture_state(home, &snapshot, &KEY, Some(&signed));
 }
 
-fn write_posture_state(home: &Path, snapshot: &PolicySnapshotV3, sidecar: Option<&[u8]>) {
+fn write_posture_state(
+    home: &Path,
+    snapshot: &PolicySnapshotV3,
+    key: &[u8; 32],
+    sidecar: Option<&[u8]>,
+) {
     let state = home.join(STATE_DIRECTORY);
     fixture_directory(&state);
     #[cfg(unix)]
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
-    private_file(&state.join("policy-verifier.key"), &KEY);
+    private_file(&state.join("policy-verifier.key"), key);
     let record = json!({
         "schema": AUTHORITY_SCHEMA,
         "generation_floor": snapshot.generation,
         "policy_digest": snapshot.policy_digest,
-        "floor_mac": generation_floor_mac(snapshot.generation, &snapshot.policy_digest, &KEY),
+        "floor_mac": generation_floor_mac(snapshot.generation, &snapshot.policy_digest, key),
         "snapshot": snapshot,
     });
     private_file(
@@ -124,10 +129,48 @@ fn write_posture_state(home: &Path, snapshot: &PolicySnapshotV3, sidecar: Option
 }
 
 #[test]
+fn binds_the_acked_snapshot_to_the_current_vault_key() {
+    use crate::encrypted_secret_store::EncryptedFileSecretStore;
+    use crate::policy_integrity_resolver::{build_scoped_secret_ref, POLICY_INTEGRITY_KEY_REF};
+    use base64ct::{Base64UrlUnpadded, Encoding};
+
+    let home = crate::grok_executable_paths::strip_verbatim(
+        test_root("vault-postures").canonicalize().unwrap(),
+    );
+    let master = [17_u8; 32];
+    let verifier = guard_policy_snapshot::derive_verifier_key(&master);
+    let snapshot = signed_snapshot(5, &verifier, &home);
+    write_posture_state(&home, &snapshot, &verifier, None);
+    let request = serde_json::to_vec(&json!({"guard_home": home})).unwrap();
+    assert_eq!(
+        vault_acked_binding_command(&request).unwrap(),
+        json!({"key_unavailable": true})
+    );
+    assert!(!home.join("secrets").exists());
+
+    let mut vault = EncryptedFileSecretStore::new(&home);
+    let reference = build_scoped_secret_ref(POLICY_INTEGRITY_KEY_REF, &home);
+    vault
+        .set_secret(&reference, &Base64UrlUnpadded::encode_string(&master))
+        .unwrap();
+    assert_eq!(
+        vault_acked_binding_command(&request).unwrap()["binding"]["generation"],
+        snapshot.generation
+    );
+    vault
+        .set_secret(&reference, &Base64UrlUnpadded::encode_string(&[18_u8; 32]))
+        .unwrap();
+    assert_eq!(
+        vault_acked_binding_command(&request).unwrap(),
+        json!({"binding": null})
+    );
+}
+
+#[test]
 fn commits_postures_only_for_the_persisted_ack() {
     let home = test_root("commit-postures");
     let snapshot = snapshot_in_mode(&home, OBSERVE_MODE);
-    write_posture_state(&home, &snapshot, None);
+    write_posture_state(&home, &snapshot, &KEY, None);
     let state_base = home.join(STATE_DIRECTORY);
     // Old publishers leave a sidecar with the directory's inherited ACL on Windows.
     fs::write(state_base.join(SIDECAR_FILE_NAME), b"{}").unwrap();
@@ -169,7 +212,7 @@ fn commits_postures_only_for_the_persisted_ack() {
 fn reads_the_signed_postures_from_an_inherited_windows_sidecar() {
     let home = test_root("legacy-posture-acl");
     let snapshot = snapshot_in_mode(&home, OBSERVE_MODE);
-    write_posture_state(&home, &snapshot, None);
+    write_posture_state(&home, &snapshot, &KEY, None);
     let path = home.join(STATE_DIRECTORY).join(SIDECAR_FILE_NAME);
     let bytes = sidecar_json(&sidecar(
         snapshot.generation,

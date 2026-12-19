@@ -27,6 +27,7 @@ from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
     POLICY_SNAPSHOT_AUTHORITY_SCHEMA,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from codex_plugin_scanner.guard.store_base import EncryptedFileSecretStore
 
 from .native_policy_snapshot_test_fixtures import _config
 
@@ -436,3 +437,51 @@ def test_acked_snapshot_binding_uses_the_native_reader_when_advertised(
         assert acked_snapshot_binding_for_store(store) == binding
     finally:
         LIBRARY_CALL_DEADLINE.reset(token)
+
+
+@pytest.mark.parametrize("vault_reply", [{"binding": {"generation": 5}}, {"binding": None}, {"key_unavailable": True}])
+def test_acked_binding_resolves_the_selected_vault_in_rust(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, vault_reply: dict[str, object]
+) -> None:
+    calls = []
+    binding = {"generation": 5}
+    monkeypatch.chdir(tmp_path)
+    guard_home = tmp_path / "guard-home"
+
+    def read_material(*, create: bool) -> tuple[bytes, str]:
+        assert vault_reply == {"key_unavailable": True} and not create
+        return b"x" * 32, "fixture"
+
+    store = SimpleNamespace(
+        guard_home=Path("guard-home"),
+        _policy_integrity_secret_store=EncryptedFileSecretStore(Path("guard-home")),
+        _policy_integrity_secret_material=read_material,
+    )
+    runtime = tmp_path / "runtime"
+    capabilities = SimpleNamespace(
+        features={"native-policy-snapshot-acked-binding-vault-v1", "native-policy-snapshot-acked-binding-v1"}
+    )
+    status = SimpleNamespace(
+        available=True, compatible=True, identity=SimpleNamespace(path=runtime), capabilities=capabilities
+    )
+    monkeypatch.setattr(acked_reader, "native_runtime_status", lambda **_kwargs: status)
+
+    def native(path: Path, args: tuple[str, ...], **kwargs: object) -> str:
+        assert path == runtime
+        calls.append(args[0])
+        if args == ("policy-snapshot-acked-binding-vault", "--stdin"):
+            assert kwargs["input_text"] == _canonical_json_bytes_v3({"guard_home": str(guard_home)}).decode()
+            return _canonical_json_bytes_v3(vault_reply).decode()
+        assert args == ("policy-snapshot-acked-binding", "--stdin")
+        assert (
+            kwargs["input_text"]
+            == _canonical_json_bytes_v3(
+                {"guard_home": str(guard_home), "verifier_key": list(derive_native_policy_verifier_key(b"x" * 32))}
+            ).decode()
+        )
+        return _canonical_json_bytes_v3(binding).decode()
+
+    monkeypatch.setattr(acked_reader, "_run_native_process", native)
+    assert acked_snapshot_binding_for_store(store) == vault_reply.get("binding", binding)
+    fallback = ["policy-snapshot-acked-binding"] if vault_reply == {"key_unavailable": True} else []
+    assert calls == ["policy-snapshot-acked-binding-vault", *fallback]

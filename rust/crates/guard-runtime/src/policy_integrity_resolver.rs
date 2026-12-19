@@ -24,7 +24,6 @@ pub(crate) mod key_mint;
 pub(crate) mod mirrored_read;
 
 /// The marker that selects the vault over a mirrored system keyring.
-#[cfg(any(target_os = "linux", all(test, unix)))]
 const FALLBACK_PREFERENCE_PREFIX: &str = "hol-guard:fallback-preferred:";
 
 /// `_POLICY_INTEGRITY_KEY_REF` (`store_base.py:227`).
@@ -78,24 +77,36 @@ pub fn policy_integrity_secret_material(
 /// explicitly selects the vault. Older formats stay on the shared store path.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub(crate) fn existing_vault_material(guard_home: &Path) -> Option<PolicyIntegrityMaterial> {
-    let home = crate::grok_executable_paths::strip_verbatim(guard_home.canonicalize().ok()?);
-    let mut vault = EncryptedFileSecretStore::new(&home);
-    let key_ref = build_scoped_secret_ref(POLICY_INTEGRITY_KEY_REF, &home);
-    #[cfg(target_os = "linux")]
-    if vault
-        .get_existing_authenticated(&format!("{FALLBACK_PREFERENCE_PREFIX}{key_ref}"))
-        .as_deref()
-        != Some("1")
-    {
-        return None;
-    }
-    let encoded_key = vault.get_existing_authenticated(&key_ref)?;
-    decode_material(&key_ref, &encoded_key)
+    read_existing_vault_material(guard_home, cfg!(target_os = "linux"))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 pub(crate) fn existing_vault_material(_guard_home: &Path) -> Option<PolicyIntegrityMaterial> {
     None
+}
+
+/// Read the vault when the caller has already selected it as its policy store.
+pub(crate) fn existing_file_vault_material(guard_home: &Path) -> Option<PolicyIntegrityMaterial> {
+    read_existing_vault_material(guard_home, false)
+}
+
+fn read_existing_vault_material(
+    guard_home: &Path,
+    require_preference: bool,
+) -> Option<PolicyIntegrityMaterial> {
+    let home = crate::grok_executable_paths::strip_verbatim(guard_home.canonicalize().ok()?);
+    let mut vault = EncryptedFileSecretStore::new(&home);
+    let key_ref = build_scoped_secret_ref(POLICY_INTEGRITY_KEY_REF, &home);
+    if require_preference
+        && vault
+            .get_existing_authenticated(&format!("{FALLBACK_PREFERENCE_PREFIX}{key_ref}"))
+            .as_deref()
+            != Some("1")
+    {
+        return None;
+    }
+    let encoded_key = vault.get_existing_authenticated(&key_ref)?;
+    decode_material(&key_ref, &encoded_key)
 }
 
 fn decode_material(key_ref: &str, encoded_key: &str) -> Option<PolicyIntegrityMaterial> {

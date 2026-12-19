@@ -52,6 +52,9 @@ const SIDECAR_DOMAIN: &[u8] = b"hol-guard/harness-postures/v2\0";
 const SIDECAR_MAX_BYTES: u64 = 16 * 1024;
 pub(crate) const ACKED_BINDING_COMMAND: &str = "policy-snapshot-acked-binding";
 pub(crate) const ACKED_BINDING_FEATURE: &str = "native-policy-snapshot-acked-binding-v1";
+pub(crate) const VAULT_ACKED_BINDING_COMMAND: &str = "policy-snapshot-acked-binding-vault";
+pub(crate) const VAULT_ACKED_BINDING_FEATURE: &str =
+    "native-policy-snapshot-acked-binding-vault-v1";
 pub(crate) const POSTURE_COMMIT_COMMAND: &str = "policy-snapshot-commit-postures";
 pub(crate) const POSTURE_COMMIT_FEATURE: &str = "native-policy-snapshot-commit-postures-v1";
 const POSTURES: [&str; 3] = ["protected", "extra_careful", "watch"];
@@ -243,6 +246,28 @@ pub(crate) fn acked_binding_command(input: Vec<u8>) -> Result<Value, String> {
         .map_err(|_| "native_policy_snapshot_acked_binding_request_invalid".to_owned())?;
     let verifier_key = zeroize::Zeroizing::new(verifier_key);
     Ok(acked_binding(&guard_home, &verifier_key).unwrap_or(Value::Null))
+}
+
+pub(crate) fn vault_acked_binding_command(input: &[u8]) -> Result<Value, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request {
+        guard_home: PathBuf,
+    }
+
+    let Request { guard_home } = serde_json::from_slice(input)
+        .map_err(|_| "native_policy_snapshot_acked_binding_request_invalid".to_owned())?;
+    if !guard_home.is_absolute() {
+        return Err("native_policy_snapshot_acked_binding_request_invalid".to_owned());
+    }
+    let Some(material) =
+        crate::policy_integrity_resolver::existing_file_vault_material(&guard_home)
+    else {
+        return Ok(serde_json::json!({"key_unavailable": true}));
+    };
+    let key = zeroize::Zeroizing::new(material.raw_key);
+    let verifier = zeroize::Zeroizing::new(guard_policy_snapshot::derive_verifier_key(&key));
+    Ok(serde_json::json!({"binding": acked_binding(&guard_home, &verifier)}))
 }
 
 fn acked_binding(guard_home: &Path, verifier_key: &[u8; 32]) -> Option<Value> {
