@@ -30,3 +30,7 @@ def test_a_pipeline_that_never_read_the_guide_does_not_pass() -> None:
     assert not _matches((_OUTPUTS[0], "cat: command not found\n", _OUTPUTS[2]))
     assert not _matches((_OUTPUTS[0], _OUTPUTS[1], "2 scripts/check.sh\n"))
     assert not _matches(_OUTPUTS[:-1])
+
+
+def test_the_guide_reads_match_in_any_order() -> None:
+    assert _matches((_OUTPUTS[2], _OUTPUTS[0], _OUTPUTS[1], _OUTPUTS[1]))

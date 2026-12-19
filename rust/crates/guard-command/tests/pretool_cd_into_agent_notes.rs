@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 /// The root stays below the target directory: `$TMPDIR` on macOS resolves
 /// under `/private/var`, which the sensitive-root screen rejects.
 fn home(name: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/pretool-cd-into-agent-notes")
         .join(format!(
@@ -48,6 +49,20 @@ fn home(name: &str) -> PathBuf {
         ("work/project/README.md", "# Project\n"),
     ] {
         std::fs::write(home.join(path), contents).unwrap();
+    }
+    // The tool-folder fallback admits only folders the home owner alone can
+    // change. A fixture left at the process umask would fail that check.
+    let mut pending = vec![home.clone()];
+    while let Some(directory) = pending.pop() {
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                pending.push(entry.path());
+            }
+        }
     }
     std::fs::canonicalize(home).unwrap()
 }

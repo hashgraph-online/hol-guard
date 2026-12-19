@@ -119,19 +119,24 @@ def _printed_values_after_cd(calls: Calls, commands: tuple[str, ...], read: Read
 
 def _skill_folder_reads(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
     """`head` and `wc` still exit 0 when the guide was never read."""
-    if len(calls) != 3 or len(commands) != 3:
+    del commands
+    outputs = [read(call) for call in calls]
+    if not outputs or any(output is None for output in outputs):
         return False
-    listing, piped, printed = (read(call) for call in calls)
-    if listing is None or piped is None or printed is None:
-        return False
-    lines = printed.splitlines()
-    return (
-        "SKILL.md" in listing.split()
-        and piped == _SKILL_GUIDE
-        and len(lines) == 5
-        and "\n".join(lines[:4]) + "\n" == _SKILL_GUIDE
-        and re.fullmatch(r"[ \t]*2[ \t]+scripts/check\.sh", lines[4]) is not None
-    )
+    listing = any("SKILL.md" in output.split() for output in outputs if output is not None)
+    piped = any(output == _SKILL_GUIDE for output in outputs)
+    printed = False
+    for output in outputs:
+        if output is None:
+            continue
+        lines = output.splitlines()
+        if (
+            len(lines) == 5
+            and "\n".join(lines[:4]) + "\n" == _SKILL_GUIDE
+            and re.fullmatch(r"[ \t]*2[ \t]+scripts/check\.sh", lines[4]) is not None
+        ):
+            printed = True
+    return listing and piped and printed
 
 
 def _single_output_containing(marker: str) -> Check:
