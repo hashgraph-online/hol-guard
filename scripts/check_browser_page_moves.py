@@ -40,6 +40,10 @@ _MOVE_SECONDS = 3.0
 _ARRIVE_SECONDS = 15.0
 _REVIEW_WAIT_SECONDS = 20.0  # how long a stopped call may take to save its review
 _ANSWERS = 3  # reviews one step may need: the click, then the page it opens
+# A cold runtime can miss its decision deadline; Guard then stops the call fail-closed with no review.
+_UNDECIDED = "could not obtain a native decision"
+_UNDECIDED_TRIES = 5
+_UNDECIDED_PAUSE_SECONDS = 2.0
 
 
 @dataclass(frozen=True)
@@ -259,6 +263,11 @@ class Browser:
 
         for _ in range(_ANSWERS):
             went, text = self.call(tool, arguments)
+            for _ in range(_UNDECIDED_TRIES):
+                if went or _UNDECIDED not in text:
+                    break
+                time.sleep(_UNDECIDED_PAUSE_SECONDS)
+                went, text = self.call(tool, arguments)
             reviews = [review for review in self.reviews.waiting() if wanted(review)]
             if went and not reviews:
                 return text

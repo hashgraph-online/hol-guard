@@ -177,3 +177,20 @@ def test_the_review_a_stopped_answer_names_is_approved() -> None:
     browser = check.Browser(_HeldWithIdThenAnswered(), reviews)  # type: ignore[arg-type]
     assert browser.approved("browser_navigate", {"url": "x"}, lambda _: True) == "opened"
     assert reviews.named == ["ab" * 16]
+
+
+class _UndecidedThenAnswered(_HeldThenAnswered):
+    def request(self, message: dict[str, object]) -> tuple[float, dict[str, object]]:
+        self.calls += 1
+        if self.calls <= 2:
+            text = "HOL Guard could not obtain a native decision for this tool call."
+            return 0.0, {"id": message["id"], "error": {"code": -32001, "message": text}}
+        return 0.0, {"id": message["id"], "result": {"content": [{"type": "text", "text": "opened"}]}}
+
+
+def test_a_call_stopped_before_the_runtime_decided_is_tried_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check, "_UNDECIDED_PAUSE_SECONDS", 0.0)
+    session = _UndecidedThenAnswered()
+    browser = check.Browser(session, _UnlistedReviews())  # type: ignore[arg-type]
+    assert browser.approved("browser_navigate", {"url": "x"}, lambda _: True) == "opened"
+    assert session.calls == 3
