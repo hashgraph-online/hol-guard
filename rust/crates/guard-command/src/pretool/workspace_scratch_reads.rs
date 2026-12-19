@@ -60,7 +60,7 @@ pub(in crate::pretool) fn workspace_scratch_read(
 fn checkout_under_home(root: &Path, home: &Path) -> bool {
     let mut current = root;
     while current.starts_with(home) && current != home {
-        if current.join(".git").symlink_metadata().is_ok() {
+        if checkout_marker(current) {
             return true;
         }
         let Some(parent) = current.parent() else {
@@ -69,6 +69,38 @@ fn checkout_under_home(root: &Path, home: &Path) -> bool {
         current = parent;
     }
     false
+}
+
+/// A checkout marker is a `.git` directory, or a regular gitfile whose
+/// `gitdir:` target exists. A symlink is not a marker: a dangling link would
+/// otherwise make a session folder look like a checkout.
+fn checkout_marker(directory: &Path) -> bool {
+    let marker = directory.join(".git");
+    let Ok(metadata) = marker.symlink_metadata() else {
+        return false;
+    };
+    if metadata.file_type().is_symlink() {
+        return false;
+    }
+    if metadata.is_dir() {
+        return true;
+    }
+    if !metadata.is_file() || metadata.len() > 1024 {
+        return false;
+    }
+    let Ok(text) = std::fs::read_to_string(&marker) else {
+        return false;
+    };
+    let Some(target) = text.trim().strip_prefix("gitdir:") else {
+        return false;
+    };
+    let target = Path::new(target.trim());
+    let resolved = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        directory.join(target)
+    };
+    resolved.is_dir()
 }
 
 /// A scratch folder, or an entry below one, in a directory the session made
@@ -129,7 +161,15 @@ mod tests {
         std::fs::create_dir_all(sessions.join(".scratch")).unwrap();
         std::fs::create_dir_all(worktree.join(".scratch")).unwrap();
         std::fs::create_dir_all(work.join(".scratch")).unwrap();
-        std::fs::write(worktree.join(".git"), "gitdir: elsewhere\n").unwrap();
+        let admin = root.join("admin");
+        std::fs::create_dir_all(&admin).unwrap();
+        std::fs::write(
+            worktree.join(".git"),
+            format!("gitdir: {}\n", admin.display()),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(sessions.join("missing-gitdir"), sessions.join(".git")).unwrap();
         std::fs::write(sessions.join(".scratch/report.txt"), "x").unwrap();
         std::fs::write(worktree.join(".scratch/report.txt"), "x").unwrap();
         std::fs::write(work.join(".scratch/report.txt"), "x").unwrap();
