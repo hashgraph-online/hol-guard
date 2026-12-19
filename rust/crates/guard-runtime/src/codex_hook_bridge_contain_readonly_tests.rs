@@ -39,9 +39,10 @@ fn sink_command(response: &str, workspace: &Path) -> Option<String> {
         home: "/h",
         native: readonly_sink,
     };
+    let cwd = serde_json::to_string(&workspace.display().to_string()).unwrap();
     let payload = parsed(&format!(
-        r#"{{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{{"command":"node ./node_modules/typescript/bin/tsc -p tsconfig.json > /tmp/types.log 2>&1 && echo CLEAN || echo FAILED"}},"cwd":"{}","session_id":"s1","tool_use_id":"t1"}}"#,
-        workspace.display()
+        r#"{{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{{"command":"node ./node_modules/typescript/bin/tsc -p tsconfig.json > /tmp/types.log 2>&1 && echo CLEAN || echo FAILED"}},"cwd":{},"session_id":"s1","tool_use_id":"t1"}}"#,
+        cwd
     ));
     let routed = routed(&parsed(response), &payload, false, &target)?;
     let command = text(
