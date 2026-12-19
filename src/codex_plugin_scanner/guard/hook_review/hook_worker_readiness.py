@@ -258,9 +258,18 @@ def prepare_workspace_policy(
     if worker._publish_native_policy and isinstance(guard_home, Path) and (for_readiness or resident is not None):
         from . import hook_worker as owner
 
-        established_binding = observed_workspace_policy_binding(
-            publisher, workspace, include_proof=for_readiness, established_only=True
-        )
+        def acknowledged_binding(*, include_proof: bool = False) -> dict[str, object] | None:
+            # A timed hook must probe a pending workspace even if the watcher
+            # previously found it overlay-free.
+            return observed_workspace_policy_binding(
+                publisher,
+                workspace,
+                include_proof=include_proof,
+                established_only=for_readiness,
+                settled_only=not for_readiness,
+            )
+
+        established_binding = acknowledged_binding(include_proof=for_readiness)
         if established_binding is not None:
             return established_binding
         readiness_deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
@@ -269,16 +278,21 @@ def prepare_workspace_policy(
         outcome = converge_direct_workspace(
             readiness_deadline,
             lambda step: workspace_readiness_step(
-                worker, workspace, step, deadline=readiness_deadline, include_proof=for_readiness, allow_late_ready=True
+                worker,
+                workspace,
+                step,
+                deadline=readiness_deadline,
+                include_proof=for_readiness,
+                allow_late_ready=for_readiness,
             ),
-            binding_ready=lambda: (
-                observed_workspace_policy_binding(publisher, workspace, established_only=True) is not None
-            ),
+            binding_ready=lambda: acknowledged_binding() is not None,
             resident=resident,
         )
         if outcome == "refused":
             return None
-        if outcome in ("acknowledged", "ready") or (for_readiness and outcome == "unavailable"):
+        if outcome == "acknowledged":
+            return acknowledged_binding(include_proof=for_readiness)
+        if outcome == "ready" or (for_readiness and outcome == "unavailable"):
             # An ACK already established under this publisher remains usable
             # if the planner misses its deadline. Only a ready plan permits a
             # fresh coverage probe for a workspace without established coverage.
@@ -287,10 +301,9 @@ def prepare_workspace_policy(
                 workspace,
                 include_proof=for_readiness,
                 probe_deadline=readiness_deadline if outcome == "ready" else None,
-                established_only=outcome == "acknowledged",
             )
         if outcome == "unavailable":
-            established_binding = observed_workspace_policy_binding(publisher, workspace, established_only=True)
+            established_binding = acknowledged_binding()
             if established_binding is not None:
                 return established_binding
 
@@ -415,6 +428,7 @@ def observed_workspace_policy_binding(
     include_proof: bool = False,
     probe_deadline: float | None = None,
     established_only: bool = False,
+    settled_only: bool = False,
 ) -> dict[str, object] | None:
     """Re-read current ACK coverage without registering or waiting for publication."""
 
@@ -430,6 +444,8 @@ def observed_workspace_policy_binding(
             kwargs["probe_deadline"] = probe_deadline
         if established_only:
             kwargs["established_only"] = True
+        if settled_only:
+            kwargs["settled_only"] = True
         binding = current_binding(workspace, **kwargs) if callable(current_binding) else None
     return binding if isinstance(binding, dict) else None
 
