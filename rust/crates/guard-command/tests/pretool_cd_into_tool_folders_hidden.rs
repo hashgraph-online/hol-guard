@@ -3,7 +3,20 @@
 //! under review after a `cd` into a tool folder.
 
 use crate::pretool_cd_into_tool_folders::{action, asks, home};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// Removes fixture paths that sit beside the home folder, including when an
+/// assertion panics before the test reaches its own cleanup.
+struct RemoveOnDrop(Vec<PathBuf>);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = std::fs::remove_file(path);
+            let _ = std::fs::remove_dir_all(path);
+        }
+    }
+}
 
 #[test]
 fn a_hidden_entry_keeps_its_review_behind_the_cd() {
@@ -131,6 +144,7 @@ fn a_linked_skill_route_through_a_symlink_above_home_asks() {
         crate::unique_nanos::unique_nanos()
     ));
     let attacker = std::path::PathBuf::from(format!("{}-attacker", hop.display()));
+    let _cleanup = RemoveOnDrop(vec![hop.clone(), attacker.clone()]);
     std::fs::create_dir_all(attacker.join("a/b")).unwrap();
     std::os::unix::fs::symlink(attacker.join("a/b"), &hop).unwrap();
     let link = home.join(".claude/skills/release-notes");
@@ -156,8 +170,6 @@ fn a_linked_skill_route_through_a_symlink_above_home_asks() {
             "{harness}: link route through a symlink above home"
         );
     }
-    let _ = std::fs::remove_file(&hop);
-    let _ = std::fs::remove_dir_all(&attacker);
 }
 
 #[test]
@@ -196,6 +208,7 @@ fn a_linked_skill_route_through_a_folder_outside_home_asks() {
         std::process::id(),
         crate::unique_nanos::unique_nanos()
     ));
+    let _cleanup = RemoveOnDrop(vec![detour.clone()]);
     std::fs::create_dir_all(&detour).unwrap();
     std::fs::set_permissions(&detour, std::fs::Permissions::from_mode(0o777)).unwrap();
     let link = home.join(".claude/skills/release-notes");
@@ -227,5 +240,4 @@ fn a_linked_skill_route_through_a_folder_outside_home_asks() {
             "{harness}: direct absolute link"
         );
     }
-    let _ = std::fs::remove_dir_all(&detour);
 }

@@ -449,6 +449,7 @@ fn a_credential_store_or_an_odd_folder_keeps_its_review() {
             "cd ~/.codex && cat auth.json",
             "cd ~/.claude/projects/p && ls -la",
             "cd ~/.claude/projects/p && cat data.jsonl",
+            "cd ~/.claude/projects && cat p/data.jsonl",
         ] {
             assert!(asks(&home, harness, command), "{harness}: {command}");
         }
