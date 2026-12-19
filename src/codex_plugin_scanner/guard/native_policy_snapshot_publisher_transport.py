@@ -31,6 +31,7 @@ from .native_policy_snapshot_policy import materialize_scope_request
 from .resident_evidence_drain import EVIDENCE_CONSUMER_FEATURE, WINDOWS_EVIDENCE_CONSUMER_FEATURE
 
 _PUBLISH_FEATURE = "native-policy-snapshot-publish-v1"
+_PACKAGED_PROGRAM_BINDING_FEATURE = "native-policy-snapshot-packaged-program-v1"
 _PUBLISH_SCHEMA = "guard-native-policy-publish.v1"
 # The build, a push, a renewal build and its push, plus process start-up.
 _PUBLISH_PROCESS_MARGIN_SECONDS = 2.0
@@ -40,11 +41,11 @@ _STOP_POLL_SECONDS = 0.05
 _RELAY_LINE_LIMIT = 6 * POLICY_SNAPSHOT_MAX_BYTES + 64
 
 
-def _stamp_runtime_program_digest(
+def _stamp_legacy_runtime_program_digest(
     command_extensions: Mapping[str, object],
     capabilities: Any,
 ) -> Mapping[str, object]:
-    """Bind the snapshot to the running runtime's packaged program.
+    """Bind the program for an older publisher that cannot do it itself.
 
     Checked-in program metadata is validated before this copy. Catalog and
     trust digests do not rotate with crate sources, so they must still match
@@ -71,7 +72,7 @@ def _publish_snapshot_v3(
     identity: Any,
     capabilities: Any,
     config: Mapping[str, object],
-    command_extensions: Mapping[str, object],
+    command_extensions: Mapping[str, object] | None,
     master_key: bytes,
     client: Callable[..., bytes | None],
     renew_after_generation: int | None,
@@ -91,7 +92,6 @@ def _publish_snapshot_v3(
         from .native_policy_snapshot_business_bridge import capture_business_binding
 
         business_policy = capture_business_binding(business_policy)
-    bound_extensions = _stamp_runtime_program_digest(command_extensions, capabilities)
     # A cold or replacement resident needs the Rust startup allowance. The
     # warm publication deadline cannot truncate startup and then consume the
     # restart circuit on otherwise valid policy pushes.
@@ -122,7 +122,7 @@ def _publish_snapshot_v3(
         issued_at_ms=int(publisher._wall_clock() * 1_000),
         deadline_monotonic=preparation_deadline,
         renew_after_generation=renew_after_generation,
-        command_extensions=bound_extensions,
+        command_extensions=command_extensions,
         business_policy=business_policy,
     )
     master_key = b""
@@ -148,6 +148,10 @@ def _publish_snapshot_v3(
             "publish_timeout_ms": int(publish_timeout * 1_000),
             "startup_timeout_ms": int(_PUBLISH_STARTUP_TIMEOUT_SECONDS * 1_000),
         }
+        if _PACKAGED_PROGRAM_BINDING_FEATURE in features:
+            settings["bind_packaged_program"] = True
+        elif isinstance(extension_binding := request.get("command_extensions"), dict):
+            request["command_extensions"] = _stamp_legacy_runtime_program_digest(extension_binding, capabilities)
         if posture_authority is not None:
             if POSTURE_RETIREMENT_FEATURE not in features:
                 raise NativePolicySnapshotError("native_policy_snapshot_runtime_unavailable")

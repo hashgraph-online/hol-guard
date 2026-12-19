@@ -70,6 +70,25 @@ pub(crate) struct MaterializeRequest {
     pub(crate) lock_wait_ms: u64,
 }
 
+impl MaterializeRequest {
+    pub(crate) fn bind_packaged_program(&mut self) {
+        let Some(binding) = self.command_extensions.as_mut() else {
+            return;
+        };
+        let Some((program, catalog, trust)) =
+            guard_command::native_command_program::packaged_program_binding_digests()
+        else {
+            return;
+        };
+        if binding.catalog_digest == catalog
+            && binding.trust_digest == trust
+            && binding.program_digest != program
+        {
+            binding.program_digest = program.to_owned();
+        }
+    }
+}
+
 /// The committed generation and the policy digest it was allocated for.
 type Generation = (u64, String);
 

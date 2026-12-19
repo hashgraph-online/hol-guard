@@ -132,3 +132,38 @@ def test_posture_retirement_carries_startup_budget_through_request_preparation(
         renew_after_generation=None,
         posture_authority=postures,
     ) == ({}, 1)
+
+
+@pytest.mark.parametrize("native_binding", [False, True])
+def test_packaged_program_binding_follows_selected_publisher_capability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_binding: bool
+) -> None:
+    original = {"program_digest": "1" * 64, "catalog_digest": "2" * 64, "trust_digest": "3" * 64}
+    actual_program = "4" * 64
+    capabilities = SimpleNamespace(**{**original, "program_digest": actual_program, "rule_digest": "5" * 64})
+    feature = transport._PACKAGED_PROGRAM_BINDING_FEATURE
+
+    def build_request(*, command_extensions: dict, **_kwargs: object) -> dict:
+        assert command_extensions == original
+        return {"command_extensions": dict(command_extensions)}
+
+    def run_publish(make_head, _relay, **_kwargs):
+        head, _ = make_head(frozenset({feature}) if native_binding else frozenset())
+        settings, request = map(json.loads, head.splitlines())
+        assert settings.get("bind_packaged_program", False) is native_binding
+        expected = original["program_digest"] if native_binding else actual_program
+        assert request["command_extensions"] == {**original, "program_digest": expected}
+        return {}, 1
+
+    monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", build_request)
+    monkeypatch.setattr(transport, "_run_publish", run_publish)
+    assert _publish_snapshot_v3(
+        publisher=SimpleNamespace(guard_home=tmp_path, _snapshot=None, _wall_clock=time.time),
+        identity=SimpleNamespace(sha256="6" * 64),
+        capabilities=capabilities,
+        config=_config(),
+        command_extensions=original,
+        master_key=b"",
+        client=lambda **_kwargs: None,
+        renew_after_generation=None,
+    ) == ({}, 1)

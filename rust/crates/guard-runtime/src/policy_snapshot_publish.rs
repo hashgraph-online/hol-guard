@@ -43,6 +43,8 @@ const LOCK_WAIT_PERMILLE: u128 = 800;
 const MAX_LOCK_WAIT_MS: u64 = 60_000;
 
 pub(crate) const POSTURE_RETIREMENT_FEATURE: &str = "native-policy-snapshot-posture-retirement-v1";
+pub(crate) const PACKAGED_PROGRAM_BINDING_FEATURE: &str =
+    "native-policy-snapshot-packaged-program-v1";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,6 +61,8 @@ struct Settings {
     direct_lane: Option<Value>,
     #[serde(default)]
     posture_authority: Option<PostureAuthority>,
+    #[serde(default)]
+    bind_packaged_program: bool,
 }
 
 #[derive(Deserialize)]
@@ -152,6 +156,9 @@ fn publish(
     let mut renewal: Option<u64> = None;
     loop {
         let mut request = parse_request(request_bytes)?;
+        if settings.bind_packaged_program {
+            request.bind_packaged_program();
+        }
         let retirement = settings.posture_authority.as_ref().and_then(|authority| {
             authority
                 .postures
