@@ -103,3 +103,35 @@ def test_same_engine_keeps_a_subset_cut_from_a_remote_publication_of_that_source
         object(), _previous(profile="committed-subset", root="f" * 64), INSTALLED
     )
     assert floor["transitions"] == []
+
+
+@pytest.mark.parametrize("code", installed_upgrade.FLOOR_REFUSALS)
+def test_a_refusal_through_the_real_transport_keeps_the_active_packs(monkeypatch, code):
+    # The runtime prints a refusal code on stderr and exits 2; the transport
+    # turns that into an unavailable runtime, which must still read as a refusal.
+    lifecycle = installed_upgrade.lifecycle
+    monkeypatch.setattr(
+        installed_upgrade.lifecycle_store,
+        "inspect",
+        lambda store: ("sealed", {"installed": {"source": OLD, "root": OLD_ROOT}}),
+    )
+    monkeypatch.setattr(native_command_control_authority_store, "_key", lambda store: b"\0" * 32)
+    monkeypatch.setattr(lifecycle, "installed_identity", lambda bundle: {"source": bundle.source_sha})
+    monkeypatch.setattr(lifecycle, "_Session", lambda stack: SimpleNamespace(executable=lambda: "runtime"))
+    monkeypatch.setattr(lifecycle.transport, "_run_bounded", lambda *a, **k: (2, b"", f"{code}\n".encode()))
+    assert not installed_upgrade.release_replaces_active(object(), _previous(), INSTALLED)
+
+
+def test_a_crashed_runtime_through_the_real_transport_reaches_the_retry(monkeypatch):
+    lifecycle = installed_upgrade.lifecycle
+    monkeypatch.setattr(
+        installed_upgrade.lifecycle_store,
+        "inspect",
+        lambda store: ("sealed", {"installed": {"source": OLD, "root": OLD_ROOT}}),
+    )
+    monkeypatch.setattr(native_command_control_authority_store, "_key", lambda store: b"\0" * 32)
+    monkeypatch.setattr(lifecycle, "installed_identity", lambda bundle: {"source": bundle.source_sha})
+    monkeypatch.setattr(lifecycle, "_Session", lambda stack: SimpleNamespace(executable=lambda: "runtime"))
+    monkeypatch.setattr(lifecycle.transport, "_run_bounded", lambda *a, **k: (-9, b"", b""))
+    with pytest.raises(lifecycle.NativePackLifecycleUnavailableError):
+        installed_upgrade.release_replaces_active(object(), _previous(), INSTALLED)

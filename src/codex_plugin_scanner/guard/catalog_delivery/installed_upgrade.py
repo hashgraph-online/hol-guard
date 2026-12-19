@@ -41,6 +41,14 @@ def report_migration_step(step: str) -> None:
         report(step)
 
 
+# The release refusals the protected floor answers with, as `plan` tolerates them.
+FLOOR_REFUSALS = (
+    "pack_lifecycle_epoch_rollback",
+    "pack_lifecycle_version_rollback",
+    "pack_lifecycle_version_reused",
+)
+
+
 def release_replaces_active(store, previous, installed) -> bool:
     """Whether ``installed`` should replace the packs ``previous`` activated.
 
@@ -77,8 +85,13 @@ def release_replaces_active(store, previous, installed) -> bool:
             candidate=lifecycle.installed_identity(installed),
             ancestry=None,
         )
-    except lifecycle.NativePackLifecycleUnavailableError:
-        # No answer is not a refusal: let startup report the failure and retry.
+    except lifecycle.NativePackLifecycleUnavailableError as error:
+        # The runtime reports a refusal as its code on stderr with a failing
+        # exit, which reaches here as an unavailable runtime. Only those codes
+        # are answers; a timeout or crash is not, so startup reports it and
+        # retries.
+        if any(code in str(error) for code in FLOOR_REFUSALS):
+            return False
         raise
     except ValueError:
         return False
