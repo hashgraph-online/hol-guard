@@ -135,6 +135,8 @@ pub const BROWSER_ACTION_FIELD_SHARING: &[(&str, Option<ProviderShareableFactV1>
     ("/target/is_loopback", None),
     ("/target/is_guard_origin", None),
     ("/target/url_redacted", None),
+    ("/target/address_class", None),
+    ("/target/address_flags", None),
     ("/element/role", None),
     ("/element/name_digest", None),
     ("/element/name_preview", None),

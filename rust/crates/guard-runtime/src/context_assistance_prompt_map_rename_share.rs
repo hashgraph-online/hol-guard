@@ -79,6 +79,9 @@ fn shares(wanted: &[usize], limit: usize) -> Vec<usize> {
     given
 }
 
+#[path = "context_assistance_prompt_map_rename_unread.rs"]
+pub(super) mod unread;
+
 #[cfg(test)]
 #[path = "context_assistance_prompt_map_rename_share_tests.rs"]
 mod tests;

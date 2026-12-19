@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Protocol, cast
 
 from .resident_evidence_batch import decode_batch as _decode_batch
+from .resident_evidence_batch import decode_counts, decode_observation
 
 EVIDENCE_BATCH_FEATURE = "hook-direct-evidence-batch-v1"
 EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-v1"
@@ -21,9 +22,11 @@ _EVIDENCE_RECOVERY_FEATURE = "hook-direct-evidence-recovery-v1"
 EVIDENCE_SCHEDULED_RECOVERY_FEATURE = "hook-direct-evidence-scheduled-recovery-v1"
 EVIDENCE_SHUTDOWN_RECOVERY_FEATURE = "hook-direct-evidence-shutdown-recovery-v1"
 _EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE = "hook-direct-evidence-shutdown-recovery-v2"
+_EVIDENCE_SHUTDOWN_WAIT_FEATURE = "hook-direct-evidence-shutdown-wait-v1"
 _EVIDENCE_OBSERVATION_FEATURE = "hook-direct-evidence-observation-v1"
 _EVIDENCE_HEALTH_TRANSITION_FEATURE = "hook-direct-evidence-health-transition-v1"
 _EVIDENCE_POLL_FEATURE = "hook-direct-evidence-poll-v1"
+_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE = "hook-direct-evidence-scheduled-observation-v1"
 _DRAIN_INTERVAL_SECONDS = 0.25
 # While the queue stays empty the poll interval doubles up to this. Each poll
 # is a resident request, and on a loaded host a steady four a second keeps a
@@ -42,14 +45,6 @@ class _DrainHost(Protocol):
 
     @property
     def activity_writer(self) -> object | None: ...
-
-
-def _counts(value: object) -> tuple[int, int, int] | None:
-    if isinstance(value, dict):
-        pages, records, failures = (value.get(field) for field in ("pages", "records", "failures"))
-        if type(pages) is int and type(records) is int and type(failures) is int and min(pages, records, failures) >= 0:
-            return pages, records, failures
-    return None
 
 
 class ResidentEvidenceDrain:
@@ -214,6 +209,14 @@ class ResidentEvidenceDrain:
                 batch_request["recover_store"] = True
         if native_failure_selection:
             batch_request["recover_store"] = True
+            if (
+                consumer is not None
+                and attempted is None
+                and self._pending_store_fatal is None
+                and self._store_fatal_ack is None
+                and self._supports_feature(executable, _EVIDENCE_SHUTDOWN_WAIT_FEATURE)
+            ):
+                batch_request["wait_for_quiescence"] = True
         payload = json.dumps(
             {
                 "operation": "hook_direct_evidence_commit",
@@ -338,20 +341,12 @@ class ResidentEvidenceDrain:
                 self._pending_store_fatal = None
 
     def _apply_observation(self, value: object) -> bool:
-        if not isinstance(value, dict):
+        observation = decode_observation(value)
+        if observation is None:
             return False
-        delta = _counts(value.get("delta"))
-        quiesced = value.get("quiesced")
-        if delta is None or (quiesced is not None and type(quiesced) is not bool):
-            return False
-        cursor = value.get("cursor")
+        delta, cursor, quiesced = observation
         if cursor is not None:
-            if not isinstance(cursor, dict) or not isinstance(epoch := cursor.get("epoch"), str):
-                return False
-            totals = _counts(cursor.get("totals"))
-            if totals is None:
-                return False
-            self._consumer_totals = (epoch, *totals)
+            self._consumer_totals = cursor
         self.pages += delta[0]
         self.records += delta[1]
         self.failures += delta[2]
@@ -368,7 +363,7 @@ class ResidentEvidenceDrain:
             self._consumer_quiesced = status.get("quiesced") is True
 
     def _observe_native_totals(self, epoch: object, raw_totals: object) -> bool:
-        totals = _counts(raw_totals)
+        totals = decode_counts(raw_totals)
         if not isinstance(epoch, str) or totals is None:
             return False
         pages, records, failures = totals
@@ -452,7 +447,8 @@ class ResidentEvidenceDrain:
                 native_wait = None
                 records = self.records
                 with suppress(Exception):
-                    more, native_wait = self._drain_once(previous_wait_seconds=wait_seconds)
+                    if not self._resident_schedules_observation():
+                        more, native_wait = self._drain_once(previous_wait_seconds=wait_seconds)
                 if more:
                     wait_seconds = self._interval_seconds
                     continue
@@ -461,6 +457,26 @@ class ResidentEvidenceDrain:
                 else:
                     wait_seconds = self._next_wait_seconds(wait_seconds, drained=self.records != records)
                 self._stop.wait(wait_seconds)
+
+    def _resident_schedules_observation(self) -> bool:
+        # Check publication on every wake so a downgrade or changed owner
+        # resumes compatibility polling. Shutdown still requests a final proof.
+        if (
+            self._pending_store_fatal is not None
+            or self._store_fatal_ack is not None
+            or self._consumer_attempt() is not None
+            or self._consumer_publication() is None
+        ):
+            return False
+        reader = getattr(self._host.policy_snapshot_publisher, "current_runtime_status", None)
+        status = reader() if callable(reader) else None
+        capabilities = getattr(status, "capabilities", None)
+        features = getattr(capabilities, "features", ())
+        return (
+            _EVIDENCE_SCHEDULED_OBSERVATION_FEATURE in features
+            and EVIDENCE_SCHEDULED_RECOVERY_FEATURE in features
+            and _EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE in features
+        )
 
     def _next_wait_seconds(self, previous: float, *, drained: bool) -> float:
         """Poll at the base interval after records arrive; back off while idle."""

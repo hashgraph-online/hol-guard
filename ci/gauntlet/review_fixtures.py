@@ -55,6 +55,8 @@ GITHUB_POLL_PIPELINE_CASE = "omp-native-shell-poll-reads-through-a-pipeline"
 GITHUB_CD_THEN_READS_CASE = "omp-native-cd-then-github-read-then-reads"
 # Reads jobs, runs and logs by an id an earlier lookup in the same command printed.
 GITHUB_LOOKED_UP_ID_CASE = "omp-native-github-reads-by-looked-up-id"
+# Narrows a run list by the branch or commit another command prints.
+GITHUB_NARROWED_READ_CASE = "omp-native-reads-narrowed-by-a-looked-up-value"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -80,6 +82,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_POLL_PIPELINE_CASE,
         GITHUB_CD_THEN_READS_CASE,
         GITHUB_LOOKED_UP_ID_CASE,
+        GITHUB_NARROWED_READ_CASE,
         ISOLATED_ACCOUNT_PUSH_CASE,
     }
 )

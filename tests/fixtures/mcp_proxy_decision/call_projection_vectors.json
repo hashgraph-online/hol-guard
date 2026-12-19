@@ -1296,9 +1296,10 @@
     "risk": {
      "risk_categories": [
       "secret_access",
-      "browser_navigation"
+      "browser_navigation",
+      "browser_special_address"
      ],
-     "summary": "Call arguments mention sensitive local files or secrets, and it also browser navigation to current page."
+     "summary": "Call arguments mention sensitive local files or secrets, and it also browser navigation to current page, and it also current page is a file on this computer, a page held in the address, a browser settings page, or an address that hid direction controls or sign-in details."
     }
    }
   },

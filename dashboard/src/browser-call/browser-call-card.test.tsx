@@ -4,6 +4,7 @@ import { PrimaryActionCard } from "../review-states";
 import { maskScriptSecrets } from "../mcp-call/browser-card";
 import { browserGatePromptShown } from "./browser-gate-prompt";
 import { assert, card, item, render } from "./browser-call-fixtures";
+import "./browser-call-address-card.test";
 
 // The card names the step, the site and the browser.
 {

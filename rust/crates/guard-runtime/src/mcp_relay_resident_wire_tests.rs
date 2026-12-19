@@ -51,6 +51,7 @@ fn only_a_known_page_travels_with_the_decide_request() {
             left_granted_site,
             reached_mid_task: false,
             script_hashes: &[],
+            granted_origin: None,
         })
     };
     let (_, known, _) = prepare(
@@ -101,6 +102,7 @@ fn only_a_known_page_travels_with_the_decide_request() {
         left_granted_site: false,
         reached_mid_task: true,
         script_hashes: &[],
+        granted_origin: None,
     });
     let (_, reached, _) = prepare(
         &facts,
@@ -123,6 +125,7 @@ fn only_a_known_page_travels_with_the_decide_request() {
         left_granted_site: false,
         reached_mid_task: false,
         script_hashes: &hashes,
+        granted_origin: None,
     });
     let (_, scripts, _) = prepare(
         &facts,
@@ -142,6 +145,34 @@ fn only_a_known_page_travels_with_the_decide_request() {
     let page: crate::mcp_relay_decide::BrowserPageV1 =
         serde_json::from_value(scripts["browser_page"].clone()).unwrap();
     assert_eq!(page.script_hashes, hashes);
+    let granted = Some(crate::mcp_relay_browser_page::SentPage {
+        url: "https://shop.example.test/cart",
+        confirmed: false,
+        left_granted_site: false,
+        reached_mid_task: false,
+        script_hashes: &[],
+        granted_origin: Some("https://shop.example.test"),
+    });
+    let (_, sent, _) = prepare(
+        &facts,
+        &message,
+        None,
+        &catalog,
+        &no_prompt(),
+        granted,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        sent["browser_page"],
+        json!({"url": "https://shop.example.test/cart", "granted_origin": "https://shop.example.test"})
+    );
+    let page: crate::mcp_relay_decide::BrowserPageV1 =
+        serde_json::from_value(sent["browser_page"].clone()).unwrap();
+    assert_eq!(
+        page.granted_origin.as_deref(),
+        Some("https://shop.example.test")
+    );
 }
 
 #[test]
@@ -226,6 +257,7 @@ fn the_unknown_page_probe_offer_travels_only_without_a_page() {
         left_granted_site: false,
         reached_mid_task: false,
         script_hashes: &[],
+        granted_origin: None,
     });
     let (_, paged, _) =
         prepare(&facts, &message, None, &catalog, &no_prompt(), page, true).unwrap();
