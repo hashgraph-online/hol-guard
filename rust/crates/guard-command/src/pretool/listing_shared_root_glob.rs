@@ -102,24 +102,25 @@ fn settled_above(base: &Path, context: super::super::PathContext<'_>) -> bool {
         .all(|ancestor| !super::glob_matches::another_user_may_replace(ancestor, owner))
 }
 
-/// Every link the spelled directory passes through belongs to root or the
-/// home owner and sits in a directory no other user can change, so the shell
-/// expands in the root screened here. Another user's link in `/tmp` could be
-/// pointed elsewhere after this check.
+/// Every step of the spelled directory sits in a directory no other user can
+/// change, and every link on the way belongs to root or the home owner, so
+/// the shell expands in the root screened here. Another user's link in `/tmp`,
+/// or any step below a folder another user may write, could be pointed
+/// elsewhere after this check.
 fn spelled_links_settled(directory: &str, context: super::super::PathContext<'_>) -> bool {
     let owner = context.home_dir.and_then(super::glob_matches::home_owner);
-    Path::new(directory)
-        .ancestors()
-        .all(|step| match std::fs::symlink_metadata(step) {
+    Path::new(directory).ancestors().all(|step| {
+        let settled_parent = step
+            .parent()
+            .is_none_or(|parent| !super::glob_matches::another_user_may_replace(parent, owner));
+        match std::fs::symlink_metadata(step) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
-                trusted_owner(&metadata, owner)
-                    && step.parent().is_some_and(|parent| {
-                        !super::glob_matches::another_user_may_replace(parent, owner)
-                    })
+                settled_parent && trusted_owner(&metadata, owner)
             }
-            Ok(_) => true,
+            Ok(_) => settled_parent,
             Err(_) => false,
-        })
+        }
+    })
 }
 
 #[cfg(unix)]

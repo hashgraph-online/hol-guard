@@ -26,6 +26,14 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_is_read_only() {
     std::fs::write(shared.join(format!("{stem}-run/notes.txt")), "synthetic\n").unwrap();
     // A link in `/tmp` the home owner made, pointing back at `/tmp`.
     std::os::unix::fs::symlink(shared, shared.join(format!("{stem}-alias"))).unwrap();
+    // The same kind of link below a folder any user may write: another user
+    // can rename the folder above the link and put their own link there.
+    let open = shared.join(format!("{stem}-open"));
+    std::fs::create_dir_all(open.join("owned")).unwrap();
+    std::os::unix::fs::symlink(shared, open.join("owned/root-link")).unwrap();
+    let mut permissions = std::fs::metadata(&open).unwrap().permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o777);
+    std::fs::set_permissions(&open, permissions).unwrap();
     let (home, project) = (
         crate::runtime_read_paths::canonicalize_text(&home).unwrap(),
         crate::runtime_read_paths::canonicalize_text(&project).unwrap(),
@@ -71,6 +79,7 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_is_read_only() {
         // retarget it. Another user's link there keeps the review.
         (format!("ls -l {p}-alias/{stem}*.log"), true),
         (format!("ls -l {p}-missing/*.log"), false),
+        (format!("ls -l {p}-open/owned/root-link/{stem}*.log"), false),
         ("ls -l /tmp/id_*".to_owned(), false),
         ("ls -l /tmp/*.pem".to_owned(), false),
     ] {
@@ -86,6 +95,7 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_is_read_only() {
     }
     std::fs::remove_dir_all(shared.join(format!("{stem}-run"))).unwrap();
     std::fs::remove_file(shared.join(format!("{stem}-alias"))).unwrap();
+    std::fs::remove_dir_all(open).unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
 
