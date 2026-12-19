@@ -11,7 +11,7 @@ from typing import cast
 from ..runtime.extension_control_authority import AuthorityPhase, layers_to_json
 from ..runtime.extension_control_proof import ExtensionControlMutation
 from ..runtime.generated_command_catalog import GeneratedCommandCatalog
-from . import activation_store, active_security, lifecycle
+from . import activation_store, active_security, lifecycle, lifecycle_store
 from .cache_io import Lease
 
 # Who hears the migration's own steps. Only the daemon's worker host sets it,
@@ -41,6 +41,39 @@ def report_migration_step(step: str) -> None:
         report(step)
 
 
+def release_replaces_active(store, previous, installed) -> bool:
+    """Whether ``installed`` should replace the packs ``previous`` activated.
+
+    Another compiler engine always does. On the same engine, packs prepared
+    from the floor's last installed release still carry that release's
+    extension data, so a release that changed only the data must replace them
+    too. Packs prepared from a remote publication stay, as does a release the
+    protected floor refuses: an older or reused version would only fail every
+    startup.
+    """
+    if previous.engine != installed.engine:
+        return True
+    record = previous.record()
+    if record.get("authority_profile", "remote") == "remote" or previous.source_sha == installed.source_sha:
+        return False
+    from ..native_command_control_authority_store import _key
+
+    captured, floor = lifecycle_store.inspect(store)
+    if not isinstance(floor.get("installed"), dict) or floor["installed"].get("source") != previous.source_sha:
+        return False
+    try:
+        lifecycle.invoke(
+            "transition",
+            key=_key(store).hex(),
+            floor=captured,
+            candidate=lifecycle.installed_identity(installed),
+            ancestry=None,
+        )
+    except ValueError:
+        return False
+    return True
+
+
 @lifecycle.one_runtime
 def migrate_active(store, installed):
     with store._extension_control_authority_lock(shared=True):
@@ -50,7 +83,9 @@ def migrate_active(store, installed):
         key = store._authority_key(required=True)
         anchor = store._read_anchor(key=key)
         current = (
-            previous.engine == installed.engine and anchor is not None and anchor.phase is AuthorityPhase.COMMITTED
+            anchor is not None
+            and anchor.phase is AuthorityPhase.COMMITTED
+            and not release_replaces_active(store, previous, installed)
         )
     if current:
         report_migration_step("authority_current")
@@ -79,7 +114,7 @@ def migrate_active(store, installed):
     previous = activation_store.read(store)
     if previous is None:
         raise ValueError("installed command pack activation missing after recovery")
-    if previous.engine == installed.engine:
+    if not release_replaces_active(store, previous, installed):
         active_security.reconcile(store)
         report_migration_step("pack_security_reconciled")
         return

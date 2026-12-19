@@ -1,0 +1,84 @@
+"""When an installed release replaces the command packs already active.
+
+A release built from the same compiler engine used to keep the active packs,
+so a release that changed only extension data never reached existing installs:
+new rules and permissions stayed missing until some later release changed the
+engine. Packs prepared from the floor's last installed release now follow the
+installed release; packs from a remote publication, the same release, or a
+release the protected floor refuses stay where they are.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from codex_plugin_scanner.guard import native_command_control_authority_store
+from codex_plugin_scanner.guard.catalog_delivery import installed_upgrade
+
+ENGINE = "e" * 64
+OLD = "a" * 40
+NEW = "b" * 40
+
+
+def _previous(*, engine=ENGINE, source=OLD, profile="installed"):
+    record = {} if profile is None else {"authority_profile": profile}
+    return SimpleNamespace(engine=engine, source_sha=source, record=lambda: record)
+
+
+@pytest.fixture
+def floor(monkeypatch):
+    state = {"installed": {"source": OLD}, "refuse": False, "transitions": []}
+    monkeypatch.setattr(installed_upgrade.lifecycle_store, "inspect", lambda store: ("sealed-floor", state))
+    monkeypatch.setattr(native_command_control_authority_store, "_key", lambda store: b"\0" * 32)
+    monkeypatch.setattr(installed_upgrade.lifecycle, "installed_identity", lambda bundle: {"source": bundle.source_sha})
+
+    def invoke(kind, **fields):
+        assert kind == "transition" and fields["floor"] == "sealed-floor" and fields["ancestry"] is None
+        state["transitions"].append(fields["candidate"])
+        if state["refuse"]:
+            raise ValueError("pack_lifecycle_version_rollback")
+        return {"record": "next-floor"}
+
+    monkeypatch.setattr(installed_upgrade.lifecycle, "invoke", invoke)
+    return state
+
+
+INSTALLED = SimpleNamespace(engine=ENGINE, source_sha=NEW)
+
+
+@pytest.mark.parametrize("profile", ["installed", "committed-subset"])
+def test_same_engine_release_replaces_packs_from_the_last_installed_release(floor, profile):
+    assert installed_upgrade.release_replaces_active(object(), _previous(profile=profile), INSTALLED)
+    assert floor["transitions"] == [{"source": NEW}]
+
+
+def test_another_engine_always_replaces_the_active_packs(floor):
+    assert installed_upgrade.release_replaces_active(object(), _previous(engine="f" * 64, profile="remote"), INSTALLED)
+    assert floor["transitions"] == []
+
+
+@pytest.mark.parametrize(
+    "previous",
+    [
+        _previous(source=NEW),
+        _previous(profile="remote"),
+        _previous(profile=None),
+    ],
+    ids=["same-release", "remote-publication", "unlabelled-remote"],
+)
+def test_same_engine_keeps_packs_this_release_does_not_supersede(floor, previous):
+    assert not installed_upgrade.release_replaces_active(object(), previous, INSTALLED)
+    assert floor["transitions"] == []
+
+
+def test_same_engine_keeps_packs_from_a_source_the_floor_did_not_install(floor):
+    floor["installed"] = {"source": "c" * 40}
+    assert not installed_upgrade.release_replaces_active(object(), _previous(), INSTALLED)
+
+
+def test_same_engine_keeps_packs_when_the_floor_refuses_the_release(floor):
+    floor["refuse"] = True
+    assert not installed_upgrade.release_replaces_active(object(), _previous(), INSTALLED)
+    assert floor["transitions"] == [{"source": NEW}]
