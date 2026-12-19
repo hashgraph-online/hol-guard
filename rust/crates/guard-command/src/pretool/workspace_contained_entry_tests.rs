@@ -295,7 +295,10 @@ fn a_session_lookup_or_a_brace_expanded_edit_keeps_its_review() {
         // Entry adds no sandbox run of its own; one the classifier already
         // chose with entry off stays as it was.
         if before.reason_code != CONTAINED {
-            assert_ne!(after.reason_code, CONTAINED, "{command}");
+            assert_ne!(
+                after.reason_code, CONTAINED,
+                "{command}\nbefore: {before:#?}\nafter: {after:#?}"
+            );
         }
         assert_eq!(after.minimum_action, before.minimum_action, "{command}");
         assert_eq!(after.reason_code, before.reason_code, "{command}");
