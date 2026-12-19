@@ -8,7 +8,7 @@ import pytest
 
 from codex_plugin_scanner.guard import resident_evidence_drain
 from codex_plugin_scanner.guard.resident_evidence_drain import ResidentEvidenceDrain
-from tests.test_resident_evidence_drain import _batch, _host
+from tests.resident_evidence_drain_support import _batch, _host
 
 
 def _publisher(executable: Path, *, native_consumer: bool) -> SimpleNamespace:

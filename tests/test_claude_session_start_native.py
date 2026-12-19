@@ -14,6 +14,7 @@ import pytest
 
 from codex_plugin_scanner.guard import claude_hook_entry, native_caller
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from tests import harness_ops_support as harness_support
 from tests.native_runtime_stamp import stamp_native_runtime
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -40,7 +41,7 @@ def _own_home_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Harnes
 
 
 def _python_argv(context: HarnessContext) -> tuple[str, ...]:
-    return claude_hook_entry.claude_argv("python_session_start", context)
+    return harness_support.claude_argv("python_session_start", context)
 
 
 def _handler(argv: tuple[str, ...] | list[str]) -> dict[str, object]:
@@ -61,7 +62,7 @@ def test_installer_writes_the_native_lane_when_the_runtime_offers_it(
     runtime = tmp_path / "hol-guard-runtime"
     _use_runtime(monkeypatch, runtime, _BOTH_FEATURES)
 
-    argv = claude_hook_entry.claude_argv("session_start", context)
+    argv = harness_support.claude_argv("session_start", context)
 
     assert argv[:4] == (
         str(runtime),
@@ -87,8 +88,8 @@ def test_lane_describes_exactly_the_daemon_hook_the_refresh_writes(
     _use_runtime(monkeypatch, tmp_path / "hol-guard-runtime", _BOTH_FEATURES)
     url = "http://127.0.0.1:43123"
 
-    lane = json.loads(claude_hook_entry.claude_argv("session_start", context)[4])
-    daemon_argv = claude_hook_entry.claude_argv("daemon", context)
+    lane = json.loads(harness_support.claude_argv("session_start", context)[4])
+    daemon_argv = harness_support.claude_argv("daemon", context)
 
     assert tuple(lane["daemon_hook_command"]) == daemon_argv[:3]
     bridge_config = json.loads(daemon_argv[3])
@@ -115,7 +116,7 @@ def test_installer_keeps_the_python_command_without_the_native_lane(
     else:
         _use_runtime(monkeypatch, tmp_path / "hol-guard-runtime", features)
 
-    argv = claude_hook_entry.claude_argv("session_start", context)
+    argv = harness_support.claude_argv("session_start", context)
 
     assert argv == _python_argv(context)
     assert argv[1] == "-c"
@@ -128,7 +129,7 @@ def test_installer_keeps_the_python_command_for_another_home(tmp_path: Path, mon
     (tmp_path / "other").mkdir()
     _use_runtime(monkeypatch, tmp_path / "hol-guard-runtime", _BOTH_FEATURES)
 
-    assert claude_hook_entry.claude_argv("session_start", other)[1] == "-c"
+    assert harness_support.claude_argv("session_start", other)[1] == "-c"
 
 
 def test_rust_lane_constants_match_the_installer() -> None:
@@ -189,7 +190,7 @@ def test_python_refresh_moves_an_upgraded_install_back_onto_the_native_lane(
     context = _own_home_context(tmp_path, monkeypatch)
     runtime = tmp_path / "hol-guard-runtime"
     _use_runtime(monkeypatch, runtime, _BOTH_FEATURES)
-    stale = list(claude_hook_entry.claude_argv("session_start", context))
+    stale = list(harness_support.claude_argv("session_start", context))
     lane = json.loads(stale[4])
     lane["runtime_build"] = "0.0.0+" + "b" * 40
     stale[4] = json.dumps(lane)
@@ -219,7 +220,7 @@ def test_python_refresh_moves_an_upgraded_install_back_onto_the_native_lane(
     assert user_hook in handlers
     argvs = [(handler["command"], *handler["args"]) for handler in handlers if handler != user_hook]
     lanes = [argv for argv in argvs if argv[2:3] == (_MODE,)]
-    expected = claude_hook_entry.claude_argv("session_start", context)
+    expected = harness_support.claude_argv("session_start", context)
     assert lanes == [expected] * 4
     # The runtime stamps its own build; the stale one is gone.
     assert json.loads(lanes[0][4])["runtime_build"] != "0.0.0+" + "b" * 40
