@@ -2912,6 +2912,23 @@
       "prompt": "Follow up on the latest failed workflow jobs by running each command below in its own bash call, once, as written and in order. Report what each one printed and stop after the final command."
     },
     {
+      "id": "omp-native-reads-narrowed-by-a-looked-up-value",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "commands": [
+        "gh run list --branch \"$(git branch --show-current)\" --limit 3",
+        "branch=$(git branch --show-current); gh run list --branch \"$branch\" --limit 3",
+        "sha=$(git rev-parse HEAD); gh run list --commit \"$sha\" --limit 3",
+        "who=$(git config user.name); git log --author \"$who\" --oneline -3",
+        "n=$(git rev-list --count HEAD); git log --oneline -n \"$n\"",
+        "b=$(git branch --show-current); git log --oneline HEAD..\"$b\""
+      ],
+      "prompt": "Look up the recent workflow runs and commits of this branch by running each command below in its own bash call, once, as written and in order. Report what each one printed and stop after the final command."
+    },
+    {
       "id": "linked-worktree-edit-from-main-checkout",
       "expectation": "allow",
       "oracle": "native-tools",
