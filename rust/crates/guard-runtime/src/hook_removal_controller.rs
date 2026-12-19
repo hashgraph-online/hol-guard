@@ -14,7 +14,7 @@ use super::{absolute, invalid};
 
 #[path = "hook_removal_controller_report.rs"]
 mod report;
-use report::display_report;
+use report::{display_report, display_unconfirmed_report};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-controller-v1";
 const TARGET_TIMEOUT: Duration = Duration::from_secs(60);
@@ -111,9 +111,18 @@ impl Controller {
                 interrupted_workflow: recover,
                 transport_error: TARGET_LOST.to_owned(),
             };
+            // Snapshot backup evidence using the read-only receipt path. The
+            // interrupted report itself can contain finalizer observations that
+            // are not authenticated backup copies.
+            let verified = self
+                .read_only_report(
+                    self.acknowledged_prefix(workflow.clone()),
+                    Some(TARGET_LOST),
+                )
+                .ok();
             let report = receipt::interrupted(&interrupted)
                 .or_else(|_| self.read_only_report(workflow, Some(TARGET_LOST)))?;
-            return Ok(json!({"report": display_report(report)}));
+            return Ok(json!({"report": display_unconfirmed_report(report, verified.as_ref())}));
         }
         let finished = FinishWorkflow {
             workflow: workflow.clone(),
@@ -128,7 +137,10 @@ impl Controller {
             Ok(report) => {
                 Ok(json!({"report": display_report(report), "completed_workflow": workflow}))
             }
-            Err(_) => Ok(json!({"report": display_report(self.read_only_report(workflow, None)?)})),
+            Err(_) => {
+                let report = self.read_only_report(workflow, None)?;
+                Ok(json!({"report": display_unconfirmed_report(report.clone(), Some(&report))}))
+            }
         }
     }
 
@@ -139,29 +151,19 @@ impl Controller {
         if self.transport.is_some() {
             return Err(invalid());
         }
-        let mut workflow = self.workflow.clone();
+        let workflow = self.acknowledged_prefix(self.workflow.clone());
+        let report = self.read_only_report(workflow, Some(TARGET_LOST))?;
+        Ok(json!({"report": display_unconfirmed_report(report.clone(), Some(&report))}))
+    }
+
+    fn acknowledged_prefix(&self, mut workflow: Progress) -> Progress {
         while workflow.next_harness().is_some() {
             let Ok(next) = receipt::acknowledged_successor(&self.receipt_request(&workflow)) else {
                 break;
             };
             workflow = next;
         }
-        let mut report = self.read_only_report(workflow, Some(TARGET_LOST))?;
-        // The abandoned report includes only backups confirmed by both the
-        // receipt and the file check. A planned directory isn't a backup.
-        let has_backup = report["backups"]
-            .as_array()
-            .is_some_and(|backups| !backups.is_empty());
-        report["possible_backup_dir"] = if has_backup {
-            Value::Null
-        } else {
-            report["backup_dir"].take()
-        };
-        report["outcome_unconfirmed"] = json!(true);
-        report["removed_hook_count"] = Value::Null;
-        report["affected_harness_count"] = Value::Null;
-        report["remaining"] = Value::Null;
-        Ok(json!({"report": display_report(report)}))
+        workflow
     }
 
     fn receipt_request(&self, workflow: &Progress) -> receipt::RecoverWorkflow {
@@ -256,6 +258,11 @@ mod tests {
         assert!(result.get("completed_workflow").is_none());
         let report = &result["report"];
         assert_eq!(report["status"], "partial");
+        assert_eq!(report["outcome_unconfirmed"], true);
+        assert_eq!(report["possible_backup_dir"], Value::Null);
+        for key in ["removed_hook_count", "affected_harness_count", "remaining"] {
+            assert_eq!(report[key], Value::Null);
+        }
         assert_eq!(
             report["harnesses"][1]["adapter_error"],
             "fixture adapter unavailable"
