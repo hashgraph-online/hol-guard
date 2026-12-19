@@ -1,8 +1,8 @@
 use serde_json::{json, Map, Value};
 
 use super::{
-    claude_op, fallback, passthrough_permission_response, question, request, settled, Settled,
-    PERMISSION_PROMPT, PERMISSION_REQUEST, TURN_STOP,
+    claude_op, fallback, passthrough_permission_response, request, PERMISSION_PROMPT,
+    PERMISSION_REQUEST, TURN_STOP,
 };
 
 fn object(value: Value) -> Map<String, Value> {
@@ -202,6 +202,8 @@ fn local_claude_lifecycle_does_not_start_the_library_worker() {
         )
         .unwrap()
     };
+    let approval_question = "HOL Guard intercepted this sensitive action. What should Claude do?";
+    let approval_options = ["Allow once", "Allow during this session", "Keep blocked"];
     let mut notice = build_request("claude_record_notice", Some(&key));
     notice.tool_name = Some("Bash".to_owned());
     notice.payload = Some(json!({
@@ -211,6 +213,9 @@ fn local_claude_lifecycle_does_not_start_the_library_worker() {
         "artifact_hash": "hash",
         "command": "printf hello",
         "reason": "Approval required",
+        "approval_header": "HOL Guard",
+        "approval_question": approval_question,
+        "approval_options": approval_options,
         "saved_at": now,
     }));
     evaluate(&notice).unwrap();
@@ -257,10 +262,13 @@ fn local_claude_lifecycle_does_not_start_the_library_worker() {
         "tool_name": "AskUserQuestion",
         "tool_input": {"questions": [{
             "header": "HOL Guard",
-            "question": "HOL Guard intercepted this sensitive action. What should Claude do?",
-            "options": ["Allow once", "Allow during this session", "Keep blocked"],
+            "question": approval_question,
+            "options": approval_options,
         }]},
-        "tool_response": "Keep blocked",
+        "tool_response": {"answers": {
+            "Which format should Claude use?": "Plain text",
+            (approval_question): "Keep blocked",
+        }},
     }));
     let result = hook.lifecycle("claude-code", "PostToolUse", &answer, expires);
     let next: Value = serde_json::from_str(&vault.get_secret(&control_ref).unwrap()).unwrap();
@@ -417,72 +425,5 @@ fn a_blank_session_and_a_missing_key_are_left_out() {
     assert_eq!(built.integrity_key_b64, None);
 }
 
-#[test]
-fn only_an_ask_user_question_call_is_the_question() {
-    let bash = object(json!({"tool_name": "Bash", "tool_input": {}}));
-    assert_eq!(question(&bash), None);
-    let asked = object(json!({
-        "tool_name": " AskUserQuestion ",
-        "tool_input": {"questions": []},
-        "tool_response": {"answers": {"Allow?": "Allow once"}, "note": "n"},
-    }));
-    let built = question(&asked).unwrap();
-    assert_eq!(built["event"], json!("PostToolUse"));
-    assert_eq!(built["tool_name"], json!(" AskUserQuestion "));
-    assert_eq!(built["tool_response"], json!({"note": "n"}));
-    assert_eq!(built["response_answers"], json!([["Allow?", "Allow once"]]));
-}
-
-#[test]
-fn a_response_without_an_answers_map_has_no_pairs() {
-    let asked = object(json!({"tool_name": "askuserquestion", "tool_response": "done"}));
-    let built = question(&asked).unwrap();
-    assert_eq!(built["tool_response"], json!("done"));
-    assert_eq!(built["tool_input"], Value::Null);
-    assert_eq!(built["response_answers"], Value::Null);
-}
-
-#[test]
-fn answers_to_several_questions_are_left_to_the_review() {
-    let asked = object(json!({
-        "tool_name": "AskUserQuestion",
-        "tool_response": {"answers": {"a": "1", "b": "2"}},
-    }));
-    assert_eq!(question(&asked), None);
-}
-
-#[test]
-fn the_reply_is_read_as_the_python_settlement_read_it() {
-    assert_eq!(settled(&json!({"outcome": "none"})), None);
-    assert_eq!(
-        settled(&json!({"outcome": "unseen"})),
-        Some(Settled::Answered)
-    );
-    assert_eq!(
-        settled(&json!({"outcome": "unanswered"})),
-        Some(Settled::Answered)
-    );
-    assert_eq!(settled(&json!({"outcome": "unseen", "extra": 1})), None);
-    assert_eq!(settled(&json!({"outcome": 1})), None);
-    let save = json!({
-        "outcome": "save",
-        "artifact_id": "a",
-        "pending_artifact_hash": "h",
-        "reason": "r",
-        "source": "s",
-        "plan": {},
-    });
-    let Some(Settled::Save(fields)) = settled(&save) else {
-        panic!("save expected");
-    };
-    assert_eq!(
-        Value::Object(fields),
-        json!({"artifact_id": "a", "pending_artifact_hash": "h", "reason": "r", "source": "s", "plan": {}})
-    );
-    let mut empty = save.clone();
-    empty["reason"] = json!("");
-    assert_eq!(settled(&empty), None);
-    let mut extra = save;
-    extra["more"] = json!(true);
-    assert_eq!(settled(&extra), None);
-}
+#[path = "daemon_edge_hook_lifecycle_question_tests.rs"]
+mod question_tests;
