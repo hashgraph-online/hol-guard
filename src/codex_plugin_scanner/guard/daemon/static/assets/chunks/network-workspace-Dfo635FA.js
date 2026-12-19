@@ -1710,6 +1710,25 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
   ] });
   return { picker, owned, setOwned, choice: page?.agents.find((item) => item.uaid === owned) };
 }
+function useNameSelection(checking) {
+  const nameInput = reactExports.useRef(null);
+  const selection = reactExports.useRef(null);
+  const rememberSelection = reactExports.useCallback(() => {
+    const input = nameInput.current;
+    if (input && !input.readOnly && document.activeElement === input)
+      selection.current = [input.selectionStart ?? 0, input.selectionEnd ?? 0, input.selectionDirection ?? "none"];
+  }, []);
+  reactExports.useEffect(() => {
+    if (checking) return;
+    const range = selection.current;
+    selection.current = null;
+    const input = nameInput.current;
+    if (!range || !input || input.readOnly || document.activeElement !== document.body) return;
+    input.focus();
+    input.setSelectionRange(...range);
+  }, [checking]);
+  return { nameInput, rememberSelection };
+}
 function useRegistrationName() {
   const [manual, setManual] = reactExports.useState("");
   const [page, setPage] = reactExports.useState();
@@ -2059,6 +2078,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
     window.addEventListener("blur", invalidate);
     return () => window.removeEventListener("blur", invalidate);
   }, [saved]);
+  const { nameInput, rememberSelection } = useNameSelection(checking);
   reactExports.useEffect(() => {
     if (connected) return;
     const recheck = () => {
@@ -2069,13 +2089,14 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
         return;
       }
       enrollmentVersion++;
+      rememberSelection();
       setRuntime(void 0);
       setChecking(true);
       setRefresh((value) => value + 1);
     };
     window.addEventListener("focus", recheck);
     return () => window.removeEventListener("focus", recheck);
-  }, [saved, connected, checking, locked, needsConsent]);
+  }, [saved, connected, checking, locked, needsConsent, rememberSelection]);
   function reload() {
     clearLookup();
     setChecking(true);
@@ -2352,6 +2373,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
                   /* @__PURE__ */ jsxRuntimeExports.jsx(
                     "input",
                     {
+                      ref: nameInput,
                       className: field,
                       maxLength: 120,
                       readOnly: !!profileScope,
@@ -3103,7 +3125,7 @@ function readNetworkJoinRequest(text) {
     return null;
   }
 }
-function NetworkRelayConnect({ onConnected }) {
+function NetworkRelayConnect({ onConnected, onPending }) {
   const id = reactExports.useId();
   const [code2, setCode] = reactExports.useState("");
   const [pending, setPending] = reactExports.useState(false);
@@ -3113,6 +3135,7 @@ function NetworkRelayConnect({ onConnected }) {
     if (!valid || pending) return;
     const submitted = code2.trim();
     setPending(true);
+    onPending?.(true);
     setCode("");
     setResult(void 0);
     try {
@@ -3126,6 +3149,7 @@ function NetworkRelayConnect({ onConnected }) {
       setResult({ text: "Guard couldn’t connect to the relay. Check your connection and get a fresh pairing code, or continue manually.", failed: true });
     } finally {
       setPending(false);
+      onPending?.(false);
     }
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4 text-sm text-brand-dark", children: [
@@ -3169,6 +3193,7 @@ function useExpired(deadline) {
 function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
   const [request, setRequest] = reactExports.useState(null);
   const [connectedAddress, setConnectedAddress] = reactExports.useState();
+  const [connecting, setConnecting] = reactExports.useState(false);
   const [inviteText, setInviteText] = reactExports.useState("");
   const [confirmed, setConfirmed] = reactExports.useState(false);
   const [pending, setPending] = reactExports.useState(null);
@@ -3179,13 +3204,14 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
     setProfilePending(saving);
     if (saving) setConfirmed(false);
   }, []);
-  const busy = !!pending || profilePending;
+  const busy = !!pending || profilePending || connecting;
   const [error, setError] = reactExports.useState("");
   const invite = inviteText ? readInvite(inviteText) : null;
   const expiresAt = invite ? Date.parse(invite.expires_at) : NaN;
   const expired = useExpired(expiresAt);
   const [hasInvite, setHasInvite] = reactExports.useState(false);
-  const relayAddress = connectedAddress ?? request?.relay_uaid;
+  const relayAddress = request?.relay_uaid ?? connectedAddress;
+  const requestHint = request && relayAddress && !request.relay_uaid ? "Your join request changed. Share the updated request privately and compare the new code with the owner." : "Send your request privately to the owner. Open their reply here, on this device.";
   async function checkInvite() {
     if (!request || !relayAddress || busy || inviteText) return;
     setPending("check");
@@ -3213,7 +3239,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
     setError("");
     try {
       const reply = await createAgentNetworkJoinRequest();
-      setRequest({ key_package: reply.key_package, relay_uaid: reply.relay_uaid });
+      setRequest({ key_package: reply.key_package, relay_uaid: reply.relay_uaid ?? connectedAddress });
     } catch {
       setError("Guard could not create a join request. Try again.");
     } finally {
@@ -3244,23 +3270,24 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 space-y-5", children: [
     !hasInvite && !received && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": "network-request-title", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "network-request-title", className: labelClass, children: request ? "Waiting for the owner" : "Ask the owner for an invite for this device" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "my-2 text-sm text-slate-700", children: "Send your request privately to the owner. Open their reply here, on this device." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "my-2 text-sm text-slate-700", children: requestHint }),
       request ? /* @__PURE__ */ jsxRuntimeExports.jsx(
         CopyValue,
         {
           id: "network-join-request",
           label: "Join request",
           value: relayAddress ? JSON.stringify({ key_package: request.key_package, relay_uaid: relayAddress }) : request.key_package
-        }
-      ) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: pending !== null, onClick: () => void requestInvite(), children: pending === "request" ? "Creating request…" : "Create join request" }),
+        },
+        relayAddress
+      ) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy, onClick: () => void requestInvite(), children: pending === "request" ? "Creating request…" : "Create join request" }),
       request && !invite && /* @__PURE__ */ jsxRuntimeExports.jsx(RequestCheck, { request: { key_package: request.key_package, relay_uaid: relayAddress } }),
-      !busy && !invite && !relayAddress && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkRelayConnect, { onConnected: setConnectedAddress }),
+      !pending && !profilePending && !invite && !relayAddress && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkRelayConnect, { onConnected: setConnectedAddress, onPending: setConnecting }),
       request && relayAddress ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4 text-sm text-brand-dark", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium", children: "Share a manual join request" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-join-request-manual", label: "Manual join request", value: request.key_package }),
         !invite && /* @__PURE__ */ jsxRuntimeExports.jsx(RequestCheck, { request: { key_package: request.key_package } })
       ] }) : null,
-      !request && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: !!pending, onClick: () => setHasInvite(true), children: "I already have an invite" })
+      !request && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => setHasInvite(true), children: "I already have an invite" })
     ] }),
     (request || hasInvite) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "border-t border-brand-dark/15 pt-5", "aria-label": "Check the owner’s invite", children: [
       request && relayAddress && !inviteText && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-4", children: [

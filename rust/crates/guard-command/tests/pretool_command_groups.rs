@@ -389,7 +389,8 @@ fn a_descriptor_sink_inside_a_group_reads_as_written() {
             // `>& out` is the older spelling of `&> out`, judged as that write.
             ("(cat package.json >& out) && ls", true),
             ("(cat package.json >& ~/out) && ls", false),
-            ("(cat package.json 2>/dev/null </dev/null) && ls", false),
+            // An empty standard input opens no file either.
+            ("(cat package.json 2>/dev/null </dev/null) && ls", true),
             // A sink after the group opens no file either. The blanked text
             // hands it to the last command only, which changes where output
             // goes and nothing the list inside can run.
@@ -408,8 +409,9 @@ fn a_descriptor_sink_inside_a_group_reads_as_written() {
             ("(cat package.json) >&1} && ls", false),
             ("(cat package.json) 2>&1 | cat", false),
             ("(cat package.json) 2>&1 & ls", false),
-            ("(cat package.json) </dev/null && ls", false),
+            ("(cat package.json) </dev/null && ls", true),
             // The list inside still decides.
+            ("(cat .env </dev/null) && ls", false),
             ("(cat .env 2>/dev/null) && ls", false),
             ("(cat .env) 2>&1 && ls", false),
             ("(cat package.json 2>/dev/null; rm package.json) && ls", false),

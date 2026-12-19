@@ -11,6 +11,7 @@ from pathlib import Path
 from ..integrations.cisco_skill_scanner import (
     CiscoIntegrationStatus,
     CiscoSkillScanSummary,
+    _build_unavailable_summary,
     run_cisco_skill_scan,
 )
 from ..models import SEVERITY_ORDER, CheckResult, Finding, ScanOptions, Severity, max_severity
@@ -23,6 +24,7 @@ from ..path_support import (
 )
 from ..skill_frontmatter import resolve_skill_files
 from .manifest import load_manifest
+from .manifest_support import codex_skill_path
 from .skill_command_urls import CommandUrlPattern
 from .skill_curl_context import read_only_curl_spans
 from .skill_disclosure import review_skill_prose
@@ -100,11 +102,12 @@ def _availability_check(summary: CiscoSkillScanSummary, mode: str) -> CheckResul
         )
 
     findings = ()
-    if mode == "on":
+    # An optional analyzer may be absent, but a failed attempt is a coverage gap.
+    if mode == "on" or summary.status in (CiscoIntegrationStatus.FAILED, CiscoIntegrationStatus.TIMED_OUT):
         if summary.status == CiscoIntegrationStatus.TIMED_OUT:
             recovery = "Check the time limit and available resources for the full skill scan."
         elif summary.status == CiscoIntegrationStatus.FAILED:
-            recovery = "Review the analyzer error locally and check that the skill files are readable."
+            recovery = "Check for symbolic links and unreadable skill files, then review the analyzer error locally."
         else:
             recovery = (
                 "Install the hol-guard[cisco] extra from a trusted source in the scanner environment. "
@@ -128,6 +131,7 @@ def _availability_check(summary: CiscoSkillScanSummary, mode: str) -> CheckResul
             max_points=3,
             message=summary.message,
             findings=findings,
+            completed=False,
         )
 
     return CheckResult(
@@ -405,11 +409,13 @@ def resolve_skill_security_context(
             skip_message="plugin.json is unavailable; skill security checks skipped.",
         )
 
-    skills_path_value = manifest.get("skills") if manifest is not None else skills_path
+    skills_path_value = codex_skill_path(plugin_dir, manifest.get("skills")) if manifest is not None else skills_path
     if not isinstance(skills_path_value, str) or not skills_path_value.strip():
         return SkillSecurityContext(summary=None, skills_dir=None, skip_message="No skills declared in plugin.json.")
 
-    if not is_safe_relative_path(plugin_dir, skills_path_value):
+    if not is_safe_relative_path(plugin_dir, skills_path_value) or (plugin_dir / skills_path_value).is_symlink():
+        if scan_options.cisco_skill_scan != "off":
+            return _unsafe_skill_context()
         return SkillSecurityContext(
             summary=None,
             skills_dir=None,
@@ -425,6 +431,8 @@ def resolve_skill_security_context(
         )
     safe_skill_files, unsafe_entries_detected = resolve_skill_files(plugin_dir, skills_dir)
     if unsafe_entries_detected:
+        if scan_options.cisco_skill_scan != "off":
+            return _unsafe_skill_context()
         return SkillSecurityContext(
             summary=None,
             skills_dir=None,
@@ -445,6 +453,15 @@ def resolve_skill_security_context(
             policy_name=scan_options.cisco_policy,
             report_root=plugin_dir,
         ),
+    )
+
+
+def _unsafe_skill_context() -> SkillSecurityContext:
+    return SkillSecurityContext(
+        summary=_build_unavailable_summary(
+            "Skill files must be inside the plugin without symbolic links.",
+            status=CiscoIntegrationStatus.FAILED,
+        )
     )
 
 

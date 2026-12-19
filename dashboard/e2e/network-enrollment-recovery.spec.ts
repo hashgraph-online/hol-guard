@@ -191,6 +191,33 @@ for (const focus of [true, false]) test(`pairing recovers a stored connection on
   expect(pairs).toBe(1);
 });
 
+test("returning to Guard keeps the editing position in a manual agent name", async ({ page }) => {
+  const { openTab, calls } = await openNetwork(page);
+  await openTab("Agents");
+  const name = page.getByLabel("Agent name", { exact: true });
+  await name.fill("My agent");
+  await name.evaluate((input: HTMLInputElement) => input.setSelectionRange(3, 3));
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/v1/swarm", async route => {
+    await pending;
+    await route.fallback();
+  });
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  try {
+    await expect(name).toBeHidden();
+  } finally {
+    release();
+  }
+  await expect(name).toBeFocused();
+  await page.keyboard.type("local ");
+  await expect(name).toHaveValue("My local agent");
+  expect(calls).toEqual([]);
+});
+
 test("a failed focus refresh hides the draft until status returns and recovery follows status", async ({ page }) => {
   const { openTab } = await openNetwork(page);
   await openTab("Agents");

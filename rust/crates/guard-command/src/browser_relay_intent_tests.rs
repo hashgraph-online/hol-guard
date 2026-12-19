@@ -124,3 +124,38 @@ fn relayed_risk_facts_name_the_destination_and_a_shared_profile() {
     .unwrap();
     assert!(cookies.sensitive_surface);
 }
+
+/// A relayed navigation's address sits inside `params`, so the special-address and script checks
+/// read the parsed destination as well as top-level arguments.
+#[test]
+fn a_relayed_special_address_adds_its_categories() {
+    let artifact = artifact(RELAY_SERVER_NAME, RELAY_TOOL, None);
+    for (url, category) in [
+        (
+            "data:text/html,<p>x</p>",
+            crate::browser_address::SPECIAL_ADDRESS_CATEGORY,
+        ),
+        (
+            "chrome://settings/",
+            crate::browser_address::SPECIAL_ADDRESS_CATEGORY,
+        ),
+        ("javascript:void(0)", "browser_privileged"),
+    ] {
+        let arguments = json!({"method": "Page.navigate", "params": {"url": url}});
+        let categories =
+            crate::mcp_tool_risk::evaluate_tool_risk(&artifact, &arguments).expect("evaluates");
+        assert!(
+            categories.iter().any(|name| name == category),
+            "{url}: {categories:?}"
+        );
+    }
+    let arguments =
+        json!({"method": "Page.navigate", "params": {"url": "https://docs.example.test/"}});
+    let categories = crate::mcp_tool_risk::evaluate_tool_risk(&artifact, &arguments).unwrap();
+    assert!(
+        !categories
+            .iter()
+            .any(|name| name == crate::browser_address::SPECIAL_ADDRESS_CATEGORY),
+        "{categories:?}"
+    );
+}

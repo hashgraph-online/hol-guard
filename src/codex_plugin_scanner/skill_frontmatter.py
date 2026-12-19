@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Hashable
 from pathlib import Path
@@ -79,13 +80,37 @@ class _VerificationLoader(_StandaloneLoader):
     require_string_keys = True
 
 
-def resolve_skill_files(root: Path, skills_dir: Path) -> tuple[tuple[Path, ...], bool]:
+def has_unsafe_skill_entries(skills_dir: Path) -> bool:
+    """Detect links and unreadable subtrees omitted by recursive glob."""
+
+    def propagate(error: OSError) -> None:
+        raise error
+
+    try:
+        for parent, directories, files in os.walk(skills_dir, onerror=propagate, followlinks=False):
+            if any((Path(parent) / name).is_symlink() for name in directories):
+                return True
+            for name in files:
+                entry = Path(parent) / name
+                if entry.is_symlink() and not entry.exists():
+                    return True
+    except OSError:
+        return True
+    return False
+
+
+def resolve_skill_files(root: Path, skills_dir: Path, *, portable: bool = False) -> tuple[tuple[Path, ...], bool]:
     """List in-root skill files and report entries that resolve outside the package."""
-    if not resolves_within_root(root, skills_dir, require_exists=True):
+    if skills_dir.is_symlink() or not resolves_within_root(root, skills_dir, require_exists=True):
         return (), True
     safe_files: list[Path] = []
-    unsafe_entries_detected = False
+    unsafe_entries_detected = has_unsafe_skill_entries(skills_dir)
     for skill_path in sorted(skills_dir.glob("**/SKILL.md")):
+        if skill_path.is_symlink():
+            # A portable alias does not own its independent in-package target.
+            if not portable or not resolves_within_root(root, skill_path, require_exists=True):
+                unsafe_entries_detected = True
+            continue
         if not skill_path.is_file():
             continue
         if resolves_within_root(root, skill_path, require_exists=True):

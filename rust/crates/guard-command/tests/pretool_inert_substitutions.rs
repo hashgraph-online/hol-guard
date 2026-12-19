@@ -343,3 +343,78 @@ fn looked_up_ids_reach_every_github_read_as_a_typed_id_does() {
         assert_ne!(result.minimum_action, "allow", "{command}");
     }
 }
+
+#[test]
+fn a_looked_up_value_narrows_a_read_as_a_typed_one_does() {
+    let (root, _cleanup) = workspace("read-values");
+    let controls = git_github_controls("default", "default");
+    for command in [
+        "gh run list --branch \"$(git branch --show-current)\" --limit 3",
+        "branch=$(git branch --show-current); gh run list --branch \"$branch\" --limit 3",
+        "sha=$(git rev-parse HEAD); gh run list --commit \"$sha\" --limit 3",
+        "gh pr list --head $(git branch --show-current) --json number",
+        "gh pr view \"$(git rev-parse HEAD)\" --json state",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_eq!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason
+        );
+    }
+    // Deciding on the typed form is what decides the looked-up one.
+    for (looked_up, typed) in [
+        (
+            "who=$(git config user.name); git log --author \"$who\" --oneline -3",
+            "git config user.name; git log --author example --oneline -3",
+        ),
+        (
+            "n=$(git rev-list --count HEAD); git log --oneline -n \"$n\"",
+            "git rev-list --count HEAD; git log --oneline -n 12",
+        ),
+        (
+            "git log --oneline origin/$(git branch --show-current)..HEAD",
+            "git log --oneline origin/topic..HEAD",
+        ),
+    ] {
+        let expected = evaluate(&root, &controls, typed);
+        let result = evaluate(&root, &controls, looked_up);
+        assert_ne!(result.reason_code, EVALUATION_FAILED, "{looked_up}");
+        assert_eq!(
+            (&result.minimum_action, &result.reason_code),
+            (&expected.minimum_action, &expected.reason_code),
+            "{looked_up}"
+        );
+    }
+    for command in [
+        "gh run list --branch \"$(cat .env)\"",
+        "git log --grep \"$(cat ~/.ssh/id_rsa)\"",
+        "gh pr merge $(git branch --show-current) --admin",
+        "git push --force origin $(git branch --show-current)",
+        "git log --author --grep \"$(echo --output=notes.md)\"",
+        "git log \"$(echo --output=notes.md)\"",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_ne!(result.minimum_action, "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_looked_up_value_that_could_spell_more_stays_reviewed() {
+    let (root, _cleanup) = workspace("read-values-spelled");
+    let controls = git_github_controls("default", "default");
+    for command in [
+        // A branch may be named `--web`, which `gh pr view` reads as an option.
+        "gh pr view \"$(git branch --show-current)\" --web",
+        "gh pr checks $(git branch --show-current)",
+        "branch=$(git branch --show-current); gh pr diff \"$branch\"",
+        // A count for each line becomes several words, the second a file.
+        "head -n $(awk '{print int($1)}' counts.txt) README.md",
+        "git log --oneline -n $(awk '{print int($1)}' counts.txt)",
+        // Errors passed on to standard output are not a count.
+        "head -n $(grep -c ok missing.log 2>&1 | tr -d ' ') README.md",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_ne!(result.minimum_action, "allow", "{command}");
+    }
+}
