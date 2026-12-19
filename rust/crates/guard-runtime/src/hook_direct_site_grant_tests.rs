@@ -152,6 +152,37 @@ fn a_site_grant_answers_a_hook_review_on_its_site() {
 
 #[cfg(unix)]
 #[test]
+fn a_grant_saved_on_another_route_answers_this_agents_hook_review() {
+    let (path, connection) = local_store("site-grant-route");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let bound = binding();
+    let result = review(BROWSER_REVIEW_CODE);
+    let call = Call {
+        payload: navigation("https://docs.example.test/guide/getting-started"),
+        home,
+        workspace: super::super::tests::workspace("site-grant-route"),
+    };
+    let wanted = selectors(&context(&call, &bound), &result);
+    let own = session_site(&wanted);
+    // The same session and site, filed under the driver identity of another route.
+    let (driver, _) = own["browser-grant:v2:".len()..].split_once(':').unwrap();
+    let relayed = own.replace(driver, &"f".repeat(driver.len()));
+    assert!(!wanted.grant.contains(&relayed));
+    save_grant(&connection, &relayed.replace(":site:", ":category:"));
+    assert_eq!(
+        answer(&context(&call, &bound), &connection, &result, &wanted).unwrap(),
+        None,
+        "another site part is another grant"
+    );
+    save_grant(&connection, &relayed);
+    let answered = answer(&context(&call, &bound), &connection, &result, &wanted)
+        .unwrap()
+        .expect("the other route's grant answers the review");
+    assert_eq!(answered["approval_reuse_status"], json!("accepted"));
+}
+
+#[cfg(unix)]
+#[test]
 fn another_harness_session_is_not_covered_by_the_grant() {
     let (path, connection) = local_store("site-grant-session");
     let home = path.parent().unwrap().to_str().unwrap().to_owned();

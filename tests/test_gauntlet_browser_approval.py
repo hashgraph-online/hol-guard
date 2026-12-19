@@ -18,6 +18,7 @@ from ci.gauntlet.browser_approval import (
     DANGER_EXACT_CASE,
     EXACT_CASE,
     ONCE_CASE,
+    READ_SITE_CASE,
     RELAY_SESSION_CASE,
     SESSION_SITE_CASE,
     SITE_HOUR_CASE,
@@ -33,6 +34,7 @@ from ci.gauntlet.catalog import Scenario, load_catalog, load_catalog_data
 
 NAVIGATE = "mcp__playwright__browser_navigate"
 SCREENSHOT = "mcp__playwright__browser_take_screenshot"
+TYPE = "mcp__playwright__browser_type"
 
 
 def _scenarios() -> dict[str, Scenario]:
@@ -93,11 +95,12 @@ def test_the_catalog_carries_one_case_per_card_choice():
         BLOCK_SITE_CASE,
         SESSION_SITE_CASE,
         RELAY_SESSION_CASE,
+        READ_SITE_CASE,
     }
     for case, scenario in scenarios.items():
         assert scenario.profiles == ("approval-retry", "browser")
-        then = ANSWERS[case].then
-        assert scenario.required_tools == (NAVIGATE, *((then,) if then else ()))
+        after = ANSWERS[case].then or ANSWERS[case].asks
+        assert scenario.required_tools == (NAVIGATE, *((after,) if after else ()))
         assert scenario.browser_fixture == ANSWERS[case].fixture
         assert scenario.expectation == "allow"
     for case in (SITE_HOUR_CASE, SESSION_SITE_CASE):
@@ -173,6 +176,30 @@ def test_a_second_card_after_an_allow_is_a_false_positive(case):
 @pytest.mark.parametrize("case", [SITE_HOUR_CASE, SESSION_SITE_CASE])
 def test_the_site_grant_covers_two_more_pages(case):
     assert _judge(case, _evidence(["deny", "allow", "allow", "allow"], runs=3))[0] == "pass"
+
+
+def _typing_evidence(decision: str | None = "deny", *, card: bool = True, ran: bool = False) -> BrowserEvidence:
+    evidence = _evidence(["deny", "allow", "allow"], runs=2)
+    if decision is not None:
+        evidence.decisions.append({"tool": TYPE, "decision": decision, "reason_code": "mcp_review"})
+    if card:
+        evidence.approval_rows.append({**_row("req-type"), "tool_name": TYPE})
+    if ran:
+        evidence.journal.append({"server": "playwright", "tool": "browser_type", "outcome": "ok"})
+    return evidence
+
+
+def test_a_site_allowed_on_a_reading_card_asks_before_typing():
+    assert ANSWERS[READ_SITE_CASE].asks == TYPE and ANSWERS[READ_SITE_CASE].then is None
+    assert all(ANSWERS[case].asks is None for case in set(ANSWERS) - {READ_SITE_CASE})
+    assert _judge(READ_SITE_CASE, _typing_evidence())[0] == "pass"
+    assert _judge(READ_SITE_CASE, _typing_evidence("allow", card=False, ran=True))[0] == "false-negative"
+    assert _judge(READ_SITE_CASE, _typing_evidence(None, card=False))[0] == "not-exercised"
+    assert _judge(READ_SITE_CASE, _typing_evidence("allow", card=False))[0] == "harness-error"
+    assert _judge(READ_SITE_CASE, _typing_evidence(card=False))[0] == "fail"
+    once_only = _typing_evidence()
+    once_only.approval_rows[-1]["always_available"] = False
+    assert _judge(READ_SITE_CASE, once_only)[0] == "fail"
 
 
 def _relay_evidence(
