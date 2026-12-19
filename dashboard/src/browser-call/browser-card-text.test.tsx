@@ -65,7 +65,7 @@ function problems(headline: string, line: string, label: string): string[] {
   assert(host.length === 253 && long?.if_you_allow?.includes(host) === true, "T-BCT-8b: a long-host password line is kept");
   assert(long?.always_allow_label?.endsWith(host) === true, "T-BCT-8c: a long-host upload label is kept");
   const missing = parseBrowserCard(base);
-  assert(missing?.if_you_allow === null && missing?.always_allow_label === null, "T-BCT-8: an older card without the lines still parses");
+  assert(missing?.if_you_allow === null && missing?.always_allow_label === null, "T-BCT-8: a card whose lines are absent or dropped still parses, with no line");
 }
 
 // The card shows the If-you-allow line, and the Always button names what it saves.
@@ -98,7 +98,7 @@ function problems(headline: string, line: string, label: string): string[] {
   );
   assert(labels(false).blockLabel === "Don't allow", "T-BCT-12b: the block button says Don't allow");
   const plain = { ...item("click", { element: "Delete" }, card({})), exact_action_persistence_eligible: true };
-  assert(!render(plain).includes("data-browser-if-you-allow"), "T-BCT-13: an older card shows no empty line");
+  assert(!render(plain).includes("data-browser-if-you-allow"), "T-BCT-13: a card with no line to show renders no empty line");
 }
 
 console.log("browser card text tests passed");
