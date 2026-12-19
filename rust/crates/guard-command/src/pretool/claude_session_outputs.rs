@@ -157,7 +157,9 @@ pub(in crate::pretool) fn own_output_folder(target: &str, home_dir: Option<&str>
     // The spelling must already be the folder's own: no link, no `..`, no
     // expansion left to the shell. Only letters, digits and plain path
     // punctuation pass, so no brace list, glob, quote, escape, substitution
-    // or word split can turn the shell's root into another folder.
+    // or word split can turn the shell's root into another folder. The same
+    // check serves the Grep tool, whose root no shell expands, so a folder
+    // under a path with a space, `~` or `%` keeps its review on both routes.
     let folder = Path::new(target.strip_suffix('/').unwrap_or(target));
     if !folder.is_absolute()
         || !target.chars().all(|c| {
