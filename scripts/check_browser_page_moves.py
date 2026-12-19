@@ -204,6 +204,9 @@ def element_ref(snapshot: str, name: str) -> str:
 
 # The JSON-RPC error code Guard answers a call with when it stops or holds it.
 _GUARD_STOPPED = -32001
+# Enforce mode stops a dangerous browser tool outright; asking for a review instead is what lets
+# the check approve the site and see the page reach it, as the Gauntlet browser cases do.
+REVIEW = '[risk_actions]\nmcp_dangerous_tool = "review"\n'
 
 
 class Browser:
@@ -300,7 +303,10 @@ def serving() -> Iterator[Sites]:
 
 
 def run(python: Path) -> dict[str, object]:
-    with serving() as sites, guarded_session(python, "npx", PLAYWRIGHT, watch=False) as (session, stderr):
+    with (
+        serving() as sites,
+        guarded_session(python, "npx", PLAYWRIGHT, watch=False, guard_config=REVIEW) as (session, stderr),
+    ):
         root = stderr.parent
         homes = ["--home", str(root / "home"), "--guard-home", str(root / "guard-home")]
         reviews = Reviews(python.parent / "hol-guard", clean_env(python, root / "home"), homes)

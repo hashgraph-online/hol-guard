@@ -77,8 +77,13 @@ DRIVERS = (
 
 
 @contextlib.contextmanager
-def guarded_session(python: Path, command: str, package: str, *, watch: bool) -> Iterator[tuple[_ProxySession, Path]]:
-    """A Guard-wrapped session of ``<command> -y <package> --isolated`` in a throwaway home."""
+def guarded_session(
+    python: Path, command: str, package: str, *, watch: bool, guard_config: str = ""
+) -> Iterator[tuple[_ProxySession, Path]]:
+    """A Guard-wrapped session of ``<command> -y <package> --isolated`` in a throwaway home.
+
+    ``guard_config`` is written as the Guard home's ``config.toml`` when ``watch`` is off.
+    """
 
     cli = python.parent / "hol-guard"
     with tempfile.TemporaryDirectory(prefix="browser-relay-", ignore_cleanup_errors=True) as scratch:
@@ -86,8 +91,8 @@ def guarded_session(python: Path, command: str, package: str, *, watch: bool) ->
         home, guard_home, workspace = root / "home", root / "guard-home", root / "workspace"
         for directory in (home, guard_home, workspace / ".codex"):
             directory.mkdir(parents=True)
-        if watch:
-            (guard_home / "config.toml").write_text(WATCH, encoding="utf-8")
+        if watch or guard_config:
+            (guard_home / "config.toml").write_text(WATCH if watch else guard_config, encoding="utf-8")
         (workspace / ".codex" / "config.toml").write_text(
             f"[mcp_servers.canary]\ncommand = {json.dumps(command)}\n"
             f'args = ["-y", {json.dumps(package)}, "--isolated"]\n',
