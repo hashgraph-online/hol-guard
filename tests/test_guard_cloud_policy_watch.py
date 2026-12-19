@@ -20,7 +20,7 @@ def run(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(watch, "command_queue_oauth_target", lambda _: ("device", "workspace"))
     monkeypatch.setattr(watch, "_resolve_guard_sync_auth_context", lambda _: {"auth": "local"})
 
-    def execute(*responses):
+    def execute(*responses, record=None):
         delays, requests, wakes = [], [], []
 
         def request(auth, **options):
@@ -40,7 +40,7 @@ def run(monkeypatch, tmp_path: Path):
         stop = SimpleNamespace(wait=wait, is_set=lambda: False)
         unregister = register_cloud_policy_wake(str(tmp_path.resolve()), wake.set)
         try:
-            watch.watch_unleased_policy(store, wake, stop)
+            watch.watch_unleased_policy(store, wake, stop, record or pytest.fail)
         finally:
             unregister()
         return delays, requests, wakes
@@ -67,6 +67,7 @@ def test_first_live_revision_covers_startup_race(run):
 
 
 def test_offline_and_invalid_responses_keep_cursor(run):
+    errors = []
     delays, requests, wakes = run(
         {"policyRevision": None},
         OSError(),
@@ -76,10 +77,28 @@ def test_offline_and_invalid_responses_keep_cursor(run):
         OSError(),
         OSError(),
         {"policyRevision": "v3"},
+        record=errors.append,
     )
+    assert errors == ["policy_watch_failed"]
     assert delays == [3, 2, 5, 10, 20, 40, 60, 60, 2]
     assert requests[-1]["payload"]["previous"] is None
     assert wakes == [8]
+
+
+def test_recovery_rearms_redacted_warning(run):
+    errors = []
+    run(OSError("private"), {}, {"policyRevision": None}, OSError("private"), record=errors.append)
+    assert errors == ["policy_watch_failed", "policy_watch_failed"]
+
+
+def test_unpaired_devices_do_not_report_outages(run, monkeypatch):
+    def unpaired(_):
+        raise watch.GuardSyncNotConfiguredError("local")
+
+    monkeypatch.setattr(watch, "command_queue_oauth_target", unpaired)
+    delays, requests, wakes = run({}, {})
+    assert delays == [3, 5, 5]
+    assert requests == wakes == []
 
 
 def test_active_lease_skips_transport(run, monkeypatch):

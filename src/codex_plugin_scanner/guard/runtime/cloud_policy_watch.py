@@ -3,28 +3,33 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from .cloud_policy_revision import cloud_policy_store_key, observe_cloud_policy_revision
 from .command_queue import command_queue_should_poll
 from .command_queue_authority import command_queue_oauth_target
 from .command_queue_http import request_json
-from .runner import _resolve_guard_sync_auth_context
+from .runner import GuardSyncNotConfiguredError, _resolve_guard_sync_auth_context
 
 if TYPE_CHECKING:
     from ..store import GuardStore
 
 
-def watch_unleased_policy(store: GuardStore, wake: threading.Event, stop: threading.Event) -> None:
+def watch_unleased_policy(
+    store: GuardStore, wake: threading.Event, stop: threading.Event, record: Callable[[str], None]
+) -> None:
     """The native transport only reads a hint. Signed sync owns all policy changes."""
     target = None
     cursor: dict[str, object] = {}
     delay = 3
+    reported = False
     while not stop.wait(delay):
         try:
             if command_queue_should_poll(store):
                 # The active lease already carries revision hints.
                 cursor.clear()
+                reported = False
                 delay = 5
                 continue
             binding = command_queue_oauth_target(store)
@@ -56,7 +61,16 @@ def watch_unleased_policy(store: GuardStore, wake: threading.Event, stop: thread
                 # Cover activation between startup sync and the baseline response.
                 wake.set()
             cursor["previous"] = revision
+            reported = False
             delay = 2
+        except GuardSyncNotConfiguredError:
+            # A local-only device has no revision to follow.
+            cursor.clear()
+            reported = False
+            delay = 5
         except Exception:
-            # Disconnected, offline or an older server. Periodic sync remains independent.
+            # Report once per outage. Never include the exception or response body.
+            if not reported and not stop.is_set():
+                record("policy_watch_failed")
+                reported = True
             delay = min(60, max(5, delay * 2))
