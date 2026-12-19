@@ -280,6 +280,8 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
                 "BZIP2",
                 "XZ_OPT",
                 "XZ_DEFAULTS",
+                "UNZIP",
+                "UNZIPOPT",
             }
         ):
             patch.delenv(name)

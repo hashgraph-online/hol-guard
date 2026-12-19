@@ -112,6 +112,11 @@ fn walk(source: &mut dyn Source, wanted: &[&str]) -> Option<Vec<bool>> {
         if header.iter().all(|&byte| byte == 0) {
             return Some(found);
         }
+        // tar skips a header whose checksum does not match and reads on.
+        // Trusting that header's size can hide the entry tar goes on to print.
+        if !checksum_ok(&header) {
+            return None;
+        }
         // A pax `size` record replaces the size field of the entry that follows.
         // GNU tar otherwise ignores that field for a hard link, a symlink, a
         // directory, a device or a fifo, and reads the next header at once.
@@ -131,6 +136,12 @@ fn walk(source: &mut dyn Source, wanted: &[&str]) -> Option<Vec<bool>> {
             None if !carries_payload(kind) => 0,
             None => octal(&header[124..136])?,
         };
+        // GNU tar 1.35 ignores a symlink, device or fifo size, and an older
+        // tar skips that many bytes. A nonzero size can therefore hide the
+        // next header from one reader and not the other.
+        if matches!(kind, b'2' | b'3' | b'4' | b'6') && size != 0 {
+            return None;
+        }
         let padded = size.checked_add(BLOCK as u64 - 1)? / BLOCK as u64 * BLOCK as u64;
         match kind {
             b'L' | b'x' => {
@@ -173,10 +184,30 @@ fn walk(source: &mut dyn Source, wanted: &[&str]) -> Option<Vec<bool>> {
     None
 }
 
-/// Whether tar stores a payload after this header. A hard link, symlink,
-/// directory, device or fifo carries none, whatever its size field says.
+/// Whether tar stores a payload after this header. GNU tar ignores the size
+/// field of a hard link and of a directory, and reads the next header at once.
 fn carries_payload(kind: u8) -> bool {
-    !matches!(kind, b'1' | b'2' | b'3' | b'4' | b'5' | b'6')
+    !matches!(kind, b'1' | b'5')
+}
+
+/// Whether the stored checksum matches the header. The checksum field counts
+/// as spaces. POSIX sums unsigned bytes; GNU tar also accepts a signed sum.
+fn checksum_ok(header: &[u8; BLOCK]) -> bool {
+    let Some(stored) = octal(&header[148..156]) else {
+        return false;
+    };
+    let mut unsigned = 0_u64;
+    let mut signed = 0_i64;
+    for (index, &byte) in header.iter().enumerate() {
+        let value = if (148..156).contains(&index) {
+            b' '
+        } else {
+            byte
+        };
+        unsigned += u64::from(value);
+        signed += i64::from(value as i8);
+    }
+    stored == unsigned || u64::try_from(signed).is_ok_and(|sum| stored == sum)
 }
 
 /// Entry types whose framing this walk follows. GNU sparse `S` and any

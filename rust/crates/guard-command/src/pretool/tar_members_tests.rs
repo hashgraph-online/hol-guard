@@ -6,7 +6,14 @@ fn header(name: &str, size: usize, kind: u8) -> [u8; 512] {
     header[124..135].copy_from_slice(format!("{size:011o}").as_bytes());
     header[156] = kind;
     header[257..263].copy_from_slice(b"ustar\0");
+    seal(&mut header);
     header
+}
+
+fn seal(header: &mut [u8; 512]) {
+    header[148..156].copy_from_slice(b"        ");
+    let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+    header[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
 }
 
 fn archive(entries: &[(&str, &[u8], u8)]) -> Vec<u8> {
@@ -94,8 +101,32 @@ fn a_size_tar_ignores_does_not_hide_the_next_header() {
         // header at once, so `a/secret` is still stored below `a`.
         let link = 1024;
         packed[link + 124..link + 135].copy_from_slice(b"00000002000");
+        seal((&mut packed[link..link + 512]).try_into().unwrap());
         assert!(!holds_only_files(&packed, &["a"]), "{kind}");
     }
+}
+
+#[test]
+fn a_bad_checksum_or_a_nonzero_symlink_size_is_not_proven() {
+    let mut bad = archive(&[("pkg", b"PUBLIC\n", b'0'), ("pkg/.env", b"SECRET\n", b'0')]);
+    // The first header claims a size that would skip `pkg/.env`, and its
+    // checksum does not match. tar skips that header and prints `pkg/.env`.
+    bad[124..135].copy_from_slice(b"00000002000");
+    bad[148..156].copy_from_slice(b"000000\0 ");
+    assert!(!holds_only_files(&bad, &["pkg"]));
+    assert!(!holds_only_files(&gzip(&bad), &["pkg"]));
+
+    let mut linked = archive(&[
+        ("pkg", b"PUBLIC\n", b'0'),
+        ("link", b"", b'2'),
+        ("pkg/.env", b"SECRET\n", b'0'),
+    ]);
+    let link = 1024;
+    linked[link + 124..link + 135].copy_from_slice(b"00000001000");
+    seal((&mut linked[link..link + 512]).try_into().unwrap());
+    linked.splice(link + 512..link + 512, [0_u8; 512]);
+    assert!(!holds_only_files(&linked, &["pkg"]));
+    assert!(!holds_only_files(&gzip(&linked), &["pkg"]));
 }
 
 #[test]
@@ -110,6 +141,7 @@ fn a_gnu_sparse_entry_is_not_proven() {
     let sparse = 1024;
     packed[sparse + 257..sparse + 265].copy_from_slice(b"ustar  \0");
     packed[sparse + 482] = 1;
+    seal((&mut packed[sparse..sparse + 512]).try_into().unwrap());
     packed.splice(sparse + 512..sparse + 512, [0_u8; 512]);
     assert!(!holds_only_files(&packed, &["app"]));
 }
@@ -122,6 +154,7 @@ fn a_posix_prefix_counts_when_the_version_is_not_00() {
     let second = 1024;
     packed[second + 263..second + 265].copy_from_slice(b"01");
     packed[second + 345..second + 348].copy_from_slice(b"pkg");
+    seal((&mut packed[second..second + 512]).try_into().unwrap());
     assert!(!holds_only_files(&packed, &["pkg"]));
 }
 
@@ -133,6 +166,7 @@ fn a_gnu_header_is_not_read_as_a_posix_prefix() {
     let second = 512 + 512;
     packed[second + 257..second + 265].copy_from_slice(b"ustar  \0");
     packed[second + 345..second + 356].copy_from_slice(b"17000000000");
+    seal((&mut packed[second..second + 512]).try_into().unwrap());
     assert!(!holds_only_files(&packed, &["pkg"]));
 }
 

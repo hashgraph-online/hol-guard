@@ -53,11 +53,31 @@ pub(super) fn safe_listing(
     context: super::PathContext<'_>,
 ) -> bool {
     match program {
-        "unzip" => safe_unzip_arguments(&segment.arguments, context),
-        "zipinfo" => safe_zipinfo_arguments(&segment.arguments, context),
+        "unzip" => {
+            unzip_environment_clear(segment, context)
+                && safe_unzip_arguments(&segment.arguments, context)
+        }
+        "zipinfo" => {
+            unzip_environment_clear(segment, context)
+                && safe_zipinfo_arguments(&segment.arguments, context)
+        }
         "xattr" => safe_xattr_arguments(&segment.arguments, context),
         _ => tar_listing::safe_tar_arguments(segment, context),
     }
+}
+
+/// Whether neither the session nor this command adds options unzip reads
+/// from `UNZIP` or `UNZIPOPT`. `UNZIP=-p-` turns `unzip -p` into an extract
+/// that writes the member to disk.
+fn unzip_environment_clear(
+    segment: &crate::CommandSegmentV1,
+    context: super::PathContext<'_>,
+) -> bool {
+    context.psql_environment.unzip_options_unset
+        && !segment
+            .environment_names
+            .iter()
+            .any(|name| matches!(name.to_ascii_uppercase().as_str(), "UNZIP" | "UNZIPOPT"))
 }
 
 fn safe_unzip_arguments(arguments: &[String], context: super::PathContext<'_>) -> bool {

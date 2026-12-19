@@ -217,6 +217,13 @@ fn a_decompressor_variable_keeps_the_review() {
             "{command} {names:?}: {decided}"
         );
     }
+    for names in [
+        &["PATH", "HOME", "UNZIP"][..],
+        &["PATH", "HOME", "UNZIPOPT"][..],
+    ] {
+        let decided = action_with_names(&home, "unzip -p dist/app.zip docs/notes.txt", names);
+        assert!(!decided.starts_with("allow"), "unzip {names:?}: {decided}");
+    }
     let reason = reason_with_names(
         &home,
         "printf x | xz -dc; rm -rf ../outside",
@@ -282,6 +289,8 @@ fn an_extraction_that_writes_or_reads_a_secret_keeps_its_review() {
         "tar -xOf ../downloads/app.tar '*.txt'",
         "unzip -p ../downloads/app.zip",
         "unzip -p 'dist/app.zip ' docs/notes.txt",
+        "UNZIP=-p- unzip -p dist/app.zip docs/notes.txt",
+        "UNZIPOPT=-p- unzip -p dist/app.zip docs/notes.txt",
         // A second mode beside the extraction.
         "tar -txOf ../downloads/app.tar package/README.md",
         "tar -xOf ../downloads/app.tar --list package/README.md",
