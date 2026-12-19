@@ -14,6 +14,7 @@ from codex_plugin_scanner.guard.cli import commands_hook_native_authority as aut
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable
 from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
+from codex_plugin_scanner.guard.native_payload_facts import CliAdmission
 from codex_plugin_scanner.guard.store import GuardStore
 
 
@@ -159,7 +160,7 @@ def test_cli_without_a_worker_withholds_posttool_destination(
         monkeypatch.setattr(
             authority,
             "native_cli_hook_admission",
-            lambda _payload, *, started_at, **_kwargs: (event, started_at, None, None),
+            lambda _payload, *, started_at, **_kwargs: CliAdmission(event, started_at, None),
         )
     context = HarnessContext(
         home_dir=tmp_path / "home",

@@ -16,6 +16,7 @@ from uuid import uuid4
 from codex_plugin_scanner.guard.models import GuardArtifact
 from codex_plugin_scanner.guard.native_context import ensure_resident_prerequisite
 from codex_plugin_scanner.guard.native_execution import _resident_request
+from codex_plugin_scanner.guard.native_hook_direct import native_hook_direct
 from codex_plugin_scanner.guard.native_store_policy import _payload, encode_key
 
 if TYPE_CHECKING:
@@ -23,6 +24,18 @@ if TYPE_CHECKING:
 
 CLAUDE_GUARD_APPROVAL_HEADER = "HOL Guard"
 CLAUDE_GUARD_APPROVAL_OPTIONS = ("Allow once", "Allow during this session", "Keep blocked")
+
+
+def submit_claude_question_hook(store: GuardStore, payload: dict[str, object]) -> dict[str, object] | None:
+    """Exercise the resident's direct lifecycle route for a Claude question reply."""
+    return native_hook_direct(
+        harness="claude-code",
+        guard_home=store.guard_home,
+        payload=payload,
+        workspace=None,
+        home_dir=store.guard_home,
+        deadline=None,
+    )
 
 
 def call_claude_authority_state(

@@ -1,20 +1,25 @@
 //! Native drain and acknowledgment of direct hook evidence.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(test)]
+use std::time::Instant;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{record, DirectEvidenceQueue, HookDirectEvidenceDrainRequestV1, Paged, RECEIPT_VALID};
-use crate::hook_evidence_writer_op::{drained_writer_health, DrainedWriterHealth};
 use crate::mcp_relay_receipt;
 
 #[path = "hook_direct_evidence_batch.rs"]
 mod batch_outcome;
 #[cfg(test)]
 use batch_outcome::commit_batch;
-use batch_outcome::{commit_while, CommittedPage};
+use batch_outcome::CommittedPage;
+
+#[path = "hook_direct_evidence_commit.rs"]
+mod commit;
+pub(crate) use commit::commit_page;
 
 #[path = "hook_direct_evidence_observation.rs"]
 mod observation;
@@ -52,6 +57,9 @@ pub(crate) const HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE: &str =
 #[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE: &str =
     "hook-direct-evidence-shutdown-wait-v1";
+#[cfg(any(unix, windows))]
+pub(crate) const HOOK_DIRECT_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE: &str =
+    "hook-direct-evidence-candidate-shutdown-wait-v1";
 #[cfg(windows)]
 pub(crate) const WINDOWS_EVIDENCE_CONSUMER_FEATURE: &str =
     "hook-direct-evidence-consumer-windows-v1";
@@ -159,166 +167,6 @@ pub(crate) fn drain(
         }),
         store_fatal,
     )
-}
-
-pub(crate) fn commit_page(
-    request: &HookDirectEvidenceCommitRequestV1,
-    store: &crate::policy_store::PolicySnapshotStore,
-) -> Result<Vec<u8>, String> {
-    let queue = store.direct_evidence();
-    let batch = &request.batch;
-    if !(1..=MAX_BATCH_MS).contains(&batch.budget_ms) {
-        return Err("direct_hook_evidence_batch_budget_invalid".to_owned());
-    }
-    if batch.wait_for_quiescence
-        && (!batch.shutdown
-            || !batch.recover_store
-            || batch.observe_only
-            || batch.consumer.is_none()
-            || batch.consumer_candidates.is_some()
-            || batch.store_fatal_check.is_some()
-            || batch.store_fatal_ack.is_some())
-    {
-        return Err("direct_hook_evidence_shutdown_wait_invalid".to_owned());
-    }
-    if batch.store_fatal_check.is_some()
-        && (batch.observe_only
-            || (batch.consumer.is_none() && batch.consumer_candidates.is_none())
-            || batch.store_fatal_ack.is_some())
-    {
-        return Err("direct_hook_evidence_health_check_invalid".to_owned());
-    }
-    if batch.recover_store
-        && ((batch.consumer.is_none() && batch.consumer_candidates.is_none())
-            || (batch.store_fatal_check.is_none()
-                && (!batch.shutdown || batch.store_fatal_ack.is_some())))
-    {
-        return Err("direct_hook_evidence_recovery_request_invalid".to_owned());
-    }
-    if batch.observe_only {
-        store.require_guard_home(&request.guard_home)?;
-        if batch.shutdown
-            || batch.consumer.is_some()
-            || batch.consumer_candidates.is_some()
-            || batch.store_fatal_ack.is_some()
-        {
-            return Err("direct_hook_evidence_observation_invalid".to_owned());
-        }
-        return batch_outcome::CommittedBatch::default().into_wire_with_consumer(
-            queue,
-            None,
-            None,
-            Some(batch),
-        );
-    }
-    let deadline = Instant::now() + Duration::from_millis(batch.budget_ms);
-    if let Some(candidates) = &batch.consumer_candidates {
-        store.require_guard_home(&request.guard_home)?;
-        if !batch.shutdown || batch.consumer.is_some() {
-            return Err("direct_hook_evidence_consumer_candidates_invalid".to_owned());
-        }
-        let generation = store.evidence_consumer_generation();
-        if batch.recover_store
-            && candidates
-                .resident_generation
-                .is_some_and(|claimed| claimed != generation)
-        {
-            return Err("direct_hook_evidence_consumer_stale".to_owned());
-        }
-        if let Some(publication) = store.evidence_consumer_publication() {
-            if publication != candidates.attempted
-                && candidates.previous.as_deref() != Some(publication.as_str())
-            {
-                return Err("direct_hook_evidence_consumer_stale".to_owned());
-            }
-            let accepted = ConsumerPublication {
-                resident_generation: generation,
-                publication,
-            };
-            return queue.consumer.request(store, &accepted, batch, deadline);
-        }
-        if candidates.resident_generation != Some(generation) {
-            return Err("direct_hook_evidence_consumer_stale".to_owned());
-        }
-    }
-    if let Some(publication) = &batch.consumer {
-        store.require_guard_home(&request.guard_home)?;
-        return queue.consumer.request(store, publication, batch, deadline);
-    }
-    if batch.store_fatal_ack.is_some() {
-        store.require_guard_home(&request.guard_home)?;
-    }
-    let mut consumer = queue.consumer.exclusive_until(deadline)?;
-    let native = store.evidence_consumer_publication().is_some();
-    if native && batch.shutdown {
-        return Err("direct_hook_evidence_native_consumer".to_owned());
-    }
-    let legacy_seal = if batch.consumer_candidates.is_some() {
-        Some(
-            store
-                .seal_legacy_evidence_for_shutdown()
-                .map_err(|error| error.code().to_owned())?,
-        )
-    } else {
-        None
-    };
-    let recovered = legacy_seal.as_ref().and_then(|seal| {
-        queue
-            .consumer
-            .recover_legacy_shutdown(store, seal.as_ref(), batch, &mut consumer, deadline)
-    });
-    let acknowledged = if native {
-        None
-    } else {
-        recovered
-            .as_deref()
-            .or_else(|| acknowledge(store, batch))
-            .or_else(|| queue.consumer.healthy_acknowledgement(store, batch))
-    };
-    // A relay's response-to-inbox barrier settles already queued evidence
-    // even if a refresh has withdrawn the publication. It shares the gate
-    // with the scheduler and final flush.
-    let result = commit_while(batch.shutdown, deadline, || {
-        if legacy_seal
-            .as_ref()
-            .is_some_and(|seal| !store.legacy_evidence_seal_holds(seal.as_ref()))
-        {
-            return Ok(None);
-        }
-        if batch.shutdown && store.evidence_consumer_publication().is_some() {
-            return Ok(None);
-        }
-        commit_queued(
-            &request.guard_home,
-            queue,
-            store.direct_lane_writer_source().as_deref(),
-        )
-        .map(Some)
-    })
-    .and_then(|mut outcome| {
-        outcome.legacy_quiesced = legacy_seal.as_ref().map(|seal| {
-            let observed = match drained_writer_health(store.guard_home()) {
-                DrainedWriterHealth::Observed(fatal) => {
-                    if outcome.store_fatal.is_none() {
-                        outcome.store_fatal = fatal.filter(|fatal| !fatal.is_null());
-                    }
-                    true
-                }
-                DrainedWriterHealth::Busy => false,
-            };
-            observed
-                && outcome.failure.is_none()
-                && outcome.store_fatal.is_none()
-                && !queue.has_unsettled_work()
-                && store.legacy_evidence_seal_holds(seal.as_ref())
-        });
-        outcome.native_totals = queue.consumer.legacy_totals();
-        outcome.into_wire_with_consumer(queue, acknowledged, None, Some(batch))
-    });
-    if result.is_ok() {
-        note_counters(Path::new(&request.guard_home), queue);
-    }
-    result
 }
 
 fn acknowledge<'a>(
@@ -544,171 +392,5 @@ fn encode(mut page: Value, store_fatal: Option<Value>) -> Result<Vec<u8>, String
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_queued_record_handed_back_without_its_flag_loses_the_flag_in_the_queue() {
-        let queue = DirectEvidenceQueue::default();
-        let mut queued =
-            crate::mcp_relay_receipt::tests::record("forward", "inline-approved", "allow");
-        queued["remember"] = json!(true);
-        queue.unwritten().requeue(vec![queued.clone()]);
-        let mut forward = queued.clone();
-        forward.as_object_mut().unwrap().remove("remember");
-        let mut paged = queue
-            .acknowledge_and_peek(None, None, DEFAULT_DRAIN_RECORDS)
-            .records;
-        let sequence = paged[0].seq;
-        keep_handed_back(&queue, &mut paged, &[(sequence, forward.clone())]);
-        assert_eq!(paged.len(), 1);
-        assert_eq!(paged[0].record, forward);
-        let again = queue
-            .acknowledge_and_peek(None, None, DEFAULT_DRAIN_RECORDS)
-            .records;
-        assert_eq!(again.len(), 1);
-        assert_eq!(again[0].record, forward);
-
-        let mut written = again;
-        keep_handed_back(&queue, &mut written, &[]);
-        assert!(written.is_empty());
-        // The finished record left the queue, so no later page writes it.
-        let after = queue
-            .acknowledge_and_peek(None, None, DEFAULT_DRAIN_RECORDS)
-            .records;
-        assert!(after.is_empty());
-    }
-
-    /// One page holds two remembered records: the first is written in full,
-    /// the second comes back stripped. The page fails on the second, and the
-    /// retry sees only the second, without its flag.
-    #[test]
-    fn a_failed_page_retries_only_what_the_writer_handed_back() {
-        let queue = DirectEvidenceQueue::default();
-        let remembered = |tool: &str| {
-            let mut record =
-                crate::mcp_relay_receipt::tests::record("forward", "inline-approved", "allow");
-            record["tool_name"] = json!(tool);
-            record["params"]["name"] = json!(tool);
-            record["remember"] = json!(true);
-            record
-        };
-        let (first, second) = (remembered("first"), remembered("second"));
-        queue
-            .unwritten()
-            .requeue(vec![first.clone(), second.clone()]);
-        let mut stripped = second.clone();
-        stripped.as_object_mut().unwrap().remove("remember");
-        let mut paged = queue
-            .acknowledge_and_peek(None, None, DEFAULT_DRAIN_RECORDS)
-            .records;
-        let sequence = paged[1].seq;
-        keep_handed_back(&queue, &mut paged, &[(sequence, stripped.clone())]);
-        assert_eq!(paged.len(), 1);
-        assert!(has_unfinished_records(&paged, ""));
-        let retried = queue
-            .acknowledge_and_peek(None, None, DEFAULT_DRAIN_RECORDS)
-            .records;
-        assert_eq!(retried.len(), 1);
-        assert_eq!(retried[0].record, stripped);
-    }
-
-    #[test]
-    fn a_batch_acknowledges_the_queue_across_page_boundaries() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().to_str().unwrap();
-        let queue = DirectEvidenceQueue::default();
-        for sequence in 0..=DEFAULT_DRAIN_RECORDS {
-            assert!(queue.offer(json!({ "test_sequence": sequence })));
-        }
-        let bytes = commit_batch(false, Instant::now() + Duration::from_secs(2), || {
-            commit_queued(home, &queue, None)
-        })
-        .and_then(|outcome| outcome.into_wire(&queue, None))
-        .unwrap();
-        let batch: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(batch["pages"], 2);
-        assert_eq!(batch["record_count"], DEFAULT_DRAIN_RECORDS + 1);
-        assert_eq!(batch["more"], false);
-        assert_eq!(commit_queued(home, &queue, None).unwrap().record_count, 0);
-    }
-
-    /// A page the store took only part of still settles the queue: the
-    /// written record leaves it before the partial write is reported, so the
-    /// retry of the handed-back record cannot write the finished receipt a
-    /// second time.
-    #[test]
-    fn a_partially_written_page_settles_the_queue_before_reporting_the_failure() {
-        let queue = DirectEvidenceQueue::default();
-        let relayed = |tool: &str| {
-            let mut record =
-                crate::mcp_relay_receipt::tests::record("block", "policy-block", "block");
-            record["tool_name"] = json!(tool);
-            record["params"]["name"] = json!(tool);
-            record
-        };
-        assert!(queue.offer(relayed("written")));
-        assert!(queue.offer(relayed("handed_back")));
-        let mut paged = queue
-            .acknowledge_and_peek_for_commit(DEFAULT_DRAIN_RECORDS)
-            .records;
-        assert_eq!(paged.len(), 2);
-        let unwritten = vec![(paged[1].seq, paged[1].record.clone())];
-
-        let error = write_plain(&queue, "", &mut paged, move |_, _| unwritten).unwrap_err();
-
-        assert_eq!(error, "mcp_relay_receipt_unwritten:1");
-        assert_eq!(paged.len(), 1);
-        assert_eq!(paged[0].record["tool_name"], json!("handed_back"));
-        assert_eq!(queue.pending_len(), 1);
-        let retried = queue
-            .acknowledge_and_peek_for_commit(DEFAULT_DRAIN_RECORDS)
-            .records;
-        assert_eq!(retried.len(), 1);
-        assert_eq!(retried[0].record["tool_name"], json!("handed_back"));
-    }
-
-    /// A relayed record the resident composes no receipt from stays out of
-    /// the native commit page. The page used to carry it and fail on it, and
-    /// nothing took it off the queue, so every later commit failed the same
-    /// way and the evidence behind it never drained.
-    #[test]
-    fn a_relay_record_without_a_receipt_keeps_the_native_commit_page_open() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().to_str().unwrap();
-        let queue = DirectEvidenceQueue::default();
-        let mut unwritable =
-            crate::mcp_relay_receipt::tests::record("block", "policy-block", "block");
-        // A block whose action names no block event: no receipt composes from
-        // it now and none would compose from it later either.
-        unwritable["policy_action"] = json!("allow");
-        assert!(!mcp_relay_receipt::is_plain(&unwritable));
-        assert!(queue.offer(unwritable));
-
-        let page = commit_queued(home, &queue, None).unwrap();
-
-        assert_eq!(page.record_count, 0);
-        assert_eq!(page.remaining, 0);
-        assert!(page.store_fatal.is_none());
-        // The record keeps its place for the daemon's own writer instead of
-        // blocking the resident's page.
-        assert_eq!(queue.pending_len(), 1);
-    }
-
-    #[test]
-    fn an_ordinary_record_behind_an_uncomposed_relay_record_still_commits() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().to_str().unwrap();
-        let queue = DirectEvidenceQueue::default();
-        let mut unwritable =
-            crate::mcp_relay_receipt::tests::record("block", "policy-block", "block");
-        unwritable["policy_action"] = json!("allow");
-        assert!(queue.offer(unwritable));
-        assert!(queue.offer(json!({"ordinary": true})));
-
-        let page = commit_queued(home, &queue, None).unwrap();
-
-        assert_eq!(page.record_count, 1);
-        assert_eq!(queue.pending_len(), 1);
-    }
-}
+#[path = "hook_direct_evidence_page_tests.rs"]
+mod tests;

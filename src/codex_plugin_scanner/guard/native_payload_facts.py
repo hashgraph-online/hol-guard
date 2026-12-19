@@ -24,16 +24,17 @@ from typing import NamedTuple, cast
 from .hook_execution_environment import current_hook_execution_environment
 from .mdm.runtime_request import RequestWithFeatures, runtime_answer
 from .native_execution import _resident_request
+from .native_review_payload_facts import HOOK_EVENT_KEYS, native_hook_facts_payload
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
+from .runtime.harness_attribution import CLI_ATTRIBUTION_FEATURE, CLI_STDIN_ATTRIBUTION_KEY, cli_hook_attribution
 
 _FEATURE = "hook-payload-facts-v1"
 _REQUEST_SCHEMA = "guard-hook-payload-facts-request.v1"
 _RESULT_SCHEMA = "guard-hook-payload-facts-result.v1"
 _PAYLOAD_FACTS_MAX_REQUEST_BYTES = 6 * 1024 * 1024
-_HOOK_EVENT_KEYS = ("event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName")
 _HOOK_BUDGET_SCALES = (("guard_remaining_seconds", 1.0), ("guard_remaining_ms", 1000.0))
-_CLI_TRANSPORT_FIELDS = (*_HOOK_EVENT_KEYS, *(key for key, _scale in _HOOK_BUDGET_SCALES))
+_CLI_TRANSPORT_FIELDS = (*HOOK_EVENT_KEYS, *(key for key, _scale in _HOOK_BUDGET_SCALES))
 _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS = 10.0
 _CLI_ENVIRONMENT_FEATURE = "native-hook-cli-environment-v1"
 _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES = 512 * 1024
@@ -54,6 +55,7 @@ class CliAdmission(NamedTuple):
     deadline: float
     environment: dict[str, object] | None
     workspace: Path | None = None
+    resolved_harness: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,31 +73,6 @@ class NativePayloadFacts:
     tool_name: str
     launch_target: str
     artifact_id: str | None = None
-
-
-def native_hook_facts_payload(payload: Mapping[str, object], *, harness: str | None = None) -> dict[str, object]:
-    """Build the bounded payload projection accepted by the Rust facts owner."""
-
-    event_payload = {
-        key: payload[key]
-        for key in (
-            *_HOOK_EVENT_KEYS,
-            "tool_input",
-            "toolInput",
-            "arguments",
-            "tool_name",
-            "toolName",
-            "tool",
-            "command",
-            "cmd",
-            "shell_command",
-            "shellCommand",
-        )
-        if key in payload
-    }
-    if isinstance(harness, str) and harness:
-        event_payload["_guard_hook_harness"] = harness
-    return event_payload
 
 
 def native_hook_facts(
@@ -168,7 +145,7 @@ def native_hook_facts(
 
 
 def _cli_admission_wire(payload: Mapping[str, object]) -> tuple[dict[str, object], float]:
-    wire: dict[str, object] = {key: value for key in _HOOK_EVENT_KEYS if isinstance(value := payload.get(key), str)}
+    wire: dict[str, object] = {key: value for key in HOOK_EVENT_KEYS if isinstance(value := payload.get(key), str)}
     transport_seconds = None
     for key, scale in _HOOK_BUDGET_SCALES:
         value = payload.get(key)
@@ -248,7 +225,7 @@ def _embedded_stdin_bytes() -> bytes:
     raise ValueError("Input exceeds the native transport limit")
 
 
-def native_cli_hook_stdin(*, started_at: float) -> NativeCliStdinCapture | None:
+def native_cli_hook_stdin(*, started_at: float, requested_harness: str | None = None) -> NativeCliStdinCapture | None:
     """Hand stdin to Rust, copying only streams the child cannot inherit."""
     embedded = sys.stdin is not sys.__stdin__
     try:
@@ -286,6 +263,8 @@ def native_cli_hook_stdin(*, started_at: float) -> NativeCliStdinCapture | None:
         if len(encoded) <= _CLI_STDIN_ENVIRONMENT_MAX_BYTES:
             command = "hook-cli-stdin-admit"
             environment[_CLI_STDIN_ENVIRONMENT_KEY] = encoded
+            if requested_harness is not None and CLI_ATTRIBUTION_FEATURE in status.capabilities.features:
+                environment[CLI_STDIN_ATTRIBUTION_KEY] = json.dumps(cli_hook_attribution(requested_harness))
 
     try:
         frame = _embedded_stdin_bytes() if embedded else None
@@ -346,7 +325,11 @@ def _admitted_stdin(
 
 
 def native_cli_hook_input(
-    *, raw_text: str | None = None, event_file: str | None = None, started_at: float
+    *,
+    raw_text: str | None = None,
+    event_file: str | None = None,
+    started_at: float,
+    requested_harness: str | None = None,
 ) -> tuple[dict[str, object], CliAdmission]:
     """Decode and admit a captured body or a file within the caller's lookup budget."""
     from .hook_execution_environment import cli_hook_environment_inputs
@@ -364,7 +347,7 @@ def native_cli_hook_input(
             transport_fields, transport_seconds = _cli_admission_wire(cast("dict[str, object]", candidate))
     identity: dict[str, object] = {}
 
-    def request() -> Mapping[str, object] | str | None:
+    def request(features: tuple[str, ...] = ()) -> Mapping[str, object] | str | None:
         wire: dict[str, object]
         if event_file is not None:
             try:
@@ -381,6 +364,8 @@ def native_cli_hook_input(
             wire = {"event_file": event_path}
         else:
             wire = {"payload_json": raw_text}
+        if requested_harness is not None and CLI_ATTRIBUTION_FEATURE in features:
+            wire["attribution"] = cli_hook_attribution(requested_harness)
         capture = cli_hook_environment_inputs()
         if capture is not None:
             inputs, captured = capture
@@ -399,7 +384,7 @@ def native_cli_hook_input(
     facts = runtime_answer(
         _CLI_EVENT_FILE_FEATURE if event_file is not None else _CLI_INPUT_FEATURE,
         "hook-cli-input",
-        request,
+        RequestWithFeatures(request) if requested_harness is not None else request,
         output_limit=_CLI_INPUT_WIRE_LIMIT,
         deadline=deadline,
     )
@@ -407,7 +392,8 @@ def native_cli_hook_input(
         return _expired_cli_input(transport_fields, min(time.monotonic(), deadline))
     decoded = None if "input_error" in facts else _cli_input_payload(facts)
     if decoded is None:
-        return _expired_cli_input(transport_fields, started_at)
+        payload, admission = _expired_cli_input(transport_fields, started_at)
+        return payload, admission._replace(resolved_harness=_resolved_harness(facts))
     admission = _cli_admission_answer(facts, started_at, identity, decoded)
     if event_file is not None:
         return _bound_captured_cli_input(decoded, admission, facts, started_at, time.monotonic())
@@ -434,7 +420,8 @@ def _bound_captured_cli_input(
         _, limit = _cli_admission_wire(payload)
     deadline = started_at + limit
     if received_at >= deadline:
-        return _expired_cli_input(payload, deadline)
+        fields, expired = _expired_cli_input(payload, deadline)
+        return fields, expired._replace(resolved_harness=admission.resolved_harness)
     return payload, admission._replace(deadline=min(admission.deadline, deadline))
 
 
@@ -449,7 +436,7 @@ def _cli_input_payload(facts: Mapping[str, object]) -> dict[str, object] | None:
 
 
 def _expired_cli_input(fields: Mapping[str, object], deadline: float) -> tuple[dict[str, object], CliAdmission]:
-    outage_fields = {key: fields[key] for key in _HOOK_EVENT_KEYS if isinstance(fields.get(key), str)}
+    outage_fields = {key: fields[key] for key in HOOK_EVENT_KEYS if isinstance(fields.get(key), str)}
     if outage_fields:
         return outage_fields, CliAdmission(None, deadline, None)
     return {}, CliAdmission("PreToolUse", deadline, None)
@@ -481,8 +468,13 @@ def _cli_admission_answer(
             workspace = None
         if type(selected) is not bool or ("use_payload_cwd" in facts and selected and workspace is None):
             return CliAdmission(None, started_at, None)
-        return CliAdmission(event, started_at + budget, environment, workspace)
-    return CliAdmission(None, started_at, None)
+        return CliAdmission(event, started_at + budget, environment, workspace, _resolved_harness(facts))
+    return CliAdmission(None, started_at, None, resolved_harness=_resolved_harness(facts))
+
+
+def _resolved_harness(facts: Mapping[str, object]) -> str | None:
+    harness = facts.get("resolved_harness")
+    return harness if isinstance(harness, str) and harness else None
 
 
 __all__ = [

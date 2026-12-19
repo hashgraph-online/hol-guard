@@ -23,6 +23,7 @@ EVIDENCE_SCHEDULED_RECOVERY_FEATURE = "hook-direct-evidence-scheduled-recovery-v
 EVIDENCE_SHUTDOWN_RECOVERY_FEATURE = "hook-direct-evidence-shutdown-recovery-v1"
 _EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE = "hook-direct-evidence-shutdown-recovery-v2"
 _EVIDENCE_SHUTDOWN_WAIT_FEATURE = "hook-direct-evidence-shutdown-wait-v1"
+_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE = "hook-direct-evidence-candidate-shutdown-wait-v1"
 _EVIDENCE_OBSERVATION_FEATURE = "hook-direct-evidence-observation-v1"
 _EVIDENCE_HEALTH_TRANSITION_FEATURE = "hook-direct-evidence-health-transition-v1"
 _EVIDENCE_POLL_FEATURE = "hook-direct-evidence-poll-v1"
@@ -209,14 +210,14 @@ class ResidentEvidenceDrain:
                 batch_request["recover_store"] = True
         if native_failure_selection:
             batch_request["recover_store"] = True
-            if (
-                consumer is not None
-                and attempted is None
-                and self._pending_store_fatal is None
-                and self._store_fatal_ack is None
-                and self._supports_feature(executable, _EVIDENCE_SHUTDOWN_WAIT_FEATURE)
-            ):
-                batch_request["wait_for_quiescence"] = True
+            if self._pending_store_fatal is None and self._store_fatal_ack is None:
+                wait_feature = (
+                    _EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE
+                    if attempted is not None
+                    else _EVIDENCE_SHUTDOWN_WAIT_FEATURE
+                )
+                if (attempted is None or attempted[1] is not None) and self._supports_feature(executable, wait_feature):
+                    batch_request["wait_for_quiescence"] = True
         payload = json.dumps(
             {
                 "operation": "hook_direct_evidence_commit",

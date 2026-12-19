@@ -41,22 +41,29 @@ def _run_guard_hook_command(
         raise RuntimeError("Guard home is required")
     context = _require_guard_context(context)
     store = _require_guard_store(store)
-    args.harness = resolve_runtime_hook_harness(args.harness)
+    requested_harness = args.harness
     event_file = getattr(args, "event_file", None)
     started_at = time.monotonic()
     if event_file:
-        payload, admission = native_cli_hook_input(event_file=event_file, started_at=started_at)
+        payload, admission = native_cli_hook_input(
+            event_file=event_file, started_at=started_at, requested_harness=requested_harness
+        )
     elif input_text is not None:
-        payload, admission = native_cli_hook_input(raw_text=input_text.strip(), started_at=started_at)
+        payload, admission = native_cli_hook_input(
+            raw_text=input_text.strip(), started_at=started_at, requested_harness=requested_harness
+        )
     else:
-        capture = native_cli_hook_stdin(started_at=started_at)
+        capture = native_cli_hook_stdin(started_at=started_at, requested_harness=requested_harness)
         if capture is not None and capture.admitted is not None:
             payload, admission, started_at = capture.admitted
         elif capture is not None and capture.text is not None:
             started_at = time.monotonic()
-            payload, admission = native_cli_hook_input(raw_text=capture.text, started_at=started_at)
+            payload, admission = native_cli_hook_input(
+                raw_text=capture.text, started_at=started_at, requested_harness=requested_harness
+            )
         else:
             payload, admission = _expired_cli_input({}, started_at)
+    args.harness = admission.resolved_harness or resolve_runtime_hook_harness(requested_harness)
     return route_native_hook(
         args,
         context=context,
