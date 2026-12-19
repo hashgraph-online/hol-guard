@@ -75,11 +75,21 @@ pub(in super::super) fn added<R>(
 /// The title of a list naming `name` in `listed` of the `count` files holding
 /// it. Codex, told only that the others also need the rename, renamed the
 /// definition, kept the old name as an alias and left over 200 calls to it.
-pub(in super::super) fn partial_title(name: &str, listed: usize, count: usize) -> String {
-    format!(
-        "Lines naming `{name}` in {listed} of the {count} project files holding it; the other {} \
-also need the rename, so rename every use instead of keeping `{name}` as an alias, in one \
-script over all {count} files rather than an edit each:",
-        count - listed
-    )
+/// Only the name being renamed (`source`) gets the hint, and it asks for the
+/// calls to change, which an alias the user asks for still allows.
+pub(in super::super) fn partial_title(
+    name: &str,
+    listed: usize,
+    count: usize,
+    source: bool,
+) -> String {
+    let rest = count - listed;
+    let hint = if source {
+        format!(
+            "; rename every call, not only the definition, in one script over all {count} files"
+        )
+    } else {
+        String::new()
+    };
+    format!("Lines naming `{name}` in {listed} of the {count} project files holding it; the other {rest} also need the rename{hint}:")
 }

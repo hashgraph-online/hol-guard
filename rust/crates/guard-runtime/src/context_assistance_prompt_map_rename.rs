@@ -314,7 +314,7 @@ fn every_line(
     // listed lines and left the tests calling the old name as an alias.
     let title = match counted.filter(|count| *count > listed) {
         _ if whole => format!("Every line naming `{name}`; no other project file holds it:"),
-        Some(count) => share::unread::partial_title(&name, listed, count),
+        Some(count) => share::unread::partial_title(&name, listed, count, new.is_some()),
         None => format!("Lines naming `{name}` in the files read; other files may hold it too:"),
     };
     // Only for a whole list building no longer name, which one rewrite breaks.
