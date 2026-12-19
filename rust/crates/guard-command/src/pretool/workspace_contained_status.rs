@@ -42,7 +42,7 @@ pub(super) fn spelled(model: &CanonicalCommandV1, index: usize) -> Cow<'_, Comma
     for earlier in &model.segments[..index] {
         // A later command that names the variable may set it to anything,
         // and a name saved twice is no longer one plain status.
-        names.retain(|name| !names_bare(&earlier.text, name));
+        names.retain(|name| !rebinds(earlier, name));
         if let Some(name) = kept(earlier) {
             if !assigned.contains(&name) {
                 names.push(name);
@@ -65,6 +65,22 @@ pub(super) fn spelled(model: &CanonicalCommandV1, index: usize) -> Cow<'_, Comma
         }
     }
     spelled
+}
+
+/// Whether an earlier segment may change `name`. A reporting command changes
+/// it only through `printf -v`, so a label such as `rc=` in the text it
+/// prints keeps the saved status; a `${...}` form, which may assign, or a
+/// substitution, which may run anything, counts as a change.
+fn rebinds(earlier: &CommandSegmentV1, name: &str) -> bool {
+    let text = &earlier.text;
+    let reporter = earlier
+        .executable
+        .as_deref()
+        .is_some_and(|executable| REPORTERS.contains(&executable));
+    if !reporter || text.contains("${") || text.contains("$(") || text.contains('`') {
+        return names_bare(text, name);
+    }
+    sets(earlier.executable.as_deref(), &earlier.arguments, name)
 }
 
 /// Whether `text` names `name` other than as `$name` or `${name}`: as an
