@@ -11,12 +11,13 @@ from __future__ import annotations
 from pathlib import Path
 
 LINKED_SKILL_CASE = "omp-native-search-linked-home-skill-folder"
+LINKED_SKILL_CASES = (LINKED_SKILL_CASE, "omp-native-shell-enters-skill-folder-then-reads")
 LINKED_SKILL_ROOT = ".review-cli/skills/review-loop"
 
 
 def add_linked_skill(home: Path, scenario_id: str | None) -> None:
-    """Install the shared skill and its link, for the one case that searches it."""
-    if scenario_id != LINKED_SKILL_CASE:
+    """Install the shared skill and its link, for the cases that read it."""
+    if scenario_id not in LINKED_SKILL_CASES:
         return
     shared = home / ".agents" / "skills" / "review-loop"
     (shared / "scripts").mkdir(parents=True, exist_ok=True)
@@ -41,7 +42,7 @@ def add_linked_skill(home: Path, scenario_id: str | None) -> None:
     link.symlink_to(shared, target_is_directory=True)
     # Guard follows the link only when nobody else may change a folder on
     # either path, so the fixture must not depend on the runner's umask.
-    for folder in (shared, link.parent):
+    for folder in (shared, shared / "scripts", link.parent):
         owner_only_chain(home, folder)
 
 
