@@ -14,31 +14,99 @@ use std::path::Path;
 /// name marks it as a credential store. Only operands that exist under the
 /// working directory count, so a search pattern such as `token` does not.
 pub(super) fn names_credential_path(model: &CanonicalCommandV1, cwd: &Path) -> bool {
-    model.segments.iter().any(|segment| {
+    let literal = model.segments.iter().any(|segment| {
         segment.arguments.iter().any(|argument| {
             let value = argument
                 .strip_prefix('-')
                 .and_then(|flag| flag.split_once('=').map(|(_, value)| value))
                 .unwrap_or(argument);
-            credential_word(value, cwd)
+            !pattern(value) && credential_operand(value, cwd)
         })
-    })
+    });
+    literal
+        || shell_patterns(&model.normalized_text)
+            .is_none_or(|words| words.iter().any(|word| credential_pattern(word, cwd)))
 }
 
-/// Whether one word names a credential store once the shell has expanded it.
-/// A wildcard reaches the command as the entries it matches, so each entry
-/// is checked. When the expansion cannot be read in full, or the word holds
-/// a brace list, the targets are unknown and the review stays.
-fn credential_word(value: &str, cwd: &Path) -> bool {
-    if brace_list(value) {
+/// Whether a word the shell expands reaches a credential store. A wildcard
+/// reaches the command as the entries it matches, so each entry is checked.
+/// When the expansion cannot be read in full, or the word is a brace list,
+/// the targets are unknown and the review stays.
+fn credential_pattern(word: &str, cwd: &Path) -> bool {
+    if brace_list(word) {
         return true;
     }
-    if !pattern(value) {
-        return credential_operand(value, cwd);
-    }
-    match shell_words(value, cwd) {
+    match shell_words(word, cwd) {
         Some(words) => words.iter().any(|word| credential_operand(word, cwd)),
         None => true,
+    }
+}
+
+/// The words of `text` the shell expands into file names: written wholly
+/// unquoted, holding a wildcard or a brace list, and free of any other
+/// expansion. A quoted pattern reaches the program as written, as a search
+/// pattern or a program does, so it is not one. A heredoc body is program
+/// text, so the scan stops at the first `<<`. `None` when a word mixes quoted
+/// text with an unquoted wildcard, as `"docs"/*` does: the shell still expands
+/// it, and its targets are not read here, so the review stays.
+fn shell_patterns(text: &str) -> Option<Vec<String>> {
+    let mut found = Vec::new();
+    let mut word = Word::default();
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        match character {
+            '\'' | '"' => {
+                word.quoted = true;
+                for inner in characters.by_ref() {
+                    if inner == character {
+                        break;
+                    }
+                }
+            }
+            '\\' => {
+                word.quoted = true;
+                characters.next();
+            }
+            '<' if characters.peek() == Some(&'<') => break,
+            c if c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '<' | '>') => {
+                word.finish(&mut found)?;
+            }
+            c => {
+                word.wildcard |= matches!(c, '*' | '?' | '[' | '{');
+                word.text.push(c);
+            }
+        }
+    }
+    word.finish(&mut found)?;
+    Some(found)
+}
+
+#[derive(Default)]
+struct Word {
+    text: String,
+    quoted: bool,
+    wildcard: bool,
+}
+
+impl Word {
+    fn finish(&mut self, found: &mut Vec<String>) -> Option<()> {
+        let word = std::mem::take(self);
+        let text = word.text;
+        // `[` and `[[` are the test command, and a URL's `?` starts its query.
+        if text.contains(['$', '`'])
+            || text.contains("://")
+            || matches!(text.as_str(), "[" | "[[" | "]" | "]]")
+            || !(pattern(&text) || brace_list(&text))
+        {
+            return Some(());
+        }
+        if word.quoted {
+            return (!word.wildcard).then_some(());
+        }
+        // `--include=*.ts` is one word to the shell; it names no file, so the
+        // expansion passes it through unchanged.
+        found.push(text);
+        Some(())
     }
 }
 

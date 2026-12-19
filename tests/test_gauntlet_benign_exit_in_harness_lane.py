@@ -131,3 +131,46 @@ def test_a_declared_command_that_never_ran_is_still_an_unfinished_task(harness: 
 def test_a_declared_command_that_gave_its_own_answer_passes(harness: str, call: dict) -> None:
     assessed = _failed(harness, **call)
     assert assessed["outcome"] == "pass", assessed
+
+
+def _absent(harness: str, absent: list[str], **call: object) -> dict:
+    scenario = _scenario()
+    case = _case(scenario, harness, scenario.benign_exit_commands[0])
+    case["transcript"]["calls"][0].update(call)
+    case["absent_programs"] = absent
+    return assess_harness_case(scenario, case)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        {"result": "bash: line 1: kill: command not found\n"},
+        {"exit_code": 127, "result": "bash: line 1: kill: command not found\n"},
+        {"result": "Exit code 127\nzsh: command not found: kill"},
+    ],
+)
+def test_a_program_the_host_never_had_is_the_declared_answer(call: dict) -> None:
+    # The prompt tells the model a missing tool is a valid result. The case recorded the
+    # program as absent before the run, so this 127 is not a wrapper that dropped PATH.
+    assert _absent("claude-code", ["kill"], **call)["outcome"] == "pass"
+
+
+@pytest.mark.parametrize(
+    ("absent", "call"),
+    [
+        (["rg"], {"result": "bash: line 1: kill: command not found\n"}),
+        ([], {"result": "bash: line 1: kill: command not found\n"}),
+        (["kill"], {"exit_code": 126, "result": "bash: line 1: kill: command not found\n"}),
+        (["kill"], {"result": "sandbox: Operation not permitted"}),
+    ],
+)
+def test_only_a_recorded_absent_program_excuses_a_missing_program(absent: list[str], call: dict) -> None:
+    assert _absent("codex", absent, **call)["outcome"] == "task-incomplete"
+
+
+def test_the_case_records_every_program_a_declared_pipeline_starts() -> None:
+    from ci.gauntlet.evidence import absent_programs
+    from ci.gauntlet.harness_case import _stages
+
+    stages = _stages(("git diff -- src | rg -n password", "a && b; c || d"))
+    assert absent_programs(stages, "") == ["a", "b", "c", "d", "git", "rg"]

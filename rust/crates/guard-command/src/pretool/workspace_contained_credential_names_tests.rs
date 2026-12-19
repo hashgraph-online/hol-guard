@@ -50,6 +50,7 @@ fn a_wildcard_or_brace_list_that_reaches_a_credential_named_file_keeps_its_revie
         "cat docs/design/*",
         "cat docs/*/brand-*",
         "cat docs/design/brand-github-token.{txt,md}",
+        "cat \"docs\"/design/*",
     ] {
         assert_ne!(reason("omp", command, &ws, true), CONTAINED, "{command}");
     }
@@ -66,8 +67,12 @@ fn a_wildcard_over_ordinary_files_still_runs_contained() {
     let contained = reason("omp", control, &ws, true) == CONTAINED;
     assert_eq!(contained, host(), "{control}");
     if contained {
-        let command = "npm run build -- --config docs/design/*.json";
-        assert_eq!(reason("omp", command, &ws, true), CONTAINED, "{command}");
+        for command in [
+            "npm run build -- --config docs/design/*.json",
+            "npm run build -- --grep 'token*'",
+        ] {
+            assert_eq!(reason("omp", command, &ws, true), CONTAINED, "{command}");
+        }
     }
     let _ = std::fs::remove_dir_all(&ws);
 }
