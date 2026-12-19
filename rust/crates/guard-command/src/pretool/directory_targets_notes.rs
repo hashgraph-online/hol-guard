@@ -38,6 +38,11 @@ pub(crate) fn verified_home_directory_target(
 ) -> Option<String> {
     verified_note_directory_target(value, context).or_else(|| {
         let steps = model.segments.get(1..)?;
+        // A trailing `echo` report opens no file. It may follow the read with
+        // `;`, and that separator does not run the read in the original folder.
+        let reported =
+            super::super::contained_wrapper::trailing_report_steps(model, &model.segments, 1);
+        let steps = steps.get(..steps.len().saturating_sub(reported))?;
         if steps.is_empty()
             || !steps.iter().all(prints_named_files)
             || steps.iter().any(names_hidden_entry)
@@ -47,7 +52,7 @@ pub(crate) fn verified_home_directory_target(
         // A `;` or `||` can run the later read in the original directory
         // when the `cd` fails. This fallback proves the read only in the
         // entered folder, so it covers a chain that runs there or not at all.
-        if !success_only_chain(model) {
+        if !success_only_chain(model, reported) {
             return None;
         }
         let directory = if let Some((directory, home)) = own_directory(value, context) {
@@ -194,8 +199,9 @@ fn operand_path(
 
 /// Whether every separator lets the later step run only when the `cd` and
 /// the steps before it succeeded.
-fn success_only_chain(model: &CanonicalCommandV1) -> bool {
-    model.segments.windows(2).all(|pair| {
+fn success_only_chain(model: &CanonicalCommandV1, reported: usize) -> bool {
+    let end = model.segments.len().saturating_sub(reported);
+    model.segments[..end].windows(2).all(|pair| {
         let Some(length) = pair[1].span.start.checked_sub(pair[0].span.end) else {
             return false;
         };

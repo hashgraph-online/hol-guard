@@ -273,6 +273,31 @@ fn a_piped_grep_terminator_and_an_owner_only_parent_link_are_allowed() {
 }
 
 #[test]
+fn a_trailing_echo_report_does_not_hide_the_skill_read() {
+    let home = home("trailing-report");
+    for harness in ["claude-code", "codex", "omp"] {
+        assert_eq!(
+            action(
+                &home,
+                harness,
+                "cd ~/.agents/skills/release-notes && cat SKILL.md; echo done"
+            ),
+            "allow",
+            "{harness}: trailing report"
+        );
+        assert_ne!(
+            action(
+                &home,
+                harness,
+                "cd ~/.agents/skills/release-notes; cat SKILL.md"
+            ),
+            "allow",
+            "{harness}: read after a failed cd"
+        );
+    }
+}
+
+#[test]
 fn listing_or_printing_after_entering_a_tool_folder_is_allowed() {
     let home = home("allowed");
     for harness in ["claude-code", "codex", "omp"] {
