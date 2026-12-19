@@ -164,12 +164,9 @@ pub fn default_state() -> Value {
     })
 }
 
-/// `write_state` (`approval_gate_state.py:55-65`) — mkdir parents, set
-/// `updated_at = now || iso_from_epoch(time.time())`, write
-/// `json.dumps(payload, indent=2, sort_keys=True) + "\n"` to
-/// `approval-gate.json.tmp`, chmod 0o600, rename → `approval-gate.json`.
+/// Publish one complete snapshot. Each writer stages its own private file so
+/// overlapping approvals cannot rename each other's pending state.
 pub fn write_state(guard_home: &Path, state: &Value, now: Option<&str>) -> std::io::Result<()> {
-    fs::create_dir_all(guard_home)?;
     let mut payload = state.clone();
     if !payload.is_object() {
         payload = json!({});
@@ -185,16 +182,11 @@ pub fn write_state(guard_home: &Path, state: &Value, now: Option<&str>) -> std::
 
     // `json.dumps(payload, indent=2, sort_keys=True)` — sort keys, 2-space indent.
     let body = json_dumps_sorted_indent2(&payload);
-    let path = state_path(guard_home);
-    let tmp = path.with_extension("json.tmp"); // `with_suffix(".json.tmp")`
-    fs::write(&tmp, format!("{body}\n"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
-    }
-    fs::rename(&tmp, &path)?;
-    Ok(())
+    crate::encrypted_secret_store::atomic_write_bytes(
+        &state_path(guard_home),
+        format!("{body}\n").as_bytes(),
+        0o600,
+    )
 }
 
 /// `json.dumps(payload, indent=2, sort_keys=True)` — recursively sort object
@@ -692,6 +684,37 @@ mod tests {
         assert_eq!(merged["custom_key"], json!("x"));
         assert_eq!(merged["factor_generation"], json!(0)); // default preserved
         let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn overlapping_writes_leave_other_staged_state_untouched() {
+        let home = tempfile::tempdir().unwrap();
+        let path = state_path(home.path());
+        let staged = path.with_extension("json.tmp");
+        fs::write(&staged, b"another writer").unwrap();
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for writer in ["first", "second"] {
+                let home = home.path();
+                let barrier = &barrier;
+                scope.spawn(move || {
+                    barrier.wait();
+                    write_state(home, &json!({"writer": writer}), Some("now")).unwrap();
+                });
+            }
+        });
+        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(matches!(saved["writer"].as_str(), Some("first" | "second")));
+        assert_eq!(saved["updated_at"], "now");
+        assert_eq!(fs::read(staged).unwrap(), b"another writer");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
     }
 
     #[test]
