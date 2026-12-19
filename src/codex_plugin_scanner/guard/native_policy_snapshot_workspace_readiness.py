@@ -220,7 +220,12 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             return candidate in publisher._pending_workspace_paths
 
     def current_covered_workspace_binding(
-        self, workspace: Path, *, include_proof: bool = False, probe_deadline: float | None = None
+        self,
+        workspace: Path,
+        *,
+        include_proof: bool = False,
+        probe_deadline: float | None = None,
+        settled_only: bool = False,
     ) -> dict[str, object] | None:
         """Read the current ACK, optionally probing a deferred workspace within budget."""
 
@@ -232,6 +237,8 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             proof_workspace = candidate if include_proof else None
             if candidate not in publisher._pending_workspace_paths:
                 return publisher.current_snapshot_binding(readiness_workspace=proof_workspace)
+            if settled_only:
+                return None
             readiness = _readiness_or_last_proven(publisher, candidate, None)
             if publisher._covered_by_ack_locked(candidate, readiness):
                 return publisher.current_snapshot_binding(readiness_workspace=proof_workspace)
@@ -242,11 +249,12 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         # fresh probe for this read without caching it for future timeouts.
         observed = _workspace_overlay_readiness(publisher, candidate, probe_deadline)
         with publisher._condition:
+            readiness = _readiness_or_last_proven(publisher, candidate, observed)
             if candidate not in publisher._workspace_paths or (
                 candidate in publisher._pending_workspace_paths
                 and (
                     candidate not in publisher._deferred_workspace_paths
-                    or not publisher._covered_by_ack_locked(candidate, observed)
+                    or not publisher._covered_by_ack_locked(candidate, readiness)
                 )
             ):
                 return None

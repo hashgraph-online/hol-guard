@@ -8,6 +8,31 @@ from codex_plugin_scanner.guard.hook_review import hook_worker_readiness as read
 from codex_plugin_scanner.guard.hook_review import hook_workspace_convergence as convergence
 
 
+def test_direct_workspace_reuses_a_settled_binding_without_launching_a_planner(tmp_path: Path, monkeypatch) -> None:
+    binding = {"generation": 42}
+    current_binding = Mock(return_value=binding)
+    publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_covered_workspace_binding=current_binding)
+    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    monkeypatch.setattr(readiness, "converge_direct_workspace", Mock(side_effect=AssertionError))
+
+    assert readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic()) == binding
+    current_binding.assert_called_once_with(tmp_path, settled_only=True)
+
+
+def test_direct_workspace_planner_shares_the_hook_deadline(monkeypatch) -> None:
+    monkeypatch.setattr(convergence.time, "monotonic", lambda: 10.0)
+    status = SimpleNamespace(capabilities=SimpleNamespace(features=(convergence._FEATURE,)))
+    monkeypatch.setattr(convergence, "native_runtime_status", Mock(return_value=status))
+    planner = Mock(return_value=None)
+    monkeypatch.setattr(convergence, "runtime_answer", planner)
+
+    assert convergence.converge_direct_workspace(10.01, lambda _: {}) == "unavailable"
+    assert planner.call_args.kwargs["deadline"] == 10.01
+    planner.reset_mock()
+    assert convergence.converge_direct_workspace(10.0, lambda _: {}) == "unavailable"
+    planner.assert_not_called()
+
+
 def test_direct_workspace_rechecks_the_covered_binding_after_native_readiness(tmp_path: Path, monkeypatch) -> None:
     publisher = SimpleNamespace(
         guard_home=tmp_path / "guard-home",
@@ -35,13 +60,16 @@ def test_direct_workspace_rechecks_the_covered_binding_after_native_readiness(tm
     assert readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=deadline) is None
     assert runtime_status.call_args.kwargs["backoff_on_probe_failure"] is False
     assert [call.args[2] for call in step.call_args_list] == [{"action": "begin"}, {"action": "wait", "wait_ms": 10}]
-    publisher.current_covered_workspace_binding.assert_called_once_with(tmp_path, probe_deadline=deadline)
+    assert [call.kwargs for call in publisher.current_covered_workspace_binding.call_args_list] == [
+        {"settled_only": True},
+        {"probe_deadline": deadline},
+    ]
 
 
 @pytest.mark.parametrize("outcome", ["unavailable", "refused"])
 def test_direct_workspace_binding_on_planner_failure(tmp_path: Path, monkeypatch, outcome: str) -> None:
     binding = {"generation": 42}
-    current_binding = Mock(return_value=binding)
+    current_binding = Mock(side_effect=[None, binding])
     publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_covered_workspace_binding=current_binding)
     worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
     monkeypatch.setattr(readiness, "converge_direct_workspace", lambda *_args: outcome)
@@ -50,10 +78,10 @@ def test_direct_workspace_binding_on_planner_failure(tmp_path: Path, monkeypatch
     result = readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic())
     if outcome == "unavailable":
         assert result == binding
-        current_binding.assert_called_once_with(tmp_path)
+        assert [call.kwargs for call in current_binding.call_args_list] == [{"settled_only": True}, {}]
     else:
         assert result is None
-        current_binding.assert_not_called()
+        current_binding.assert_called_once_with(tmp_path, settled_only=True)
 
 
 def test_native_admission_posture_is_transported_to_rust(monkeypatch, tmp_path: Path) -> None:

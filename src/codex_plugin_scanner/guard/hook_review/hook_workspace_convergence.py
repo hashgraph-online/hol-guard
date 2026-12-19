@@ -31,8 +31,9 @@ def converge_direct_workspace(
         observation = observe(step)
         after_begin = step["action"] == "begin"
         started = time.monotonic()
-        # A bounded planner reply may confirm an ACK at the wait boundary.
-        # The original deadline still governs all registration and waits.
+        if started >= deadline:
+            # The caller can still read an acknowledged binding without another process.
+            return "unavailable"
         request_id = uuid4().hex
         request = {
             "schema": "guard-hook-policy-admission-request.v1",
@@ -47,7 +48,7 @@ def converge_direct_workspace(
         # Publication may be waiting for a busy resident. This pure planning
         # command runs independently of the resident stream and its backoff.
         response = runtime_answer(
-            _FEATURE, "hook-policy-admission", request, output_limit=64 * 1024, deadline=started + _PROBE_BUDGET
+            _FEATURE, "hook-policy-admission", request, output_limit=64 * 1024, deadline=min(deadline, started + _PROBE_BUDGET)
         )
         if response is None:
             return "unavailable"

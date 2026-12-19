@@ -86,6 +86,7 @@ def test_registration_hints_require_an_admission_probe_before_timeout_reuse(
 
         if admission_covered:
             assert publisher.current_covered_workspace_binding(workspace) is not None
+            assert publisher.current_covered_workspace_binding(workspace, settled_only=True) is None
             publisher._input_fingerprint = publisher._current_input_fingerprint()
             assert publisher.workspace_admissible_without_overlay(workspace)
         else:
@@ -144,6 +145,35 @@ def test_direct_binding_rechecks_coverage_before_the_first_overlay_sample(
         binding = publisher.current_covered_workspace_binding(workspace, probe_deadline=time.monotonic() + 1.0)
         assert binding == (publisher.current_snapshot_binding() if fresh_coverage else None)
         assert publisher.current_covered_workspace_binding(workspace) is None
+    finally:
+        publisher.close()
+
+
+def test_direct_binding_uses_proof_committed_during_an_unanswered_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publisher, _resident, existing = _published(tmp_path, monkeypatch)
+    workspace = existing / "candidate"
+    workspace.mkdir()
+    registration_probe = _coverage_hint(workspace, monkeypatch)
+    overlapping = False
+
+    def probe(*_args: object) -> object:
+        nonlocal overlapping
+        if overlapping:
+            return _COVERAGE_BASES
+        overlapping = True
+        assert publisher.workspace_admissible_without_overlay(workspace)
+        return None
+
+    monkeypatch.setattr(readiness, "_workspace_overlay_readiness", probe)
+    try:
+        assert publisher.register_workspace(workspace, registration_probe=registration_probe)
+        publisher._input_fingerprint = publisher._current_input_fingerprint()
+        assert publisher.current_covered_workspace_binding(workspace) is None
+        binding = publisher.current_covered_workspace_binding(workspace, probe_deadline=time.monotonic() + 1.0)
+        assert binding is not None
+        assert binding == publisher.current_snapshot_binding()
     finally:
         publisher.close()
 
