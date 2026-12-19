@@ -1,14 +1,13 @@
 //! How the jq read grammar takes in a whole filter before it parses one:
-//! line breaks read as spaces, each leading zero-arity `def` inlined where it
-//! is used, and the length and nesting bounded so the recursive parse stays
-//! shallow. Also the keyword scanner the splitters use to step over
+//! line breaks read as spaces, each `def` inlined where it is used, and the
+//! length and nesting bounded so the recursive parse stays shallow. Also the keyword scanner the splitters use to step over
 //! `if ... end` blocks, and the plain values — strings, numbers, JSON
 //! keywords, empty arrays and objects — every part of the grammar reads.
 
-use super::{
-    interpolation_end, pipeline, split_marker, string_end, valid_characters, variable_name,
-    variables_bound,
-};
+use super::string_end;
+#[path = "jq_filter_definitions.rs"]
+mod definitions;
+use definitions::inline_definitions;
 
 /// The longest filter read, before and after its `def`s are inlined.
 const MAX_FILTER: usize = 2048;
@@ -28,16 +27,39 @@ const KEYWORDS: &[&str] = &[
 ];
 
 /// The filter as the grammar reads it: line breaks and tabs outside strings
-/// read as spaces, and each leading zero-arity `def` inlined where it is
-/// used. `None` when the filter is too long or nests too deep, or when a
-/// definition is one this grammar does not read.
+/// read as spaces, and each `def` inlined where it is used. `None` when the
+/// filter is too long or nests too deep, or when a definition is one this
+/// grammar does not read.
 pub(super) fn prepared(filter: &str) -> Option<String> {
     if filter.len() > MAX_FILTER {
         return None;
     }
     let spaced = plain_whitespace(filter)?;
+    if comment_outside_strings(&spaced) {
+        return None;
+    }
     let program = inline_definitions(spaced.trim())?;
     (program.len() <= MAX_PROGRAM && nesting_bounded(&program)).then_some(program)
+}
+
+/// Whether a `#` stands outside every string. jq reads it as a comment that
+/// runs to the line break, which the grammar does not: a comment inside a
+/// helper argument the body drops would hide code jq runs, so the whole
+/// filter is checked before any argument can be dropped.
+fn comment_outside_strings(filter: &str) -> bool {
+    let bytes = filter.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'"' => match string_end(bytes, index) {
+                Some(end) => index = end + 1,
+                None => return true,
+            },
+            b'#' => return true,
+            _ => index += 1,
+        }
+    }
+    false
 }
 
 fn plain_whitespace(filter: &str) -> Option<String> {
@@ -61,137 +83,8 @@ fn plain_whitespace(filter: &str) -> Option<String> {
     Some(spaced)
 }
 
-/// `def internal: .login == "bot"; map(select(internal | not))`: each
-/// leading definition takes no parameters, never names itself, and is an
-/// admitted filter on its own, with every variable it reads bound inside it.
-/// Its uses are replaced by its body in parentheses, which is what jq runs
-/// for a zero-arity definition. Because each body is admitted on its own, a
-/// use the replacement misses still names an admitted filter.
-fn inline_definitions(text: &str) -> Option<String> {
-    if !starts_word(text, "def") {
-        return Some(text.to_owned());
-    }
-    let parts = split_marker(text, b";")?;
-    let (program, definitions) = parts.split_last()?;
-    let mut bodies: Vec<(&str, String)> = Vec::new();
-    for definition in definitions {
-        let (name, body) = definition.strip_prefix("def ")?.split_once(':')?;
-        let (name, body) = (name.trim(), body.trim());
-        if !variable_name(name) || KEYWORDS.contains(&name) || names_word(body, name) {
-            return None;
-        }
-        let body = substitute(body, &bodies)?;
-        if body.is_empty()
-            || body.len() > MAX_PROGRAM
-            || !nesting_bounded(&body)
-            || !valid_characters(&body)
-            || !variables_bound(&body)
-            || !pipeline(&body)
-        {
-            return None;
-        }
-        bodies.push((name, format!("({body})")));
-    }
-    if starts_word(program, "def") {
-        return None;
-    }
-    substitute(program, &bodies)
-}
-
-fn starts_word(text: &str, word: &str) -> bool {
-    keyword(text.as_bytes(), 0, word)
-}
-
-/// Whether `text` uses `word` as a filter: as a call anywhere in its code,
-/// string interpolations included. Field names, variables, object keys and
-/// plain string text are not uses. A definition that uses itself recurses,
-/// so any such use refuses it.
-fn names_word(text: &str, word: &str) -> bool {
-    substitute(text, &[(word, String::new())]).is_none_or(|replaced| replaced != text)
-}
-
 pub(super) fn identifier_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
-}
-
-/// `text` with every use of a defined name replaced by its body. A name
-/// read as a field (`.name`), a variable, a format or an object key is not
-/// a use. A call with arguments refuses the filter, since only zero-arity
-/// definitions are inlined. Output past [`MAX_PROGRAM`] refuses it too, so
-/// definitions that each use the one before twice cannot double their way
-/// to an unbounded program.
-fn substitute(text: &str, bodies: &[(&str, String)]) -> Option<String> {
-    if bodies.is_empty() {
-        return Some(text.to_owned());
-    }
-    let bytes = text.as_bytes();
-    let mut output = String::with_capacity(text.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if byte == b'"' {
-            index = substitute_string(text, index, bodies, &mut output)?;
-            if output.len() > MAX_PROGRAM {
-                return None;
-            }
-            continue;
-        }
-        let word_start = (byte.is_ascii_alphabetic() || byte == b'_')
-            && !index.checked_sub(1).is_some_and(|at| {
-                identifier_byte(bytes[at]) || matches!(bytes[at], b'.' | b'$' | b'@')
-            });
-        if !word_start {
-            output.push(char::from(byte));
-            index += 1;
-            continue;
-        }
-        let end = text[index..]
-            .find(|value: char| !(value.is_ascii_alphanumeric() || value == '_'))
-            .map_or(text.len(), |offset| index + offset);
-        let word = &text[index..end];
-        let next = text[end..].trim_start().as_bytes().first().copied();
-        let replacement = match bodies.iter().rev().find(|(name, _)| *name == word) {
-            Some(_) if next == Some(b'(') => return None,
-            Some((_, body)) if next != Some(b':') => body.as_str(),
-            _ => word,
-        };
-        if output.len() + replacement.len() > MAX_PROGRAM {
-            return None;
-        }
-        output.push_str(replacement);
-        index = end;
-    }
-    Some(output)
-}
-
-/// Copies the string starting at `start` into `output`, substituting inside
-/// each interpolation, and returns the index just past its closing quote.
-fn substitute_string(
-    text: &str,
-    start: usize,
-    bodies: &[(&str, String)],
-    output: &mut String,
-) -> Option<usize> {
-    let bytes = text.as_bytes();
-    let end = string_end(bytes, start)?;
-    let mut copied = start;
-    let mut index = start + 1;
-    while index < end {
-        if bytes[index] == b'\\' && bytes.get(index + 1) == Some(&b'(') {
-            let close = interpolation_end(bytes, index + 1)?;
-            output.push_str(&text[copied..index + 2]);
-            output.push_str(&substitute(&text[index + 2..close], bodies)?);
-            if output.len() > MAX_PROGRAM {
-                return None;
-            }
-            copied = close;
-            index = close + 1;
-        } else {
-            index += if bytes[index] == b'\\' { 2 } else { 1 };
-        }
-    }
-    output.push_str(&text[copied..=end]);
-    Some(end + 1)
 }
 
 /// Whether brackets, string interpolations and `if` blocks nest no deeper
