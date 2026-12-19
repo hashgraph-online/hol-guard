@@ -143,6 +143,8 @@ fn listing_or_printing_after_entering_a_tool_folder_is_allowed() {
             "cd ~/.agents/skills/release-notes && ls -la && sed -n 1,40p SKILL.md",
             "cd ~/.agents/skills/release-notes && sed -nE '1,5p' SKILL.md",
             "cd ~/.agents/skills/release-notes && sed -En '1,5p' SKILL.md",
+            "cd ~/.agents/skills/release-notes && sed -E -n '1,5p' SKILL.md",
+            "cd ~/.agents/skills/release-notes && sort -rt '[' SKILL.md",
             "cd ~/.agents/skills/release-notes && wc -l SKILL.md notes.md",
             "cd ~/.agents/skills/release-notes && cat SKILL.md | grep -n Rules | head -3",
             "cd ~/.agents/skills/release-notes && cat SKILL.md | grep '[A-Z]'",

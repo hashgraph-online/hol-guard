@@ -226,7 +226,15 @@ fn option_takes_separate_value(executable: &str, flag: &str) -> bool {
             flag,
             "-d" | "-f" | "-b" | "-c" | "--delimiter" | "--fields" | "--bytes" | "--characters"
         ),
-        "sort" => matches!(flag, "-k" | "-t" | "--key" | "--field-separator"),
+        // A short cluster takes the next word when its last letter is a
+        // value flag, as in `-rt`. An attached value such as `-t:` stays on
+        // the flag itself.
+        "sort" => {
+            matches!(flag, "-k" | "-t" | "-S" | "--key" | "--field-separator")
+                || flag.strip_prefix('-').is_some_and(|cluster| {
+                    !cluster.starts_with('-') && cluster.ends_with(['k', 't', 'S'])
+                })
+        }
         "uniq" => matches!(flag, "-f" | "-s" | "-w"),
         "stat" => matches!(flag, "-c" | "--format" | "--printf"),
         _ => false,
@@ -297,17 +305,24 @@ fn prints_named_files(step: &CommandSegmentV1) -> bool {
             "cat" | "head" | "tail" | "wc" | "ls" | "stat" | "sort" | "uniq" | "cut" | "echo"
             | "pwd",
         ) => true,
-        // The reader proof accepts `-n`, `-E` and `-r` alone or joined, as in
-        // `-nE`. The program and the path are still proved after this step.
-        Some("sed") => step.arguments.first().is_some_and(|flag| {
-            flag.strip_prefix('-').is_some_and(|letters| {
-                !letters.is_empty()
-                    && letters
-                        .bytes()
-                        .all(|byte| matches!(byte, b'n' | b'E' | b'r'))
-                    && letters.contains('n')
-            })
-        }),
+        // The reader proof accepts leading `-n`, `-E` and `-r` flags alone,
+        // joined, or split, as in `-E -n`. The program and the path are still
+        // proved after this step.
+        Some("sed") => {
+            let mut quiet = false;
+            let mut saw_flag = false;
+            for flag in &step.arguments {
+                let Some(letters) = flag.strip_prefix('-').filter(|letters| {
+                    !letters.is_empty()
+                        && letters.bytes().all(|byte| matches!(byte, b'n' | b'E' | b'r'))
+                }) else {
+                    break;
+                };
+                saw_flag = true;
+                quiet |= letters.contains('n');
+            }
+            saw_flag && quiet
+        }
         Some("grep") => {
             let plain =
                 |flag: &String| flag.len() > 1 && flag[1..].chars().all(|c| "ivEcnFox".contains(c));
