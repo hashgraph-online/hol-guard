@@ -90,7 +90,7 @@ fn every_card_variant_passes_the_text_lint() {
             }
         }
     }
-    assert_eq!(checked, 3 * 27 * 8 * 2 * 2);
+    assert_eq!(checked, 3 * all_verbs().len() * 8 * 2 * 2);
 }
 
 #[test]
