@@ -52,6 +52,7 @@ POLICY_SNAPSHOT_FLOOR_DOMAIN = b"hol-guard-native-policy-floor-v1\0"
 POLICY_SNAPSHOT_VERIFIER_DERIVATION_DOMAIN = b"hol-guard-native-policy-verifier-v1\0"
 POLICY_SNAPSHOT_AUTHORITY_SCHEMA = "guard-policy-snapshot-authority.v3"
 POLICY_SNAPSHOT_AUTHORITY_MAX_BYTES = POLICY_SNAPSHOT_MAX_BYTES + 16 * 1024
+POSTURE_RETIREMENT_FEATURE = "native-policy-snapshot-posture-retirement-v1"
 
 NATIVE_RUNTIME_STATE_DIRECTORY = "native-runtime"
 NATIVE_POLICY_VERIFIER_KEY_NAME = "policy-verifier.key"

@@ -9,10 +9,13 @@ from types import SimpleNamespace
 
 import pytest
 
+from codex_plugin_scanner.guard import native_policy_snapshot_publisher_transport as transport
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
     _PUBLISH_STARTUP_TIMEOUT_SECONDS,
     _PUBLISH_TIMEOUT_SECONDS,
+    POSTURE_RETIREMENT_FEATURE,
+    NativePolicySnapshotError,
 )
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher_transport import _publish_snapshot_v3
 from codex_plugin_scanner.guard.store import GuardStore
@@ -81,3 +84,40 @@ def test_publication_budget_matches_cold_or_warm_resident(tmp_path: Path, cold: 
     assert snapshot["generation"] > 0
     assert generation == (_resident_generation_for_home(publisher.guard_home) or 1)
     assert len(calls) == 1
+
+
+def test_posture_retirement_sends_both_build_budgets_to_the_native_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    status = _status()
+    postures = {
+        "harness_postures": {"codex": "watch"},
+        "harness_watch_ends_at_us": {"codex": 100},
+        "watch_ends_at_us": None,
+    }
+    monkeypatch.setattr(transport, "time", SimpleNamespace(monotonic=lambda: 1.0))
+    monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", lambda **_kwargs: {})
+
+    def run_publish(make_head, _relay, **_kwargs):
+        with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_runtime_unavailable"):
+            make_head(frozenset())
+        head, _ = make_head(frozenset({POSTURE_RETIREMENT_FEATURE}))
+        settings = json.loads(head.splitlines()[0])
+        authority = settings["posture_authority"]
+        assert authority["postures"] == postures
+        startup_margin = int((_PUBLISH_STARTUP_TIMEOUT_SECONDS - _PUBLISH_TIMEOUT_SECONDS) * 1_000)
+        assert authority["startup_build_budget_ms"] - settings["build_budget_ms"] == startup_margin
+        return {}, 1
+
+    monkeypatch.setattr(transport, "_run_publish", run_publish)
+    assert _publish_snapshot_v3(
+        publisher=SimpleNamespace(guard_home=tmp_path, _snapshot={"generation": 1}, _wall_clock=time.time),
+        identity=status.identity,
+        capabilities=status.capabilities,
+        config=_config(),
+        command_extensions=None,
+        master_key=b"",
+        client=lambda **_kwargs: None,
+        renew_after_generation=None,
+        posture_authority=postures,
+    ) == ({}, 1)

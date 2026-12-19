@@ -71,6 +71,36 @@ pub(crate) struct Sidecar {
     pub(crate) mac: String,
 }
 
+/// The posture fields a publisher intends to commit after the snapshot ACK.
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PublicationPostures {
+    harness_postures: BTreeMap<String, String>,
+    harness_watch_ends_at_us: BTreeMap<String, i64>,
+    watch_ends_at_us: Option<i64>,
+}
+
+impl PublicationPostures {
+    /// Vacate the previous sidecar's generation before changing its postures.
+    /// If publication stops between the two writes, it then cannot prove Watch.
+    pub(crate) fn generation_to_retire(&self, guard_home: &Path) -> Option<u64> {
+        let path = guard_home.join(STATE_DIRECTORY).join(SIDECAR_FILE_NAME);
+        let bytes =
+            read_private_file(&path, SIDECAR_MAX_BYTES, "harness_postures", guard_home).ok()??;
+        let previous: Value = serde_json::from_slice(&bytes).ok()?;
+        if previous["schema"] != SIDECAR_SCHEMA {
+            return None;
+        }
+        let generation = previous["generation"].as_u64().filter(|value| *value > 0)?;
+        let expected = serde_json::to_value(self).ok()?;
+        let changed = expected
+            .as_object()?
+            .iter()
+            .any(|(name, value)| &previous[name] != value);
+        changed.then_some(generation)
+    }
+}
+
 /// True only when the signed state under `guard_home` proves that
 /// `harness` (a runtime harness key such as `claude-code`) is in Watch.
 pub(crate) fn harness_in_watch(guard_home: &Path, harness: &str) -> bool {

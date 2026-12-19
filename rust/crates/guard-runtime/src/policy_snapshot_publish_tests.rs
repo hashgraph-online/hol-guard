@@ -198,6 +198,55 @@ fn an_accepted_push_returns_the_snapshot_and_resident_generation() {
 }
 
 #[test]
+fn changed_posture_retires_the_sidecar_generation_before_push() {
+    let root = home("posture-retirement");
+    let sidecar = runtime_directory(&root).join("harness-postures-v1.json");
+    std::fs::write(
+        &sidecar,
+        json!({
+            "schema": "guard-harness-postures.v2", "generation": 42,
+            "harness_postures": {"codex": "watch"},
+            "harness_watch_ends_at_us": {"codex": 100},
+            "watch_ends_at_us": null,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(sidecar, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let mut settings = settings(None);
+    settings["posture_authority"] = json!({
+        "startup_build_budget_ms": 9_000,
+        "postures": {
+            "harness_postures": {"codex": "watch"},
+            "harness_watch_ends_at_us": {"codex": 100},
+            "watch_ends_at_us": null,
+        }
+    });
+    let request = request(&root);
+    let (_, unchanged) = run_with(&settings, &request, |envelope| {
+        ack(envelope, "accepted", None)
+    });
+    assert_eq!(unchanged[0]["deadline_budget_ms"], 2_000);
+    assert!(
+        unchanged[0]["request"]["snapshot"]["generation"]
+            .as_u64()
+            .unwrap()
+            < 42
+    );
+
+    settings["posture_authority"]["postures"]["harness_watch_ends_at_us"]["codex"] = 200.into();
+    let (answer, changed) = run_with(&settings, &request, |envelope| {
+        ack(envelope, "accepted", None)
+    });
+    assert_eq!(answer["published"]["snapshot"]["generation"], 43);
+    assert_eq!(changed[0]["deadline_budget_ms"], 9_000);
+}
+
+#[test]
 fn a_renewal_request_republishes_past_the_resident_floor() {
     let root = home("renewal");
     let mut floor = None;

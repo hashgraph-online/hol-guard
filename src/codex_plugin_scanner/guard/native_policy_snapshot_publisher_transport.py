@@ -19,6 +19,7 @@ from .native_policy_snapshot_constants import (
     _PUBLISH_STARTUP_TIMEOUT_SECONDS,
     _PUBLISH_TIMEOUT_SECONDS,
     POLICY_SNAPSHOT_MAX_BYTES,
+    POSTURE_RETIREMENT_FEATURE,
     NativePolicySnapshotError,
 )
 from .native_policy_snapshot_direct_lane_owner import (
@@ -74,6 +75,7 @@ def _publish_snapshot_v3(
     master_key: bytes,
     client: Callable[..., bytes | None],
     renew_after_generation: int | None,
+    posture_authority: Mapping[str, object] | None = None,
     business_policy: Mapping[str, object] | None = None,
     direct_lane: Mapping[str, object] | None = None,
     readiness_receipt: Callable[[object], None] | None = None,
@@ -129,15 +131,24 @@ def _publish_snapshot_v3(
         # Count runtime selection and process startup against the shared
         # deadline: Rust starts the budget it is given only after launch.
         build_budget_ms = int((build_deadline - time.monotonic()) * 1_000)
-        if build_budget_ms <= 0:
+        startup_budget_ms = build_budget_ms + int((_PUBLISH_STARTUP_TIMEOUT_SECONDS - publish_timeout) * 1_000)
+        available_budget_ms = startup_budget_ms if posture_authority is not None else build_budget_ms
+        if available_budget_ms <= 0:
             raise NativePolicySnapshotError("native_policy_snapshot_deadline_exceeded")
         settings: dict[str, object] = {
             "schema": _PUBLISH_SCHEMA,
             "version": 1,
-            "build_budget_ms": build_budget_ms,
+            "build_budget_ms": max(0, build_budget_ms),
             "publish_timeout_ms": int(publish_timeout * 1_000),
             "startup_timeout_ms": int(_PUBLISH_STARTUP_TIMEOUT_SECONDS * 1_000),
         }
+        if posture_authority is not None:
+            if POSTURE_RETIREMENT_FEATURE not in features:
+                raise NativePolicySnapshotError("native_policy_snapshot_runtime_unavailable")
+            settings["posture_authority"] = {
+                "postures": dict(posture_authority),
+                "startup_build_budget_ms": startup_budget_ms,
+            }
         if direct_lane is not None:
             binding = dict(direct_lane)
             if WORKSPACE_READINESS_LEASE_FEATURE not in features:
@@ -157,7 +168,8 @@ def _publish_snapshot_v3(
             sent_consumer = publication if isinstance(publication, str) else None
             windows_consumer_sent = windows_consumer_sent and sent_consumer is not None
             settings["direct_lane"] = binding
-        lifetime = build_budget_ms / 1_000 + publish_timeout + 2 * _PUBLISH_STARTUP_TIMEOUT_SECONDS
+        push_budget = _PUBLISH_STARTUP_TIMEOUT_SECONDS if posture_authority is not None else publish_timeout
+        lifetime = available_budget_ms / 1_000 + push_budget + 2 * _PUBLISH_STARTUP_TIMEOUT_SECONDS
         return _publish_head(settings, scoped_request), lifetime
 
     def relay(payload: bytes, timeout_ms: int) -> bytes | None:
