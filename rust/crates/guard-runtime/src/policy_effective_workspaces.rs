@@ -9,7 +9,9 @@ use crate::guard_config_load::load_under;
 use crate::managed_policy_floor::effective_managed_policy;
 use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
 
-use super::{observed::Observed, publication, views, Fail, CONFIG_BUDGET_BYTES, POLICY_INVALID};
+use super::{
+    observed, observed::Observed, publication, views, Fail, CONFIG_BUDGET_BYTES, POLICY_INVALID,
+};
 
 // Only the policy and direct-lane fields charged to the publication budget.
 const PUBLICATION_FIELDS: &[&str] = &[
@@ -44,6 +46,8 @@ const PUBLICATION_FIELDS: &[&str] = &[
 pub(super) struct PublicationSource {
     guard_home: PathBuf,
     workspaces: Vec<PathBuf>,
+    #[serde(default)]
+    read_mcp_store: bool,
 }
 
 pub(super) fn publish(
@@ -54,6 +58,14 @@ pub(super) fn publish(
     {
         return Err(POLICY_INVALID);
     }
+    let observed = if source.read_mcp_store {
+        if observed.is_some() {
+            return Err(POLICY_INVALID);
+        }
+        Some(observed::read_store(&source.guard_home)?)
+    } else {
+        observed
+    };
     publish_with_authority(
         source,
         observed,
@@ -157,6 +169,7 @@ mod tests {
             PublicationSource {
                 guard_home: home.path().to_owned(),
                 workspaces: vec![workspace.path().to_owned()],
+                read_mcp_store: false,
             },
             None,
             &authority,
@@ -202,6 +215,7 @@ mod tests {
         let source = || PublicationSource {
             guard_home: home.path().to_owned(),
             workspaces: vec![workspace.path().to_owned()],
+            read_mcp_store: false,
         };
         let result = publish_with_authority(source(), None, &authority, exact_budget).unwrap();
         let settings = &result["views"]["publication_settings"];
@@ -210,6 +224,97 @@ mod tests {
         assert_eq!(
             publish_with_authority(source(), None, &authority, exact_budget - 1).unwrap_err(),
             "policy_effective_request_too_large"
+        );
+    }
+
+    #[test]
+    fn publication_reads_tool_and_provider_restrictions_from_the_bound_store() {
+        use crate::guard_store_observed_mcp::marker_source;
+        use crate::local_store_read::{schema_checksum, STORE_FILE_NAME, SUPPORTED_SCHEMA_VERSION};
+
+        let home = tempfile::tempdir().unwrap();
+        let source = || PublicationSource {
+            guard_home: home.path().to_owned(),
+            workspaces: Vec::new(),
+            read_mcp_store: true,
+        };
+        assert_eq!(
+            publish(source(), None).unwrap_err(),
+            "native_policy_snapshot_mcp_store_schema_required"
+        );
+        let connection = rusqlite::Connection::open(home.path().join(STORE_FILE_NAME)).unwrap();
+        connection
+            .execute_batch(
+                "create table local_cli_schema_migration (singleton integer, version integer, checksum text);",
+            )
+            .unwrap();
+        connection
+            .execute(
+                "insert into local_cli_schema_migration values (1, ?1, ?2)",
+                (
+                    SUPPORTED_SCHEMA_VERSION,
+                    schema_checksum(SUPPORTED_SCHEMA_VERSION),
+                ),
+            )
+            .unwrap();
+        assert_eq!(
+            publish(source(), None).unwrap_err(),
+            "native_policy_snapshot_policy_unavailable"
+        );
+        connection.execute_batch(
+            "create table local_cli_observation (cli_id text, identity_hash text, surface text,
+                 server_command text, server_identity_hash text, last_seen_at text);
+             create table local_cli_grant (cli_id text, identity_hash text, state text);
+             create table local_mcp_provider_grant (cli_id text, identity_hash text, tool_slug text, state text);
+             create table local_mcp_provider_authority (cli_id text, identity_hash text, digest text);",
+        ).unwrap();
+        let empty = publish(source(), None).unwrap();
+        assert!(empty["policy"].get("mcp_tool_actions").is_none());
+        assert!(empty["policy"].get("mcp_provider_actions").is_none());
+        assert!(empty["policy"].get("mcp_provider_catalog_hash").is_none());
+        let marker = "observed-mcp:claude-code:mcp__composio__";
+        let connector = marker_source(marker).unwrap();
+        let identity = connector.identity_hash();
+        let cli_id = "local-cli.composio";
+        let selector = connector.action_selector("send").unwrap();
+        let insertions = [
+            "insert into local_cli_observation values (?1, ?2, 'mcp', ?3, null, 'today')",
+            "insert into local_cli_grant values (?1, ?2, 'blocked')",
+            "insert into local_mcp_provider_grant values (?1, ?2, 'send', 'block')",
+            "insert into local_mcp_provider_authority values (?1, ?2, 'catalog-digest')",
+        ];
+        connection
+            .execute(insertions[0], (cli_id, &identity, marker))
+            .unwrap();
+        for statement in &insertions[1..] {
+            connection.execute(statement, (cli_id, &identity)).unwrap();
+        }
+        let digest =
+            crate::guard_store_mcp_provider_reads::provider_authority_hash(&connection).unwrap();
+        assert!(digest.is_string());
+        let actual = publish(source(), None).unwrap();
+        let policy = &actual["policy"];
+        assert_eq!(
+            policy["mcp_tool_actions"]["claude-code:mcp__composio__*"],
+            "block"
+        );
+        assert_eq!(policy["mcp_provider_actions"][selector], "block");
+        assert_eq!(policy["mcp_provider_catalog_hash"], digest);
+
+        let explicit = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(
+            publish(source(), Some(explicit)).unwrap_err(),
+            POLICY_INVALID
+        );
+        connection
+            .execute(
+                "update local_cli_schema_migration set checksum = 'damaged'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(
+            publish(source(), None).unwrap_err(),
+            "native_policy_snapshot_policy_unavailable"
         );
     }
 }

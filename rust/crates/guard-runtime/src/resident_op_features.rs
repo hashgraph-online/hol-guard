@@ -386,6 +386,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-policy-effective-v1",
     "native-policy-effective-publish-v1",
     crate::policy_effective::WORKSPACE_PUBLICATION_FEATURE,
+    crate::policy_effective::WORKSPACE_MCP_PUBLICATION_FEATURE,
     "native-policy-file-io-v1",
     "native-hook-removal-sweep-v1",
     crate::hook_removal_presence::FEATURE,

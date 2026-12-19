@@ -488,6 +488,8 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
 /// The resident `policy_effective` operation advertises this feature.
 pub(crate) const RESIDENT_FEATURE: &str = "policy-effective-resident-v1";
 pub(crate) const WORKSPACE_PUBLICATION_FEATURE: &str = "native-policy-workspace-publication-v1";
+pub(crate) const WORKSPACE_MCP_PUBLICATION_FEATURE: &str =
+    "native-policy-workspace-mcp-publication-v1";
 pub(crate) const WORKSPACE_PUBLICATION_RESIDENT_FEATURE: &str =
     "policy-workspace-publication-resident-v1";
 

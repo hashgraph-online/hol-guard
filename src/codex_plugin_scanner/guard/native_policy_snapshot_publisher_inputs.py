@@ -26,6 +26,7 @@ RESIDENT_SCOPE_PREFIX = "resident-v3-"
 FOREIGN_SCOPE_METADATA = -1
 
 if TYPE_CHECKING:
+    from .native_policy_effective import PublicationSettings
     from .runtime.extension_control_runtime import ExtensionControlRuntime
     from .store import GuardStore
 
@@ -296,8 +297,6 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         pins publication to the set its ACK will release.
         """
 
-        from .config import load_guard_config
-
         with self._condition:
             selected = self._workspace_paths if workspaces is None else self._workspace_paths & workspaces
             if settled_only:
@@ -307,8 +306,23 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         self._compiled_structured_output_view = None
         self._compiled_mcp_relay_harnesses = None
         self._compiled_watch_ends = None
-        # The composer lays the operator's MCP choices over the configured
-        # policy; this side only reads them from the store.
+        publication = None
+        if getattr(self.store, "path", None) == self.guard_home / "guard.db":
+            publication = compose_native_workspace_publication(self.guard_home, selected_workspaces, observed=None)
+        if publication is None:
+            publication = self._compile_workspace_policy_with_legacy_store(selected_workspaces)
+        policy, blocked_request_mode, harnesses, settings = publication
+        self._compiled_blocked_request_mode = blocked_request_mode
+        self._compiled_mcp_relay_harnesses = harnesses
+        self._compiled_structured_output_view = settings.structured_output
+        self._compiled_watch_ends = settings.watch_ends
+        return policy
+
+    def _compile_workspace_policy_with_legacy_store(
+        self, selected_workspaces: tuple[Path, ...]
+    ) -> tuple[dict[str, object], str | None, dict[str, object], PublicationSettings]:
+        from .config import load_guard_config
+
         try:
             observed: dict[str, object] = {"mcp_tool_actions": self.store.read_observed_mcp_tool_actions()}
             provider_reader = getattr(self.store, "read_mcp_provider_choices", None)
@@ -328,12 +342,7 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
             publication = compose_native_publication_with_settings(
                 tuple(configs), observed=observed, guard_home=self.guard_home
             )
-        policy, blocked_request_mode, harnesses, settings = publication
-        self._compiled_blocked_request_mode = blocked_request_mode
-        self._compiled_mcp_relay_harnesses = harnesses
-        self._compiled_structured_output_view = settings.structured_output
-        self._compiled_watch_ends = settings.watch_ends
-        return policy
+        return publication
 
     def warm_first_publication(self) -> None:
         """Run the first publication's policy compiles before it is allowed to publish.
