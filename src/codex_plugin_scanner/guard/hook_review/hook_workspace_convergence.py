@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from typing import Literal
 from uuid import uuid4
 
 from ..mdm.runtime_request import runtime_answer
@@ -17,12 +18,14 @@ _PROBE_BUDGET = 0.15
 def converge_direct_workspace(
     deadline: float,
     observe: Callable[[dict[str, object]], dict[str, object]],
-) -> bool | None:
-    """Return None for an older runtime and False for an unconfirmed ACK."""
+) -> Literal["unsupported", "unavailable", "refused", "ready"]:
+    """Carry the planner's outcome back to the publisher."""
 
-    status = native_runtime_status(deadline_monotonic=min(deadline, time.monotonic() + _PROBE_BUDGET))
+    status = native_runtime_status(
+        deadline_monotonic=min(deadline, time.monotonic() + _PROBE_BUDGET), backoff_on_probe_failure=False
+    )
     if status.capabilities is None or _FEATURE not in status.capabilities.features:
-        return None
+        return "unsupported"
     step: dict[str, object] = {"action": "begin"}
     while True:
         observation = observe(step)
@@ -46,17 +49,19 @@ def converge_direct_workspace(
         response = runtime_answer(
             _FEATURE, "hook-policy-admission", request, output_limit=64 * 1024, deadline=started + _PROBE_BUDGET
         )
-        result = response.get("result") if response is not None and response.get("schema") == _RESULT_SCHEMA else None
+        if response is None:
+            return "unavailable"
+        result = response.get("result") if response.get("schema") == _RESULT_SCHEMA else None
         plan = (
             result.get("workspace_step")
             if isinstance(result, dict) and result.get("request_id") == request_id
             else None
         )
         if not isinstance(plan, dict):
-            return False
+            return "refused"
         action = plan.get("action")
         if plan == {"action": "ready"}:
-            return True
+            return "ready"
         wait_ms = plan.get("wait_ms")
         if (
             action != ("wait" if after_begin else "retry")
@@ -65,5 +70,5 @@ def converge_direct_workspace(
             or not 0 < wait_ms <= 25_000
             or time.monotonic() >= deadline
         ):
-            return False
+            return "refused"
         step = plan

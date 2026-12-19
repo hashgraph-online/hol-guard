@@ -251,13 +251,15 @@ def prepare_workspace_policy(
         readiness_deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
         if deadline is not None:
             readiness_deadline = min(readiness_deadline, deadline)
-        ready = converge_direct_workspace(
+        outcome = converge_direct_workspace(
             readiness_deadline,
             lambda step: workspace_readiness_step(
                 worker, workspace, step, deadline=readiness_deadline, include_proof=for_readiness, allow_late_ready=True
             ),
         )
-        if ready is not None:
+        if outcome == "refused":
+            return None
+        if outcome in ("ready", "unavailable"):
             # An ACK already established under this publisher remains usable
             # if the planner misses its deadline. Only a ready plan permits a
             # fresh coverage probe for a workspace without established coverage.
@@ -265,7 +267,7 @@ def prepare_workspace_policy(
                 worker.policy_snapshot_publisher,
                 workspace,
                 include_proof=for_readiness,
-                probe_deadline=readiness_deadline if ready else None,
+                probe_deadline=readiness_deadline if outcome == "ready" else None,
             )
 
     covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
