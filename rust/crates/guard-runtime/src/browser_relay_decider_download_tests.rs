@@ -78,3 +78,20 @@ fn a_download_from_a_guard_page_is_refused_without_asking() {
     ));
     assert!(decider.authority.decided.is_empty());
 }
+
+#[test]
+fn a_download_handed_to_the_driver_is_recorded_for_the_shell_card() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("setup-tool.pkg");
+    std::fs::write(&file, b"payload").unwrap();
+    let mut held = download(
+        "https://files.example.test/setup-tool.pkg",
+        FileKind::Program,
+    );
+    held.size = 7;
+    let mut decider = decider(&[]).recording_downloads(root.path().to_path_buf());
+    decider.downloaded(&held, &file);
+    let found = guard_command::browser_download_ledger::find(root.path(), &file).expect("recorded");
+    assert_eq!(found.kind, "program");
+    assert_eq!(found.site.as_deref(), Some("https://files.example.test"));
+}

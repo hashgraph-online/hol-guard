@@ -15,8 +15,9 @@ use guard_command::browser_card::browser_card;
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_command::browser_hook_mcp::cursor_hook_server;
+use guard_command::browser_upload_files::upload_files;
 use guard_contracts::{
-    BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserInputPreviewClassV1,
+    BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserInputPreviewClassV1, BrowserVerbV1,
 };
 
 /// The cached provider rows for one origin. The approval read model passes the provider cache;
@@ -159,6 +160,12 @@ pub(crate) fn approval_browser_card(
     else {
         return None;
     };
+    // BPN-T064: an upload lists every file it sends, with the strict ones marked.
+    let uploads = (action.verb == BrowserVerbV1::Upload).then(|| {
+        let workspace = envelope_text(envelope, "workspace").map(std::path::Path::new);
+        let home = crate::vault_path_browse::user_home_dir();
+        upload_files(&arguments, workspace, home.as_deref())
+    });
     // A redacted value was a secret when the hook saw it. Its stored stand-in has neither the
     // secret's class nor its length, so the card masks the input and names no length. A value the
     // hook cut short is treated the same way, because its stored length is not the real one.
@@ -206,6 +213,11 @@ pub(crate) fn approval_browser_card(
     let mut card = browser_card(&request).ok()?;
     if redacted {
         card.detail.input_length = None;
+    }
+    if let Some(uploads) = uploads {
+        card.detail.files = uploads.files;
+        card.detail.more_files = uploads.more;
+        card.detail.more_strict_files = uploads.more_strict;
     }
     serde_json::to_value(card).ok()
 }

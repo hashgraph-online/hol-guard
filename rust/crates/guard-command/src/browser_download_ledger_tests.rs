@@ -1,0 +1,182 @@
+use std::fs;
+use std::path::Path;
+
+use super::*;
+use crate::command_model::parse_shell_command;
+
+fn entry(path: &Path, size: u64) -> DownloadRecord {
+    DownloadRecord {
+        path: path.to_path_buf(),
+        name: "setup-tool.pkg".to_owned(),
+        site: Some("https://files.example.test".to_owned()),
+        kind: "program".to_owned(),
+        size,
+    }
+}
+
+fn setup() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("guard");
+    let work = root.path().join("work");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&work).unwrap();
+    let file = work.join("setup-tool.pkg");
+    fs::write(&file, b"payload").unwrap();
+    record(&home, &entry(&file, 7)).unwrap();
+    (root, home, work)
+}
+
+fn found(home: &Path, work: &Path, command: &str) -> Option<DownloadRecord> {
+    let parsed = parse_shell_command(
+        command,
+        Some(work),
+        None,
+        "posix",
+        "shell_string",
+        "guard-shell",
+        true,
+    );
+    segment_download(home, Some(work), &parsed.segments)
+}
+
+#[test]
+fn running_or_opening_a_downloaded_file_names_where_it_came_from() {
+    let (_root, home, work) = setup();
+    for command in [
+        "./setup-tool.pkg",
+        "open setup-tool.pkg",
+        "sh ./setup-tool.pkg",
+        "installer -pkg setup-tool.pkg -target /",
+    ] {
+        let record = found(&home, &work, command).unwrap_or_else(|| panic!("{command}"));
+        assert_eq!(
+            record.provenance(),
+            "setup-tool.pkg is a program the browser downloaded from files.example.test."
+        );
+    }
+}
+
+#[test]
+fn reading_a_downloaded_file_or_running_another_names_nothing() {
+    let (_root, home, work) = setup();
+    fs::write(work.join("other.sh"), b"x").unwrap();
+    for command in [
+        "cat setup-tool.pkg",
+        "ls -l setup-tool.pkg",
+        "sh ./other.sh",
+    ] {
+        assert_eq!(found(&home, &work, command), None, "{command}");
+    }
+}
+
+#[test]
+fn a_file_replaced_since_the_download_is_not_the_download() {
+    let (_root, home, work) = setup();
+    fs::write(work.join("setup-tool.pkg"), b"a different payload").unwrap();
+    assert_eq!(found(&home, &work, "open setup-tool.pkg"), None);
+}
+
+#[test]
+fn the_ledger_keeps_one_record_per_path_and_drops_the_oldest() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    for index in 0..(MAX_ENTRIES + 3) {
+        let path = home.join(format!("file-{index}"));
+        record(home, &entry(&path, 1)).unwrap();
+        record(home, &entry(&path, 1)).unwrap();
+    }
+    let kept = read(home);
+    assert_eq!(kept.len(), MAX_ENTRIES);
+    assert_eq!(kept[0].path, home.join("file-3"));
+}
+
+#[test]
+fn without_a_ledger_nothing_is_read() {
+    let root = tempfile::tempdir().unwrap();
+    let parsed = parse_shell_command(
+        "open setup-tool.pkg",
+        Some(root.path()),
+        None,
+        "posix",
+        "shell_string",
+        "guard-shell",
+        true,
+    );
+    assert_eq!(
+        segment_download(root.path(), Some(root.path()), &parsed.segments),
+        None
+    );
+}
+
+struct Host;
+
+impl crate::codex_output_env::InspectionHost for Host {
+    fn env(&self, _: &str) -> Option<String> {
+        None
+    }
+    fn git_executable(&self) -> Option<String> {
+        None
+    }
+    fn git_safety(
+        &self,
+        _: crate::codex_output_env::GitCheck,
+        _: Option<&str>,
+        _: &[String],
+    ) -> bool {
+        false
+    }
+    fn git_binary_trusted(&self, _: &str, _: &str) -> bool {
+        false
+    }
+}
+
+fn shell_card(home: &Path, work: &Path, command: &str) -> Option<(String, String)> {
+    use crate::sfrs_shell_classifier::{classify_shell_tool_action_request, ShellClassifyInputs};
+    let host = Host;
+    let work_text = work.to_string_lossy().into_owned();
+    let ctx = crate::codex_output_env::Ctx::new(&host, &work_text, "/nonexistent-home");
+    let inputs = ShellClassifyInputs {
+        tool_name: "Bash",
+        normalized_tool_name: "bash",
+        command_text: command,
+        cwd: Some(work),
+        home_dir: Some(Path::new("/nonexistent-home")),
+        canonical_command: None,
+        raw_command_text: None,
+        execution_context: None,
+        raw_execution_context: None,
+        native_evaluation: None,
+        controls: None,
+        ctx: &ctx,
+    };
+    crate::browser_guard_origin::tests::with_guard_home(home, || {
+        classify_shell_tool_action_request(&inputs)
+    })
+    .expect("classified")
+    .map(|found| (found.action_class, found.reason))
+}
+
+#[test]
+fn the_shell_card_for_a_downloaded_program_says_where_it_came_from() {
+    let (_root, home, work) = setup();
+    let (class, reason) = shell_card(&home, &work, "open setup-tool.pkg").expect("reviewed");
+    assert_eq!(class, "local script execution shell command");
+    assert!(
+        reason.ends_with(
+            "setup-tool.pkg is a program the browser downloaded from files.example.test."
+        ),
+        "{reason}"
+    );
+}
+
+#[test]
+fn opening_a_file_the_browser_did_not_download_is_unchanged() {
+    let (_root, home, work) = setup();
+    fs::write(work.join("notes.txt"), b"x").unwrap();
+    let card = shell_card(&home, &work, "open notes.txt");
+    assert!(
+        card.as_ref()
+            .is_none_or(|(_, reason)| !reason.contains("downloaded")),
+        "{card:?}"
+    );
+}

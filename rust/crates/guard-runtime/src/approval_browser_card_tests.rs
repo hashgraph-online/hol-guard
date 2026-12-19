@@ -286,3 +286,38 @@ fn the_filed_step_wins_over_the_stored_element_name() {
     assert_eq!(kind(json!("unknown_step")), "delete");
     assert_eq!(kind(Value::Null), "delete");
 }
+
+#[test]
+fn an_upload_card_lists_each_file_with_its_size_and_marks_the_strict_ones() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    std::fs::create_dir_all(workspace.path().join("reports")).expect("reports");
+    std::fs::write(workspace.path().join("reports/summary.pdf"), b"0123456789").expect("report");
+    std::fs::write(workspace.path().join(".env"), b"A=1").expect("env file");
+    let mut envelope = hook_envelope(
+        "browser_file_upload",
+        json!({"paths": ["reports/summary.pdf", ".env"]}),
+    );
+    envelope["workspace"] = json!(workspace.path().to_string_lossy());
+    let card = approval_browser_card(&envelope, "claude-code").expect("card");
+    assert_eq!(card["verb"], "upload");
+    assert_eq!(
+        card["detail"]["files"],
+        json!([
+            {"name": "reports/summary.pdf", "size": 10},
+            {"name": ".env", "size": 3, "strict": "secret_shaped"},
+        ])
+    );
+}
+
+#[test]
+fn a_card_for_another_step_lists_no_files() {
+    let card = approval_browser_card(
+        &hook_envelope(
+            "browser_navigate",
+            json!({"url": "https://shop.example.test/", "path": "notes.txt"}),
+        ),
+        "claude-code",
+    )
+    .expect("card");
+    assert!(card["detail"].get("files").is_none());
+}

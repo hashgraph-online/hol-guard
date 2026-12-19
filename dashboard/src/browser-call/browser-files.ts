@@ -15,7 +15,16 @@ const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"] a
 const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"] as const;
 
 /** `cut`: the path is as long as core keeps and ends in an ellipsis, so its end may be missing. */
-export type BrowserFile = { name: string; folder: string | null; looksSensitive: boolean; cut: boolean };
+export type BrowserFile = {
+  name: string;
+  folder: string | null;
+  looksSensitive: boolean;
+  cut: boolean;
+  /** Bytes, when Core read the file. */
+  size?: number | null;
+  /** Core found the file outside the workspace the agent works in. */
+  outside?: boolean;
+};
 /** `moreSensitive` and `moreCut` count the files past the shown ones that look like keys or may be cut. */
 export type BrowserFiles = {
   direction: "sends" | "saves";
@@ -23,6 +32,8 @@ export type BrowserFiles = {
   more: number;
   moreSensitive: number;
   moreCut: number;
+  /** Core listed the files: `moreSensitive` then also counts files outside the workspace. */
+  core?: boolean;
 };
 
 /**
@@ -84,12 +95,33 @@ export function driverArguments(
   return inner !== null && identified ? inner : input;
 }
 
+/** The files Core listed for an upload, which it read from disk and marked strict. */
+function coreFiles(card: GuardBrowserCardV1): BrowserFiles | null {
+  const files = card.detail.files ?? [];
+  if (files.length === 0) return null;
+  return {
+    direction: "sends",
+    files: files.map((file) => ({
+      ...split(file.name),
+      looksSensitive: file.strict === "secret_shaped" || split(file.name).looksSensitive,
+      outside: file.strict === "outside_workspace",
+      size: file.size ?? null,
+    })),
+    more: card.detail.more_files ?? 0,
+    moreSensitive: card.detail.more_strict_files ?? 0,
+    moreCut: 0,
+    core: true,
+  };
+}
+
 /**
  * The files an upload sends or a download saves, read from the live request the
  * way the card reads code it runs. Masked input stays hidden.
  */
 export function browserFiles(item: GuardApprovalRequest, card: GuardBrowserCardV1): BrowserFiles | null {
   if ((card.verb !== "upload" && card.verb !== "download") || card.detail.input_masked) return null;
+  const listed = card.verb === "upload" ? coreFiles(card) : null;
+  if (listed !== null) return listed;
   const input = driverArguments(
     selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record,
     item.harness,

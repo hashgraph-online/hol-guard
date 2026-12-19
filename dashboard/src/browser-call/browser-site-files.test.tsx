@@ -67,3 +67,33 @@ import { isLoopbackOrigin } from "./browser-site-line";
     assert(!sends(path), `T-BCC-80 ${path}: an ordinary file is not flagged`);
   }
 }
+
+// BPN-T064: Core lists an upload's files with their sizes and marks the strict ones.
+{
+  const markup = render(
+    item(
+      "browser_file_upload",
+      { paths: ["reports/summary.pdf", ".env", "/tmp/elsewhere/notes.txt"] },
+      card({
+        verb: "upload",
+        detail: {
+          element_preview: null,
+          input_kind: null,
+          input_length: null,
+          input_masked: false,
+          files: [
+            { name: "reports/summary.pdf", size: 2048 },
+            { name: ".env", size: 3, strict: "secret_shaped" },
+            { name: "/tmp/elsewhere/notes.txt", size: 5, strict: "outside_workspace" },
+          ],
+          more_files: 2,
+          more_strict_files: 1,
+        },
+      }),
+    ),
+  );
+  assert(markup.includes("summary.pdf") && markup.includes("2.0 KB"), "T-BCC-83: a listed file shows its size");
+  assert(markup.includes("data-browser-file-sensitive"), "T-BCC-84: a secret-shaped file is flagged");
+  assert(markup.includes("data-browser-file-outside"), "T-BCC-85: a file outside the workspace is flagged");
+  assert(markup.includes("and 2 more files") && markup.includes("One of them is a key or sign-in file, or outside the workspace"), "T-BCC-86: strict files past the list are counted");
+}

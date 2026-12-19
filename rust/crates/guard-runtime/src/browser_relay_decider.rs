@@ -21,12 +21,14 @@
 //! to a site the session has not opened waits for a review. A form sent to another site acts on
 //! that site, so it is decided as an action there, and a site that may only be read never covers it.
 
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use guard_browser_relay::command::{CommandFacts, RelayDecider, RelayDecision};
 use guard_browser_relay::downloads::Download;
 use guard_browser_relay::page_gate::PageLoad;
 use guard_browser_relay::targets::origin;
+use guard_command::browser_download_ledger::DownloadRecord;
 use guard_command::browser_guard_origin::is_guard_origin;
 use guard_command::browser_relay_action::{
     relay_action, relay_verdict, RelayCommand, RelayContext, RelayVerdict, RELAY_TOOL,
@@ -69,6 +71,8 @@ pub(crate) struct AuthorityDecider<A> {
     calls: Option<CallLedger>,
     /// Guard started the browser: its page loads are decided on the driver's own server.
     pages: Option<PageLoads<A>>,
+    /// The Guard home whose download ledger records each file handed to the driver (BPN-T063).
+    download_ledger: Option<PathBuf>,
 }
 
 impl<A: RelayAuthority> AuthorityDecider<A> {
@@ -87,12 +91,20 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
             covered: false,
             calls: None,
             pages: None,
+            download_ledger: None,
         }
     }
 
     /// Decides page loads through `pages`.
     pub(crate) fn page_loads(mut self, pages: PageLoads<A>) -> Self {
         self.pages = Some(pages);
+        self
+    }
+
+    /// Record each download handed to the driver in `guard_home`'s ledger, so a later shell card
+    /// says where the file came from.
+    pub(crate) fn recording_downloads(mut self, guard_home: PathBuf) -> Self {
+        self.download_ledger = Some(guard_home);
         self
     }
 
@@ -371,6 +383,22 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
             return hold(&reason);
         }
         self.ask_protocol(&facts, None)
+    }
+
+    fn downloaded(&mut self, download: &Download, path: &Path) {
+        let Some(guard_home) = self.download_ledger.as_deref() else {
+            return;
+        };
+        let record = DownloadRecord {
+            path: path.to_path_buf(),
+            name: download.name.clone(),
+            site: download.site.clone(),
+            kind: download.kind.label().to_owned(),
+            size: download.size,
+        };
+        // The ledger only adds a line to a later shell card; a write that fails leaves the
+        // download as it is.
+        let _ = guard_command::browser_download_ledger::record(guard_home, &record);
     }
 }
 
