@@ -277,6 +277,45 @@ fn an_unprovisioned_owner_falls_back_before_startup() {
     );
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn the_selected_vault_provisions_cold_evidence_state() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use base64ct::{Base64UrlUnpadded, Encoding};
+
+    use crate::encrypted_secret_store::EncryptedFileSecretStore;
+    use crate::policy_integrity_resolver::{build_scoped_secret_ref, POLICY_INTEGRITY_KEY_REF};
+    use crate::policy_verifier_key_provision::VerifierKeyProvision;
+
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(state_directory(&home).is_none());
+    assert!(!home.join("native-runtime").exists());
+
+    let master = [7; 32];
+    let key_ref = build_scoped_secret_ref(POLICY_INTEGRITY_KEY_REF, &home);
+    let mut vault = EncryptedFileSecretStore::new(&home);
+    vault
+        .set_secret(&key_ref, &Base64UrlUnpadded::encode_string(&master))
+        .unwrap();
+    #[cfg(target_os = "linux")]
+    {
+        assert!(state_directory(&home).is_none());
+        vault
+            .set_secret(&format!("hol-guard:fallback-preferred:{key_ref}"), "1")
+            .unwrap();
+    }
+
+    let state = state_directory(&home).unwrap();
+    assert_eq!(state, home.join("native-runtime"));
+    assert_eq!(
+        provision_verifier_key(&state, &master).unwrap(),
+        VerifierKeyProvision::Verified
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn state_cannot_redirect_startup_to_another_home() {

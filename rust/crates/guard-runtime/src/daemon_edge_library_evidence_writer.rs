@@ -1,6 +1,7 @@
 //! Submit settled daemon evidence to the native resident.
 
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, LazyLock, Mutex};
@@ -15,6 +16,8 @@ use crate::hook_evidence_writer_op::{
 };
 use crate::managed_resident::{request_evidence_owner, EVIDENCE_SUBMISSION_UNCERTAIN};
 use crate::package_authority_op::request_digest_with_limit;
+use crate::policy_integrity_resolver::existing_vault_material;
+use crate::policy_verifier_key_provision::provision_verifier_key;
 use crate::sqlite_store_probe::start_evidence_store_recovery;
 
 const WRITER_TIMEOUT: Duration = Duration::from_secs(5);
@@ -185,13 +188,14 @@ impl Writer {
         if payload.len() > MAX_REQUEST_BYTES {
             return split_post_tool(call).map_or(Outcome::Forward, Outcome::Split);
         }
+        let deadline = Instant::now() + WRITER_TIMEOUT;
         let Some(state) = state_directory(Path::new(&self.guard_home)) else {
             return Outcome::Forward;
         };
         let Ok(digest) = request_digest_with_limit(&request, MAX_REQUEST_BYTES) else {
             return Outcome::Forward;
         };
-        match request_evidence_owner(&state, &payload, Instant::now() + WRITER_TIMEOUT) {
+        match request_evidence_owner(&state, &payload, deadline) {
             Ok(reply) => match reply_outcome(&reply, &request.request_id, &digest) {
                 Ok(outcome) => {
                     if request.store_fatal_ack.is_some() {
@@ -219,9 +223,19 @@ impl Writer {
 }
 
 fn state_directory(home: &Path) -> Option<PathBuf> {
-    let state = home.canonicalize().ok()?.join("native-runtime");
-    let metadata = state.symlink_metadata().ok()?;
-    metadata.is_dir().then_some(state)
+    let home = home.canonicalize().ok()?;
+    let state = home.join("native-runtime");
+    match state.symlink_metadata() {
+        Ok(metadata) if metadata.is_dir() => Some(state),
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            // The vault already belongs to this home. Homes that need a new
+            // key or legacy keyring access still use the installed worker.
+            let material = existing_vault_material(&home)?;
+            provision_verifier_key(&state, &material.raw_key).ok()?;
+            Some(state)
+        }
+        _ => None,
+    }
 }
 
 fn effect(call: &[u8]) -> Option<Value> {
