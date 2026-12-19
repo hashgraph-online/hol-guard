@@ -253,16 +253,22 @@ pub(crate) fn vault_acked_binding_command(input: &[u8]) -> Result<Value, String>
     #[serde(deny_unknown_fields)]
     struct Request {
         guard_home: PathBuf,
+        #[serde(default)]
+        require_vault_preference: bool,
     }
 
-    let Request { guard_home } = serde_json::from_slice(input)
+    let Request {
+        guard_home,
+        require_vault_preference,
+    } = serde_json::from_slice(input)
         .map_err(|_| "native_policy_snapshot_acked_binding_request_invalid".to_owned())?;
     if !guard_home.is_absolute() {
         return Err("native_policy_snapshot_acked_binding_request_invalid".to_owned());
     }
-    let Some(material) =
-        crate::policy_integrity_resolver::existing_file_vault_material(&guard_home)
-    else {
+    let Some(material) = crate::policy_integrity_resolver::existing_file_vault_material(
+        &guard_home,
+        require_vault_preference,
+    ) else {
         return Ok(serde_json::json!({"key_unavailable": true}));
     };
     let key = zeroize::Zeroizing::new(material.raw_key);

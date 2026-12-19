@@ -27,7 +27,8 @@ from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
     POLICY_SNAPSHOT_AUTHORITY_SCHEMA,
 )
 from codex_plugin_scanner.guard.store import GuardStore
-from codex_plugin_scanner.guard.store_base import EncryptedFileSecretStore
+from codex_plugin_scanner.guard.store_base import EncryptedFileSecretStore, SystemKeyringSecretStore
+from codex_plugin_scanner.guard.store_policy_integrity_backend import MirroredPolicyIntegritySecretStore
 
 from .native_policy_snapshot_test_fixtures import _config
 
@@ -440,8 +441,9 @@ def test_acked_snapshot_binding_uses_the_native_reader_when_advertised(
 
 
 @pytest.mark.parametrize("vault_reply", [{"binding": {"generation": 5}}, {"binding": None}, {"key_unavailable": True}])
+@pytest.mark.parametrize("mirrored", [False, True])
 def test_acked_binding_resolves_the_selected_vault_in_rust(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, vault_reply: dict[str, object]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, vault_reply: dict[str, object], mirrored: bool
 ) -> None:
     calls = []
     binding = {"generation": 5}
@@ -452,9 +454,18 @@ def test_acked_binding_resolves_the_selected_vault_in_rust(
         assert vault_reply == {"key_unavailable": True} and not create
         return b"x" * 32, "fixture"
 
+    relative_home = Path("guard-home")
+    vault = EncryptedFileSecretStore(relative_home)
+    secret_store = (
+        MirroredPolicyIntegritySecretStore(
+            SystemKeyringSecretStore("hol-guard.policy-integrity"), vault, guard_home=relative_home
+        )
+        if mirrored
+        else vault
+    )
     store = SimpleNamespace(
-        guard_home=Path("guard-home"),
-        _policy_integrity_secret_store=EncryptedFileSecretStore(Path("guard-home")),
+        guard_home=relative_home,
+        _policy_integrity_secret_store=secret_store,
         _policy_integrity_secret_material=read_material,
     )
     runtime = tmp_path / "runtime"
@@ -470,7 +481,10 @@ def test_acked_binding_resolves_the_selected_vault_in_rust(
         assert path == runtime
         calls.append(args[0])
         if args == ("policy-snapshot-acked-binding-vault", "--stdin"):
-            assert kwargs["input_text"] == _canonical_json_bytes_v3({"guard_home": str(guard_home)}).decode()
+            request: dict[str, object] = {"guard_home": str(guard_home)}
+            if mirrored:
+                request["require_vault_preference"] = True
+            assert kwargs["input_text"] == _canonical_json_bytes_v3(request).decode()
             return _canonical_json_bytes_v3(vault_reply).decode()
         assert args == ("policy-snapshot-acked-binding", "--stdin")
         assert (

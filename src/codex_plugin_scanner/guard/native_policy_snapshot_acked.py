@@ -68,6 +68,18 @@ def _binding_deadline() -> float:
     return deadline if caller_deadline is None else min(deadline, caller_deadline)
 
 
+def _mirrored_vault(guard_home: Path, secret_store: object) -> bool:
+    from .store_base import EncryptedFileSecretStore
+    from .store_policy_integrity_backend import MirroredPolicyIntegritySecretStore
+
+    return (
+        type(secret_store) is MirroredPolicyIntegritySecretStore
+        and secret_store._guard_home == guard_home
+        and type(secret_store.fallback) is EncryptedFileSecretStore
+        and secret_store.fallback.base_dir == guard_home / "secrets"
+    )
+
+
 def _read_acked_binding(store: object, guard_home: Path) -> dict[str, object] | None:
     deadline = _binding_deadline()
     status = native_runtime_status(deadline_monotonic=deadline)
@@ -76,9 +88,13 @@ def _read_acked_binding(store: object, guard_home: Path) -> dict[str, object] | 
     home_payload = {"guard_home": str(guard_home.absolute())}
     if identity is not None and _VAULT_ACKED_BINDING_FEATURE in features:
         secret_store = getattr(store, "_policy_integrity_secret_store", None)
-        if _vault_backed(guard_home, secret_store):
+        mirrored = _mirrored_vault(guard_home, secret_store)
+        if mirrored or _vault_backed(guard_home, secret_store):
+            vault_payload: dict[str, object] = dict(home_payload)
+            if mirrored:
+                vault_payload["require_vault_preference"] = True
             result = _native_binding_response(
-                identity.path, "policy-snapshot-acked-binding-vault", home_payload, deadline
+                identity.path, "policy-snapshot-acked-binding-vault", vault_payload, deadline
             )
             if (
                 not isinstance(result, dict)
@@ -87,8 +103,8 @@ def _read_acked_binding(store: object, guard_home: Path) -> dict[str, object] | 
             ):
                 binding = result["binding"] if isinstance(result, dict) and set(result) == {"binding"} else None
                 return binding if isinstance(binding, dict) else None
-            # A legacy Windows Credential Manager key or older vault format
-            # still follows the store's established read path.
+            # The configured store still owns reads from a primary keyring,
+            # legacy Credential Manager, or older vault format.
     verifier_key = _store_verifier_key(store)
     if verifier_key is None:
         return None

@@ -131,7 +131,9 @@ fn write_posture_state(
 #[test]
 fn binds_the_acked_snapshot_to_the_current_vault_key() {
     use crate::encrypted_secret_store::EncryptedFileSecretStore;
-    use crate::policy_integrity_resolver::{build_scoped_secret_ref, POLICY_INTEGRITY_KEY_REF};
+    use crate::policy_integrity_resolver::{
+        build_scoped_secret_ref, FALLBACK_PREFERENCE_PREFIX, POLICY_INTEGRITY_KEY_REF,
+    };
     use base64ct::{Base64UrlUnpadded, Encoding};
 
     let home = crate::grok_executable_paths::strip_verbatim(
@@ -155,6 +157,22 @@ fn binds_the_acked_snapshot_to_the_current_vault_key() {
         .unwrap();
     assert_eq!(
         vault_acked_binding_command(&request).unwrap()["binding"]["generation"],
+        snapshot.generation
+    );
+    let mirrored = serde_json::to_vec(&json!({
+        "guard_home": home,
+        "require_vault_preference": true,
+    }))
+    .unwrap();
+    assert_eq!(
+        vault_acked_binding_command(&mirrored).unwrap(),
+        json!({"key_unavailable": true})
+    );
+    vault
+        .set_secret(&format!("{FALLBACK_PREFERENCE_PREFIX}{reference}"), "1")
+        .unwrap();
+    assert_eq!(
+        vault_acked_binding_command(&mirrored).unwrap()["binding"]["generation"],
         snapshot.generation
     );
     vault

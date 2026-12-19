@@ -24,7 +24,7 @@ pub(crate) mod key_mint;
 pub(crate) mod mirrored_read;
 
 /// The marker that selects the vault over a mirrored system keyring.
-const FALLBACK_PREFERENCE_PREFIX: &str = "hol-guard:fallback-preferred:";
+pub(crate) const FALLBACK_PREFERENCE_PREFIX: &str = "hol-guard:fallback-preferred:";
 
 /// `_POLICY_INTEGRITY_KEY_REF` (`store_base.py:227`).
 pub const POLICY_INTEGRITY_KEY_REF: &str = "guard-policy-integrity-key";
@@ -85,9 +85,12 @@ pub(crate) fn existing_vault_material(_guard_home: &Path) -> Option<PolicyIntegr
     None
 }
 
-/// Read the vault when the caller has already selected it as its policy store.
-pub(crate) fn existing_file_vault_material(guard_home: &Path) -> Option<PolicyIntegrityMaterial> {
-    read_existing_vault_material(guard_home, false)
+/// Read the selected vault, requiring the authenticated preference marker for a mirrored store.
+pub(crate) fn existing_file_vault_material(
+    guard_home: &Path,
+    require_preference: bool,
+) -> Option<PolicyIntegrityMaterial> {
+    read_existing_vault_material(guard_home, require_preference)
 }
 
 fn read_existing_vault_material(
@@ -97,15 +100,18 @@ fn read_existing_vault_material(
     let home = crate::grok_executable_paths::strip_verbatim(guard_home.canonicalize().ok()?);
     let mut vault = EncryptedFileSecretStore::new(&home);
     let key_ref = build_scoped_secret_ref(POLICY_INTEGRITY_KEY_REF, &home);
+    let preference_ref = format!("{FALLBACK_PREFERENCE_PREFIX}{key_ref}");
     if require_preference
-        && vault
-            .get_existing_authenticated(&format!("{FALLBACK_PREFERENCE_PREFIX}{key_ref}"))
-            .as_deref()
-            != Some("1")
+        && vault.get_existing_authenticated(&preference_ref).as_deref() != Some("1")
     {
         return None;
     }
     let encoded_key = vault.get_existing_authenticated(&key_ref)?;
+    if require_preference
+        && vault.get_existing_authenticated(&preference_ref).as_deref() != Some("1")
+    {
+        return None;
+    }
     decode_material(&key_ref, &encoded_key)
 }
 
