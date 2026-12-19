@@ -57,7 +57,7 @@ pub(crate) struct MaterializeRequest {
     scope_contract: Option<ScopeContractV3>,
     effective_policy: EffectiveNativePolicyV3,
     #[serde(default)]
-    command_extensions: Option<NativeCommandControlBindingV1>,
+    pub(crate) command_extensions: Option<NativeCommandControlBindingV1>,
     #[serde(default, deserialize_with = "present_business_binding")]
     pub(crate) business_policy: Option<BusinessPolicyBindingV1>,
     issued_at_ms: u64,
@@ -68,25 +68,6 @@ pub(crate) struct MaterializeRequest {
     /// leaves it out.
     #[serde(default)]
     pub(crate) lock_wait_ms: u64,
-}
-
-impl MaterializeRequest {
-    pub(crate) fn bind_packaged_program(&mut self) {
-        let Some(binding) = self.command_extensions.as_mut() else {
-            return;
-        };
-        let Some((program, catalog, trust)) =
-            guard_command::native_command_program::packaged_program_binding_digests()
-        else {
-            return;
-        };
-        if binding.catalog_digest == catalog
-            && binding.trust_digest == trust
-            && binding.program_digest != program
-        {
-            binding.program_digest = program.to_owned();
-        }
-    }
 }
 
 /// The committed generation and the policy digest it was allocated for.
