@@ -42,6 +42,7 @@ const MAX_PUSH_BUDGET_MS: u64 = 9_000;
 const LOCK_WAIT_PERMILLE: u128 = 800;
 const MAX_LOCK_WAIT_MS: u64 = 60_000;
 
+#[cfg(not(windows))]
 pub(crate) const POSTURE_RETIREMENT_FEATURE: &str = "native-policy-snapshot-posture-retirement-v1";
 
 #[derive(Deserialize)]

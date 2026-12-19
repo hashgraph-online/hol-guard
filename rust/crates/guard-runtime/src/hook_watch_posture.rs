@@ -51,6 +51,7 @@ const SIDECAR_SCHEMA: &str = "guard-harness-postures.v2";
 const SIDECAR_DOMAIN: &[u8] = b"hol-guard/harness-postures/v2\0";
 const SIDECAR_MAX_BYTES: u64 = 16 * 1024;
 pub(crate) const ACKED_BINDING_COMMAND: &str = "policy-snapshot-acked-binding";
+#[cfg(not(windows))]
 pub(crate) const ACKED_BINDING_FEATURE: &str = "native-policy-snapshot-acked-binding-v1";
 const POSTURES: [&str; 3] = ["protected", "extra_careful", "watch"];
 const WATCH: &str = "watch";
