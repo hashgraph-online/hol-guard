@@ -283,7 +283,7 @@ def _reuse_completion(reuse: object, response: object) -> ReuseCompletion | None
 
 
 def native_hook_review_pause(
-    inputs: Mapping[str, object], *, guard_home: Path, deadline: float | None = None
+    inputs: Mapping[str, object], *, guard_home: Path, deadline: float | None = None, cached_runtime_only: bool = False
 ) -> PausePlan:
     """Return the ordered action and the resident's fallback if a reuse disappears."""
 
@@ -292,11 +292,13 @@ def native_hook_review_pause(
         "request_id": f"hook-review-pause-{uuid.uuid4().hex}",
         **dict(inputs),
     }
-    timeout = 1.0 if deadline is None else min(1.0, deadline - time.monotonic())
-    if timeout <= 0:
+    if deadline is not None and deadline <= time.monotonic():
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
-    status = native_runtime_status(deadline_monotonic=deadline)
-    if status.identity is None:
+    status = native_runtime_status(deadline_monotonic=deadline, cached_only=cached_runtime_only)
+    now = time.monotonic()
+    transport_deadline = min(deadline, now + 1.0) if deadline is not None else None
+    timeout = 1.0 if transport_deadline is None else transport_deadline - now
+    if status.identity is None or timeout <= 0:
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
     supports_fallback = status.capabilities is not None and _REUSE_FALLBACK_FEATURE in status.capabilities.features
     if supports_fallback:
@@ -311,6 +313,7 @@ def native_hook_review_pause(
         max_request_bytes=64 * 1024,
         record_success=False,
         status=status,
+        deadline_monotonic=transport_deadline,
     )
     result = response.get("result") if isinstance(response, Mapping) else None
     action = result.get("action") if isinstance(result, Mapping) else None

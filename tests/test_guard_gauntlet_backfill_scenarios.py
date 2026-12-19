@@ -70,6 +70,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-tool-named-variables",
     "omp-native-shell-author-named-variables",
     "omp-native-shell-cd-then-clean-output-then-build",
+    "omp-native-shell-printed-values-after-cd",
     "omp-native-shell-assigned-git-log-format-reads",
     "omp-native-shell-reads-of-looked-up-commits",
     "omp-native-shell-counted-poll-after-a-list",
