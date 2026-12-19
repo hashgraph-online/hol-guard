@@ -123,7 +123,10 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
   const expiresAt = invite ? Date.parse(invite.expires_at) : NaN;
   const expired = useExpired(expiresAt);
   const [hasInvite, setHasInvite] = useState(false);
-  const relayAddress = connectedAddress ?? request?.relay_uaid;
+  const relayAddress = request?.relay_uaid ?? connectedAddress;
+  const requestHint = request && relayAddress && !request.relay_uaid
+    ? "Your join request changed. Share the updated request privately and compare the new code with the owner."
+    : "Send your request privately to the owner. Open their reply here, on this device.";
 
   async function checkInvite() {
     if (!request || !relayAddress || busy || inviteText) return;
@@ -153,7 +156,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
     setError("");
     try {
       const reply = await createAgentNetworkJoinRequest();
-      setRequest({ key_package: reply.key_package, relay_uaid: reply.relay_uaid });
+      setRequest({ key_package: reply.key_package, relay_uaid: reply.relay_uaid ?? connectedAddress });
     } catch {
       setError("Guard could not create a join request. Try again.");
     } finally {
@@ -187,9 +190,9 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
     <div className="mt-6 space-y-5">
       {!hasInvite && !received && <section aria-labelledby="network-request-title">
         <h3 id="network-request-title" className={labelClass}>{request ? "Waiting for the owner" : "Ask the owner for an invite for this device"}</h3>
-        <p className="my-2 text-sm text-slate-700">Send your request privately to the owner. Open their reply here, on this device.</p>
+        <p role="status" className="my-2 text-sm text-slate-700">{requestHint}</p>
         {request
-          ? <CopyValue id="network-join-request" label="Join request"
+          ? <CopyValue key={relayAddress} id="network-join-request" label="Join request"
               value={relayAddress ? JSON.stringify({ key_package: request.key_package, relay_uaid: relayAddress }) : request.key_package} />
           : <ActionButton variant="outline" disabled={pending !== null} onClick={() => void requestInvite()}>
             {pending === "request" ? "Creating request…" : "Create join request"}

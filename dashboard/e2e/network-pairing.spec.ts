@@ -12,6 +12,31 @@ function requestCode(address: string | null = null, key = "fixture_package") {
     .digest("hex").match(/.{4}/g)!.join(" ");
 }
 
+test("connecting a relay invalidates the previous join request copy", async ({ page }) => {
+  await openEnabledNetworks(page);
+  const relay_uaid = "uaid:device";
+  const key_package = "fixture_package";
+  await page.route("**/agent-network/key-package", route => route.fulfill({ json: { key_package } }));
+  await page.route("**/agent-network/connect-relay", route => route.fulfill({ json: { relay_uaid } }));
+  await page.context().grantPermissions(["clipboard-write", "clipboard-read"]);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  await button("Join a Cluster").click();
+  await button("Create join request").click();
+  await button("Copy join request").click();
+  const copied = page.getByText("Copied.", { exact: true });
+  await expect(copied).toBeVisible();
+  await page.getByText("Connect a relay for automatic membership updates").click();
+  await page.getByLabel("One-time relay pairing code").fill("hol_pair_" + "X".repeat(32));
+  await button("Connect relay").click();
+  await expect(page.getByTestId("request-code").first()).toHaveText(requestCode(relay_uaid));
+  await expect(copied).toHaveCount(0);
+  await expect(page.getByText(/Your join request changed/)).toBeVisible();
+  await button("Copy join request").click();
+  await expect(copied).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(JSON.stringify({ key_package, relay_uaid }));
+});
+
 test("a rejected Welcome offers a new request without retrying membership", async ({ page }) => {
   await openEnabledNetworks(page);
   let joins = 0;

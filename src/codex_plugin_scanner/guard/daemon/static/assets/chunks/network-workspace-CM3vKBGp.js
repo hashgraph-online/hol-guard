@@ -3185,7 +3185,8 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
   const expiresAt = invite ? Date.parse(invite.expires_at) : NaN;
   const expired = useExpired(expiresAt);
   const [hasInvite, setHasInvite] = reactExports.useState(false);
-  const relayAddress = connectedAddress ?? request?.relay_uaid;
+  const relayAddress = request?.relay_uaid ?? connectedAddress;
+  const requestHint = request && relayAddress && !request.relay_uaid ? "Your join request changed. Share the updated request privately and compare the new code with the owner." : "Send your request privately to the owner. Open their reply here, on this device.";
   async function checkInvite() {
     if (!request || !relayAddress || busy || inviteText) return;
     setPending("check");
@@ -3213,7 +3214,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
     setError("");
     try {
       const reply = await createAgentNetworkJoinRequest();
-      setRequest({ key_package: reply.key_package, relay_uaid: reply.relay_uaid });
+      setRequest({ key_package: reply.key_package, relay_uaid: reply.relay_uaid ?? connectedAddress });
     } catch {
       setError("Guard could not create a join request. Try again.");
     } finally {
@@ -3244,14 +3245,15 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 space-y-5", children: [
     !hasInvite && !received && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": "network-request-title", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "network-request-title", className: labelClass, children: request ? "Waiting for the owner" : "Ask the owner for an invite for this device" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "my-2 text-sm text-slate-700", children: "Send your request privately to the owner. Open their reply here, on this device." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "my-2 text-sm text-slate-700", children: requestHint }),
       request ? /* @__PURE__ */ jsxRuntimeExports.jsx(
         CopyValue,
         {
           id: "network-join-request",
           label: "Join request",
           value: relayAddress ? JSON.stringify({ key_package: request.key_package, relay_uaid: relayAddress }) : request.key_package
-        }
+        },
+        relayAddress
       ) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: pending !== null, onClick: () => void requestInvite(), children: pending === "request" ? "Creating request…" : "Create join request" }),
       request && !invite && /* @__PURE__ */ jsxRuntimeExports.jsx(RequestCheck, { request: { key_package: request.key_package, relay_uaid: relayAddress } }),
       !busy && !invite && !relayAddress && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkRelayConnect, { onConnected: setConnectedAddress }),
