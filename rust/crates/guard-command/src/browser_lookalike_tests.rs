@@ -123,4 +123,23 @@ fn sign_in_details_do_not_hide_a_look_alike_host() {
         crate::browser_card_site::origin_host("https://pay\npa1.com/").as_deref(),
         Some("paypa1.com")
     );
+    // Browsers read the host after any run of slashes, either way round, behind a web scheme.
+    for address in [
+        "https:/paypa1.com/login",
+        r"https:\\paypa1.com/login",
+        "https:paypa1.com/login",
+        "HTTPS:///paypa1.com/login",
+        "view-source:https:/paypa1.com/",
+    ] {
+        assert_eq!(
+            crate::browser_card_site::origin_host(address).as_deref(),
+            Some("paypa1.com"),
+            "{address}"
+        );
+        assert!(destination_lookalike_risk(address, &empty), "{address}");
+    }
+    assert_eq!(
+        crate::browser_card_site::origin_host("shop.example.test:8443/a").as_deref(),
+        Some("shop.example.test")
+    );
 }
