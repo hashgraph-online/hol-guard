@@ -1,6 +1,7 @@
 """The directory analyzer must account for each skill that discovery found."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -62,6 +63,39 @@ def test_linked_skill_input_is_incomplete(tmp_path, fields, target):
     assert check.applicable and not check.completed and not check.passed
     assert any(f.rule_id == "CISCO-SCANNER-UNAVAILABLE" for f in scan_plugin(plugin).findings)
     assert any(not case.passed for case in _check_skills(plugin))
+
+
+@pytest.mark.parametrize("failure", ["directory", "target"])
+def test_unreadable_skill_entries_are_incomplete(tmp_path, monkeypatch, failure):
+    manifest = tmp_path / ".codex-plugin/plugin.json"
+    manifest.parent.mkdir()
+    manifest.write_text('{"name":"weather"}', encoding="utf-8")
+    skills = tmp_path / "skills"
+    write_skill(skills / "weather")
+    inaccessible = skills / "private"
+    if failure == "directory":
+        inaccessible.mkdir()
+        scandir = os.scandir
+
+        def denied(path):
+            if path == str(inaccessible) or path == inaccessible:
+                raise PermissionError("private directory")
+            return scandir(path)
+
+        monkeypatch.setattr(os, "scandir", denied)
+    else:
+        symlink_or_skip(inaccessible, tmp_path / "missing")
+        exists = Path.exists
+
+        def unavailable(path, **kwargs):
+            if path == inaccessible:
+                raise PermissionError("private target")
+            return exists(path, **kwargs)
+
+        monkeypatch.setattr(Path, "exists", unavailable)
+    check = check_skill_frontmatter(tmp_path)
+    assert check.applicable and not check.completed
+    assert any(not case.passed for case in _check_skills(tmp_path))
 
 
 def test_malformed_markdown_preserves_complete_references():
