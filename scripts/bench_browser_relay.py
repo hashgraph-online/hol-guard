@@ -78,11 +78,18 @@ DRIVERS = (
 
 @contextlib.contextmanager
 def guarded_session(
-    python: Path, command: str, package: str, *, watch: bool, guard_config: str = ""
+    python: Path,
+    command: str,
+    package: str,
+    *,
+    watch: bool,
+    guard_config: str = "",
+    server: str = "canary",
 ) -> Iterator[tuple[_ProxySession, Path]]:
     """A Guard-wrapped session of ``<command> -y <package> --isolated`` in a throwaway home.
 
-    ``guard_config`` is written as the Guard home's ``config.toml`` when ``watch`` is off.
+    ``guard_config`` is written as the Guard home's ``config.toml`` when ``watch`` is off, and
+    ``server`` names the MCP server in the harness config.
     """
 
     cli = python.parent / "hol-guard"
@@ -94,7 +101,7 @@ def guarded_session(
         if watch or guard_config:
             (guard_home / "config.toml").write_text(WATCH if watch else guard_config, encoding="utf-8")
         (workspace / ".codex" / "config.toml").write_text(
-            f"[mcp_servers.canary]\ncommand = {json.dumps(command)}\n"
+            f"[mcp_servers.{server}]\ncommand = {json.dumps(command)}\n"
             f'args = ["-y", {json.dumps(package)}, "--isolated"]\n',
             encoding="utf-8",
         )
