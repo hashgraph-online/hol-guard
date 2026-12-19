@@ -547,17 +547,6 @@
                 "config": {},
                 "matchers": [
                   {
-                    "config": {
-                      "executables": [
-                        "ssh",
-                        "ssh.cmd",
-                        "ssh.exe"
-                      ],
-                      "required_arguments": []
-                    },
-                    "op": "arguments.v1"
-                  },
-                  {
                     "config": {},
                     "consumer": {
                       "config": {
@@ -603,6 +592,125 @@
                         ]
                       },
                       "op": "leading-operand-count.v1"
+                    },
+                    "op": "pipeline.v1",
+                    "producer": {
+                      "config": {
+                        "executables": [
+                          "awk",
+                          "base32",
+                          "base64",
+                          "bash",
+                          "bzcat",
+                          "cat",
+                          "column",
+                          "curl",
+                          "cut",
+                          "echo",
+                          "envsubst",
+                          "find",
+                          "git",
+                          "grep",
+                          "gunzip",
+                          "gzip",
+                          "head",
+                          "jq",
+                          "ls",
+                          "node",
+                          "openssl",
+                          "paste",
+                          "perl",
+                          "printf",
+                          "python",
+                          "python3",
+                          "rev",
+                          "ruby",
+                          "sed",
+                          "seq",
+                          "sh",
+                          "sort",
+                          "tac",
+                          "tail",
+                          "tee",
+                          "tr",
+                          "type",
+                          "uniq",
+                          "wget",
+                          "xxd",
+                          "xzcat",
+                          "yes",
+                          "zcat",
+                          "zsh",
+                          "zstdcat"
+                        ],
+                        "required_arguments": []
+                      },
+                      "op": "arguments.v1"
+                    }
+                  },
+                  {
+                    "config": {},
+                    "consumer": {
+                      "config": {},
+                      "matchers": [
+                        {
+                          "config": {
+                            "executables": [
+                              "ssh",
+                              "ssh.cmd",
+                              "ssh.exe"
+                            ],
+                            "required_arguments": []
+                          },
+                          "op": "arguments.v1"
+                        },
+                        {
+                          "config": {
+                            "executables": [
+                              "ssh",
+                              "ssh.cmd",
+                              "ssh.exe"
+                            ],
+                            "forbidden_flags": [
+                              "-G",
+                              "-N",
+                              "-O",
+                              "-Q",
+                              "-V",
+                              "-W",
+                              "-f",
+                              "-n"
+                            ],
+                            "minimum_operands": 1,
+                            "options_with_values": [
+                              "-B",
+                              "-D",
+                              "-E",
+                              "-F",
+                              "-I",
+                              "-J",
+                              "-L",
+                              "-O",
+                              "-P",
+                              "-Q",
+                              "-R",
+                              "-S",
+                              "-W",
+                              "-b",
+                              "-c",
+                              "-e",
+                              "-i",
+                              "-l",
+                              "-m",
+                              "-o",
+                              "-p",
+                              "-w"
+                            ]
+                          },
+                          "op": "leading-operand-count.v1"
+                        }
+                      ],
+                      "op": "all.v1"
                     },
                     "op": "pipeline.v1",
                     "producer": {
@@ -2526,6 +2634,20 @@
       ],
       "id": "ssh_configured_proxy_command",
       "rule_id": "command.remote.ssh.configured-execution"
+    },
+    {
+      "command": "echo uptime | ssh web-1; ssh web-2",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0,
+        1
+      ],
+      "id": "ssh_stdin_then_separate_login",
+      "rule_id": "command.remote.ssh.stdin-execution"
     },
     {
       "command": "ssh -W db.example.invalid:5432 bastion",

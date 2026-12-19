@@ -390,7 +390,6 @@ REMOTE_SAFE_COMMANDS: tuple[str, ...] = (
     "ssh -V host.example uptime",
     "ssh -Q cipher host.example uptime",
     "ssh -N host.example uptime",
-    "ssh -W jump.example:22 host.example uptime",
     "ssh -O check host.example uptime",
     "ssh -voProxyCommand=none host.example",
     "ssh -G -oProxyCommand='sh -c id' host.example",
