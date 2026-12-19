@@ -8,14 +8,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::{
-    abandoned, absolute, finish, invalid, AbandonedWorkflow, FinishWorkflow, Progress,
-    UnansweredTarget,
-};
+use super::{abandoned, absolute, invalid, AbandonedWorkflow, Progress};
 use crate::runner_authority_op::ERR_INVALID;
 
 #[path = "hook_removal_progress_receipt_files.rs"]
 mod files;
+#[path = "hook_removal_progress_receipt_interrupted.rs"]
+mod interruption;
+pub(crate) use interruption::interrupted;
+pub(in super::super) use interruption::{observe_interrupted, InterruptedReport};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-progress-receipt-v1";
 pub(crate) const INTERRUPTED_FEATURE: &str = "native-hook-removal-interrupted-report-v1";
@@ -220,38 +221,6 @@ pub(in super::super) fn acknowledged_successor(work: &RecoverWorkflow) -> Result
     let record = read_record(&receipt, &directory)?;
     let mut advanced = state.clone().advance(record.answer)?;
     Progress::decode(advanced["workflow"].take())
-}
-
-/// A completed receipt wins over an unanswered write's transport error.
-pub(crate) fn interrupted(work: &InterruptedWorkflow) -> Result<Value, String> {
-    let prior = &work.interrupted_workflow;
-    let harness = prior.receipt_workflow.next_harness().ok_or_else(invalid)?;
-    if work.transport_error.is_empty() {
-        return Err(invalid());
-    }
-    if let Ok(report) = recover(prior) {
-        return Ok(report);
-    }
-    let unfinished = FinishWorkflow {
-        workflow: prior.receipt_workflow.clone(),
-        home: prior.home.clone(),
-        workspace: prior.workspace.clone(),
-        guard_home: prior.guard_home.clone(),
-        transport_error: Some(work.transport_error.clone()),
-        advancement_error: None,
-        verify_report: false,
-    };
-    match finish(&unfinished) {
-        Ok(report) if report["status"] == "partial" => Ok(report),
-        _ => abandoned(&AbandonedWorkflow {
-            abandoned_workflow: prior.receipt_workflow.clone(),
-            guard_home: prior.guard_home.clone(),
-            unanswered: Some(UnansweredTarget {
-                harness: harness.to_owned(),
-                error: work.transport_error.clone(),
-            }),
-        }),
-    }
 }
 
 fn read_record(receipt: &Receipt, directory: &files::Directory) -> Result<Record, String> {

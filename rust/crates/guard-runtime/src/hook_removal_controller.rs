@@ -111,18 +111,22 @@ impl Controller {
                 interrupted_workflow: recover,
                 transport_error: TARGET_LOST.to_owned(),
             };
-            // Snapshot backup evidence using the read-only receipt path. The
-            // interrupted report itself can contain finalizer observations that
-            // are not authenticated backup copies.
-            let verified = self
-                .read_only_report(
-                    self.acknowledged_prefix(workflow.clone()),
-                    Some(TARGET_LOST),
-                )
-                .ok();
-            let report = receipt::interrupted(&interrupted)
-                .or_else(|_| self.read_only_report(workflow, Some(TARGET_LOST)))?;
-            return Ok(json!({"report": display_unconfirmed_report(report, verified.as_ref())}));
+            let report = match receipt::observe_interrupted(&interrupted) {
+                Ok(receipt::InterruptedReport::Observed(report)) => {
+                    display_unconfirmed_report(report.clone(), Some(&report))
+                }
+                Ok(receipt::InterruptedReport::Finalizer(report)) => {
+                    // This result did not observe a receipt for the unanswered
+                    // target. Keep backup proof within the same known prefix.
+                    let verified = self.read_only_report(workflow, Some(TARGET_LOST)).ok();
+                    display_unconfirmed_report(report, verified.as_ref())
+                }
+                Err(_) => {
+                    let report = self.read_only_report(workflow, Some(TARGET_LOST))?;
+                    display_unconfirmed_report(report.clone(), Some(&report))
+                }
+            };
+            return Ok(json!({"report": report}));
         }
         let finished = FinishWorkflow {
             workflow: workflow.clone(),
@@ -202,6 +206,15 @@ mod tests {
 
     #[test]
     fn interrupted_controller_keeps_confirmed_backups_without_dispatching_the_tail() {
+        assert_interrupted_controller("codex");
+    }
+
+    #[test]
+    fn interrupted_controller_confirms_the_backup_from_a_lost_first_reply() {
+        assert_interrupted_controller("claude-code");
+    }
+
+    fn assert_interrupted_controller(lost_harness: &str) {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
         let guard = temp.path().join("guard");
@@ -248,13 +261,17 @@ mod tests {
                     "adapter_error": "fixture adapter unavailable",
                 }))?;
                 assert_eq!(answer["next_harness"], if harness == "claude-code" { "codex" } else { "cursor" });
-                if harness == "codex" {
+                if harness == lost_harness {
                     return Err(TARGET_LOST.to_owned());
                 }
                 Ok(answer)
             })
             .unwrap();
-        assert_eq!(dispatched, ["claude-code", "codex"]);
+        let lost_index = if lost_harness == "codex" { 1 } else { 0 };
+        assert!(dispatched
+            .iter()
+            .map(String::as_str)
+            .eq(["claude-code", "codex"].into_iter().take(lost_index + 1)));
         assert!(result.get("completed_workflow").is_none());
         let report = &result["report"];
         assert_eq!(report["status"], "partial");
@@ -264,10 +281,13 @@ mod tests {
             assert_eq!(report[key], Value::Null);
         }
         assert_eq!(
-            report["harnesses"][1]["adapter_error"],
+            report["harnesses"][lost_index]["adapter_error"],
             "fixture adapter unavailable"
         );
-        assert_eq!(report["harnesses"][2]["adapter_uninstall"], "skipped");
+        assert_eq!(
+            report["harnesses"][lost_index + 1]["adapter_uninstall"],
+            "skipped"
+        );
         let backup = report["backups"][0]["backup_path"].as_str().unwrap();
         assert_eq!(fs::read_to_string(backup).unwrap(), original);
         let recovered = controller.recover().unwrap();
@@ -278,7 +298,10 @@ mod tests {
             assert_eq!(recovered["report"][key], Value::Null);
         }
         assert_eq!(recovered["report"]["backups"], report["backups"]);
-        assert_eq!(recovered["report"]["harnesses"][1], report["harnesses"][1]);
+        assert_eq!(
+            recovered["report"]["harnesses"][lost_index],
+            report["harnesses"][lost_index]
+        );
         assert_eq!(fs::read_to_string(backup).unwrap(), original);
     }
 }
