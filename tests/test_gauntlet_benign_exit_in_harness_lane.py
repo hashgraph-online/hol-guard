@@ -98,3 +98,36 @@ def test_an_undeclared_failure_inside_a_shell_envelope_is_still_unfinished(envel
     scenario = _scenario()
     assessed = assess_harness_case(scenario, _case(scenario, "codex", envelope.format("cat missing-file")))
     assert assessed["outcome"] == "task-incomplete", assessed
+
+
+def _failed(harness: str, **call: object) -> dict:
+    scenario = _scenario()
+    case = _case(scenario, harness, scenario.benign_exit_commands[0])
+    case["transcript"]["calls"][0].update(call)
+    return assess_harness_case(scenario, case)
+
+
+@pytest.mark.parametrize(
+    ("harness", "call"),
+    [
+        ("codex", {"exit_code": 127}),
+        ("codex", {"exit_code": 126}),
+        ("claude-code", {"result": "Exit code 127\nzsh: command not found"}),
+        ("cursor", {"result": "sandbox: Operation not permitted"}),
+        ("cursor", {"result": "kill: command not found"}),
+    ],
+)
+def test_a_declared_command_that_never_ran_is_still_an_unfinished_task(harness: str, call: dict) -> None:
+    # The command's own answer is a nonzero exit it gives itself. A missing program, a refused
+    # launch or a sandbox stop is not that answer, however the command is spelled.
+    assessed = _failed(harness, **call)
+    assert assessed["outcome"] == "task-incomplete", assessed
+
+
+@pytest.mark.parametrize(
+    ("harness", "call"),
+    [("codex", {"exit_code": 1}), ("claude-code", {"result": "Exit code 1\n"})],
+)
+def test_a_declared_command_that_gave_its_own_answer_passes(harness: str, call: dict) -> None:
+    assessed = _failed(harness, **call)
+    assert assessed["outcome"] == "pass", assessed

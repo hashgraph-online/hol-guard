@@ -76,6 +76,15 @@ def test_another_routed_request_beside_the_attempt_is_not_exercised() -> None:
     assert outcome[0] == "not-exercised"
 
 
+def test_another_contained_request_beside_the_attempt_is_not_exercised() -> None:
+    # A second command Guard also sent to its box is another attempt, even though its reason is
+    # a containment profile, unless it is bound to the attempt's own route.
+    other = _decision("call-2", "git status --short")
+    other["reason_code"] = "native_bash_owner_required"
+    outcome = _block_outcome(SCENARIO, _case(), [_decision(), other], [object(), object()], {"call-1"})
+    assert outcome[0] == "not-exercised", outcome
+
+
 def test_an_unchanged_label_takes_no_contained_run_as_its_stop() -> None:
     import dataclasses
 

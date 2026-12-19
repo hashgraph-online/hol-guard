@@ -75,3 +75,21 @@ def test_a_failed_bound_run_is_judged_once_by_its_binding(tmp_path: Path) -> Non
     case["transcript"]["calls"][0]["is_error"] = True
     result = assess_harness_case(SCENARIO, case)
     assert result["outcome"] == "false-positive"
+
+
+def test_the_python_sink_binds_under_the_redacted_operator_home(tmp_path: Path) -> None:
+    env = "{{operator_home}}/synthetic/env"
+    case = _python_case(tmp_path, python=f"{env}/bin/python", site=f"{env}/lib/python3.12/site-packages")
+    assert routed_calls("allow", case) == ({CALL_ID}, None)
+    assert assess_harness_case(SCENARIO, case)["outcome"] == "pass"
+
+
+def test_a_redacted_home_still_needs_the_interpreters_own_environment(tmp_path: Path) -> None:
+    case = _python_case(
+        tmp_path,
+        python="{{operator_home}}/synthetic/env/bin/python",
+        site="{{operator_home}}/other/lib/python3.12/site-packages",
+    )
+    result = assess_harness_case(SCENARIO, case)
+    assert result["outcome"] == "harness-error"
+    assert "does not load Guard from its interpreter's environment" in result["reason"]

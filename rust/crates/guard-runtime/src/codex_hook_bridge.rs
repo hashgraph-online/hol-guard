@@ -276,7 +276,10 @@ pub(crate) fn prepare(
     }
     let seconds = request_timeout_seconds(&event_name, hook_timeouts);
     let forwarded = if event_name == PRE_TOOL_USE {
-        with_browser_wait_process(entries, parsed.mapped, (seconds - 1).max(1))
+        // The wait the daemon records is the one this bridge actually holds.
+        let wait = approval_wait(Duration::from_secs(seconds.unsigned_abs())).as_secs();
+        let wait = i64::try_from(wait).unwrap_or(MAX_APPROVAL_WAIT_SECONDS);
+        with_browser_wait_process(entries, parsed.mapped, (wait - 1).max(1))
     } else {
         raw_data.to_owned()
     };
@@ -395,10 +398,16 @@ pub(crate) fn route_hook(
 /// When the browser wait stops: `APPROVAL_WAIT_MARGIN` before the hook's
 /// deadline, or halfway to it when the whole budget is shorter than that.
 pub(crate) fn approval_deadline(input_ready: Instant, timeout: Duration) -> Instant {
-    input_ready
-        + timeout
-            .saturating_sub(APPROVAL_WAIT_MARGIN)
-            .max(timeout / 2)
+    input_ready + approval_wait(timeout)
+}
+
+/// How long the browser wait lasts inside a hook budget of `timeout`. The
+/// installed Codex hook budget adds `APPROVAL_WAIT_MARGIN` on top of the
+/// configured wait, so the person still gets the whole configured time.
+fn approval_wait(timeout: Duration) -> Duration {
+    timeout
+        .saturating_sub(APPROVAL_WAIT_MARGIN)
+        .max(timeout / 2)
 }
 
 fn write_stdout(text: &str) {

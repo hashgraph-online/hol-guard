@@ -43,10 +43,12 @@ _BOOTSTRAP = (
     "import sys;sys.path.insert(0,sys.argv.pop(1));"
     "from codex_plugin_scanner.cli import main;raise SystemExit(main(sys.argv[1:]))"
 )
-# On macOS and Linux the bootstrap names the package root itself.
-_POSIX_PYTHON = re.compile(r"/(?:[^/'\s]+/)+python3?(?:\.\d+)?")
+# On macOS and Linux the bootstrap names the package root itself. Evidence writes the
+# operator's home as a placeholder, so an environment under it starts with that instead of ``/``.
+_POSIX_ROOT = r"(?:/|\{\{operator_home\}\}/)"
+_POSIX_PYTHON = re.compile(_POSIX_ROOT + r"(?:[^/'\s]+/)*[^/'\s]+/python3?(?:\.\d+)?")
 _POSIX_BOOTSTRAP = re.compile(
-    r"import sys;sys\.path\.insert\(0, '(/[^'\\]+)'\);"
+    r"import sys;sys\.path\.insert\(0, '(" + _POSIX_ROOT + r"[^'\\]+)'\);"
     r"from codex_plugin_scanner\.cli import main;raise SystemExit\(main\(sys\.argv\[1:\]\)\)"
 )
 _WINDOWS_DRIVE = re.compile(r"[A-Za-z]:")

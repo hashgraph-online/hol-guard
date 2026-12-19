@@ -6,6 +6,7 @@
 //! `brand-github-token.txt` or `secrets/prod.yaml`. Those are not on the
 //! sandbox's list, so routing the review into the sandbox would let the
 //! contained run open the file the review was holding.
+use crate::pretool::workspace_contained::links::glob::{pattern, shell_words};
 use crate::CanonicalCommandV1;
 use std::path::Path;
 
@@ -19,9 +20,38 @@ pub(super) fn names_credential_path(model: &CanonicalCommandV1, cwd: &Path) -> b
                 .strip_prefix('-')
                 .and_then(|flag| flag.split_once('=').map(|(_, value)| value))
                 .unwrap_or(argument);
-            credential_operand(value, cwd)
+            credential_word(value, cwd)
         })
     })
+}
+
+/// Whether one word names a credential store once the shell has expanded it.
+/// A wildcard reaches the command as the entries it matches, so each entry
+/// is checked. When the expansion cannot be read in full, or the word holds
+/// a brace list, the targets are unknown and the review stays.
+fn credential_word(value: &str, cwd: &Path) -> bool {
+    if brace_list(value) {
+        return true;
+    }
+    if !pattern(value) {
+        return credential_operand(value, cwd);
+    }
+    match shell_words(value, cwd) {
+        Some(words) => words.iter().any(|word| credential_operand(word, cwd)),
+        None => true,
+    }
+}
+
+/// A brace list such as `token.{txt,md}` or `{1..3}` that the shell turns
+/// into several names. `{}` alone, as `find -exec` passes it, is not one, and
+/// a word with whitespace is quoted program text rather than a path.
+fn brace_list(value: &str) -> bool {
+    value != "{}"
+        && !value.contains(char::is_whitespace)
+        && value.split_once('{').is_some_and(|(_, rest)| {
+            rest.split_once('}')
+                .is_some_and(|(inner, _)| inner.contains(',') || inner.contains(".."))
+        })
 }
 
 fn credential_operand(value: &str, cwd: &Path) -> bool {
