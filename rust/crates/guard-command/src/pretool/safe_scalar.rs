@@ -2,6 +2,9 @@
 /// bound the shell secret-read walk already treats as a pure delay.
 pub(super) const MAX_SAFE_SLEEP_SECONDS: f64 = 3600.0;
 
+#[path = "fanout_process_ids.rs"]
+pub(super) mod process_ids;
+
 #[path = "process_probes.rs"]
 mod process_probes;
 #[cfg(all(test, unix))]
@@ -44,6 +47,7 @@ pub(super) fn psql_environment(
                     && (!cfg!(windows) || unset(&["APPDATA"]))
             }),
         routing_unset: unset(&PSQL_ROUTING_VARIABLES),
+        tar_options_unset: unset(&super::archive_listing::tar_listing::STEERING_VARIABLES),
     }
 }
 
@@ -123,7 +127,7 @@ pub(super) fn bounded_total_sleep(model: &crate::CanonicalCommandV1) -> bool {
 /// and matching flags plus exactly one literal pattern. `-l` and `-a` print
 /// the matched process names or command lines, the same view `ps aux` gives.
 /// `-P 4120` keeps only the children of a parent id, and with it the pattern
-/// may be left out, as `pgrep -P 4120` lists every child.
+/// may be left out, as `pgrep -P 4120` lists every child. `-d,` joins the ids.
 pub(super) fn safe_pgrep_arguments(arguments: &[String]) -> bool {
     let mut patterns = 0_usize;
     let mut parents = false;
@@ -142,6 +146,16 @@ pub(super) fn safe_pgrep_arguments(arguments: &[String]) -> bool {
                 return false;
             }
             parents = true;
+        } else if let Some(value) = argument.strip_prefix("-d") {
+            let value = if value.is_empty() {
+                index += 1;
+                arguments.get(index - 1).map_or("", String::as_str)
+            } else {
+                value
+            };
+            if !crate::read_only_fanout::process::id_separator(value) {
+                return false;
+            }
         } else if let Some(flags) = argument.strip_prefix('-') {
             if flags.is_empty()
                 || !flags.bytes().all(|flag| {

@@ -74,6 +74,9 @@ class ToolCallDecision:
     # Set only when the review is due solely to Guard not recognising the MCP
     # server: ``{identity_hash, surface, name, queue_group_id, reason_code}``.
     connector_setup: Mapping[str, object] | None = None
+    # The effect class the resident names for a call to a server reached over
+    # HTTP (``mcp.tool.read``, ``mcp.tool.held`` or ``unknown``). A label only.
+    effect_class: str | None = None
 
 
 def resolve_tool_call_policy_action(decision: ToolCallDecision) -> GuardAction:

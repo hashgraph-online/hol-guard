@@ -38,6 +38,8 @@ const MAX_HANDLER_LIST_ITEMS: usize = 4_096;
 pub(super) mod cloud_connect;
 #[path = "daemon_edge_context_assistance.rs"]
 pub(super) mod context_assistance;
+#[path = "daemon_edge_effects.rs"]
+mod effects;
 #[path = "daemon_edge_gate.rs"]
 mod gate;
 #[path = "daemon_edge_gate_config.rs"]
@@ -46,6 +48,8 @@ mod gate_config;
 pub(super) mod headless;
 #[path = "daemon_edge_policy_write.rs"]
 pub(super) mod policy_write;
+#[path = "daemon_edge_presence.rs"]
+mod presence;
 #[path = "daemon_edge_protection_repair.rs"]
 mod protection_repair;
 pub(in crate::daemon_edge) use protection_repair::record_diagnostic;
@@ -96,6 +100,7 @@ pub(super) fn respond(
                 | "/v1/agent-network/agents"
                 | "/v1/agent-network/recovery"
                 | "/v1/agent-network/key-package"
+                | "/v1/agent-network/invite-preview"
                 | "/v1/agent-network/members"
                 | "/v1/agent-network/members/remove"
                 | "/v1/agent-network/commits"
@@ -144,6 +149,8 @@ pub(super) fn respond(
         reads.report_activity();
         let answer = if request.path.ends_with("/networks") {
             crate::agent_network_local::create(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/invite-preview" {
+            crate::agent_network_local::preview_invite(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/key-package" {
             crate::agent_network_local::key_package(config.guard_home())
         } else if request.path == "/v1/agent-network/members" {
@@ -293,6 +300,24 @@ pub(super) fn respond(
         let (status, body, no_store) =
             route_calls::respond(args, &payload, route_calls::extension_control(config))?;
         return Some((status, body, caller.cors_origin, no_store));
+    }
+    if request.method == "POST" && effects::writes(request.path) {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        // The gate may have run, so the edge answers and never relays.
+        let (status, body) =
+            effects::post(request.path, &payload, config, reads).unwrap_or((DROPPED, Value::Null));
+        return Some((status, body, caller.cors_origin, true));
+    }
+    if request.method == "POST" && presence::writes(request.path) {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        // The gate may have run, so the edge answers and never relays.
+        let (status, body) =
+            presence::post(request.path, &payload, config, reads).unwrap_or((DROPPED, Value::Null));
+        return Some((status, body, caller.cors_origin, true));
     }
     if request.method == "POST" && context_assistance::writes(request.path) {
         let caller = authorize_write(request, &config.token)?;
@@ -855,7 +880,7 @@ fn control_post(
         return Some((status, body, caller.cors_origin, false));
     }
     if request.path == "/v1/protection/repair" {
-        let (status, body) = protection_repair::protection_repair(&payload, config, port)?;
+        let (status, body) = protection_repair::protection_repair(&payload, config, reads, port)?;
         return Some((status, body, caller.cors_origin, false));
     }
     if let Some(answer) = headless::post(request.path, &payload, config, args) {

@@ -16,35 +16,14 @@
 
 use std::ffi::c_int;
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{ffi, Connection, OpenFlags, OptionalExtension};
-use serde::Deserialize;
-use serde_json::json;
 
-const COMMAND: &str = "sqlite-store-probe";
-const SCHEMA: &str = "sqlite-store-probe.v1";
-const MAX_REQUEST_BYTES: u64 = 64 * 1024;
 const PROBE_WAIT: Duration = Duration::from_secs(1);
 const WRITE_PROBE_WAIT: Duration = Duration::from_millis(100);
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Request {
-    schema: String,
-    /// `detail` revalidates `path`; `restore` moves `quarantined` to `path`.
-    op: String,
-    path: String,
-    #[serde(default)]
-    guard_home: Option<String>,
-    #[serde(default)]
-    quarantined: Option<String>,
-    /// The remaining connection budget of the caller's storage operation.
-    wait_seconds: f64,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
@@ -77,57 +56,23 @@ struct Detail {
 /// `(st_dev, st_ino, st_size, st_mtime_ns, st_ctime_ns)` of one file.
 type Stamp = [i128; 5];
 
-pub(crate) fn is_command(command: &str) -> bool {
-    command == COMMAND
-}
+#[path = "sqlite_store_probe_command.rs"]
+mod command;
+pub(crate) use command::{is_command, run_command};
 
-pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    reader
-        .take(MAX_REQUEST_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| "sqlite_store_probe_request_unreadable".to_owned())?;
-    if bytes.len() as u64 > MAX_REQUEST_BYTES {
-        return Err("sqlite_store_probe_request_too_large".to_owned());
+fn recovery_detail(path: &Path, home: &Path, deadline: Instant) -> Detail {
+    let mut proof = detail(
+        path,
+        |path| bounded_probe(path, deadline, PROBE_WAIT),
+        || {
+            let wait = WRITE_PROBE_WAIT.min(deadline.saturating_duration_since(Instant::now()));
+            !wait.is_zero() && guard_home_accepts_write(home, wait)
+        },
+    );
+    if Instant::now() >= deadline {
+        proof.proven_unusable = false;
     }
-    let invalid = || "sqlite_store_probe_request_invalid".to_owned();
-    let request: Request = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    let wait = Duration::try_from_secs_f64(request.wait_seconds)
-        .ok()
-        .filter(|wait| !wait.is_zero())
-        .ok_or_else(invalid)?;
-    let path = absolute(&request.path).ok_or_else(invalid)?;
-    if request.schema != SCHEMA {
-        return Err(invalid());
-    }
-    let answer = match (request.op.as_str(), request.guard_home, request.quarantined) {
-        ("detail", Some(guard_home), None) => {
-            let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
-            let detail = detail(
-                &path,
-                |path| probe(path, PROBE_WAIT.min(wait)),
-                || guard_home_accepts_write(&guard_home, WRITE_PROBE_WAIT.min(wait)),
-            );
-            json!({
-                "proven_unusable": detail.proven_unusable,
-                "first_state": detail.first_state.as_str(),
-                "second_state": detail.second_state.map(State::as_str),
-                "guard_home_accepts_write": detail.guard_home_accepts_write,
-                "identity_stable": detail.identity_stable,
-            })
-        }
-        ("restore", None, Some(quarantined)) => {
-            let quarantined = absolute(&quarantined).ok_or_else(invalid)?;
-            json!({"restored": restore(&path, &quarantined, PROBE_WAIT.min(wait))})
-        }
-        _ => return Err(invalid()),
-    };
-    serde_json::to_vec(&answer).map_err(|_| "sqlite_store_probe_response_unencodable".to_owned())
-}
-
-fn absolute(path: &str) -> Option<PathBuf> {
-    let path = PathBuf::from(path);
-    path.is_absolute().then_some(path)
+    proof
 }
 
 /// Probes twice around a write check, refusing proof once any file changes.
@@ -163,18 +108,6 @@ fn detail(
     }
 }
 
-fn probe(path: &Path, wait: Duration) -> State {
-    let result = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .and_then(|connection| {
-        connection.busy_timeout(wait)?;
-        quick_check(&connection)
-    });
-    probe_state(result)
-}
-
 fn quick_check(connection: &Connection) -> rusqlite::Result<Option<SqlValue>> {
     connection
         .query_row("pragma quick_check", [], |row| row.get::<_, SqlValue>(0))
@@ -203,28 +136,68 @@ pub(crate) fn observe_store_health(path: &Path, deadline: Instant) -> ObservedSt
     let Some(before) = usable_identity(path) else {
         return ObservedStoreHealth::Unknown;
     };
+    let state = bounded_probe(path, deadline, Duration::ZERO);
+    let Some(after) = usable_identity(path) else {
+        return ObservedStoreHealth::Unknown;
+    };
     if Instant::now() >= deadline {
         return ObservedStoreHealth::Unknown;
     }
-    let result = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    match state {
+        State::Healthy if before == after || initialized_empty_wal(&before, &after) => {
+            ObservedStoreHealth::Healthy
+        }
+        State::Fatal if before == after => ObservedStoreHealth::Corrupt,
+        _ => ObservedStoreHealth::Unknown,
+    }
+}
+
+/// The first read of a closed WAL database can initialize an empty WAL and
+/// its shared-memory index. Existing files must retain their identities.
+fn initialized_empty_wal(
+    before: &[Option<ReadIdentity>; 4],
+    after: &[Option<ReadIdentity>; 4],
+) -> bool {
+    let [database, wal, shared_memory, journal] = before;
+    let [new_database, new_wal, new_shared_memory, new_journal] = after;
+    database == new_database
+        && journal == new_journal
+        && wal.is_none()
+        && shared_memory.is_none()
+        && new_wal
+            .as_ref()
+            .is_some_and(|identity| identity.stamp[2] == 0)
+        && new_shared_memory.is_some()
+}
+
+fn bounded_probe(path: &Path, deadline: Instant, wait: Duration) -> State {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return State::Unknown;
+    }
+    let Some(path) = canonical_parent_path(path) else {
+        return State::Unknown;
+    };
+    probe_state(
+        Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX
+                | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .and_then(|mut connection| {
+            connection
+                .busy_timeout(wait.min(deadline.saturating_duration_since(Instant::now())))?;
+            connection.progress_handler(1_000, Some(move || Instant::now() >= deadline))?;
+            quick_check(&connection)
+        }),
     )
-    .and_then(|mut connection| {
-        connection.busy_timeout(Duration::ZERO)?;
-        connection.progress_handler(1_000, Some(move || Instant::now() >= deadline))?;
-        quick_check(&connection)
-    });
-    if Instant::now() >= deadline || usable_identity(path).as_ref() != Some(&before) {
-        return ObservedStoreHealth::Unknown;
-    }
-    match probe_state(result) {
-        State::Healthy => ObservedStoreHealth::Healthy,
-        State::Fatal => ObservedStoreHealth::Corrupt,
-        State::Io | State::Unknown => ObservedStoreHealth::Unknown,
-    }
+}
+
+fn canonical_parent_path(path: &Path) -> Option<PathBuf> {
+    // SQLite's no-follow flag also rejects symlinks in parent directories.
+    // Resolve the containing directory first and keep its final leaf intact.
+    Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?))
 }
 
 #[derive(PartialEq, Eq)]
@@ -234,7 +207,7 @@ struct ReadIdentity {
     file_id: guard_runtime_windows_process::FileId,
 }
 
-fn usable_identity(path: &Path) -> Option<[Option<ReadIdentity>; 3]> {
+fn usable_identity(path: &Path) -> Option<[Option<ReadIdentity>; 4]> {
     let database = regular_identity(path)??;
     // SQLite can update the WAL index in place even during a read-only open.
     // Keep its filesystem identity and presence, but compare content stamps
@@ -247,6 +220,7 @@ fn usable_identity(path: &Path) -> Option<[Option<ReadIdentity>; 3]> {
         Some(database),
         regular_identity(&suffixed(path, "-wal"))?,
         shared_memory,
+        regular_identity(&suffixed(path, "-journal"))?,
     ])
 }
 
@@ -301,33 +275,26 @@ fn write_probe(path: &Path, wait: Duration) -> rusqlite::Result<()> {
 /// last, so a helper stopped part way never leaves it beside a missing WAL;
 /// the caller finds the split sidecars still quarantined beside it.
 fn restore(destination: &Path, quarantined: &Path, wait: Duration) -> bool {
-    if fs::symlink_metadata(destination).is_ok() || probe(quarantined, wait) != State::Healthy {
+    let Some(deadline) = Instant::now().checked_add(wait) else {
+        return false;
+    };
+    if fs::symlink_metadata(destination).is_ok()
+        || bounded_probe(quarantined, deadline, wait) != State::Healthy
+        || Instant::now() >= deadline
+    {
         return false;
     }
-    let sidecars: Vec<(PathBuf, PathBuf)> = ["-wal", "-shm"]
-        .into_iter()
-        .map(|suffix| (suffixed(quarantined, suffix), suffixed(destination, suffix)))
-        .filter(|(source, _)| source.exists() && !source.is_symlink())
-        .collect();
-    let mut moved = 0;
-    let complete = sidecars.iter().all(|(source, target)| {
-        let renamed = fs::rename(source, target).is_ok();
-        moved += usize::from(renamed);
-        renamed
-    }) && fs::rename(quarantined, destination).is_ok();
-    if !complete {
-        for (source, target) in sidecars[..moved].iter().rev() {
-            let _ = fs::rename(target, source);
-        }
-    }
-    complete
+    quarantine::planned_moves(quarantined, destination)
+        .and_then(|moves| quarantine::move_store(&moves))
+        .is_ok()
 }
 
-fn identity(path: &Path) -> [Option<Stamp>; 3] {
+fn identity(path: &Path) -> [Option<Stamp>; 4] {
     [
         stamp(path),
         stamp(&suffixed(path, "-wal")),
         stamp(&suffixed(path, "-shm")),
+        stamp(&suffixed(path, "-journal")),
     ]
 }
 
@@ -337,11 +304,12 @@ fn stamp(path: &Path) -> Option<Stamp> {
 
 fn stamp_metadata(metadata: &fs::Metadata) -> Stamp {
     let nanos = |time: std::io::Result<SystemTime>| {
-        time.ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |since| {
-                i128::try_from(since.as_nanos()).unwrap_or(i128::MAX)
-            })
+        let magnitude =
+            |duration: Duration| i128::try_from(duration.as_nanos()).unwrap_or(i128::MAX);
+        time.map_or(0, |time| match time.duration_since(UNIX_EPOCH) {
+            Ok(since) => magnitude(since),
+            Err(before) => -magnitude(before.duration()),
+        })
     };
     // Windows reports its creation time as `st_ctime`.
     let stamp = [
@@ -374,3 +342,17 @@ fn suffixed(path: &Path, suffix: &str) -> PathBuf {
 #[cfg(test)]
 #[path = "sqlite_store_probe_tests.rs"]
 mod tests;
+
+#[path = "sqlite_store_evidence_recovery.rs"]
+mod evidence_recovery;
+#[path = "sqlite_store_quarantine.rs"]
+mod quarantine;
+#[path = "sqlite_store_recovery_receipt.rs"]
+mod recovery_receipt;
+pub(crate) use evidence_recovery::{
+    proves_store_health, recover_evidence_store, recover_evidence_store_identity,
+    refreshed_corrupt_store_key, start_evidence_store_recovery, RecoveredStore,
+};
+pub(crate) use quarantine::file_key as evidence_store_key;
+#[path = "sqlite_store_recovery_schema.rs"]
+mod recovery_schema;

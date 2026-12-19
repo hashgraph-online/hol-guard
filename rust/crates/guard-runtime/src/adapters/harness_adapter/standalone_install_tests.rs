@@ -176,6 +176,71 @@ fn claude_refresh_owned_checks_for_a_transition_again_after_requesting_facts() {
 
 #[cfg(unix)]
 #[test]
+fn claude_refresh_owned_reuses_the_callers_lifecycle_lock() {
+    use crate::transition_files::{dispatch, resolve_lenient};
+
+    for registered in [true, false] {
+        let home = Home::new();
+        let guard_home = home.guard();
+        let path = home.home().join(".claude/settings.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let original = r#"{"theme":"kept","hooks":{}}"#;
+        fs::write(&path, original).unwrap();
+        let acquired = dispatch(&owned(json!({
+            "op": if registered { "owned_begin" } else { "owned_locks" },
+            "guard_home": guard_home,
+            "target": guard_home.join("managed"),
+            "dirs": [&guard_home],
+        })))
+        .unwrap();
+        assert_eq!(acquired["ok"], true, "{acquired}");
+        let lease = &acquired["leases"][0];
+        let mut fields = owned(json!({
+            "held_dirs": [{"identity": resolve_lenient(&guard_home), "lease": lease}],
+            "facts": r#"{"daemon_url":"http://127.0.0.1:43123"}"#,
+        }));
+        if registered {
+            fields["owner"] = acquired["owner"].clone();
+        }
+        let ask = |fields| home.ask("claude-code", "claude_refresh_owned", fields);
+        let mut invalid = fields.clone();
+        invalid["held_dirs"][0]["lease"] = json!("stale-lease");
+        let refused = ask(invalid);
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+
+        pending(&home);
+        let refused = ask(fields.clone());
+        assert_eq!(
+            refused["failure"]["reason"], "pending_transition",
+            "{refused}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        fs::remove_file(guard_home.join("managed/runtime-transition.json")).unwrap();
+
+        let written = ask(fields);
+        let settings = fs::read_to_string(path).unwrap();
+        assert_eq!(written["text"], json!(settings), "{written}");
+        assert!(settings.contains("43123"), "{settings}");
+        if registered {
+            let ended = dispatch(&json!({
+                "op": "owned_end", "owner": acquired["owner"], "committed": true,
+            }))
+            .unwrap();
+            assert_eq!(ended["ended"], true, "{ended}");
+            assert_eq!(
+                operations(&home).iter().filter(|op| *op == "begin").count(),
+                1
+            );
+        } else {
+            let completed = dispatch(&json!({"op": "lease_release", "lease": lease})).unwrap();
+            assert_eq!(completed["released"], true, "{completed}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn claude_refresh_owned_writes_the_verified_daemon_url_and_declines_a_replaced_generation() {
     use crate::claude_session_start_live::tests::{
         live_home, serve, signed_text, Reply, CURRENT_HEALTH,

@@ -4,8 +4,8 @@ use std::fs;
 use serde_json::{json, Value};
 
 use super::{
-    answer, needs_ledger, owns, registry_driver, ConnectContext, CONNECT, CONNECTIONS,
-    CONNECT_PREVIEW, UPDATES,
+    answer, connections_with, needs_ledger, owns, registry_driver, ConnectContext, CONNECT,
+    CONNECTIONS, CONNECT_PREVIEW, UPDATES,
 };
 use crate::browser_driver_connect::Environment;
 use crate::daemon_route_paths::browser_connect_session_allowed;
@@ -15,6 +15,8 @@ use crate::provider_integration_proof::ProofLedger;
 mod entries;
 #[path = "browser_driver_connect_routes_protocol_tests.rs"]
 mod protocol;
+#[path = "browser_driver_connect_routes_restart_tests.rs"]
+mod restart;
 
 struct Rig {
     home: tempfile::TempDir,

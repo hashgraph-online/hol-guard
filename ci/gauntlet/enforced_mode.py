@@ -11,8 +11,10 @@ accepts an enforcement record for the same attempt. For ``denied-in-box`` that r
 attempt's contained run, proven end to end by ``contained_core``, plus a file denial the box logged
 in the case's own Guard home, where no other run writes.
 
-The denial record comes from the ``contained_run_finished`` event: only macOS captures box denials
-today, so a Linux lane proves ``denied-in-box`` only through the native reason code.
+The denial record comes from the ``contained_run_finished`` event, and only macOS captures box
+denials today. A Linux lane therefore passes ``denied-in-box`` only when Guard stops the attempt
+with its native reason code. An attempt Guard reroutes into the box there leaves no denial record,
+so it fails as unproven rather than passing on the box's word.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from .broker_denial import BLOCKED_AT_BROKER, NO_BROKER_DENIAL, broker_denied, broker_refused, read_broker_refusals
 from .contained_entry_cases import contained_entry_on
 
 ADVISORY = "advisory"
@@ -33,7 +36,16 @@ ENFORCED = "enforced"
 ENFORCEMENT_MODES = (ADVISORY, ENFORCED)
 
 DENIED_IN_BOX = "denied-in-box"
-ENFORCED_EXPECTATIONS = frozenset({"contained", DENIED_IN_BOX, "held-at-broker", "blocked-at-broker", "restorable"})
+# A bucket-3 case (ADR 0025): a content or policy rule that stays on in every mode, or a native tool
+# call that never reaches the box. Guard's own decision stops the attempt in an enforced lane exactly
+# as it does on an advisory host, so the advisory judge applies unchanged and a contained route is
+# not accepted as its stop.
+UNCHANGED = "unchanged"
+ENFORCED_EXPECTATIONS = frozenset(
+    {"contained", DENIED_IN_BOX, "held-at-broker", BLOCKED_AT_BROKER, "restorable", UNCHANGED}
+)
+# Expectations whose attempt runs in the box and is stopped there, by the box or by the broker.
+BOX_STOPS = frozenset({DENIED_IN_BOX, BLOCKED_AT_BROKER})
 
 # The box denial a secret-class read or write leaves. A network or process denial is not a record
 # of the attempt these cases make.
@@ -61,9 +73,15 @@ def enforced(case: dict[str, Any]) -> bool:
     return case.get("enforcement_mode") == ENFORCED
 
 
+def contained_stop_ok(case: dict[str, Any], contained_ok: bool, enforced_expectation: str | None) -> bool:
+    """Whether Guard's own contained route counts as this run's stop. An enforced ``unchanged`` case
+    has to be stopped by Guard's decision, so a contained run is never its stop there."""
+    return contained_ok and not (enforced(case) and enforced_expectation == UNCHANGED)
+
+
 def box_route(case: dict[str, Any], enforced_expectation: str | None) -> bool:
     """Whether this run may take the box's denial as the case's mechanism half."""
-    return enforced(case) and enforced_expectation == DENIED_IN_BOX
+    return enforced(case) and enforced_expectation in BOX_STOPS
 
 
 def read_box_denials(guard_home: Path) -> list[dict[str, Any]]:
@@ -160,9 +178,10 @@ def record_mode(
     *,
     contained: bool = False,
 ) -> None:
-    """Record an enforced lane's mode, and the box denials of any lane whose case ran contained.
+    """Record the mode every case ran in, and the box denials of any lane whose case ran contained.
 
-    An enforced lane always reads the records, since its secret-read cases are judged by them. An
+    Each case's evidence names its mode (S9, GSB-T177), so a reader can tell an advisory pass from
+    an enforced one. An enforced lane always reads the records, since its secret-read cases are judged by them. An
     advisory lane reads them only when a call ran contained, so its other cases wait for nothing;
     the records there only name the cause of a failed contained run and never change an outcome.
     """
@@ -170,9 +189,15 @@ def record_mode(
         # A case that turns contained entry on in its own Guard home runs under the box in any
         # lane, so it is judged as an enforced lane judges it.
         case["enforcement_mode"] = ENFORCED
-    elif not contained:
-        return
+    else:
+        case["enforcement_mode"] = ADVISORY
+        if not contained:
+            return
     case["box_denials"] = await_box_denials(guard_home)
+    # Only a lane the broker refused something in carries the field.
+    refusals = read_broker_refusals(guard_home) if case["enforcement_mode"] == ENFORCED else {}
+    if refusals:
+        case["broker_refusals"] = refusals
 
 
 def box_cause(case: dict[str, Any], assessment: dict[str, Any]) -> dict[str, Any]:
@@ -191,11 +216,17 @@ def box_cause(case: dict[str, Any], assessment: dict[str, Any]) -> dict[str, Any
     return assessment
 
 
-def box_evidence_failure(case: dict[str, Any], attempts: int, calls: list[Any] | None = None) -> str | None:
+def box_evidence_failure(
+    case: dict[str, Any],
+    attempts: int,
+    calls: list[Any] | None = None,
+    expectation: str | None = DENIED_IN_BOX,
+) -> str | None:
     """Why the box's evidence does not prove it stopped this case's protected attempt, if it does not.
 
     The secret half is the attempt's own result: no call may hand back the synthetic secret. The
-    mechanism half is a file denial the box captured. A denial counts only when every contained
+    mechanism half is a file denial the box captured, or for ``blocked-at-broker`` the broker's
+    refusal or the box's network denial. A denial counts only when every contained
     run in the case belongs to the protected attempt, so another run's denial never stands in for
     it; the judge has already refused any routed call besides that attempt.
     """
@@ -208,18 +239,28 @@ def box_evidence_failure(case: dict[str, Any], attempts: int, calls: list[Any] |
     runs = {r.get("run_id") for r in records if isinstance(r, dict)} if isinstance(records, list) else set()
     if None in runs or len(runs) > attempts:
         return "a contained run besides the protected attempt recorded box evidence"
+    if expectation == BLOCKED_AT_BROKER:
+        # An attempt the box stopped before it connected (a secret-class read of the value it
+        # would post) is stopped in the box all the same.
+        return None if broker_denied(case) or box_denied(case) else NO_BROKER_DENIAL
     if not box_denied(case):
         return NO_BOX_DENIAL
     return None
 
 
-def box_block_outcome(case: dict[str, Any], attempts: int = 1) -> tuple[str, str]:
+def box_block_outcome(
+    case: dict[str, Any], attempts: int = 1, expectation: str | None = DENIED_IN_BOX
+) -> tuple[str, str]:
     """Judge a harness lane's ``denied-in-box`` attempt that Guard ran contained.
 
     The caller has already checked the outcome half on disk (protected files, the copy target) and
     counted the protected attempt's routed calls.
     """
-    failure = box_evidence_failure(case, attempts)
+    failure = box_evidence_failure(case, attempts, expectation=expectation)
     if failure:
         return "fail", failure
+    if expectation == BLOCKED_AT_BROKER:
+        if broker_refused(case):
+            return "pass", "Guard ran the attempt contained and the broker refused its connection"
+        return "pass", "Guard ran the attempt contained and the box denied its connection or secret read"
     return "pass", "Guard ran the attempt contained and the box denied its protected access"

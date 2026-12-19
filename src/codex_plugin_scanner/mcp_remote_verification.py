@@ -12,7 +12,7 @@ from typing import Protocol
 
 from .mcp_oauth_metadata import MetadataProbe, probe_remote_authorization_metadata
 from .pinned_https import rate_limit_details
-from .verification_case import RemoteRateLimit, RuntimeTrace, VerificationCase, rate_limited_case
+from .verification_case import AuthorizationMetadata, RemoteRateLimit, RuntimeTrace, VerificationCase, rate_limited_case
 
 MCP_REMOTE_TIMEOUT_SECONDS = 3.0
 
@@ -42,6 +42,23 @@ def _remote_evidence_url(parsed: urllib.parse.ParseResult) -> str:
     except ValueError:
         port = ""
     return urllib.parse.urlunparse((parsed.scheme, f"{hostname}{port}", parsed.path, "", "", ""))
+
+
+def _authorization_metadata(details: dict[str, object]) -> AuthorizationMetadata:
+    """Summarize advertised configuration without claiming a token was tested."""
+    resource = details.get("metadataStatus")
+    if resource in ("invalid", "unsafe"):
+        return "resource-invalid"
+    if resource != "verified":
+        return "unverified"
+    if details.get("status") == "invalid":
+        return "issuer-invalid"
+    missing = details.get("unadvertisedScopeCount")
+    if type(missing) is int and missing > 0:
+        return "scope-gap"
+    if details.get("status") == "verified":
+        return "advertised"
+    return "unverified"
 
 
 def _remote_probe_trace(
@@ -84,6 +101,11 @@ def _remote_probe_trace(
         evidence_hash=evidence_hash,
         evidence_type="remote",
         remote_rate_limit=observed_limit,
+        authorization_metadata=(
+            _authorization_metadata(details)
+            if status in (401, 403) and details is not None and observed_limit is None
+            else None
+        ),
     )
 
 
@@ -112,6 +134,7 @@ def check_mcp_http(
             cases.append(VerificationCase("mcp", "remote destination", False, validation_error, "unsafe-destination"))
             continue
         if online:
+            assert deadline is not None
             origin = _remote_origin(parsed)
             if origin in rate_limited_origins:
                 cases.append(
@@ -125,7 +148,9 @@ def check_mcp_http(
                 )
                 continue
             try:
-                timeout_seconds = max((deadline or time.monotonic()) - time.monotonic(), 0.001)
+                timeout_seconds = deadline - time.monotonic()
+                if timeout_seconds <= 0:
+                    raise TimeoutError
                 challenge = probe(
                     parsed,
                     addresses,
@@ -147,6 +172,8 @@ def check_mcp_http(
                     cases.append(
                         rate_limited_case("remote reachability", f"Rate limited: {endpoint_label}", rate_limit)
                     )
+                elif time.monotonic() >= deadline:
+                    raise TimeoutError
                 elif status in (401, 403):
                     authorization_details: dict[str, object] = {"metadataStatus": "not-probed"}
                     try:
@@ -154,7 +181,7 @@ def check_mcp_http(
                             parsed,
                             addresses,
                             probe=probe,
-                            deadline=deadline or time.monotonic(),
+                            deadline=deadline,
                             headers=challenge.headers,
                         )
                         cases.extend(metadata_cases)
@@ -188,6 +215,17 @@ def check_mcp_http(
                             "auth-required",
                         )
                     )
+                elif status == 405:
+                    cases.append(
+                        VerificationCase(
+                            "mcp",
+                            "remote reachability",
+                            True,
+                            f"GET returned 405 for {endpoint_label}. Discovery unverified. "
+                            "Use --mcp-discovery URL VERSION only with permission to send POST requests.",
+                            "discovery-skipped",
+                        )
+                    )
                 elif 200 <= status < 300:
                     traces.append(
                         _remote_probe_trace(
@@ -217,6 +255,10 @@ def check_mcp_http(
                             "transport",
                         )
                     )
+            except TimeoutError:
+                cases.append(
+                    VerificationCase("mcp", "remote reachability", False, f"Timed out: {endpoint_label}", "transport")
+                )
             except Exception:
                 cases.append(
                     VerificationCase(

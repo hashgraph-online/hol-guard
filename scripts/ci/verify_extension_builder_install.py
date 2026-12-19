@@ -7,11 +7,21 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
 import time
 from pathlib import Path
+
+DISCOVERY_SHARDS = {
+    "cli-help": ("cli", "help", "cli-schema"),
+    "click": ("click", "click-shape"),
+    "oclif-colon": ("oclif-colon",),
+    "oclif-space": ("oclif-space",),
+    "mcp": ("mcp", "mcp-shape", "mcp-replay-binding"),
+    "large": ("large-transport",),
+}
 
 
 def _environment(home: Path) -> dict[str, str]:
@@ -26,10 +36,24 @@ def _environment(home: Path) -> dict[str, str]:
     return environment
 
 
-def _run(command: list[str], root: Path, environment: dict[str, str], expected: int = 0) -> dict[str, object]:
-    completed = subprocess.run(
-        command, cwd=root, env=environment, capture_output=True, text=True, timeout=120, check=False
-    )
+def _run(
+    command: list[str], root: Path, environment: dict[str, str], expected: int = 0, *, timeout: int = 120
+) -> dict[str, object]:
+    try:
+        completed = subprocess.run(
+            command, cwd=root, env=environment, capture_output=True, text=True, timeout=timeout, check=False
+        )
+    except subprocess.TimeoutExpired as error:
+        # TimeoutExpired can carry bytes even with text=True. Include only
+        # probe milestones rather than the invocation or captured CLI data.
+        stderr = error.stderr or b""
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("ascii", errors="replace")
+        progress = [
+            line for line in stderr.splitlines() if re.fullmatch(r"discovery probe: [a-z0-9-]{1,32} (start|done)", line)
+        ][-8:]
+        detail = "\n" + "\n".join(progress) if progress else ""
+        raise RuntimeError(f"Installed authoring check exceeded {timeout} seconds.{detail}") from None
     if completed.returncode != expected:
         raise RuntimeError(
             f"Installed authoring check exited {completed.returncode}, expected {expected}.\n"
@@ -53,7 +77,43 @@ def _source_copy(source: Path, target: Path) -> None:
         shutil.copyfile(source / name, destination)
 
 
-def _example(binary: Path, source: Path, root: Path, environment: dict[str, str], kind: str) -> dict[str, object]:
+_LISTING_PROBE = """
+import io
+import json
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+from codex_plugin_scanner.guard.extension_builder import listing_cli
+from codex_plugin_scanner.guard.extension_builder.kit import load_kit
+from codex_plugin_scanner.guard.extension_builder.listing import listing_template
+
+kit = Path(sys.argv[1])
+metadata = load_kit(kit).discovery.metadata
+expected = listing_template(metadata)
+before = {path.relative_to(kit): path.read_bytes() for path in kit.rglob("*") if path.is_file()}
+output = io.StringIO()
+with patch.object(listing_cli, "listing_template", side_effect=AssertionError("Native listing not selected")):
+    if listing_cli.main([str(kit)], output=output):
+        raise AssertionError("Installed listing command failed")
+if output.getvalue() != expected:
+    raise AssertionError("Native listing bytes differ from the compatibility implementation")
+if before != {path.relative_to(kit): path.read_bytes() for path in kit.rglob("*") if path.is_file()}:
+    raise AssertionError("Listing changed the contribution kit")
+print(json.dumps({"extensionId": json.loads(output.getvalue())["extensionId"]}))
+"""
+
+
+def _example(
+    python: Path,
+    binary: Path,
+    source: Path,
+    root: Path,
+    environment: dict[str, str],
+    kind: str,
+    *,
+    listing_only: bool = False,
+) -> dict[str, object]:
     examples = source / "docs/guard/extension-builder/examples"
     filenames = {"cli": "cli-surface.json", "mcp": "mcp-tools.json"}
     inventory = root / filenames[kind]
@@ -89,6 +149,11 @@ def _example(binary: Path, source: Path, root: Path, environment: dict[str, str]
     validated = _run([*base, "validate", str(kit), "--json"], root, environment)
     if generated["revisionDigest"] != validated["revisionDigest"] or generated["reviewedOperations"] != 0:
         raise AssertionError("Installed generation and validation disagree")
+    listing = _run([str(python), "-I", "-c", _LISTING_PROBE, str(kit)], root, environment)
+    if listing != {"extensionId": generated["contributionId"]}:
+        raise AssertionError("Installed listing identity differs from the generated kit")
+    if listing_only:
+        return {"kind": kind, "contributionId": generated["contributionId"], "nativeListing": True}
     replay = root / f"{kind}-replay"
     _run(
         [
@@ -197,11 +262,24 @@ def _maximum_inventory(binary: Path, root: Path, environment: dict[str, str]) ->
     }
 
 
-def verify(python: Path, wheel: Path, source: Path) -> dict[str, object]:
+def verify(
+    python: Path,
+    wheel: Path,
+    source: Path,
+    *,
+    listing_only: bool = False,
+    discovery_only: bool = False,
+    discovery_shard: str | None = None,
+    universal_discovery_baseline: Path | None = None,
+) -> dict[str, object]:
+    if discovery_shard is not None and not discovery_only:
+        raise ValueError("A discovery shard requires bundled discovery mode")
     binary = python.with_name("hol-guard.exe" if os.name == "nt" else "hol-guard")
     with tempfile.TemporaryDirectory(prefix="guard-builder-install-") as temporary:
         root = Path(temporary).resolve()
         environment = _environment(root / "home")
+        if listing_only or discovery_only or universal_discovery_baseline is not None:
+            environment["HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY"] = "1"
         identity = _run(
             [
                 str(python),
@@ -217,6 +295,57 @@ def verify(python: Path, wheel: Path, source: Path) -> dict[str, object]:
         environment_root = python.parent.parent.resolve()
         if not package.is_relative_to(environment_root) or package.is_relative_to(source):
             raise AssertionError("Authoring was imported from source instead of the isolated installed wheel")
+        if discovery_only or universal_discovery_baseline is not None:
+            mode = "bundled" if discovery_only else "universal"
+            if (mode == "universal") != wheel.name.endswith("-py3-none-any.whl"):
+                raise AssertionError("The wheel filename does not match the requested discovery check")
+            probe = Path(__file__).with_name("extension_discovery_install_probe.py.txt").read_text(encoding="utf-8")
+            discovery = _run(
+                [
+                    str(python),
+                    "-I",
+                    "-c",
+                    probe,
+                    str(root),
+                    mode,
+                    json.dumps(DISCOVERY_SHARDS[discovery_shard] if discovery_shard else None),
+                ],
+                root,
+                environment,
+                timeout=300,
+            )
+            if list((root / "home").glob(".hol-guard*")):
+                raise AssertionError("Offline discovery initialized Guard state")
+            schema_version = "guard.extension-discovery-install-evidence.v1"
+            if universal_discovery_baseline is not None:
+                baseline = json.loads(universal_discovery_baseline.read_text(encoding="utf-8"))
+                if baseline.get("schemaVersion") != schema_version or baseline.get("mode") != "bundled":
+                    raise AssertionError("Universal discovery requires bundled discovery CI evidence")
+                bundled_mcp = [x for x in baseline["examples"] if x["adapter"] == "mcp"]
+                if len(bundled_mcp) != 1 or len(discovery["examples"]) != 1:
+                    raise AssertionError("Expected one MCP kit from each installed wheel")
+                expected = dict(bundled_mcp[0])
+                universal_mcp = dict(discovery["examples"][0])
+                if expected.pop("freshRoute", None) != "python" or expected.pop("replayRoute", None) != "native":
+                    raise AssertionError("Bundled MCP proof did not use Python discovery and native replay")
+                if (universal_mcp.pop("freshRoute", None), universal_mcp.pop("replayRoute", None)) != (
+                    "python",
+                    "python",
+                ):
+                    raise AssertionError("Universal MCP proof did not use Python for both modes")
+                if universal_mcp != expected:
+                    raise AssertionError("Universal wheel MCP kit bytes differ from the bundled wheel")
+                bundled_errors = baseline["matchedRefusals"]
+                if discovery["matchedRefusals"] != {
+                    key: bundled_errors[key] for key in ("mcp-shape", "mcp-replay-binding")
+                }:
+                    raise AssertionError("Universal and bundled MCP refusal diagnostics differ")
+            return {
+                "schemaVersion": schema_version,
+                "mode": mode,
+                "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
+                **discovery,
+            }
         listing_schema = _run(
             [
                 str(python),
@@ -230,10 +359,15 @@ def verify(python: Path, wheel: Path, source: Path) -> dict[str, object]:
         )
         if listing_schema != {"schemaVersion": "guard.extension-listing.v3"}:
             raise AssertionError("Installed wheel did not include the current extension listing schema")
-        results = [_example(binary, source, root, environment, kind) for kind in ("cli", "mcp")]
-        maximum = _maximum_inventory(binary, root, environment)
+        results = [
+            _example(python, binary, source, root, environment, kind, listing_only=listing_only)
+            for kind in ("cli", "mcp")
+        ]
+        maximum = None if listing_only else _maximum_inventory(binary, root, environment)
         if list((root / "home").glob(".hol-guard*")):
             raise AssertionError("Offline authoring initialized Guard state")
+    if listing_only:
+        return {"schemaVersion": "guard.extension-listing-install-evidence.v1", "examples": results}
     return {
         "schemaVersion": "guard.extension-builder-install-evidence.v1",
         "passed": True,
@@ -254,8 +388,27 @@ def main() -> None:
     parser.add_argument("--wheel", type=Path, required=True)
     parser.add_argument("--source-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--output", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--listing-only", action="store_true", help="Check listing bytes for both installed kit kinds")
+    mode.add_argument("--discovery-only", action="store_true", help="Check bundled offline discovery and replay parity")
+    mode.add_argument(
+        "--universal-discovery-baseline",
+        type=Path,
+        help="Verify compiler-free MCP discovery against the bundled discovery evidence JSON",
+    )
+    parser.add_argument("--discovery-shard", choices=tuple(DISCOVERY_SHARDS))
     args = parser.parse_args()
-    result = verify(args.python.absolute(), args.wheel.resolve(), args.source_root.resolve())
+    if args.discovery_shard and not args.discovery_only:
+        parser.error("--discovery-shard requires --discovery-only")
+    result = verify(
+        args.python.absolute(),
+        args.wheel.resolve(),
+        args.source_root.resolve(),
+        listing_only=args.listing_only,
+        discovery_only=args.discovery_only,
+        discovery_shard=args.discovery_shard,
+        universal_discovery_baseline=args.universal_discovery_baseline,
+    )
     content = json.dumps(result, indent=2, sort_keys=True) + "\n"
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(content, encoding="utf-8")

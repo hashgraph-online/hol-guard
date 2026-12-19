@@ -137,3 +137,27 @@ fn one_unprotected_entry_decides_for_the_driver() {
         Protection::Started
     );
 }
+
+#[test]
+fn combining_entries_keeps_the_local_chrome_requirement() {
+    for protection in [
+        Protection::Started.and(Protection::Attached),
+        Protection::Attached.and(Protection::Started),
+    ] {
+        assert_eq!(protection.given_chrome(true), Protection::Started);
+        assert_eq!(
+            protection.given_chrome(false),
+            Protection::Off(Off::ChromeMissing)
+        );
+    }
+    assert_eq!(
+        Protection::Attached
+            .and(Protection::Attached)
+            .given_chrome(false),
+        Protection::Attached
+    );
+    assert_eq!(
+        Protection::Started.and(Protection::Off(Off::BySwitch)),
+        Protection::Off(Off::BySwitch)
+    );
+}

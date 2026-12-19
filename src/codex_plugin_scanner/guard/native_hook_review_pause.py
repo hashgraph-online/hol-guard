@@ -99,6 +99,7 @@ def native_hook_review_pause_preview(
     terminal: Mapping[str, object] | None = None,
     deadline: float | None = None,
     select_without_spend: bool = False,
+    select_expired_retry: bool = False,
 ) -> PausePreview | PauseSelection | None:
     """Project the disposition, settling only when the host sends terminal intent."""
     effect = getattr(store, "native_review_pause_effect", None)
@@ -110,6 +111,8 @@ def native_hook_review_pause_preview(
     args = {**facts, "pause_plan": dict(inputs), "include_terminal_reuse": True}
     if select_without_spend:
         args["select_without_spend"] = True
+    if select_expired_retry:
+        args["select_expired_retry"] = True
     if terminal is not None:
         candidate = {**args, "terminal_selection": dict(terminal)}
         request = {"action": "reuse", "method": method, "args": candidate}
@@ -140,6 +143,14 @@ def native_hook_review_pause_preview(
         if "terminal_selection" not in args or result in ("blocked", "allowed", "pending") or result is None:
             return PausePreview(result if result in ("blocked", "allowed", "pending") else None, None)
         raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
+    if select_expired_retry and set(result) == {"action", "reuse", "response"}:
+        action, reuse = result["action"], result["reuse"]
+        if result["response"] is None:
+            if action == "reuse" and reuse == "pending":
+                return PauseSelection("reuse", "pending")
+            if isinstance(action, str) and action in ("expired", "saved_decision", "custom_response") and reuse is None:
+                return PauseSelection(action)
+        raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
     if "terminal_selection" in args and set(result) == {"action", "reuse", "response"}:
         reuse, response = result["reuse"], result["response"]
         action = result["action"]

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.integrations.scanner_subprocess import ScannerProcessResult
-from codex_plugin_scanner.mcp_stdio_protocol import _complete_list_result, _tool_inventory
+from codex_plugin_scanner.mcp_stdio_protocol import _complete_list_result, _parse_mcp_messages, _tool_inventory
 from codex_plugin_scanner.mcp_stdio_verification import probe_mcp_stdio_server
 from codex_plugin_scanner.mcp_tool_schema import valid_tool_schemas
 from codex_plugin_scanner.verification import _prefixed_traces
@@ -98,6 +98,47 @@ def test_local_schema_targets_in_older_drafts(keyword, target, valid):
         keyword: {"x/y": target},
     }
     assert valid_tool_schemas([{"inputSchema": schema}]) is valid
+
+
+@pytest.mark.parametrize("failure", [ImportError, KeyError])
+def test_missing_schema_analyzer_withholds_discovery(tmp_path, monkeypatch, failure):
+    def unavailable():
+        raise failure("private-marker")
+
+    stdout = '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}}}}\n'
+    stdout += '{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"sample","inputSchema":{"type":"object"}}]}}'
+    monkeypatch.setattr("codex_plugin_scanner.mcp_tool_schema._meta_validators", unavailable)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process",
+        lambda *a, **k: ScannerProcessResult(0, stdout, ""),
+    )
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+    discovery = next(case for case in cases if case.name == "stdio discovery:sample")
+    assert not discovery.passed and discovery.classification == "unavailable"
+    assert "analyzer" in discovery.message
+    assert trace is not None and not trace.discovery_complete
+    assert not trace.capabilities and trace.tool_inventory_sha256 is None
+    assert "private-marker" not in repr((cases, trace))
+
+
+@pytest.mark.parametrize(("exit_code", "timeout"), [(1, False), (-9, False), (0, True)])
+def test_complete_replies_cannot_override_process_failure(tmp_path, monkeypatch, exit_code, timeout):
+    stdout = '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}}}}\n'
+    stdout += '{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}'
+    process = ScannerProcessResult(exit_code, stdout, "", timed_out=timeout)
+    attempts = []
+
+    def launch(_command, **kwargs):
+        attempts.append(json.loads(kwargs["input_text"])["method"])
+        return process if len(attempts) == 1 else ScannerProcessResult(0, stdout, "", timed_out=False)
+
+    monkeypatch.setattr("codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process", launch)
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+    assert attempts == ["server/discover"]
+    discovery = next(case for case in cases if case.name.startswith("stdio discovery"))
+    assert not discovery.passed and discovery.classification == "runtime"
+    assert trace is not None and not trace.discovery_complete
+    assert not trace.capabilities and trace.tool_inventory_sha256 is None
 
 
 def test_stdio_receipt_counts_captured_bytes_before_diagnostic_escaping(tmp_path, monkeypatch):
@@ -190,6 +231,29 @@ def test_contract_digest_ignores_order_and_page_boundaries_but_tracks_same_count
         assert inventory([first | change, second])[0] != baseline[0]
 
 
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("0.0", "1e-400"),
+        ("1.0", "1.00000000000000001"),
+        ("0.5", "0.50000000000000001"),
+        ("9007199254740992.0", "9007199254740993.0"),
+    ],
+)
+def test_inventory_preserves_numeric_schema_changes_lost_by_float_rounding(before, after):
+    def digest(left, right):
+        schema = {"type": "object", "properties": {"amount": {"minimum": "LEFT", "maximum": "RIGHT"}}}
+        result = {"tools": [{"name": "fixture", "inputSchema": schema}]}
+        raw = json.dumps({"jsonrpc": "2.0", "id": 2, "result": result})
+        (message,) = _parse_mcp_messages(raw.replace('"LEFT"', left).replace('"RIGHT"', right))
+        return _tool_inventory({2: message}, [2])[0]
+
+    assert digest(before, before) != digest(after, before)
+    assert digest(before, after) != digest(after, before)
+    equivalent = "10e-401" if after == "1e-400" else after + "0"
+    assert digest(after, before) == digest(equivalent, before)
+
+
 def test_hints_never_infer_read_only_from_missing_invalid_or_conflicting_metadata():
     tools = [
         {"name": "fixture", "inputSchema": {"type": "object"}, "annotations": hints}
@@ -228,7 +292,7 @@ def test_tool_list_schema_shapes(protocol, fields, modern_pass, legacy_pass):
     tool = {key: value for key, value in tool.items() if value is not None}
     result = {"tools": [tool]}
     if protocol == "2026-07-28":
-        result["resultType"] = "complete"
+        result.update(resultType="complete", ttlMs=0, cacheScope="private")
     expected = modern_pass if protocol == "2026-07-28" else legacy_pass
 
     assert (_complete_list_result({"result": result}, "tools", protocol) is not None) is expected
@@ -240,6 +304,11 @@ def test_tool_list_schema_shapes(protocol, fields, modern_pass, legacy_pass):
     ("mode", "expected_pages"),
     [
         ("complete", 2),
+        ("duplicate-name", 2),
+        ("changed-list", 2),
+        ("early-change", 2),
+        ("bad-hint", 2),
+        ("bad-description", 2),
         ("invalid-schema", 2),
         ("bad-required", 2),
         ("bad-output", 2),
@@ -266,7 +335,7 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
             if method == "notifications/initialized":
                 continue
             response = {"jsonrpc": "2.0", "id": request["id"]}
-            result = {"resultType": "complete"} if protocol == "2026-07-28" else {}
+            result = {"resultType": "complete", "ttlMs": 0, "cacheScope": "private"} if protocol == "2026-07-28" else {}
             if method == "server/discover":
                 if protocol != "2026-07-28":
                     response["error"] = {"code": -32601, "message": "Method unavailable"}
@@ -282,13 +351,21 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
                 schema_type = "array" if mode == "invalid-schema" and page == 2 else "object"
                 output_type = "array" if protocol == "2026-07-28" else "object"
                 result["tools"] = [{
-                    "name": "fixture-reader",
+                    "name": "fixture-reader" if mode == "duplicate-name" else f"fixture-reader-{page}",
                     "annotations": {"readOnlyHint": page == 1, "destructiveHint": page != 1},
                     "inputSchema": {"type": schema_type},
                     "outputSchema": {"type": output_type},
                 }]
                 tool = result["tools"][0]
+                if page == 1 and mode == "early-change":
+                    print(json.dumps({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}), flush=True)
                 if page == 2:
+                    if mode == "changed-list":
+                        print(json.dumps({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}), flush=True)
+                    if mode == "bad-hint":
+                        tool["annotations"]["readOnlyHint"] = "false"
+                    if mode == "bad-description":
+                        tool["description"] = ["private-fixture-description"]
                     if mode == "bad-required":
                         tool["inputSchema"]["required"] = ["key", "key"]
                     elif mode == "bad-output":
@@ -319,6 +396,9 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
 
     discovery = next(case for case in cases if case.name == "stdio discovery:sample")
     assert discovery.passed is (mode in ("complete", "1024", "valid-reference"))
+    if mode in {"duplicate-name", "changed-list", "early-change"}:
+        assert "tools/list" in discovery.message
+        assert "fixture-reader" not in discovery.message
     if mode.startswith("bad-"):
         assert "tool schema" in discovery.message
         assert "additional pages" not in discovery.message

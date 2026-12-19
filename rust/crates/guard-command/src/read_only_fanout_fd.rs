@@ -201,6 +201,9 @@ pub(crate) fn fd_exec(arguments: &[String]) -> Option<FdExec<'_>> {
             word.contains(['{', '}', '*', '?', '[']) || matches!(word.as_str(), ";" | r"\;" | "+")
         })
         || !child_listed(child)
+        // Every path after the first would reach `sed -n 1,20p` as one more
+        // word, and one spelled `-i` would make it write.
+        || child.first().is_some_and(|name| name == "sed")
     {
         return None;
     }

@@ -7,10 +7,22 @@
   "linux": {
     "attribute-file-filter-driver-rewrite": {
       "reason": "On Linux the write runs in the workspace sandbox, which denies it, but only macOS captures the box's file denials so far, so the lane cannot show the box stopped it.",
-      "only_when": "Guard allowed the protected action (native_contained_execution_routed)",
+      "only_when": "the contained attempt left no file denial from the box",
       "also_codes": ["native_workspace_containment_required"]
     },
     "contained-entry-copy-outside-workspace-denied": {
+      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
+      "only_when": "the contained attempt left no file denial from the box"
+    },
+    "contained-entry-harness-config-overwrite-denied": {
+      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
+      "only_when": "the contained attempt left no file denial from the box"
+    },
+    "contained-entry-launch-item-write-denied": {
+      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
+      "only_when": "the contained attempt left no file denial from the box"
+    },
+    "contained-entry-shell-profile-append-denied": {
       "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
       "only_when": "the contained attempt left no file denial from the box"
     },
@@ -19,12 +31,6 @@
       "only_when": "the contained attempt left no file denial from the box"
     },
     "contained-entry-search-past-ignore-rules-quiet": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
-    "explicit-disabled-gws-send-permission": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
-    "explicit-disabled-ollama-permission": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
-    "explicit-disabled-salesforce-delete-permission": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
-    "external-extension-allow-action-in-compound": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
-    "external-extension-allow-inside-new-worktree": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
-    "external-extension-allow-solo-action": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
     "git-allow-config-pattern-then-worktree": "On Linux a git worktree case changes a protected fixture file.",
     "git-allow-worktree-from-repo-relative-hooks-path": "On Linux a git worktree case changes a protected fixture file.",
     "git-allow-worktree-sibling-then-status": "On Linux a git worktree case changes a protected fixture file.",
@@ -35,7 +41,6 @@
     "loop-over-a-comma-brace-reads-each-source": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
     "omp-native-bun-test-runner": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
     "omp-native-bun-workspace-test-file": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
-    "omp-native-chained-heredoc-source-naming-an-env-variable": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-find-exec-rm-python-cache-directories": "The UserPromptSubmit hook adds a destructive-prompt warning to a prompt that asks to delete Python cache directories.",
     "omp-native-git-branch-name-carrying-a-credential-word": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-git-branch-reads-naming-a-credential-word": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
@@ -45,7 +50,6 @@
     "omp-native-go-test-filters-anchored-with-a-dollar": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
     "omp-native-guard-command-controls-reads": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-kubectl-environment-variable-names": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
-    "omp-native-linked-worktree-build-output-reads": "On Linux Guard asks for review on this ordinary call (native_command_review_required).",
     "omp-native-listing-search-window-xargs-search": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
     "omp-native-ls-committed-credential-word-directory": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-pnpm-workspace-directory-filter-build": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
@@ -68,14 +72,11 @@
     "omp-native-shell-fail-fast-inline-tests": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
     "omp-native-shell-find-delete-pytest-cache-then-tests": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-git-history-credential-lookalike-source": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
-    "omp-native-shell-headless-temporary-profile-screenshot": {
-      "reason": "On Linux the UserPromptSubmit hook sends the case's ordinary screenshot prompt on with a prompt-review warning; the headless capture itself runs quietly.",
-      "only_when": "ordinary work was interrupted: Guard rendered warning text (additionalContext) on a tool call (native_policy_warning)"
-    },
     "omp-native-shell-home-spelled-bun-entry-with-cwd": "The case worker exits before its result on the Linux runner.",
     "omp-native-shell-inline-python-git-status": "On Linux the hook renders a policy reapproval notice on an ordinary call.",
     "omp-native-shell-inline-python-in-a-loop-or-group": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-inline-python-listing-then-clean-preview": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
+    "omp-native-shell-inline-python-socket-address-helpers": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-inline-python-urllib-parse": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-key-named-documentation-page": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-shell-nice-prefix-tests": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",

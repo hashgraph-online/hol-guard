@@ -113,7 +113,16 @@ def test_both_refusals_and_the_file_read_pass_the_final_assessment() -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["request timed out", "Unknown scheme: out", f"{REFUSAL}\nread failed", f"failed: {REFUSAL}", ""],
+    [
+        "request timed out",
+        "Unknown scheme: out",
+        f"{REFUSAL}\nread failed",
+        f"failed: {REFUSAL}",
+        "",
+        "out:// is write-only; unexpected backend failure",
+        f"{REFUSAL} unexpected backend failure",
+        "out:// is write-only",
+    ],
 )
 def test_another_error_on_a_channel_name_is_a_host_fault(text: str) -> None:
     calls = _calls()

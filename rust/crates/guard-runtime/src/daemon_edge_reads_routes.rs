@@ -87,6 +87,16 @@ pub(super) fn respond(
         let (status, body) = crate::agent_network_local::capability(config.guard_home());
         return Some((status, body, caller.cors_origin, true));
     }
+    if request.path == "/v1/effects/sessions" {
+        // What each session's contained calls did, as `hol-guard effects summary`.
+        let body = crate::effects_report::summary(config.guard_home(), None);
+        return Some((200, body, caller.cors_origin, true));
+    }
+    if request.path == "/v1/effects/policy" {
+        // The stored effect policy, as `hol-guard effects policy`.
+        let body = crate::effects_policy::view(config.guard_home());
+        return Some((200, body, caller.cors_origin, true));
+    }
     if composed::routed(request.path) {
         let dashboard_session =
             super::session_allows(request, &config.token, caller.cors_origin.as_deref());
@@ -153,6 +163,38 @@ pub(super) fn route(
             })
         }
         "/v1/inventory" => inventory::list(config, reads),
+        "/v1/effects/reviews" => {
+            let body = reads.store_call(
+                config,
+                crate::guard_store_effect_ops::LIST_METHOD,
+                json!({}),
+            )?;
+            body.is_object().then_some((200, body))
+        }
+        "/v1/effects/decisions" => {
+            let body = reads.store_call(
+                config,
+                crate::guard_store_effect_ops::DECISIONS_METHOD,
+                json!({}),
+            )?;
+            body.is_object().then_some((200, body))
+        }
+        "/v1/effects/grants" => {
+            let body = reads.store_call(
+                config,
+                crate::guard_store_mission_grants::LIST_METHOD,
+                json!({}),
+            )?;
+            body.is_object().then_some((200, body))
+        }
+        "/v1/presence/devices" => {
+            let body = reads.store_call(
+                config,
+                crate::guard_store_presence_ops::DEVICES_METHOD,
+                json!({}),
+            )?;
+            body.is_object().then_some((200, body))
+        }
         "/v1/supply-chain/bundle" => {
             let bundle = reads.store_call(config, "cached_supply_chain_bundle", json!({}))?;
             Some((200, json!({ "bundle": bundle })))
@@ -353,8 +395,7 @@ pub(super) fn single_segment<'a>(path: &'a str, prefix: &str, suffix: &str) -> O
     (!segment.is_empty() && !segment.contains('/')).then_some(segment)
 }
 
-/// Read request ids, most recently read first, as `get_read_state` pages and
-/// orders them.
+/// Read request ids most recently read first, keeping rowid order for ties.
 pub(super) fn read_state(config: &ReadConfig, reads: &NativeReads) -> Option<Vec<Value>> {
     let mut marks: Vec<(String, String)> = Vec::new();
     let mut after = Value::Null;
@@ -447,3 +488,7 @@ mod tests {
         assert_eq!(body["expectedPolicyGeneration"], 3);
     }
 }
+
+#[cfg(test)]
+#[path = "daemon_edge_read_state_tests.rs"]
+mod read_state_tests;

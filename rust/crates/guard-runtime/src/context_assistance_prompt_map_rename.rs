@@ -11,6 +11,8 @@ use std::time::Instant;
 pub(super) mod check;
 #[path = "context_assistance_prompt_map_rewrite.rs"]
 mod rewrite;
+#[path = "context_assistance_prompt_map_rename_share.rs"]
+mod share;
 pub(super) use rewrite::within;
 use rewrite::Rewrite;
 
@@ -222,7 +224,6 @@ fn every_line(
     let mut entries = Vec::new();
     let mut longer = Vec::new();
     let mut length = 0;
-    let mut whole = true;
     let mut fits = |entry: String, entries: &mut Vec<String>, count: usize| {
         let fit = count < MAX_RENAME_LINES && length + entry.len() <= MAX_RENAME_CHARS;
         if fit {
@@ -235,6 +236,7 @@ fn every_line(
     let mut building = Vec::new();
     let mut extended: Vec<String> = Vec::new();
     let mut holders: Vec<&File> = Vec::new();
+    let mut pending = Vec::new();
     for file in files {
         let found = naming(file, &item.text, exact, until)?;
         written = written.or(found.written);
@@ -242,10 +244,7 @@ fn every_line(
         if !found.lines.is_empty() {
             holders.push(file);
         }
-        for number in found.lines {
-            let count = entries.len();
-            whole &= fits(line_entry(file, number), &mut entries, count);
-        }
+        pending.push((file, found.lines));
         others.extend(
             found
                 .longer
@@ -264,6 +263,13 @@ fn every_line(
             }
         }
     }
+    let (mut whole, mut listed) = share::shared(
+        pending,
+        MAX_RENAME_LINES,
+        line_entry,
+        &mut entries,
+        &mut fits,
+    );
     // A kept-out file's lines go by number alone, never with their text.
     let read = holders.len();
     for file in kept {
@@ -273,7 +279,9 @@ fn every_line(
         if !found.lines.is_empty() {
             holders.push(file);
             let count = entries.len();
-            whole &= fits(kept_entry(file, &found.lines), &mut entries, count);
+            let fit = fits(kept_entry(file, &found.lines), &mut entries, count);
+            whole &= fit;
+            listed += usize::from(fit);
         }
         if !found.longer.is_empty() {
             others.push(kept_entry(file, &found.longer));
@@ -301,10 +309,16 @@ fn every_line(
         Some(count) => count == holders.len(),
         None => longer_fit && item.spelled == Some(holding),
     };
-    let title = if whole {
-        format!("Every line naming `{name}`; no other project file holds it:")
-    } else {
-        format!("Lines naming `{name}` in the files read; other files may hold it too:")
+    // Told only that other files "may" hold the name, an agent renamed the
+    // listed lines and left the tests calling the old name as an alias.
+    let title = match counted.filter(|count| *count > listed) {
+        _ if whole => format!("Every line naming `{name}`; no other project file holds it:"),
+        Some(count) => format!(
+            "Lines naming `{name}` in {listed} of the {count} project files holding it; \
+             the other {} also need the rename:",
+            count - listed
+        ),
+        None => format!("Lines naming `{name}` in the files read; other files may hold it too:"),
     };
     // Only for a list that is whole and builds no longer name, which one
     // replacement would break.

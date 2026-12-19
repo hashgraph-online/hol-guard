@@ -37,9 +37,10 @@
 //! - a loop keyword opens a body that runs again, in which case steering
 //!   written after the slot still runs before it on the next pass, so the
 //!   whole command is read for steering rather than the text ahead;
-//! - the print adds no text of its own and the value is not a whole quoted
-//!   word: `printf "$(cat f)"` makes the value the format. A whole word,
-//!   `echo "$(git rev-parse HEAD)"`, prints what the inner command prints;
+//! - the print adds no text of its own and the value is not in a complete
+//!   quoted word: `printf "$(cat f)"` makes the value the format. A complete
+//!   word, `echo "$(git rev-parse HEAD) $(date)"`, prints what the inner
+//!   commands print;
 //! - a `#` starts a word anywhere in the command, since a comment hides its
 //!   quotes from the shell and this scan would read them as live;
 //! - a `for` or `select` binds a name the shell reads for itself (`PATH`,
@@ -145,7 +146,19 @@ pub(super) fn display_slot(
         _ => return false,
     };
     label::labelled(chars, spans, begins, substitution, printf)
-        || label::whole_quoted_value(chars, substitution, printf, words.len())
+        || label::whole_quoted_value(chars, spans, substitution)
+}
+
+/// Whether `substitution` is printed from inside one complete double-quoted
+/// word, where `[`, `*`, `?` and `{` are characters the print shows rather
+/// than a pattern the shell or the command expands: `echo "[$(date)]"`.
+pub(super) fn printed_word(
+    chars: &[char],
+    spans: &[ShellCommandSubstitution],
+    substitution: &ShellCommandSubstitution,
+) -> bool {
+    label::whole_quoted_value(chars, spans, substitution)
+        && display_slot(chars, spans, substitution)
 }
 
 /// The complete words of `segment` that end before the substitution, with
@@ -201,12 +214,15 @@ fn unquoted_words(
 /// once it runs: a directory change, an assignment, a function definition or
 /// a builtin that rebinds names. The inner command is judged where the chain
 /// starts, so any of these leaves that judgement about a different command.
+/// The `cd` the chain opens with is the exception: the inner command is
+/// judged behind it (see [`entered`]).
 fn steered(chars: &[char], spans: &[ShellCommandSubstitution], end: usize) -> bool {
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut word = String::new();
     let mut previous = ' ';
     let mut words: Vec<String> = Vec::new();
-    for (at, &character) in chars.iter().enumerate().take(end) {
+    let entry = entered::entry_end(chars);
+    for (at, &character) in chars.iter().enumerate().take(end).skip(entry) {
         if spans.iter().any(|span| span.start <= at && at < span.end) {
             word.push('x');
             continue;
@@ -407,6 +423,9 @@ pub(super) use label::plain_format;
 
 #[path = "chain_literals_display_body.rs"]
 mod body;
+
+#[path = "chain_literals_display_entered.rs"]
+pub(super) mod entered;
 
 #[path = "chain_literals_compared.rs"]
 pub(super) mod compared;

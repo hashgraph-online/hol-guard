@@ -62,7 +62,18 @@ _MAX_PENDING: Final = 1024
 _ENQUEUE_WAIT_SECONDS: Final = 0.05
 
 _LOGGER: Final = logging.getLogger(__name__)
-HOOK_EVIDENCE_EFFECTS: ContextVar[list[dict[str, object]] | None] = ContextVar("hook_evidence_effects", default=None)
+HOOK_EVIDENCE_EFFECTS: ContextVar[tuple[list[dict[str, object]], bool] | None] = ContextVar(
+    "hook_evidence_effects", default=None
+)
+
+
+def frame_edge_facts(edge: str, fields: Mapping[str, object]) -> bool:
+    """Preserve the compact field order negotiated with the daemon."""
+    context = HOOK_EVIDENCE_EFFECTS.get()
+    if context is None or not context[1]:
+        return False
+    context[0].append({"edge": edge, "fields": fields})
+    return True
 
 
 class ResidentEvidenceDispatch:
@@ -171,7 +182,7 @@ def dispatch_hook_evidence(
     if effects is None:
         run_resident_evidence(host, lambda: submit(**fields))
     else:
-        effects.append({"method": method, "fields": dict(fields)})
+        effects[0].append({"method": method, "fields": dict(fields)})
 
 
 def submit_dispatched_evidence(guard_home: Path, args: Mapping[str, object]) -> None:

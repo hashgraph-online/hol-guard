@@ -2610,6 +2610,7 @@ export type AgentNetworkMembershipUpdate = {
 };
 
 export type AgentNetworkPreparedInvite = {
+  inviteQueued?: boolean;
   invite: AgentNetworkJoinInvite;
   membershipUpdate: AgentNetworkMembershipUpdate;
   relayEnabled: boolean;
@@ -2638,25 +2639,38 @@ export async function prepareAgentNetworkInvite(
   networkId: string,
   keyPackage: string,
   confirmedRelayUaid?: string,
-): Promise<AgentNetworkPreparedInvite> {
-  const response = await readJson<AgentNetworkMembershipUpdate & {
+): Promise<AgentNetworkPreparedInvite | "queue_full"> {
+  type Prepared = AgentNetworkMembershipUpdate & {
     invite: AgentNetworkInvite;
     welcome: string;
     ratchet_tree: string;
     mls_material_signature: string;
     relay_enabled?: boolean;
+    invite_queued?: boolean;
     relay_queued?: boolean;
-  }>("/v1/agent-network/members", {
+  };
+  const result = await fetchWithGuardAuth("/v1/agent-network/members", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       network_id: networkId,
       key_package: keyPackage,
       confirmed_relay_uaid: confirmedRelayUaid,
+      deliver_invite: confirmedRelayUaid ? true : undefined,
     }),
   });
+  if (!result.ok) {
+    if (confirmedRelayUaid && result.status === 429) {
+      const payload: unknown = await result.json();
+      if (payload && typeof payload === "object" && "error" in payload &&
+          payload.error === "network_membership_outbox_full") return "queue_full";
+    }
+    throw new Error("Invite failed");
+  }
+  const response = await result.json() as Prepared;
   return {
     relayEnabled: response.relay_enabled === true,
+    inviteQueued: response.invite_queued === true,
     relayQueued: response.relay_queued !== false,
     invite: {
       ...response.invite,
@@ -2705,14 +2719,6 @@ export async function createAgentNetwork(displayName: string): Promise<{ network
   });
 }
 
-export async function joinAgentNetwork(invite: AgentNetworkJoinInvite, confirmedOwnerFingerprint: string): Promise<{ network_id: string; state: string; deduplicated: boolean }> {
-  return readJson("/v1/agent-network/join", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...invite, confirmed_owner_fingerprint_sha256: confirmedOwnerFingerprint }),
-  });
-}
-
 export type AgentNetworkContextProposal = {
   package: {
     package_id: string;
@@ -2733,7 +2739,10 @@ export async function fetchAgentNetworkContextProposals(): Promise<{ items: Agen
   });
 }
 
+export type NetworkSenderSelection = { scope: string; profile_id: string; name: string };
+
 export function prepareAgentNetworkContext(input: {
+  sender?: NetworkSenderSelection;
   disclosure?: "work-request-v1";
   networkId: string;
   recipientKeyId: string;
@@ -2747,6 +2756,7 @@ export function prepareAgentNetworkContext(input: {
     body: JSON.stringify({
       network_id: input.networkId,
       context_documents: {
+        sender: input.sender,
         recipient_key_id: input.recipientKeyId, package_id: input.packageId,
         disclosure_class: input.disclosure ?? "summary", expires_at: input.expiresAt,
         documents: [{ id: "context-note", text: input.text, start_line: 1 }],
@@ -2766,7 +2776,7 @@ export type NetworkWorkPreview = {
 };
 
 export function previewAgentNetworkContext(packageId: string, signal: AbortSignal) {
-  return readJson<{ package_id: string; ciphertext_digest: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview }>(
+  return readJson<{ package_id: string; ciphertext_digest: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview; sender?: { name: string; profile_tag: string } | null }>(
     `/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/preview`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal, cache: "no-store" },
   );
@@ -2914,7 +2924,7 @@ export async function fetchAgentNetworkAudit(): Promise<{ items: AgentNetworkAud
   const audit = await readJson<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }>("/v1/agent-network/audit");
   if (!Array.isArray(audit?.items) || !audit.items.every(event =>
     event && [event.event_id, event.action, event.target_digest, event.outcome, event.at].every(field => typeof field === "string")
-  )) throw new Error("Invalid Network audit response");
+  )) throw new Error("Invalid Cluster audit response");
   return audit;
 }
 

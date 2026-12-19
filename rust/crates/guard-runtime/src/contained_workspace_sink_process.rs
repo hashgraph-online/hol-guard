@@ -207,12 +207,22 @@ fn forward(running: &Mutex<Running>, signal: Signal) {
 /// The note a failed run's output earns.
 pub(super) enum Notes<'a> {
     /// The workspace sandbox's notes, read from the output; the callback
-    /// hears of a blocked connection to this machine.
-    Workspace(&'a dyn Fn()),
+    /// hears of a blocked connection to this machine or a refused upstream.
+    Workspace(&'a dyn Fn(Seen)),
     /// A fixed note for output that names a denied write.
     ReadOnly(&'static str),
     /// No note.
     Silent,
+}
+
+/// What a workspace run's output showed.
+pub(super) enum Seen {
+    LoopbackDenied,
+    /// Git could not record an upstream; the denial note it would get.
+    UpstreamRefused(Option<&'static str>),
+    /// Git could not write repository configuration; the denial note it
+    /// would get.
+    ConfigRefused(Option<&'static str>),
 }
 
 /// Run `backend` (the `sandbox-exec` argv) in its own session under the
@@ -252,10 +262,12 @@ pub(super) fn run_backend(
         .stdout(clone(&stdout)?)
         .stderr(clone(if merge { &stdout } else { &stderr })?);
     signals.launching(tagged);
-    let (status, timed_out) = run_tracked(&mut command, signals, timeout_seconds, true)
-        .map_err(|error| not_started(&error))?;
-    let stdout_text = signals.output.replay_out(stdout);
-    let stderr_text = signals.output.replay_err(stderr);
+    let (ran, streamed) = super::output::streaming(&signals.output, &stdout, &stderr, || {
+        run_tracked(&mut command, signals, timeout_seconds, true)
+    });
+    let (status, timed_out) = ran.map_err(|error| not_started(&error))?;
+    let stdout_text = signals.output.replay_out(stdout, &streamed.0);
+    let stderr_text = signals.output.replay_err(stderr, &streamed.1);
     if timed_out {
         return Err(Failure::with_exit(
             "pytest_restricted_timeout",
@@ -270,14 +282,24 @@ pub(super) fn run_backend(
     }
     let outputs = [stdout_text.as_slice(), stderr_text.as_slice()];
     let note = match notes {
-        _ if code == 0 => None,
-        Notes::Workspace(on_loopback_denied) => {
-            let note = denial_note(&outputs);
+        Notes::Workspace(seen) => {
+            let note = (code != 0).then(|| denial_note(&outputs)).flatten();
             if note.is_some() && loopback_denied(&outputs) {
-                on_loopback_denied();
+                seen(Seen::LoopbackDenied);
+            }
+            // The sink prints the held note only if it records no upstream.
+            if super::upstream::refused(&outputs) {
+                seen(Seen::UpstreamRefused(note));
+                return Ok(code);
+            }
+            // The sink prints the held note only if no review settles it.
+            if super::config_held::refused(&outputs) {
+                seen(Seen::ConfigRefused(note));
+                return Ok(code);
             }
             note
         }
+        _ if code == 0 => None,
         Notes::ReadOnly(note) => super::readonly::names_denied_write(&outputs).then_some(note),
         Notes::Silent => None,
     };

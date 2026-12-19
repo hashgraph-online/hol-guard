@@ -384,7 +384,10 @@ def _status_request_key(candidates: tuple[Path, ...]) -> tuple[str, tuple[str, .
 
 
 def native_runtime_status(
-    *, deadline_monotonic: float | None = None, backoff_on_probe_failure: bool = True
+    *,
+    deadline_monotonic: float | None = None,
+    backoff_on_probe_failure: bool = True,
+    cached_only: bool = False,
 ) -> NativeRuntimeStatus:
     preferred = preferred_key = None
     if native_mode() == "force":
@@ -424,6 +427,8 @@ def native_runtime_status(
     if not expired and (process := process_status(key, candidates)) is not None:
         remember_scoped_status(key, process)
         return process
+    if cached_only:
+        return NativeRuntimeStatus(mode=native_mode(), available=False, compatible=False, reason="native_unavailable")
     before = process_snapshot(candidates)
     status = _compute_runtime_status(
         candidates, deadline_monotonic=deadline_monotonic, backoff_on_probe_failure=backoff_on_probe_failure

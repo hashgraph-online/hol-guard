@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import cast
 
 from .artifact_graph import ArtifactGraphUnavailableError, public_capability_groups
-from .capabilities import public_observation
+from .capability_snapshot import valid_snapshot
 from .guard.mdm.runtime_request import runtime_answer
 from .release_diff_batch import collect_findings, finding_frames
 from .release_diff_native_reply import valid_reply
@@ -147,7 +147,9 @@ def _receipt(row: Mapping[str, object], budget: _WireBudget) -> dict[str, object
     raw_caps = budget.sequence(row.get("capabilities"))
     return {
         "stdio": row.get("transport") == "stdio",
-        "complete": row.get("discoveryComplete") is True,
+        "complete": row.get("discoveryComplete") is True
+        and type(row.get("exitCode", 0)) is int
+        and row.get("exitCode", 0) == 0,
         "not_timed_out": row.get("timedOut") is False,
         "redacted": row.get("redacted") is True,
         "tool_capabilities": (
@@ -188,16 +190,13 @@ def _side(
     findings = budget.sequence(_finding_rows(payload)) if with_findings else None
     evidence, permit_public_projection = _evidence(u.get("evidence"), budget)
     snapshot = _mapping(u.get("capabilitySnapshot"))
-    declared = budget.sequence(snapshot.get("declared"))
-    observed = budget.sequence(snapshot.get("observed"))
-    public_labels = (
-        None
-        if not permit_public_projection or declared is None
-        else sorted({item for item in declared if isinstance(item, str) and item})
-    )
+    public_labels = None
     public_observed = None
-    if observed is not None and all(map(public_observation, observed)):
-        public_observed = cast(list[str], observed)
+    if permit_public_projection and valid_snapshot(snapshot):
+        declared = cast(list[str], snapshot["declared"])
+        public_observed = cast(list[str], snapshot["observed"])
+        budget.take(len(declared) + len(public_observed))
+        public_labels = sorted(set(declared))
     return (
         {
             "artifact": identity,

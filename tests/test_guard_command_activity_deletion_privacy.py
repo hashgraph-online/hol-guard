@@ -14,6 +14,7 @@ from typing import cast
 
 import pytest
 
+import tests.guard_command_activity_diagnostics_shim as diagnostics_fixture
 from codex_plugin_scanner.guard.runtime.command_activity_api_contract import (
     COMMAND_ACTIVITY_API_SCHEMA_VERSION,
     CommandActivityFeedbackLabel,
@@ -34,6 +35,7 @@ from codex_plugin_scanner.guard.store_command_activity_privacy import (
     COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION,
 )
 from tests.guard_command_activity_api_support import seed
+from tests.support.native_cloud_read_shims import list_events_after
 
 _COMMAND_TABLES = (
     "command_activity",
@@ -149,7 +151,7 @@ def test_diagnostics_has_an_exact_bounded_allowlist(tmp_path: Path) -> None:
         occurred_at=datetime(2026, 7, 18, 22, 0, tzinfo=timezone.utc),
     )
 
-    diagnostics = store.command_activity_diagnostics()
+    diagnostics = diagnostics_fixture.command_activity_diagnostics(store)
 
     assert set(diagnostics) == {
         "schema_version",
@@ -239,7 +241,7 @@ def test_diagnostics_omits_corrupt_unbounded_identifiers(tmp_path: Path) -> None
             (forbidden, forbidden, forbidden),
         )
 
-    diagnostics = store.command_activity_diagnostics()
+    diagnostics = diagnostics_fixture.command_activity_diagnostics(store)
     serialized = json.dumps(diagnostics, sort_keys=True)
     assert forbidden not in serialized
     assert "private-secret-" not in serialized
@@ -250,7 +252,7 @@ def test_diagnostics_omits_corrupt_unbounded_identifiers(tmp_path: Path) -> None
 
     with sqlite3.connect(store.path) as connection:
         connection.execute("delete from command_activity_health where singleton = 1")
-    missing_health = store.command_activity_diagnostics()
+    missing_health = diagnostics_fixture.command_activity_diagnostics(store)
     missing_counts = cast(dict[str, int], missing_health["counts"])
     assert missing_counts["dropped_events"] == missing_counts["persistence_errors"] == 0
     assert missing_health["error_classes"] == []
@@ -261,7 +263,7 @@ def test_clear_is_atomic_and_preserves_unrelated_state(tmp_path: Path) -> None:
     seed(store)
     _seed_clear_state(store)
     store.add_event("unrelated.event", {"value": "preserve"}, "2026-07-18T22:00:00+00:00")
-    before = store.command_activity_diagnostics()
+    before = diagnostics_fixture.command_activity_diagnostics(store)
     before_rows = _all_command_rows(store)
     before_maintenance = _maintenance_state(store)
     before_counts = cast(dict[str, int], before["counts"])
@@ -287,7 +289,7 @@ def test_clear_is_atomic_and_preserves_unrelated_state(tmp_path: Path) -> None:
         )
     with pytest.raises(sqlite3.IntegrityError, match="injected clear failure"):
         store.clear_command_activity_evidence()
-    assert store.command_activity_diagnostics() == before
+    assert diagnostics_fixture.command_activity_diagnostics(store) == before
     assert _all_command_rows(store) == before_rows
     assert _maintenance_state(store) == before_maintenance
 
@@ -300,9 +302,11 @@ def test_clear_is_atomic_and_preserves_unrelated_state(tmp_path: Path) -> None:
         key: value for key, value in before_counts.items() if key not in {"dropped_events", "persistence_errors"}
     }
     assert all(not rows for rows in _all_command_rows(store).values())
-    assert store.command_activity_diagnostics()["counts"] == {key: 0 for key in cast(dict[str, int], before["counts"])}
+    assert diagnostics_fixture.command_activity_diagnostics(store)["counts"] == {
+        key: 0 for key in cast(dict[str, int], before["counts"])
+    }
     assert _maintenance_state(store) == (None, None, None, None, None, 0, 0, 0, 0, 0)
-    assert store.list_events_after(0) == [
+    assert list_events_after(store, 0) == [
         {
             "event_id": 1,
             "event_name": "unrelated.event",

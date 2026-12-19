@@ -25,6 +25,16 @@ pub(crate) const SELF_COMMITTING_READS: &[&str] = &[
     "run_storage_housekeeping",
     // Opens a broker session in the resident; never answered in isolation.
     crate::guard_store_egress_session::METHOD,
+    // Commits the answer itself, then replays the held effect outside the
+    // transaction.
+    crate::guard_store_effect_ops::ANSWER_METHOD,
+    // Checks the presence assertion and pins the key in one transaction of
+    // its own.
+    crate::guard_store_presence_ops::ENROLL_METHOD,
+    // Spend the presence challenge, then drive the capability store's own
+    // plan and commit, each in a transaction of its own.
+    crate::guard_store_mission_grants::ISSUE_METHOD,
+    crate::guard_store_mission_grants::REVOKE_METHOD,
 ];
 
 /// Whether a call can run inside a transaction that is always rolled back
@@ -137,6 +147,19 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         // write lock itself, so no transaction is held around them.
         "settle_claimed_native_allow" => Kind::Read,
         crate::guard_store_egress_session::METHOD => Kind::Read,
+        crate::guard_store_effect_ops::ANSWER_METHOD => Kind::Read,
+        crate::guard_store_mission_grants::ISSUE_METHOD
+        | crate::guard_store_mission_grants::REVOKE_METHOD
+        | crate::guard_store_mission_grants::LIST_METHOD => Kind::Read,
+        crate::guard_store_mission_grants::CHALLENGE_METHOD => Kind::Write,
+        crate::guard_store_effect_ops::LIST_METHOD
+        | crate::guard_store_effect_ops::DECISIONS_METHOD
+        | crate::guard_store_presence_ops::DEVICES_METHOD
+        | crate::guard_store_presence_ops::ENROLL_METHOD => Kind::Read,
+        crate::guard_store_effect_ops::REMOVE_METHOD
+        | crate::guard_store_effect_presence::CHALLENGE_METHOD
+        | crate::guard_store_presence_ops::ENROLL_CHALLENGE_METHOD
+        | crate::guard_store_presence_ops::REVOKE_METHOD => Kind::Write,
         // The same, followed by an approve-once spend that takes the write
         // lock itself once the claim has committed.
         "settle_claimed_native_review"
@@ -272,6 +295,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "forget_review_rejection_counts"
         | "record_command_activity"
         | "probe_command_activity_persistence"
+        | "probe_command_activity_repair"
         | "transition_command_activity"
         | "record_command_activity_persistence_failure"
         | "record_command_activity_observation_conflict"
@@ -360,6 +384,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "maintain_storage"
         | "managed_keyring_reconcile"
         | "upsert_runtime_state"
+        | "repair_daemon_registration"
         | "set_workspace_assessment_paused"
         | "enqueue_workspace_assessment"
         | "claim_workspace_assessment"

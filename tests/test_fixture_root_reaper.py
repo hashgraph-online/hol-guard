@@ -16,7 +16,35 @@ from tests.fixture_root_reaper import (
     reap_abandoned_roots,
 )
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the gates root fixtures under /tmp on POSIX")
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the reaper requires POSIX process tools")
+
+
+@pytest.mark.parametrize("name", ["home", "home/guard-gate-fixtures"])
+def test_claim_rejects_redirected_fixture_directories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    target = tmp_path / "outside"
+    target.mkdir(mode=0o700)
+    link = tmp_path / name
+    link.parent.mkdir(mode=0o700, exist_ok=True)
+    link.symlink_to(target, target_is_directory=True)
+    with pytest.raises(PermissionError):
+        claim_fixture_root("reaper-case-")
+    assert not list(target.iterdir())
+
+
+def test_home_does_not_inherit_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    checkout = home / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(checkout)
+    root = claim_fixture_root("reaper-case-")
+    assert root.is_relative_to(home.resolve())
+    assert not any((parent / ".git").exists() for parent in root.parents)
+    assert root.parent.stat().st_mode & 0o077 == 0
 
 
 def _dead_pid() -> int:

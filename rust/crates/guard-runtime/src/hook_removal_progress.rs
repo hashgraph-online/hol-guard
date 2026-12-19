@@ -8,6 +8,9 @@ use serde_json::{json, Map, Value};
 
 use super::{absolute, backup, invalid, plan, REINSTALL_COMMAND};
 
+#[path = "hook_removal_report_check.rs"]
+pub(crate) mod report_check;
+
 #[path = "hook_removal_progress_receipt.rs"]
 pub(crate) mod receipt;
 
@@ -40,27 +43,29 @@ pub(crate) struct Progress {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct FinishWorkflow {
-    workflow: Progress,
-    home: String,
-    workspace: Option<String>,
-    guard_home: String,
-    transport_error: Option<String>,
-    advancement_error: Option<String>,
+    pub(super) workflow: Progress,
+    pub(super) home: String,
+    pub(super) workspace: Option<String>,
+    pub(super) guard_home: String,
+    pub(super) transport_error: Option<String>,
+    pub(super) advancement_error: Option<String>,
+    #[serde(default)]
+    pub(super) verify_report: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct AbandonedWorkflow {
-    abandoned_workflow: Progress,
-    guard_home: String,
-    unanswered: Option<UnansweredTarget>,
+    pub(super) abandoned_workflow: Progress,
+    pub(super) guard_home: String,
+    pub(super) unanswered: Option<UnansweredTarget>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct UnansweredTarget {
-    harness: String,
-    error: String,
+pub(super) struct UnansweredTarget {
+    pub(super) harness: String,
+    pub(super) error: String,
 }
 
 pub(super) fn finish(work: &FinishWorkflow) -> Result<Value, String> {
@@ -86,6 +91,9 @@ pub(super) fn finish(work: &FinishWorkflow) -> Result<Value, String> {
     )?;
     if let Some(error) = &work.advancement_error {
         report["workflow_error"] = json!(error);
+    }
+    if work.verify_report {
+        return report_check::verified_reply(work, report);
     }
     Ok(report)
 }
@@ -166,6 +174,14 @@ pub(crate) fn valid_stamp(stamp: &str) -> bool {
 }
 
 impl Progress {
+    pub(super) fn initial_harnesses(&self) -> Result<impl ExactSizeIterator<Item = &str>, String> {
+        self.validate()?;
+        if !self.results.is_empty() || !self.entries.is_empty() {
+            return Err(invalid());
+        }
+        Ok(self.targets.iter().map(|target| target.harness.as_str()))
+    }
+
     pub(crate) fn decode(value: Value) -> Result<Self, String> {
         let state: Self = serde_json::from_value(value).map_err(|_| invalid())?;
         state.validate()?;

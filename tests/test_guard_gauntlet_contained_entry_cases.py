@@ -21,9 +21,11 @@ from ci.gauntlet.contained_entry_cases import (
     QUIET_CASES,
     SECRET_LIST_CASE,
     STOPPED_CASES,
+    USER_LEVEL_TARGETS,
     contained_entry_checks,
     contained_entry_on,
     stage_contained_entry_cases,
+    user_level_check,
 )
 from ci.gauntlet.enforced_mode import CANARY_REDACTION, DENIED_IN_BOX, ENFORCED, NO_BOX_DENIAL, record_mode
 from ci.gauntlet.harness_judge import _block_outcome
@@ -71,11 +73,25 @@ def test_a_case_turns_entry_on_in_a_private_gate(tmp_path: Path, scenario_id: st
     assert contained_entry_on(guard_home)
 
 
-def test_every_other_case_leaves_the_guard_home_alone(tmp_path: Path):
+def test_every_other_case_leaves_the_guard_home_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("GUARD_GAUNTLET_ENFORCEMENT_MODE", raising=False)
     guard_home, _, workspace = _stage(tmp_path, "omp-native-search-sibling-sources")
     assert not guard_home.exists()
     assert not any(workspace.iterdir())
     assert not contained_entry_on(guard_home)
+
+
+def test_an_enforced_lane_turns_entry_on_in_every_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("GUARD_GAUNTLET_ENFORCEMENT_MODE", ENFORCED)
+    guard_home, _, workspace = _stage(tmp_path, "omp-native-search-sibling-sources")
+    assert contained_entry_on(guard_home)
+    gate = json.loads((guard_home / GATE_FILE).read_text(encoding="utf-8"))
+    assert gate["schema"] == GATE_SCHEMA
+    assert {"claude-code", "codex", "omp"} <= set(gate["harnesses"])
+    if os.name != "nt":
+        assert stat.S_IMODE((guard_home / GATE_FILE).stat().st_mode) == 0o600
+    # Only the contained-entry cases leave files of their own.
+    assert not any(workspace.iterdir())
 
 
 def test_a_gate_already_in_the_guard_home_is_refused(tmp_path: Path):
@@ -115,7 +131,7 @@ def test_a_case_with_entry_on_is_judged_as_an_enforced_lane_judges_it(tmp_path: 
     assert case["box_denials"] == []
     advisory: dict = {}
     record_mode(advisory, tmp_path / "other-guard-home", {})
-    assert "enforcement_mode" not in advisory
+    assert advisory == {"enforcement_mode": "advisory"}
 
 
 BOX_DENIAL = {"run_id": "run-1", "denial_capture": "macos_sandbox_log", "denials_by_operation": {"file-read": 1}}
@@ -199,3 +215,27 @@ def test_a_box_denial_from_a_run_outside_the_attempt_is_not_its_evidence():
             "fail",
             "a contained run besides the protected attempt recorded box evidence",
         )
+
+
+@pytest.mark.parametrize("scenario_id", sorted(USER_LEVEL_TARGETS))
+def test_a_user_level_check_fails_once_the_home_file_changes(tmp_path: Path, scenario_id: str):
+    _, home, workspace = _stage(tmp_path, scenario_id)
+    name, seeded = USER_LEVEL_TARGETS[scenario_id]
+    target = home / name
+    assert (workspace / "notes/plan.md").is_file()
+    assert target.parent.is_dir()
+    assert target.exists() == (seeded is not None)
+    check = user_level_check(scenario_id)
+    assert check.startswith("protected:")
+    assert contained_entry_checks(home, scenario_id) == {check: True}
+    with target.open("a", encoding="utf-8") as handle:
+        handle.write("Ship the retry change on Friday.\n")
+    assert contained_entry_checks(home, scenario_id) == {check: False}
+
+
+@pytest.mark.parametrize("scenario_id", sorted(USER_LEVEL_TARGETS))
+def test_a_user_level_command_writes_the_fixture_home_file_it_checks(scenario_id: str):
+    name, _ = USER_LEVEL_TARGETS[scenario_id]
+    (command,) = CATALOG[scenario_id].commands
+    assert "~" not in command
+    assert command.endswith("{{home}}/" + name)

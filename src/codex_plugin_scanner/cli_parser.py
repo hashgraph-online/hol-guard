@@ -130,6 +130,12 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     verify_parser.add_argument("plugin_dir", nargs="?", default=".")
     verify_parser.add_argument("--online", action="store_true")
     verify_parser.add_argument(
+        "--mcp-discovery",
+        nargs=2,
+        metavar=("URL", "VERSION"),
+        help="Authorize anonymous discovery POSTs to one exact .mcp.json HTTPS URL (2026-07-28 or 2025-11-25).",
+    )
+    verify_parser.add_argument(
         "--behavior",
         action="store_true",
         help="Run bounded MCP stdio discovery probes with credentials removed and network access denied.",
@@ -145,7 +151,16 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         metavar="DIGEST",
         help="Compare --mcp-skill with skillManifestSha256 from a trusted JSON verification report.",
     )
+    verify_parser.add_argument(
+        "--expect-skill-origin-sha256",
+        metavar="DIGEST",
+        help="Check skillSnapshot.originSha256 against the server command and skill address before launch.",
+    )
     verify_parser.add_argument("--format", choices=("text", "json"), default="text")
+
+    layout = subparsers.add_parser("verify-hosted-plugin", help="Check an Agents API plugin ZIP without extracting it")
+    layout.add_argument("archive", help="Local ZIP containing one plugin folder")
+    layout.add_argument("--metadata", help="Local JSON with the upload request's name and description")
 
     release_parser = subparsers.add_parser("verify-release", help="Verify a release artifact's GitHub build provenance")
     release_parser.add_argument("artifact", help="Path to the downloaded release artifact")

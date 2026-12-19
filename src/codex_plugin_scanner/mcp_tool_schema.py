@@ -6,9 +6,23 @@ from functools import lru_cache
 from urllib.parse import unquote
 
 
+class SchemaAnalyzerUnavailableError(RuntimeError):
+    """The scanner could not load its bundled validators or URI format checks."""
+
+
 def has_tool_schema(tool: object, *, modern: bool) -> bool:
     if not isinstance(tool, dict) or not isinstance(tool.get("name"), str) or not tool["name"].strip():
         return False
+    if not all(isinstance(tool.get(key, ""), str) for key in ("description", "title")):
+        return False
+    if not isinstance(tool.get("_meta", {}), dict) or not isinstance(tool.get("execution", {}), dict):
+        return False
+    hints = tool.get("annotations", {})
+    if not isinstance(hints, dict) or not isinstance(hints.get("title", ""), str):
+        return False
+    for key in ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"):
+        if key in hints and type(hints[key]) is not bool:
+            return False
     input_schema = tool.get("inputSchema")
     if not isinstance(input_schema, dict) or input_schema.get("type") != "object":
         return False
@@ -99,7 +113,11 @@ def _valid_schema(schema: object) -> bool:
     if not isinstance(dialect, str):
         return False
     uri = dialect.removesuffix("#")
-    pair = _meta_validators().get(uri)
+    try:
+        validators = _meta_validators()
+    except (ImportError, KeyError) as exc:
+        raise SchemaAnalyzerUnavailableError from exc
+    pair = validators.get(uri)
     if pair is None:
         return False
     validator, spec = pair

@@ -1,6 +1,6 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { enrollmentRef, readSwarm } from "./swarm/api";
-import { listOwnedAgents, NetworkAlphaAccessRequired, NetworkConsentRequired, type OwnedPage } from "./network-enrollment-api";
+import { listOwnedAgents, NetworkAccessError, NetworkConsentRequired, type OwnedPage } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
 import { ambiguousLabels } from "./network-choice-labels";
 
@@ -28,9 +28,9 @@ export async function managedAgents(signal?: AbortSignal) {
   }));
   const tools = snapshot.adapters.filter(a => a.installed && a.launch_supported).map(a => a.label);
   const guidance = tools.length
-    ? "Start a session in Swarm with " + new Intl.ListFormat("en", { type: "disjunction" }).format(tools) + "."
+    ? "Start a local task with " + new Intl.ListFormat("en", { type: "disjunction" }).format(tools) + "."
     : "Swarm couldn’t find an app it can start. Check available tools in Swarm or link an app later.";
-  return { sessions, guidance };
+  return { sessions, guidance, canStart: tools.length > 0 };
 }
 
 export function useAgentPicker(active: boolean, refresh: number, setName: (value: string) => void,
@@ -41,6 +41,7 @@ export function useAgentPicker(active: boolean, refresh: number, setName: (value
   const [offset, setOffset] = useState(0);
   const [lookupFailed, setLookupFailed] = useState(false);
   const [away, setAway] = useState(false);
+  const firstLookup = useRef(false);
   const lookingUp = active && owned !== undefined && !away;
   useEffect(() => {
     if (!lookingUp) {
@@ -48,17 +49,24 @@ export function useAgentPicker(active: boolean, refresh: number, setName: (value
       return;
     }
     let current = true;
+    // Only the user's initial choice can suggest an identity. A refresh may be a different account.
+    const suggest = firstLookup.current;
+    firstLookup.current = false;
     setPage(undefined);
     setOwned("");
     setLookupFailed(false);
     void listOwnedAgents(offset).then(result => {
       if (!current) return;
       setPage(result);
+      if (suggest && offset === 0 && result.more === false && result.agents.length === 1 && result.agents[0].name?.trim()) {
+        setOwned(result.agents[0].uaid);
+        setName(result.agents[0].name);
+      }
       setError(previous => previous === lookupError ? "" : previous);
     }).catch(reason => {
       if (!current) return;
       setLookupFailed(true);
-      if (reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired) failure(reason);
+      if (reason instanceof NetworkConsentRequired || reason instanceof NetworkAccessError) failure(reason);
       else setError(lookupError);
     });
     return () => { current = false; };
@@ -90,7 +98,10 @@ export function useAgentPicker(active: boolean, refresh: number, setName: (value
       <legend className="mb-1 font-medium">Is this agent already registered?</legend>
       {[true, false].map(existing => <label key={String(existing)} className="flex cursor-pointer items-start gap-2 rounded-xl border p-3 has-[:checked]:border-brand-dark has-[:checked]:bg-slate-50">
         <input type="radio" name={id} className="mt-1" checked={existing === (owned !== undefined)}
-          onChange={() => { setOwned(existing ? "" : undefined); setPage(undefined); setName(""); setOffset(0); setError(""); }} />
+          onChange={() => {
+            firstLookup.current = existing;
+            setOwned(existing ? "" : undefined); setPage(undefined); setName(""); setOffset(0); setError("");
+          }} />
         <span><strong>{existing ? "Link an existing agent" : "Register a new agent"}</strong>
           <span className="block text-xs">{existing ? "Free · Choose from Guard Cloud" : "Review the price before paying"}</span></span>
       </label>)}

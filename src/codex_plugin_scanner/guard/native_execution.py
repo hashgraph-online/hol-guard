@@ -45,6 +45,7 @@ _MCP_STDIO_SESSION_RESULT_SCHEMA = "guard-mcp-stdio-session-result.v1"
 # Result envelopes that carry more than ``schema`` and ``result``.
 _RESULT_KEYS = {
     "contained_node_execute": frozenset({"schema", "result", "refusal"}),
+    "hook_protection_admission": frozenset({"schema", "request_id", "result"}),
     # Secret execution deliberately returns only child status and redacted
     # metadata. The secret value never crosses this bridge.
     "secret_execute": frozenset({"ok", "schema", "status", "redacted", "binding_digest"}),
@@ -185,6 +186,7 @@ def _resident_request(
         "hook_connector_facts": "guard-hook-connector-facts-result.v1",
         "hook_policy_fence_window": "guard-hook-policy-fence-window-result.v1",
         "hook_policy_admission": "guard-hook-policy-admission-result.v1",
+        "hook_protection_admission": "guard-hook-protection-admission-result.v1",
         "hook_review_binding": "guard-hook-review-binding-result.v1",
         "hook_review_pause": "guard-hook-review-pause-result.v1",
         "hook_review_pause_effect": "guard-hook-review-pause-effect-result.v1",

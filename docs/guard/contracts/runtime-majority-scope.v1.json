@@ -155,6 +155,7 @@
           "src/codex_plugin_scanner/_scanner_commands.py",
           "src/codex_plugin_scanner/ci_scaffold.py",
           "src/codex_plugin_scanner/verification.py",
+          "src/codex_plugin_scanner/hosted_plugin.py",
           "src/codex_plugin_scanner/release_provenance.py",
           "src/codex_plugin_scanner/reporting.py",
           "src/codex_plugin_scanner/trust_*.py",
@@ -377,7 +378,6 @@
         "path": [
           "src/codex_plugin_scanner/guard/local_clis/local_cli_api*.py",
           "src/codex_plugin_scanner/guard/local_clis/local_cli_continuity_api.py",
-          "src/codex_plugin_scanner/guard/cloud_control/command_activity_health_repair.py",
           "src/codex_plugin_scanner/guard/extension_controls/managed_controls_api.py",
           "src/codex_plugin_scanner/guard/runtime/managed_policy_delivery.py",
           "src/codex_plugin_scanner/guard/policy_authority_api.py",
@@ -750,12 +750,6 @@
       },
       {
         "path": [
-          "src/codex_plugin_scanner/guard/managed_install_proof.py"
-        ],
-        "reason": "Reviewed: managed install proof binding and verification, now a thin client of the native harness_adapter kind. Approvals and install health checks call verify_managed_install_proof, so the verifier stays counted. Binding (bind_managed_install_proof) is reached only from the excluded install paths."
-      },
-      {
-        "path": [
           "src/codex_plugin_scanner/guard/codex_hook_authority_record.py",
           "src/codex_plugin_scanner/guard/codex_hook_file_integrity.py",
           "src/codex_plugin_scanner/guard/codex_hook_integrity.py",
@@ -815,6 +809,13 @@
           "src/codex_plugin_scanner/guard/cli/command_inspection_client.py"
         ],
         "reason": "Reviewed and retained in runtime scope: `command test` and `command explain` reach it lazily from cli/commands_dispatch_local. It is transport only -- it starts or waits for the daemon within a fixed warm-up budget and returns the daemon's inspection, or a typed unavailable answer when the daemon cannot answer. The native runtime still owns the classification; nothing here derives a verdict, and an outage is never reported as no_match."
+      },
+      {
+        "path": [
+          "src/codex_plugin_scanner/guard/schemas/release_scan.py",
+          "src/codex_plugin_scanner/release_measurement.py"
+        ],
+        "reason": "Count both modules in the runtime. The local scan command loads them only when a user supplies a revision and commit object. They capture a bounded copy and send the snapshot to the native verifier."
       },
       {
         "path": [
@@ -895,24 +896,15 @@
         "evidence": "PreparedCodexHookRepair and prepare_authenticated_hook_manifest_repair are used only by codex_hook_repair_request.py, codex_hook_repair.py and cli/codex_authority_repair.py (install-uninstall-doctor). The manifest build, publication, baseline and live verification functions that adapters/codex.py imports stay in scope. The report validates this reference closure on every run."
       },
       {
-        "id": "store-evidence-dashboard-export",
+        "id": "store-evidence-count-test-adapter",
         "category": "control_plane",
         "path": "src/codex_plugin_scanner/guard/store_evidence.py",
         "symbols": [
-          "EXPORT_PRIVACY_WARNING",
-          "_EXPORT_COLUMNS",
-          "_CSV_FORMULA_TRIGGER_PATTERN",
-          "count_evidence",
-          "_redact_export_value",
-          "evidence_record_to_dict",
-          "export_evidence_payload",
-          "export_evidence_json",
-          "export_evidence_csv",
-          "_sanitize_csv_formula_cell"
+          "count_evidence"
         ],
         "entry_points": [],
-        "reason": "Evidence counting, serialization and JSON/CSV export (with formula-injection sanitizing) for the dashboard records view.",
-        "evidence": "count_evidence, evidence_record_to_dict, export_evidence_json and export_evidence_csv are called only from daemon/server_dashboard_records_read.py (daemon-dashboard-read-routes). Evidence schema setup, storage, listing and clearing, which the store and runtime modules import, stay in scope. The report validates this reference closure on every run."
+        "reason": "Thin test adapter for the native evidence count operation.",
+        "evidence": "Only store tests call the Python count adapter. The Rust dashboard handles listing, count and redacted JSON/CSV export; the deleted Python dashboard route and serializer are not fallbacks. Evidence schema setup, storage, listing and clearing stay in scope."
       },
       {
         "id": "render-human-output",
@@ -1117,7 +1109,6 @@
         "category": "async_control_plane",
         "path": "src/codex_plugin_scanner/guard/continuation_runtime.py",
         "symbols": [
-          "_run_store_continuation_plan",
           "continue_request_after_application",
           "_persist_attempt",
           "_notify_manual_retry"

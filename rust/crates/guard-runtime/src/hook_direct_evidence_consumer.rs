@@ -15,15 +15,16 @@ use serde_json::{json, Value};
 use super::batch_outcome::{commit_while, CommittedBatch};
 use super::{acknowledge, commit_queued, note_counters, Batch, ConsumerPublication};
 use crate::hook_evidence_writer_op::{drained_fatal, drained_writer_health, DrainedWriterHealth};
-use crate::policy_store::PolicySnapshotStore;
+use crate::policy_store::{policy_store_direct_lane::DirectLaneBinding, PolicySnapshotStore};
 
+#[path = "hook_direct_evidence_consumer_handoff.rs"]
+mod handoff;
 #[path = "hook_direct_evidence_consumer_health.rs"]
 mod health;
+use self::handoff::{handed_off, Handoff};
 
 #[cfg(any(unix, windows))]
 const POLL: Duration = Duration::from_millis(250);
-#[cfg(any(unix, windows))]
-const IDLE: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_millis(5);
 const BUSY: &str = "direct_hook_evidence_consumer_busy";
 const STALE: &str = "direct_hook_evidence_consumer_stale";
@@ -39,6 +40,7 @@ pub(crate) struct NativeEvidenceConsumer {
 #[derive(Default)]
 pub(super) struct ConsumerState {
     retired: Option<String>,
+    recovery: Option<health::Recovery>,
 }
 
 #[derive(Clone, Copy, Default, Serialize)]
@@ -115,11 +117,18 @@ impl NativeEvidenceConsumer {
             // displaced still drains its own queue below, from the binding
             // withdrawn with its lease.
             if handed_off(store, queue, publication).is_some() {
-                let _state = self.exclusive_until(deadline)?;
+                let mut state = self.exclusive_until(deadline)?;
                 let Some(handoff) = handed_off(store, queue, publication) else {
                     return Err(STALE.to_owned());
                 };
-                let acknowledged = acknowledge(store, batch)
+                let recovered = if matches!(handoff, Handoff::RetiredPeer) {
+                    self.recover_shutdown(store, publication, batch, &mut state, deadline)
+                } else {
+                    None
+                };
+                let acknowledged = recovered
+                    .as_deref()
+                    .or_else(|| acknowledge(store, batch))
                     .or_else(|| self.healthy_acknowledgement(store, batch));
                 let mut outcome = CommittedBatch::default();
                 let quiesced = match handoff {
@@ -142,10 +151,35 @@ impl NativeEvidenceConsumer {
                 );
             }
         }
-        // Observers neither acquire the consumer gate nor start a writer.
+        // Routine observations neither acquire the consumer gate nor start a writer.
         if !batch.shutdown {
             let check = batch.store_fatal_check.as_ref().map(|expected| {
-                health::check(store, publication, expected, &self.healthy_ack, deadline)
+                if batch.recover_store {
+                    let Ok(mut state) = self.exclusive_until(deadline) else {
+                        return health::Outcome::Pending;
+                    };
+                    if state.retired.as_deref() == Some(publication) {
+                        return health::Outcome::Pending;
+                    }
+                    return health::check_and_recover(
+                        store,
+                        publication,
+                        expected,
+                        &self.healthy_ack,
+                        &mut state.recovery,
+                        false,
+                        deadline,
+                    );
+                }
+                health::check(
+                    store,
+                    publication,
+                    expected,
+                    &self.healthy_ack,
+                    false,
+                    deadline,
+                    |_| true,
+                )
             });
             let acknowledged = match check {
                 Some(health::Outcome::Acknowledged(id)) => Some(id),
@@ -154,7 +188,9 @@ impl NativeEvidenceConsumer {
             let observed = CommittedBatch {
                 store_fatal: pending_fatal(store),
                 store_fatal_repair: match check {
-                    Some(health::Outcome::Corrupt(id)) => Some(id.to_owned()),
+                    Some(health::Outcome::Corrupt(id)) if !batch.recover_store => {
+                        Some(id.to_owned())
+                    }
                     _ => None,
                 },
                 ..CommittedBatch::default()
@@ -173,8 +209,11 @@ impl NativeEvidenceConsumer {
             return Err(STALE.to_owned());
         }
         state.retired = Some(publication.to_owned());
-        let acknowledged =
-            acknowledge(store, batch).or_else(|| self.healthy_acknowledgement(store, batch));
+        let recovered = self.recover_shutdown(store, publication, batch, &mut state, deadline);
+        let acknowledged = recovered
+            .as_deref()
+            .or_else(|| acknowledge(store, batch))
+            .or_else(|| self.healthy_acknowledgement(store, batch));
         let mut outcome = self.commit(store, publication, true, deadline)?;
         let observed = match drained_writer_health(store.guard_home()) {
             DrainedWriterHealth::Observed(fatal) => {
@@ -197,6 +236,51 @@ impl NativeEvidenceConsumer {
             Some(self.status(quiesced)),
             Some(batch),
         )
+    }
+
+    fn recover_shutdown(
+        &self,
+        store: &PolicySnapshotStore,
+        publication: &str,
+        batch: &Batch,
+        state: &mut ConsumerState,
+        deadline: Instant,
+    ) -> Option<String> {
+        let expected = shutdown_failure(store, batch)?;
+        match health::check_and_recover(
+            store,
+            publication,
+            &expected,
+            &self.healthy_ack,
+            &mut state.recovery,
+            true,
+            deadline,
+        ) {
+            health::Outcome::Acknowledged(id) => Some(id.to_owned()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn recover_legacy_shutdown(
+        &self,
+        store: &PolicySnapshotStore,
+        seal: Option<&std::sync::Arc<DirectLaneBinding>>,
+        batch: &Batch,
+        state: &mut ConsumerState,
+        deadline: Instant,
+    ) -> Option<String> {
+        let expected = shutdown_failure(store, batch)?;
+        match health::recover_authorized(
+            store,
+            health::Authority::SealedLegacy(seal),
+            &expected,
+            &self.healthy_ack,
+            &mut state.recovery,
+            deadline,
+        ) {
+            health::Outcome::Acknowledged(id) => Some(id.to_owned()),
+            _ => None,
+        }
     }
 
     fn status(&self, quiesced: bool) -> Value {
@@ -259,24 +343,48 @@ impl NativeEvidenceConsumer {
 
     #[cfg(any(unix, windows))]
     fn tick(&self, store: &PolicySnapshotStore) -> bool {
-        if store.direct_evidence().pending_len() == 0 {
+        if !self.running.load(Ordering::Acquire) {
             return false;
         }
-        let Ok(state) = self.try_exclusive() else {
+        let Ok(mut state) = self.try_exclusive() else {
             return false;
         };
+        let DrainedWriterHealth::Observed(fatal) = drained_writer_health(store.guard_home()) else {
+            return false;
+        };
+        let fatal = fatal.as_ref().filter(|fatal| !fatal.is_null());
+        if fatal.is_none() && store.direct_evidence().pending_len() == 0 {
+            return false;
+        }
         let Some(publication) = store.evidence_consumer_publication() else {
             return false;
         };
-        if state.retired.as_deref() == Some(&publication)
-            || !matches!(
-                drained_writer_health(store.guard_home()),
-                DrainedWriterHealth::Observed(fatal) if fatal.as_ref().is_none_or(Value::is_null)
-            )
-        {
+        if state.retired.as_deref() == Some(&publication) {
             return false;
         }
-        let outcome = self.commit(store, &publication, false, Instant::now() + POLL);
+        let deadline = Instant::now() + POLL;
+        if let Some(fatal) = fatal {
+            let Some(id) = fatal["id"].as_str() else {
+                return false;
+            };
+            let expected = super::FatalAcknowledgement {
+                epoch: store.direct_evidence().epoch.clone(),
+                id: id.to_owned(),
+            };
+            return matches!(
+                health::check_and_recover(
+                    store,
+                    &publication,
+                    &expected,
+                    &self.healthy_ack,
+                    &mut state.recovery,
+                    false,
+                    deadline,
+                ),
+                health::Outcome::Acknowledged(_)
+            );
+        }
+        let outcome = self.commit(store, &publication, false, deadline);
         note_counters(store.guard_home(), store.direct_evidence());
         outcome.is_ok_and(|batch| {
             batch.record_count > 0 && batch.failure.is_none() && batch.store_fatal.is_none()
@@ -297,6 +405,25 @@ fn settled(
 
 fn pending_fatal(store: &PolicySnapshotStore) -> Option<Value> {
     drained_fatal(store.guard_home()).filter(|fatal| !fatal.is_null())
+}
+
+fn shutdown_failure(
+    store: &PolicySnapshotStore,
+    batch: &Batch,
+) -> Option<super::FatalAcknowledgement> {
+    if !batch.recover_store {
+        return None;
+    }
+    if let Some(expected) = &batch.store_fatal_check {
+        return Some(expected.clone());
+    }
+    // The withdrawing consumer presents its publication. Select the notice
+    // from this resident and let recovery verify the exact database identity.
+    let fatal = pending_fatal(store)?;
+    Some(super::FatalAcknowledgement {
+        epoch: store.direct_evidence().epoch.clone(),
+        id: fatal.get("id")?.as_str()?.to_owned(),
+    })
 }
 
 #[cfg(any(unix, windows))]
@@ -324,7 +451,7 @@ pub(crate) fn start_native_consumer(
                 wait = if consumer.tick(&worker_store) {
                     POLL
                 } else {
-                    (wait * 2).min(IDLE)
+                    (wait * 2).min(super::MAX_IDLE_POLL)
                 };
                 thread::park_timeout(wait);
             }
@@ -356,43 +483,6 @@ impl Drop for EvidenceWorker {
             let _ = worker.join();
         }
     }
-}
-
-/// How a withdrawn publication's shutdown drain hands off the queue.
-#[cfg_attr(not(unix), allow(dead_code))]
-enum Handoff {
-    /// A peer's live ACK attests the lane; that peer owns the queue.
-    LivePeer,
-    /// The peer the lane was handed to withdrew cleanly and left the queue
-    /// settled.
-    RetiredPeer,
-}
-
-/// Whether a withdrawn publication may hand off, and to what.
-#[cfg(unix)]
-fn handed_off(
-    store: &PolicySnapshotStore,
-    queue: &crate::hook_direct_evidence::DirectEvidenceQueue,
-    publication: &str,
-) -> Option<Handoff> {
-    if store.evidence_consumer_superseded(publication) {
-        Some(Handoff::LivePeer)
-    } else if !queue.has_unsettled_work() && store.evidence_consumer_peer_retired(publication) {
-        Some(Handoff::RetiredPeer)
-    } else {
-        None
-    }
-}
-
-/// Windows authorizes shutdown drains through its own ACK records
-/// (`policy_store_direct_lane_windows_evidence.rs`).
-#[cfg(not(unix))]
-fn handed_off(
-    _store: &PolicySnapshotStore,
-    _queue: &crate::hook_direct_evidence::DirectEvidenceQueue,
-    _publication: &str,
-) -> Option<Handoff> {
-    None
 }
 
 #[cfg(all(test, unix))]

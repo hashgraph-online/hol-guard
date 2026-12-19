@@ -1,6 +1,7 @@
 //! Proof for `rg` arguments: every path it may read, the ignore files that
 //! could re-include hidden ones, and the options that change either.
 
+use super::super::search_scope::rg_note_tree_proven;
 use super::{
     names_only, options, rg_whitelist, short_search_option, sibling, tree, unsafe_search_value,
     ReadContext, SearchValueRole,
@@ -438,13 +439,12 @@ fn rg_arguments_pass(
             && !proven_absent_root(argument, context, allow_absent)
             && !tree::safe_recursive_search_target(argument, context)
             && !tree::safe_literal_bracket_search_target(argument, context)
+            && !rg_note_tree_proven(argument, &narrowing_globs(arguments), context)
             && (!argument.contains(['*', '?', '['])
                 || tree::glob_may_name_an_option(argument, context)
                 || !tree::safe_glob_search_operand(argument, context))
         {
-            // A glob that could name a credential file keeps its review:
-            // `auth.*provider` matches nothing now, but which files it
-            // selects is the question the screen above refused to answer.
+            // A glob that could name a credential file keeps its review.
             if allow_absent
                 && !guard_secure_fs::credential_named_path(std::path::Path::new(argument))
                 && super::grep::unmatched_glob(argument, context)

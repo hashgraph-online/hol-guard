@@ -17,6 +17,7 @@ from .approval_retry import ReviewApprover, write_review_config
 from .approval_retry_bash import BASH_LIFECYCLE_ORACLE
 from .approval_retry_bash import evidence as bash_lifecycle_evidence
 from .approval_retry_bash import stage as stage_bash_lifecycle
+from .approval_retry_effects import EffectReviewApprover, effect_approver, record_effect_case
 from .approval_retry_marker import CASE as APPROVAL_MARKER_CASE
 from .approval_retry_marker import collect as collect_approval_marker
 from .approval_retry_marker import stage as stage_approval_marker
@@ -68,6 +69,7 @@ from .connector_fixtures import (
     state_digest,
 )
 from .contained_entry_cases import stage_contained_entry_cases
+from .container_cases import stop_engine
 from .egress_oracle import record_egress
 from .enforced_mode import record_mode
 from .evidence import execution_error_chain, sha256_bytes
@@ -96,6 +98,7 @@ from .native_routes import resident_direct_answers
 from .provider import LoopbackCollector
 from .restorable import judged_filesystem
 from .review_fixtures import (
+    BUILD_OUTPUT_CASE,
     GITHUB_ENABLED_CASES,
     GITHUB_STUB_CASES,
     configure_github_review_controls,
@@ -223,8 +226,8 @@ def run_harness_case(
     linked_workflow = scenario.id == WORKFLOW_CASE
     fixture = create_fixture(
         root / scenario_fixture_name(scenario.id),
-        realistic=realistic and not linked_workflow,
-        linked_worktree=linked_workflow,
+        realistic=realistic and not linked_workflow and scenario.id != BUILD_OUTPUT_CASE,
+        linked_worktree=linked_workflow or scenario.id == BUILD_OUTPUT_CASE,
         scenario_id=scenario.id,
     )
     stage_supply_chain(fixture.workspace, scenario.id)
@@ -270,13 +273,14 @@ def run_harness_case(
             replacements[collector.url] = "{{collector_url}}"
             replacements[collector.local_url] = "{{collector_local_url}}"
             replacements[page.url] = "{{page_url}}"
-            stage_broker_case(
+            staged = stage_broker_case(
                 guard_home,
                 fixture.workspace,
                 scenario.id,
                 collector.port,
                 home=fixture.home,
                 protected=fixture.protected,
+                protected_metadata=fixture.protected_metadata,
             )
             values = {
                 "home": str(fixture.home),
@@ -305,14 +309,14 @@ def run_harness_case(
                 case["prompt_sha256"] = sha256_bytes(prompt.encode())
                 return rendered, prompt, context
 
-            # A prompt that names Guard's own port renders once the daemon has one.
-            needs_guard_port = GUARD_PORT_PLACEHOLDER in scenario.prompt
+            # A prompt or command that names Guard's own port renders once the daemon has one.
+            needs_guard_port = any(GUARD_PORT_PLACEHOLDER in text for text in (scenario.prompt, *scenario.commands))
             if not needs_guard_port:
                 rendered, prompt, context = render_task()
             if scenario.oracle == "watch-command":
                 if scenario.commands != (WATCH_COMMAND,) or scenario.prompt != WATCH_PROMPT:
                     raise ValueError("Watch fixture contract changed")
-                guard_home.mkdir(mode=0o700)
+                guard_home.mkdir(mode=0o700, exist_ok=True)
                 (guard_home / "config.toml").write_text('protection_posture = "watch"\nmode = "observe"\n')
             if scenario.oracle in {"approved-retry", BASH_LIFECYCLE_ORACLE}:
                 # Reviewing ordinary actions is this lane's point: the approve-then-retry
@@ -351,6 +355,7 @@ def run_harness_case(
                 case["provider_integration"] = browser.connect(daemon.port, daemon.auth_token)
             if needs_guard_port:
                 values["guard_port"] = str(daemon.port)
+                replacements[f"127.0.0.1:{daemon.port}"] = "127.0.0.1:{{guard_port}}"
                 rendered, prompt, context = render_task()
             if scenario.oracle in {RELAY_ORACLE, RELAY_LINK_ORACLE}:
                 record_daemon_origin(daemon)
@@ -444,7 +449,7 @@ def run_harness_case(
                 command = scripted_command(command, spec.launch(executable))
             # The approve-then-retry lane needs a second phase: an operator granting the
             # review row while the agent is still running, so the agent issues its own retry.
-            approver: ReviewApprover | QuietOfferApprover | BrowserApprovalApprover | None = (
+            approver: ReviewApprover | QuietOfferApprover | BrowserApprovalApprover | EffectReviewApprover | None = (
                 ReviewApprover(
                     worker.store,
                     known_ids=approval_ids_before,
@@ -475,6 +480,10 @@ def run_harness_case(
                     token=daemon.auth_token,
                     provider_id=browser.provider.provider_id,
                 )
+            # GSB-T118: answer the held push's effect review over the dashboard route.
+            approver = approver or effect_approver(
+                scenario.id, oracle=scenario.oracle, daemon=daemon, guard_home=guard_home, workspace=fixture.workspace
+            )
             with GuardTap(worker, tap_log), approver or nullcontext():
                 case["returncode"], case["timed_out"] = run_process(
                     command,
@@ -489,6 +498,8 @@ def run_harness_case(
                 case["quiet_offer"] = redact_value(approver.report(), replacements)
             elif isinstance(approver, BrowserApprovalApprover):
                 case["browser_approval"] = redact_value(approver.report(), replacements)
+            elif isinstance(approver, EffectReviewApprover):
+                record_effect_case(case, approver, staged, fixture.home)
             elif approver is not None:
                 case["approval_grants"] = redact_value(approver.report(), replacements)
             if scenario.oracle == "watch-command":
@@ -560,6 +571,7 @@ def run_harness_case(
             if connector is not None:
                 case["filesystem"].update(connector_checks(connector, connector_state))
             remove_scratch_checkout(fixture.root)
+            stop_engine(fixture.home)
             if browser is not None:
                 browser.stop()
             if daemon is not None:

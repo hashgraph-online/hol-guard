@@ -127,6 +127,7 @@ fn agent_network_routes_accept_only_the_local_dashboard_session_on_exposed_paths
         ("GET", "broker/intent", local, &dashboard, false),
         ("POST", "broker/intent", local, &approval_link, false),
         ("POST", "key-package", local, &dashboard, true),
+        ("POST", "invite-preview", local, &dashboard, true),
         ("POST", "members", local, &dashboard, true),
         ("POST", "connect-relay", local, &dashboard, true),
         ("POST", "connect-relay", local, &approval_link, false),

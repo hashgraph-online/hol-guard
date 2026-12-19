@@ -25,6 +25,7 @@ mod aibom_extend;
 mod aibom_instruction_trust;
 mod aibom_marketplace;
 mod aibom_mcp_metadata;
+mod aibom_mcp_surface_trust;
 mod aibom_op;
 mod aibom_paths;
 mod aibom_primary_content;
@@ -121,8 +122,10 @@ mod browser_connect_cli;
 mod browser_connect_guidance;
 mod browser_connect_link;
 mod browser_debug_ports;
+mod browser_doctor;
 mod browser_driver_builder_command;
 mod browser_driver_connect;
+mod browser_driver_connect_receipt;
 mod browser_driver_connect_routes;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
@@ -130,6 +133,7 @@ mod browser_driver_other_reason;
 mod browser_driver_page_load;
 mod browser_driver_pin;
 mod browser_driver_record;
+mod browser_driver_running;
 mod browser_driver_update;
 mod browser_drivers_route;
 mod browser_explain_command;
@@ -430,6 +434,7 @@ mod continuation_lineage;
 mod continuation_metadata;
 mod continuation_resolution_copy;
 mod continuation_store;
+mod continuation_worker_client;
 #[cfg(test)]
 mod contributed_mcp_catalog_test_support;
 mod contributed_mcp_decision_op;
@@ -561,6 +566,16 @@ mod edge_receipt;
 mod edge_review_evidence;
 mod edge_session_cascade;
 mod edge_structured;
+mod effect_review_notice;
+#[cfg(unix)]
+mod effects_changes;
+#[cfg(not(unix))]
+#[path = "effects_changes_none.rs"]
+mod effects_changes;
+mod effects_cli;
+mod effects_policy;
+mod effects_report;
+mod effects_suggest;
 mod encrypted_secret_store;
 mod evaluation_contract;
 mod evaluation_contract_scope;
@@ -695,10 +710,21 @@ mod guard_store_contained_root;
 mod guard_store_continuity_write;
 mod guard_store_db;
 mod guard_store_devices;
+mod guard_store_effect_command_reach;
+mod guard_store_effect_ops;
+mod guard_store_effect_presence;
+mod guard_store_effect_reviews;
+mod guard_store_egress_cloud;
+mod guard_store_egress_cluster;
 mod guard_store_egress_code_host;
+mod guard_store_egress_container;
 mod guard_store_egress_credentials;
+mod guard_store_egress_database;
 mod guard_store_egress_outbox;
+mod guard_store_egress_package_feed;
+mod guard_store_egress_packs;
 mod guard_store_egress_registry;
+mod guard_store_egress_secrets;
 mod guard_store_egress_session;
 mod guard_store_evidence;
 mod guard_store_exact_cloud_apply;
@@ -744,6 +770,7 @@ mod guard_store_mcp_provider_reads;
 #[cfg(test)]
 mod guard_store_mcp_reads_tests;
 mod guard_store_mcp_workflow_reads;
+mod guard_store_mission_grants;
 mod guard_store_native_receipts;
 #[cfg(test)]
 mod guard_store_native_receipts_tests;
@@ -774,6 +801,8 @@ mod guard_store_policy_source_context_vectors_tests;
 mod guard_store_policy_source_labels;
 mod guard_store_policy_source_rows;
 mod guard_store_policy_upsert;
+mod guard_store_presence;
+mod guard_store_presence_ops;
 mod guard_store_queue_live_wait;
 mod guard_store_read_state;
 mod guard_store_receipt_analytics;
@@ -811,6 +840,7 @@ mod guard_store_wfcap_claim;
 mod guard_store_wfcap_contract;
 mod guard_store_wfcap_control;
 mod guard_store_wfcap_ctx;
+mod guard_store_wfcap_driver;
 mod guard_store_wfcap_error;
 mod guard_store_wfcap_frame;
 mod guard_store_wfcap_ledger;
@@ -958,6 +988,7 @@ mod pyyaml_dump;
 mod restricted_backend;
 mod runtime_output;
 mod runtime_output_directory;
+mod sandbox_mode_cli;
 #[allow(dead_code)]
 mod secret_audit;
 mod secret_broker;
@@ -981,6 +1012,8 @@ mod secret_store_platform;
 mod shell_receipt;
 #[cfg(unix)]
 mod shell_shim;
+#[cfg(unix)]
+mod shell_shim_grok;
 #[cfg(unix)]
 mod shell_shim_links;
 mod swarm_op;
@@ -1040,6 +1073,7 @@ mod hook_policy_admission_op;
 mod hook_policy_config;
 mod hook_policy_fence_window_op;
 mod hook_process_spawn;
+mod hook_protection_admission_op;
 mod hook_render_op;
 mod hook_render_posture;
 mod hook_review_binding_op;
@@ -1168,6 +1202,7 @@ mod mcp_tool_policy_composio;
 mod mcp_tool_policy_connector;
 mod mcp_tool_policy_decide_op;
 mod mcp_tool_policy_decision;
+mod mcp_tool_policy_effect;
 mod mcp_tool_policy_extension;
 mod mcp_tool_policy_flow;
 mod mcp_tool_policy_grants;
@@ -1176,6 +1211,7 @@ mod mcp_tool_policy_provider;
 mod mcp_tool_policy_proxy;
 mod mcp_tool_policy_revalidate;
 mod mcp_tool_policy_site_deny;
+mod mcp_trust_spec;
 mod mdm_integrity_snapshot;
 mod memory_decision_event;
 mod memory_decision_receipt;
@@ -1456,6 +1492,8 @@ mod runtime_transition_record;
 mod runtime_upgrade_advice;
 mod scanner_analyzer_availability;
 mod scanner_manifest_validation;
+mod scanner_release_binding;
+mod scanner_runtime_comparison;
 mod scanner_score_dimensions;
 mod secrets_cli;
 mod secrets_reference_cli;
@@ -1732,6 +1770,12 @@ pub fn launch() {
     if contained_egress_forward::is_command(&arguments) {
         std::process::exit(contained_egress_forward::main(&arguments));
     }
+    // The session envelope's conformance probe runs the same way, as the
+    // harness of the envelope it checks.
+    #[cfg(unix)]
+    if contained_workspace_sink::envelope_probe::is_command(&arguments) {
+        std::process::exit(contained_workspace_sink::envelope_probe::main(&arguments));
+    }
     // The box self-check's probe runs the same way, inside the box it checks.
     #[cfg(unix)]
     if contained_egress_self_check::is_command(&arguments) {
@@ -1744,10 +1788,24 @@ pub fn launch() {
     if let Some(guard_home) = runtime_output::failure_guard_home(&arguments) {
         guard_command::browser_guard_origin::set_process_guard_home(guard_home);
     }
+    // A fetching package runner goes to the broker where its gate judges
+    // package downloads for the harness (GSB-T183).
+    guard_command::pretool::package_broker::register(broker_judges_packages);
     if let Err(code) = run() {
         runtime_output::report_launch_failure(&code);
         std::process::exit(2);
     }
+}
+
+/// Whether the egress broker is in force for `harness` under `guard_home`
+/// and checks every package download at fetch time. A host the broker
+/// lends any credential for is forwarded without a package verdict, and a
+/// registry can share its host with a git remote or an API, so a runner
+/// keeps its review whenever the broker lends credentials at all.
+fn broker_judges_packages(guard_home: &std::path::Path, harness: &str) -> bool {
+    guard_egress_broker::gate::read(guard_home).is_some_and(|gate| {
+        gate.package_verdicts && gate.for_harness(harness).is_some() && gate.credentials.is_empty()
+    })
 }
 
 #[cfg(test)]

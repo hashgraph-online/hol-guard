@@ -14,6 +14,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+#[path = "daemon_edge_activity_repair.rs"]
+mod activity_repair;
 #[path = "daemon_edge_auth.rs"]
 mod auth;
 #[path = "daemon_edge_http.rs"]

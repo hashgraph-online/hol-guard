@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard import resident_evidence_client
+from codex_plugin_scanner.guard import resident_evidence_client, sqlite_recovery
 from codex_plugin_scanner.guard.resident_evidence_client import (
     ResidentEvidenceClient,
     ResidentEvidenceUnavailableError,
@@ -105,6 +105,7 @@ def writer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ResidentEvidenceC
     monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: _Status())
     monkeypatch.setattr(resident_evidence_client, "native_record_resident_success", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(resident_evidence_client, "native_record_resident_failure", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(sqlite_recovery, "recover_sqlite_evidence_notice", lambda *_args, **_kwargs: (False, None))
     return ResidentEvidenceClient(store=_Store(tmp_path / "guard-home"))
 
 
@@ -356,6 +357,34 @@ def test_a_reported_fatal_store_runs_the_store_recovery_once(
     assert len(writer._store.recovered) == 1
 
 
+def test_a_terminal_notice_keeps_its_key_and_waits_for_native_proof(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fatal = {**_FATAL, "store_key": "failed-file"}
+    stopped = _answer({"drained": True, "store_fatal": fatal})
+    _install(monkeypatch, stopped)
+    answers = iter((None, {"status": "reinitialized"}))
+
+    def recover(home: Path, code: str, key: str, *, accept_healthy: bool) -> tuple[bool, object]:
+        assert (home, code, key, accept_healthy) == (writer.guard_home, _FATAL["code"], "failed-file", True)
+        return True, next(answers)
+
+    monkeypatch.setattr(sqlite_recovery, "recover_sqlite_evidence_notice", recover)
+    monkeypatch.setattr(
+        writer._store, "_apply_native_sqlite_recovery", lambda answer, **_: answer is not None, raising=False
+    )
+    assert writer.stop()
+    assert writer._fatal_ack is None
+    assert writer._store.recovered == []
+
+    running = _answer({"running": True})
+    _install(monkeypatch, running)
+    writer.stats()
+    assert running.sent[0]["store_fatal_ack"] is None
+    assert writer._fatal_ack == _FATAL["id"]
+    assert writer._store.recovered == []
+
+
 @pytest.mark.parametrize("raises", [False, True])
 def test_drain_store_recovery_retries_locally_until_it_can_return_an_ack(
     writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, raises: bool
@@ -383,6 +412,20 @@ def test_drain_store_recovery_retries_locally_until_it_can_return_an_ack(
     assert all(isinstance(error, sqlite3.DatabaseError) for error in recovered)
 
 
+def test_a_live_resident_owns_its_keyed_recovery(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notice = {**_FATAL, "store_key": "fixture", "recovery_owner": "resident"}
+    respond = _answer({"running": True, "store_fatal": notice})
+    _install(monkeypatch, respond)
+
+    writer.stats()
+    writer.stats()
+
+    assert writer._store.recovered == []
+    assert all(request["store_fatal_ack"] is None for request in respond.sent)
+
+
 def test_an_ordinary_counter_read_never_recovers_the_store(
     writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -403,15 +446,19 @@ def test_stopping_sends_its_own_drain_budget_rather_than_either_default(
     assert respond.sent[0]["timeout_seconds"] == 0.5
 
 
+@pytest.mark.parametrize("raises", [False, True])
 def test_a_recovery_that_fails_is_retried_rather_than_acknowledged(
-    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, raises: bool
 ) -> None:
     attempts: list[BaseException] = []
 
-    def recover(error: BaseException, **_kwargs: Any) -> bool:
+    def recover(error: BaseException, *, accept_healthy: bool) -> bool:
+        assert accept_healthy
         attempts.append(error)
         if len(attempts) == 1:
-            raise OSError("quarantine failed")
+            if raises:
+                raise OSError("quarantine failed")
+            return False
         return True
 
     monkeypatch.setattr(writer._store, "_recover_fatal_sqlite_store", recover)

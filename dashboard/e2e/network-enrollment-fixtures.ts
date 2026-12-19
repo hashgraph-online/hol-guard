@@ -6,6 +6,36 @@ export const selection = { agent_ref: "sha256:" + "a".repeat(64), network_id: "a
 export const runtimeId = "68294d43-217b-4e5b-8fac-1ef6759653a8";
 export const uaid = "uaid:aid:fixture;uid=fixture;registry=hol;proto=a2a;nativeId=runtime%3Afixture";
 export const storageKey = "guard-network-enrollment-confirmation-v2";
+export function switchTabs(stayHidden: boolean | void = false) {
+  Object.defineProperty(document, "hidden", { configurable: true, value: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+  if (stayHidden) return;
+  Reflect.deleteProperty(document, "hidden");
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+export async function mockConsent(page: Page) {
+  await page.route("**/v1/cloud/connect", async route => {
+    if (route.request().method() !== "POST") {
+      return route.fulfill({ json: { connect_required: false, connect_flow: null } });
+    }
+    expect(route.request().postDataJSON()).toEqual({ network_enrollment: true });
+    await page.evaluate(switchTabs);
+    return route.fulfill({ status: 202, json: { connect_required: true, connect_flow: {
+      purpose: "network_enrollment", state: "running", browser_opened: true,
+      connect_url: "https://hol.org/guard/connect", poll_after_ms: 250,
+      authorize_url: "https://hol.org/api/guard/oauth/authorize?network_enrollment=on",
+    } } });
+  });
+}
+
+export const profileRetries = [
+  ["Refresh profiles", "network_authorization_unavailable"],
+  ["Continue with Guard Cloud", "network_consent_required"],
+  ["Check alpha access", "alpha_capability_invalid", "alpha_capability_unavailable"],
+  ["Check availability", "broker_network_unavailable"],
+  ["Check availability", "broker_unavailable"],
+] as const;
 export const confirmation = { intent_id,
   display_name: "Research agent",
   declared_provider: "other",
@@ -92,9 +122,9 @@ export async function openNetwork(page: Page, mode: EnrollmentMode = "recover", 
     }
     await route.fulfill({ json });
   });
-  await page.goto("/networks?guardDaemon=http://127.0.0.1:4175");
+  await page.goto("/clusters?guardDaemon=http://127.0.0.1:4175");
 
-  const openTab = (name: "Agents" | "Activity" | "Work" | "Audit") => page.getByRole("navigation", { name: "Network sections" })
+  const openTab = (name: "Agents" | "Activity" | "Work" | "Audit") => page.getByRole("navigation", { name: "Cluster sections" })
     .getByRole("button", { name, exact: true }).click();
   return { calls, openTab, releaseFirst, stopTools: () => { stopped = true; },
     restart: () => { stopped = false; epoch = "two"; } };
@@ -102,7 +132,7 @@ export async function openNetwork(page: Page, mode: EnrollmentMode = "recover", 
 
 export async function enrollFixture(page: Page, mode: EnrollmentMode = "recover") {
   const { calls, openTab, releaseFirst } = await openNetwork(page, mode);
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   const readSaved = () => page.evaluate((key) => {
     const saved = sessionStorage.getItem(key);
     return saved === null ? null : JSON.parse(saved);
@@ -112,7 +142,7 @@ export async function enrollFixture(page: Page, mode: EnrollmentMode = "recover"
   const agent = panel.getByLabel("Managed agent");
   await expect(agent.locator("option")).toHaveCount(2);
   await agent.selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Cluster for registration").selectOption("alpha");
   const name = panel.getByRole("textbox", { name: "Agent name" });
   const quote = panel.getByRole("button", { name: "Get registration quote" });
   await name.fill("Research\u0085agent");

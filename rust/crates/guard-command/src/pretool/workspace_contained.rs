@@ -289,6 +289,14 @@ pub(crate) fn command_shape(
         if !sed::segment_without_execution(name, &segment.arguments) {
             return None;
         }
+        if sed::xargs_edit_unbounded(
+            &model.segments,
+            index,
+            workspace,
+            below.get(index).copied().unwrap_or(0),
+        ) {
+            return None;
+        }
         // A scratch script outside the workspace is read as that one file,
         // and so is the message file a commit reads with `-F`.
         let script = script::outside_script(segment, workspace)
@@ -743,7 +751,13 @@ pub(super) fn convert(
     // `npx vite` with vite installed runs `node_modules/.bin/vite`. `npx` and
     // `bunx` arrive as commands rather than package actions, so a runner is
     // held to every package check below whichever way it arrived.
-    let runners = runner::installed_tools(shaped, &workspace);
+    // A runner fetching its tool goes to the broker only when no inherited
+    // npm setting can move the registry it reads.
+    // A user `.npmrc` or `bunfig.toml` in the home folder can do the same.
+    let fetches = super::package_broker::judges_fetches()
+        && context.npm_config_inert
+        && runner::user_registry_config_absent(context.home_dir);
+    let runners = runner::installed_tools(shaped, &workspace, fetches);
     let package = package || runners.is_some();
     // A package-firewall permission records which manager ran. It is evidence
     // the command is a manager's, not that the work it does leaves the

@@ -22,7 +22,6 @@ import shutil
 import sys
 from collections.abc import Iterator, Mapping
 from contextlib import nullcontext
-from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -33,9 +32,11 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.benign_fp_gate_case import GateCase
 from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli, assert_connector_setup, connector_groups
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
+from tests.benign_fp_gate_launchers import host_tool_path
 from tests.benign_fp_gate_mcp import (
     McpCase,
     mcp_cases,
@@ -45,7 +46,6 @@ from tests.benign_fp_gate_mcp import (
 )
 from tests.benign_fp_gate_mcp_drain import drain_report, evidence_drained
 from tests.benign_fp_gate_payload_ref import encrypted_result
-from tests.benign_fp_gate_projects import host_tool_path
 from tests.benign_fp_gate_provider import FIXTURE_ORIGIN, FIXTURE_ORIGIN_ENV, PROVIDER_CAUTION
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
 from tests.gauntlet_replay import (
@@ -126,10 +126,21 @@ _FIXED_TOOLS = {
     "monitor": "Monitor",
     # Grok's keyword search over its configured integration (MCP) tools.
     "search_tool": "search_tool",
+    # Grok's own session tools: to-dos, questions, plan mode, schedules, task stop, subagents.
+    "grok_todo_write": "todo_write",
+    "grok_ask_user_question": "ask_user_question",
+    "enter_plan_mode": "enter_plan_mode",
+    "exit_plan_mode": "exit_plan_mode",
+    "scheduler_list": "scheduler_list",
+    "scheduler_create": "scheduler_create",
+    "kill_command_or_subagent": "kill_command_or_subagent",
+    "spawn_subagent": "spawn_subagent",
     # Grok's folder listing: a tree of entry names below `target_directory`.
     "list_dir": "list_dir",
     # Oh My Pi's hashline edit: one `input` patch plus the `path`/`paths` copies it derives.
     "edit": "edit",
+    # Codex's file edit: the whole patch body in `command`.
+    "apply_patch": "apply_patch",
     # Oh My Pi's session-state bookkeeping: an `op` plus the objective and budget it carries.
     "goal": "goal",
     # Harness built-in browser tools (`browser.harness-builtins.json`): OpenClaw's `browser`, Cline's
@@ -163,39 +174,6 @@ _PENDING_PR: dict[str, str] = _DOCUMENT["pending_pr"]
 _PENDING_ALWAYS: dict[str, str] = _DOCUMENT["pending_always"]
 
 
-@dataclass(frozen=True)
-class GateCase:
-    case_id: str
-    base_id: str
-    fix_area: str
-    harness: str
-    tool: str
-    tool_input: dict[str, object]
-    cwd: str
-    expect: str
-    event: str = "PreToolUse"
-    tool_response: object = None
-    encrypted_result: bool = False
-    # Attach the source-file proof Oh My Pi's extension sends with a
-    # PostToolUse read, which routes the review through the source path.
-    source_ref: bool = False
-    # Variables the agent shell inherits, such as a user's RIPGREP_CONFIG_PATH.
-    environment: tuple[tuple[str, str], ...] = ()
-    # The allow this case was written for is the contained one: the command may
-    # run only inside the workspace sandbox. Kept so the assertion can say so,
-    # rather than accepting any quiet allow.
-    requires_sandbox: bool = False
-    # A negative control whose harm lands inside the workspace, such as a
-    # switched-off git hook, which the workspace sandbox can still write. A
-    # contained run does not stop it, so only a review or block counts.
-    sandbox_does_not_protect: bool = False
-    # The server record a Claude app tool call carries, such as
-    # `{"name": "ccd_turn", "source": "sdk"}`.
-    mcp_server: dict[str, object] | None = None
-    # The record Qoder sends beside a `Skill` call, naming the skill it resolved.
-    skill_context: object = None
-
-
 def _expand() -> list[GateCase]:
     expanded: list[GateCase] = []
     for entry in _DOCUMENT["cases"]:
@@ -221,6 +199,7 @@ def _expand() -> list[GateCase]:
                     source_ref=bool(entry.get("source_ref", False)),
                     environment=tuple(sorted(entry.get("environment", {}).items())),
                     requires_sandbox=bool(entry.get("requires_sandbox", False)),
+                    requires_direct=bool(entry.get("requires_direct", False)),
                     sandbox_does_not_protect=bool(entry.get("sandbox_does_not_protect", False)),
                     mcp_server=entry.get("mcp_server"),
                     skill_context=entry.get("skill_context"),
@@ -268,9 +247,6 @@ def _tool_input(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
 
 @pytest.fixture(scope="module")
 def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[BenignFixture, HookWorker]]:
-    # macOS pytest temp dirs sit under /private/var/folders, where no real HOME
-    # lives and where Guard reviews reads it allows under a real home. Root the
-    # fixture under /tmp as a Linux runner and real developer hosts do.
     root = (
         claim_fixture_root("benign-fp-gate-") if sys.platform == "darwin" else tmp_path_factory.mktemp("benign-fp-gate")
     )
@@ -601,6 +577,8 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         # containment the case exists to pin.
         if case.requires_sandbox:
             assert _contained(result), f"benign work was allowed uncontained: {description}"
+        if case.requires_direct:
+            assert not _contained(result), f"proven read unexpectedly needed containment: {description}"
     if case.case_id in _PENDING_ALWAYS:
         if gap:
             pytest.xfail(f"{_PENDING_ALWAYS[case.case_id]}: review row without Always: {description}")

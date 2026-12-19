@@ -146,3 +146,166 @@ fn find_from_dot_still_reads_and_star_heavy_names_match_quickly() {
     assert!(super::matches(b"**a*", b"xxa"));
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn a_grep_filtered_find_list_keeps_only_the_files_holding_the_word() {
+    let root = tree("grep");
+    let cwd = root.to_str();
+    std::fs::write(root.join("src/main.js"), "function _reset() {}\n").unwrap();
+    std::fs::write(root.join("src/notes.md"), "call _reset first\n").unwrap();
+    let loop_over = |list: &str| {
+        format!("for file in $({list}); do\n  sed -i 's/_reset/_reset_impl/g' \"$file\"\ndone\n")
+    };
+    // `grep` reads every candidate, so that read is judged before the loop.
+    let written = format!(
+        "grep -lF _reset src/lib/util.js src/main.js src/notes.md >/dev/null; {}",
+        loop_over("src/main.js src/notes.md")
+            .replace("$(", "")
+            .replace(')', "")
+    );
+    for list in [
+        r#"find src -type f \( -name "*.js" -o -name "*.md" \) -exec grep -l "_reset" {} \;"#,
+        r"find src -type f \( -name '*.js' -o -name '*.md' \) -exec grep -lF _reset {} +",
+        r"find src -type f -exec grep -l -F _reset {} \;",
+    ] {
+        assert_eq!(
+            expand(&loop_over(list), cwd).as_deref(),
+            Some(written.as_str()),
+            "{list}"
+        );
+    }
+    assert_eq!(
+        expand(r"for f in $(find src -type f -name '*.js' -exec grep -l _reset {} \;); do cat $f; done", cwd).as_deref(),
+        Some("grep -lF _reset src/lib/util.js src/main.js >/dev/null; for f in src/main.js; do cat $f; done")
+    );
+    // No file holds the word, so the loop has no list to write out.
+    assert_eq!(
+        expand(
+            r"for f in $(find src -type f -exec grep -l absent_word {} \;); do cat $f; done",
+            cwd
+        ),
+        None
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_find_filter_this_pass_cannot_read_ahead_keeps_the_list_opaque() {
+    let root = tree("grep-opaque");
+    let cwd = root.to_str();
+    std::fs::write(root.join("src/main.js"), "_reset\n").unwrap();
+    for list in [
+        // A pattern grep reads as a regular expression, or other grep options.
+        r"find src -type f -exec grep -l '_re.et' {} \;",
+        r"find src -type f -exec grep -lv _reset {} \;",
+        r"find src -type f -exec grep -li _reset {} \;",
+        r"find src -type f -exec grep -r -l _reset {} \;",
+        r"find src -type f -exec grep _reset {} \;",
+        r"find src -type f -exec grep -l -e _reset {} \;",
+        // Another program, or more tests after the `-exec`.
+        r"find src -type f -exec sh -c 'grep -l _reset $1' _ {} \;",
+        r"find src -type f -exec grep -l _reset {} \; -print",
+        r"find src -type f -exec grep -l _reset {} \; -delete",
+        r"find src -type f -exec grep -l _reset {} ; -o -name x",
+        // A group that is not just `-name` tests joined by `-o`.
+        r"find src -type f \( -name '*.js' -a -name '*.md' \)",
+        r"find src -type f \( -name '*.js' -o -path '*.md' \)",
+        r"find src -type f \( -name '*.js' -o -name '*.md'",
+        r"find src -type f -name '*.js' \( -name '*.md' \)",
+        r"find src -type f -name '*.js' -o -name '*.md'",
+        // A nested substitution in the `find` words.
+        r"find src -type f -name $(echo x)",
+        r#"find src -type f -name "$(id)""#,
+    ] {
+        let command = format!("for f in $({list}); do cat \"$f\"; done");
+        assert_eq!(expand(&command, cwd), None, "{list}");
+    }
+    // A file too large to read whole ends the snapshot rather than dropping out.
+    std::fs::write(root.join("src/big.js"), vec![b'x'; (1 << 20) + 1]).unwrap();
+    assert_eq!(
+        expand(
+            r"for f in $(find src -type f -exec grep -l _reset {} \;); do cat $f; done",
+            cwd
+        ),
+        None
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn the_substitution_ends_at_its_own_closing_parenthesis() {
+    use super::filters::substitution_end;
+    assert_eq!(substitution_end(r"$(find . \( -name a \))"), Some(22));
+    assert_eq!(substitution_end("$(find . -name ')')"), Some(18));
+    assert_eq!(substitution_end("$(find . -name \")\")"), Some(18));
+    assert_eq!(substitution_end("$(find $(pwd))"), None);
+    assert_eq!(substitution_end("$(find `pwd`)"), None);
+    assert_eq!(substitution_end("$(find \"$(pwd)\")"), None);
+    assert_eq!(substitution_end("$(find ."), None);
+}
+
+#[test]
+fn a_non_ascii_name_no_pattern_can_match_is_left_out() {
+    let root = tree("non-ascii");
+    let cwd = root.to_str();
+    std::fs::write(root.join("src/caf\u{e9}.js"), "x\n").unwrap();
+    assert_eq!(
+        expand(
+            r"for f in $(find src -type f -name 'main.*'); do cat $f; done",
+            cwd
+        )
+        .as_deref(),
+        Some("for f in src/main.js; do cat $f; done")
+    );
+    // A pattern that could match it, `?`, or no pattern keeps the list opaque.
+    for list in [
+        "find src -type f -name '*.js'",
+        "find src -type f -name 'caf?.js'",
+        "find src -type f",
+    ] {
+        let command = format!("for f in $({list}); do cat $f; done");
+        assert_eq!(expand(&command, cwd), None, "{list}");
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_leading_cd_into_the_working_directory_is_read_through() {
+    let root = tree("cd-prefix");
+    let cwd = root.to_str();
+    let dir = root.to_str().unwrap();
+    // Only a plain path is read through, so a checkout under a path with a
+    // blank or other shell character cannot show the positive case.
+    let plain = dir
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b));
+    if plain {
+        assert_eq!(
+            expand(
+                &format!("cd {dir} && for f in $(find src -type f); do cat \"$f\"; done"),
+                cwd
+            )
+            .as_deref(),
+            Some("for f in src/lib/util.js src/main.js src/notes.md; do cat \"$f\"; done")
+        );
+    }
+    // Any other directory, a quoted or relative target, a `.` or `..` step
+    // (the shell drops `link/..` by text, without following the link), or a
+    // later `cd` keeps the list opaque.
+    let linked = root.join("src/link");
+    std::os::unix::fs::symlink(root.join("src/lib"), &linked).unwrap();
+    let linked = linked.to_str().unwrap();
+    for command in [
+        format!("cd {linked}/../.. && for f in $(find src -type f); do cat \"$f\"; done"),
+        format!("cd {dir}/src/.. && for f in $(find src -type f); do cat \"$f\"; done"),
+        format!("cd {dir}/. && for f in $(find src -type f); do cat \"$f\"; done"),
+        format!("cd {dir}/src && for f in $(find lib -type f); do cat \"$f\"; done"),
+        format!("cd '{dir}' && for f in $(find src -type f); do cat \"$f\"; done"),
+        "cd src && for f in $(find lib -type f); do cat \"$f\"; done".to_owned(),
+        format!("cd {dir}; for f in $(find src -type f); do cat \"$f\"; done"),
+        format!("cd {dir} && cd src && for f in $(find lib -type f); do cat \"$f\"; done"),
+    ] {
+        assert_eq!(expand(&command, cwd), None, "{command}");
+    }
+}

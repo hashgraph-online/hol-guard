@@ -274,6 +274,39 @@ fn a_home_session_still_checks_the_home_skill_tree() {
     }
 }
 
+#[test]
+fn omp_note_globs_require_readable_matches() {
+    let fixture = Fixture::new("note-globs");
+    let glob = |path: &str| fixture.run("omp", "glob", json!({"path": path}));
+    for root in [".codex/plans", ".claude/plans", ".codex/memories"] {
+        let dir = fixture.home.join(root).join("examples");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("report-1.md"), "first").unwrap();
+        fs::write(dir.join("report-2.md"), "second").unwrap();
+        for path in [
+            format!("{}/report-*.md", dir.display()),
+            PathBuf::from("~")
+                .join(root)
+                .join("examples/report-?.md")
+                .display()
+                .to_string(),
+        ] {
+            let (action, reason) = glob(&path);
+            assert_eq!(action, "allow", "{root}: {reason}");
+        }
+        fs::write(dir.join("report-private-key.md"), "synthetic").unwrap();
+        for tail in ["report-*.md", "**/*.md", "../*.md", "report-*.log"] {
+            assert_ne!(glob(&format!("{}/{tail}", dir.display())).0, "allow");
+        }
+        std::os::unix::fs::symlink(dir.join("report-1.md"), dir.join("report-3.md")).unwrap();
+        assert_ne!(glob(&format!("{}/report-?.md", dir.display())).0, "allow");
+    }
+    assert_ne!(
+        glob(&format!("{}/.codex/*.md", fixture.home.display())).0,
+        "allow"
+    );
+}
+
 #[path = "skill_tree_glob_read_tests.rs"]
 mod glob_reads;
 

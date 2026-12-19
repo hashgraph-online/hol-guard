@@ -181,7 +181,7 @@ def summarize(times: dict[str, dict[str, list[float]]]) -> dict[str, object]:
             "relay_ms": describe(routes["relay"]),
             "direct_ms": describe(routes["direct"]),
             "added_ms": describe(added),
-            "added_p95_ms": percentile(routes["relay"], 95.0) - percentile(routes["direct"], 95.0),
+            "added_p95_ms": percentile(added, 95.0),
         }
     worst = max(entry["added_p95_ms"] for entry in commands.values())  # type: ignore[index]
     return {
@@ -216,19 +216,21 @@ def call(session: _ProxySession, request: int, tool: str, arguments: dict[str, o
 
 
 def smoke(python: Path, driver: Driver, site: str) -> dict[str, object]:
-    report: dict[str, object] = {"package": driver.package}
-    with guarded_session(python, "npx", driver.package, watch=True) as (session, stderr):
-        try:
-            start(session)
-            report["tools"] = len(send(session, 2, "tools/list", {})["tools"])  # type: ignore[arg-type]
-            call(session, 3, driver.open_tool, {**driver.page, "url": site})
-            seen = call(session, 4, driver.read_tool, dict(driver.page))
-            if "Relay check page" not in seen:
-                raise RuntimeError(f"{driver.read_tool} did not show the page")
-            report["passed"] = True
-        except Exception as error:
-            report.update(passed=False, error=f"{type(error).__name__}: {error}"[:500])
-        report["notices"] = notices(stderr)
+    report: dict[str, object] = {"package": driver.package, "notices": []}
+    try:
+        with guarded_session(python, "npx", driver.package, watch=True) as (session, stderr):
+            try:
+                start(session)
+                report["tools"] = len(send(session, 2, "tools/list", {})["tools"])  # type: ignore[arg-type]
+                call(session, 3, driver.open_tool, {**driver.page, "url": site})
+                seen = call(session, 4, driver.read_tool, dict(driver.page))
+                if "Relay check page" not in seen:
+                    raise RuntimeError(f"{driver.read_tool} did not show the page")
+                report["passed"] = True
+            finally:
+                report["notices"] = notices(stderr)
+    except Exception as error:
+        report.update(passed=False, error=f"{type(error).__name__}: {error}"[:500])
     report["behind_relay"] = any(RELAY_ON in line for line in report["notices"])  # type: ignore[union-attr]
     return report
 

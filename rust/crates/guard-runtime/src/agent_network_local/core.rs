@@ -394,12 +394,13 @@ pub(super) fn join_enabled(home: &Path, body: &Value) -> (u16, Value) {
     });
     #[cfg(feature = "agent_network_mls")]
     if let Err(answer) = crate::agent_network_local::join_material(
+        home,
         &mut state,
         &network_id,
         &invite_id,
         &mls_welcome,
         &mls_ratchet_tree,
-        &mls_material_signature,
+        (&mls_material_signature, body.get("reply_route")),
     ) {
         return answer;
     }

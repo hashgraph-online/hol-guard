@@ -33,7 +33,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast, final
 
 from ..codex_hook_launch_runtime import hook_processes_contained
-from ..config import load_guard_config
 from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from ..native_hook_adapter import hook_adapter_memo
 from ..native_hook_availability import native_runtime_harness_values, native_worker_event_route
@@ -53,7 +52,6 @@ from .hook_worker_unavailable import unavailable_event_response
 if TYPE_CHECKING:
     from typing import TypedDict
 
-    from ..config import GuardConfig
     from ..resident_evidence_drain import ResidentEvidenceDrain
     from ..store import GuardStore
 
@@ -150,9 +148,6 @@ class HookWorker(HookWorkerNativeMixin):
             self.policy_snapshot_publisher.register_workspace(workspace)
         self._start_direct_evidence_drain()
         self.policy_snapshot_publisher.start()
-
-    def _load_config(self, guard_home: Path, workspace: Path | None) -> GuardConfig:
-        return load_guard_config(guard_home, workspace=workspace)
 
     def _review_raw_hook_native(
         self,

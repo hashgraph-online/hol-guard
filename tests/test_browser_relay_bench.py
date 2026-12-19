@@ -28,6 +28,12 @@ def test_the_added_time_is_the_relay_route_less_the_direct_one() -> None:
     assert latency["within_target"] is True
 
 
+def test_added_p95_uses_matched_round_trip_differences() -> None:
+    latency = _document([1.0, 11.0], [11.0, 1.0])["latency"]
+    assert latency["worst_added_p95_ms"] == pytest.approx(9.0)
+    assert latency["within_target"] is False
+
+
 def test_a_slow_relay_is_reported_and_does_not_fail_the_run() -> None:
     document = _document([4.0] * 20, [1.0] * 20)
     assert document["latency"]["within_target"] is False

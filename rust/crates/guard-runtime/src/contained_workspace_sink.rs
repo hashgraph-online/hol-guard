@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+#[path = "contained_workspace_sink_config_held.rs"]
+mod config_held;
 #[path = "contained_workspace_sink_daemon.rs"]
 mod daemon;
 #[path = "contained_workspace_sink_directory.rs"]
@@ -28,6 +30,8 @@ mod directory;
 mod egress;
 #[path = "contained_workspace_sink_entry_check.rs"]
 mod entry_check;
+#[path = "contained_workspace_sink_envelope.rs"]
+mod envelope;
 #[path = "contained_esbuild_image.rs"]
 mod esbuild_image;
 #[path = "contained_workspace_sink_failure_record.rs"]
@@ -62,12 +66,16 @@ mod readonly;
 mod roots;
 #[path = "contained_workspace_sink_launch.rs"]
 mod runner;
+#[path = "contained_workspace_sink_secrets.rs"]
+mod secrets;
 #[path = "contained_workspace_sink_self_check.rs"]
 mod self_check;
 #[path = "contained_workspace_sink_request.rs"]
 mod snapshot;
 #[path = "contained_workspace_sink_split.rs"]
 mod split;
+#[path = "contained_workspace_sink_upstream.rs"]
+mod upstream;
 #[path = "contained_vitest_sink.rs"]
 mod vitest;
 #[path = "contained_workspace_sink_worktree.rs"]
@@ -81,6 +89,9 @@ use runner::{bootstrap_init, Launch, PrivateRoot};
 use snapshot::read_request;
 
 pub(crate) use directory::directory_change;
+#[cfg(unix)]
+pub(crate) use envelope::conformance as envelope_probe;
+pub(crate) use envelope::{run as run_envelope, VERB as ENVELOPE_VERB};
 #[cfg(all(unix, test))]
 pub(crate) use filters::matched;
 #[cfg(unix)]
@@ -473,21 +484,10 @@ fn run_workspace_contained(
         egress: egress.as_ref(),
         run_id: authority.run_id.as_deref(),
         journal: &journal,
+        upstream_refused: std::cell::Cell::new(None),
+        config_refused: std::cell::Cell::new(None),
     };
-    // A session's first brokered run from this workspace proves the box
-    // first (GSB-T077); a box that fails the check runs with no network.
-    if launch.egress.is_some() {
-        let arguments = authority.arguments;
-        if !self_check::admitted(
-            &launch,
-            &arguments.guard_home,
-            &arguments.harness,
-            session,
-            &root,
-        ) {
-            launch.egress = None;
-        }
-    }
+    self_check::gate(&mut launch, authority.arguments, session, &root)?;
     if let Some(prefix) = &plan.prefix {
         // `prefix && git init && rest`: a failed prefix ends the command.
         let exit_code = launch.contained(&["/bin/sh".into(), "-c".into(), prefix.clone()])?;
@@ -501,7 +501,25 @@ fn run_workspace_contained(
             return Ok(0);
         }
     }
-    let exit_code = launch.contained(&plan.argv)?;
+    let mut exit_code = launch.contained(&plan.argv)?;
+    if let Some(held) = launch.upstream_refused.get() {
+        upstream::record_refused(command, workspace, &private.path, &signals.output, held);
+    }
+    if let Some(held) = launch.config_refused.get() {
+        let guard_home = &authority.arguments.guard_home;
+        let output = &signals.output;
+        if config_held::record_refused(
+            command,
+            workspace,
+            &private.path,
+            guard_home,
+            session,
+            output,
+            held,
+        ) {
+            exit_code = 0;
+        }
+    }
     if entry && exit_code != 0 {
         roots::propose(authority.arguments, authorized, command, &granted_roots);
     }

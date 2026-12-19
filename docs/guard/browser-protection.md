@@ -203,9 +203,9 @@ the agent for a new link or open the page from the Browser area.
 ### Protocol protection
 
 A browser driver talks to the browser over the DevTools protocol. With protocol protection on, Guard
-starts the driver's browser itself and sits between the two, so it checks every command the driver
-sends as well as the tool call the agent made. A command the approved call does not account for is held,
-and the driver gets an error instead of an answer.
+relays the driver's protocol traffic as well as checking the agent's tool calls. Setup messages are
+handled separately from individual calls. When a command is outside the approved call's scope, Guard
+makes a separate decision. If it blocks the command, the driver gets an error.
 
 It is on by default for the two drivers in the table above, when all of these are true:
 
@@ -219,15 +219,16 @@ Guard also checks where pages go. A link, a timer, a script, a redirect, a form 
 another site is held before the page loads, and you get a card for that site. After you allow a site, the
 agent can open and read its pages for the rest of the session. Clicking and typing there still ask.
 
-Guard starts Chrome with a new, empty profile when the driver first connects, and closes it and removes
-that profile when the driver disconnects.
+For browsers Guard starts, it uses a fresh Chrome profile. On normal disconnect, Guard closes that
+browser and tries to remove the profile. If cleanup fails, the folder can remain on disk. Guard does
+not start, close, or remove the profile of a browser you supply yourself.
 
 The Browser area shows one of three states for each connected driver:
 
 | State         | What it means                                                                                                            |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | On            | The next start of this driver goes through Guard.                                                                        |
-| Off           | The driver starts its own browser and Guard checks the tool calls only. The page says why and what to change.             |
+| Off           | The driver may start its own browser or connect to an existing one. Guard checks its tool calls only. |
 | Not available | Guard cannot sit between this AI tool or browser and the driver. Today that is Claude Code, and Firefox and WebKit in any tool. |
 
 If Chrome is missing, or Guard cannot open its local listener or create the profile folder, the driver
@@ -242,7 +243,7 @@ Known limits:
 
 - The page reads the settings file, so it says what the next start does. If Chrome then fails to start,
   the driver reports a connection error, and the page still shows the state from the settings.
-- A driver that loses its connection gets a new browser when it connects again, without the old tabs.
+- On reconnect, a Guard-started browser starts with a new profile, without the old tabs.
 - Driver tools that change the browser itself, such as clipboard access or a Lighthouse audit, can be
   held even after you allow the call.
 - Going back to a page the browser kept in memory, or a page that replaces itself with inline data, is
@@ -309,6 +310,25 @@ Each message names the Guard home it checked, and its `hol-guard daemon` command
 
 Playwright MCP can also be connected without a link from **Connect a driver** under **Browser
 sessions** in the Browser area. Other drivers need the link from this command.
+
+After you confirm, the connect page lists what Guard changed under **What Guard changed**: the settings
+file and the entry, the copy of the earlier file, and the driver version Guard recorded.
+
+If the AI tool was not restarted after connect, it still runs the server it had before. Guard finds
+it, keeps asking about its browser calls, and says "Restart <tool> to finish connecting" in the Browser
+area and in the text the agent gets back.
+
+### Check a connection
+
+```bash
+hol-guard browser doctor
+```
+
+For each AI tool with a browser driver entry, the command checks that the entry starts the driver,
+pins an exact version, runs with `--isolated`, that Guard's hooks are installed in the tool, that the
+tool was restarted after connect, and that Guard's approval center is running. Each failed check
+prints the fix under it, and the command exits 1. `--harness claude-code|codex|cursor` checks one AI
+tool, and `--json` prints the checks as JSON. The command only reads.
 
 The entry Guard adds runs with `--isolated`: the agent gets its own browser with an empty, temporary
 profile and does not see your signed-in Chrome tabs, cookies or saved logins. Guard does not change a

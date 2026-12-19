@@ -94,6 +94,45 @@ pub(crate) fn dispatch(
         crate::guard_store_egress_session::METHOD => {
             crate::guard_store_egress_session::open(connection, guard_home, args, owner)
         }
+        crate::guard_store_effect_ops::LIST_METHOD => {
+            crate::guard_store_effect_ops::list(connection)
+        }
+        crate::guard_store_effect_ops::DECISIONS_METHOD => {
+            crate::guard_store_effect_ops::decisions(connection)
+        }
+        crate::guard_store_effect_ops::REMOVE_METHOD => {
+            crate::guard_store_effect_ops::remove(connection, args)
+        }
+        crate::guard_store_effect_ops::ANSWER_METHOD => {
+            crate::guard_store_effect_ops::answer(connection, guard_home, args)
+        }
+        crate::guard_store_effect_presence::CHALLENGE_METHOD => {
+            crate::guard_store_effect_presence::challenge(connection, args)
+        }
+        crate::guard_store_mission_grants::CHALLENGE_METHOD => {
+            crate::guard_store_mission_grants::challenge(connection, args)
+        }
+        crate::guard_store_mission_grants::ISSUE_METHOD => {
+            crate::guard_store_mission_grants::issue(connection, guard_home, args)
+        }
+        crate::guard_store_mission_grants::LIST_METHOD => {
+            crate::guard_store_mission_grants::list(connection)
+        }
+        crate::guard_store_mission_grants::REVOKE_METHOD => {
+            crate::guard_store_mission_grants::revoke(connection, guard_home, args)
+        }
+        crate::guard_store_presence_ops::ENROLL_CHALLENGE_METHOD => {
+            crate::guard_store_presence_ops::enroll_challenge(connection, args)
+        }
+        crate::guard_store_presence_ops::ENROLL_METHOD => {
+            crate::guard_store_presence_ops::enroll(connection, args)
+        }
+        crate::guard_store_presence_ops::DEVICES_METHOD => {
+            crate::guard_store_presence_ops::devices(connection)
+        }
+        crate::guard_store_presence_ops::REVOKE_METHOD => {
+            crate::guard_store_presence_ops::revoke(connection, args)
+        }
         "upsert_policy" => upsert_policy(connection, args),
         "clear_policy_decisions" => clear_policy_decisions(connection, args),
         "import_policy_rows" => policy_import::import_policy_rows(connection, args),
@@ -180,6 +219,7 @@ pub(crate) fn dispatch(
         }
         "record_command_activity" => activity::record_command_activity(connection, args),
         "probe_command_activity_persistence" => activity::probe_persistence(connection, args),
+        "probe_command_activity_repair" => activity::probe_repair(connection, args),
         "transition_command_activity" => lifecycle::transition(connection, args),
         "record_command_activity_persistence_failure" => {
             lifecycle::persistence_failure(connection, args)

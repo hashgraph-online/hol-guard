@@ -23,6 +23,7 @@ from .marketplace_support import (
     marketplace_label,
     validate_marketplace_path_requirements,
 )
+from .mcp_oauth_fields import https_metadata_url
 from .mcp_oauth_metadata import probe_remote_authorization_metadata
 from .mcp_registry_verification import verify_registry_manifest
 from .mcp_remote_verification import check_mcp_http
@@ -36,6 +37,7 @@ from .trust_helpers import has_required_skill_frontmatter
 from .verification_case import RuntimeTrace as RuntimeTrace
 from .verification_case import VerificationCase
 from .verification_case import VerificationResult as VerificationResult
+from .verification_payload import build_verification_payload as build_verification_payload
 
 MARKDOWN_LINK_RE = re.compile(r"\[[^]]+\]\(([^)]+)\)")
 INTERFACE_REQUIRED_FIELDS = (
@@ -45,78 +47,6 @@ INTERFACE_REQUIRED_FIELDS = (
     "category",
 )
 MAX_VALIDATED_HTTPS_ADDRESSES = 8
-
-
-def build_verification_payload(result: VerificationResult) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "verify_pass": result.verify_pass,
-        "workspace": result.workspace,
-        "scope": result.scope,
-        "cases": [
-            {
-                "component": case.component,
-                "name": case.name,
-                "passed": case.passed,
-                "message": case.message,
-                "classification": case.classification,
-            }
-            for case in result.cases
-        ],
-        "traces": [
-            {
-                "component": trace.component,
-                "name": trace.name,
-                "command": list(trace.command),
-                "returncode": trace.returncode,
-                "stdout": trace.stdout,
-                "stderr": trace.stderr,
-                **(
-                    {"capturedStdoutBytes": trace.captured_stdout_bytes}
-                    if trace.captured_stdout_bytes is not None
-                    else {}
-                ),
-                **(
-                    {"capturedStderrBytes": trace.captured_stderr_bytes}
-                    if trace.captured_stderr_bytes is not None
-                    else {}
-                ),
-                "timed_out": trace.timed_out,
-                "protocolVersion": trace.protocol_version,
-                "transport": trace.transport,
-                "capabilities": list(trace.capabilities),
-                "evidenceHash": trace.evidence_hash,
-                **({"skillManifestSha256": trace.skill_manifest_sha256} if trace.skill_manifest_sha256 else {}),
-                **({"toolInventorySha256": trace.tool_inventory_sha256} if trace.tool_inventory_sha256 else {}),
-                "redacted": trace.redacted,
-                "evidenceType": trace.evidence_type,
-                **({"discoveryComplete": trace.discovery_complete} if trace.discovery_complete is not None else {}),
-                **({"rateLimit": trace.remote_rate_limit.to_payload()} if trace.remote_rate_limit else {}),
-            }
-            for trace in result.traces
-        ],
-    }
-    if result.scope == "repository":
-        payload["repository"] = {
-            "marketplaceFile": result.marketplace_file,
-            "localPluginCount": len(result.plugin_results),
-        }
-        payload["plugins"] = [
-            {
-                "name": plugin.plugin_name,
-                "workspace": plugin.workspace,
-                "verify_pass": plugin.verify_pass,
-            }
-            for plugin in result.plugin_results
-        ]
-        payload["skippedTargets"] = [
-            {
-                "name": skipped.name,
-                "reason": skipped.reason,
-                "sourcePath": skipped.source_path,
-            }
-            for skipped in result.skipped_targets
-        ]
-    return payload
 
 
 def _read_json(plugin_dir: Path, path: Path) -> dict[str, object] | list[object] | None:
@@ -387,7 +317,10 @@ def _check_marketplace(plugin_dir: Path) -> list[VerificationCase]:
 
 def _is_public_address(value: str) -> bool:
     try:
-        return ipaddress.ip_address(value).is_global
+        address = ipaddress.ip_address(value)
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+            address = address.ipv4_mapped
+        return address.is_global and not address.is_multicast
     except ValueError:
         return False
 
@@ -414,6 +347,8 @@ def _validate_remote_url(
     except ValueError:
         return parsed, "Remote MCP URL contains an invalid port", ()
 
+    if https_metadata_url(url.partition("#")[0]) is None:
+        return parsed, "Remote MCP URL is malformed", ()
     normalized_host = hostname.rstrip(".").lower()
     if normalized_host == "localhost" or normalized_host.endswith((".localhost", ".local")):
         return parsed, "Remote MCP URL targets a local hostname", ()
@@ -422,7 +357,7 @@ def _validate_remote_url(
     except ValueError:
         literal_address = None
     if literal_address is not None:
-        if not literal_address.is_global:
+        if not _is_public_address(normalized_host):
             return parsed, "Remote MCP URL targets a non-public address", ()
         return parsed, None, (str(literal_address),)
     if not resolve_dns:
@@ -559,7 +494,7 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
                 "skills",
                 "skills directory",
                 False,
-                'Skills path must stay within the plugin and start with "./"',
+                'Skills path must start with "./", name a directory inside the plugin, and contain no ".."',
                 "schema",
             )
         ]
@@ -841,12 +776,24 @@ def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> Veri
     )
 
 
+def verify_mcp_endpoint(plugin_dir: Path, url: str, version: str) -> VerificationResult:
+    from .mcp_http_discovery import verify_selected_endpoint
+
+    payload = _read_json(plugin_dir, plugin_dir / ".mcp.json")
+    return verify_selected_endpoint(plugin_dir, payload, url, version, _validate_remote_url)
+
+
 def verify_mcp_skill(
-    plugin_dir: Path, server_name: str, skill_uri: str, *, expected_manifest: str | None = None
+    plugin_dir: Path,
+    server_name: str,
+    skill_uri: str,
+    *,
+    expected_manifest: str | None = None,
+    expected_origin: str | None = None,
 ) -> VerificationResult:
     """Check one explicitly selected skill without contacting other configured servers."""
     payload = _read_json(plugin_dir, plugin_dir / ".mcp.json")
-    return verify_selected_skill(plugin_dir, payload, server_name, skill_uri, expected_manifest)
+    return verify_selected_skill(plugin_dir, payload, server_name, skill_uri, expected_manifest, expected_origin)
 
 
 def verify_plugin(plugin_dir: str | Path, *, online: bool = False, behavior: bool = False) -> VerificationResult:

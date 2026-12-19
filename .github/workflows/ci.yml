@@ -1251,7 +1251,9 @@ jobs:
             '{schema:"guard.command-extension-build.v1",sources:$source,mcp_sources:[],trust:$trust[0],base:"packaged",validation_base:{catalog:$built[0].catalog,programs:[]}}' \
             > "$work/source-build.json"
           "$compiler" compile < "$work/source-build.json" > "$work/source-compiled.json"
-          HOL_GUARD_BUNDLE_SOURCE_SHA="$SOURCE_SHA" uv build --wheel --out-dir "$work/pure"
+          HOL_GUARD_BUNDLE_ASSET_OUTPUT="$PWD/dashboard-integration-wheel/release-assets" \
+            HOL_GUARD_BUNDLE_SOURCE_SHA="$SOURCE_SHA" uv build --wheel --out-dir "$work/pure"
+          test -n "$(find dashboard-integration-wheel/release-assets -type f -print -quit)"
           uv run --no-sync python scripts/build_native_hol_guard_wheel.py \
             --wheel "$work/pure/hol_guard-${VERSION}-py3-none-any.whl" \
             --runtime "$runtime" \
@@ -1264,12 +1266,123 @@ jobs:
             --implementation-digest "$(jq -r '.implementation_digest' "$work/source-compiled.json")" \
             --base-program-digest "$(jq -r '.base_program_digest' "$work/source-compiled.json")"
           test "$(find dashboard-integration-wheel -maxdepth 1 -name 'hol_guard-*.whl' | wc -l)" -eq 1
+          mkdir -p dashboard-integration-wheel/pure
+          cp "$work/pure/hol_guard-${VERSION}-py3-none-any.whl" dashboard-integration-wheel/pure/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: dashboard-integration-wheel
-          path: dashboard-integration-wheel/hol_guard-*.whl
+          path: |
+            dashboard-integration-wheel/hol_guard-*.whl
+            dashboard-integration-wheel/release-assets/**
           if-no-files-found: error
           retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dashboard-integration-universal-wheel
+          path: dashboard-integration-wheel/pure/hol_guard-*-py3-none-any.whl
+          if-no-files-found: error
+          retention-days: 1
+
+  linux-installed-discovery:
+    # Match native and universal discovery on the same-checkout wheels.
+    needs: [plan, dashboard-integration-wheel]
+    if: >-
+      !cancelled() &&
+      needs.dashboard-integration-wheel.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: "0.9.26"
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dashboard-integration-wheel
+          path: ${{ runner.temp }}/dashboard-integration-wheel
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dashboard-integration-universal-wheel
+          path: ${{ runner.temp }}/dashboard-integration-wheel/pure
+      - name: Install the wheel into an isolated interpreter
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/guard-venv"
+          # Any 3.12 patch release; this uv predates CI_PYTHON_VERSION.
+          uv venv --python 3.12 "$venv"
+          uv pip install --python "$venv/bin/python" "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
+          PYTHONPATH= "$venv/bin/python" -c 'import pathlib, codex_plugin_scanner as p; native = pathlib.Path(p.__file__).parent / "_native"; assert (native / "runtime-manifest.json").is_file(), native'
+          echo "DASHBOARD_E2E_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
+          # The wheel carries its own runtime. Force mode fails the run on a
+          # degraded native route instead of quietly testing a weaker one.
+          echo "HOL_GUARD_NATIVE=force" >> "$GITHUB_ENV"
+      - name: Check installed CLI discovery, snapshot replay, and universal MCP compatibility
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          script="$GITHUB_WORKSPACE/scripts/ci/verify_extension_builder_install.py"
+          wheels="$RUNNER_TEMP/dashboard-integration-wheel"
+          evidence="$RUNNER_TEMP/guard-extension-discovery-install.json"
+          "$DASHBOARD_E2E_PYTHON" -I "$script" --python "$DASHBOARD_E2E_PYTHON" \
+            --wheel "$wheels"/hol_guard-*.whl --discovery-only --output "$evidence"
+          universal="$RUNNER_TEMP/guard-universal-venv"
+          uv venv --python "$DASHBOARD_E2E_PYTHON" "$universal"
+          uv pip install --python "$universal/bin/python" "$wheels"/pure/hol_guard-*-py3-none-any.whl
+          "$universal/bin/python" -I "$script" --python "$universal/bin/python" \
+            --wheel "$wheels"/pure/hol_guard-*-py3-none-any.whl \
+            --universal-discovery-baseline "$evidence" \
+            --output "$RUNNER_TEMP/guard-extension-discovery-universal-install.json"
+
+  linux-installed-doctor-reliability:
+    # Isolate the installed reliability report smoke from the browser budget.
+    needs: [plan, dashboard-integration-wheel]
+    if: >-
+      !cancelled() &&
+      needs.dashboard-integration-wheel.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: "0.9.26"
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dashboard-integration-wheel
+          path: ${{ runner.temp }}/dashboard-integration-wheel
+      - name: Install the wheel into an isolated interpreter
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/guard-venv"
+          # Any 3.12 patch release; this uv predates CI_PYTHON_VERSION.
+          uv venv --python 3.12 "$venv"
+          uv pip install --python "$venv/bin/python" "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
+          PYTHONPATH= "$venv/bin/python" -c 'import pathlib, codex_plugin_scanner as p; native = pathlib.Path(p.__file__).parent / "_native"; assert (native / "runtime-manifest.json").is_file(), native'
+          echo "DASHBOARD_E2E_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
+          # The wheel carries its own runtime. Force mode fails the run on a
+          # degraded native route instead of quietly testing a weaker one.
+          echo "HOL_GUARD_NATIVE=force" >> "$GITHUB_ENV"
+      - name: Check installed doctor reliability
+        working-directory: ${{ runner.temp }}
+        env:
+          HOL_GUARD_NATIVE: auto
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: >-
+          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_doctor_reliability.py"
+          "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
 
   dashboard-integration:
     # Drives the committed dashboard bundle against a real, seeded Guard daemon
@@ -1322,6 +1435,22 @@ jobs:
           HOL_GUARD_NATIVE: auto
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
         run: '"$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_extensions_inventory.py"'
+      - name: Check installed native extension listing
+        working-directory: ${{ runner.temp }}
+        run: >-
+          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/verify_extension_builder_install.py"
+          --python "$DASHBOARD_E2E_PYTHON"
+          --wheel "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
+          --listing-only
+          --output "$RUNNER_TEMP/guard-extension-listing-install.json"
+      - name: Check installed native app setup preview
+        working-directory: ${{ runner.temp }}
+        env:
+          HOL_GUARD_NATIVE: auto
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: >-
+          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_setup_preview.py"
+          "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
       - name: Check installed ABOM export
         working-directory: ${{ runner.temp }}
         env:
@@ -1378,15 +1507,6 @@ jobs:
               sed -E 's/#[^ "'\'')]*//g' "$file"
               echo "::endgroup::"
             done
-      - name: Check installed doctor reliability
-        working-directory: ${{ runner.temp }}
-        env:
-          HOL_GUARD_NATIVE: auto
-          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
-        run: >-
-          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_doctor_reliability.py"
-          "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
-
   gauntlet-scripted:
     # Every Gauntlet case its own shell commands describe, issued unchanged
     # through the installed Claude Code hooks by a scripted stand-in with no
@@ -1425,6 +1545,7 @@ jobs:
           uv pip install --python "$venv/bin/python" "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
           PYTHONPATH= "$venv/bin/python" -c 'import pathlib, codex_plugin_scanner as p; native = pathlib.Path(p.__file__).parent / "_native"; assert (native / "runtime-manifest.json").is_file(), native'
           echo "GAUNTLET_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
+          echo "GUARD_GAUNTLET_RELEASE_ASSETS=$RUNNER_TEMP/dashboard-integration-wheel/release-assets" >> "$GITHUB_ENV"
           echo "$venv/bin" >> "$GITHUB_PATH"
       - name: Provision bubblewrap so contained commands run in the Linux box
         uses: ./.github/actions/setup-bubblewrap
@@ -1486,6 +1607,52 @@ jobs:
       - uses: ./.github/actions/ci-job-cross-platform
         with:
           python-version: ${{ matrix.python-version }}
+
+  windows-installed-discovery:
+    # Use the same wheel as Windows Pi recovery. Isolate adapter families so
+    # sequential packaging work cannot consume each other's probe deadlines.
+    needs: [plan, cross-platform]
+    if: >-
+      !cancelled() &&
+      needs.cross-platform.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        discovery-shard: [cli-help, click, oclif-colon, oclif-space, mcp, large]
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: "0.9.26"
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: windows-installed-discovery-wheel
+          path: ${{ runner.temp }}/windows-installed-discovery-wheel
+      - name: Check installed Windows discovery and replay
+        shell: pwsh
+        env:
+          DISCOVERY_SHARD: ${{ matrix.discovery-shard }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $venv = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-venv"
+          uv venv --python 3.12 $venv
+          $python = Join-Path $venv "Scripts/python.exe"
+          uv pip install --python $python $wheels[0].FullName
+          & $python -I scripts/ci/verify_extension_builder_install.py --python $python --wheel $wheels[0].FullName `
+            --discovery-only --discovery-shard $env:DISCOVERY_SHARD `
+            --output (Join-Path $env:RUNNER_TEMP "hol-guard-extension-discovery-install.json")
+
 
   windows-native-runtime:
     concurrency:
@@ -1611,20 +1778,14 @@ jobs:
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
     runs-on: macos-latest
-    # Use the three allocated CPU cores while retaining twelve runners and
-    # the full gate catalog. The catalog keeps growing: the slowest shards
-    # now spend around 430 seconds in pytest alone, so checkout and setup push
-    # them past an eight-minute limit and GitHub cancels them after their
-    # cases have already passed. Twelve minutes restores the headroom without
-    # a wider macOS fan-out, which the runner pool cannot spare. Slow macOS
-    # runners have since pushed a full shard's pytest run to about 690
-    # seconds, so twelve minutes cancels shards whose cases all passed; each
-    # shard now gets eighteen.
+    # With 87,785 cases, shards of 7,316 timed out before pytest could
+    # report failures. Split each in half and retain the runner cap.
     timeout-minutes: 18
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
-        shard-index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        shard-index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1634,7 +1795,7 @@ jobs:
           python-version: "3.12"
           suite: gates
           shard-index: ${{ matrix.shard-index }}
-          shard-count: 12
+          shard-count: 24
 
   # Shadow aggregate: reports the merged required-result contract. In shadow mode
   # it needs the full required set and evaluates the planner's lane choice so the
@@ -1644,7 +1805,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, gauntlet-scripted, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, gauntlet-scripted, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -1683,22 +1844,24 @@ jobs:
           platform_providers = ["native-runtime-test-archive", "native-workspace",
                                 "native-command-evaluators", "native-offline-previous",
                                 "native-offline-upgrade", "native-gates", "coverage", "dashboard",
-                                "dashboard-integration-wheel", "dashboard-integration", "gauntlet-scripted", "compatibility",
+                                "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability",
+                                "gauntlet-scripted", "compatibility",
                                 "scheduling-sensitive", "cisco-full", "pi-exact-continuation",
-                                "cross-platform", "windows-native-runtime",
+                                "cross-platform", "windows-native-runtime", "windows-installed-discovery",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
           contract_optional_providers = ["python-focused", "coverage", "native-runtime-test-archive", "native-workspace",
                                         "native-command-evaluators", "native-offline-previous",
                                         "native-offline-upgrade", "scheduling-sensitive", "compatibility",
                                         "pi-exact-continuation",
-                                        "dashboard", "dashboard-integration-wheel", "dashboard-integration",
+                                        "dashboard", "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability",
                                         "gauntlet-scripted", "cisco-full"]
           # Lane-gated required set: skipped is acceptable only on a data-only
           # plan; failure/cancelled always fails.
           required = ["python-focused","coverage","ci-contract-tests","compatibility","scheduling-sensitive",
-                      "dashboard","dashboard-integration-wheel","dashboard-integration","gauntlet-scripted","cisco-full","pi-exact-continuation","cross-platform",
-                      "windows-native-runtime","windows-shim-admin","windows-packaged-daemon",
+                      "dashboard","dashboard-integration-wheel","dashboard-integration", "linux-installed-discovery","linux-installed-doctor-reliability",
+                      "gauntlet-scripted","cisco-full","pi-exact-continuation","cross-platform",
+                      "windows-native-runtime","windows-installed-discovery","windows-shim-admin","windows-packaged-daemon",
                       "macos-native-runtime","macos-skill-identity","macos-gates"]
           providers = always_on + data_only_providers + required
           missing = [j for j in providers if j not in needs]

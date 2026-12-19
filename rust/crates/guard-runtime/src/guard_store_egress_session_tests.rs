@@ -152,6 +152,37 @@ fn a_newly_protected_branch_rebuilds_the_session() {
 }
 
 #[test]
+fn turning_unattended_on_or_off_rebuilds_the_session() {
+    let guard_home = temp_home("egress-unattended");
+    let workspace = guard_home.join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    turn_on(&guard_home, "omp", Profile::Standard);
+    let open = || {
+        open_session(
+            &guard_home,
+            &Args(&args("omp", "a", &workspace, &guard_home)),
+        )
+        .unwrap()
+    };
+    let attended = open();
+    assert_eq!(attended["proxy_url"], open()["proxy_url"]);
+    let harnesses: BTreeSet<String> = ["omp".to_owned()].into_iter().collect();
+    let write = |unattended: bool| {
+        let gate = gate::Gate::new(harnesses.clone(), Profile::Standard, BTreeSet::new())
+            .unwrap()
+            .with_unattended(unattended);
+        gate::write(&guard_home, &gate).unwrap();
+    };
+    // The releaser holds the flag, so each change opens a new session.
+    write(true);
+    let unattended = open();
+    assert_ne!(attended["proxy_url"], unattended["proxy_url"]);
+    assert_eq!(unattended["proxy_url"], open()["proxy_url"]);
+    write(false);
+    assert_ne!(unattended["proxy_url"], open()["proxy_url"]);
+}
+
+#[test]
 fn session_keys_do_not_collide_across_name_boundaries() {
     assert_ne!(session_key("ab", "c", "/w"), session_key("a", "bc", "/w"));
     assert_eq!(session_key("a", "b", "/w"), session_key("a", "b", "/w"));
@@ -202,4 +233,119 @@ fn a_local_remote_outside_the_workspace_is_named_in_the_outbox() {
     let id = remotes[0]["id"].as_str().unwrap();
     assert_eq!(id.len(), 32);
     assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
+}
+
+#[test]
+fn a_stored_effect_policy_rebuilds_the_session_and_a_bad_one_opens_none() {
+    let guard_home = temp_home("egress-effect-policy");
+    let workspace = guard_home.join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    turn_on(&guard_home, "omp", Profile::Standard);
+    let open = || {
+        open_session(
+            &guard_home,
+            &Args(&args("omp", "a", &workspace, &guard_home)),
+        )
+        .unwrap()
+    };
+    let first = open();
+    assert_eq!(first["enabled"], json!(true));
+    let policy = guard_contracts::EffectPolicyV1 {
+        schema_version: guard_contracts::EffectPolicySchemaVersion::V1,
+        id: "local.no-web-reads".to_owned(),
+        source: guard_contracts::EffectPolicySource::Local,
+        rules: vec![guard_contracts::EffectPolicyRuleV1 {
+            id: "deny-web-reads".to_owned(),
+            classes: vec!["web.read.bounded".to_owned()],
+            target_digests: None,
+            outcome: guard_contracts::EffectPolicyOutcome::Denied,
+        }],
+    };
+    effect_policy_file::write(
+        &guard_home,
+        &effect_policy_file::EffectPolicies::new(vec![policy]),
+    )
+    .unwrap();
+    // The old session holds the old rules, so it is not reused.
+    let governed = open();
+    assert_eq!(governed["enabled"], json!(true));
+    assert_ne!(first["proxy_url"], governed["proxy_url"]);
+    assert_eq!(governed["proxy_url"], open()["proxy_url"]);
+    // A policy file that does not load opens no broker, so the box keeps
+    // its deny-everything network instead of losing the rules.
+    std::fs::write(effect_policy_file::effect_policy_path(&guard_home), b"{").unwrap();
+    assert_eq!(open(), json!({"enabled": false}));
+}
+
+#[test]
+fn a_strict_run_still_rewrites_ssh_remotes_without_lending() {
+    let guard_home = temp_home("egress-strict-ssh");
+    let workspace = guard_home.join("work");
+    let git = workspace.join(".git");
+    std::fs::create_dir_all(git.join("objects")).unwrap();
+    std::fs::create_dir_all(git.join("refs/heads")).unwrap();
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(
+        git.join("config"),
+        "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\
+         [remote \"origin\"]\n\turl = git@github.com:example-org/public-repo.git\n",
+    )
+    .unwrap();
+    let harnesses: BTreeSet<String> = ["omp".to_owned()].into_iter().collect();
+    let gate = gate::Gate::new(harnesses, Profile::Strict, BTreeSet::new())
+        .unwrap()
+        .with_credentials([CredentialFamilyV1::GitHttps].into_iter().collect());
+    gate::write(&guard_home, &gate).unwrap();
+    let reply = open_session(
+        &guard_home,
+        &Args(&args("omp", "strict-ssh", &workspace, &guard_home)),
+    )
+    .unwrap();
+    assert_eq!(reply["enabled"], json!(true));
+    assert!(
+        !reply["git_ssh_hosts"].as_array().unwrap().is_empty(),
+        "{reply}"
+    );
+}
+
+#[test]
+fn a_changed_default_region_rebuilds_the_session() {
+    let guard_home = temp_home("egress-region");
+    let workspace = guard_home.join("work");
+    std::fs::create_dir_all(guard_home.join(".aws")).unwrap();
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::write(
+        guard_home.join(".aws/credentials"),
+        "[default]\naws_access_key_id = GUARDTESTKEYID0001\naws_secret_access_key = synthetic-secret-value\n",
+    )
+    .unwrap();
+    let region = |name: &str| {
+        std::fs::write(
+            guard_home.join(".aws/config"),
+            format!("[default]\nregion = {name}\n"),
+        )
+        .unwrap();
+    };
+    region("eu-west-2");
+    let harnesses: BTreeSet<String> = ["omp".to_owned()].into_iter().collect();
+    let families: BTreeSet<CredentialFamilyV1> =
+        [CredentialFamilyV1::CloudCli].into_iter().collect();
+    let gate = gate::Gate::new(harnesses, Profile::Standard, BTreeSet::new())
+        .unwrap()
+        .with_credentials(families);
+    gate::write(&guard_home, &gate).unwrap();
+    let open = || {
+        open_session(
+            &guard_home,
+            &Args(&args("omp", "a", &workspace, &guard_home)),
+        )
+        .unwrap()
+    };
+    let first = open();
+    assert_eq!(first["cloud_region"], "eu-west-2");
+    assert_eq!(first["proxy_url"], open()["proxy_url"]);
+    region("ap-south-1");
+    let moved = open();
+    assert_eq!(moved["cloud_region"], "ap-south-1");
+    assert_ne!(first["proxy_url"], moved["proxy_url"]);
 }

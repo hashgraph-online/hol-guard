@@ -100,10 +100,13 @@ def select_review_pause(
             ),
             deadline=deadline,
             select_without_spend=not claim_saved_approval and not expired,
+            select_expired_retry=expired,
         )
     if isinstance(preview, PauseSelection):
         if preview.disposition == "expired":
             raise TimeoutError("Native approval review deadline expired")
+        if expired and claimed_saved_allow_hash is None:
+            return preview
         if preview.disposition != "reuse" or (claimed_saved_allow_hash is not None and preview.reuse != "pending"):
             require_review_time(deadline)
         return preview

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openNetwork, selection, confirmation, intent_id, runtimeId, uaid } from "./network-enrollment-fixtures";
+import { mockConsent, openNetwork, profileRetries, switchTabs, selection, confirmation, intent_id, runtimeId, uaid } from "./network-enrollment-fixtures";
 import { freeStateSnapshot } from "./fixture-states";
 
 const scope = "a".repeat(64);
@@ -34,7 +34,7 @@ test("similar work profiles stay distinct without publishing their identifiers",
 test("leaving during a work name lookup keeps the typed draft and ignores late results", async ({ page }) => {
   const { openTab, calls } = await openNetwork(page);
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   const name = panel.getByLabel("Agent name", { exact: true });
   await name.fill("Draft");
   await page.route("**/broker/pair", async route => {
@@ -59,7 +59,7 @@ for (const away of [true, false]) test(`work names resume after consent only in 
     return route.fulfill({ json: { account, scope, profiles: [profile] } });
   });
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel("Agent name", { exact: true }).fill("Draft");
   await panel.getByRole("button", { name: "Use my work name" }).click();
   await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("");
@@ -97,14 +97,19 @@ for (const change of ["renamed", "unlinked", "replaced", "unavailable", "workspa
       expires_at: new Date(Date.now() + 60000).toISOString(), registration_fee_credits: 7,
     } }));
     await openTab("Agents");
-    const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+    const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
     await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
-    await panel.getByLabel("Network for registration").selectOption(selection.network_id);
+    await panel.getByLabel("Cluster for registration").selectOption(selection.network_id);
     await panel.getByRole("button", { name: "Use my work name" }).click();
     await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("River");
     await panel.getByRole("button", { name: "Get registration quote" }).click();
     await expect(panel.getByText(/publish “River”/)).toBeVisible();
     confirming = true;
+    await page.route("**/broker/pair", route => route.fulfill({ status: 503, json: { error: "broker_unavailable" } }), { times: 1 });
+    await panel.getByRole("button", { name: "Register for 7 credits" }).click();
+    await expect(panel.getByRole("alert")).toContainText("Clusters service is unavailable");
+    await expect(panel.getByText(/publish “River”/)).toBeVisible();
+    expect(calls).toEqual([]);
     await panel.getByRole("button", { name: "Register for 7 credits" }).click();
     await expect(panel.getByRole("alert")).toContainText("Choose your work name again");
     await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("");
@@ -129,9 +134,9 @@ test("work names stay private until a matching registration preview is confirmed
       registration_fee_credits: 7 } });
   });
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption(selection.network_id);
+  await panel.getByLabel("Cluster for registration").selectOption(selection.network_id);
   const name = panel.getByLabel("Agent name", { exact: true });
   const choose = panel.getByRole("button", { name: "Use my work name" });
   await choose.click();
@@ -172,157 +177,6 @@ test("work names stay private until a matching registration preview is confirmed
   await expect(name).toHaveValue("");
 });
 
-test("a second computer compares a code before the first one allows private profile access", async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 800 });
-  await openNetwork(page, "manual");
-  const requestId = "aabbccdd-1234-4555-a666-778899001122";
-  const expiresAt = new Date(Date.now() + 240000).toISOString();
-  const device = "12345678-1010-4444-8888-aabbccddeeff";
-  let first = false, approved = false, removed = false;
-  await page.route("**/broker/pair", route => {
-    const input = route.request().postDataJSON();
-    const reply = (body: object) => route.fulfill({ json: { scope, account, ...body } });
-    if (input.action === "list") return reply({ profiles: [{ ...profile, thisDevice: first || approved }] });
-    expect(input.scope).toBe(scope);
-    expect(input.profile_id).toBe(profile.id);
-    if (input.action === "request_device") return reply({ requestId, expiresAt });
-    if (input.action === "review_devices") return reply({
-      devices: [{ id: profile.id, current: true }, ...(approved ? [{ id: device, current: false }] : [])],
-      pending: approved || removed ? [] : [{ requestId, expiresAt }],
-    });
-    if (input.action === "approve_device") {
-      expect(input.request_id).toBe(requestId);
-      approved = true;
-    } else {
-      expect(input.action).toBe("remove_device");
-      expect(input.device_id).toBe(device);
-      removed = true;
-      approved = false;
-    }
-    return reply({ updated: true });
-  });
-  const panel = page.getByRole("region", { name: "Device profiles" });
-  const button = (name: string) => panel.getByRole("button", { name, exact: true });
-  await button("Set up or manage profiles").click();
-  await button("Use River here").press("Enter");
-  await expect(panel.getByText("AABB CCDD 1234")).toBeVisible();
-  await button("Close profiles").click();
-  first = true;
-  await button("Set up or manage profiles").click();
-  await button("Devices for River").press("Enter");
-  await expect(panel.getByText("AABB CCDD 1234")).toBeVisible();
-  await expect(button("Allow device")).toBeDisabled();
-  await panel.getByLabel("The codes match").check();
-  await button("Allow device").press("Enter");
-  await button("Unlink device").click();
-  expect(removed).toBe(false);
-  await button("Confirm unlink").click();
-  await expect(button("Unlink device")).toHaveCount(0);
-  expect(removed).toBe(true);
-});
-
-test("an expired request cannot be approved and refresh clears the comparison", async ({ page }) => {
-  await openNetwork(page, "manual");
-  const current = { id: profile.id, current: true };
-  const item = { requestId: "11223344-5566-4777-8888-999900001111", expiresAt: new Date(Date.now() + 180000).toISOString() };
-  const writes: string[] = [];
-  let expired = false;
-  await page.route("**/broker/pair", route => {
-    const { action } = route.request().postDataJSON();
-    if (action === "list") return route.fulfill({ json: { account, scope, profiles: [profile] } });
-    if (action !== "review_devices") writes.push(action);
-    return route.fulfill({ json: { account, scope, devices: [current],
-      pending: [expired ? { ...item, expiresAt: new Date(0).toISOString() } : item] } });
-  });
-  const panel = page.getByRole("region", { name: "Device profiles" });
-  const button = (name: string) => panel.getByRole("button", { name, exact: true });
-  await button("Set up or manage profiles").click();
-  await button("Devices for River").click();
-  await panel.getByLabel("The codes match").check();
-  await expect(button("Allow device")).toBeEnabled();
-  await button("Refresh devices").click();
-  await expect(panel.getByLabel("The codes match")).not.toBeChecked();
-  expired = true;
-  await button("Refresh devices").click();
-  await expect(panel.getByText("Expired", { exact: true })).toBeVisible();
-  await expect(button("Allow device")).toHaveCount(0);
-  await expect(button("Unlink device")).toHaveCount(0);
-  expect(writes).toEqual([]);
-});
-
-test("first device and additional profiles require neither a run nor a registration", async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 800 });
-  const { calls } = await openNetwork(page, "manual");
-  await page.route("**/agent-network/status", route => route.fulfill({ json: {
-    enabled: true, networks: 0, local_networks: [], enrollment_auth: "cloud_dpop_v1",
-  } }));
-  await page.route("**/v1/swarm", route => route.abort());
-  const actions: string[] = [];
-  const profiles: typeof profile[] = [];
-  await page.route("**/broker/pair", async route => {
-    const input = route.request().postDataJSON();
-    actions.push(input.action);
-    expect(input.profile_version).toBe(1);
-    if (input.action !== "list") expect(input.scope).toBe(scope);
-    if (input.action === "setup") {
-      expect(input).toEqual({ action: "setup", name: "River", profile_version: 1, scope });
-      profiles.push({ ...profile });
-      return route.abort();
-    }
-    if (input.action === "create") {
-      expect(input.request_id).toMatch(/^[a-f0-9-]{36}$/);
-      profiles.push({ ...profile, name: input.name, id: input.request_id, isDefault: false });
-    }
-    if (input.action === "default") {
-      expect(input.profile_id).toBe(profiles[1].id);
-      profiles.reverse();
-      profiles.forEach((item, i) => { item.isDefault = i === 0; });
-    }
-    await route.fulfill({ json: { account, scope, profiles } });
-  });
-  await page.reload();
-  const panel = page.getByRole("region", { name: "Device profiles" });
-  await panel.getByRole("button", { name: "Set up or manage profiles" }).press("Enter");
-  await expect(panel.getByLabel("Work name")).toBeFocused();
-  await expect(panel.getByRole("button", { name: "Set up this device" })).toBeInViewport({ ratio: 1 });
-  await panel.getByLabel("Work name").fill("River");
-  await panel.getByRole("button", { name: "Set up this device" }).press("Enter");
-  await expect(panel.getByRole("alert")).toBeVisible();
-  await panel.getByRole("button", { name: "Refresh profiles" }).click();
-  await expect(panel.getByText("River")).toBeVisible();
-  await panel.getByRole("button", { name: "Add another profile" }).click();
-  await panel.getByLabel("Work name").fill("River ");
-  await expect(panel.getByRole("button", { name: "Save profile" })).toBeDisabled();
-  await expect(panel.getByRole("alert")).toContainText("already have a profile");
-  await panel.getByLabel("Work name").fill("Research");
-  await panel.getByRole("button", { name: "Save profile" }).click();
-  await panel.getByRole("button", { name: "Make Research the default" }).click();
-  await expect(panel.getByRole("button", { name: "Make River the default" })).toBeVisible();
-  expect(actions).toEqual(["list", "setup", "list", "create", "default"]);
-  expect(calls).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
-});
-
-async function mockConsent(page: Page) {
-  await page.route("**/v1/cloud/connect", async route => {
-    if (route.request().method() !== "POST") {
-      return route.fulfill({ json: { connect_required: false, connect_flow: null } });
-    }
-    expect(route.request().postDataJSON()).toEqual({ network_enrollment: true });
-    await page.evaluate(() => {
-      Object.defineProperty(document, "hidden", { configurable: true, value: true });
-      document.dispatchEvent(new Event("visibilitychange"));
-      Reflect.deleteProperty(document, "hidden");
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    return route.fulfill({ status: 202, json: { connect_required: true, connect_flow: {
-      purpose: "network_enrollment", state: "running", browser_opened: true,
-      connect_url: "https://hol.org/guard/connect", poll_after_ms: 250,
-      authorize_url: "https://hol.org/api/guard/oauth/authorize?network_enrollment=on",
-    } } });
-  });
-}
-
 async function refreshRuntime(page: Page) {
   const response = page.waitForResponse(r => new URL(r.url()).pathname === "/v1/runtime");
   await page.clock.fastForward(12_100);
@@ -352,9 +206,9 @@ for (const change of [false, true]) test(`a private invite survives first sign-i
     return route.fulfill({ json: { state: "joined", network_id: "team" } });
   });
   await page.reload();
-  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByText("Browse Clusters", { exact: true }).click();
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await button("Join a Network").press("Enter");
+  await button("Join a Cluster").press("Enter");
   await button("I already have an invite").press("Enter");
   await page.getByText("Paste text instead").click();
   const invite = {
@@ -408,17 +262,19 @@ for (const change of [false, true]) test(`a private invite survives first sign-i
   await expect(button("Set up this device")).toBeDisabled();
   await workName.fill("River");
   await button("Set up this device").press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Device connected" })).toBeFocused();
   await expect(page.getByRole("region", { name: "Device profiles" }).getByText("River", { exact: true })).toBeVisible();
   await expect(input).toHaveValue(JSON.stringify(invite));
   await expect(check).not.toBeChecked();
-  await expect(button("Join verified Network")).toBeDisabled();
+  await expect(button("Join verified Cluster")).toBeDisabled();
   expect(joins).toEqual([]);
   const list = { action: "list", profile_version: 1 };
   expect(actions).toEqual([list, list, { action: "setup", profile_version: 1, scope, name: "River" }]);
   expect(await page.evaluate(() => JSON.stringify([location.href, history.state, localStorage, sessionStorage]))).not.toContain("private-welcome");
   await check.press("Space");
-  await button("Join verified Network").press("Enter");
+  await button("Join verified Cluster").press("Enter");
   await expect.poll(() => joins).toEqual([{ ...invite, confirmed_owner_fingerprint_sha256: invite.owner_fingerprint_sha256 }]);
+  await expect(button("Swarm · Team")).toBeFocused();
   expect(calls).toEqual([]);
 });
 
@@ -438,22 +294,24 @@ test("leaving for Cloud consent resumes the preview without creating a profile",
   expect(actions).toEqual(["list", "list"]);
 });
 
-for (const retry of ["Refresh profiles", "Continue with Guard Cloud"])
-for (const changed of [false, true]) test(`${retry} rechecks a pending profile before resubmission (changed=${changed})`, async ({ page }) => {
+for (const [retry, initialError, changedError = initialError] of profileRetries)
+for (const outcome of ["unchanged", "changed", "created"]) test(`${retry} rechecks a pending profile after ${initialError} (${outcome})`, async ({ page }) => {
+  const changed = outcome === "changed";
   await openNetwork(page, "manual");
   await mockConsent(page);
   const writes: unknown[] = [];
-  await page.route("**/broker/pair", route => {
+  let hideDuringRetry = retry === "Check availability";
+  await page.route("**/broker/pair", async route => {
     const input = route.request().postDataJSON();
+    if (hideDuringRetry && input.action === "list" && writes.length) await page.evaluate(switchTabs, true);
     if (input.action === "create") {
       writes.push(input);
-      if (writes.length === 1 && retry === "Refresh profiles") {
-        return route.fulfill({ status: 503, json: { error: "network_authorization_unavailable" } });
-      }
-      if (writes.length === 1) return route.fulfill({ status: 401, json: { error: "network_consent_required" } });
+      const error = changed ? changedError : initialError;
+      if (writes.length === 1) return route.fulfill({ status: error === "network_consent_required" ? 401 : 503, json: { error } });
     }
     return route.fulfill({ json: { account, scope: writes.length && changed ? "b".repeat(64) : scope,
-      profiles: [profile, { ...profile, name: "Studio", isDefault: false, id: "2d3c00a1-0f17-4c53-b014-7c736a2ec84c" }] } });
+      profiles: [profile, { ...profile, name: writes.length && outcome === "created" ? "Planning" : "Studio",
+        isDefault: false, id: "2d3c00a1-0f17-4c53-b014-7c736a2ec84c" }] } });
   });
   const panel = page.getByRole("region", { name: "Device profiles" });
   await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
@@ -463,16 +321,32 @@ for (const changed of [false, true]) test(`${retry} rechecks a pending profile b
   const field = panel.getByLabel("Work name");
   await field.fill("Planning");
   await field.press("Enter");
+  if (retry === "Check alpha access" || retry === "Check availability") {
+    await expect(panel.getByRole("alert")).toContainText(retry === "Check availability"
+      ? "Clusters service is unavailable" : "renew access for this build");
+    await page.evaluate(switchTabs);
+    await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
+  }
   await panel.getByRole("button", { name: retry }).click();
+  if (hideDuringRetry) {
+    hideDuringRetry = false;
+    await expect(panel.getByRole("alert")).toContainText("when you return");
+    await page.evaluate(switchTabs);
+    await panel.getByRole("button", { name: "Refresh profiles" }).click({ timeout: 3000 });
+  }
   await expect(panel.getByText("River")).toBeVisible();
   expect(writes).toHaveLength(1);
-  if (changed) {
+  if (outcome === "created") {
+    await expect(panel.getByRole("status")).toContainText("already exists");
+    await expect(field).toHaveCount(0);
+    await expect(add).toBeEnabled();
+  } else if (changed) {
     await add.click();
     await expect(field).toHaveValue("");
   } else {
     await expect(field).toHaveValue("Planning");
     await field.press("Enter");
-    await expect(add).toBeVisible();
+    await expect(add).toBeEnabled();
     expect(writes).toEqual([writes[0], writes[0]]);
   }
 });
@@ -507,9 +381,9 @@ test("switching workspace clears private and public drafts under the same accoun
   await refresh();
   await page.route("**/broker/pair", route => route.fulfill({ json: { account, scope, profiles: [] } }));
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption(selection.network_id);
+  await panel.getByLabel("Cluster for registration").selectOption(selection.network_id);
   const alias = panel.getByLabel("Agent name", { exact: true });
   await alias.fill("Private design");
   await page.getByRole("button", { name: "Set up or manage profiles" }).click();

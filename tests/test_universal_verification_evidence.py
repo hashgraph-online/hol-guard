@@ -8,6 +8,7 @@ import pytest
 from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult, build_severity_counts
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.verification import RuntimeTrace, VerificationCase, VerificationResult
+from tests.release_diff_fixture import snapshot as release_snapshot
 
 TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
 
@@ -158,7 +159,9 @@ def test_universal_confidence_requires_successful_redacted_stdio_evidence(change
         assert universal["evidence"][1]["verificationPass"] is False
         receipt = universal["evidence"][1]["receipts"][0]
         assert receipt["capabilities"] == []
-        assert receipt.get("discoveryComplete") is changes.get("discovery_complete", True)
+        code = changes.get("returncode", 0)
+        assert receipt.get("exitCode") == (code if type(code) is int and -127 <= code <= 255 else None)
+        assert receipt.get("discoveryComplete") is (None if changes.get("discovery_complete", False) is None else False)
 
 
 @pytest.mark.parametrize(
@@ -330,7 +333,7 @@ def test_capability_snapshot_and_drift_are_source_bound() -> None:
     changed = build_json_payload(
         result,
         verification=verification,
-        previous_capability_snapshot={"observed": ["capability:tools"]},
+        previous_capability_snapshot=release_snapshot(["capability:tools"]),
         now=TEST_NOW,
     )["universal"]
     assert changed["drift"]["status"] == "changed"

@@ -377,6 +377,8 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
     // A browser call on Guard's own approval center is read against the call's Guard home.
     #[cfg(not(guard_source_bootstrap))]
     let _guard_home = crate::browser_guard_origin::scope_call_guard_home(context.guard_home);
+    // A fetching package runner goes to the broker only where it judges it.
+    let _broker = super::package_broker::scope(context.guard_home, harness);
     // The session is rebuilt from the execution environment; the Guard home
     // the hook reported is not part of it, so it is carried across.
     let mut context = super::PathContext {
@@ -532,6 +534,7 @@ fn evaluate_envelope(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     project_redirects: bool,
 ) -> PreToolResultV1 {
+    let caller_context = context;
     let _git_sources = super::removal_git_sources::session_scope(execution_environment);
     let _which_path = super::which_on_path::session_scope(execution_environment);
     let context = super::PathContext {
@@ -562,7 +565,45 @@ fn evaluate_envelope(
     }
     let mut signals = match extract_generic_signals(yield_payload.as_ref().unwrap_or(payload)) {
         Ok(value) => value,
-        Err(error) => return generic_error_result(harness, event, error),
+        Err(error) => {
+            // An oversized Codex patch is judged one file section at a time.
+            // It passes only when every section is a proven ordinary write.
+            let parts = (error == extract::GenericExtractionError::Bounds
+                && event == "PreToolUse"
+                && harness == "codex")
+                .then(|| super::apply_patch_split::section_payloads(payload))
+                .flatten();
+            let every_part_proven = parts.as_ref().is_some_and(|parts| {
+                parts.iter().all(|part| {
+                    super::apply_patch_split::proven(&evaluate_envelope(
+                        harness,
+                        event,
+                        part,
+                        controls,
+                        deadline,
+                        caller_context,
+                        execution_environment,
+                        project_redirects,
+                    ))
+                })
+            });
+            if !every_part_proven {
+                return generic_error_result(harness, event, error);
+            }
+            return generic_result(
+                generic_action(
+                    harness,
+                    event,
+                    PreToolActionTypeV1::FileWrite,
+                    PreToolOperationV1::Write,
+                    true,
+                    false,
+                ),
+                "allow",
+                "native_exact_safe_file_write",
+                "The Rust authority checked this patch one file at a time and proved every file it adds or updates is an ordinary file that clears sensitive-path checks.",
+            );
+        }
     };
     signals.type_cursor_mcp_source(harness, payload);
     // Oh My Pi's `read` addresses a file by `file://` URL as well as by path.
@@ -922,44 +963,27 @@ fn evaluate_envelope(
     }
 
     // `diff <(sort a.txt) b.txt` hands `diff` a pipe to read. Prove the inner
-    // commands and the command around them separately, and keep the projected
-    // answer only when every one of them settles on its own.
-    if let Some(substitution) = signals
+    // commands and the command around them separately.
+    if let Some(proven) = signals
         .command
         .as_deref()
         .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
-        .and_then(process_substitution::project)
+        .and_then(|command| {
+            process_substitution::proven(command, payload, context, |payload| {
+                evaluate_envelope(
+                    harness,
+                    event,
+                    payload,
+                    controls,
+                    deadline,
+                    context,
+                    execution_environment,
+                    project_redirects,
+                )
+            })
+        })
     {
-        let raw_text = signals.command.as_deref().unwrap_or_default();
-        let inner_reads = substitution.inner.iter().all(|inner| {
-            let inner_payload = payload_with_command(payload, raw_text, inner);
-            process_substitution::reads_only(&evaluate_envelope(
-                harness,
-                event,
-                &inner_payload,
-                controls,
-                deadline,
-                context,
-                execution_environment,
-                project_redirects,
-            ))
-        });
-        if inner_reads {
-            let projected_payload = payload_with_command(payload, raw_text, &substitution.command);
-            let projected = evaluate_envelope(
-                harness,
-                event,
-                &projected_payload,
-                controls,
-                deadline,
-                context,
-                execution_environment,
-                project_redirects,
-            );
-            if process_substitution::reads_only(&projected) {
-                return projected;
-            }
-        }
+        return proven;
     }
 
     // `cmd | tee PATH` writes the same file `cmd > PATH` writes, but the
@@ -1345,7 +1369,9 @@ fn evaluate_envelope(
         if signals.destructive_intent {
             classes.push(NativePromptRiskClassV1::DestructiveIntent);
         }
-        if signals.subprocess_intent {
+        if signals.subprocess_intent
+            || (signals.transfer_tool_named && result.reason_code == "native_prompt_review")
+        {
             classes.push(NativePromptRiskClassV1::SubprocessIntent);
         }
         if signals.guard_bypass_intent {

@@ -7,6 +7,12 @@ use crate::harness_config_names::{
 };
 use crate::host_trigger_catalog;
 
+#[path = "workspace_profile_control.rs"]
+mod control;
+use control::{guard_home_paths, served_ports};
+#[path = "workspace_profile_links.rs"]
+pub(in crate::restricted_pytest) mod links;
+
 /// Absolute names a sandboxed command must never execute; mirrors the
 /// classifier's privilege exclusion so a shell cannot reach them by name.
 const PRIVILEGE_NAMES: &[&str] = &[
@@ -323,6 +329,11 @@ pub(super) fn compose_with(
     files: &[PathBuf],
     grant: &GrantRules,
 ) -> Result<String, RestrictedPytestError> {
+    // The run's own Guard home names the daemon ports and state kept out of
+    // the box; a blank or absent one keeps the caller's.
+    let _guard_home = crate::browser_guard_origin::scope_call_guard_home(
+        input.guard_home.as_deref().and_then(Path::to_str),
+    );
     let workspace = &input.workspace;
     if !workspace.is_absolute() || !input.private_root.is_absolute() {
         return Err(invalid());
@@ -332,6 +343,11 @@ pub(super) fn compose_with(
         .as_ref()
         .map(|linked| linked.checked(workspace))
         .transpose()?;
+    // A protected file with a second name is beyond every path rule below, so
+    // its other names are withheld by their own paths at the end.
+    let mut link_roots = vec![workspace.as_path()];
+    link_roots.extend(linked.as_ref().map(|linked| linked.checkout()));
+    let aliases = links::linked_protected_aliases(&link_roots)?;
     // The only read grants a workspace run takes beyond the system and its
     // toolchain are scripts the command launches, each one regular file.
     let mut scripts = input
@@ -546,7 +562,7 @@ pub(super) fn compose_with(
     // The daemon's state is read again here, at launch: the port it settled
     // on may have changed since the command was judged.
     let home = std::env::var("HOME").ok();
-    lines.extend(loopback_rules(&crate::pretool::launch_loopback_ports(
+    lines.extend(loopback_rules(&served_ports(
         &input.command,
         input.cwd.to_str(),
         home.as_deref(),
@@ -559,9 +575,28 @@ pub(super) fn compose_with(
             "(allow network-outbound (remote ip \"localhost:{port}\"))"
         ));
     }
+    // Guard's own home: its state file, store and sockets are never read,
+    // written or connected to from a box, whatever root holds it (GSB-T121).
+    let guard_home = guard_home_paths(&[workspace, &input.private_root]);
+    if !guard_home.is_empty() {
+        lines.push(format!(
+            "(deny file-read* file-write* {})",
+            filter(&guard_home, "subpath")
+        ));
+    }
     // Last, so no earlier allow can reopen a credential for reading or writing.
     for pattern in patterns() {
         lines.push(regex_rule("file-read* file-write*", &pattern));
+    }
+    if !aliases.is_empty() {
+        lines.push(format!(
+            "(deny file-read* file-write* {})",
+            filter(&aliases, "literal")
+        ));
+        let pinned = links::alias_ancestors(&link_roots, &aliases);
+        if !pinned.is_empty() {
+            lines.push(format!("(deny file-write* {})", filter(&pinned, "literal")));
+        }
     }
     // The one exception: a committed, secret-free document those patterns
     // name, which the read review already opens. It is reopened for reading
@@ -571,7 +606,8 @@ pub(super) fn compose_with(
     // document is pinned too: none can be renamed away, removed, or created
     // anew from another directory, which would put a different file at the
     // reopened path.
-    let documents = crate::pretool::search_scope_tracked::sandbox_readable_documents(workspace);
+    let mut documents = crate::pretool::search_scope_tracked::sandbox_readable_documents(workspace);
+    documents.retain(|document| !guard_home.iter().any(|home| document.starts_with(home)));
     if let (false, Ok(root)) = (documents.is_empty(), std::fs::canonicalize(workspace)) {
         let mut pinned: Vec<&Path> = documents
             .iter()

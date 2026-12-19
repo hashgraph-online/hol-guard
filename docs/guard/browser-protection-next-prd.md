@@ -52,7 +52,7 @@ Open items in the shipped TODO: BP-T184 (two quiet full tasks with a local brows
 Recorded open notes in the shipped TODO that this plan picks up:
 
 - A page that navigates itself on a timer is not seen by the hook route until the next page-changing call.
-- The hook route trusts the launch the agent tool declares, so a tool that was not restarted after connect keeps running the unwrapped server.
+- The hook route trusts the launch the agent tool declares. A tool that was not restarted after connect keeps running the old server; Guard now finds it in the process tree, keeps its browser calls under review, and says to restart it (A4).
 - The hook route honours only grants saved under the hook's driver identity.
 - The MCP pass has no per-session noise ledger.
 - There is no "forget this device" flow.
@@ -126,7 +126,7 @@ Grouped by what the person feels. Each gap names the requirement in section 10 t
 
 - The connect flow writes a driver entry that floats to the newest version, and the package policy then asks about it at launch. Guard is arguing with itself. (A1, A3)
 - Nothing tells the person that a driver changed. A floating entry can run new code tomorrow with no one seeing it. (A2)
-- After connect, an agent tool that was not restarted keeps running the old, unwrapped server. Nothing says so. (A4)
+- After connect, an agent tool that was not restarted keeps running the old, unwrapped server. Guard now says so in the Browser area, in the text returned to the agent, and in `hol-guard browser doctor`. (A4)
 - Running the repository's own browser tests from the shell can be held, although it is the most common browser job a coding agent has. (A5)
 - A held launch stores no reason the person can act on. (A1, B11, E5)
 
@@ -463,7 +463,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | | **Setup and launch** | | | |
 | 1 | The driver Guard connected launches without a new ask | Gap | measured | A1 |
 | 2 | The driver's code changes under a floating version tag | Gap |  | A1, A2 |
-| 3 | Agent tool not restarted after connect | Gap | open note | A4 |
+| 3 | Agent tool not restarted after connect | Code | Rust tests (live process tree) | A4 |
 | 4 | Attach by a debug-port switch | Live | `browser-blocked-debug-port` | C14 |
 | 5 | Attach through the browser's own remote-debugging consent | Code | switch recognised | C14 |
 | 6 | Extension bridge to the person's open tabs | Code | `--extension` read as a shared browser | C14 |
@@ -523,7 +523,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 57 | Request interception | Code | verb typed | C12 |
 | 58 | Certificate-error override | Code | typed as a permission step, not strict | C9 |
 | 59 | High-stakes step on a granted site (pay, delete, send) | Live | the step kind blocks every grant; Always allow binds it | B3 |
-| 60 | Natural-language tools | Gap | `Other` | B2 |
+| 60 | Natural-language tools | Live | `browser-quiet-delegated-read-under-grant`, `browser-blocked-delegated-agent-under-grant`; acting ones ask on every call unless that exact call has a saved answer | B2 |
 | 61 | Extension install or control | Gap | `Other` on both routes | B1, C9 |
 | 62 | Profile and session management tools | Gap | `Other` | B1 |
 | 63 | Recording, tracing, memory snapshot | Gap | `Other` | B1 |
@@ -555,7 +555,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 86 | Firefox or WebKit: no protocol layer | Gap | not stated to the person | D7 |
 | 87 | Emulating a device, viewport, media type or network speed | Live | `browser-quiet-emulate-under-grant`; row added with B1 | B1 |
 
-Totals: 87 cases. 27 live, 27 code only, 33 gaps.
+Totals: 87 cases. 28 live, 28 code only, 31 gaps.
 ## 13. Architecture and overlap
 
 ### 13.1 One action shape, three ways in

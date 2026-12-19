@@ -32,7 +32,7 @@ def _result(*integrations: IntegrationResult) -> ScanResult:
     )
 
 
-@pytest.mark.parametrize("coverage", ["skipped", "incomplete", "complete"])
+@pytest.mark.parametrize("coverage", ["skipped", "incomplete", "complete", "unsupported_host", ""])
 def test_enabled_analyzer_with_partial_input_needs_review(coverage: str) -> None:
     integration = IntegrationResult("static", "enabled", "Finished", metadata={"input_coverage": coverage})
     result = build_universal_result(
@@ -49,6 +49,50 @@ def test_enabled_analyzer_with_partial_input_needs_review(coverage: str) -> None
     assert decision["safetyGate"] == ("pass" if coverage == "complete" else "review")
     assert ("analyzer_coverage_incomplete" in decision["reasonCodes"]) == (coverage != "complete")
     assert decision["securityScore"] == 100
+
+
+@pytest.mark.parametrize(
+    ("status", "metadata", "gap"),
+    [
+        ("not_applicable", {}, None),
+        ("not_applicable", {"applicability": "applies"}, "analyzer_incomplete"),
+        (None, {}, "analyzer_incomplete"),
+        (False, {}, "analyzer_incomplete"),
+        ("completed", None, "analyzer_incomplete"),
+        ("enabled", {"applicability": []}, "analyzer_incomplete"),
+        ("skipped", {"applicability": "not_applicable"}, None),
+        ("failed", {"applicability": "not_applicable"}, "analyzer_failed"),
+        ("cancelled", {"applicability": "not_applicable"}, "analyzer_incomplete"),
+        ("skipped", {"applicability": "not_applicable", "analyzer_gaps": "parser"}, "analyzer_failed"),
+        ("completed", {"input_coverage": " COMPLETE "}, None),
+        ("completed", {"input_coverage": None}, "analyzer_incomplete"),
+        ("completed", {"analyzer_gaps": " , "}, "analyzer_failed"),
+        ("completed", {"analyzer_gaps": "parser, parser"}, "analyzer_failed"),
+        ("not_applicable", {"analyzer_gaps": ["parser"]}, "analyzer_failed"),
+    ],
+)
+def test_applicability_cannot_hide_failed_checks(status: str, metadata: dict[str, str], gap: str | None) -> None:
+    result = build_universal_result(
+        _result(IntegrationResult("static", status, "Finished", metadata=metadata)),
+        profile="balanced",
+        policy_pass=True,
+        verify_pass=True,
+        raw_score=100,
+        effective_score=100,
+        source_revision="a" * 40,
+        now=datetime(2026, 1, 2, tzinfo=timezone.utc),
+    )
+    assert [item["kind"] for item in result["coverage"]["analyzerGaps"]] == ([gap] if gap else [])
+    assert result["decision"]["safetyGate"] == ("review" if gap else "pass")
+
+
+@pytest.mark.parametrize("status", ["not_applicable", "skipped"])
+def test_nonempty_findings_conflict_with_an_exemption(status: str) -> None:
+    check = IntegrationResult("local", status, "Skipped", 1, {"applicability": "not_applicable"})
+    payload = build_json_payload(_result(check))
+    assert payload["summary"]["integrations"][0]["metadata"]["input_coverage"] == "incomplete"
+    assert payload["universal"]["coverage"]["analyzerGapCount"] == 1
+    assert payload["universal"]["decision"]["safetyGate"] == "review"
 
 
 def test_universal_result_exposes_analyzer_gaps_without_local_paths() -> None:

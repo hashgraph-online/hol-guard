@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
-use super::managed_install::{finish, within, MAX_WAIT};
+use super::managed_install::{finish, within, within_claude_refresh, MAX_WAIT};
 use super::managed_install_target::{published, stopped, Owned, INVALID};
 use super::{answer, caller, describe, route, shim_profile, shims_apply, Ctx, Failure, Spec};
 use crate::claude_session_start_live::{verified_installed_daemon, InstalledDaemon};
@@ -130,8 +130,17 @@ fn apply_cursor_hooks(
         .ok_or(INVALID)
 }
 
-/// Refresh only a still-stale managed script. The caller's earlier probe may
-/// have raced another installer or a user replacing the script.
+/// A current or absent hook needs no installation owner. Probe again under
+/// the owner if a concurrent installer or user edit may have changed it.
+pub(super) fn cursor_reconcile(ctx: &Ctx, fields: &Map<String, Value>) -> KindResult {
+    let spec = describe::spec("cursor").ok_or(ERR_INVALID)?;
+    match route(spec, "rebind", ctx, &Map::new()) {
+        Ok(current) if current["install"] == true => cursor_rebind(ctx, fields),
+        current => answer(current),
+    }
+}
+
+/// Refresh only a still-stale managed script under the installation owner.
 pub(super) fn cursor_rebind(ctx: &Ctx, fields: &Map<String, Value>) -> KindResult {
     let spec = describe::spec("cursor").ok_or(ERR_INVALID)?;
     let target = ctx.guard_home.join("managed");
@@ -148,13 +157,6 @@ pub(super) fn cursor_rebind(ctx: &Ctx, fields: &Map<String, Value>) -> KindResul
 /// Refresh Claude's settings under the same owner that admits the write.
 pub(super) fn claude_refresh(ctx: &Ctx, fields: &Map<String, Value>) -> KindResult {
     let started = Instant::now();
-    if fields.contains_key("owner")
-        || fields
-            .get("held_dirs")
-            .is_some_and(|held| !matches!(held, Value::Array(leases) if leases.is_empty()))
-    {
-        return finish(Err(INVALID));
-    }
     let spec = describe::spec("claude-code").ok_or(ERR_INVALID)?;
     let initial = claude_refresh_transaction(ctx, fields, spec, None);
     if fields.get("native_live_facts") != Some(&Value::Bool(true))
@@ -213,7 +215,7 @@ fn claude_refresh_transaction(
     spec: &Spec,
     verified: Option<(&InstalledDaemon, &Path, Instant)>,
 ) -> Owned<Value> {
-    within(ctx, fields, &ctx.guard_home.join("managed"), |_| {
+    within_claude_refresh(ctx, fields, |_| {
         if verified.is_some_and(|(daemon, state_path, end)| {
             !daemon.still_current(state_path) || Instant::now() >= end
         }) {

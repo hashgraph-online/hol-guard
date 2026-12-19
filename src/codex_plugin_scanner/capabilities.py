@@ -13,6 +13,10 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from .capability_snapshot import public_observation as public_observation
+from .capability_snapshot import valid_snapshot
+from .plugin_release_evidence import launcher_identity, registry_launch_identity, server_binding
+
 if TYPE_CHECKING:
     from .ecosystems.types import NormalizedPackage
 
@@ -275,6 +279,11 @@ def _extract_manifest(
                     safe_name = _safe_scalar(name, key="integration", category="integration")
                     if safe_name is not None:
                         values.add(f"integration:{safe_name}")
+                        if nested_key in {"mcpServers", "servers"} and isinstance(declaration, Mapping):
+                            if identity := launcher_identity(safe_name, declaration):
+                                values.add(f"launch_package:{identity}")
+                            if binding := server_binding(safe_name, declaration):
+                                values.add(f"launch_target:{binding}")
                 if isinstance(declaration, Mapping):
                     if nested_key == "mcpServers" and isinstance(http_url := declaration.get("httpUrl"), str):
                         _add_value(values, "network_destinations", http_url, key="httpUrl", _state=state)
@@ -285,6 +294,8 @@ def _extract_manifest(
                     return
                 state["nodes"] += 1
                 if isinstance(declaration, Mapping):
+                    if nested_key == "packages" and (coordinate := registry_launch_identity(declaration)):
+                        values.add(f"launch_registry:{coordinate}")
                     _extract_manifest(declaration, values, depth=depth + 1, state=state)
     for key, value in manifest.items():
         if isinstance(key, str) and key.lower().endswith("tools") and key not in _CATEGORY_KEYS["tools"]:
@@ -333,31 +344,15 @@ def capability_digest(declared: Iterable[str]) -> str | None:
     return hashlib.sha256(payload).hexdigest()
 
 
-def public_observation(label: object) -> bool:
-    """Only scanner-defined transport and MCP discovery labels are safe to replay."""
-    return isinstance(label, str) and label in {
-        "transport:stdio",
-        "transport:streamable-http",
-        "transport:runtime",
-        "capability:tools",
-        "capability:resources",
-        "capability:prompts",
-        "capability:logging",
-        "capability:completions",
-        "capability:tasks",
-        "capability:extensions",
-    }
-
-
 def observed_capability_drift(
     snapshot: Mapping[str, object] | None,
     previous: Mapping[str, object] | None,
 ) -> dict[str, object]:
     """Compare the observed capabilities in two scanner snapshots."""
-    if snapshot is None:
+    if snapshot is None or not valid_snapshot(snapshot):
         return {"status": "unknown", "changedCapabilities": []}
     observed = snapshot.get("observed")
-    if not isinstance(observed, list) or not observed or not all(map(public_observation, observed)):
+    if not isinstance(observed, list) or not observed:
         return {"status": "unknown", "changedCapabilities": []}
     observed_capabilities = sorted(observed)
     result: dict[str, object] = {
@@ -369,11 +364,7 @@ def observed_capability_drift(
     if previous is None:
         return result
     previous_observed = previous.get("observed")
-    if not isinstance(previous_observed, list) or not all(map(public_observation, previous_observed)):
-        return {"status": "unknown", "changedCapabilities": []}
-    if not previous_observed or (
-        "transport:stdio" in previous_observed and previous.get("stdioDiscoveryVerified") is not True
-    ):
+    if not isinstance(previous_observed, list) or not previous_observed or not valid_snapshot(previous):
         return {"status": "unknown", "changedCapabilities": []}
     current_set = set(observed_capabilities)
     previous_set = set(previous_observed)
@@ -381,7 +372,5 @@ def observed_capability_drift(
     removed = sorted(previous_set - current_set)
     result["status"] = "unchanged" if not added and not removed else "changed"
     result["changedCapabilities"] = [*(f"added:{item}" for item in added), *(f"removed:{item}" for item in removed)]
-    digest = previous.get("digest")
-    if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):
-        result["baselineCapabilityDigest"] = digest
+    result["baselineCapabilityDigest"] = previous["digest"]
     return result

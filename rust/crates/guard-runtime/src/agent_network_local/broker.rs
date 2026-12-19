@@ -10,14 +10,14 @@ pub(super) mod context_dispatch;
 mod enrollment;
 pub(super) mod intent;
 mod link;
-mod profiles;
+pub(super) mod profiles;
 pub(crate) use intent::broker_intent;
 use intent::Intent;
 use owner_access::{Action, Owner};
 mod owner_access;
 pub(crate) use owner_access::clear_owner_access;
 mod membership;
-pub(crate) use membership::broker_membership_poll;
+pub(crate) use membership::{broker_membership_poll, preview_invite};
 pub(super) mod membership_outbox;
 pub(crate) use membership_outbox::{
     broker_membership_configure, broker_membership_flush, broker_membership_queue,

@@ -76,6 +76,7 @@ pub(crate) enum Request {
     },
     Revoke {
         scope_id: String,
+        keep_scope_id: Option<String>,
     },
     Compile {
         scope_id: String,

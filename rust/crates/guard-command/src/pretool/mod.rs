@@ -110,6 +110,7 @@ mod claude_session_outputs;
 pub(crate) mod curl_reads;
 mod cursor_session_outputs;
 mod in_process_scope;
+pub mod package_broker;
 pub use curl_reads::bound_curl_read_destinations;
 
 /// Whether this host runs Guard's contained execution sink for a read-only
@@ -215,6 +216,8 @@ pub(crate) mod git_history_reads;
 mod git_hook_files;
 pub(crate) mod git_listing_reads;
 mod git_local_writes;
+pub const GIT_MESSAGE_FILE: &str = "Git reads the commit message from a file. ";
+pub const GIT_COMMIT_HOOKS: &str = "Guard could not rule out Git commit hooks. Changing the message or signer does not prevent hooks from running.";
 mod git_ls_remote;
 mod git_output_target;
 mod git_probe;
@@ -248,6 +251,7 @@ mod hook_neutering;
 mod host_facts;
 mod installed_program_path;
 mod list_wrapper;
+mod listed_commits;
 mod listing_reads;
 mod listing_temporary;
 mod liveness_probes;
@@ -285,6 +289,7 @@ pub(crate) use git_routes::{
     git_dir_route_within_scope, git_route_within_workspace, git_route_without_repository,
     reads_without_repository,
 };
+mod apply_patch_split;
 mod apply_patch_writes;
 mod ci_workflow_writes;
 mod data_heredocs;
@@ -396,6 +401,9 @@ mod workspace_contained_credential_names_tests;
 #[path = "workspace_contained_effects_tests.rs"]
 mod workspace_contained_effects_tests;
 #[cfg(test)]
+#[path = "workspace_contained_find_sed_group_tests.rs"]
+mod workspace_contained_find_sed_group_tests;
+#[cfg(test)]
 #[path = "workspace_contained_git_tests.rs"]
 mod workspace_contained_git_tests;
 #[cfg(test)]
@@ -411,6 +419,9 @@ mod workspace_contained_package_tests;
 #[path = "workspace_contained_qoder_tests.rs"]
 mod workspace_contained_qoder_tests;
 #[cfg(test)]
+#[path = "workspace_contained_runner_broker_tests.rs"]
+mod workspace_contained_runner_broker_tests;
+#[cfg(test)]
 #[path = "workspace_contained_runner_tests.rs"]
 mod workspace_contained_runner_tests;
 #[cfg(test)]
@@ -422,6 +433,9 @@ mod workspace_contained_sibling_tests;
 #[cfg(test)]
 #[path = "workspace_contained_tests.rs"]
 mod workspace_contained_tests;
+#[cfg(test)]
+#[path = "workspace_contained_xargs_sed_tests.rs"]
+mod workspace_contained_xargs_sed_tests;
 mod worktree_add;
 mod worktree_maintenance;
 mod worktree_writes;
@@ -533,22 +547,27 @@ pub(crate) fn fixed_command_floor(model: &CanonicalCommandV1) -> bool {
             .segments
             .iter()
             .any(crate::command_compatibility::git_runs_configured_program)
-        || crate::command_critical_floors::guard_control_block_in_launcher_text(
-            &model.normalized_text,
-        )
-        || crate::command_critical_floors::guard_control_block_in_command(
-            &crate::canonical_command::CanonicalCommand::from_v1(model),
-        )
+        || reaches_guard(model)
         || ps::sensitive_exfiltration(model, sensitive_command, exfiltration_command)
-        || model.segments.iter().enumerate().any(|(index, segment)| {
-            names_guard_outside_message(segment, &guard_names::moved_by(&model.segments[..index]))
-        })
         || model.segments.iter().any(selects_secret_outside_message)
         // A spelled-out key, token or password is in the transcript and the
         // shell history the moment the command runs, whatever the program.
         || literal_secrets::holds_literal_secret(&model.normalized_text)
         // So is a printed Social Security number.
         || literal_ssn_echo::echoes_ssn(&model.normalized_text)
+}
+
+/// Guard self-protection: the command drives Guard's own controls or names
+/// its state, programs or installation outside a message. The sandbox is no
+/// answer for these, so contained entry keeps their review too.
+pub(crate) fn reaches_guard(model: &CanonicalCommandV1) -> bool {
+    crate::command_critical_floors::guard_control_block_in_launcher_text(&model.normalized_text)
+        || crate::command_critical_floors::guard_control_block_in_command(
+            &crate::canonical_command::CanonicalCommand::from_v1(model),
+        )
+        || model.segments.iter().enumerate().any(|(index, segment)| {
+            names_guard_outside_message(segment, &guard_names::moved_by(&model.segments[..index]))
+        })
 }
 
 /// A Git alias, hook or config value can carry a program the parser never
@@ -1346,12 +1365,10 @@ pub(super) fn evaluate_pre_tool_with_reported_guard_home(
 }
 
 /// How many rewrites one submission may go through. A wrapper around a loop
-/// needs two (the wrapper comes off, then the loop unrolls); the bound stops
-/// recognizers that read each other's output from running without end.
+/// needs two (the wrapper comes off, then the loop unrolls); the bound ends it.
 const MAX_REWRITE_ROUNDS: usize = 3;
 
-/// The command list a rewrite reads this text as, in the order the
-/// recognizers are tried.
+/// The command list a rewrite reads this text as, in recognizer order.
 fn rewritten_command_list(command: &str) -> Option<String> {
     rewritten_command_list_at(command, None)
 }
@@ -1360,7 +1377,8 @@ fn rewritten_command_list(command: &str) -> Option<String> {
 /// read without its comments, as the parser reads every step.
 fn rewritten_command_list_at(command: &str, home_dir: Option<&str>) -> Option<String> {
     let command = &crate::shell_comment_lines::mask_comments(command);
-    for_loop_unroll::unroll_at(command, home_dir)
+    listed_commits::rewritten(command, home_dir)
+        .or_else(|| for_loop_unroll::unroll_at(command, home_dir))
         .or_else(|| control_flow_flatten::flatten(command))
         .or_else(|| control_flow_chain::spliced(command, home_dir))
         .or_else(|| list_wrapper::unwrapped(command))

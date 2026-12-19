@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
+use super::super::super::HANDSHAKE_SCHEMA;
 use super::*;
 
 fn answers(
@@ -230,6 +231,61 @@ fn a_foreign_runtime_row_is_reported_not_overwritten() {
     assert_eq!(
         body["check_reasons"]["daemon"],
         "daemon_registration_foreign"
+    );
+}
+
+#[test]
+fn registration_uses_the_published_identity_and_respects_the_storage_gate() {
+    let temporary = tempfile::tempdir().unwrap();
+    let home = temporary.path().canonicalize().unwrap();
+    let store_path = home.join("guard.db");
+    rusqlite::Connection::open(&store_path)
+        .unwrap()
+        .execute_batch(
+            "create table guard_runtime_state (state_key text primary key, session_id text not null, \
+             daemon_host text not null, daemon_port integer not null, started_at text not null, \
+             last_heartbeat_at text not null); \
+             create table guard_review_outbox_events (\
+             stream_sequence integer primary key, payload_hash text not null default '');",
+        )
+        .unwrap();
+    let handshake = json!({
+        "schema": HANDSHAKE_SCHEMA,
+        "auth_token": "repair-test",
+        "guard_home": home,
+        "store_path": store_path,
+        "source": "default",
+        "busy_timeout_ms": 1_000,
+    });
+    let config = ReadConfig::from_line(&serde_json::to_vec(&handshake).unwrap()).unwrap();
+    let reads = NativeReads::new(None);
+    let started_at = "2026-01-01T00:00:00Z";
+    reads.set_published_state(Map::from_iter([
+        ("state_id".to_owned(), json!("serving")),
+        ("started_at".to_owned(), json!(started_at)),
+    ]));
+
+    assert_eq!(
+        repair_daemon_registration(&config, &reads, 4100),
+        json!({"session_id": "serving", "expected": "serving"})
+    );
+    let row = reads
+        .store_write(&config, "get_runtime_state", json!({}))
+        .unwrap();
+    assert_eq!(row["started_at"], started_at);
+    assert_eq!(row["daemon_port"], 4100);
+
+    let held = crate::hook_evidence_store_gate::try_exclusive_storage_gate(&home).unwrap();
+    assert_eq!(
+        repair_daemon_registration(&config, &reads, 4100),
+        json!({"session_id": null, "expected": "serving"})
+    );
+    drop(held);
+    assert_eq!(
+        reads
+            .store_write(&config, "get_runtime_state", json!({}))
+            .unwrap(),
+        row
     );
 }
 

@@ -9,7 +9,7 @@ export type BrowserConnectionRow = {
   harness: string;
   harnessLabel: string;
   settingsPath: string | null;
-  protection: ProtocolProtectionState;
+  protection: ProtocolProtectionState | "unknown";
   reason: string;
 };
 
@@ -34,16 +34,22 @@ export function normalizeConnections(payload: unknown): BrowserConnectionRow[] {
     throw new BrowserProtectionApiError("browser_answer_invalid", 200);
   }
   return payload.connections.flatMap((row: unknown): BrowserConnectionRow[] => {
-    if (!isRecord(row) || !isRecord(row.protocol_protection)) return [];
+    if (!isRecord(row)) return [];
     const driver = text(row.driver);
     const harness = text(row.harness);
+    if (driver === null || harness === null) return [];
+    const harnessLabel = text(row.harness_label) ?? harness;
+    if (row.action === "unreadable") {
+      return [{ driver, harness, harnessLabel, settingsPath: null, protection: "unknown", reason: "" }];
+    }
+    if (!isRecord(row.protocol_protection)) return [];
     const { state, reason } = row.protocol_protection;
     const protection = STATES.find((candidate) => candidate === state);
-    if (driver === null || harness === null || protection === undefined) return [];
+    if (protection === undefined) return [];
     return [{
       driver,
       harness,
-      harnessLabel: text(row.harness_label) ?? harness,
+      harnessLabel,
       settingsPath: text(row.settings_path),
       protection,
       reason: text(reason) ?? "",

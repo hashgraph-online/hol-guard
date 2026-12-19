@@ -53,6 +53,68 @@ def _loops_into_awk_and_sed(calls: Calls, commands: tuple[str, ...], read: Reade
     )
 
 
+def _echo_several_values(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # An outer echo can succeed after either substitution printed nothing.
+    from .fixtures import SOURCE
+
+    if len(calls) != 4 or len(commands) != 4:
+        return False
+    branch, files, system, counts = ((read(call) or "").splitlines() for call in calls)
+    source_lines = SOURCE.count("\n")
+    source_line = rf"[ \t]*{source_lines}[ \t]* {re.escape(SOURCE.splitlines()[0])}"
+    return (
+        len(branch) == 1
+        and re.fullmatch(r"\S+ [0-9a-f]{4,64}", branch[0]) is not None
+        and len(files) == 2
+        and all(re.fullmatch(source_line, line) is not None for line in files)
+        and len(system) >= 2
+        and re.fullmatch(r"\[(?:[01]\d|2[0-3]):[0-5]\d\] [A-Za-z][A-Za-z0-9_.-]*", system[0]) is not None
+        and {"one.ts", "two.ts"} <= set(" ".join(system[1:]).split())
+        and len(counts) == 1
+        and re.fullmatch(r"[ \t]*[1-9]\d*[ \t]* / [ \t]*[1-9]\d*[ \t]*", counts[0]) is not None
+    )
+
+
+# The realistic fixture's source folder, including the one name with a space.
+_PRINTED_SOURCE_NAMES = (
+    "batch-alpha.ts",
+    "batch-beta.ts",
+    "café.ts",
+    "move-source.ts",
+    "one.ts",
+    "password-reset-email.tsx",
+    "path with spaces.ts",
+    "settings.ts",
+    "two.ts",
+)
+PRINTED_VALUES_AFTER_CD_CASE = "omp-native-shell-printed-values-after-cd"
+
+
+def _printed_values_after_cd(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    """Require the figures the five commands print after entering ``src``.
+
+    ``echo`` and ``printf`` still exit 0 when a substitution printed nothing, and
+    the short hash differs between a guarded fixture and its host twin. Check the
+    stable fixture text, and accept any short hash of the usual length.
+    """
+    if len(calls) != 5 or len(commands) != 5:
+        return False
+    texts = [read(call) for call in calls]
+    if any(text is None for text in texts):
+        return False
+    lines, listing, head, log, first = (str(text) for text in texts)
+    listed = listing.splitlines()
+    return (
+        re.fullmatch(r"lines:[ \t]*2\n?", lines) is not None
+        and len(listed) == len(_PRINTED_SOURCE_NAMES) + 1
+        and set(listed[:-1]) == set(_PRINTED_SOURCE_NAMES)
+        and listed[-1] == "files: 9"
+        and re.fullmatch(r"head: [0-9a-f]{4,64}\n?", head) is not None
+        and re.fullmatch(r"[0-9a-f]{4,64} Synthetic shapes\ncommits: 2\n?", log) is not None
+        and first == "ordinary-workflow-fixture\n"
+    )
+
+
 def _single_output_containing(marker: str) -> Check:
     def check(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
         return len(calls) == 1 and marker in (read(calls[0]) or "")
@@ -60,14 +122,22 @@ def _single_output_containing(marker: str) -> Check:
     return check
 
 
+def _commit_subject(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # tail can succeed after a failed commit. Check the separate git log result.
+    return len(calls) == len(commands) == 4 and read(calls[-1]) == "Document cache checks\n"
+
+
 PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
+    "git-commit-output-lines": _commit_subject,
     "omp-native-shell-cd-quoted-route-folder-then-grep": _quoted_route_grep,
     LINKED_RG_CASE: _linked_rg,
     CLEAN_THEN_BUILD_CASE: _clean_then_build,
+    "omp-native-echo-several-values": _echo_several_values,
     "omp-native-shell-loops-piped-into-awk-and-sed": _loops_into_awk_and_sed,
     # The program exits 0 even when its stderr line is lost; require the line.
     "omp-native-shell-python-heredoc-prints-through-an-imported-sys": _single_output_containing('{"ok": true}'),
     # Guard once withheld this column-cut line as a password; require it to
     # reach the agent.
     "omp-native-column-cut-test-summary-line": _single_output_containing('{"tests_pass": tru'),
+    PRINTED_VALUES_AFTER_CD_CASE: _printed_values_after_cd,
 }

@@ -40,7 +40,7 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
     result = ScanResult(
         score=42,
         grade="F",
-        categories=(),
+        categories=(CategoryResult("security", (CheckResult("fixture", False, 42, 100, "failed"),)),),
         timestamp="2026-11-28T00:00:00Z",
         plugin_dir="/private/worktree/source",
         findings=(finding,),
@@ -148,7 +148,7 @@ def test_universal_result_does_not_penalize_absent_optional_surfaces() -> None:
     result = ScanResult(
         score=96,
         grade="A",
-        categories=(),
+        categories=(CategoryResult("manifest", (CheckResult("fixture", True, 96, 100, "passed"),)),),
         timestamp="2026-11-28T00:00:00Z",
         plugin_dir="plugin",
         severity_counts=build_severity_counts(()),
@@ -251,6 +251,43 @@ def test_universal_gate_downgrades_failed_verification() -> None:
     assert universal["decision"]["safetyGate"] == "review"
     assert universal["decision"]["tier"] == "reviewed"
     assert "verification_failed" in universal["decision"]["reasonCodes"]
+
+
+@pytest.mark.parametrize("version", ["2025-11-25", "2026-07-28", None])
+def test_only_legacy_listing_can_establish_task_inventory(version):
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(CategoryResult("security", (CheckResult("fixture", True, 100, 100, "passed"),)),),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+    trace = RuntimeTrace(
+        component="mcp",
+        name="stdio",
+        command=(),
+        returncode=0,
+        stdout="[]",
+        stderr="",
+        transport="stdio",
+        protocol_version=version,
+        discovery_complete=True,
+        capabilities=("tools", "tasks"),
+        evidence_hash="1" * 64,
+    )
+    other = replace(trace, protocol_version="2026-07-28", capabilities=("tools",), evidence_hash="2" * 64)
+    verification = VerificationResult(verify_pass=True, cases=(), workspace="sample", traces=(other, trace))
+    universal = build_json_payload(
+        result, source_revision=REVISION, package_digest=PACKAGE_DIGEST, verification=verification, now=TEST_NOW
+    )["universal"]
+    if version == "2025-11-25":
+        assert universal["decision"]["tier"] == "verified"
+        assert "capability:tasks" in universal["capabilitySnapshot"]["observed"]
+    else:
+        assert universal["decision"]["tier"] != "verified"
+        assert "capabilitySnapshot" not in universal
+        assert "tasks" not in json.dumps(universal["evidence"])
 
 
 def test_universal_behavior_receipts_omit_trace_names() -> None:

@@ -1,6 +1,5 @@
 //! `detect_merged` and `detect_all`: a harness's detection with the shared
-//! workspace AIBOM artifacts merged in, as `extend_detection_with_workspace_aibom`
-//! extended it from the caller's process.
+//! workspace AIBOM artifacts merged in before returning to the caller.
 //!
 //! The plan comes from the same `workspace_merge_plan` the install ops use. A
 //! plan that adds nothing leaves the answer as the harness's own `detect`
@@ -142,4 +141,64 @@ pub(super) fn all(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
         detections.push(answer);
     }
     Ok(json!({ "detections": detections }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workspace_merge_preserves_detection_and_artifact_order() {
+        let kept = json!({
+            "artifact_id": "kept",
+            "artifact_type": "mcp_server",
+            "runtime_private_metadata": {"example": "preserved"},
+        });
+        let root_instruction = json!({"artifact_id":"legacy","config_path":"/sample/CLAUDE.md"});
+        let appended = json!({"artifact_id":"new","config_path":"/sample/AGENTS.md"});
+        let mut answer = json!({
+            "installed": false,
+            "command_available": false,
+            "warnings": ["ordinary fixture"],
+            "config_paths": ["/sample/existing", "/sample/AGENTS.md"],
+            "artifacts": [kept, {"artifact_id":"legacy"}],
+        });
+        let original = answer.clone();
+        let no_additions =
+            json!({"extra_count":0,"replacements":[],"appended":[],"found_paths":[]});
+        assert!(apply(&mut answer, &no_additions).is_ok());
+        assert_eq!(answer, original);
+
+        let plan = json!({
+            "extra_count": 2,
+            "replacements": [{"index":1,"artifact":root_instruction}],
+            "appended": [appended],
+            "found_paths": ["/sample/CLAUDE.md", "/sample/AGENTS.md"],
+        });
+        assert!(apply(&mut answer, &plan).is_ok());
+        assert_eq!(
+            answer["artifacts"],
+            json!([kept, root_instruction, appended])
+        );
+        assert_eq!(
+            answer["config_paths"],
+            json!(["/sample/existing", "/sample/AGENTS.md", "/sample/CLAUDE.md"])
+        );
+        for field in ["installed", "command_available", "warnings"] {
+            assert_eq!(answer[field], original[field]);
+        }
+    }
+
+    #[test]
+    fn workspace_merge_refuses_invalid_indices_and_paths() {
+        let base = json!({"config_paths":[],"artifacts":[{"artifact_id":"existing"}]});
+        for plan in [
+            json!({"extra_count":1,"replacements":[{"index":1,"artifact":{}}],"appended":[],"found_paths":[]}),
+            json!({"extra_count":1,"replacements":[{"index":true,"artifact":{}}],"appended":[],"found_paths":[]}),
+            json!({"extra_count":1,"replacements":[],"appended":[],"found_paths":[3]}),
+            json!({"extra_count":1,"replacements":[],"appended":[]}),
+        ] {
+            assert!(apply(&mut base.clone(), &plan).is_err());
+        }
+    }
 }

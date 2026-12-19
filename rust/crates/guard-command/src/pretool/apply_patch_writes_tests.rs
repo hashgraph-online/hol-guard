@@ -75,6 +75,50 @@ fn proven(result: &guard_contracts::PreToolResultV1) -> bool {
 }
 
 #[test]
+fn plan_note_patches_check_every_header_and_keep_protected_names() {
+    let f = fixture();
+    let check = |paths: &[PathBuf], allowed: bool| {
+        let mut input = String::new();
+        let mut headers = Vec::new();
+        for path in paths {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "draft\n").unwrap();
+            input.push_str(&format!("[{}#A123]\nPUT 1.=1:\n+ready\n", path.display()));
+            headers.push(format!("*** Update File: {}", path.display()));
+        }
+        let command = patch(&headers.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(proven(&review("codex", &command, &f)), allowed, "{paths:?}");
+        let result = super::super::evaluate_pre_tool_envelope_with_context(
+            "omp",
+            "PreToolUse",
+            &serde_json::json!({
+                "hook_event_name": "PreToolUse",
+                "tool_name": "edit",
+                "tool_input": {"input": input, "i": "Update status"},
+            }),
+            None,
+            None,
+            f.home.to_str(),
+            f.workspace.to_str(),
+        );
+        assert_eq!(proven(&result), allowed, "{paths:?} {}", result.reason_code);
+    };
+    let note = f.home.join(".codex/plans/iteration/status.md");
+    check(&[note.clone(), f.home.join(".claude/plans/draft.md")], true);
+    for other in [
+        ".codex/plans/iteration/AGENTS.md",
+        ".codex/plans/_darcs/status.md",
+        ".codex/plans/hooks/status.md",
+        ".codex/plans/opencode.json/status.md",
+        ".codex/plans/iteration/task.sh",
+        ".codex/skills/iteration/status.md",
+        "project/.codex/plans/status.md",
+    ] {
+        check(&[note.clone(), f.home.join(other)], false);
+    }
+}
+
+#[test]
 fn routine_workspace_update_is_proven() {
     let fixture = fixture();
     let absolute = format!(

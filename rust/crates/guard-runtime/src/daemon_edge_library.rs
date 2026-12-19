@@ -28,7 +28,7 @@ pub(in crate::daemon_edge) mod readiness;
 mod evidence;
 
 /// How long one call may take: an approval may wait on the approval gate.
-const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+pub(in crate::daemon_edge) const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 /// The largest answer a call may print.
 const MAX_ANSWER_BYTES: u64 = 16 * 1024 * 1024;
 /// Call bytes that may wait for the resident to read them. A resident that
@@ -47,6 +47,15 @@ pub(in crate::daemon_edge) enum CallError {
     NoAnswer,
     /// The call raised: `{"kind", "type", "message", ...}`.
     Raised(Map<String, Value>),
+}
+
+impl CallError {
+    /// An older library has no route for this call.
+    pub(in crate::daemon_edge) fn is_unknown_call(&self) -> bool {
+        matches!(self, Self::Raised(error)
+            if error.get("type").and_then(Value::as_str) == Some("LibraryCallError")
+                && error.get("message").and_then(Value::as_str) == Some("unknown_call"))
+    }
 }
 
 #[cfg(test)]
@@ -454,7 +463,14 @@ fn request_head(id: u64, expires_in: Duration) -> Vec<u8> {
 
 /// The rest of a call line: the call and its arguments.
 fn call_body(name: &str, args: &Value) -> Option<Vec<u8>> {
-    let mut body = b"\"call\":".to_vec();
+    let mut body = Vec::new();
+    if matches!(
+        name,
+        "hook.review" | "hook.codex_live_decision" | "hook.codex_live_prepared"
+    ) {
+        body.extend_from_slice(b"\"accept_edge_facts\":\"fields-v1\",");
+    }
+    body.extend_from_slice(b"\"call\":");
     serde_json::to_writer(&mut body, name).ok()?;
     body.extend_from_slice(b",\"args\":");
     serde_json::to_writer(&mut body, args).ok()?;
