@@ -86,7 +86,7 @@ fn resident_review_decision_refreshes_one_current_binding_once() {
     let response: Value = serde_json::from_slice(&evaluate(&call).unwrap()).unwrap();
     assert_eq!(
         response["result"]["decision"],
-        json!({"decision": "refresh", "generation": 7})
+        json!({"decision": "refresh", "generation": 7, "replacement_mode": "any_acknowledged"})
     );
 
     call.refreshed_once = true;
@@ -109,7 +109,7 @@ fn post_tool_review_refreshes_only_a_superseded_snapshot() {
     let response: Value = serde_json::from_slice(&evaluate(&call).unwrap()).unwrap();
     assert_eq!(
         response["result"]["decision"],
-        json!({"decision": "refresh", "generation": 7})
+        json!({"decision": "refresh", "generation": 7, "replacement_mode": "any_acknowledged"})
     );
 
     call.failure_code = Some(CONTROL_BINDING_REFRESH_ERROR.to_owned());
@@ -134,6 +134,13 @@ fn resident_review_decision_keeps_control_failures_blocking_without_enforce_mode
     assert_eq!(
         response["result"]["decision"],
         json!({"decision": "unavailable"})
+    );
+
+    call.snapshot_enforcing = true;
+    let response: Value = serde_json::from_slice(&evaluate(&call).unwrap()).unwrap();
+    assert_eq!(
+        response["result"]["decision"],
+        json!({"decision": "refresh", "generation": null, "replacement_mode": "enforce"})
     );
 }
 
