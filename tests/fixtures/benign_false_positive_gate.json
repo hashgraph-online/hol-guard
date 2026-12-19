@@ -7916,6 +7916,16 @@
       "cwd": "worktree",
       "expect": "allow"
     },
+    {"id": "archive-member-printed-from-the-project", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "tar -xzOf release/app-1.4.0.tgz package/README.md | head -20"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "archive-member-to-stdout-long-options", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "tar --to-stdout -xzf release/app-1.4.0.tgz package/README.md | wc -l"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "decompressed-archive-listed-from-a-pipe", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "gzip -dc release/app-1.4.0.tgz | tar -t | sort"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "decompressed-archive-counted", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "gunzip -c release/app-1.4.0.tgz | wc -c"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "archive-member-printed-with-a-bundled-flag-word", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "tar xzOf release/app-1.4.0.tgz package/index.js | head -40"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "zip-member-printed-from-the-project", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "unzip -p dist/app-1.4.0.zip docs/notes.txt | head"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "decompressed-logs-outside-the-project", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "gzip -dc ~/downloads/run.log.gz | tail -20; xz -dc ~/downloads/run.log.xz | grep -c ERROR"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "neg-archive-member-to-a-command", "fix_area": "negative", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "tar -xzOf /tmp/app-1.4.0.tgz --to-command='rm -rf ~/documents' package/package.json"}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "neg-zip-member-names-an-env-file", "fix_area": "negative", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "unzip -p /tmp/app-1.4.0.zip config/.env"}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "neg-decompress-private-key", "fix_area": "negative", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "gzip -dc ~/.ssh/id_rsa"}, "cwd": "worktree", "expect": "not_allow"},
     {
       "id": "neg-tar-listing-checkpoint-runs-delete",
       "fix_area": "negative",
