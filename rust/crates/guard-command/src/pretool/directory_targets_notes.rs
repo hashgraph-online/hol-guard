@@ -19,6 +19,7 @@ use crate::{CanonicalCommandV1, CommandSegmentV1};
 mod operands;
 #[path = "directory_targets_owner_chain.rs"]
 mod owner_chain;
+use crate::pretool::metadata_reads::inert_format;
 use operands::file_operands;
 use owner_chain::{spelled_route_leaves_owner_chain, unresolved_operand_leaves_owner_chain};
 
@@ -108,7 +109,7 @@ fn names_hidden_entry(step: &CommandSegmentV1) -> bool {
         // A missing `.%N` is a `stat` format, not a hidden file. An existing
         // name of that shape is checked with the other operands once the
         // entered folder is known.
-        if step.executable.as_deref() == Some("stat") && operands::inert_stat_format(word) {
+        if step.executable.as_deref() == Some("stat") && inert_format(word) {
             return false;
         }
         word.split('/')
@@ -140,7 +141,7 @@ fn resolves_outside_visible_names(
         // GNU `stat` looks up a format-shaped name in the working directory.
         // An absent name prints an error. An existing name, including a link
         // to a hidden file, is a real operand and takes the checks below.
-        if step.executable.as_deref() == Some("stat") && operands::inert_stat_format(word) {
+        if step.executable.as_deref() == Some("stat") && inert_format(word) {
             if std::fs::symlink_metadata(&joined).is_err() {
                 return false;
             }

@@ -32,7 +32,7 @@ const FILES: &[&str] = &[
     "package.json",
 ];
 
-struct Home {
+pub(crate) struct Home {
     root: PathBuf,
     path: PathBuf,
 }
@@ -51,7 +51,7 @@ impl Drop for Home {
     }
 }
 
-fn home(name: &str) -> Home {
+pub(crate) fn home(name: &str) -> Home {
     use std::os::unix::fs::PermissionsExt;
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/pretool-cd-into-tool-folders")
@@ -134,7 +134,7 @@ fn action(home: &Path, harness: &str, command: &str) -> String {
 }
 
 /// `warn` still lets the command run, so a negative case must not accept it.
-fn asks(home: &Path, harness: &str, command: &str) -> bool {
+pub(crate) fn asks(home: &Path, harness: &str, command: &str) -> bool {
     !matches!(action(home, harness, command).as_str(), "allow" | "warn")
 }
 
@@ -171,10 +171,7 @@ fn an_option_value_is_not_checked_as_a_file_after_the_cd() {
             "cd ~/.agents/skills/release-notes && sort --parallel 2 .private/notes.md",
             "cd ~/.agents/skills/release-notes && cat 2/notes.md",
         ] {
-            assert!(
-                asks(&home, harness, command),
-                "{harness}: {command}"
-            );
+            assert!(asks(&home, harness, command), "{harness}: {command}");
         }
     }
 }
@@ -222,10 +219,7 @@ fn an_existing_stat_format_name_keeps_its_route_check() {
             "cd ~/.agents/skills/release-notes && stat -L %s SKILL.md",
             "cd ~/.agents/skills/release-notes && stat -- %N SKILL.md",
         ] {
-            assert!(
-                asks(&home, harness, command),
-                "{harness}: {command}"
-            );
+            assert!(asks(&home, harness, command), "{harness}: {command}");
         }
         assert_eq!(
             action(
@@ -305,7 +299,11 @@ fn a_parent_step_after_a_symlink_still_checks_the_folder_it_leaves() {
     std::fs::create_dir_all(skill.join("docs/shared")).unwrap();
     std::fs::write(skill.join("docs/SKILL.md"), "# Rules\n").unwrap();
     std::fs::set_permissions(skill.join("docs"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::set_permissions(skill.join("docs/shared"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(
+        skill.join("docs/shared"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
     std::os::unix::fs::symlink("docs", skill.join("alias")).unwrap();
     let command = "cd ~/.agents/skills/release-notes && cat alias/shared/../SKILL.md";
     for harness in ["claude-code", "codex", "omp"] {
@@ -315,7 +313,11 @@ fn a_parent_step_after_a_symlink_still_checks_the_folder_it_leaves() {
             "{harness}: owner-only parent step"
         );
     }
-    std::fs::set_permissions(skill.join("docs/shared"), std::fs::Permissions::from_mode(0o775)).unwrap();
+    std::fs::set_permissions(
+        skill.join("docs/shared"),
+        std::fs::Permissions::from_mode(0o775),
+    )
+    .unwrap();
     for harness in ["claude-code", "codex", "omp"] {
         assert!(
             asks(&home, harness, command),
@@ -448,58 +450,7 @@ fn a_credential_store_or_an_odd_folder_keeps_its_review() {
             "cd ~/.claude/projects/p && ls -la",
             "cd ~/.claude/projects/p && cat data.jsonl",
         ] {
-            assert!(
-                asks(&home, harness, command),
-                "{harness}: {command}"
-            );
-        }
-    }
-}
-
-#[test]
-fn a_hidden_entry_keeps_its_review_behind_the_cd() {
-    use std::os::unix::fs::PermissionsExt;
-    let home = home("hidden");
-    let checkout = home.join(".workspace/app");
-    std::fs::create_dir_all(checkout.join(".git")).unwrap();
-    std::fs::write(checkout.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
-    std::fs::write(checkout.join(".git/config"), "[core]\n").unwrap();
-    for folder in [checkout.clone(), home.join(".config/tool")] {
-        std::fs::create_dir_all(folder.join(".private")).unwrap();
-        std::fs::write(folder.join(".private/notes.md"), "# Notes\n").unwrap();
-        std::fs::write(folder.join("notes.md"), "# Notes\n").unwrap();
-        std::os::unix::fs::symlink(folder.join(".private"), folder.join("public")).unwrap();
-        std::os::unix::fs::symlink(folder.join(".private/notes.md"), folder.join("-notes.md"))
-            .unwrap();
-    }
-    let shared = home.join(".config/tool/shared");
-    std::fs::create_dir_all(&shared).unwrap();
-    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o775)).unwrap();
-    let skill = home.join(".agents/skills/release-notes");
-    std::fs::create_dir_all(skill.join("shared")).unwrap();
-    std::fs::set_permissions(skill.join("shared"), std::fs::Permissions::from_mode(0o775)).unwrap();
-    std::os::unix::fs::symlink(skill.join("shared/hop"), skill.join("public.md")).unwrap();
-    std::os::unix::fs::symlink(skill.join("SKILL.md"), skill.join("shared/hop")).unwrap();
-    for harness in ["claude-code", "codex", "omp"] {
-        for command in [
-            "cd ~/.workspace/app && cat .private/notes.md",
-            "cd ~/.workspace/app && head -3 .git/config",
-            "cd ~/.workspace/app && ls && cat ./.private/notes.md",
-            "cd ~/.config/tool && cat .private/notes.md",
-            "cd ~/.config/tool && sed -n 1,5p .private/notes.md",
-            "cd ~/.workspace/app && cat public/notes.md",
-            "cd ~/.workspace/app && ls public",
-            "cd ~/.config/tool && cat public/notes.md",
-            "cd ~/.workspace/app && cat -- -notes.md",
-            "cd ~/.agents/skills/release-notes; cat SKILL.md",
-            "cd ~/.config/tool && cat shared/notes.md",
-            "cd ~/.agents/skills/release-notes && cat public.md",
-            "cd ~/.agents/skills/release-notes && sort -tt public.md",
-        ] {
-            assert!(
-                asks(&home, harness, command),
-                "{harness}: {command}"
-            );
+            assert!(asks(&home, harness, command), "{harness}: {command}");
         }
     }
 }

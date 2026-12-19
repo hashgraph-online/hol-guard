@@ -85,17 +85,6 @@ fn spelled_file_operands(step: &CommandSegmentV1) -> Vec<&str> {
     operands
 }
 
-/// A `stat` format the metadata reader does not treat as a path. A missing
-/// name of this shape stays a format. An existing name is a file the route
-/// check still has to open.
-pub(super) fn inert_stat_format(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 256
-        && value.contains('%')
-        && !value.starts_with(['~', '-'])
-        && !value.contains(['/', '\\', '*', '?', '[', '$', '`', '\n', '\r', '\0'])
-}
-
 /// Whether `flag` is a separate option whose next word is its value, not a
 /// file. Attached values such as `-d:` and `-f1` stay on the flag itself.
 fn option_takes_separate_value(executable: &str, flag: &str) -> bool {
