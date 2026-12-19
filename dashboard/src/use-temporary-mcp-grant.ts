@@ -17,6 +17,7 @@ import {
   buildTemporaryMcpResolutionFields,
   defaultTemporaryMcpDuration,
   defaultTemporaryMcpTarget,
+  durableSiteGrantFields,
   temporaryMcpAllowButtonLabel,
   temporaryMcpApprovalOptions,
   validTemporaryMcpSelection,
@@ -57,6 +58,8 @@ export function useTemporaryMcpGrant(
     setTarget,
     setDuration,
     fields,
+    /** What the Always choice files: the durable site grant, or null for the exact call only. */
+    alwaysFields: durableSiteGrantFields(options),
     allowLabel: granting ? temporaryMcpAllowButtonLabel(selection.duration) : null,
   };
 }

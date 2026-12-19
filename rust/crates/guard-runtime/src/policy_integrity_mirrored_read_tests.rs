@@ -113,6 +113,19 @@ fn the_native_authority_selects_either_matching_copy_and_rejects_a_foreign_floor
 }
 
 #[test]
+fn an_unarmed_home_reads_the_existing_keyring_key_without_writing_state() {
+    let (_directory, home, key_ref) = fixture();
+    let key = [21; 32];
+    let material = existing_with_primary(&home, deadline(), |requested_ref, _| {
+        assert_eq!(requested_ref, key_ref);
+        Ok(Some(URL_SAFE.encode(key)))
+    })
+    .unwrap();
+    assert!(crate::constant_time_eq(&material.raw_key, &key));
+    assert!(fs::read_dir(home).unwrap().next().is_none());
+}
+
+#[test]
 fn ambiguous_unarmed_copies_and_an_expired_read_are_refused() {
     let (_directory, home, key_ref) = fixture();
     let mut vault = EncryptedFileSecretStore::new(&home);
