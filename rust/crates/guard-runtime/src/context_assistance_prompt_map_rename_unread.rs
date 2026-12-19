@@ -30,9 +30,20 @@ pub(in super::super) fn added<R>(
     // line or only numbers it for a file Guard keeps out. Only the first
     // block lists the name itself; later ones list longer names holding it.
     let first = blocks.first().map_or(&[][..], |(_, rows)| rows.as_slice());
+    // The line numbers after the path must follow, so a file named
+    // `core.py:extra.py` does not count as `core.py`.
     let listed = |path: &str| {
-        let prefix = format!("{path}:");
-        first.iter().any(|row| row.starts_with(&prefix))
+        first.iter().any(|row| {
+            (row.strip_prefix(path)
+                .and_then(|rest| rest.strip_prefix(':')))
+            .and_then(|rest| rest.split_once(':'))
+            .is_some_and(|(nums, _)| {
+                nums.starts_with(|c: char| c.is_ascii_digit())
+                    && nums
+                        .chars()
+                        .all(|c| c.is_ascii_digit() || matches!(c, ',' | '-' | ' '))
+            })
+        })
     };
     let listed_files = (files.iter().chain(kept))
         .filter(|file| listed(file.path))

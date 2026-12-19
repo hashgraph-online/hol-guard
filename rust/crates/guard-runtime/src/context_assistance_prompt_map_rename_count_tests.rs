@@ -252,3 +252,31 @@ fn a_longer_name_row_does_not_count_toward_the_listed_files() {
         "{text}"
     );
 }
+
+/// A listed file whose name starts with another file's name and a colon does
+/// not make that other file count as listed.
+#[test]
+fn a_colon_in_a_file_name_does_not_list_another_file() {
+    let list = files(&[("src/core.py:extra.py", "def _old_name():\n    return 1\n")]);
+    let terms = [("oldname".to_owned(), true)];
+    let asked = Asked {
+        everywhere: true,
+        spellings: vec!["_old_name".to_owned()],
+        exact: vec![("_old_name".to_owned(), 2)],
+        exact_in: vec![vec![
+            "src/core.py".to_owned(),
+            "src/core.py:extra.py".to_owned(),
+        ]],
+        ..Asked::default()
+    };
+    let walk = Walk {
+        checked: 200,
+        complete: true,
+        ..Walk::default()
+    };
+    let text = map(&list, &sought(&walk, &terms, &[]), &asked, later())
+        .unwrap()
+        .text;
+    assert!(text.contains("holding `_old_name`:\nsrc/core.py"), "{text}");
+    assert!(!text.contains("(and more files)"), "{text}");
+}
