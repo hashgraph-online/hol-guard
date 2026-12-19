@@ -6,7 +6,9 @@ use guard_command::agent_network_transport::{
     CONTEXT_CONVERSATION_ID, MEMBERSHIP_CONVERSATION_ID, MEMBERSHIP_INBOX_LIMIT,
 };
 
-#[derive(Clone, Copy)]
+mod pages;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum InboxLane {
     Membership,
     Context,
@@ -168,13 +170,7 @@ fn preview(home: &Path, body: &Value) -> Reply {
         load(home)
     };
     let grant = current(&read_state())?;
-    let token = &grant.token;
-    let raw = exchange(
-        home,
-        BrokerOperation::MembershipInbox { token },
-        &Value::Null,
-    )?;
-    let inbox = read_inbox(&raw)?;
+    let inbox = pages::fetch(home, &grant, InboxLane::Membership, true)?;
     gate(home)?;
     let state = read_state();
     if current(&state)?.grant_id != grant.grant_id {
@@ -189,7 +185,7 @@ fn preview(home: &Path, body: &Value) -> Reply {
         .find_map(|item| {
             direct_invite::preview(&member, device, &request, address, &item.envelope)
         });
-    Ok(json!({"invite":invite}))
+    Ok(json!({"invite":invite, "more":inbox.items.len() == MEMBERSHIP_INBOX_LIMIT}))
 }
 
 pub(crate) fn preview_invite(home: &Path, body: &Value) -> (u16, Value) {
@@ -197,12 +193,11 @@ pub(crate) fn preview_invite(home: &Path, body: &Value) -> (u16, Value) {
 }
 
 fn process_batch(
-    raw: &[u8],
+    inbox: Inbox,
     lane: InboxLane,
     mut apply: impl FnMut(&AgentNetworkCiphertextEnvelopeV1) -> (u16, Value),
     mut acknowledge: impl FnMut(&str, &Value) -> Result<(), (u16, Value)>,
 ) -> Reply {
-    let inbox = read_inbox(raw)?;
     let mut items = inbox.items;
     items.sort_by(|a, b| {
         (&a.envelope.network_id, a.envelope.epoch).cmp(&(&b.envelope.network_id, b.envelope.epoch))
@@ -240,13 +235,9 @@ pub(super) fn poll(home: &Path, body: &Value, lane: InboxLane) -> Reply {
     gate(home)?;
     let grant = load_grant(home, body)?;
     let token = &grant.token;
-    let operation = match lane {
-        InboxLane::Membership => BrokerOperation::MembershipInbox { token },
-        InboxLane::Context => BrokerOperation::ContextInbox { token },
-    };
-    let outcome = exchange(home, operation, &Value::Null).and_then(|raw| {
+    let outcome = pages::fetch(home, &grant, lane, false).and_then(|inbox| {
         process_batch(
-            &raw,
+            inbox,
             lane,
             |envelope| match lane {
                 InboxLane::Membership => apply_relay_membership(home, envelope),
@@ -295,7 +286,7 @@ pub(crate) fn broker_membership_poll(home: &Path, body: &Value) -> (u16, Value) 
 mod tests {
     use super::*;
 
-    fn item(id: &str, epoch: u64, conversation_id: Option<&str>) -> Value {
+    pub(super) fn item(id: &str, epoch: u64, conversation_id: Option<&str>) -> Value {
         json! ({
                 "messageId":id,
                 "envelope": {
@@ -325,7 +316,7 @@ mod tests {
         let mut applied = Vec::new();
         let mut acknowledged = Vec::new();
         let result = process_batch(
-            &raw,
+            read_inbox(&raw).unwrap(),
             InboxLane::Membership,
             |envelope| {
                 applied.push(envelope.epoch);
@@ -361,7 +352,7 @@ mod tests {
         .unwrap();
         let mut acknowledged = Vec::new();
         let result = process_batch(
-            &raw,
+            read_inbox(&raw).unwrap(),
             InboxLane::Context,
             |envelope| match envelope.epoch {
                 2 => (

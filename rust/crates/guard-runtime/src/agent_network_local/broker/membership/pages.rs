@@ -1,0 +1,157 @@
+use super::*;
+use std::sync::Mutex;
+
+// A preview must not move the worker past a membership update. These hints
+// contain only IDs. Losing them on restart simply revisits the first page.
+#[derive(PartialEq, Eq)]
+struct Position {
+    grant: String,
+    lane: InboxLane,
+    preview: bool,
+}
+
+type Positions = Mutex<Vec<(Position, String)>>;
+static POSITIONS: Positions = Mutex::new(Vec::new());
+
+pub(super) fn fetch(
+    home: &Path,
+    grant: &PairedGrant,
+    lane: InboxLane,
+    preview: bool,
+) -> Result<Inbox, (u16, Value)> {
+    let key = Position {
+        grant: grant.grant_id.clone(),
+        lane,
+        preview,
+    };
+    let token = grant.token.as_str();
+    scan(&POSITIONS, key, |after| {
+        let operation = match lane {
+            InboxLane::Membership => BrokerOperation::MembershipInbox { token, after },
+            InboxLane::Context => BrokerOperation::ContextInbox { token, after },
+        };
+        read_inbox(&exchange(home, operation, &Value::Null)?)
+    })
+}
+
+fn scan(
+    positions: &Positions,
+    key: Position,
+    get: impl FnOnce(Option<&str>) -> Result<Inbox, (u16, Value)>,
+) -> Result<Inbox, (u16, Value)> {
+    let lock = || {
+        positions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    let start = lock()
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, id)| id.clone());
+    let mut page = get(start.as_deref())?;
+    if page
+        .items
+        .iter()
+        .any(|item| Some(&item.message_id) == start.as_ref())
+    {
+        // An older server ignored the cursor. Don't apply the same page twice.
+        page.items.clear();
+    }
+    let after = page
+        .items
+        .last()
+        .filter(|item| page.items.len() == MEMBERSHIP_INBOX_LIMIT && is_uuid(&item.message_id))
+        .map(|item| item.message_id.clone());
+    let mut saved = lock();
+    if saved.iter().find(|(k, _)| *k == key).map(|(_, id)| id) == start.as_ref() {
+        saved.retain(|(k, _)| *k != key);
+        if let Some(id) = after {
+            // One preview and two polling lanes per active runtime.
+            if saved.len() >= 3 * relay_worker::ACTIVE_RUNTIME_LIMIT {
+                saved.remove(0);
+            }
+            saved.push((key, id));
+        }
+    }
+    Ok(page)
+}
+
+#[cfg(test)]
+mod checks {
+    use super::*;
+
+    fn key(grant: &str, lane: InboxLane, preview: bool) -> Position {
+        Position {
+            grant: grant.to_owned(),
+            lane,
+            preview,
+        }
+    }
+
+    fn page(range: std::ops::Range<usize>) -> Inbox {
+        let items: Vec<_> = range
+            .map(|i| {
+                let id = format!("00000000-0000-4000-8000-{i:012}");
+                super::super::tests::item(&id, i as u64, Some(MEMBERSHIP_CONVERSATION_ID))
+            })
+            .collect();
+        read_inbox(&serde_json::to_vec(&json!({"items":items,"ciphertext":true})).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn deferred_page_cannot_hide_the_next_update_or_move_another_inbox() {
+        let saved = Mutex::new(Vec::new());
+        let worker = || key("one", InboxLane::Membership, false);
+        let first = scan(&saved, worker(), |after| {
+            assert_eq!(after, None);
+            Ok(page(0..8))
+        })
+        .unwrap();
+        let result = process_batch(
+            first,
+            InboxLane::Membership,
+            |_| (409, Value::Null),
+            |_, _| panic!("deferred items must remain pending"),
+        )
+        .unwrap();
+        assert_eq!(result["deferred"], 8);
+        for other in [
+            key("two", InboxLane::Membership, false),
+            key("one", InboxLane::Context, false),
+        ] {
+            scan(&saved, other, |after| {
+                assert_eq!(after, None);
+                Ok(page(0..0))
+            })
+            .unwrap();
+        }
+        let preview = || key("one", InboxLane::Membership, true);
+        scan(&saved, preview(), |after| {
+            assert_eq!(after, None);
+            Ok(page(0..8))
+        })
+        .unwrap();
+        scan(&saved, preview(), |after| {
+            assert!(after.is_some());
+            Ok(page(8..9))
+        })
+        .unwrap();
+        let second = scan(&saved, worker(), |after| {
+            assert_eq!(after, Some("00000000-0000-4000-8000-000000000007"));
+            Ok(page(8..9))
+        })
+        .unwrap();
+        assert_eq!(second.items[0].envelope.epoch, 8);
+        assert!(saved.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn repeated_preview_page_is_neither_duplicated_nor_retried_forever() {
+        let saved = Mutex::new(Vec::new());
+        let preview = || key("one", InboxLane::Membership, true);
+        scan(&saved, preview(), |_| Ok(page(0..8))).unwrap();
+        let result = scan(&saved, preview(), |_| Ok(page(0..8))).unwrap();
+        assert!(result.items.is_empty());
+        assert!(saved.lock().unwrap().is_empty());
+    }
+}

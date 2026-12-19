@@ -116,7 +116,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
   const [inviteText, setInviteText] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState<"request" | "check" | "join" | null>(null);
-  const [waiting, setWaiting] = useState(false);
+  const [waiting, setWaiting] = useState<boolean | "more">(false);
   const [received, setReceived] = useState(false);
   const [profilePending, setProfilePending] = useState(false);
   const onInviteSetup = useCallback((saving: boolean) => {
@@ -141,9 +141,12 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
     setWaiting(false);
     setError("");
     try {
-      const result = await previewClusterInvite(request.key_package, relayAddress);
+      let result = await previewClusterInvite(request.key_package, relayAddress);
+      for (let page = 1; page < 3 && !result.invite && result.more === true; page++) {
+        result = await previewClusterInvite(request.key_package, relayAddress);
+      }
       if (!result.invite) {
-        setWaiting(true);
+        setWaiting(result.more === true ? "more" : true);
         return;
       }
       const text = JSON.stringify(result.invite);
@@ -218,9 +221,11 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
       {(request || hasInvite) && <section className="border-t border-brand-dark/15 pt-5" aria-label="Check the owner’s invite">
         {request && relayAddress && !inviteText && <div className="mb-4">
           <ActionButton variant="outline" disabled={busy} onClick={() => void checkInvite()}>
-            {pending === "check" ? "Checking…" : "Check for invite"}
+            {pending === "check" ? "Checking…" : waiting === "more" ? "Keep checking" : "Check for invite"}
           </ActionButton>
-          {waiting && <p role="status" className="mt-2 text-sm">No invite yet. Check again after the owner approves your request.</p>}
+          {waiting && <p role="status" className="mt-2 text-sm">{waiting === "more"
+            ? "There are more invites to check for this device."
+            : "No invite yet. Check again after the owner approves your request."}</p>}
         </div>}
         {received ? <p role="status" className={labelClass}>Invite received. Verify the owner before joining.</p>
           : pending !== "check" && <TransferInput id="network-invite" label="Invite from the owner" limit={maxInviteLength}

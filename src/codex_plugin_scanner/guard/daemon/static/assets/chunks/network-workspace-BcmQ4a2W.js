@@ -3219,9 +3219,12 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
     setWaiting(false);
     setError("");
     try {
-      const result = await previewClusterInvite(request.key_package, relayAddress);
+      let result = await previewClusterInvite(request.key_package, relayAddress);
+      for (let page = 1; page < 3 && !result.invite && result.more === true; page++) {
+        result = await previewClusterInvite(request.key_package, relayAddress);
+      }
       if (!result.invite) {
-        setWaiting(true);
+        setWaiting(result.more === true ? "more" : true);
         return;
       }
       const text = JSON.stringify(result.invite);
@@ -3291,8 +3294,8 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
     ] }),
     (request || hasInvite) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "border-t border-brand-dark/15 pt-5", "aria-label": "Check the owner’s invite", children: [
       request && relayAddress && !inviteText && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-4", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy, onClick: () => void checkInvite(), children: pending === "check" ? "Checking…" : "Check for invite" }),
-        waiting && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-2 text-sm", children: "No invite yet. Check again after the owner approves your request." })
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy, onClick: () => void checkInvite(), children: pending === "check" ? "Checking…" : waiting === "more" ? "Keep checking" : "Check for invite" }),
+        waiting && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-2 text-sm", children: waiting === "more" ? "There are more invites to check for this device." : "No invite yet. Check again after the owner approves your request." })
       ] }),
       received ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: labelClass, children: "Invite received. Verify the owner before joining." }) : pending !== "check" && /* @__PURE__ */ jsxRuntimeExports.jsx(
         TransferInput,

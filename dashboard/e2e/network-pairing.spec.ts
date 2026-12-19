@@ -283,8 +283,11 @@ test("checking a queued invite preserves its reply route across a profile mismat
     await member.route("**/v1/agent-network/status", route => route.fulfill({ json: { enabled: true, networks: 0 } }));
     await member.route("**/v1/agent-network/key-package", route => route.fulfill({ json: request }));
     let invitation: unknown = null;
+    let checks = 0;
     await member.route("**/v1/agent-network/invite-preview", route => {
       expect(route.request().postDataJSON()).toEqual(request);
+      checks++;
+      if (checks <= 3 || checks === 5) return route.fulfill({ json: { invite: null, more: true } });
       return route.fulfill({ json: { invite: invitation } });
     });
     await member.getByText("Browse Clusters", { exact: true }).click();
@@ -292,6 +295,10 @@ test("checking a queued invite preserves its reply route across a profile mismat
     await member.getByRole("button", { name: "Create join request" }).click();
     const check = member.getByRole("button", { name: "Check for invite" });
     await check.click();
+    const more = member.getByRole("button", { name: "Keep checking" });
+    await expect(more).toBeVisible();
+    expect(checks).toBe(3);
+    await more.click();
     await expect(member.getByText(/No invite yet/)).toBeVisible();
     await openEnabledNetworks(page);
     await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
@@ -323,6 +330,7 @@ test("checking a queued invite preserves its reply route across a profile mismat
     await expect(page.getByText(/Encrypted invite queued/)).toBeVisible();
     await check.click();
     await expect(member.getByText(/Unverified Cluster/)).toBeVisible();
+    expect(checks).toBe(6);
     const join = member.getByRole("button", { name: "Join verified Cluster" });
     await expect(join).toBeDisabled();
     await member.route("**/v1/agent-network/join", route => {
