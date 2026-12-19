@@ -250,6 +250,46 @@ fn candidate_shutdown_waits_for_an_admitted_legacy_producer() {
     assert_eq!(queue.pending_len(), 0);
 }
 
+#[test]
+fn candidate_shutdown_does_not_seal_a_replacement_legacy_binding() {
+    let fixture = managed_fixture("native-evidence-legacy-replacement");
+    let mut lane = binding(&fixture, fixture.root.to_str().unwrap());
+    lane["evidence_drain"] = json!(true);
+    push(&fixture, Some(lane.clone())).unwrap();
+    let queue = fixture.store.direct_evidence();
+    let producer = queue.track_producer();
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
+    let request = serde_json::from_value(json!({
+        "guard_home": fixture.store.guard_home(),
+        "batch": {
+            "budget_ms": 2_000,
+            "shutdown": true,
+            "recover_store": true,
+            "wait_for_quiescence": true,
+            "consumer_candidates": {"resident_generation": GENERATION, "attempted": FIRST}
+        }
+    }))
+    .unwrap();
+
+    let reply = thread::scope(|scope| {
+        let flush = scope.spawn(|| commit_page(&request, &fixture.store));
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while queue.pending_len() != 0 {
+            assert!(Instant::now() < deadline);
+            thread::sleep(RETRY);
+        }
+        assert!(!fixture.store.direct_lane_accepts_emergency_evidence());
+        push(&fixture, Some(lane)).unwrap();
+        drop(producer);
+        flush.join().unwrap().unwrap()
+    });
+    let reply: Value = serde_json::from_slice(&reply).unwrap();
+    assert_eq!(reply["legacy_quiesced"], false);
+    assert_eq!(reply["failure"], "direct_lane_ack_mismatch");
+    assert_eq!(reply["record_count"], 1);
+    assert!(fixture.store.direct_lane_accepts_emergency_evidence());
+}
+
 fn shutdown_waits_for_admitted_producer(publication_key: &str, publication: Value) {
     let fixture = managed_fixture("native-evidence-wait-for-producer");
     let lease = bind(&fixture, FIRST);
