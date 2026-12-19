@@ -292,11 +292,11 @@ def native_hook_review_pause(
         "request_id": f"hook-review-pause-{uuid.uuid4().hex}",
         **dict(inputs),
     }
-    timeout = 1.0 if deadline is None else min(1.0, deadline - time.monotonic())
-    if timeout <= 0:
+    if deadline is not None and deadline <= time.monotonic():
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
     status = native_runtime_status(deadline_monotonic=deadline)
-    if status.identity is None:
+    timeout = 1.0 if deadline is None else min(1.0, deadline - time.monotonic())
+    if status.identity is None or timeout <= 0:
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
     supports_fallback = status.capabilities is not None and _REUSE_FALLBACK_FEATURE in status.capabilities.features
     if supports_fallback:

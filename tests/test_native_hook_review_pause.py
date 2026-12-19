@@ -75,8 +75,14 @@ def test_malformed_plan_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert failures == [("a" * 64, tmp_path)]
 
 
-def test_expired_plan_does_not_start_a_resident_request(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("expires_during_probe", [False, True])
+def test_expired_plan_does_not_start_a_resident_request(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, expires_during_probe: bool
+) -> None:
     calls: list[object] = []
+    clock = iter([1.0, 2.0] if expires_during_probe else [2.0])
+    monkeypatch.setattr(pause, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    monkeypatch.setattr(pause, "native_runtime_status", lambda **_: SimpleNamespace(identity=object()))
     monkeypatch.setattr(pause, "_resident_request", lambda **kwargs: calls.append(kwargs))
 
     with pytest.raises(pause.NativeHookReviewPauseError, match="unavailable"):
@@ -93,7 +99,7 @@ def test_expired_plan_does_not_start_a_resident_request(monkeypatch: pytest.Monk
                 "retry_peek": True,
             },
             guard_home=tmp_path,
-            deadline=0.0,
+            deadline=2.0,
         )
     assert calls == []
 

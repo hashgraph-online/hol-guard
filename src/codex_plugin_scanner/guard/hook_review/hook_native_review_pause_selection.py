@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from ..native_hook_review_pause import (
+    NativeHookReviewPauseError,
     PausePlan,
     PausePreview,
     PauseSelection,
@@ -17,6 +18,8 @@ from ..native_hook_review_pause import (
     terminal_review_selection,
 )
 from ..native_review_payload_facts import ReviewPayloadFacts
+
+_PENDING_RETRY_PLAN_SECONDS = 0.05
 
 
 class _ReuseIdentity(TypedDict):
@@ -121,16 +124,6 @@ def select_review_pause(
         plan = None
     else:
         reuse_hint, plan = preview.reuse, preview.plan
-    if reuse_hint == "pending" and expired:
-        if plan is not None:
-            return PauseSelection(plan.action, reuse_hint if plan.action == "reuse" else None)
-        # Earlier peers can return the pending peek without a disposition.
-        if saved:
-            return PauseSelection("saved_decision")
-        if custom:
-            return PauseSelection("custom_response")
-        return PauseSelection("reuse", "pending")
-
     plan_inputs: dict[str, object] = {
         "custom_blocked": False,
         "policy_binding_valid": True,
@@ -139,6 +132,19 @@ def select_review_pause(
         "reuse": reuse_hint,
         "retry_peek": peek and reuse_hint is not None,
     }
+    if reuse_hint == "pending" and expired:
+        # A scalar reply from an older store only confirms that the retry
+        # exists. The planner is read-only and this path never settles again.
+        if plan is None:
+            plan = standalone_plan(
+                plan_inputs,
+                guard_home=guard_home,
+                deadline=time.monotonic() + _PENDING_RETRY_PLAN_SECONDS,
+            )
+        if plan.action not in {"saved_decision", "custom_response", "reuse"}:
+            raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+        return PauseSelection(plan.action, "pending" if plan.action == "reuse" else None)
+
     if plan is None:
         plan = standalone_plan(plan_inputs, guard_home=guard_home, deadline=deadline)
     else:

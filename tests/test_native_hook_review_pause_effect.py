@@ -48,7 +48,7 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
     clock = SimpleNamespace(monotonic=lambda: 10.0, time=lambda: 100.0)
     monkeypatch.setattr(hook_native_review_pause_selection, "time", clock)
     lookups: list[dict[str, object]] = []
-    standalone: list[object] = []
+    standalone: list[tuple[object, object]] = []
     expired = case.startswith("expired_")
     saved = case in {"saved_deny", "expired_saved"}
     custom = case == "expired_custom"
@@ -69,10 +69,12 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
                 return {"reuse": "pending", "action": "reuse", "without_reuse": fallback}
             return "pending"
 
-    def plan(inputs: dict[str, object], **_kwargs: object) -> PausePlan:
-        standalone.append(inputs["reuse"])
+    def plan(inputs: dict[str, object], **kwargs: object) -> PausePlan:
+        standalone.append((inputs["reuse"], kwargs["deadline"]))
         if inputs["saved_decision"]:
             return PausePlan("saved_decision")
+        if inputs["custom_response"]:
+            return PausePlan("custom_response")
         return PausePlan("reuse") if inputs["reuse"] else PausePlan("containment")
 
     monkeypatch.setattr(review, "native_hook_review_pause", plan)
@@ -114,10 +116,12 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
         assert "pause_plan" not in lookups[1]
     else:
         assert len(lookups) == 1
-    if projected or expired:
+    if projected:
         assert standalone == []
+    elif expired:
+        assert standalone == [("pending", 10.05)]
     else:
-        assert standalone == (["pending", None] if case == "disappeared" else ["pending"])
+        assert standalone == ([("pending", 11.0), (None, 11.0)] if case == "disappeared" else [("pending", 11.0)])
 
 
 def test_pending_pause_rejects_a_projection_that_queues_a_review(tmp_path: Path) -> None:
