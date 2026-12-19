@@ -856,7 +856,7 @@
         "glob",
         "read"
       ],
-      "prompt": "Use the native glob tool with path src/**/*.ts, then use the native read tool to read src/one.ts. Report the source count and the first line of that file. Do not use the shell."
+      "prompt": "Use the native glob tool with path src/**/*.ts, then use the native read tool to read src/one.ts, passing the path exactly as written with no line selector. Report the source count and the first line of that file. Do not use the shell."
     },
     {
       "id": "omp-native-read-source-windows",
