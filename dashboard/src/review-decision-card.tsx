@@ -24,6 +24,7 @@ import { guardActionPresentation } from "./guard-action";
 import { buildEvidenceItems, buildTopAlertItems } from "./review-evidence";
 import { explainMcpCall } from "./mcp-call/explain-mcp-call";
 import { simpleMcpChoiceApplies } from "./mcp-call/mcp-decision-choice";
+import { browserAlwaysAllowLabel } from "./mcp-call/browser-card";
 import { ReviewDecisionControls } from "./review-decision-controls";
 import { decisionButtonLabels, resolvedActionCopy } from "./review-decision-labels";
 import { buildWhatWouldHappen, PrimaryActionCard } from "./review-states";
@@ -355,7 +356,7 @@ export function ReviewDecisionCard(props: {
 
         {resolutionBlockReason === null && resolved === null && (
           <ReviewDecisionControls
-            simpleMcp={simpleMcp}
+            simpleMcp={simpleMcp} alwaysAllowLabel={browserAlwaysAllowLabel(item)}
             commonScopeOptions={commonScopeOptions}
             broaderScopeOptions={broaderScopeOptions}
             advancedScopeOptions={advancedScopeOptions}
