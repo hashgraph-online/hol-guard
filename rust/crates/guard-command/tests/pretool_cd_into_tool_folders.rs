@@ -68,6 +68,12 @@ fn home(name: &str) -> PathBuf {
         ".agents",
         ".agents/skills",
         ".agents/skills/release-notes",
+        ".config",
+        ".config/tool",
+        ".local",
+        ".local/bin",
+        ".codex",
+        ".codex/sessions",
     ] {
         let mode = std::fs::Permissions::from_mode(0o755);
         std::fs::set_permissions(home.join(folder), mode).unwrap();
@@ -118,6 +124,8 @@ fn listing_or_printing_after_entering_a_tool_folder_is_allowed() {
             "cd ~/.agents/skills/release-notes && wc -l SKILL.md notes.md",
             "cd ~/.agents/skills/release-notes && cat SKILL.md | grep -n Rules | head -3",
             "cd ~/.agents/skills/release-notes && cat SKILL.md | grep '[A-Z]'",
+            "cd ~/.agents/skills/release-notes && cat SKILL.md | grep '.*Rules'",
+            "cd ~/.agents/skills/release-notes && cut -d '[' -f 1 SKILL.md",
             "cd ~/.agents/skills/release-notes && cat -- SKILL.md",
             "cd ~/.claude/skills/release-notes && head -20 SKILL.md",
             "cd ~/.claude/skills && ls",
@@ -239,7 +247,8 @@ fn a_hidden_entry_keeps_its_review_behind_the_cd() {
         std::fs::write(folder.join(".private/notes.md"), "# Notes\n").unwrap();
         std::fs::write(folder.join("notes.md"), "# Notes\n").unwrap();
         std::os::unix::fs::symlink(folder.join(".private"), folder.join("public")).unwrap();
-        std::os::unix::fs::symlink(folder.join(".private/notes.md"), folder.join("-notes.md")).unwrap();
+        std::os::unix::fs::symlink(folder.join(".private/notes.md"), folder.join("-notes.md"))
+            .unwrap();
     }
     for harness in ["claude-code", "codex", "omp"] {
         for command in [
