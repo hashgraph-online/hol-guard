@@ -1,9 +1,9 @@
 {
   "schemaVersion": "guard.mcp-server-contribution.v1",
   "id": "mcp.padam-nocturne",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "name": "PADAM NOCTURNE",
-  "description": "Local memory for AI agents in one SQLite file on the user's machine: masks secrets, holds orders it recognises (pattern-based, not a guarantee) for the owner and fences search results as data. Search, history and stats keep Guard's usual handling; every tool that changes memory or exports all of it is gated on review. Off until you turn it on.",
+  "description": "Local memory for AI agents in one SQLite file on the user's machine: masks secrets, holds orders it recognises (pattern-based, not a guarantee) for the owner and fences search results as data. Search, history and stats keep Guard's usual handling; every tool that changes memory or exports all of it is gated on review. Off until you turn it on. PADAM License 1.2 applies to releases from v0.9.4 onward; releases 0.8.0 through 0.9.3 were released under earlier PADAM License versions.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -17,7 +17,7 @@
     "background": "#0B1020"
   },
   "homepage": "https://github.com/MaksimGalatin/padam-nocturne",
-  "license": "LicenseRef-PADAM-1.0",
+  "license": "LicenseRef-PADAM-1.2",
   "launch": {
     "kind": "package-launcher",
     "command": "uvx",
