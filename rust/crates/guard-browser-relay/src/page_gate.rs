@@ -105,6 +105,17 @@ impl PageGate {
     /// Attaches to every tab of the browser behind `stream`, an open browser socket. `None` when
     /// any open tab could not be covered.
     pub(crate) fn attach(stream: TcpStream, leftover: Vec<u8>) -> Option<Self> {
+        Self::attach_holding(stream, leftover, None)
+    }
+
+    /// [`PageGate::attach`], first sending every download to the holding folder `downloads`
+    /// names (BPN-T062). Chrome follows the last connection that chose, so the gate chooses before
+    /// the driver can send a command. `None` when the browser refuses.
+    pub(crate) fn attach_holding(
+        stream: TcpStream,
+        leftover: Vec<u8>,
+        downloads: Option<Value>,
+    ) -> Option<Self> {
         let writer = Writer::new(stream.try_clone().ok()?, true);
         let reader = Reader::new(
             stream,
@@ -126,13 +137,27 @@ impl PageGate {
             "flatten": true,
             "filter": [{"type": "page"}, {"type": "tab", "exclude": true}, {"exclude": true}],
         });
+        let holding = match downloads {
+            Some(behavior) => Some(
+                gate.send(crate::downloads::DOWNLOAD_BEHAVIOR, behavior, None)
+                    .ok()?,
+            ),
+            None => None,
+        };
         let attached = gate.send("Target.setAutoAttach", params, None).ok()?;
         // No decider runs yet, so a load that starts while the gate attaches is failed.
         let mut refuse = RefuseLoads;
         let mut listed = false;
-        while !listed || !gate.opening.is_empty() {
+        let mut held = holding.is_none();
+        while !listed || !held || !gate.opening.is_empty() {
             let message = gate.next_message().ok()?;
-            if message.get("id").and_then(Value::as_u64) == Some(attached) {
+            let id = message.get("id").and_then(Value::as_u64);
+            if id.is_some() && id == holding {
+                message.get("result")?;
+                held = true;
+                continue;
+            }
+            if id == Some(attached) {
                 message.get("result")?;
                 listed = true;
                 continue;

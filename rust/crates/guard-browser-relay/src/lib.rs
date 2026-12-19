@@ -11,6 +11,8 @@
 pub mod capability;
 pub mod command;
 pub mod discovery;
+pub mod downloads;
+pub mod file_kind;
 pub mod frame;
 pub mod handshake;
 mod http;
@@ -42,6 +44,9 @@ pub mod caps {
     pub const SCRIPT_HASHES_PER_TARGET: usize = 256;
     /// Largest HTTP request or response head the handshake reads.
     pub const HANDSHAKE_HEAD_BYTES: usize = 8 * 1024;
+    /// Completed downloads being decided at once, per connection. Past this a download is
+    /// refused.
+    pub const DOWNLOADS_AWAITING_DECISION: usize = 8;
 }
 
 #[cfg(test)]
@@ -50,6 +55,10 @@ mod capability_tests;
 mod command_tests;
 #[cfg(test)]
 mod discovery_tests;
+#[cfg(test)]
+mod downloads_tests;
+#[cfg(test)]
+mod file_kind_tests;
 #[cfg(test)]
 mod frame_tests;
 #[cfg(test)]
