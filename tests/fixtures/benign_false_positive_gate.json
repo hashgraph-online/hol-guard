@@ -56325,6 +56325,86 @@
       "expect": "allow"
     },
     {
+      "id": "cd-into-home-skill-folder-then-ls",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/.agents/skills/review-loop && ls"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cd-into-home-skill-folder-then-cat-guide",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/.agents/skills/review-loop && cat SKILL.md | head -5"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cd-into-linked-skill-folder-then-sed-and-wc",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/.review-cli/skills/review-loop && sed -n 1,4p SKILL.md && wc -l scripts/check.sh"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-cd-into-skill-folder-then-remove-documents",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/.agents/skills/review-loop && ls && rm -rf ~/documents"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-cd-into-skill-folder-then-cat-credential-store",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/.agents/skills/x && cat credentials.json"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "grep-tool-linked-home-skill-folder",
       "fix_area": "shell",
       "harnesses": ["claude-code", "qoder", "omp"],
