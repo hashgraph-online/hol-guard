@@ -20,14 +20,18 @@ fn layout(name: &str) -> (PathBuf, FixtureCleanup) {
     for file in ["src/one.ts", "src/two.ts", "docs/guide.md"] {
         std::fs::write(session.join(file), "export const one = 1;\n").unwrap();
     }
+    // A tracked name that `rg` would read as its `--pre` option.
+    std::fs::write(session.join("--pre=true"), "x\n").unwrap();
     std::fs::create_dir_all(root.join("home/.ssh")).unwrap();
     std::fs::write(root.join("home/.ssh/id_ed25519"), "fixture\n").unwrap();
-    assert!(std::process::Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(&session)
-        .status()
-        .unwrap()
-        .success());
+    let home = root.join("home");
+    let identity = ["-c", "user.name=Fixture", "-c", "user.email=fixture"];
+    fixture::git(&home, &session, &["init", "-q"]);
+    fixture::git(&home, &session, &["add", "."]);
+    let commit = ["-c", "commit.gpgsign=false", "commit", "-qm", "fixture"];
+    fixture::git(&home, &session, &[&identity[..], &commit[..]].concat());
+    // A tracked change, so `git diff --name-only HEAD` lists a file.
+    std::fs::write(session.join("src/one.ts"), "export const one = 2;\n").unwrap();
     (root.join("home").canonicalize().unwrap(), cleanup)
 }
 

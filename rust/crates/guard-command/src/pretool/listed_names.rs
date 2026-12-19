@@ -271,8 +271,9 @@ impl Rewrite {
         let all = words(first)?;
         let head = *all.first()?;
         for stage in pipeline {
-            let head = *words(stage)?.first()?;
-            if binds && (REFUSED_HEADS.contains(&head) || !plain_name(head)) {
+            let stage = words(stage)?;
+            let head = *stage.first()?;
+            if binds && (REFUSED_HEADS.contains(&head) || !plain_name(head) || self.names(&stage)) {
                 return None;
             }
         }
@@ -299,7 +300,21 @@ impl Rewrite {
         self.step(text, operator)
     }
 
-    /// A substitution's body as a step of its own.
+    /// Whether a word names a bound variable for a command to set, as in
+    /// `printf -v f %s x` or `printf -vf %s x`, so it may no longer hold the
+    /// name the listing printed.
+    fn names(&self, stage: &[&str]) -> bool {
+        stage.iter().any(|word| {
+            self.bindings.iter().any(|bound| {
+                let name = bound.name.as_str();
+                *word == name || word.strip_prefix("-v") == Some(name)
+            })
+        })
+    }
+
+    /// A substitution's body as a step of its own. Its subshell keeps a
+    /// `cd` or `set` to itself, so a body that changes shell state is not
+    /// lifted into the command list.
     fn nested(&mut self, body: &str, operator: &'static str) -> Option<()> {
         let parts = stages(body)?;
         if pipeline_end(&parts, 0) != parts.len() || body.contains("$(") {
@@ -307,6 +322,11 @@ impl Rewrite {
         }
         let pipeline: Vec<&str> = parts.iter().map(|(text, _)| text.as_str()).collect();
         assignment(pipeline[0]).is_none().then_some(())?;
+        for stage in &pipeline {
+            if REFUSED_HEADS.contains(words(stage)?.first()?) {
+                return None;
+            }
+        }
         self.pipeline(&pipeline, operator)
     }
 

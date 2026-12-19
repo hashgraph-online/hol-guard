@@ -108,6 +108,14 @@ fn a_use_outside_the_grammar_is_not_rewritten() {
         "cat $(ls src);# '\nrm notes.md;# '",
         "for f in $(ls src); do cat \"$f\"",
         "for f in $(ls src); do cat '$f'; done; cat \"$g\"",
+        // A later command may set the name to another path.
+        "f=$(ls src | head -1); printf -v f %s /etc/passwd; cat \"$f\"",
+        "f=$(ls src | head -1); printf -vf %s /etc/passwd; cat \"$f\"",
+        "for f in $(ls src); do printf -v f %s /etc/passwd; cat \"$f\"; done",
+        // A substitution's `cd` stays in its own subshell.
+        "n=$(cd docs); for f in $(ls src); do echo \"$f\"; done; cat note.txt",
+        "n=$(cd docs) && echo \"$(cat config.txt)\" && for f in $(ls src); do echo \"$f\"; done",
+        "n=$(pushd docs); cat $(ls src)",
     ] {
         assert_eq!(piped(command), None, "{command}");
     }
