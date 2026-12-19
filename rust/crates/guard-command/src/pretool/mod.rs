@@ -110,6 +110,7 @@ mod claude_session_outputs;
 pub(crate) mod curl_reads;
 mod cursor_session_outputs;
 mod in_process_scope;
+pub mod package_broker;
 pub use curl_reads::bound_curl_read_destinations;
 
 /// Whether this host runs Guard's contained execution sink for a read-only
@@ -288,6 +289,7 @@ pub(crate) use git_routes::{
     git_dir_route_within_scope, git_route_within_workspace, git_route_without_repository,
     reads_without_repository,
 };
+mod apply_patch_split;
 mod apply_patch_writes;
 mod ci_workflow_writes;
 mod data_heredocs;
@@ -417,6 +419,9 @@ mod workspace_contained_package_tests;
 #[path = "workspace_contained_qoder_tests.rs"]
 mod workspace_contained_qoder_tests;
 #[cfg(test)]
+#[path = "workspace_contained_runner_broker_tests.rs"]
+mod workspace_contained_runner_broker_tests;
+#[cfg(test)]
 #[path = "workspace_contained_runner_tests.rs"]
 mod workspace_contained_runner_tests;
 #[cfg(test)]
@@ -542,22 +547,27 @@ pub(crate) fn fixed_command_floor(model: &CanonicalCommandV1) -> bool {
             .segments
             .iter()
             .any(crate::command_compatibility::git_runs_configured_program)
-        || crate::command_critical_floors::guard_control_block_in_launcher_text(
-            &model.normalized_text,
-        )
-        || crate::command_critical_floors::guard_control_block_in_command(
-            &crate::canonical_command::CanonicalCommand::from_v1(model),
-        )
+        || reaches_guard(model)
         || ps::sensitive_exfiltration(model, sensitive_command, exfiltration_command)
-        || model.segments.iter().enumerate().any(|(index, segment)| {
-            names_guard_outside_message(segment, &guard_names::moved_by(&model.segments[..index]))
-        })
         || model.segments.iter().any(selects_secret_outside_message)
         // A spelled-out key, token or password is in the transcript and the
         // shell history the moment the command runs, whatever the program.
         || literal_secrets::holds_literal_secret(&model.normalized_text)
         // So is a printed Social Security number.
         || literal_ssn_echo::echoes_ssn(&model.normalized_text)
+}
+
+/// Guard self-protection: the command drives Guard's own controls or names
+/// its state, programs or installation outside a message. The sandbox is no
+/// answer for these, so contained entry keeps their review too.
+pub(crate) fn reaches_guard(model: &CanonicalCommandV1) -> bool {
+    crate::command_critical_floors::guard_control_block_in_launcher_text(&model.normalized_text)
+        || crate::command_critical_floors::guard_control_block_in_command(
+            &crate::canonical_command::CanonicalCommand::from_v1(model),
+        )
+        || model.segments.iter().enumerate().any(|(index, segment)| {
+            names_guard_outside_message(segment, &guard_names::moved_by(&model.segments[..index]))
+        })
 }
 
 /// A Git alias, hook or config value can carry a program the parser never

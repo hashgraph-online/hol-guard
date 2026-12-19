@@ -24,6 +24,7 @@ use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_effect_presence as presence;
 use crate::guard_store_effect_reviews as reviews;
 use crate::guard_store_mission_grants as grants;
+use crate::hook_evidence_store_gate::{hold_storage_gate, StorageGateHold};
 use crate::policy_integrity_resolver::{resolve_integrity_state, PolicyIntegrityMaterial};
 
 pub(crate) const LIST_METHOD: &str = "list_effect_reviews";
@@ -47,7 +48,13 @@ pub(crate) struct StoreRelease {
     guard_home: PathBuf,
     unattended: bool,
     /// The Allow once answers spent on releases not yet settled, by digest.
-    spent: Mutex<HashMap<String, reviews::Spent>>,
+    spent: Mutex<HashMap<String, PendingSettlement>>,
+}
+
+#[derive(Debug)]
+struct PendingSettlement {
+    answer: reviews::Spent,
+    store: Option<(Connection, StorageGateHold)>,
 }
 
 impl StoreRelease {
@@ -65,21 +72,22 @@ impl StoreRelease {
         self
     }
 
-    fn connect(&self) -> Option<Connection> {
+    fn connect(&self) -> Option<(StorageGateHold, Connection)> {
         // A home that is not there is not created: nothing is saved there.
         if !self.guard_home.is_dir() {
             return None;
         }
+        let gate = hold_storage_gate(&self.guard_home, Duration::ZERO).ok()?;
         let connection = Connection::open(self.guard_home.join("guard.db")).ok()?;
         connection.busy_timeout(BUSY).ok()?;
-        Some(connection)
+        Some((gate, connection))
     }
 }
 
 impl EffectRelease for StoreRelease {
     fn release(&self, effect: &HeldEffect) -> Release {
         // The store first: a releaser never creates a missing home.
-        let Some(connection) = self.connect() else {
+        let Some((gate, connection)) = self.connect() else {
             return Release::Ask;
         };
         let Some(material) = material(&self.guard_home) else {
@@ -87,12 +95,16 @@ impl EffectRelease for StoreRelease {
         };
         let (saved, spent) = reviews::release(&connection, &material, &effect.binding)
             .unwrap_or((Release::Ask, None));
-        if let Some(spent) = spent {
+        if let Some(answer) = spent {
             let digest = effect.binding.digest.as_str().to_owned();
-            self.spent
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(digest, spent);
+            self.spent.lock().unwrap_or_else(|e| e.into_inner()).insert(
+                digest,
+                PendingSettlement {
+                    answer,
+                    store: Some((connection, gate)),
+                },
+            );
+            return saved;
         }
         if saved.releases() || effect.tier != EffectTier::HeldCrossing {
             return saved;
@@ -106,7 +118,7 @@ impl EffectRelease for StoreRelease {
     }
 
     fn ask(&self, effect: &HeldEffect) {
-        let Some(connection) = self.connect() else {
+        let Some((gate, connection)) = self.connect() else {
             return;
         };
         // The person hears of a new hold from the system, never from the
@@ -114,6 +126,8 @@ impl EffectRelease for StoreRelease {
         let material = material(&self.guard_home);
         let now = Timestamp::now_utc().isoformat();
         let recorded = reviews::record(&connection, material.as_ref(), effect, &now);
+        drop(connection);
+        drop(gate);
         if matches!(recorded, Ok(true)) {
             crate::effect_review_notice::held(&self.guard_home, effect);
         }
@@ -131,9 +145,16 @@ impl EffectRelease for StoreRelease {
         // copy is kept until the answer is back in the store, so a store that
         // could not be written loses nothing a later settle could restore.
         let restored = sent
-            || spent.get(digest).is_none_or(|answer| {
-                self.connect()
-                    .is_some_and(|connection| restore(&connection, answer).is_ok())
+            || spent.get_mut(digest).is_none_or(|entry| {
+                // A failed restore keeps the signed answer available for
+                // another settlement. It must give up the gate meanwhile.
+                let store = entry
+                    .store
+                    .take()
+                    .or_else(|| self.connect().map(|(gate, connection)| (connection, gate)));
+                store
+                    .as_ref()
+                    .is_some_and(|(connection, _gate)| restore(connection, &entry.answer).is_ok())
             });
         if restored {
             spent.remove(digest);

@@ -2,29 +2,25 @@
 
 from __future__ import annotations
 
+import re
 from contextlib import suppress
+from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from .hook_removal import (
-    _TARGET_TIMEOUT_SECONDS,
-    REINSTALL_COMMAND,
-    _error_text,
-    _native_target_facts,
-)
+from .hook_removal import _error_text, _native_target_facts
+from .hook_removal_preflight import unavailable_report
 from .hook_removal_sweep import (
     SweepUnavailableError,
-    abandoned_removal_workflow,
-    backup_entries,
-    finish_removal_workflow,
-    next_removal_target,
-    recover_removal_workflow,
-    retained_backups,
+    encode_removal_controller,
+    recover_removal_controller,
+    removal_controller_request,
     retire_removal_workflow,
-    supports_report_check,
+    run_removal_controller,
+    supports_removal_controller,
 )
 from .native_failure import failure_from_answer
-from .native_harness_client import ask, describe
+from .native_harness_client import wire_context
 
 if TYPE_CHECKING:
     from .harness_context import HarnessContext
@@ -32,11 +28,129 @@ if TYPE_CHECKING:
     from .store import GuardStore
 
 
-def supports_native_workflow() -> bool:
+def _run_controller(
+    context: HarnessContext, plans: list[HarnessPlan], workflow: dict[str, object], receipt_id: str
+) -> dict[str, object]:
+    from .native_context import _resolve_digest_home
+
     try:
-        return describe().get("hook_removal_workflow") is True
+        controller = removal_controller_request(context, workflow, receipt_id)
+        request = encode_removal_controller(
+            controller,
+            {
+                "resident_home": str(_resolve_digest_home(None).absolute()),
+                "context": {
+                    **wire_context(context),
+                    **{key: controller[key] for key in ("home", "guard_home", "workspace")},
+                },
+                "facts": {plan.harness: _native_target_facts(context, plan.harness) for plan in plans},
+            },
+        )
+    except (OSError, RuntimeError, ValueError, TypeError):
+        return unavailable_report(
+            plans,
+            detail="native hook removal request could not be prepared",
+            reason="native_hook_removal_preparation_failed",
+        )
+    if request is None:
+        return unavailable_report(
+            plans,
+            detail="native hook removal request exceeds the size limit",
+            reason="native_hook_removal_request_too_large",
+        )
+
+    dispatched = False
+
+    def on_dispatch() -> None:
+        nonlocal dispatched
+        dispatched = True
+
+    try:
+        answer = run_removal_controller(request, target_count=len(plans), on_dispatch=on_dispatch)
+        report = _controller_report(answer)
     except (OSError, RuntimeError, ValueError):
-        return False
+        if not dispatched:
+            return unavailable_report(
+                plans,
+                detail="native hook removal controller refused the request before launch",
+                reason="native_hook_removal_not_dispatched",
+            )
+        return _recover_unconfirmed(controller, plans, stamp=workflow["stamp"])
+    completed = answer.get("completed_workflow")
+    if isinstance(completed, dict):
+        with suppress(OSError, RuntimeError, ValueError):
+            retire_removal_workflow(context, completed, receipt_id)
+    return report
+
+
+def _recover_unconfirmed(
+    controller: dict[str, object],
+    plans: list[HarnessPlan],
+    *,
+    stamp: object,
+) -> dict[str, object]:
+    # The controller may have committed changes. Never send the write again.
+    report = unavailable_report(
+        plans, detail="native hook removal result could not be confirmed", outcome_unconfirmed=True
+    )
+    try:
+        recovered = _controller_report(recover_removal_controller(controller))
+        if recovered["status"] == "partial":
+            if recovered.get("outcome_unconfirmed") is True:
+                return recovered
+            report = recovered
+    except (OSError, RuntimeError, ValueError):
+        pass
+    # Older runtimes return a raw receipt report. If recovery gave no reply,
+    # the fallback can identify only the planned directory.
+    confirmed_dir = _receipt_backup_dir(report)
+    guard_home = controller.get("guard_home")
+    possible_dir = None
+    if (
+        confirmed_dir is None
+        and isinstance(guard_home, str)
+        and Path(guard_home).is_absolute()
+        and isinstance(stamp, str)
+        and re.fullmatch(r"[0-9]{5,8}T[0-9]{6}Z", stamp)
+    ):
+        possible_dir = str(Path(guard_home) / "backups" / f"hook-removal-{stamp}")
+    return {
+        **report,
+        "outcome_unconfirmed": True,
+        "backup_dir": confirmed_dir,
+        "possible_backup_dir": possible_dir,
+        "removed_hook_count": None,
+        "affected_harness_count": None,
+        "remaining": None,
+    }
+
+
+def _receipt_backup_dir(report: dict[str, object]) -> str | None:
+    directory = report.get("backup_dir")
+    backups = report.get("backups")
+    if not isinstance(directory, str) or not directory.strip() or not isinstance(backups, list):
+        return None
+    root = Path(directory)
+    if not root.is_absolute():
+        return None
+    # Rust recovery only reports regular files for acknowledged receipts.
+    # Its directory field alone is a planned location, not proof of a copy.
+    for item in backups:
+        if isinstance(item, dict):
+            copy = item.get("backup_path")
+            if not isinstance(copy, str) or not copy.strip():
+                continue
+            candidate = Path(copy)
+            if candidate.parent == root and candidate.name not in {"", ".", ".."}:
+                return directory
+    return None
+
+
+def _controller_report(answer: dict[str, object]) -> dict[str, object]:
+    report = answer.get("report")
+    if not isinstance(report, dict):
+        raise SweepUnavailableError("native removal controller report malformed")
+    return _display_report(report)
 
 
 def run_native_workflow(
@@ -44,147 +158,13 @@ def run_native_workflow(
 ) -> dict[str, object]:
     rows = [{"harness": plan.harness, "hook_count": plan.hook_count, "reasons": plan.reasons} for plan in plans]
     workflow: dict[str, object] = {"targets": rows, "stamp": stamp, "now": now, "source": store.guard_source}
-    from .hook_removal import _native_target, _supports_native_targets
-
-    integrated = supports_native_workflow()
-    receipt_id = uuid4().hex if integrated else None
-    harness: str | None = plans[0].harness
-    skip: list[str] = []
-    if not integrated:
-        try:
-            if not _supports_native_targets() or not supports_report_check():
-                raise SweepUnavailableError("native hook removal target unavailable")
-            initial, skip = next_removal_target(workflow, harness)
-            if skip or initial.get("targets") != rows or initial.get("results") or initial.get("entries"):
-                raise SweepUnavailableError("native hook removal initial progress malformed")
-        except (OSError, RuntimeError, ValueError):
-            from .hook_removal_preflight import unavailable_report
-
-            return unavailable_report(plans)
-    error: str | None = None
-    for index, plan in enumerate(plans):
-        if harness is None:
-            break
-        try:
-            if not integrated:
-                outcome, copies = _native_target(context, store, harness, stamp=stamp, now=now, skip=skip)
-                following = plans[index + 1].harness if index + 1 < len(plans) else None
-                confirmed_rows = _display_results(workflow.get("results"))
-                confirmed_rows.append({**outcome, "harness": harness, "reasons": plan.reasons})
-                entries = backup_entries(workflow.get("entries", [])) + copies
-                try:
-                    candidate, exclusions = next_removal_target(
-                        workflow, following, {"result": outcome, "backups": copies}
-                    )
-                    if (
-                        candidate.get("entries") != entries
-                        or set(exclusions) != {e["original_path"] for e in entries}
-                        or candidate.get("targets") != rows
-                        or candidate.get("stamp") != stamp
-                        or candidate.get("results") != confirmed_rows
-                    ):
-                        raise SweepUnavailableError("native hook removal progress malformed")
-                except (OSError, RuntimeError, ValueError):
-                    # Only read-only recovery may consume a reply the launcher could not advance.
-                    workflow = {**workflow, "results": confirmed_rows, "entries": entries}
-                    harness = None
-                    raise
-                workflow, harness, skip = candidate, following, exclusions
-                continue
-            reply = ask(
-                "hook_removal_workflow",
-                context,
-                harness=harness,
-                timeout_seconds=_TARGET_TIMEOUT_SECONDS,
-                workflow=workflow,
-                workflow_receipt_id=receipt_id,
-                workspace=str(context.workspace_dir) if context.workspace_dir is not None else None,
-                **_native_target_facts(context, harness),
-            )
-            candidate, next_harness = reply.get("workflow"), reply.get("next_harness")
-            if (
-                not isinstance(candidate, dict)
-                or "next_harness" not in reply
-                or (next_harness is not None and not isinstance(next_harness, str))
-            ):
-                raise SweepUnavailableError("native hook removal progress malformed")
-            workflow, harness = candidate, next_harness
-        except (OSError, RuntimeError, ValueError) as unavailable:
-            error = _error_text(unavailable)
-            break
-
-    if error is not None and receipt_id is not None:
-        try:
-            recovered = recover_removal_workflow(context, workflow, receipt_id)
-            if recovered is not None and recovered.get("status") == "partial":
-                return _display_report(recovered)
-        except (OSError, RuntimeError, ValueError):
-            pass
-
-    advancement_failed = not integrated and harness is None and error is not None
-
-    def finish(transport_error: str | None) -> dict[str, object]:
-        if integrated:
-            report = finish_removal_workflow(context, workflow, transport_error=transport_error)
-        else:
-            report = finish_removal_workflow(
-                context,
-                workflow,
-                transport_error=None if advancement_failed else transport_error,
-                advancement_error=error if advancement_failed else None,
-                verify_report=True,
-            )
-        if transport_error is not None and report.get("status") != "partial":
-            raise SweepUnavailableError("unconfirmed removal reported success")
-        return _display_report(report)
-
-    try:
-        finished = finish(error)
-    except (OSError, RuntimeError, ValueError) as unavailable:
-        if error is None:
-            try:
-                return finish(_error_text(unavailable))
-            except (OSError, RuntimeError, ValueError):
-                pass
-    else:
-        if error is None and harness is None and receipt_id is not None:
-            with suppress(OSError, RuntimeError, ValueError):
-                retire_removal_workflow(context, workflow, receipt_id)
-        return finished
-
-    try:
-        recovered = abandoned_removal_workflow(context, workflow, harness=harness, error=error)
-        if recovered is not None and recovered.get("status") == "partial":
-            if advancement_failed:
-                recovered["workflow_error"] = error
-            return _display_report(recovered)
-    except (OSError, RuntimeError, ValueError):
-        pass
-    # Preserve the recovery copies when a native write or finalization could
-    # have happened without a reply.
-    results = _display_results(workflow.get("results"))
-    confirmed = {row.get("harness") for row in results}
-    for plan in plans:
-        if plan.harness in confirmed:
-            continue
-        row: dict[str, object] = {"harness": plan.harness, "reasons": plan.reasons}
-        if error is not None and plan.harness == harness:
-            row.update(adapter_uninstall="error", adapter_error=error)
-        else:
-            row.update(adapter_uninstall="skipped", backup_error="previous native hook removal result unavailable")
-        results.append(row)
-    return {
-        "dry_run": False,
-        "status": "partial",
-        "harnesses": results,
-        **({"workflow_error": error} if advancement_failed else {}),
-        "reinstall_command": REINSTALL_COMMAND,
-        "removed_hook_count": 0,
-        "affected_harness_count": sum(row.get("adapter_uninstall") == "ok" for row in results),
-        "remaining": [{"harness": plan.harness, "path": "", "hook_count": plan.hook_count} for plan in plans],
-        "backup_dir": str(context.guard_home / "backups" / f"hook-removal-{stamp}"),
-        "backups": retained_backups(backup_entries(workflow.get("entries", []))),
-    }
+    if not supports_removal_controller():
+        return unavailable_report(
+            plans,
+            detail="native hook removal controller unavailable; update Guard and retry",
+            reason="native_hook_removal_controller_unavailable",
+        )
+    return _run_controller(context, plans, workflow, uuid4().hex)
 
 
 def _display_report(report: dict[str, object]) -> dict[str, object]:

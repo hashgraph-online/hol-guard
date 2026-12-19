@@ -139,6 +139,8 @@ _FIXED_TOOLS = {
     "list_dir": "list_dir",
     # Oh My Pi's hashline edit: one `input` patch plus the `path`/`paths` copies it derives.
     "edit": "edit",
+    # Codex's file edit: the whole patch body in `command`.
+    "apply_patch": "apply_patch",
     # Oh My Pi's session-state bookkeeping: an `op` plus the objective and budget it carries.
     "goal": "goal",
     # Harness built-in browser tools (`browser.harness-builtins.json`): OpenClaw's `browser`, Cline's

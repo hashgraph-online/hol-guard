@@ -219,6 +219,7 @@ pub(crate) fn dispatch(
         }
         "record_command_activity" => activity::record_command_activity(connection, args),
         "probe_command_activity_persistence" => activity::probe_persistence(connection, args),
+        "probe_command_activity_repair" => activity::probe_repair(connection, args),
         "transition_command_activity" => lifecycle::transition(connection, args),
         "record_command_activity_persistence_failure" => {
             lifecycle::persistence_failure(connection, args)

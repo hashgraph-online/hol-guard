@@ -124,6 +124,39 @@ for (const stage of ["encrypt", "workspace-grant"]) {
   });
 }
 
+for (const offline of [false, true]) test(`a local approval deadline keeps the draft and never submits a late reply (offline: ${offline})`, async ({ page }) => {
+  await page.clock.install();
+  const { calls, note, send, envelope, binding } = await openDraft(page);
+  await page.route("**/agent-network/encrypt", route => route.fulfill({ json: { envelope } }));
+  let hold!: (route: Route) => void;
+  const pending = new Promise<Route>(resolve => { hold = resolve; });
+  await page.route("**/context-assistance/workspace-grant", hold);
+  await send.click();
+  const grant = await pending;
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
+      context_recipients: [{ key_id: "peer", uaid: "uaid:aid:peer" }],
+      pending_context_sends: [{ message_id: envelope.message_id, recipient_uaid: "uaid:aid:peer",
+        state: "approved", can_cancel: true, binding }] }],
+  } }));
+  if (offline) await page.route("**/v1/agent-network/status", route => route.abort(), { times: 1 });
+  await page.clock.fastForward(12_100);
+  if (offline) {
+    await expect(page.getByText("Guard could not refresh local Clusters.")).toBeVisible();
+    await expect(note).toBeHidden();
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(page.getByText(/Check pending sends and choose the recipient again/)).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Recipient" })).toHaveValue("");
+    await expect(send).toBeDisabled();
+  } else await expect(page.getByText(/Check pending sends before you retry/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel send" })).toBeVisible();
+  await grant.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
+    result: { binding, status: { message_id: envelope.message_id } } } });
+  if (!offline) await expect(page.getByRole("button", { name: "Retry approval" })).toBeEnabled();
+  await expect(note).toHaveValue("Edited check");
+  expect(calls).toEqual([]);
+});
+
 test("rotating keys during approval stops relay submission", async ({ page }) => {
   const { calls, note, send, envelope, binding } = await openDraft(page);
   await page.route("**/agent-network/encrypt", route => route.fulfill({ json: { envelope } }));
@@ -188,6 +221,14 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
       if (!calls.includes("refused")) {
         calls.push("refused");
         return route.fulfill({ status: 403, json: { error: "approval_gate_required", message: "private-approval-canary" } });
+      }
+      if (!calls.includes("busy")) {
+        calls.push("busy");
+        return route.fulfill({ status: 409, json: { error: "context_assistance_unavailable", code: "native_context_assistance_context_busy", message: "private-conflict-canary" } });
+      }
+      if (!calls.includes("timeout")) {
+        calls.push("timeout");
+        return route.fulfill({ status: 503, json: { error: "native_approval_gate_unavailable", message: "private-timeout-canary" } });
       }
       calls.push("approve");
     }
@@ -385,6 +426,16 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await expect(page.getByText(/Enter your current approval credentials/)).toBeVisible();
   await expect(page.getByText("private-approval-canary")).toHaveCount(0);
   await page.getByRole("button", { name: "Retry approval" }).click();
+  await expect(page.getByText(/Guard is busy/)).toBeVisible();
+  await expect(page.getByText("private-conflict-canary")).toHaveCount(0);
+  await expect(note).toHaveValue("Edited check");
+  expect(calls).toEqual(["encrypt", "encrypt", "refused", "busy"]);
+  await page.getByRole("button", { name: "Retry approval" }).click();
+  await expect(page.getByText(/Check pending sends before you retry/)).toBeVisible();
+  await expect(page.getByText("private-timeout-canary")).toHaveCount(0);
+  await expect(note).toHaveValue("Edited check");
+  expect(calls).toEqual(["encrypt", "encrypt", "refused", "busy", "timeout"]);
+  await page.getByRole("button", { name: "Retry approval" }).click();
   await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Waiting for relay confirmation" })).toContainText("uaid:aid:peer");
   await expect(page.getByText(/Delivery deadline/)).toBeVisible();
@@ -420,5 +471,5 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await expect(page.getByRole("button", { name: "Check delivery" })).toHaveCount(0);
   await another.click();
   await expect(note).toHaveValue("");
-  expect(calls).toEqual(["encrypt", "encrypt", "refused", "approve", "unavailable", "unknown", "accepted", outcome]);
+  expect(calls).toEqual(["encrypt", "encrypt", "refused", "busy", "timeout", "approve", "unavailable", "unknown", "accepted", outcome]);
 }

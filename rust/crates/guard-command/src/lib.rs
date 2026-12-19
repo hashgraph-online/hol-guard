@@ -338,8 +338,10 @@ use parser_find_removal::find_regenerated_removal;
 use parser_segments::*;
 use parser_xargs_edit::xargs_sed_edit;
 pub mod developer_inspection_authority;
+pub mod environment_child_call;
 mod environment_name_filters;
 pub mod environment_secret_dump;
+mod extension_discovery;
 pub mod pretool;
 pub mod runtime_artifact_identity;
 #[cfg(test)]

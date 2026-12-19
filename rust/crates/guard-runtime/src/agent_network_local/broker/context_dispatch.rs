@@ -3,6 +3,7 @@ use super::*;
 use crate::agent_network_local::context::context_envelope_signing_bytes;
 use crate::agent_network_local::core::{load, save};
 use crate::agent_network_local::mls_lifecycle::{encode, restore_group};
+use guard_context_assistance::RuntimeError;
 use guard_contracts::AgentNetworkApprovalBindingV1;
 
 pub(in crate::agent_network_local) const MAX_CONTEXT_DISPATCHES: usize = 256;
@@ -127,8 +128,8 @@ pub(crate) fn approve_context_envelope(
     policy_generation: u64,
     reviewed_recipient: &str,
     envelope: AgentNetworkCiphertextEnvelopeV1,
-) -> Result<Value, &'static str> {
-    gate(home).map_err(|_| "network_disabled")?;
+) -> Result<Value, RuntimeError> {
+    gate(home).map_err(|_| RuntimeError::ScopeDenied)?;
     approve_context_envelope_enabled(
         home,
         workspace_id,
@@ -136,6 +137,16 @@ pub(crate) fn approve_context_envelope(
         reviewed_recipient,
         envelope,
     )
+    .map_err(approval_error)
+}
+
+fn approval_error(code: &str) -> RuntimeError {
+    // The daemon can commit an inbox update during resident review. Never
+    // retry a write on the user's behalf against a different snapshot.
+    match code {
+        "network_state_changed" | "network_state_busy" => RuntimeError::Busy,
+        _ => RuntimeError::ScopeDenied,
+    }
 }
 
 fn approve_context_envelope_enabled(

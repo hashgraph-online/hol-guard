@@ -109,8 +109,9 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
     setSender(undefined);
     resetSend();
     setReview(null);
-    setError("Recipient changed. Choose who should receive your draft again.");
-  }, [recipient, chosen, binding, busy]);
+    setError(recipients.length ? "Recipient changed. Choose who should receive your draft again." :
+      "Guard couldn’t verify the recipient. Check pending sends and choose the recipient again.");
+  }, [recipient, recipients.length, chosen, binding, busy]);
   const workspace = workspaces.find((scope) => sameProject(scope, project));
   const currentProject = useRef(workspace);
   useLayoutEffect(() => {
@@ -239,8 +240,16 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
       const approved = await requestContextWorkspace("workspace-grant", {
         action: "approve_network_context_send", scope_id: workspace.scope_id, recipient_uaid: chosen.uaid, envelope: packet,
       }, proof).catch((failure: unknown) => {
-        if (failure instanceof Error && "code" in failure && failure.code === "approval_gate_required") {
+        const code = failure instanceof Error && "code" in failure ? failure.code : null;
+        if (code === "approval_gate_required") {
           throw new DraftError("Enter your current approval credentials and try again.");
+        }
+        if (code === "native_context_assistance_context_busy" || code === "native_context_assistance_busy") {
+          throw new DraftError("Guard is busy. Your draft is still here. Review the recipient and retry approval in a moment.");
+        }
+        if ((failure instanceof Error && failure.name === "GuardOperationTimeoutError") || code === "native_approval_gate_unavailable") {
+          onOutboxChange?.();
+          throw new DraftError("Guard couldn’t confirm approval in time. Check pending sends before you retry.");
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
       });

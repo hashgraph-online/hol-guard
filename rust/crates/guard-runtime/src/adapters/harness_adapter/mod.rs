@@ -110,6 +110,7 @@ mod grok_install;
 mod grok_protection_checks;
 mod grok_update;
 mod guard_shim;
+mod guard_shim_refresh;
 mod guard_shim_text;
 mod hermes;
 mod hermes_config;
@@ -127,6 +128,8 @@ mod managed_hook_removal;
 mod managed_install;
 mod managed_install_target;
 mod managed_record;
+mod managed_repair;
+pub(crate) use managed_repair::{reconcile_daemon_artifact, repair_daemon_hooks};
 mod managed_servers;
 mod managed_store;
 mod managed_update;
@@ -148,6 +151,7 @@ mod probe_run;
 mod proof;
 mod proxy_launch;
 mod qoder;
+mod repair_artifact_plan;
 mod settings_hooks;
 mod setup_detection;
 mod shim_launcher_env;
@@ -338,6 +342,8 @@ pub(crate) fn codex_owners(args: &Value) -> KindResult {
 pub(crate) fn isolated_python(args: &Value) -> KindResult {
     answer(isolated_python::dispatch(args_object(args)?))
 }
+
+pub(crate) use cursor_files::accepts_frozen_cursor_script;
 
 pub(crate) fn dispatch(args: &Value) -> KindResult {
     let fields = args_object(args)?;

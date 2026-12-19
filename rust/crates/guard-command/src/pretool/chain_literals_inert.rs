@@ -215,7 +215,8 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                             }
                             _ => return None,
                         };
-                        (value.to_owned(), substitution.body.clone(), false)
+                        let judged = display::entered::judged(&masked, substitution, value);
+                        (value.to_owned(), judged, false)
                     }
                 },
             };
@@ -465,6 +466,8 @@ mod line_number;
 
 #[path = "chain_literals_gh_id.rs"]
 mod gh_id;
+#[path = "chain_literals_listed_files.rs"]
+pub(super) mod listed_files;
 
 #[path = "chain_literals_process_id.rs"]
 mod process_id;

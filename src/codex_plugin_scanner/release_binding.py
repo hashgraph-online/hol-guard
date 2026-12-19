@@ -1,4 +1,4 @@
-"""Opt-in Git release comparison for independently pinned, trusted MCP fixtures."""
+"""Git release comparison for independently pinned, trusted MCP fixtures."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from .release_measurement import PackageMeasurement, ReleaseSource, _measure
 from .runtime_comparison import Category, ObservedEffects, compare_disposable_write, compare_runtime_effects
 
 if TYPE_CHECKING:
-    from mcp import ClientSession
+    from .mcp_write_verification import WriteSession
 
 
 def _unique_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -33,7 +33,14 @@ def _unique_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
 def _valid_effects(value: ObservedEffects) -> bool:
     if type(value) is not ObservedEffects or type(value.write_confirmed) is not bool:
         return False
-    groups = (value.connections, value.tool_responses, value.file_reads, value.file_writes)
+    groups = (
+        value.connections,
+        value.tool_responses,
+        value.file_reads,
+        value.file_writes,
+        value.child_programs,
+        value.environment_reads,
+    )
     if any(type(group) is not tuple or len(group) > 256 for group in groups):
         return False
     return all(type(item) is str and len(item) <= 512 for group in groups for item in group)
@@ -57,7 +64,7 @@ def _declarations(
     name, server = next(iter(servers.items()))
     allowed = {"command", "args", "tools", "write"}
     if targets is not None:
-        allowed.update(("read", "endpoints"))
+        allowed.update(("read", "endpoints", "subprocesses", "environmentVariables"))
     if not name.strip() or not isinstance(server, dict) or server.keys() - allowed:
         return None
     command = server.get("command")
@@ -81,7 +88,12 @@ def _declarations(
         return None
     package = PackageSummary("mcp", "mcp-server", ".", declared_capabilities=labels)
     if targets is not None:
-        targets.update({key: server[key] for key in ("read", "write", "tools", "endpoints") if key in server})
+        for key in ("subprocesses", "environmentVariables"):
+            if key in server:
+                names = server[key]
+                if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+                    return None
+        targets.update({key: server[key] for key in allowed - {"command", "args"} if key in server})
         return package, ()
     complete: list[Category] = []
     tools = server.get("tools")
@@ -176,12 +188,9 @@ async def compare_release_effects(
     read_scan_source: Callable[[], ReleaseSource],
     read_launch_source: Callable[[], ReleaseSource],
     observe: Callable[[ReleaseSource, str], Awaitable[ObservedEffects]],
-    enabled: bool = False,
     runtime_max_age_hours: int = 24,
 ) -> dict[str, object] | None:
     """Compare one trusted host observation. No report, manifest or tool can supply the collector."""
-    if enabled is not True:
-        return None
     targets: dict[str, object] = {}
     bound = await _bind_release(
         revision, manifest, read_scan_source, read_launch_source, runtime_max_age_hours, targets=targets
@@ -196,7 +205,6 @@ async def compare_release_effects(
         launch,
         ObservedEffects(),
         complete=complete,
-        enabled=True,
         release_targets=targets,
     )
     if (
@@ -219,7 +227,6 @@ async def compare_release_effects(
         launch,
         effects,
         complete=complete,
-        enabled=True,
         release_targets=targets,
     )
 
@@ -230,8 +237,7 @@ async def compare_release_write(
     manifest: str,
     read_scan_source: Callable[[], ReleaseSource],
     read_launch_source: Callable[[], ReleaseSource],
-    open_isolated_session: Callable[[ReleaseSource, str, Path], AbstractAsyncContextManager[ClientSession]],
-    enabled: bool = False,
+    open_isolated_session: Callable[[ReleaseSource, str, Path], AbstractAsyncContextManager[WriteSession]],
     allow_disposable_write: bool = False,
     dry_run: bool = False,
     record_observation: Callable[[bytes], None] | None = None,
@@ -243,7 +249,7 @@ async def compare_release_write(
     the supplied launch bytes in isolation. No command from the manifest is run here.
     The result is local evidence only. Never accept a session factory from a package.
     """
-    if enabled is not True or allow_disposable_write is not True or type(dry_run) is not bool:
+    if allow_disposable_write is not True or type(dry_run) is not bool:
         return "unavailable", None
     bound = await _bind_release(revision, manifest, read_scan_source, read_launch_source, runtime_max_age_hours)
     if bound is None:
@@ -256,7 +262,6 @@ async def compare_release_write(
         launched_revision=revision,
         launched_bytes=launch.package_bytes,
         complete=complete,
-        enabled=True,
         allow_disposable_write=True,
         dry_run=dry_run,
     )

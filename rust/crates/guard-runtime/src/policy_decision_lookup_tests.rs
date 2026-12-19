@@ -1,6 +1,25 @@
 use super::*;
 use std::path::PathBuf;
 
+#[test]
+fn lookup_connection_keeps_recovery_fenced_until_the_store_closes() {
+    use crate::hook_evidence_store_gate::try_recovery_storage_gate;
+
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join("guard.db");
+    assert!(open_lookup_connection(store.to_str().unwrap()).is_err());
+    assert!(!store.exists());
+    seed_store(&store);
+    let store = store.to_str().unwrap();
+    let connection = open_lookup_connection(store).unwrap();
+    assert!(try_recovery_storage_gate(home.path()).is_err());
+    drop(connection);
+    drop(try_recovery_storage_gate(home.path()).unwrap());
+
+    std::fs::write(home.path().join("guard.db.quarantine-pending"), []).unwrap();
+    assert!(open_lookup_connection(store).is_err());
+}
+
 pub(crate) fn tmp_store(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("hg-pdl-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

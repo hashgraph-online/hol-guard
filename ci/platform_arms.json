@@ -2381,10 +2381,10 @@
   {
    "verdict": "windows-unsupported",
    "note": "Off Unix a shutdown drain for a publication the live ACK does not attest keeps the earlier stale reply. The peer-ACK hand-off is read from the Unix ACK file and readiness leases; the Windows binding check (policy_store_direct_lane_windows_evidence.rs) has its own ACK records and no peer-ACK reader yet, so this is a known gap, not a proven equivalent.",
-   "file": "rust/crates/guard-runtime/src/hook_direct_evidence_consumer.rs",
-   "item": "fn handed_off( _store: &PolicySnapshotStore, _queue: &crate::hook_direct_evidence::DirectEvidenceQueue, _publication: &str, ) -> Option<Handoff>",
+   "file": "rust/crates/guard-runtime/src/hook_direct_evidence_consumer_handoff.rs",
+   "item": "pub(super) fn handed_off( _store: &PolicySnapshotStore, _queue: &DirectEvidenceQueue, _publication: &str, ) -> Option<Handoff>",
    "cfg": "not(unix)",
-   "body": "05cba9485180"
+   "body": "e04a33c541e9"
   },
   {
    "verdict": "windows-unsupported",
@@ -2452,11 +2452,19 @@
   },
   {
    "verdict": "other-platform",
-   "note": "Windows locks the gate with `LockFileEx` in its own arm; elsewhere `Unsupported` fails closed, because the store's single-writer rule has no substitute.",
+   "note": "Windows opens the storage file without following reparse points in its own arm. Other platforms refuse the operation because they lack the supported storage lock.",
    "file": "rust/crates/guard-runtime/src/hook_evidence_store_gate.rs",
-   "item": "fn open_gate(_path: &Path, _create: bool) -> Result<File, io::Error>",
+   "item": "pub(super) fn open_storage_file(_path: &Path, _create: bool) -> Result<File, io::Error>",
    "cfg": "not(any(unix, windows))",
-   "body": "5c9b26254e52"
+   "body": "c002337fef51"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "A PID alone cannot prove the original Windows Job stopped. This arm reports no confirmed exits, so the launcher quarantine remains set. The non-Unix survivor response test asserts an empty stopped list.",
+   "file": "rust/crates/guard-runtime/src/hook_launch_cli.rs",
+   "item": "fn survivor_stopped -- cfg! expression",
+   "cfg": "unix",
+   "body": "d0cbeaf7a25f"
   },
   {
    "file": "rust/crates/guard-runtime/src/hook_process_spawn.rs",
@@ -2625,6 +2633,14 @@
    "item": "fn executable_identity -- non-Unix block",
    "cfg": "not(unix)",
    "body": "4cb3973546d8"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Windows releases process and job handles without a Unix-style wait. Managed child resume clears job kill-on-close, so releasing the handles leaves the resident running.",
+   "file": "rust/crates/guard-runtime/src/managed_resident_start_wait.rs",
+   "item": "fn reap_writer -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "44cb960496ad"
   },
   {
    "file": "rust/crates/guard-runtime/src/managed_resident_stop.rs",
@@ -3289,6 +3305,14 @@
    "item": "fn open_without_following(path: &Path) -> std::io::Result<fs::File>",
    "cfg": "not(unix)",
    "body": "532a900bb473"
+  },
+  {
+   "verdict": "posix-primitive",
+   "note": "Directory fsync is POSIX-only. The journal file itself is flushed before publication. The platform-neutral interrupted-move tests exercise recovery after a process stops between file moves.",
+   "file": "rust/crates/guard-runtime/src/sqlite_store_quarantine.rs",
+   "item": "fn sync_directory(_home: &Path) -> io::Result<()>",
+   "cfg": "not(unix)",
+   "body": "78a8dcc1ebcc"
   },
   {
    "verdict": "windows-permissive",

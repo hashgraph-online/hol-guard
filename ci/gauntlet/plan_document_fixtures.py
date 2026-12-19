@@ -1,4 +1,4 @@
-"""A long Markdown plan for the Guard Gauntlet output scan."""
+"""Plan documents and evidence for Guard Gauntlet cases."""
 
 from __future__ import annotations
 
@@ -6,6 +6,23 @@ from pathlib import Path
 
 PLAN_DOCUMENT_CASE = "omp-native-cat-long-plan-with-settings-in-code-spans"
 PLAN_DOCUMENT_FILE = "docs/release-lane-plan.md"
+PLAN_NOTES = (
+    (
+        ".codex/plans/sample/add.patch",
+        "diff --git a/widget.txt b/widget.txt\nnew file mode 100644\n"
+        "--- /dev/null\n+++ b/widget.txt\n@@ -0,0 +1 @@\n+green\n",
+    ),
+    # Plan and evidence notes agents keep in the harness homes, which they
+    # search and print with a discarded stderr like any other file.
+    (".codex/plans/acme-plan-findings.md", "# Findings\n- 541 retry window\n- 1367 report window\n"),
+    (".codex/plans/acme-plan-todo.md", "# Todo\n- [ ] 541 retry window\n"),
+    (".codex/plans/evidence/run-1/summary.json", '{"cases": []}\n'),
+    (".codex/plans/evidence/run-1/cohort.sql", "SELECT 1;\n"),
+    (".codex/plans/evidence/run-1/reach.mjs", "export const reach = 1;\n"),
+    (".codex/plans/sample/item.patch", "diff --git a/item b/item\n"),
+    (".codex/plans/sample/other.diff", "--- old\n+++ new\n"),
+    (".claude/plans/acme-plan.md", "# Plan\nSynthetic plan notes.\n"),
+)
 
 
 def _plan_text() -> str:

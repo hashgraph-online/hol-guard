@@ -35,6 +35,20 @@ rules. A missing file is an empty policy.
 A session is opened under the policy in force at that moment. Changing the file rebuilds the
 session the next time a run asks for one, as changing the broker gate does.
 
+## Reading the stored policy
+
+`hol-guard effects policy --guard-home DIR` shows the stored rules, and the dashboard home shows the
+same view from `GET /v1/effects/policy`. With no policy file stored, the command still prints each
+class's default and strict outcome, while the dashboard shows no policy panel at all. Each rule lists the classes its selectors pick and how many
+target digests it names, never the digests. A rule with no target list applies to every target; a
+rule with an empty list applies to none and is shown as such. Each class shows its tier's default,
+whether a rule may relax it, and the outcome an effect with no named target gets under the stored
+rules alone and with the strict profile's preset added. Those outcomes assume an attended host: a
+rule for named targets can still change the outcome for those targets, and an unattended broker
+ignores a rule that relaxes a class held by default. A file that does not load is shown with its
+error code and no outcomes, because no new broker session opens until it is fixed or removed. The view changes nothing;
+the file stays the only way to change a rule.
+
 ## How rules combine
 
 - A selector is an exact class id (`git.push.tag`) or a dotted prefix (`cloud.*`).
@@ -60,6 +74,10 @@ session the next time a run asks for one, as changing the broker gate does.
   class relaxes: a push takes the strictest class of everything it carries, so relaxing one push
   class would let a mixed push skip the review its other refs or content need. An exact selector that tries to relax any other class makes the whole file fail
   to load; a prefix selector simply does not relax the classes it cannot.
+- On a host whose broker gate sets `"unattended": true`, no rule in this file relaxes a class whose
+  default is held. Nobody there sees the concrete effect, so only a mission grant issued ahead of
+  time, a saved Always allow, or a signed organization rule (not yet available) releases one.
+  Tightening rules, and rules over classes that already pass, apply as usual.
 - A denied tier is never relaxed, and an HTTP crossing nobody pinned is never left held: a held
   outcome there becomes a refusal, because there is nobody to lend the request to. A push is
   different: the outbox holds an attended push to a remote nobody pinned as

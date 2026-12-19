@@ -17,6 +17,7 @@ from .browser_cases import BROWSER_CATALOG
 from .catalog import CATALOG, CONNECTOR_CATALOG, load_catalog
 from .comparison_cli import add_commands, dispatch
 from .enforced_mode import ADVISORY, ENFORCEMENT_MODES, MODE_VARIABLE
+from .harness_effort import EFFORT_VARIABLE, HARNESS_EFFORTS
 from .parallel import qualification_jobs
 from .provider import REASONING_EFFORTS
 
@@ -120,6 +121,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     run.add_argument("--harness-cli", help="Path to the claude, codex or cursor-agent executable (default: PATH)")
     run.add_argument("--harness-model", help="Model for --harness claude-code, codex or cursor (default: the CLI's)")
+    run.add_argument(
+        "--harness-effort",
+        choices=HARNESS_EFFORTS,
+        help="Reasoning effort for --harness claude-code or codex (default: the lane's own)",
+    )
     run.add_argument("--work-root", type=Path, help="Parent for newly created disposable fixtures")
     run.add_argument(
         "--profile",
@@ -322,6 +328,10 @@ def main(argv: list[str] | None = None) -> int:
         # Case workers inherit the lane's environment, so every case judges in the same mode. The
         # selected mode is published even when it is advisory, so an inherited value never wins.
         os.environ[MODE_VARIABLE] = args.enforcement_mode
+        # Published the same way, so an effort inherited from the shell never wins.
+        os.environ.pop(EFFORT_VARIABLE, None)
+        if args.harness_effort:
+            os.environ[EFFORT_VARIABLE] = args.harness_effort
     try:
         if (result := dispatch(args)) is not None:
             return result
@@ -431,8 +441,10 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"--profile {args.profile} runs through an installed harness CLI, not the omp lane")
         if args.harness != "omp":
             return _run_harness(args)
-        if args.harness_cli or args.harness_model:
-            raise ValueError("--harness-cli and --harness-model need --harness claude-code, codex or cursor")
+        if args.harness_cli or args.harness_model or args.harness_effort:
+            raise ValueError(
+                "--harness-cli, --harness-model and --harness-effort need --harness claude-code, codex or cursor"
+            )
         backend = None
         if args.native_route:
             from .luna_route import parse_backend

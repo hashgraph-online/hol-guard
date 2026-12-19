@@ -173,6 +173,9 @@ pub(super) fn run() -> Result<(), String> {
         [command, python_argv @ ..] if command == cursor_hook_bridge::FROZEN_BRIDGE_COMMAND => {
             std::process::exit(cursor_hook_bridge::run_frozen(python_argv))
         }
+        [command, python_argv @ ..] if command == cursor_hook_bridge::FROZEN_MANAGED_COMMAND => {
+            std::process::exit(cursor_hook_bridge::run_frozen_managed(python_argv))
+        }
         [command, config] if command == cline_hook_worker::WORKER_COMMAND => {
             std::process::exit(cline_hook_worker::run(config))
         }
@@ -256,6 +259,12 @@ pub(super) fn run() -> Result<(), String> {
         {
             let response = harness_version_compat::discovery::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
+        }
+        [command, flag] if command == hook_removal_presence::COMMAND && flag == "--scope-stdin" => {
+            let scope = hook_removal_presence::read_scope(io::stdin().lock())?;
+            io::stdout()
+                .write_all(scope.as_bytes())
+                .map_err(|error| hardening::write_error(&error, "native_response_write_failed"))
         }
         [command, affected] if command == hook_removal_presence::COMMAND => {
             std::process::exit(hook_removal_presence::run(affected))

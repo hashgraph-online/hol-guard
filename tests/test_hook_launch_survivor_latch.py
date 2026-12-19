@@ -5,12 +5,15 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
 from codex_plugin_scanner.guard import codex_hook_launch_runtime as launch
+from codex_plugin_scanner.guard import native_runtime
+from codex_plugin_scanner.guard.hook_launcher_transport import exchange_launch
 
 _ANSWER = {
     "returncode": 0,
@@ -69,15 +72,19 @@ def test_a_later_contained_launch_does_not_clear_an_unsettled_survivor(monkeypat
 
 @pytest.mark.skipif(os.name == "nt", reason="the stop probe is POSIX only")
 def test_the_latch_clears_once_the_survivor_is_confirmed_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
-    holder = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    unsettled = {**_ANSWER, "containment_failed": True, "quarantine_settled": False, "survivors": [holder.pid]}
+    pid = os.getpid()
+    unsettled = {**_ANSWER, "containment_failed": True, "quarantine_settled": False, "survivors": [pid]}
     _run(monkeypatch, unsettled)
+    replies = iter([None, {"stopped": [pid, pid + 1]}, {"stopped": [pid]}])
+
+    def check(operation: dict[str, object], **kwargs: object) -> dict[str, object] | None:
+        assert operation == {"op": "check_survivors", "pids": [pid]}
+        return next(replies)
+
+    monkeypatch.setattr(launch, "native_launcher_path", lambda *_a, **_k: "validated-runtime")
+    monkeypatch.setattr(launch, "native_launcher_call", check)
     assert launch.hook_processes_contained() is False
-    holder.kill()
-    holder.wait()
-    deadline = time.monotonic() + 5
-    while not launch.hook_processes_contained() and time.monotonic() < deadline:
-        time.sleep(0.02)
+    assert launch.hook_processes_contained() is False
     assert launch.hook_processes_contained() is True
     assert _run(monkeypatch, dict(_ANSWER)).containment_failed is False
 
@@ -88,3 +95,98 @@ def test_a_survivor_the_launcher_cannot_name_is_never_confirmed(monkeypatch: pyt
     assert launch.hook_processes_contained() is False
     assert _run(monkeypatch, dict(_ANSWER)).containment_failed
     assert launch.hook_processes_contained() is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stop probe is POSIX only")
+def test_cold_launcher_resolution_can_check_the_latch(monkeypatch: pytest.MonkeyPatch) -> None:
+    pid = 731
+    launch._track_survivors({"survivors": [pid]})
+    calls = []
+
+    def check(operation, *, launcher, deadline):
+        assert operation == {"op": "check_survivors", "pids": [pid]}
+        assert launcher == "validated-runtime"
+        calls.append(operation)
+        return {"stopped": [pid]}
+
+    def resolve(*, deadline, cached_only):
+        assert cached_only
+        assert not launch._HOOK_PROCESS_SURVIVORS_LOCK.locked()
+        assert not launch._containment_failed(deadline=deadline, launcher="validated-runtime")
+        return "validated-runtime"
+
+    monkeypatch.setattr(launch, "native_launcher_call", check)
+    monkeypatch.setattr(launch, "native_launcher_path", resolve)
+    assert launch.hook_processes_contained()
+    assert len(calls) == 1
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stop probe is POSIX only")
+def test_resolution_rechecks_the_live_latch(monkeypatch: pytest.MonkeyPatch) -> None:
+    launch._track_survivors({"survivors": [731]})
+
+    def resolve(*, deadline, cached_only):
+        assert cached_only
+        assert not launch._HOOK_PROCESS_SURVIVORS_LOCK.locked()
+        launch._track_survivors(None)
+        return "validated-runtime"
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("must not clear an unknown survivor")
+
+    monkeypatch.setattr(launch, "native_launcher_call", unexpected)
+    monkeypatch.setattr(launch, "native_launcher_path", resolve)
+    assert not launch.hook_processes_contained()
+    assert set(launch._HOOK_PROCESS_SURVIVORS) == {launch._UNKNOWN_SURVIVOR, 731}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stop probe is POSIX only")
+def test_survivor_check_on_cold_cache_does_not_probe_capabilities(monkeypatch: pytest.MonkeyPatch) -> None:
+    launch._track_survivors({"survivors": [731]})
+    monkeypatch.setattr(native_runtime, "native_mode", lambda: "auto")
+    monkeypatch.setattr(native_runtime, "_runtime_candidates", tuple)
+    monkeypatch.setattr(native_runtime, "scoped_status", lambda _: None)
+    monkeypatch.setattr(native_runtime, "process_status", lambda *_: None)
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("a shutdown check cannot wait for an uncached capability probe")
+
+    monkeypatch.setattr(native_runtime, "_compute_runtime_status", unexpected)
+    assert not launch.hook_processes_contained(deadline_monotonic=time.monotonic() + 0.1)
+    assert {731} == launch._HOOK_PROCESS_SURVIVORS
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stop probe is POSIX only")
+def test_resolution_miss_rechecks_a_latch_cleared_by_a_concurrent_probe(monkeypatch: pytest.MonkeyPatch) -> None:
+    launch._track_survivors({"survivors": [731]})
+
+    def resolve(*, deadline, cached_only):
+        assert cached_only
+        monkeypatch.setattr(launch, "native_launcher_call", lambda *args, **kwargs: {"stopped": [731]})
+        assert not launch._containment_failed(deadline=deadline, launcher="validated-runtime")
+        return None
+
+    monkeypatch.setattr(launch, "native_launcher_path", resolve)
+    assert launch.hook_processes_contained()
+
+
+@pytest.mark.parametrize("bounded_input", [False, True])
+def test_launcher_transport_does_not_spawn_after_cancellation(monkeypatch: pytest.MonkeyPatch, bounded_input: bool):
+    stop = threading.Event()
+    stop.set()
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("the launcher must not spawn after cancellation")
+
+    monkeypatch.setattr(subprocess, "Popen", unexpected)
+    assert exchange_launch(
+        "validated-runtime",
+        {},
+        cwd=Path.cwd(),
+        environment={},
+        deadline=time.monotonic() + 5,
+        stop_event=stop,
+        popen_options=dict,
+        note_unknown_survivor=unexpected,
+        bounded_input=bounded_input,
+    ) == (None, False)

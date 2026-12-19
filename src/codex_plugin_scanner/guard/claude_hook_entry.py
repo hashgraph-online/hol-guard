@@ -91,28 +91,28 @@ def _refresh_owned(context: HarnessContext) -> None:
     # after every package upgrade. The runtime rewrites the entries, which
     # moves the next session back onto the native lane.
     request = owner_request(context.guard_home, actor=_REFRESH_ACTOR)
-    # The legacy transaction also preserves lifecycle leases when reentered.
-    if "owner" not in request and not request["held_dirs"]:
-        deadline = time.monotonic() + 5
-        resident_home = _resolve_digest_home(None)
-        if supports_claude_owned_refresh(resident_home, deadline_monotonic=deadline):
-            answer = run_op(
-                _HARNESS,
-                "claude_refresh_owned",
-                context,
-                resident_home=resident_home,
-                deadline_monotonic=deadline,
-                **request,
-                native_live_facts=_SERVING_DAEMON_URL.get() is None,
-                transition=transition_context(),
-            )
-            if (
-                not isinstance(answer.get("path"), str)
-                or "text" not in answer
-                or (answer["text"] is not None and not isinstance(answer["text"], str))
-            ):
-                raise ValueError("Claude owned refresh answer is malformed")
-            return
+    reentrant = "owner" in request or bool(request["held_dirs"])
+    deadline = time.monotonic() + 5
+    resident_home = _resolve_digest_home(None)
+    if supports_claude_owned_refresh(resident_home, deadline_monotonic=deadline, reentrant=reentrant):
+        request.setdefault("deadline_ms", 5000)
+        answer = run_op(
+            _HARNESS,
+            "claude_refresh_owned",
+            context,
+            resident_home=resident_home,
+            deadline_monotonic=deadline,
+            **request,
+            native_live_facts=_SERVING_DAEMON_URL.get() is None,
+            transition=transition_context(),
+        )
+        if (
+            not isinstance(answer.get("path"), str)
+            or "text" not in answer
+            or (answer["text"] is not None and not isinstance(answer["text"], str))
+        ):
+            raise ValueError("Claude owned refresh answer is malformed")
+        return
     assert_transition_mutation_allowed(context.guard_home)
     with codex_install_transaction(
         context.guard_home,

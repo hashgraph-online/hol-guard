@@ -1,6 +1,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::guard_store_cmd_maintenance::{activity_args, aggregate_cutoff};
 
 #[test]
 fn a_pass_that_succeeded_waits_its_interval_and_any_other_its_backoff() {
@@ -17,6 +18,44 @@ fn every_job_names_a_worker_call() {
         assert!(job.call.starts_with("worker."));
         assert!(job.interval >= job.backoff || job.call == "worker.maintain_activity");
     }
+}
+
+#[test]
+fn artifact_reconciliation_falls_back_only_when_the_library_lacks_facts() {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let args = reconcile_args(Some("/fixture-home"), 8290);
+    let mut calls = Vec::new();
+    let result = reconcile_artifacts_with(
+        std::path::Path::new("/guard"),
+        deadline,
+        args.clone(),
+        |name, request| {
+            calls.push(name.to_owned());
+            assert_eq!(request, args);
+            match name {
+                "worker.artifact_facts" => {
+                    Err(library::CallError::Raised(serde_json::Map::from_iter([
+                        ("type".into(), json!("LibraryCallError")),
+                        ("message".into(), json!("unknown_call")),
+                    ])))
+                }
+                "worker.reconcile_artifacts" => Ok(json!({"ok": true})),
+                _ => panic!("unexpected worker call: {name}"),
+            }
+        },
+    );
+    assert_eq!(result, Ok(json!({"ok": true})));
+    assert_eq!(
+        calls,
+        ["worker.artifact_facts", "worker.reconcile_artifacts"]
+    );
+
+    let result =
+        reconcile_artifacts_with(std::path::Path::new("/guard"), deadline, args, |name, _| {
+            assert_eq!(name, "worker.artifact_facts");
+            Err(library::CallError::NoAnswer)
+        });
+    assert_eq!(result, Err(library::CallError::NoAnswer));
 }
 
 #[test]
@@ -61,21 +100,21 @@ fn a_worker_host_that_keeps_exiting_backs_off_and_a_stable_one_restarts_soon() {
 #[test]
 fn command_activity_aggregates_keep_thirteen_calendar_months() {
     assert_eq!(
-        ticks::aggregate_cutoff("2026-11-10").as_deref(),
+        aggregate_cutoff("2026-11-10").as_deref(),
         Some("2025-11-01")
     );
     assert_eq!(
-        ticks::aggregate_cutoff("2026-01-31").as_deref(),
+        aggregate_cutoff("2026-01-31").as_deref(),
         Some("2025-01-01")
     );
-    assert_eq!(ticks::aggregate_cutoff("2026"), None);
+    assert_eq!(aggregate_cutoff("2026"), None);
 }
 
 #[test]
 fn maintenance_passes_python_isoformat_instants_and_cutoffs() {
     // 2026-11-10T12:00:00.5+00:00
     let now = 1_794_312_000_500_000;
-    let activity = ticks::activity_args(now, 90).expect("activity args");
+    let activity = activity_args(now, 90, 5_000).expect("activity args");
     assert_eq!(activity["now"], "2026-11-10T12:00:00.500000+00:00");
     assert_eq!(activity["today"], "2026-11-10");
     assert_eq!(

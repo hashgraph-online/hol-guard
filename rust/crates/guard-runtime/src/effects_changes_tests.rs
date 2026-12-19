@@ -57,6 +57,8 @@ fn each_call_counts_its_paths_by_class_and_names_none() {
     assert_eq!(session["replaced"], 2);
     assert_eq!(session["unlisted"], 0);
     assert_eq!(session["listed"].as_array().unwrap().len(), 1);
+    assert_eq!(session["last_at"], session["listed"][0]["at"]);
+    assert!(session["last_at"].as_u64().unwrap() > 0);
     let text = session.to_string();
     for name in ["AGENTS", "claude", "settings", "lib.txt", "new.txt"] {
         assert!(!text.contains(name), "the summary named a path: {text}");

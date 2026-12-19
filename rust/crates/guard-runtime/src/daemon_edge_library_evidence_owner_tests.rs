@@ -1,16 +1,60 @@
 use super::*;
+use std::io::{self, Read, Write};
+use std::net::TcpStream;
+
+use crate::resident_transport::ResidentStream;
+
+struct LostReply(TcpStream);
+
+impl Read for LostReply {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buffer)
+    }
+}
+
+impl Write for LostReply {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        if buffer.starts_with(crate::RESPONSE_MAGIC) {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        self.0.write(buffer)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
+impl ResidentStream for LostReply {
+    fn set_resident_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+        self.0.set_read_timeout(timeout)
+    }
+
+    fn set_resident_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+        self.0.set_write_timeout(timeout)
+    }
+
+    fn set_resident_nonblocking(&self, nonblocking: bool) -> io::Result<()> {
+        self.0.set_nonblocking(nonblocking)
+    }
+}
 
 #[test]
 fn the_existing_native_writer_persists_one_post_tool_activity() {
-    exercise_owner(false);
+    exercise_owner(false, false);
 }
 
 #[test]
 fn a_native_owner_receives_receipt_then_activity_even_if_the_library_retires() {
-    exercise_owner(true);
+    exercise_owner(true, false);
 }
 
-fn exercise_owner(split: bool) {
+#[test]
+fn evidence_drains_once_without_library_fallback_when_the_reply_is_lost() {
+    exercise_owner(false, true);
+}
+
+fn exercise_owner(split: bool, lose_reply: bool) {
     use std::net::TcpListener;
     use std::sync::Arc;
     use std::thread;
@@ -78,7 +122,12 @@ fn exercise_owner(split: bool) {
             if split && index == 0 {
                 closing.pending.lock().unwrap().take();
             }
-            admit_connection(&admission, Box::new(stream)).unwrap();
+            let stream: Box<dyn ResidentStream> = if lose_reply {
+                Box::new(LostReply(stream))
+            } else {
+                Box::new(stream)
+            };
+            admit_connection(&admission, stream).unwrap();
             drain_resident_workers(admission);
             if split {
                 let stats = crate::hook_evidence_writer_op::health_stats(&owner_home);

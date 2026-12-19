@@ -101,7 +101,7 @@ fn decide_pass(
         lookup: request.lookup.as_ref(),
         memo: None,
         catalog,
-        provider_store: provider_store.as_ref(),
+        provider_store: provider_store.as_deref(),
         page_url: None,
         page_script_hashes: &[],
     };

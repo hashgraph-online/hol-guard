@@ -13,6 +13,11 @@
 //! package's own code. The broker reads that from the artifact itself: an
 //! npm tarball's `package.json` install hooks, and for Python, a source
 //! archive builds by running its own setup code where a wheel does not.
+//!
+//! An npm manifest also names the package's author. The registry does not
+//! confirm that name, so the preview says the package claims it, and shows
+//! only a short plain name: no address, no link, and nothing with hidden or
+//! direction-changing characters a reader could be misled by.
 
 use std::io::Read;
 
@@ -34,6 +39,8 @@ const MAX_INFLATED: u64 = 64 * 1024 * 1024;
 /// The largest manifest read.
 const MAX_MANIFEST: u64 = 1024 * 1024;
 const BLOCK: usize = 512;
+/// The longest author name shown.
+const MAX_AUTHOR: usize = 64;
 const HOUR: u64 = 60 * 60;
 const DAY: u64 = 24 * HOUR;
 
@@ -46,6 +53,15 @@ pub(crate) enum Scripts {
     Runs,
     /// The broker could not tell.
     Unread,
+}
+
+/// What the broker read from a held artifact.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Contents {
+    pub scripts: Scripts,
+    /// The author the package names for itself, when it names one Guard
+    /// can show.
+    pub author: Option<String>,
 }
 
 /// One artifact a registry served: the registry host, the artifact its
@@ -72,6 +88,7 @@ pub(crate) fn held(
         target,
         body,
     } = *served;
+    let read = contents(artifact, target, body);
     Some(HeldEffect {
         session: session.to_owned(),
         kind: EffectReviewKindV1::Held,
@@ -82,7 +99,8 @@ pub(crate) fn held(
             artifact,
             reason,
             age,
-            scripts(artifact, target, body),
+            read.scripts,
+            read.author.as_deref(),
         ),
     })
 }
@@ -125,6 +143,7 @@ pub(crate) fn preview(
     reason: HoldReason,
     age: Option<u64>,
     scripts: Scripts,
+    author: Option<&str>,
 ) -> EffectPreviewV1 {
     let reason = match reason {
         HoldReason::Unknown => "Held: Guard has no verdict for this version yet",
@@ -148,26 +167,45 @@ pub(crate) fn preview(
         Some(seconds) => format!("Published {} days ago", seconds / DAY),
         None => "Publish date unknown".to_owned(),
     };
+    let author = match author {
+        Some(name) => format!("Names its author as {name} (not confirmed by the registry)"),
+        None => "Names no author Guard can show".to_owned(),
+    };
     EffectPreviewV1::bounded(
         registry,
         "install",
-        &[package, reason.to_owned(), age, scripts.to_owned()],
+        &[package, reason.to_owned(), age, scripts.to_owned(), author],
     )
 }
 
-/// Whether installing the artifact at `target` runs the package's code.
-pub(crate) fn scripts(artifact: &Artifact, target: &str, body: &[u8]) -> Scripts {
+/// Whether installing the artifact at `target` runs the package's code,
+/// and the author it names. Only an npm manifest is read for an author.
+pub(crate) fn contents(artifact: &Artifact, target: &str, body: &[u8]) -> Contents {
     match artifact.ecosystem {
         Ecosystem::PyPi => {
             let path = target.split(['?', '#']).next().unwrap_or("");
-            if path.ends_with(".whl") {
+            let scripts = if path.ends_with(".whl") {
                 Scripts::None
             } else {
                 Scripts::Runs
+            };
+            Contents {
+                scripts,
+                author: None,
             }
         }
-        Ecosystem::Npm => npm_scripts(body),
+        Ecosystem::Npm => npm_contents(body),
     }
+}
+
+#[cfg(test)]
+pub(crate) fn scripts(artifact: &Artifact, target: &str, body: &[u8]) -> Scripts {
+    contents(artifact, target, body).scripts
+}
+
+#[cfg(test)]
+fn npm_scripts(body: &[u8]) -> Scripts {
+    npm_contents(body).scripts
 }
 
 fn ecosystem(ecosystem: Ecosystem) -> &'static str {
@@ -184,21 +222,86 @@ fn ecosystem(ecosystem: Ecosystem) -> &'static str {
 /// read is [`Scripts::Unread`]. Every gzip member is read, so an entry in a
 /// later member counts, and a stream that does not end within the inflate
 /// limit is unread.
-fn npm_scripts(body: &[u8]) -> Scripts {
+fn npm_contents(body: &[u8]) -> Contents {
+    let unread = Contents {
+        scripts: Scripts::Unread,
+        author: None,
+    };
     let mut inflated = MultiGzDecoder::new(body).take(MAX_INFLATED);
     let walked = tar_manifest(&mut inflated);
     let Some(walked) = walked.filter(|_| inflated.limit() > 0) else {
-        return Scripts::Unread;
+        return unread;
     };
-    if walked.native_build {
-        return Scripts::Runs;
-    }
-    let Some(manifest) = walked.manifest else {
-        return Scripts::Unread;
+    let manifest = walked
+        .manifest
+        .as_deref()
+        .and_then(|manifest| serde_json::from_slice::<serde_json::Value>(manifest).ok());
+    let author = manifest.as_ref().and_then(claimed_author);
+    let scripts = if walked.native_build {
+        Scripts::Runs
+    } else if let Some(manifest) = manifest.as_ref() {
+        manifest_scripts(manifest)
+    } else {
+        Scripts::Unread
     };
-    let Ok(manifest) = serde_json::from_slice::<serde_json::Value>(&manifest) else {
-        return Scripts::Unread;
+    Contents { scripts, author }
+}
+
+/// The author an npm manifest names: the `author` string up to any address
+/// or link, or the `name` of an `author` object. A name that is empty, too
+/// long, or carries a control, hidden or direction-changing character is
+/// not shown.
+fn claimed_author(manifest: &serde_json::Value) -> Option<String> {
+    let named = match manifest.get("author")? {
+        serde_json::Value::String(text) => text.split(['<', '(']).next()?,
+        serde_json::Value::Object(fields) => fields.get("name")?.as_str()?,
+        _ => return None,
     };
+    let name = named.trim();
+    let plain = name.chars().count() <= MAX_AUTHOR
+        && name.chars().any(char::is_alphanumeric)
+        && name.chars().all(shown)
+        && !name.contains("://");
+    plain.then(|| name.to_owned())
+}
+
+/// A character an author name may hold: a letter or digit that draws
+/// something, a space, or plain name punctuation. Format, control,
+/// filler and other default-ignorable characters are never shown.
+fn shown(character: char) -> bool {
+    (character.is_alphanumeric() || " .,'&-_+".contains(character)) && !hidden(character)
+}
+
+/// A character that draws nothing, or changes how the text around it is
+/// drawn: controls, format characters, fillers and variation selectors.
+fn hidden(character: char) -> bool {
+    character.is_control()
+        || matches!(
+            character,
+            '\u{00ad}'
+                | '\u{034f}'
+                | '\u{061c}'
+                | '\u{115f}'
+                | '\u{1160}'
+                | '\u{17b4}'
+                | '\u{17b5}'
+                | '\u{180b}'..='\u{180f}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{3164}'
+                | '\u{fe00}'..='\u{fe0f}'
+                | '\u{feff}'
+                | '\u{ffa0}'
+                | '\u{fff0}'..='\u{fff8}'
+                | '\u{1bca0}'..='\u{1bca3}'
+                | '\u{1d173}'..='\u{1d17a}'
+                | '\u{e0000}'..='\u{e0fff}'
+        )
+}
+
+/// Whether a parsed manifest declares an install hook.
+fn manifest_scripts(manifest: &serde_json::Value) -> Scripts {
     let Some(scripts) = manifest.get("scripts") else {
         return Scripts::None;
     };

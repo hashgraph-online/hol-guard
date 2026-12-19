@@ -38,7 +38,6 @@ BACKFILLED_CASES = (
     "omp-native-ls-missing-name-in-sibling-hidden-folder",
     "omp-native-missing-file-fallback-then-cd-subfolder-status",
     "omp-native-route-folder-bracket-name-reads",
-    *NESTED_PACKAGE_CASES,
     "omp-native-git-worktree-prune-then-list",
     "omp-native-shell-label-then-stdin-size",
     "omp-native-find-files-newer-than-date",
@@ -63,6 +62,7 @@ BACKFILLED_CASES = (
     "omp-native-cd-folder-grep-unmatched-glob",
     "omp-native-github-reads-by-looked-up-id",
     "omp-native-echo-several-values",
+    "omp-native-read-a-file-a-search-listed",
     "omp-native-redirect-spellings",
     "omp-native-git-route-read-after-cd",
     "omp-native-git-route-back-after-cd",
@@ -71,6 +71,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-tool-named-variables",
     "omp-native-shell-author-named-variables",
     "omp-native-shell-cd-then-clean-output-then-build",
+    "omp-native-shell-printed-values-after-cd",
     "omp-native-shell-assigned-git-log-format-reads",
     "omp-native-shell-reads-of-looked-up-commits",
     "omp-native-shell-counted-poll-after-a-list",
@@ -83,9 +84,11 @@ BACKFILLED_CASES = (
     "omp-native-shell-loops-over-a-pattern-read-through-redirects",
     "omp-native-shell-loops-over-a-folder-pattern-among-other-steps",
     "omp-native-shell-glob-over-spaced-and-accented-names",
+    "omp-native-shell-grok-memory-note-searches",
     "omp-native-grep-recursive-screens-folder-with-capture",
     "omp-native-report-script-pass-names-output",
     "omp-native-grep-vault-tool-program-folders",
+    "omp-native-grep-path-globs-beside-an-env-file",
     "python-heredoc-accented-text-in-strings-and-comments",
     "omp-native-rg-system-header-tree",
     "omp-native-cat-hidden-project-script-in-sibling-checkout",
@@ -101,7 +104,6 @@ BACKFILLED_CASES = (
     "omp-native-list-release-archive-members",
     "omp-native-shell-plan-folder-notes",
     "omp-native-git-worktree-add-then-read-new-checkout",
-    WORKTREE_CONFIG_CASE,
 )
 
 
@@ -368,6 +370,14 @@ def test_the_program_folder_case_commits_the_vault_tool_code(tmp_path: Path) -> 
     ]
     found = _run("grep -rln export vault", fixture.workspace, fixture.home).stdout.split()
     assert sorted(found) == ["vault/packages/credentials-sdk/src/index.ts", "vault/src/main.ts"]
+
+
+def test_the_path_glob_case_holds_a_settings_file_no_glob_names(tmp_path: Path) -> None:
+    scenario_id = "omp-native-grep-path-globs-beside-an-env-file"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    assert (fixture.workspace / "web/specs/fixtures/kit/.env.local").is_file()
+    found = _run("grep -l scrollTo web/specs/*.spec.ts web/app/*.tsx", fixture.workspace, fixture.home).stdout.split()
+    assert found == ["web/specs/scroll.spec.ts", "web/app/page.tsx"]
 
 
 def test_the_project_config_case_commits_the_runner_settings(tmp_path: Path) -> None:

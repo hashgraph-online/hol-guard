@@ -885,6 +885,7 @@ pub(super) fn exact_safe_segment_with_context(
         // so the file `openssl` opens is not the one the proof screened.
         "openssl" => {
             super::directory_targets::drive_targets_quoted(segment)
+                && super::directory_targets::home_targets_unquoted(segment)
                 && super::digest_reads::safe_openssl_digest_arguments(
                     &segment.arguments,
                     segment.pipeline_index > 0,
@@ -902,11 +903,12 @@ pub(super) fn exact_safe_segment_with_context(
                 && super::media_reads::safe_media_arguments(name, &segment.arguments, context)
         }
         name if super::digest_reads::digest_program(name) => {
-            super::digest_reads::safe_digest_arguments(
-                &segment.arguments,
-                segment.pipeline_index > 0,
-                context,
-            )
+            super::directory_targets::home_targets_unquoted(segment)
+                && super::digest_reads::safe_digest_arguments(
+                    &segment.arguments,
+                    segment.pipeline_index > 0,
+                    context,
+                )
         }
         // `numfmt` takes numbers, not files. Its operands are the numbers it
         // rewrites, and it reads standard input when it is given none, so a

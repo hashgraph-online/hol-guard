@@ -3,13 +3,14 @@
 //! approval features. Kept here so the approval-active protocol file stays
 //! small as operations are added.
 
-pub(crate) const CURSOR_BRIDGE_FEATURES: [&str; 3] = [
+pub(crate) const CURSOR_BRIDGE_FEATURES: [&str; 4] = [
     crate::cursor_hook_bridge::BRIDGE_FEATURE,
     crate::cursor_hook_bridge::FROZEN_BRIDGE_FEATURE,
+    crate::cursor_hook_bridge::FROZEN_MANAGED_FEATURE,
     crate::cursor_hook_descriptor::FEATURE,
 ];
 
-pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 13] = [
+pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 18] = [
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_WRITER_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_POST_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE,
@@ -21,8 +22,13 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 13] = [
     crate::hook_evidence_writer_op::HOOK_EDGE_EVIDENCE_FEATURE,
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE,
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE,
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_RECOVERY_FEATURE,
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_SCHEDULED_RECOVERY_FEATURE,
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_SHUTDOWN_RECOVERY_FEATURE,
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE,
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_OBSERVATION_FEATURE,
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE,
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_POLL_FEATURE,
 ];
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
@@ -32,6 +38,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::resident_hook_edge_envelope::FEATURE,
     crate::resident_hook_edge_envelope::SOURCE_ROUTE_FEATURE,
     crate::hook_worker_route::FEATURE,
+    crate::hook_protection_admission_op::FEATURE,
     crate::hook_policy_fence_window_op::POST_TOOL_REVIEW_REFRESH_FEATURE,
     crate::hook_direct_counters::VIA_DAEMON_FEATURE,
     #[cfg(any(unix, windows))]
@@ -120,6 +127,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     "workspace-audit-batch-metadata-v1",
     guard_contracts::SUPPLY_CHAIN_EVAL_FEATURE,
     guard_contracts::SHIM_ADMIN_FEATURE,
+    "shim-admin-reconcile-v1",
     guard_contracts::PACKAGE_CONTEXT_BUILD_FEATURE,
     guard_contracts::MCP_STDIO_PROBE_FEATURE,
     guard_contracts::MCP_CLASSIFICATION_FEATURE,
@@ -374,6 +382,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-hook-removal-sweep-v1",
     crate::hook_removal_presence::FEATURE,
     crate::hook_removal_presence::PLAN_FEATURE,
+    crate::hook_removal_presence::SCOPE_FEATURE,
     crate::hook_payload_facts_op::CLI_ADMISSION_FEATURE,
     crate::hook_payload_facts_op::CLI_ENVIRONMENT_FEATURE,
     crate::hook_cli_input::FEATURE,
@@ -384,6 +393,8 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_evidence_writer_op::contained_failure::RECORD_FEATURE,
     crate::hook_evidence_writer_op::contained_failure::RECORD_DIAGNOSIS_FEATURE,
     crate::hook_render_op::unavailable_event::CLI_FEATURE,
+    crate::hook_render_op::unavailable_event::CLI_VERDICT_FEATURE,
+    crate::hook_render_op::unavailable_event::CLI_AVAILABILITY_FEATURE,
     crate::hook_removal_sweep::DISCOVERY_FEATURE,
     crate::hook_removal_sweep::PLAN_FEATURE,
     crate::hook_removal_sweep::PREFLIGHT_FEATURE,
@@ -398,6 +409,8 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_removal_sweep::progress::report_check::VERIFIED_FINISH_FEATURE,
     crate::hook_removal_sweep::progress::ABANDONED_REPORT_FEATURE,
     crate::hook_removal_sweep::progress::receipt::FEATURE,
+    crate::hook_removal_sweep::progress::receipt::INTERRUPTED_FEATURE,
+    crate::hook_removal_sweep::controller::FEATURE,
     crate::hook_removal_sweep::SCOPED_ACTIONS_FEATURE,
     "native-harness-version-compatibility-v1",
     "native-hook-removal-backup-v1",
@@ -428,6 +441,9 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-storage-retention-v1",
     "native-resident-state-prune-v1",
     "native-sqlite-store-probe-v1",
+    "native-sqlite-evidence-recovery-v1",
+    "native-sqlite-store-recovery-v1",
+    "native-sqlite-store-recovery-schema-v1",
     "native-store-quarantine-file-stats-v1",
     "native-sqlite-store-salvage-v1",
     "native-desktop-notification-v1",
@@ -460,6 +476,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::scanner_release_diff::FEATURE,
     crate::scanner_ci_report::FEATURE,
     crate::aibom_instruction_trust::FEATURE,
+    crate::aibom_mcp_surface_trust::FEATURE,
     crate::aibom_stored_export_wire::FEATURE,
     crate::scanner_analyzer_availability::FEATURE,
     crate::scanner_release_binding::FEATURE,

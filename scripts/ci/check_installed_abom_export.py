@@ -11,6 +11,7 @@ import sys
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZipFile
 
@@ -67,8 +68,9 @@ def _check(root: Path, wheel: Path) -> None:
     assert console.is_file() and console.resolve().is_relative_to(prefix)
     assert module.is_relative_to(package) and native_root.is_relative_to(prefix)
     manifest_file = native_root / "runtime-manifest.json"
+    rubric = package / "guard/contracts/data/trust/mcp-baseline.v1.json"
     with ZipFile(wheel) as archive:
-        for installed in (module, manifest_file, Path(native_aibom_stored_export.__file__).resolve()):
+        for installed in (module, manifest_file, rubric, Path(native_aibom_stored_export.__file__).resolve()):
             member = f"codex_plugin_scanner/{installed.relative_to(package).as_posix()}"
             assert installed.read_bytes() == archive.read(member), member
     status = abom_export.native_runtime_status()
@@ -148,6 +150,7 @@ def _check(root: Path, wheel: Path) -> None:
     _check_stored_aibom(console, root)
     _check_stored_aibom(console, root, large=True)
     _check_instruction_trust(root, capabilities.features)
+    _check_mcp_surface_trust(root, home, capabilities.features)
 
 
 def _check_stored_aibom(console: Path, root: Path, *, large: bool = False) -> None:
@@ -298,6 +301,55 @@ def _check_instruction_trust(root: Path, features: tuple[str, ...]) -> None:
     assert calls == ["aibom_instruction_trust_claims"]
 
 
+def _check_mcp_surface_trust(root: Path, home: Path, features: tuple[str, ...]) -> None:
+    from codex_plugin_scanner.guard import aibom_trust_metadata as trust
+    from codex_plugin_scanner.guard.aibom_mcp_surface_runtime import mcp_surface_claims_scope
+    from codex_plugin_scanner.guard.native_context import bound_context_digest_home
+
+    assert features.count("aibom-mcp-surface-trust-claims-v1") == 1
+    config = root / "fixture-mcp-tool.json"
+    config.write_text("{}", encoding="utf-8")
+    artifact = SimpleNamespace(artifact_type="mcp_tool", config_path=str(config))
+    calls: list[str] = []
+    real_call = trust.native_runner_authority
+
+    def evaluate() -> dict[str, object]:
+        return trust.apply_local_trust_metadata(
+            artifact,
+            captured_at="2026-12-01T12:00:00Z",
+            item_kind="mcp_tool",
+            metadata={"toolName": "Fixture Notes", "serverCommand": "fixture-inert-tool", "serverTransport": "stdio"},
+            workspace_dir=root,
+        )
+
+    def observe(kind: str, args: dict[str, object], *, guard_home: Path) -> dict[str, object]:
+        assert kind == "aibom_mcp_surface_trust_claims" and guard_home == home
+        assert "fixture-inert-tool" not in json.dumps(args) and str(root) not in json.dumps(args)
+        assert args["surface"] == {
+            "label": "Fixture Notes",
+            "has_command": True,
+            "has_endpoint": False,
+            "secure_endpoint": False,
+            "transport": "stdio",
+        }
+        calls.append(kind)
+        return real_call(kind, args, guard_home=guard_home)
+
+    with bound_context_digest_home(home):
+        # The existing route also leaves a live resident for the positive probe.
+        reference = evaluate()
+        assert isinstance(reference.get("trustResolution"), dict) and reference.get("trustLayers")
+        with (
+            mcp_surface_claims_scope(home),
+            patch.object(trust, "native_runner_authority", observe),
+            patch.object(
+                trust, "build_mcp_surface_domain_from_facts", side_effect=AssertionError("legacy MCP scoring")
+            ),
+        ):
+            assert evaluate() == reference
+    assert calls == ["aibom_mcp_surface_trust_claims"]
+
+
 def main() -> int:
     if not sys.flags.isolated or sys.prefix == sys.base_prefix:
         raise RuntimeError("use the installed virtual environment's Python -I")
@@ -315,6 +367,7 @@ def main() -> int:
         "Installed stored AIBOM: native Markdown and JSON, bounded evidence batches, and unchanged inventory verified."
     )
     print("Installed instruction trust: matching native claim, evidence hash and one request verified.")
+    print("Installed MCP surface trust: packaged rubric, dedicated Rust claim and exact legacy parity verified.")
     return 0
 
 

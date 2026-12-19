@@ -1,10 +1,44 @@
 import { Buffer } from "node:buffer";
+import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { openEnabledNetworks, settingsFixture } from "./network-settings-fixture";
 
 function file(text: string) {
   return { name: "transfer.txt", mimeType: "text/plain", buffer: Buffer.from(text) };
 }
+
+function requestCode(address: string | null = null, key = "fixture_package") {
+  return createHash("sha256").update(JSON.stringify(["guard-cluster-request/v1", key, address]))
+    .digest("hex").match(/.{4}/g)!.join(" ");
+}
+
+test("a rejected Welcome offers a new request without retrying membership", async ({ page }) => {
+  await openEnabledNetworks(page);
+  let joins = 0;
+  await page.route("**/v1/agent-network/join", route => {
+    joins++;
+    return route.fulfill({ status: 403, json: { error: "network_mls_welcome_invalid", message: "Invite rejected" } });
+  });
+  await page.route("**/v1/agent-network/key-package", route => route.fulfill({ json: { key_package: "new_request" } }));
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Join a Cluster").click();
+  await button("I already have an invite").click();
+  await page.getByText("Paste text instead", { exact: true }).click();
+  await page.locator("#network-invite").fill(JSON.stringify({
+    network_id: "team", display_name: "Team", invite_id: "fixture", owner_public_key: "fixture",
+    expires_at: "2099-01-01T00:00:00Z", owner_fingerprint_sha256: "a".repeat(64),
+    signature: "test", mls_welcome: "test", mls_ratchet_tree: "tree", mls_material_signature: "test",
+  }));
+  await page.getByLabel("The full owner fingerprint matches.").check();
+  await button("Join verified Cluster").click();
+  await expect(page.getByText(/Each request works once/)).toBeVisible();
+  await button("Create join request").click();
+  await expect(page.locator("#network-join-request")).toHaveValue("new_request");
+  await expect(page.locator("#network-invite")).toHaveValue("");
+  await expect(button("Join verified Cluster")).toBeDisabled();
+  expect(joins).toBe(1);
+});
 
 test("local request export, bounded reply, expiration and discard never join implicitly", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
@@ -30,6 +64,7 @@ test("local request export, bounded reply, expiration and discard never join imp
   let contents = "";
   for await (const chunk of stream) contents += chunk.toString();
   expect(contents).toBe("fixture_package");
+  await expect(page.getByTestId("request-code")).toHaveText(requestCode());
   await page.clock.install();
   const input = page.locator('input[type="file"]');
   const invite = file(JSON.stringify({
@@ -153,6 +188,143 @@ for (const action of ["join", "creation", "creation after returning", "creation 
   }
 });
 
+test("the same request code reaches both devices and a failed check cannot admit a member", async ({ browser, page }) => {
+  const member = await browser.newPage();
+  try {
+    await openEnabledNetworks(member);
+    await member.setViewportSize({ width: 375, height: 812 });
+    await member.route("**/v1/agent-network/status", route => route.fulfill({ json: { enabled: true, networks: 0 } }));
+    await member.route("**/v1/agent-network/key-package", route => route.fulfill({
+      json: { key_package: "fixture_package", relay_uaid: "uaid:first" },
+    }));
+    await member.getByText("Browse Clusters", { exact: true }).click();
+    await member.getByRole("button", { name: "Join a Cluster", exact: true }).click();
+    await member.getByRole("button", { name: "Create join request" }).click();
+    const request = await member.locator("#network-join-request").inputValue();
+    const codes = member.getByTestId("request-code");
+    await expect(codes.first()).toHaveText(requestCode("uaid:first"));
+    await member.getByText("Share a manual join request").click();
+    await expect(codes.last()).toHaveText(requestCode());
+    await openEnabledNetworks(page);
+    await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+      enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", can_invite: true }],
+    } }));
+    await page.getByText("Browse Clusters", { exact: true }).click();
+    await page.getByRole("button", { name: "Team", exact: true }).click();
+    const input = page.locator('input[type="file"]');
+    await input.setInputFiles(file(request));
+    await expect(page.getByTestId("request-code")).toHaveText(await codes.first().innerText());
+    await page.getByLabel("The full request code matches.").check();
+    await page.evaluate(() => { crypto.subtle.digest = async () => { throw new Error("unavailable"); }; });
+    await input.setInputFiles(file("another_request"));
+    await expect(page.getByText(/Guard couldn’t check this request/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve and create invite" })).toBeDisabled();
+    await expect(page.getByTestId("request-code")).toHaveCount(0);
+  } finally {
+    await member.close();
+  }
+});
+
+test("checking a queued invite preserves its reply route across a profile mismatch", async ({ browser, page }) => {
+  const member = await browser.newPage();
+  try {
+    await openEnabledNetworks(member);
+    const request = { key_package: "fixture_package", relay_uaid: "uaid:first" };
+    const replyRoute = { device: "owner", owner: "uaid:second", recipient: request.relay_uaid, signature: "proof" };
+    await member.route("**/v1/agent-network/status", route => route.fulfill({ json: { enabled: true, networks: 0 } }));
+    await member.route("**/v1/agent-network/key-package", route => route.fulfill({ json: request }));
+    let invitation: unknown = null;
+    await member.route("**/v1/agent-network/invite-preview", route => {
+      expect(route.request().postDataJSON()).toEqual(request);
+      return route.fulfill({ json: { invite: invitation } });
+    });
+    await member.getByText("Browse Clusters", { exact: true }).click();
+    await member.getByRole("button", { name: "Join a Cluster", exact: true }).click();
+    await member.getByRole("button", { name: "Create join request" }).click();
+    const check = member.getByRole("button", { name: "Check for invite" });
+    await check.click();
+    await expect(member.getByText(/No invite yet/)).toBeVisible();
+    await openEnabledNetworks(page);
+    await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+      enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", can_invite: true }],
+    } }));
+    await page.route("**/v1/agent-network/members", route => {
+      expect(route.request().postDataJSON()).toEqual({
+        network_id: "team", key_package: request.key_package, confirmed_relay_uaid: request.relay_uaid, deliver_invite: true,
+      });
+      const invite = {
+        network_id: "team", display_name: "Team", invite_id: "test", expires_at: "2099-01-01T00:00:00Z",
+        owner_fingerprint_sha256: "d".repeat(64), owner_public_key: "fixture", signature: "signed",
+        reply_route: replyRoute,
+      };
+      invitation = { ...invite, mls_welcome: "hello", mls_ratchet_tree: "tree", mls_material_signature: "material" };
+      return route.fulfill({ json: {
+        invite, network_id: "team", welcome: "hello", ratchet_tree: "tree", mls_material_signature: "material",
+        commit: "existing-only", mls_commit_signature: "update", invite_queued: true, relay_enabled: true,
+      } });
+    });
+    await page.getByText("Browse Clusters", { exact: true }).click();
+    await page.getByRole("button", { name: "Team", exact: true }).click();
+    await page.locator('input[type="file"]').setInputFiles(file(await member.locator("#network-join-request").inputValue()));
+    await page.getByLabel("Send the encrypted invite", { exact: false }).check();
+    const approve = page.getByRole("button", { name: "Approve and send invite" });
+    await expect(approve).toBeDisabled();
+    await page.getByLabel("The full request code matches.").check();
+    await approve.click();
+    await expect(page.getByText(/Encrypted invite queued/)).toBeVisible();
+    await check.click();
+    await expect(member.getByText(/Unverified Cluster/)).toBeVisible();
+    const join = member.getByRole("button", { name: "Join verified Cluster" });
+    await expect(join).toBeDisabled();
+    await member.route("**/v1/agent-network/join", route => {
+      expect(route.request().postDataJSON().reply_route).toEqual(replyRoute);
+      return route.fulfill({ status: 409, json: { error: "network_reply_profile_mismatch" } });
+    });
+    const confirm = member.getByLabel("The full owner fingerprint matches.");
+    await confirm.check();
+    await join.click();
+    await expect(member.getByText(/Reconnect the profile/)).toBeVisible();
+    await expect(confirm).not.toBeChecked();
+    await expect(join).toBeDisabled();
+  } finally {
+    await member.close();
+  }
+});
+
+test("a full relay queue permits a separately verified manual invite", async ({ page }) => {
+  await openEnabledNetworks(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", can_invite: true }],
+  } }));
+  const attempts: unknown[] = [];
+  await page.route("**/v1/agent-network/members", route => {
+    attempts.push(route.request().postDataJSON());
+    if (attempts.length === 1) {
+      return route.fulfill({ status: 429, json: { error: "network_membership_outbox_full" } });
+    }
+    return route.fulfill({ json: {
+      invite: { expires_at: "2099-01-01T00:00:00Z", owner_fingerprint_sha256: "d".repeat(64) },
+      welcome: "manual", ratchet_tree: "tree", mls_material_signature: "signed", commit: "commit",
+    } });
+  });
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  await page.getByRole("button", { name: "Team", exact: true }).click();
+  const request = { key_package: "fixture_package", relay_uaid: "uaid:first" };
+  await page.locator('input[type="file"]').setInputFiles(file(JSON.stringify(request)));
+  await page.getByLabel("Send the encrypted invite").check();
+  const verify = page.getByLabel("The full request code matches.");
+  await verify.check();
+  await page.getByRole("button", { name: "Approve and send invite" }).click();
+  await expect(page.getByText(/The delivery queue is full/)).toBeVisible();
+  const manual = page.getByRole("button", { name: "Approve and create invite" });
+  await expect(manual).toBeDisabled();
+  expect(attempts).toHaveLength(1);
+  await verify.check();
+  await manual.click();
+  await expect(page.getByText(/Send this invite privately/)).toBeVisible();
+  expect(attempts[1]).toEqual({ network_id: "team", key_package: request.key_package });
+});
+
 test("an uncertain approval cannot be repeated after losing the response", async ({ page }) => {
   await openEnabledNetworks(page);
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
@@ -169,6 +341,21 @@ test("an uncertain approval cannot be repeated after losing the response", async
   const input = page.locator('input[type="file"]');
   await input.setInputFiles(file("fixture_package"));
   const approve = page.getByRole("button", { name: "Approve and create invite" });
+  await expect(approve).toBeDisabled();
+  const check = page.getByLabel("The full request code matches.");
+  const code = page.getByTestId("request-code");
+  await expect(code).toHaveText(requestCode());
+  await check.check();
+  for (const [key, address] of [["another_package", "uaid:first"], ["another_package", "uaid:second"]]) {
+    await input.setInputFiles(file(JSON.stringify({ relay_uaid: address, key_package: key })));
+    await expect(code).toHaveText(requestCode(address, key));
+    await expect(check).not.toBeChecked();
+    await expect(approve).toBeDisabled();
+    await check.check();
+  }
+  await input.setInputFiles(file("fixture_package"));
+  await expect(check).not.toBeChecked();
+  await check.check();
   await expect(approve).toBeEnabled();
   expect(attempts).toBe(0);
   await approve.click();
@@ -195,6 +382,7 @@ test("a prepared reply survives a failed refresh without exporting membership up
   await page.getByRole("button", { name: "Team", exact: true }).click();
   await page.getByText("Paste text instead").click();
   await page.getByRole("textbox", { name: "Member’s join request" }).fill("fixture_package");
+  await page.getByLabel("The full request code matches.").check();
   await page.getByRole("button", { name: "Approve and create invite" }).click();
   const save = page.getByRole("button", { name: "Save signed invite" });
   await expect(save).toBeVisible();

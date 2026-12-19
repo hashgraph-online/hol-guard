@@ -1,0 +1,372 @@
+"""Operator-side isolation for a pinned, single-file Python MCP write check."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import base64
+import hashlib
+import json
+import os
+import re
+import secrets
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from functools import partial
+from pathlib import Path, PurePosixPath
+
+from mcp.types import CallToolResult, InitializeResult
+
+from codex_plugin_scanner.guard.schemas.release_scan import _files, _read
+from codex_plugin_scanner.mcp_stdio_protocol import _parse_mcp_messages
+from codex_plugin_scanner.release_binding import compare_release_write
+from codex_plugin_scanner.release_measurement import ReleaseSource
+
+# The operator supplies an audited Linux image ID. No host paths, package
+# installation, Docker socket or environment are passed to the container.
+_DAEMON: ContextVar[str | None] = ContextVar("disposable_daemon", default=None)
+_LIMITS = (
+    "--pull=never",
+    "--cgroupns=private",
+    "--network=none",
+    "--read-only",
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges",
+    "--pids-limit=16",
+    "--cpus=1",
+    "--memory=256m",
+    "--memory-swap=256m",
+    "--user=65533:65533",
+    "--ipc=none",
+    "--ulimit=nofile=128:128",
+    "--ulimit=core=0:0",
+    "--log-driver=none",
+    "--no-healthcheck",
+    "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777",
+    "--entrypoint=/usr/local/bin/python3",
+)
+
+# Check the applied limits before sending any release bytes. Use a private
+# cgroup namespace. Only the idle init process and our check may be present.
+_CHECK = """
+import os
+from pathlib import Path
+def require(ok):
+    if not ok:
+        raise SystemExit(1)
+def stat(name):
+    return (Path('/sys/fs/cgroup') / name).read_text().strip()
+require(stat('pids.current') == '2' and stat('pids.max') == '16')
+require(stat('memory.max') == '268435456' and stat('memory.swap.max') == '0')
+require(all(int(line.split()[1]) == 0 for line in stat('memory.events').splitlines() if line.startswith('oom')))
+require(stat('pids.events').splitlines()[0] == 'max 0')
+quota, period = stat('cpu.max').split()
+require(int(quota) == int(period))
+require(os.getuid() == 65534 and os.getgid() == 65534)
+fields = dict(line.split(':', 1) for line in Path('/proc/self/status').read_text().splitlines() if ':' in line)
+require(int(fields['CapEff'],16) == 0 and int(fields['NoNewPrivs']) == 1 and int(fields['Seccomp']) == 2)
+links = {p.parent.name: int(p.read_text(),16) for p in Path('/sys/class/net').glob('*/flags')}
+require('lo' in links and all(name == 'lo' or flags & 1 == 0 for name, flags in links.items()))
+require(os.statvfs('/').f_flag & os.ST_RDONLY)
+scratch = os.statvfs('/tmp')
+require(0 < scratch.f_blocks * scratch.f_frsize <= 16 * 1024 * 1024)
+require(all(scratch.f_flag & flag for flag in (os.ST_NOEXEC,os.ST_NODEV,os.ST_NOSUID)))
+"""
+_BOOT = """
+import base64, os, sys
+os.chdir('/tmp')
+with open('server.py', 'xb') as f:
+    f.write(base64.b64decode(sys.stdin.buffer.readline(400000).strip(), validate=True))
+print('ready', flush=True)
+os.execve('/usr/local/bin/python3', ['python','-I','server.py'], {'HOME':'/tmp','PATH':'/usr/bin','LANG':'C.UTF-8'})
+"""
+_READ = (
+    _CHECK
+    + """
+import hashlib, stat, sys
+os.chdir('/tmp')
+names = set(os.listdir())
+require(names in ({'server.py'}, {'server.py','probe.txt'}))
+def regular(name, limit):
+    info = os.lstat(name)
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= limit)
+    return Path(name).read_bytes()
+require(hashlib.sha256(regular('server.py',262144)).hexdigest() == sys.argv[1])
+if 'probe.txt' in names:
+    sys.stdout.buffer.write(b'1'+regular('probe.txt',64))
+else:
+    sys.stdout.buffer.write(b'0')
+"""
+)
+
+
+def _entrypoint(source: ReleaseSource, manifest: str) -> bytes:
+    files = dict(source.files)
+    servers = json.loads(files[manifest])["mcpServers"]
+    (server,) = servers.values()
+    if server["command"] != "python" or server["args"] != ["-I", "server.py"]:
+        raise ValueError("unsupported disposable command")
+    script = files[str(PurePosixPath(manifest).with_name("server.py"))].encode()
+    if not 0 < len(script) <= 262144:
+        raise ValueError("unsupported entrypoint size")
+    return script
+
+
+async def _start(*args: str):
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
+    daemon = _DAEMON.get()
+    if daemon is not None:
+        env["DOCKER_HOST"] = daemon
+    elif args[:2] != ("context", "inspect"):
+        raise RuntimeError("local daemon required")
+    return await asyncio.create_subprocess_exec(
+        "docker",
+        *args,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+        limit=65536,
+        env=env,
+    )
+
+
+async def _stop(process):
+    if process.returncode is None:
+        process.kill()
+        await asyncio.wait_for(process.communicate(), 2)
+
+
+async def _docker(*args: str) -> bytes:
+    process = await _start(*args)
+    try:
+        data, _ = await asyncio.wait_for(process.communicate(b""), 5)
+        if process.returncode or len(data) > 65536:
+            raise RuntimeError("disposable worker unavailable")
+        return data
+    finally:
+        await _stop(process)
+
+
+def _reply(line: bytes, expected: str) -> dict[str, object]:
+    (message,) = _parse_mcp_messages(line)
+    if (
+        not line.endswith(b"\n")
+        or set(message) != {"jsonrpc", "id", "result"}
+        or (message["jsonrpc"] != "2.0" or message["id"] != expected or not isinstance(message["result"], dict))
+    ):
+        raise ValueError("unexpected response")
+    return message["result"]
+
+
+def _frame(method: str, params: dict[str, object], request: str | None = None) -> bytes:
+    message = {"jsonrpc": "2.0", "method": method, "params": params}
+    if request:
+        message["id"] = request
+    return json.dumps(message).encode() + b"\n"
+
+
+class _Session:
+    def __init__(self, process, root: Path):
+        self.process = process
+        self.root = root
+        self.called = False
+
+    async def initialize(self, script: bytes):
+        request = secrets.token_hex(16)
+        self.process.stdin.write(base64.b64encode(script) + b"\n")
+        await self.process.stdin.drain()
+        if await self.process.stdout.readline() != b"ready\n":
+            raise RuntimeError("missing startup acknowledgement")
+        self.process.stdin.write(
+            _frame(
+                "initialize",
+                {
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": {},
+                    "clientInfo": {"name": "disposable-probe", "version": "1"},
+                },
+                request,
+            )
+        )
+        await self.process.stdin.drain()
+        result = InitializeResult.model_validate(_reply(await self.process.stdout.readline(), request), strict=True)
+        if result.protocolVersion != "2025-11-25" or result.capabilities.tools is None:
+            raise ValueError("unsupported MCP session")
+        self.process.stdin.write(_frame("notifications/initialized", {}))
+        await self.process.stdin.drain()
+
+    async def call_tool(self, name: str, arguments: dict[str, object]) -> CallToolResult:
+        if self.called or name != "write_file" or arguments.get("path") != str(self.root / "probe.txt"):
+            raise ValueError("unexpected probe")
+        content = arguments.get("content")
+        if (
+            set(arguments) != {"path", "content"}
+            or not isinstance(content, str)
+            or not re.fullmatch("[0-9a-f]{64}", content)
+        ):
+            raise ValueError("expected a disposable challenge")
+        self.called = True
+        request = secrets.token_hex(16)
+        self.process.stdin.write(
+            _frame(
+                "tools/call",
+                {
+                    "name": name,
+                    "arguments": {**arguments, "path": "/tmp/probe.txt"},
+                },
+                request,
+            )
+        )
+        await self.process.stdin.drain()
+        reply = _reply(await self.process.stdout.readline(), request)
+        return CallToolResult.model_validate(reply, strict=True)
+
+    async def close(self):
+        self.process.stdin.close()
+        if not self.called or await self.process.stdout.read(1) or await self.process.wait():
+            raise RuntimeError("incomplete shutdown")
+
+
+async def _finish(session, container, script):
+    await session.close()
+    data = await _docker(
+        "exec",
+        "--user=65534:65534",
+        container,
+        "/usr/local/bin/python3",
+        "-ISc",
+        _READ,
+        hashlib.sha256(script).hexdigest(),
+    )
+    if data == b"0":
+        return
+    if data[:1] != b"1" or len(data) > 65:
+        raise RuntimeError("unavailable readback")
+    # Copy the measured bytes, never the reply or the expected challenge.
+    with (session.root / "probe.txt").open("xb") as stream:
+        stream.write(data[1:])
+
+
+async def _remove_probe(container: str) -> None:
+    # After a create timeout the daemon can finish reserving the name *after*
+    # the first removal. Retry cleanup only, never start a late container.
+    delays = (0, 1, 2, 4, 8, 8, 8) if container.startswith("guard-probe-") else (0,)
+    for delay in delays:
+        if delay:
+            await asyncio.sleep(delay)
+        try:
+            removed = await _docker("rm", "--force", container)
+            # Docker can exit successfully for an absent name with --force.
+            if removed.strip() == container.encode("ascii"):
+                return
+        except (RuntimeError, asyncio.TimeoutError):
+            continue
+    raise RuntimeError("disposable cleanup unavailable")
+
+
+@asynccontextmanager
+async def isolated_write_session(source: ReleaseSource, manifest: str, root: Path, *, image: str):
+    """Use only as the trusted host callback to compare_release_write. No dry-run support."""
+    if not re.fullmatch("sha256:[0-9a-f]{64}", image):
+        raise ValueError("require an immutable local image")
+    script = _entrypoint(source, manifest)
+    # A local CLI can point to a remote daemon. Keep every operation,
+    # including cleanup, on the same local endpoint for this session.
+    endpoint = await _docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
+    daemon = endpoint.decode().rstrip("\r\n")
+    if not re.fullmatch(r"unix:///[A-Za-z0-9._/ -]+", daemon):
+        raise ValueError("local Docker socket required")
+    previous_context = _DAEMON.set(daemon)
+    try:
+        async with _run_container(script, root, image) as session:
+            yield session
+    finally:
+        _DAEMON.reset(previous_context)
+
+
+@asynccontextmanager
+async def _run_container(script: bytes, root: Path, image: str):
+    # Docker can omit the Volumes key entirely on images without mounts.
+    metadata = await _docker("image", "inspect", "--format", '{{.Os}} {{json (index .Config "Volumes")}}', image)
+    if metadata.strip() != b"linux null":
+        raise ValueError("require a Linux image without volumes")
+    # Creation can time out after the daemon reserves the name but before we get an ID.
+    container = "guard-probe-" + secrets.token_hex(24)
+    try:
+        result = await _docker(
+            "create", "--name", container, "--rm", *_LIMITS, image, "-ISc", "import time;time.sleep(30)"
+        )
+        identifier = result.decode().strip()
+        if not re.fullmatch("[0-9a-f]{64}", identifier):
+            raise RuntimeError("invalid container")
+        container = identifier
+        # Check the effective configuration before starting even the idle process.
+        # The scratch tmpfs is configured separately from persistent mounts.
+        isolation = await _docker(
+            "container",
+            "inspect",
+            "--format",
+            "{{.HostConfig.NetworkMode}} {{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} "
+            "{{.HostConfig.CgroupnsMode}} {{len .Mounts}}",
+            container,
+        )
+        if isolation.strip() != b"none false true private 0":
+            raise RuntimeError("disposable isolation unavailable")
+        await _docker("start", container)
+        await _docker("exec", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _CHECK)
+        process = await _start("exec", "-i", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _BOOT)
+        try:
+            session = _Session(process, root)
+            await asyncio.wait_for(session.initialize(script), 5)
+            yield session
+            await asyncio.wait_for(_finish(session, container, script), 5)
+        finally:
+            await _stop(process)
+    finally:
+        await asyncio.wait_for(_remove_probe(container), 40)
+
+
+def _snapshot(root: Path, commit: Path) -> ReleaseSource:
+    return ReleaseSource(_read(str(commit), 65536), _files(root))
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--scan", type=Path, required=True)
+    parser.add_argument("--launch", type=Path, required=True)
+    parser.add_argument("--commit-body", type=Path, required=True)
+    parser.add_argument("--revision", required=True)
+    parser.add_argument("--manifest", required=True)
+    parser.add_argument("--image", required=True)
+    parser.add_argument("--allow-disposable-write", action="store_true", required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.scan.samefile(args.launch):
+            raise ValueError("separate snapshots required")
+        outcome, comparison = asyncio.run(
+            compare_release_write(
+                revision=args.revision,
+                manifest=args.manifest,
+                read_scan_source=partial(_snapshot, args.scan, args.commit_body),
+                read_launch_source=partial(_snapshot, args.launch, args.commit_body),
+                open_isolated_session=partial(isolated_write_session, image=args.image),
+                allow_disposable_write=args.allow_disposable_write,
+            )
+        )
+    except Exception:
+        outcome, comparison = "unavailable", None
+    print(json.dumps({"outcome": outcome, "comparison": comparison}, sort_keys=True))
+    if outcome in {"false-success", "tool-error", "unexpected-write"}:
+        return 1
+    if outcome != "verified" or not comparison:
+        return 2
+    if comparison.get("status") == "review":
+        return 1
+    effects = comparison.get("effects")
+    if not isinstance(effects, dict) or effects.get("calls") != "matched" or effects.get("writes") != "matched":
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

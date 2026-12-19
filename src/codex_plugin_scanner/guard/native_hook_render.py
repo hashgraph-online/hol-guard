@@ -54,6 +54,7 @@ availability_harness_response = _native_hook_availability.availability_harness_r
 canonical_hook_event_name = _native_hook_availability.canonical_hook_event_name
 hook_event_is_permission_request = _native_hook_availability.hook_event_is_permission_request
 hook_event_pauses_when_unavailable = _native_hook_availability.hook_event_pauses_when_unavailable
+native_render_fail_closed_response = _native_hook_availability.native_render_fail_closed_response
 
 
 def _render_payload(
@@ -227,7 +228,7 @@ def native_render_cli(
                 else _DAEMON_REPLY_MAX_REQUEST_BYTES
             ),
         )
-    elif kind in {"availability_response", "fail_closed_verdict"}:
+    elif kind in {"availability_response", "fail_closed_verdict", "fail_closed_review_verdict"}:
         payload = _render_payload(
             wire,
             guard_home,
@@ -434,47 +435,17 @@ def native_render_fail_closed_verdict(
     harness: str,
     verdict: Mapping[str, object],
     *,
+    approval_url: str | None = None,
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object] | None:
     """Render the fixed deny for a verdict whose native response was missed."""
 
-    rendered = native_render_cli(
-        "fail_closed_verdict",
-        harness,
-        {"verdict": dict(verdict)},
-        guard_home=guard_home,
-        deadline=deadline,
-    )
-    if rendered is None or rendered[0] != "document":
-        return None
-    return rendered[1]
-
-
-def native_render_fail_closed_response(
-    harness: str,
-    event_name: str,
-    *,
-    reason: str,
-    reason_code: str,
-    prompt_reason: str | None = None,
-    guard_home: Path | None = None,
-    deadline: float | None = None,
-) -> dict[str, object] | None:
-    """Render a fixed outage response from the shared Rust contract."""
-
-    rendered = native_render_cli(
-        "availability_response",
-        harness,
-        {
-            "event_name": event_name,
-            "reason": reason,
-            "reason_code": reason_code,
-            "prompt_reason": prompt_reason,
-        },
-        guard_home=guard_home,
-        deadline=deadline,
-    )
+    params: dict[str, object] = {"verdict": dict(verdict)}
+    if approval_url:
+        params["approval_url"] = approval_url
+    kind = "fail_closed_review_verdict" if approval_url else "fail_closed_verdict"
+    rendered = native_render_cli(kind, harness, params, guard_home=guard_home, deadline=deadline)
     if rendered is None or rendered[0] != "document":
         return None
     return rendered[1]

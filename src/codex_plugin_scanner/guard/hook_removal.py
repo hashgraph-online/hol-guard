@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any, cast
 from .harness_context import HarnessContext
 from .hook_removal_sweep import (
     SweepUnavailableError,
-    backup_entries,
     removal_plan_request,
     removal_plans,
     removal_preflight,
@@ -27,7 +26,6 @@ if TYPE_CHECKING:
 
 REINSTALL_COMMAND = "hol-guard install --all"
 _MAX_ERROR_CHARS = 160
-_TARGET_TIMEOUT_SECONDS = 60.0
 
 
 @dataclass
@@ -81,14 +79,7 @@ def confirm_hook_removal(context: HarnessContext, store: GuardStore) -> None:
 
     harnesses, active = _plan_inputs(store)
 
-    def affected() -> str:
-        plans, _ = _verified_scan(context, harnesses, active)
-        return ", ".join(plan.harness for plan in plans) or "no apps"
-
-    require_typed_presence(
-        affected=affected,
-        plan=removal_plan_request(context, harnesses, active),
-    )
+    require_typed_presence(plan=removal_plan_request(context, harnesses, active))
 
 
 def _plan_inputs(store: GuardStore) -> tuple[tuple[str, ...], set[str]]:
@@ -144,16 +135,6 @@ def _error_text(error: BaseException) -> str:
     return f"{type(error).__name__}: {str(error)[:_MAX_ERROR_CHARS]}".strip()
 
 
-def _supports_native_targets() -> bool:
-    from .native_runner_authority import native_runner_authority
-
-    try:
-        answer = native_runner_authority("harness_adapter", {"op": "describe"})
-    except (OSError, RuntimeError, ValueError):
-        return False
-    return answer.get("hook_removal_target") is True
-
-
 def _native_target_facts(context: HarnessContext, harness: str) -> dict[str, Any]:
     from .native_install_facts import install_facts
     from .native_owned import owner_request
@@ -165,42 +146,6 @@ def _native_target_facts(context: HarnessContext, harness: str) -> dict[str, Any
         }
     except Exception as error:  # The resident can still back up and sweep this harness.
         return {"adapter_error": _error_text(error)}
-
-
-def _native_target(
-    context: HarnessContext,
-    store: GuardStore,
-    harness: str,
-    *,
-    stamp: str,
-    now: str,
-    skip: list[str],
-) -> tuple[dict[str, object], list[dict[str, str]]]:
-    from .native_failure import failure_from_answer
-    from .native_harness_client import ask
-
-    request = _native_target_facts(context, harness)
-    request.update(
-        stamp=stamp,
-        now=now,
-        workspace=str(context.workspace_dir) if context.workspace_dir is not None else None,
-        source=store.guard_source,
-        skip=skip,
-    )
-    answer = ask(
-        "hook_removal_target",
-        context,
-        harness=harness,
-        timeout_seconds=_TARGET_TIMEOUT_SECONDS,
-        **request,
-    )
-    outcome = answer.get("result")
-    if not isinstance(outcome, dict) or outcome.get("adapter_uninstall") not in ("ok", "error", "skipped"):
-        raise SweepUnavailableError("native hook removal target answer malformed")
-    result = dict(outcome)
-    if "adapter_failure" in result:
-        result["adapter_error"] = _error_text(failure_from_answer({"failure": result.pop("adapter_failure")}))
-    return result, backup_entries(answer.get("backups"))
 
 
 def remove_all_guard_hooks(
@@ -231,12 +176,29 @@ def format_removal_summary(report: dict[str, object]) -> str:
 
     from .hook_removal_sweep import removal_summary
 
-    fields = ("status", "dry_run", "backup_dir", "removed_hook_count", "reinstall_command", "affected_harness_count")
+    fields = (
+        "status",
+        "dry_run",
+        "backup_dir",
+        "possible_backup_dir",
+        "removed_hook_count",
+        "reinstall_command",
+        "affected_harness_count",
+        "outcome_unconfirmed",
+        "reason",
+    )
     display = {key: report[key] for key in fields if key in report}
     rows = report.get("harnesses")
     if isinstance(rows, list):
         display["harnesses"] = [{"harness": row.get("harness")} for row in rows if isinstance(row, dict)]
     try:
+        possible_dir = display.get("possible_backup_dir")
+        if (
+            display.get("outcome_unconfirmed") is True
+            and not display.get("backup_dir")
+            and isinstance(possible_dir, str)
+        ):
+            return removal_summary({**display, "backup_dir": possible_dir})
         return removal_summary(display)
     except (OSError, RuntimeError, ValueError):
         return json.dumps(display, sort_keys=True)

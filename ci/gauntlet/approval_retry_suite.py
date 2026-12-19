@@ -114,6 +114,7 @@ def run_approval_retry_suite(
         "harness": harness,
         "harness_version": version,
         "harness_model": spec.model(model) or "harness default",
+        "harness_effort": spec.effort() or "harness default",
         "installed_source_sha": capabilities.build_sha,
         "native_binary_sha256": identity.sha256,
         "guard_version": capabilities.runtime_version,

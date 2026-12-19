@@ -413,7 +413,7 @@ def resolve_skill_security_context(
         return SkillSecurityContext(
             summary=None,
             skills_dir=None,
-            skip_message=f'Skills directory "{skills_path_value}" is unsafe; skill security checks skipped.',
+            skip_message="The skills directory is unsafe. Skill security checks skipped.",
         )
 
     skills_dir = (plugin_dir / skills_path_value).resolve()
@@ -421,20 +421,20 @@ def resolve_skill_security_context(
         return SkillSecurityContext(
             summary=None,
             skills_dir=skills_dir,
-            skip_message=f'Skills directory "{skills_path_value}" is missing; see best-practice checks.',
+            skip_message="The skills directory is missing. See best-practice checks.",
         )
     safe_skill_files, unsafe_entries_detected = resolve_skill_files(plugin_dir, skills_dir)
     if unsafe_entries_detected:
         return SkillSecurityContext(
             summary=None,
             skills_dir=None,
-            skip_message=f'Skills directory "{skills_path_value}" contains paths outside the plugin root.',
+            skip_message="The skills directory contains paths outside the plugin root.",
         )
     if not safe_skill_files:
         return SkillSecurityContext(
             summary=None,
             skills_dir=skills_dir,
-            skip_message=f'No safe SKILL.md files were found in "{skills_path_value}".',
+            skip_message="No safe SKILL.md files were found in the declared directory.",
         )
 
     return SkillSecurityContext(

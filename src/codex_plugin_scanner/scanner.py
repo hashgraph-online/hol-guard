@@ -34,6 +34,7 @@ from .ecosystems.detect import detect_packages
 from .ecosystems.registry import get_default_adapters, resolve_ecosystem
 from .ecosystems.types import Ecosystem, NormalizedPackage, PackageCandidate
 from .host_formats import host_format
+from .manifest_report import manifest_report_checks, report_name, report_version
 from .models import (
     CategoryResult,
     CheckResult,
@@ -144,14 +145,14 @@ def _summarize_package(package: NormalizedPackage) -> PackageSummary:
         package_kind=package.package_kind,
         root_path=str(package.root_path),
         manifest_path=str(package.manifest_path) if package.manifest_path is not None else None,
-        name=package.name,
-        version=package.version,
+        name=report_name(package.name),
+        version=report_version(package.version),
         components=tuple(
             sorted({name for name, values in package.components.items() if values}.union(package.inline_components))
         ),
         declared_capabilities=extract_declared_capabilities((package,)),
         marketplace_manifest_path=str(package.marketplace_manifest_path) if package.marketplace_manifest_path else None,
-        marketplace_entry_name=package.marketplace_entry_name,
+        marketplace_entry_name=report_name(package.marketplace_entry_name),
         dependencies=dependencies,
         dependencies_incomplete=dependencies_incomplete,
         dependency_sources=sources,
@@ -222,9 +223,9 @@ def _rebase_plugin_result(plugin_result: ScanResult, plugin_target: LocalPluginT
         )
         for category in plugin_result.categories
     )
+    name = report_name(plugin_target.name) or "plugin"
     rebased_integrations = tuple(
-        replace(integration, name=f"{plugin_target.name} / {integration.name}")
-        for integration in plugin_result.integrations
+        replace(integration, name=f"{name} / {integration.name}") for integration in plugin_result.integrations
     )
     rebased_findings = tuple(
         _rebase_finding(finding, plugin_target.plugin_dir, repo_root) for finding in plugin_result.findings
@@ -235,7 +236,7 @@ def _rebase_plugin_result(plugin_result: ScanResult, plugin_target: LocalPluginT
         findings=rebased_findings,
         severity_counts=build_severity_counts(rebased_findings),
         integrations=rebased_integrations,
-        plugin_name=plugin_target.name,
+        plugin_name=name,
     )
 
 
@@ -249,7 +250,7 @@ def _scan_single_plugin(
     skill_security_context = resolve_skill_security_context(plugin_dir, options)
     mcp_security_context = resolve_mcp_security_context(plugin_dir, options)
     categories: list[CategoryResult] = [
-        CategoryResult(name="Manifest Validation", checks=run_manifest_checks(plugin_dir)),
+        CategoryResult(name="Manifest Validation", checks=manifest_report_checks(run_manifest_checks(plugin_dir))),
         CategoryResult(
             name="Security",
             checks=run_security_checks(plugin_dir, excluded_mcp_credential_paths=excluded_mcp_credential_paths)
@@ -445,7 +446,7 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             codex_result = _scan_single_plugin(
                 package_root, options, excluded_mcp_credential_paths=standalone_mcp_configs
             )
-            package_name = package.name or package_root.name
+            package_name = report_name(package.name or package_root.name) or "plugin"
             if needs_rebase:
                 codex_plugin_result = _rebase_plugin_result(
                     codex_result,

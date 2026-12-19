@@ -1,9 +1,10 @@
 //! `urllib.parse` and `urllib.error` only parse strings and define
 //! exceptions; they open no connection. Their names, as a module path or as
 //! `from urllib import parse`, are set aside so the `urllib` client name no
-//! longer reads as network use. So is a `socket` module that is imported only
-//! to call `socket.gethostname()`, which reads the local host name and opens
-//! no connection either.
+//! longer reads as network use. So is a `socket` module that is used only for
+//! `socket.gethostname()`, its address family constants (`AF_INET`) and its
+//! address conversions (`inet_pton`), none of which opens a connection:
+//! `boltons.urlutils` imports `socket` just to parse IPv6 hosts.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -31,12 +32,54 @@ static SOCKET_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)((?:^|[;:])[ \t]*import[ \t]+)socket([ \t]*(?:$|;|#))").unwrap()
 });
 
-/// `socket.gethostname(`, not reached through another name
-/// (`x.socket.gethostname(`).
-static SOCKET_HOSTNAME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(^|[^\w.])socket\.gethostname\(").unwrap());
+/// `socket` functions that read the host name or convert an address. They
+/// count only where called, so `f = socket.gethostname` still counts as an
+/// ordinary use of the module.
+const PURE_SOCKET_CALLS: &str = "gethostname|inet_pton|inet_ntop|inet_aton|inet_ntoa";
+/// `socket` constants that name an address family.
+const PURE_SOCKET_CONSTANTS: &str = "AF_INET6|AF_INET|AF_UNSPEC";
+
+/// A call of a pure `socket` function or a family constant, as
+/// `socket.<name>`, not reached through another name (`x.socket.inet_pton(`).
+static SOCKET_PURE_USE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"(^|[^\w.])socket\.((?:{PURE_SOCKET_CALLS})[ \t]*\(|(?:{PURE_SOCKET_CONSTANTS})\b)"
+    ))
+    .unwrap()
+});
+
+/// `from socket import inet_pton, AF_INET6`, also in parentheses across
+/// lines with comments, with only pure names and no alias, at the start of a
+/// line (indented in a `try:` block too) or after `;` or the `:` of an
+/// inline block.
+static SOCKET_PURE_FROM: LazyLock<Regex> = LazyLock::new(|| {
+    let name = format!("(?:{PURE_SOCKET_CALLS}|{PURE_SOCKET_CONSTANTS})");
+    // Space, line breaks and `# ...` comments inside the parentheses.
+    let gap = r"(?:\s|#[^\n]*)*";
+    Regex::new(&format!(
+        r"(?m)((?:^|[;:])[ \t]*from[ \t]+)socket([ \t]+import[ \t]+(?:{name}(?:[ \t]*,[ \t]*{name})*|\({gap}{name}(?:{gap},{gap}{name})*{gap},?{gap}\))[ \t]*(?:$|;|#))"
+    ))
+    .unwrap()
+});
 
 static SOCKET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bsocket\b").unwrap());
+
+/// A pure name imported by a `from socket import` line.
+static PURE_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"\b(?:{PURE_SOCKET_CALLS}|{PURE_SOCKET_CONSTANTS})\b"
+    ))
+    .unwrap()
+});
+
+/// A `socket` mention left anywhere, strings included, once the mentions
+/// this module renames and the prose form `` `socket` `` are taken out. A
+/// string handed to a runner such as `timeit` runs as code without any
+/// dynamic lookup, and code can reach the module in many spellings
+/// (`(socket).socket`, an attribute on the next line), so any other mention
+/// keeps counting, including a name already spelled `socket_pure`.
+static SOCKET_LEFT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(?:socket|socket_pure)\b").unwrap());
 
 /// Ways to reach a module without naming it in an import: `__import__` of
 /// `urllib.parse` returns the `urllib` package itself, a module table or
@@ -141,7 +184,7 @@ pub(super) fn set_aside_named(code: &str) -> Cow<'_, str> {
     if !code.is_ascii() {
         return code.into();
     }
-    let code = set_aside_hostname_socket(code);
+    let code = set_aside_pure_socket(code);
     if !URLLIB.is_match(&code) {
         return code;
     }
@@ -162,31 +205,99 @@ pub(super) fn set_aside_named(code: &str) -> Cow<'_, str> {
     renamed.into_owned().into()
 }
 
-/// `code` with a `socket` module renamed when it calls `socket.gethostname(`
-/// and every other mention is a plain `import socket`, or `code` itself when
-/// it makes no such call (a bare import still counts as network use) or any
-/// other mention remains: an alias, a `from socket import`, or any other
-/// attribute such as `socket.create_connection`.
-fn set_aside_hostname_socket(code: &str) -> Cow<'_, str> {
-    if !SOCKET_HOSTNAME.is_match(code)
-        || !executable_text(code).is_some_and(|text| SOCKET_HOSTNAME.is_match(&text))
-    {
+/// `code` with a `socket` module renamed when the code it runs uses it, and
+/// every other mention in that code is a plain `import socket` or a
+/// `from socket import` of pure names. A bare import with no such use still
+/// counts as network use, as does any other mention in code: an alias, an
+/// imported name outside the pure ones, or any other attribute such as
+/// `socket.create_connection`. Mentions in strings and comments are not run,
+/// and reaching code through a string needs a dynamic lookup, which
+/// [`set_aside`] checks before this.
+fn set_aside_pure_socket(code: &str) -> Cow<'_, str> {
+    let Some(text) = executable_text(code) else {
+        return code.into();
+    };
+    if SOCKET_LEFT.is_match(&strip_socket_code(code).replace("`socket`", "")) {
+        return code.into();
+    }
+    let imports_names = SOCKET_PURE_FROM.is_match(&text);
+    if imports_names && !imported_names_used(&text) {
+        return code.into();
+    }
+    // A plain `import socket` needs a use of its own; a used `from socket
+    // import` line does not vouch for it.
+    if SOCKET_IMPORT.is_match(&text) && !SOCKET_PURE_USE.is_match(&text) {
+        return code.into();
+    }
+    let imported_use = imports_names;
+    if !SOCKET_PURE_USE.is_match(&text) && !imported_use {
         return code.into();
     }
     let mut renamed = code.to_owned();
     // A terminating `;` belongs to one match, as for `from urllib import`.
     for _ in 0..MAX_PASSES {
-        let next = SOCKET_IMPORT.replace_all(&renamed, "${1}socket_hostname${2}");
+        let next = SOCKET_IMPORT.replace_all(&renamed, "${1}socket_pure${2}");
+        let next = SOCKET_PURE_FROM.replace_all(&next, "${1}socket_pure${2}");
         if next == renamed {
             break;
         }
         renamed = next.into_owned();
     }
-    let renamed = SOCKET_HOSTNAME.replace_all(&renamed, "${1}socket_hostname.gethostname(");
-    if SOCKET.is_match(&renamed) {
-        return code.into();
+    // A match takes the character before `socket`, which may be the `(` that
+    // ended the previous call (`f(socket.AF_INET6)`), so each pass renames
+    // what the last one skipped.
+    for _ in 0..MAX_PASSES {
+        let next = SOCKET_PURE_USE.replace_all(&renamed, "${1}socket_pure.${2}");
+        if next == renamed {
+            break;
+        }
+        renamed = next.into_owned();
     }
-    renamed.into_owned().into()
+    match executable_text(&renamed) {
+        Some(left) if !SOCKET.is_match(&left) => renamed.into(),
+        _ => code.into(),
+    }
+}
+
+/// `code` with the `socket` mentions this module renames removed, so what
+/// [`SOCKET_LEFT`] finds is a mention left over: in a string a runner
+/// executes, or in code.
+fn strip_socket_code(code: &str) -> String {
+    let mut out = code.to_owned();
+    for _ in 0..MAX_PASSES {
+        let next = SOCKET_IMPORT.replace_all(&out, "${1}${2}");
+        let next = SOCKET_PURE_FROM.replace_all(&next, "${1}${2}");
+        let next = SOCKET_PURE_USE.replace_all(&next, "${1}${2}");
+        if next == out {
+            break;
+        }
+        out = next.into_owned();
+    }
+    out
+}
+
+/// Every name a `from socket import` line in `text` brings in is used, and
+/// a function among them only where it is called (`def` of a fallback with
+/// the same name counts as a call shape too). An unused name, or a function
+/// passed around as a value (`callback = inet_ntoa`), keeps the import
+/// counting as network use.
+fn imported_names_used(text: &str) -> bool {
+    let rest = SOCKET_PURE_FROM.replace_all(text, "");
+    SOCKET_PURE_FROM.find_iter(text).all(|line| {
+        PURE_NAME
+            .find_iter(&line.as_str()[line.as_str().find("import").unwrap_or(0)..])
+            .all(|name| name_used(&rest, name.as_str()))
+    })
+}
+
+fn name_used(rest: &str, name: &str) -> bool {
+    let mention = Regex::new(&format!(r"(?:^|[^\w.]){name}\b")).unwrap();
+    let mentions = mention.find_iter(rest).count();
+    if !PURE_SOCKET_CALLS.split('|').any(|call| call == name) {
+        return mentions > 0;
+    }
+    let call = Regex::new(&format!(r"(?:^|[^\w.]){name}[ \t]*\(")).unwrap();
+    mentions > 0 && call.find_iter(rest).count() == mentions
 }
 
 #[cfg(test)]

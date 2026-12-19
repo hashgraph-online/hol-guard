@@ -13,6 +13,8 @@ use serde_json::{json, Map, Value};
 
 use crate::package_authority_op::request_digest_with_limit;
 
+mod reconcile;
+
 const SCHEMA_MISMATCH: &str = "native_shim_admin_schema_mismatch";
 const UNKNOWN_SUBOP: &str = "native_shim_admin_unknown_subop";
 const UNSUPPORTED_PLATFORM: &str = "native_shim_admin_unsupported_platform";
@@ -90,6 +92,7 @@ fn dispatch(request: &ShimAdminRequestV2) -> Result<Value, Failure> {
                 .map(object)
         }
         "repair" => shims::repair_package_shims(&context, managers, path_env).map(object),
+        "reconcile" => Ok(reconcile::existing_package_shims(&context)),
         "uninstall" => shims::uninstall_package_shims(&context, managers).map(object),
         "probe_intercepts" => {
             let default_timeout = request.facts.sqlite_connect_timeout_seconds;
@@ -307,6 +310,8 @@ mod tests {
         mismatched.facts.windows = !cfg!(windows);
         assert_eq!(decode(&mismatched).code, UNSUPPORTED_PLATFORM);
     }
+
+    mod reconcile;
 
     /// Shim install and status through the resident op with Windows paths: the
     /// regression this guards is a Windows request being refused or mis-resolved.

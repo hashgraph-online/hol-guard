@@ -11,6 +11,7 @@ from typing import Literal
 
 import pytest
 from jsonschema import Draft202012Validator
+from tests.extension_builder_support import REPOSITORY, cli_document, make_kit, metadata
 
 from codex_plugin_scanner.guard.extension_builder.discover import discover
 from codex_plugin_scanner.guard.extension_builder.errors import BuilderError
@@ -19,7 +20,6 @@ from codex_plugin_scanner.guard.extension_builder.kit import build_kit, load_kit
 from codex_plugin_scanner.guard.extension_builder.listing import (
     CATEGORY_LABELS,
     LISTING_SCHEMA_V1,
-    LISTING_SCHEMA_V2,
     LISTING_SCHEMA_V3,
     MAX_LISTING_BYTES,
     MAX_TAGLINE_LENGTH,
@@ -30,7 +30,6 @@ from codex_plugin_scanner.guard.extension_builder.listing import (
 )
 from codex_plugin_scanner.guard.extension_builder.listing_cli import main
 from codex_plugin_scanner.guard.extension_builder.review import default_review
-from tests.extension_builder_support import REPOSITORY, cli_document, make_kit, metadata
 
 
 def load_listing(path: Path, *, expected_id: str) -> dict[str, object]:
@@ -48,7 +47,10 @@ def test_listing_contracts_are_packaged_byte_for_byte() -> None:
     for version in ("v1", "v2", "v3"):
         source = REPOSITORY / f"contracts/extensions/listing.{version}.schema.json"
         packaged = REPOSITORY / f"src/codex_plugin_scanner/guard/extension_builder/listing.{version}.schema.json"
-        assert source.read_bytes() == packaged.read_bytes()
+        native = REPOSITORY / f"rust/crates/guard-command/src/listing_schemas/{version}.json"
+        canonical = source.read_bytes()
+        assert packaged.read_bytes() == canonical  # Older prebuilt compilers and source-checkout callers.
+        assert native.read_bytes() == canonical  # Fingerprinted separately in the native compiler build.
     Draft202012Validator(listing_schema()).validate(listing())
     source_schema = json.loads((REPOSITORY / "contracts/extensions/listing.v2.schema.json").read_text())
     assert source_schema["properties"]["tagline"]["maxLength"] == MAX_TAGLINE_LENGTH

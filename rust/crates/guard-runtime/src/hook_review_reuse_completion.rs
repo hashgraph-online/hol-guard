@@ -54,6 +54,7 @@ pub(crate) fn selection_args(
         || !args.flag("peek")?
         || args.raw("spend_before_ms").is_some()
         || args.flag("select_without_spend")?
+        || args.flag("select_expired_retry")?
     {
         return Err(INVALID);
     }

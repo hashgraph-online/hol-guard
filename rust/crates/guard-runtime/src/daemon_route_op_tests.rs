@@ -291,6 +291,8 @@ fn a_link_bound_session_decides_only_its_own_request() {
     // Nor the saved effect decisions, grants and presence devices.
     for path in [
         "/v1/effects/reviews",
+        "/v1/effects/sessions",
+        "/v1/effects/policy",
         "/v1/effects/decisions",
         "/v1/effects/grants",
         "/v1/presence/devices",
@@ -338,6 +340,8 @@ fn the_effect_screens_are_session_paths() {
     use crate::daemon_route_paths::session_path;
     for path in [
         "/v1/effects/reviews",
+        "/v1/effects/sessions",
+        "/v1/effects/policy",
         "/v1/effects/decisions",
         "/v1/effects/grants",
         "/v1/presence/devices",

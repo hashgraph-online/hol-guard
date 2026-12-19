@@ -44,6 +44,11 @@ hol-guard effects export
 hol-guard effects suggest [--json]
 ```
 
+The dashboard home, which the Desktop window shows, reads the same summary from
+`GET /v1/effects/sessions` every 30 seconds and lists the five sessions active most recently, by
+their last connection or contained call: hosts reached, refusals, recorded effects by class, bytes
+each way, and paths changed by class. It names no path either.
+
 `suggest` proposes effect policy rules and host pins from what repeats in the log, and changes
 nothing; see [effect policy](effect-policy.md#suggestions).
 
@@ -51,7 +56,8 @@ nothing; see [effect policy](effect-policy.md#suggestions).
 session and each contained call, the paths the call changed, read from the undo journal: harness
 configuration and agent instruction files, Git metadata, and the rest of the workspace, each split
 into created and replaced or removed. The first calls are listed one by one under the session's
-totals, with a count of the calls left out. Paths kept before a run that the run has not yet narrowed
+totals, with a count of the calls left out, and `last_at` gives the time in seconds the latest call
+began. Paths kept before a run that the run has not yet narrowed
 to what it changed are counted as unsettled, not as changes, and so are the paths of a run whose
 settling walk could not read the whole workspace. A directory the run made rebuildable, by adding
 the build file that marks it, is still compared with what was kept. It prints no path; `hol-guard undo list`

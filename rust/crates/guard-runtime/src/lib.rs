@@ -25,6 +25,7 @@ mod aibom_extend;
 mod aibom_instruction_trust;
 mod aibom_marketplace;
 mod aibom_mcp_metadata;
+mod aibom_mcp_surface_trust;
 mod aibom_op;
 mod aibom_paths;
 mod aibom_primary_content;
@@ -120,14 +121,17 @@ mod browser_connect_cli;
 mod browser_connect_guidance;
 mod browser_connect_link;
 mod browser_debug_ports;
+mod browser_doctor;
 mod browser_driver_builder_command;
 mod browser_driver_connect;
+mod browser_driver_connect_receipt;
 mod browser_driver_connect_routes;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
 mod browser_driver_other_reason;
 mod browser_driver_pin;
 mod browser_driver_record;
+mod browser_driver_running;
 mod browser_driver_update;
 mod browser_drivers_route;
 mod browser_explain_command;
@@ -564,6 +568,7 @@ mod effects_changes;
 #[path = "effects_changes_none.rs"]
 mod effects_changes;
 mod effects_cli;
+mod effects_policy;
 mod effects_report;
 mod effects_suggest;
 mod encrypted_secret_store;
@@ -1003,6 +1008,8 @@ mod shell_receipt;
 #[cfg(unix)]
 mod shell_shim;
 #[cfg(unix)]
+mod shell_shim_grok;
+#[cfg(unix)]
 mod shell_shim_links;
 mod swarm_op;
 mod sync_state_ledger;
@@ -1061,6 +1068,7 @@ mod hook_policy_admission_op;
 mod hook_policy_config;
 mod hook_policy_fence_window_op;
 mod hook_process_spawn;
+mod hook_protection_admission_op;
 mod hook_render_op;
 mod hook_render_posture;
 mod hook_review_binding_op;
@@ -1197,6 +1205,7 @@ mod mcp_tool_policy_provider;
 mod mcp_tool_policy_proxy;
 mod mcp_tool_policy_revalidate;
 mod mcp_tool_policy_site_deny;
+mod mcp_trust_spec;
 mod mdm_integrity_snapshot;
 mod memory_decision_event;
 mod memory_decision_receipt;
@@ -1773,10 +1782,24 @@ pub fn launch() {
     if let Some(guard_home) = runtime_output::failure_guard_home(&arguments) {
         guard_command::browser_guard_origin::set_process_guard_home(guard_home);
     }
+    // A fetching package runner goes to the broker where its gate judges
+    // package downloads for the harness (GSB-T183).
+    guard_command::pretool::package_broker::register(broker_judges_packages);
     if let Err(code) = run() {
         runtime_output::report_launch_failure(&code);
         std::process::exit(2);
     }
+}
+
+/// Whether the egress broker is in force for `harness` under `guard_home`
+/// and checks every package download at fetch time. A host the broker
+/// lends any credential for is forwarded without a package verdict, and a
+/// registry can share its host with a git remote or an API, so a runner
+/// keeps its review whenever the broker lends credentials at all.
+fn broker_judges_packages(guard_home: &std::path::Path, harness: &str) -> bool {
+    guard_egress_broker::gate::read(guard_home).is_some_and(|gate| {
+        gate.package_verdicts && gate.for_harness(harness).is_some() && gate.credentials.is_empty()
+    })
 }
 
 #[cfg(test)]
