@@ -218,7 +218,10 @@ pub(super) fn answer(
     if denied(context, connection, &selectors.deny)? {
         return Ok(None);
     }
-    for selector in &selectors.grant {
+    // A grant the same agent was given for this site on another route counts too (BPN-T059).
+    let elsewhere =
+        crate::browser_agent_site_grants::elsewhere(connection, context.harness, &selectors.grant);
+    for selector in selectors.grant.iter().chain(&elsewhere) {
         // Only a selector with a saved row is looked up, so a call no grant names reads as before.
         let saved = StoreShape {
             connection,

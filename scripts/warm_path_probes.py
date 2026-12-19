@@ -426,9 +426,9 @@ def classify_mcp_response(response: dict[str, object], *, expected_text: str = "
     return "unknown"
 
 
-def _codex_proxy_command(home: Path) -> tuple[list[str], dict[str, str]]:
+def _codex_proxy_command(home: Path, server: str = "canary") -> tuple[list[str], dict[str, str]]:
     with (home / ".codex" / "config.toml").open("rb") as handle:
-        entry = tomllib.load(handle)["mcp_servers"]["canary"]
+        entry = tomllib.load(handle)["mcp_servers"][server]
     return [str(entry["command"]), *map(str, entry["args"])], {
         str(k): str(v) for k, v in dict(entry.get("env", {})).items()
     }

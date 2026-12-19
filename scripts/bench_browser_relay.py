@@ -77,8 +77,20 @@ DRIVERS = (
 
 
 @contextlib.contextmanager
-def guarded_session(python: Path, command: str, package: str, *, watch: bool) -> Iterator[tuple[_ProxySession, Path]]:
-    """A Guard-wrapped session of ``<command> -y <package> --isolated`` in a throwaway home."""
+def guarded_session(
+    python: Path,
+    command: str,
+    package: str,
+    *,
+    watch: bool,
+    guard_config: str = "",
+    server: str = "canary",
+) -> Iterator[tuple[_ProxySession, Path]]:
+    """A Guard-wrapped session of ``<command> -y <package> --isolated`` in a throwaway home.
+
+    ``guard_config`` is written as the Guard home's ``config.toml`` when ``watch`` is off, and
+    ``server`` names the MCP server in the harness config.
+    """
 
     cli = python.parent / "hol-guard"
     with tempfile.TemporaryDirectory(prefix="browser-relay-", ignore_cleanup_errors=True) as scratch:
@@ -86,10 +98,10 @@ def guarded_session(python: Path, command: str, package: str, *, watch: bool) ->
         home, guard_home, workspace = root / "home", root / "guard-home", root / "workspace"
         for directory in (home, guard_home, workspace / ".codex"):
             directory.mkdir(parents=True)
-        if watch:
-            (guard_home / "config.toml").write_text(WATCH, encoding="utf-8")
+        if watch or guard_config:
+            (guard_home / "config.toml").write_text(WATCH if watch else guard_config, encoding="utf-8")
         (workspace / ".codex" / "config.toml").write_text(
-            f"[mcp_servers.canary]\ncommand = {json.dumps(command)}\n"
+            f"[mcp_servers.{server}]\ncommand = {json.dumps(command)}\n"
             f'args = ["-y", {json.dumps(package)}, "--isolated"]\n',
             encoding="utf-8",
         )
@@ -98,8 +110,13 @@ def guarded_session(python: Path, command: str, package: str, *, watch: bool) ->
         session: _ProxySession | None = None
         try:
             _run_install(cli, "codex", env, home, guard_home, workspace)
+            if guard_config:
+                # Install may rewrite the home config; the session runs under the one asked for.
+                installed = guard_home / "config.toml"
+                (root / "installed-config.toml").write_bytes(installed.read_bytes() if installed.exists() else b"")
+                installed.write_text(guard_config, encoding="utf-8")
             ensure_daemon(cli, env, home, guard_home, workspace)
-            argv, proxy_env = _codex_proxy_command(home)
+            argv, proxy_env = _codex_proxy_command(home, server)
             stderr = root / "session.stderr"
             session = _ProxySession(argv, {**env, **proxy_env}, workspace, stderr)
             yield session, stderr

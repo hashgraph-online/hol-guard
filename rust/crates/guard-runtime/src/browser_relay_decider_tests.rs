@@ -23,7 +23,7 @@ pub(super) struct Scripted {
 }
 
 impl Scripted {
-    fn new(verdicts: &[&'static str]) -> Self {
+    pub(super) fn new(verdicts: &[&'static str]) -> Self {
         Self {
             verdicts: verdicts.iter().copied().collect(),
             ..Self::default()

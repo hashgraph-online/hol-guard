@@ -1,0 +1,190 @@
+use super::*;
+
+const SITE: &str = "session:s1:site:o1";
+
+fn store() -> Connection {
+    let connection = Connection::open_in_memory().expect("store");
+    connection
+        .execute_batch(
+            "create table policy_decisions (decision_id integer primary key, harness text, \
+             scope text, artifact_id text, action text, source text, updated_at text, \
+             expires_at text); \
+             create table guard_browser_driver_ledgers (driver_key text primary key, \
+             schema_epoch integer not null);",
+        )
+        .expect("schema");
+    connection
+}
+
+fn save(connection: &Connection, harness: &str, selector: &str, action: &str, source: &str) {
+    connection
+        .execute(
+            "insert into policy_decisions (harness, scope, artifact_id, action, source, updated_at) \
+             values (?1, 'artifact', ?2, ?3, ?4, '2030-01-01T00:00:00+00:00')",
+            params![harness, selector, action, source],
+        )
+        .expect("saved");
+}
+
+fn selector(driver: &str, part: &str) -> String {
+    format!("{SITE_GRANT_PREFIX}{driver}:{part}")
+}
+
+#[test]
+fn a_grant_saved_on_another_route_is_found_for_the_same_agent_and_site() {
+    let connection = store();
+    let hooked = selector("hook", SITE);
+    save(&connection, "codex", &hooked, "allow", "approval-gate");
+    let call = [selector("relay", SITE)];
+    assert_eq!(
+        elsewhere(&connection, "codex", &call),
+        std::slice::from_ref(&hooked)
+    );
+    let asked = need("codex", &call).expect("need");
+    assert_eq!(
+        answer(Some(&connection), None, &asked),
+        Some(json!({"selectors": [hooked]}))
+    );
+    // The call's own grant is looked up as before, so it is not listed twice.
+    save(&connection, "codex", &call[0], "allow", "approval-gate");
+    assert_eq!(elsewhere(&connection, "codex", &call).len(), 1);
+}
+
+#[test]
+fn only_an_equal_grant_of_this_agent_is_found() {
+    let connection = store();
+    let allow = |harness: &str, part: &str| {
+        save(
+            &connection,
+            harness,
+            &selector("hook", part),
+            "allow",
+            "approval-gate",
+        );
+    };
+    allow("cursor", SITE);
+    allow("*", SITE);
+    allow("codex", "session:s2:site:o1");
+    allow("codex", "session:s1:site:o2");
+    allow("codex", "session:s1:read:o1");
+    allow("codex", "site:o1");
+    allow("codex", "site:o1:category:browser_interaction");
+    save(
+        &connection,
+        "codex",
+        &selector("hook", SITE),
+        "block",
+        "approval-gate",
+    );
+    save(
+        &connection,
+        "codex",
+        &selector("other", SITE),
+        "allow",
+        "cloud-sync",
+    );
+    save(
+        &connection,
+        "codex",
+        "browser-deny:v1:site:o1",
+        "allow",
+        "approval-gate",
+    );
+    assert!(elsewhere(&connection, "codex", &[selector("relay", SITE)]).is_empty());
+    assert!(elsewhere(&connection, "codex", &[]).is_empty());
+    assert!(elsewhere(
+        &connection,
+        "codex",
+        &["mcp-temporary-grant:v1:exact:ff".to_owned()]
+    )
+    .is_empty());
+}
+
+#[test]
+fn a_grant_of_a_driver_whose_tools_changed_is_not_found() {
+    let connection = store();
+    let key = "driver-key";
+    let epoch = |epoch: i64| selector(&driver_identity_hash(key, epoch), SITE);
+    save(&connection, "codex", &epoch(0), "allow", "approval-gate");
+    let call = [selector("relay", SITE)];
+    let changed = |to: i64| {
+        connection
+            .execute(
+                "insert or replace into guard_browser_driver_ledgers values (?1, ?2)",
+                params![key, to],
+            )
+            .expect("ledger");
+    };
+    changed(0);
+    assert_eq!(elsewhere(&connection, "codex", &call), [epoch(0)]);
+    changed(2);
+    assert!(elsewhere(&connection, "codex", &call).is_empty());
+    save(&connection, "codex", &epoch(2), "allow", "approval-gate");
+    assert_eq!(elsewhere(&connection, "codex", &call), [epoch(2)]);
+    // Too many changes to work out which identities ended: no grant is used.
+    changed(MAX_EPOCHS + 1);
+    assert!(elsewhere(&connection, "codex", &call).is_empty());
+}
+
+#[test]
+fn a_store_that_cannot_be_read_finds_nothing() {
+    let empty = Connection::open_in_memory().expect("store");
+    let call = [selector("relay", SITE)];
+    assert!(elsewhere(&empty, "codex", &call).is_empty());
+    let asked = need("codex", &call).expect("need");
+    assert_eq!(answer(None, None, &asked), Some(json!({"selectors": []})));
+    assert_eq!(answer(None, None, &json!({"kind": "grant_lookup"})), None);
+    assert_eq!(need("codex", &[]), None);
+}
+
+#[test]
+fn one_call_tries_a_bounded_number_of_grants() {
+    let connection = store();
+    for driver in 0..MAX_GRANTS + 3 {
+        let saved = selector(&format!("driver-{driver}"), SITE);
+        save(&connection, "codex", &saved, "allow", "approval-gate");
+    }
+    let found = elsewhere(&connection, "codex", &[selector("relay", SITE)]);
+    assert_eq!(found.len(), MAX_GRANTS);
+    assert_eq!(
+        found[0],
+        selector(&format!("driver-{}", MAX_GRANTS + 2), SITE)
+    );
+}
+
+#[test]
+fn expired_grants_do_not_push_out_a_live_one() {
+    let connection = store();
+    let live = selector("live", SITE);
+    save(&connection, "codex", &live, "allow", "approval-gate");
+    for driver in 0..MAX_GRANTS {
+        let expired = selector(&format!("expired-{driver}"), SITE);
+        save(&connection, "codex", &expired, "allow", "approval-gate");
+        connection
+            .execute(
+                "update policy_decisions set expires_at = '2000-01-01T00:00:00+00:00' \
+                 where artifact_id = ?1",
+                params![expired],
+            )
+            .expect("expired");
+    }
+    assert_eq!(
+        elsewhere(&connection, "codex", &[selector("relay", SITE)]),
+        [live]
+    );
+}
+
+#[test]
+fn newer_grants_for_other_sites_do_not_hide_a_matching_one() {
+    let connection = store();
+    let matching = selector("hook", SITE);
+    save(&connection, "codex", &matching, "allow", "approval-gate");
+    for site in 0..600 {
+        let other = selector("hook", &format!("session:s1:site:other-{site}"));
+        save(&connection, "codex", &other, "allow", "approval-gate");
+    }
+    assert_eq!(
+        elsewhere(&connection, "codex", &[selector("relay", SITE)]),
+        [matching]
+    );
+}

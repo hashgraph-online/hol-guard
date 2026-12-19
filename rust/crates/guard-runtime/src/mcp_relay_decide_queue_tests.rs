@@ -74,13 +74,13 @@ fn only_a_bound_safe_alternative_mode_blocks_in_place() {
             None,
             "review".to_owned()
         ),
-        Err(ROUTE_UNSUPPORTED)
+        Err(ROUTE_CENTER_UNBOUND)
     );
     assert_eq!(blocked(Some("ask"), Some("full")), Err(ROUTE_UNSUPPORTED));
-    assert_eq!(blocked(None, Some("full")), Err(ROUTE_UNSUPPORTED));
+    assert_eq!(blocked(None, Some("full")), Err(ROUTE_MODE_UNBOUND));
     assert_eq!(
         blocked(Some("safe-alternative"), None),
-        Err(ROUTE_UNSUPPORTED)
+        Err(ROUTE_REDACTION_UNBOUND)
     );
 }
 

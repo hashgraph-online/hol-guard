@@ -42,7 +42,15 @@ pub(super) fn selectors(
         workspace: inputs.get("workspace").and_then(Value::as_str),
         home_dir,
     };
-    site_selectors(harness, payload, guard_home, launch, review)
+    let mut selectors = site_selectors(harness, payload, guard_home, launch, review);
+    // A grant the same agent was given for this site on another route counts too (BPN-T059).
+    let elsewhere = crate::browser_agent_site_grants::elsewhere_in(
+        Path::new(guard_home),
+        harness,
+        &selectors.grant,
+    );
+    selectors.grant.extend(elsewhere);
+    selectors
 }
 
 /// The harness home whose launch the selectors read: the home the lane was bound to, else the

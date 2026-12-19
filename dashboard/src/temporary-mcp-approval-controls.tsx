@@ -1,6 +1,7 @@
 import type { GuardTemporaryMcpGrantDuration, GuardTemporaryMcpGrantTarget } from "./guard-types";
 import {
   browserCapabilityLabel,
+  browserCategoryReadsOnly,
   temporaryMcpDurationLabel,
   temporaryMcpDurationsFor,
   temporaryMcpExpiryLabel,
@@ -36,6 +37,9 @@ function targetDescription(target: GuardTemporaryMcpGrantTarget, category: strin
     case "site-group":
       return "Routine calls on this site and the sites grouped with it, from this browser driver.";
     case "session-site":
+      if (browserCategoryReadsOnly(category)) {
+        return "Opening and reading this site in the current browser session only. Clicking and typing there ask first.";
+      }
       return "Routine calls on this site in the current browser session only.";
     case "site-verb":
       return "This one action on this site, from this browser driver in this kind of browser profile, until you remove it. Secrets, payments and every other action still ask.";
