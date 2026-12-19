@@ -36,7 +36,10 @@ fn a_grant_saved_on_another_route_is_found_for_the_same_agent_and_site() {
     let hooked = selector("hook", SITE);
     save(&connection, "codex", &hooked, "allow", "approval-gate");
     let call = [selector("relay", SITE)];
-    assert_eq!(elsewhere(&connection, "codex", &call), [hooked.clone()]);
+    assert_eq!(
+        elsewhere(&connection, "codex", &call),
+        std::slice::from_ref(&hooked)
+    );
     let asked = need("codex", &call).expect("need");
     assert_eq!(
         answer(Some(&connection), None, &asked),
