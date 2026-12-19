@@ -81,11 +81,9 @@ pub(super) fn spelled_route_leaves_owner_chain(base: &Path, joined: &Path, home:
                 for rest in components {
                     match rest {
                         Component::Normal(name) => next.push(name),
-                        Component::ParentDir => {
-                            if !next.pop() {
-                                return true;
-                            }
-                        }
+                        // Keep `..` so the next walk checks the directory the
+                        // shell enters before it steps back out.
+                        Component::ParentDir => next.push(".."),
                         _ => return true,
                     }
                 }

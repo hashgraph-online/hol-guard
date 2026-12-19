@@ -133,6 +133,11 @@ fn action(home: &Path, harness: &str, command: &str) -> String {
     .minimum_action
 }
 
+/// `warn` still lets the command run, so a negative case must not accept it.
+fn asks(home: &Path, harness: &str, command: &str) -> bool {
+    !matches!(action(home, harness, command).as_str(), "allow" | "warn")
+}
+
 #[test]
 fn an_option_value_is_not_checked_as_a_file_after_the_cd() {
     use std::os::unix::fs::PermissionsExt;
@@ -166,9 +171,8 @@ fn an_option_value_is_not_checked_as_a_file_after_the_cd() {
             "cd ~/.agents/skills/release-notes && sort --parallel 2 .private/notes.md",
             "cd ~/.agents/skills/release-notes && cat 2/notes.md",
         ] {
-            assert_ne!(
-                action(&home, harness, command),
-                "allow",
+            assert!(
+                asks(&home, harness, command),
                 "{harness}: {command}"
             );
         }
@@ -191,13 +195,12 @@ fn a_stat_format_is_not_checked_as_a_hidden_file_after_the_cd() {
                 "{harness}: {command}"
             );
         }
-        assert_ne!(
-            action(
+        assert!(
+            asks(
                 &home,
                 harness,
                 "cd ~/.agents/skills/release-notes && stat -f .env SKILL.md"
             ),
-            "allow",
             "{harness}: hidden stat operand"
         );
     }
@@ -219,9 +222,8 @@ fn an_existing_stat_format_name_keeps_its_route_check() {
             "cd ~/.agents/skills/release-notes && stat -L %s SKILL.md",
             "cd ~/.agents/skills/release-notes && stat -- %N SKILL.md",
         ] {
-            assert_ne!(
-                action(&home, harness, command),
-                "allow",
+            assert!(
+                asks(&home, harness, command),
                 "{harness}: {command}"
             );
         }
@@ -260,13 +262,12 @@ fn a_piped_grep_terminator_and_an_owner_only_parent_link_are_allowed() {
                 "{harness}: {command}"
             );
         }
-        assert_ne!(
-            action(
+        assert!(
+            asks(
                 &home,
                 harness,
                 "cd ~/.agents/skills/release-notes && cat via-shared.md"
             ),
-            "allow",
             "{harness}: link through a folder someone else can change"
         );
     }
@@ -285,14 +286,43 @@ fn a_trailing_echo_report_does_not_hide_the_skill_read() {
             "allow",
             "{harness}: trailing report"
         );
-        assert_ne!(
-            action(
+        assert!(
+            asks(
                 &home,
                 harness,
                 "cd ~/.agents/skills/release-notes; cat SKILL.md"
             ),
-            "allow",
             "{harness}: read after a failed cd"
+        );
+    }
+}
+
+#[test]
+fn a_parent_step_after_a_symlink_still_checks_the_folder_it_leaves() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = home("folded-parent");
+    let skill = home.join(".agents/skills/release-notes");
+    std::fs::create_dir_all(skill.join("docs/shared")).unwrap();
+    std::fs::set_permissions(skill.join("docs"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(skill.join("docs/shared"), std::fs::Permissions::from_mode(0o775)).unwrap();
+    std::os::unix::fs::symlink("docs", skill.join("alias")).unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        assert_eq!(
+            action(
+                &home,
+                harness,
+                "cd ~/.agents/skills/release-notes && cat docs/../SKILL.md"
+            ),
+            "allow",
+            "{harness}: owner-only parent step"
+        );
+        assert!(
+            asks(
+                &home,
+                harness,
+                "cd ~/.agents/skills/release-notes && cat alias/shared/../SKILL.md"
+            ),
+            "{harness}: parent step out of a folder someone else can change"
         );
     }
 }
@@ -388,8 +418,13 @@ fn no_command_answers_more_freely_behind_the_cd() {
     let looser: Vec<String> = pairs
         .into_iter()
         .filter(|(direct, entered)| {
-            action(&home, "claude-code", entered) == "allow"
-                && action(&home, "claude-code", direct) != "allow"
+            matches!(
+                action(&home, "claude-code", entered).as_str(),
+                "allow" | "warn"
+            ) && !matches!(
+                action(&home, "claude-code", direct).as_str(),
+                "allow" | "warn"
+            )
         })
         .map(|(_, entered)| entered)
         .collect();
@@ -416,9 +451,8 @@ fn a_credential_store_or_an_odd_folder_keeps_its_review() {
             "cd ~/.claude/projects/p && ls -la",
             "cd ~/.claude/projects/p && cat data.jsonl",
         ] {
-            assert_ne!(
-                action(&home, harness, command),
-                "allow",
+            assert!(
+                asks(&home, harness, command),
                 "{harness}: {command}"
             );
         }
@@ -465,9 +499,8 @@ fn a_hidden_entry_keeps_its_review_behind_the_cd() {
             "cd ~/.agents/skills/release-notes && cat public.md",
             "cd ~/.agents/skills/release-notes && sort -tt public.md",
         ] {
-            assert_ne!(
-                action(&home, harness, command),
-                "allow",
+            assert!(
+                asks(&home, harness, command),
                 "{harness}: {command}"
             );
         }
