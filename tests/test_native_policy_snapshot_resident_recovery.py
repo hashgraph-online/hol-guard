@@ -108,6 +108,7 @@ def test_failures_that_are_not_the_resident_never_revive_it(tmp_path: Path) -> N
 
 def test_native_recovery_receipt_uses_current_state_and_preserves_cooldown(tmp_path: Path, monkeypatch) -> None:
     clock = _DeterministicClock()
+    clock.monotonic = 100.0
     publisher = _idle_publisher(tmp_path, clock)
     revive = Mock()
     monkeypatch.setattr(publisher, "_start_resident_revival", revive)
