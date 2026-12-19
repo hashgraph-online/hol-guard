@@ -58,7 +58,8 @@ def test_protected_transaction_saves_deny_and_native_choice_without_granting_all
     inputs.store = store
     inputs._condition = Condition()
     inputs._workspace_paths = set()
-    assert inputs._compiled_effective_policy()["mcp_provider_actions"] == choices
+    policy, _ = inputs._compiled_effective_policy()
+    assert policy["mcp_provider_actions"] == choices
     # Saving unrelated outer choices must preserve the inner restriction.
     _save(store, source, updates=())
     assert store.read_mcp_provider_choices() == choices

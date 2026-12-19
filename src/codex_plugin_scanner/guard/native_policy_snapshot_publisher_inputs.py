@@ -289,7 +289,7 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
 
     def _compiled_effective_policy(
         self, *, settled_only: bool = False, workspaces: frozenset[Path] | None = None
-    ) -> dict[str, object]:
+    ) -> tuple[dict[str, object], str | None]:
         """Build the native snapshot input off the synchronous hook path.
 
         ``settled_only`` omits workspaces still awaiting their first ACK so
@@ -316,7 +316,7 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         self._compiled_mcp_relay_harnesses = harnesses
         self._compiled_structured_output_view = settings.structured_output
         self._compiled_watch_ends = settings.watch_ends
-        return policy
+        return policy, settings.config_digest
 
     def _compile_workspace_policy_with_legacy_store(
         self, selected_workspaces: tuple[Path, ...]
@@ -360,9 +360,8 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
                 return
             workspaces = frozenset(self._workspace_paths)
         try:
-            effective_native_policy_v3(
-                self._compiled_effective_policy(workspaces=workspaces), guard_home=self.guard_home
-            )
+            policy, _ = self._compiled_effective_policy(workspaces=workspaces)
+            effective_native_policy_v3(policy, guard_home=self.guard_home)
         except Exception:
             return
 
@@ -455,20 +454,17 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
                     self._condition.notify_all()
         source = None
         try:
-            effective_policy = self._compiled_effective_policy(settled_only=True)
-            # ``_compiled_effective_policy`` carries the raw mode beside the
-            # bounded policy so snapshot generation can derive enforce versus
-            # observe. ``config_digest`` deliberately covers only the
-            # bounded policy fields, however; comparing the whole mapping
-            # would make every database heartbeat look like a policy change
-            # and continuously revoke the ACKed snapshot.
-            policy_for_digest = dict(effective_policy)
-            policy_for_digest.pop("mode", None)
-            # Per-harness postures ride the ACK side channel, not the digest.
-            policy_for_digest.pop("harness_postures", None)
+            effective_policy, config_digest = self._compiled_effective_policy(settled_only=True)
+            if config_digest is None:
+                # Older native compilers omit the digest. Mode and harness
+                # postures travel separately from the bounded policy.
+                policy_for_digest = dict(effective_policy)
+                policy_for_digest.pop("mode", None)
+                policy_for_digest.pop("harness_postures", None)
+                config_digest = _digest_v3(policy_for_digest)
             source = self._compiled_business_source()
             current_fingerprint = (
-                cast(str, _digest_v3(policy_for_digest)),
+                config_digest,
                 cast(str, effective_policy["mode"]),
                 self._source_control_fingerprint(self._compiled_command_extensions(), source),
             )

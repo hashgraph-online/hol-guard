@@ -14,6 +14,7 @@
 //! "resident_generation": n}}` or `{"error": <code>}`.
 #![forbid(unsafe_code)]
 
+use crate::hook_watch_posture::PublicationPostures;
 use crate::policy_store::policy_snapshot_materialize::{
     materialize, now_ms, parse_request, runtime_directory,
 };
@@ -41,6 +42,9 @@ const MAX_PUSH_BUDGET_MS: u64 = 9_000;
 const LOCK_WAIT_PERMILLE: u128 = 800;
 const MAX_LOCK_WAIT_MS: u64 = 60_000;
 
+#[cfg(not(windows))]
+pub(crate) const POSTURE_RETIREMENT_FEATURE: &str = "native-policy-snapshot-posture-retirement-v1";
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Settings {
@@ -54,6 +58,15 @@ struct Settings {
     startup_timeout_ms: u64,
     #[serde(default)]
     direct_lane: Option<Value>,
+    #[serde(default)]
+    posture_authority: Option<PostureAuthority>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PostureAuthority {
+    postures: PublicationPostures,
+    startup_build_budget_ms: u64,
 }
 
 #[derive(Deserialize)]
@@ -140,12 +153,28 @@ fn publish(
     let mut renewal: Option<u64> = None;
     loop {
         let mut request = parse_request(request_bytes)?;
+        let retirement = settings.posture_authority.as_ref().and_then(|authority| {
+            authority
+                .postures
+                .generation_to_retire(&request.guard_home)
+                .map(|generation| (generation, authority.startup_build_budget_ms))
+        });
+        if let Some((generation, _)) = retirement {
+            request.renew_after_generation =
+                Some(request.renew_after_generation.unwrap_or(0).max(generation));
+        }
         // A renewal may restart the resident, so it gets the startup window
         // for both its build and its push, as a fresh publication would.
         let deadline = match renewal {
-            None => started + Duration::from_millis(settings.build_budget_ms),
+            None => {
+                let build_budget_ms = retirement.map_or(settings.build_budget_ms, |(_, budget)| {
+                    budget.min(settings.startup_timeout_ms)
+                });
+                started + Duration::from_millis(build_budget_ms)
+            }
             Some(floor) => {
-                request.renew_after_generation = Some(floor);
+                request.renew_after_generation =
+                    Some(request.renew_after_generation.unwrap_or(0).max(floor));
                 Instant::now() + Duration::from_millis(settings.startup_timeout_ms)
             }
         };
@@ -172,10 +201,10 @@ fn publish(
         let policy_digest = policy_digest.to_owned();
         // A business binding keeps one deadline for the build and the push;
         // otherwise the push gets its own full window.
-        let push_timeout_ms = match (business, renewal) {
+        let push_timeout_ms = match (business, renewal.is_some() || retirement.is_some()) {
             (true, _) => remaining_ms(deadline)?,
-            (false, None) => settings.publish_timeout_ms,
-            (false, Some(_)) => settings.startup_timeout_ms,
+            (false, false) => settings.publish_timeout_ms,
+            (false, true) => settings.startup_timeout_ms,
         };
         let budget_ms = push_timeout_ms.min(MAX_PUSH_BUDGET_MS);
         let envelope = push_bytes(snapshot.clone(), budget_ms, settings.direct_lane.as_ref())?;

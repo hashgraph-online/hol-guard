@@ -13,6 +13,8 @@ import pytest
 
 import codex_plugin_scanner.guard.hook_review.hook_worker as hook_worker_module
 from codex_plugin_scanner.guard import native_policy_snapshot as snapshot_api
+from codex_plugin_scanner.guard import native_policy_snapshot_acked as acked_reader
+from codex_plugin_scanner.guard.library_call_deadline import LIBRARY_CALL_DEADLINE
 from codex_plugin_scanner.guard.native_policy_snapshot import native_policy_snapshot_v3
 from codex_plugin_scanner.guard.native_policy_snapshot_acked import acked_snapshot_binding_for_store
 from codex_plugin_scanner.guard.native_policy_snapshot_codec import (
@@ -387,3 +389,50 @@ def test_acked_snapshot_binding_fails_closed_when_secret_material_load_raises(
     monkeypatch.setattr(store, "_policy_integrity_secret_material", _raise_secret_error)
 
     assert acked_snapshot_binding_for_store(store) is None
+
+
+@pytest.mark.parametrize("binding", [{"generation": 5, "mode": "enforce"}, None])
+def test_acked_snapshot_binding_uses_the_native_reader_when_advertised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, binding: dict[str, object] | None
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    runtime = tmp_path / "runtime"
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=runtime),
+        capabilities=SimpleNamespace(features={"native-policy-snapshot-acked-binding-v1"}),
+    )
+    store = SimpleNamespace(
+        guard_home=Path("guard-home"),
+        _policy_integrity_secret_material=lambda **_kwargs: (b"x" * 32, "fixture"),
+    )
+    monkeypatch.setattr(acked_reader, "native_runtime_status", lambda **_kwargs: status)
+    monkeypatch.setattr(acked_reader, "time", SimpleNamespace(monotonic=lambda: 1.0))
+    deadline = 2.0
+
+    def native(path: Path, args: tuple[str, ...], **kwargs: object) -> str:
+        assert path == runtime
+        assert args == ("policy-snapshot-acked-binding", "--stdin")
+        assert kwargs["bounded_input_deadline"] == deadline
+        assert (
+            kwargs["input_text"]
+            == _canonical_json_bytes_v3(
+                {
+                    "guard_home": str(Path.cwd() / "guard-home"),
+                    "verifier_key": list(derive_native_policy_verifier_key(b"x" * 32)),
+                }
+            ).decode()
+        )
+        return _canonical_json_bytes_v3(binding).decode()
+
+    def legacy(*_args, **_kwargs):
+        pytest.fail("The legacy reader ran after the native feature was selected")
+
+    monkeypatch.setattr(acked_reader, "_run_native_process", native)
+    monkeypatch.setattr(acked_reader, "_read_legacy_acked_binding", legacy)
+    token = LIBRARY_CALL_DEADLINE.set(deadline)
+    try:
+        assert acked_snapshot_binding_for_store(store) == binding
+    finally:
+        LIBRARY_CALL_DEADLINE.reset(token)

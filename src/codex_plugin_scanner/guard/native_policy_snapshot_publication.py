@@ -16,6 +16,7 @@ from .native_policy_snapshot_constants import (
     _PUBLISH_RETRY_MAX_SECONDS,
     _REQUIRED_PUBLISH_FEATURES,
     _TRANSIENT_PUBLISH_RETRY_MAX_SECONDS,
+    POSTURE_RETIREMENT_FEATURE,
     TRANSIENT_PUBLICATION_ERRORS,
     NativePolicySnapshotError,
 )
@@ -302,11 +303,19 @@ class NativePolicySnapshotPublicationMixin:
             # A posture-only change keeps the materialized generation. Move
             # past the sidecar's, so a publish that stops before the new
             # sidecar is written leaves the old one bound to nothing.
-            retired_generation = sidecar_generation_to_retire(
-                publisher.store, postures=bound_postures, watch_ends=bound_watch_ends
-            )
-            if retired_generation is not None:
-                renew_after_generation = max(renew_after_generation or 0, retired_generation)
+            posture_authority = None
+            if POSTURE_RETIREMENT_FEATURE in features:
+                posture_authority = {
+                    "harness_postures": bound_postures,
+                    "harness_watch_ends_at_us": bound_watch_ends[1],
+                    "watch_ends_at_us": bound_watch_ends[0],
+                }
+            else:
+                retired_generation = sidecar_generation_to_retire(
+                    publisher.store, postures=bound_postures, watch_ends=bound_watch_ends
+                )
+                if retired_generation is not None:
+                    renew_after_generation = max(renew_after_generation or 0, retired_generation)
             direct_lane = with_direct_hook_state(
                 direct_lane,
                 home_dir=publisher._direct_lane_home_dir(),
@@ -398,6 +407,7 @@ class NativePolicySnapshotPublicationMixin:
                     master_key=master_key,
                     client=client,
                     renew_after_generation=renew_after_generation,
+                    posture_authority=posture_authority,
                     direct_lane=direct_lane,
                     readiness_receipt=readiness_lease.confirm if readiness_lease is not None else None,
                     consumer_attempt=lambda publication: publisher._record_direct_evidence_consumer_attempt(
@@ -591,7 +601,7 @@ class NativePolicySnapshotPublicationMixin:
             ):
                 publisher._record_error("native_policy_snapshot_integrity_key_unavailable")
                 return None
-            config = publisher._compiled_effective_policy(workspaces=workspaces)
+            config, _ = publisher._compiled_effective_policy(workspaces=workspaces)
             command_extensions = publisher._compiled_command_extensions()
             client = publisher._client_request
             if client is None:

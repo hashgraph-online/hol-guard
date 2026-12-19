@@ -99,6 +99,7 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib windows_workspace_readiness -- --nocapture
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib -- --exact policy_snapshot_publish::tests::changed_posture_retires_the_sidecar_generation_before_push
     - name: Test Windows heredoc workspace spelling
       shell: pwsh
       run: |
