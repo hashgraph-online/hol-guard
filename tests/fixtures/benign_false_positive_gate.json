@@ -97667,6 +97667,134 @@
       "expect": "allow"
     },
     {
+      "id": "printed-line-count-after-cd",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && echo \"lines: $(wc -l < one.ts)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "printed-file-count-after-cd-and-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && ls; echo \"files: $(ls | wc -l)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "printed-revision-after-cd",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && echo \"head: $(git rev-parse --short HEAD)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "printed-log-count-after-cd",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && git log --oneline -1; echo \"commits: $(git rev-list --count HEAD)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "printed-first-line-after-cd",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && printf '%s\\n' \"$(head -1 one.ts)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-printed-private-key-after-cd",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ~/.ssh && echo \"$(cat id_rsa)\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-printed-value-after-second-cd",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && cd ~/.ssh && echo \"$(cat id_rsa)\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-printed-removal-after-cd",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "grok"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && echo \"$(rm -rf ~/documents)\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "session-git-commit-substituted-heredoc-message-quoted-words",
       "fix_area": "shell",
       "harnesses": [

@@ -215,7 +215,8 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                             }
                             _ => return None,
                         };
-                        (value.to_owned(), substitution.body.clone(), false)
+                        let judged = display::entered::judged(&masked, substitution, value);
+                        (value.to_owned(), judged, false)
                     }
                 },
             };
