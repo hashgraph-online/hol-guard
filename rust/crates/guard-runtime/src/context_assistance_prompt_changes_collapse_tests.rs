@@ -152,3 +152,11 @@ fn a_cut_file_list_does_not_name_every_file() {
         assert!(short.is_some_and(|whole| whole.named_all));
     }
 }
+
+#[test]
+fn a_line_ending_change_is_not_a_rename() {
+    let crlf = "@@ -1 +1 @@\n-items._reset()\r\n+items._reset_impl()\n";
+    assert_eq!(renamed(crlf), None);
+    let both = "@@ -1 +1 @@\n-items._reset()\r\n+items._reset_impl()\r\n";
+    assert_eq!(renamed(both), Some(("_reset", "_reset_impl")));
+}

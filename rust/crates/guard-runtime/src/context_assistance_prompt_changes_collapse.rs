@@ -165,7 +165,8 @@ fn renamed(hunk: &str) -> Option<(&str, &str)> {
     let mut pair = None;
     let mut removed: Vec<&str> = Vec::new();
     let mut added: Vec<&str> = Vec::new();
-    for line in hunk.lines().skip(1).chain([" "]) {
+    // Split on `\n` alone: a line that only loses its `\r` is a change.
+    for line in hunk.split('\n').skip(1).chain([" "]) {
         // A change to the final newline is more than a rename.
         if line.starts_with('\\') {
             return None;
