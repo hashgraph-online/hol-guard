@@ -41440,6 +41440,7 @@ function ReviewDecisionCard(props) {
   const decisionSubjectKey = item ? approvalDecisionSubjectKey(item) : null;
   const grantSuppressed = rememberExactAction || watchOnlyObservation || allowScope !== "artifact";
   const grant = useTemporaryMcpGrant(item, decisionSubjectKey, grantSuppressed);
+  const siteAlwaysFields = item && browserAlwaysAllowLabel(item) !== null ? grant.alwaysFields : null;
   const siteDeny = useBrowserSiteDeny(item, decisionSubjectKey, blockScope === "artifact" && !watchOnlyObservation);
   reactExports.useEffect(() => {
     if (item) {
@@ -41494,8 +41495,8 @@ function ReviewDecisionCard(props) {
     hasAllowScope,
     canSubmitAllow,
     watchOnlyObservation,
-    rememberExactAction: rememberExactAction && grant.alwaysFields === null,
-    allowGrantFields: rememberExactAction && grant.alwaysFields || grant.fields,
+    rememberExactAction: rememberExactAction && siteAlwaysFields === null,
+    allowGrantFields: rememberExactAction && siteAlwaysFields || grant.fields,
     blockGrantFields: siteDeny.fields,
     extensionDialogActive,
     decisionContractKey,
