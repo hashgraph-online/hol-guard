@@ -49,7 +49,7 @@ def release_replaces_active(store, previous, installed) -> bool:
     extension data, so a release that changed only the data must replace them
     too. Packs prepared from a remote publication stay, as does a release the
     protected floor refuses: an older or reused version would only fail every
-    startup.
+    startup. A runtime that cannot answer raises, so startup retries.
     """
     if previous.engine != installed.engine:
         return True
@@ -69,6 +69,9 @@ def release_replaces_active(store, previous, installed) -> bool:
             candidate=lifecycle.installed_identity(installed),
             ancestry=None,
         )
+    except lifecycle.NativePackLifecycleUnavailableError:
+        # No answer is not a refusal: let startup report the failure and retry.
+        raise
     except ValueError:
         return False
     return True

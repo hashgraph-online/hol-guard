@@ -5,7 +5,8 @@ so a release that changed only extension data never reached existing installs:
 new rules and permissions stayed missing until some later release changed the
 engine. Packs prepared from the floor's last installed release now follow the
 installed release; packs from a remote publication, the same release, or a
-release the protected floor refuses stay where they are.
+release the protected floor refuses stay where they are. A runtime that
+cannot answer is not a refusal, so the failure reaches startup's retry.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ def _previous(*, engine=ENGINE, source=OLD, profile="installed"):
 
 @pytest.fixture
 def floor(monkeypatch):
-    state = {"installed": {"source": OLD}, "refuse": False, "transitions": []}
+    state = {"installed": {"source": OLD}, "refuse": False, "unavailable": False, "transitions": []}
     monkeypatch.setattr(installed_upgrade.lifecycle_store, "inspect", lambda store: ("sealed-floor", state))
     monkeypatch.setattr(native_command_control_authority_store, "_key", lambda store: b"\0" * 32)
     monkeypatch.setattr(installed_upgrade.lifecycle, "installed_identity", lambda bundle: {"source": bundle.source_sha})
@@ -39,6 +40,8 @@ def floor(monkeypatch):
         state["transitions"].append(fields["candidate"])
         if state["refuse"]:
             raise ValueError("pack_lifecycle_version_rollback")
+        if state["unavailable"]:
+            raise installed_upgrade.lifecycle.NativePackLifecycleUnavailableError("native_pack_lifecycle_unavailable")
         return {"record": "next-floor"}
 
     monkeypatch.setattr(installed_upgrade.lifecycle, "invoke", invoke)
@@ -82,3 +85,9 @@ def test_same_engine_keeps_packs_when_the_floor_refuses_the_release(floor):
     floor["refuse"] = True
     assert not installed_upgrade.release_replaces_active(object(), _previous(), INSTALLED)
     assert floor["transitions"] == [{"source": NEW}]
+
+
+def test_an_unanswered_transition_reaches_the_startup_retry(floor):
+    floor["unavailable"] = True
+    with pytest.raises(installed_upgrade.lifecycle.NativePackLifecycleUnavailableError):
+        installed_upgrade.release_replaces_active(object(), _previous(), INSTALLED)
