@@ -57,7 +57,8 @@ class CodexAdapter:
         manifest = _load_json(candidate.manifest_path) if candidate.manifest_path else {}
         skills_path = manifest.get("skills")
         if candidate.package_kind == "single-plugin":
-            skills_path = codex_skill_path(candidate.root_path, skills_path)
+            # Preserve declarations in the capability snapshot even if the host ignores them.
+            skills_path = codex_skill_path(candidate.root_path, skills_path) or skills_path
         components: dict[str, tuple[str, ...]] = {}
         if isinstance(skills_path, str) and skills_path.strip():
             components["skills"] = (skills_path,)

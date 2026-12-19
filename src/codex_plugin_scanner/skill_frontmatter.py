@@ -80,18 +80,24 @@ class _VerificationLoader(_StandaloneLoader):
     require_string_keys = True
 
 
-def resolve_skill_files(root: Path, skills_dir: Path) -> tuple[tuple[Path, ...], bool]:
+def has_linked_skill_directory(skills_dir: Path) -> bool:
+    """Recursive glob skips linked directories, even in trees with no regular manifests."""
+    return any(
+        (Path(parent) / name).is_symlink() for parent, directories, _ in os.walk(skills_dir) for name in directories
+    )
+
+
+def resolve_skill_files(root: Path, skills_dir: Path, *, portable: bool = False) -> tuple[tuple[Path, ...], bool]:
     """List in-root skill files and report entries that resolve outside the package."""
     if not resolves_within_root(root, skills_dir, require_exists=True):
         return (), True
     safe_files: list[Path] = []
-    # Recursive glob skips linked directories, including trees with no regular manifests.
-    unsafe_entries_detected = any(
-        (Path(parent) / name).is_symlink() for parent, directories, _ in os.walk(skills_dir) for name in directories
-    )
+    unsafe_entries_detected = has_linked_skill_directory(skills_dir)
     for skill_path in sorted(skills_dir.glob("**/SKILL.md")):
         if skill_path.is_symlink():
-            unsafe_entries_detected = True
+            # A portable alias does not own its independent in-package target.
+            if not portable or not resolves_within_root(root, skill_path, require_exists=True):
+                unsafe_entries_detected = True
             continue
         if not skill_path.is_file():
             continue

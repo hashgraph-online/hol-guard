@@ -33,7 +33,7 @@ from .mcp_stdio_verification import probe_mcp_stdio_server
 from .path_support import is_safe_relative_path, path_entry_exists, read_text_file_within_root
 from .pinned_https import probe_pinned_https_response, resolve_host_addresses
 from .repo_detect import discover_scan_targets
-from .skill_frontmatter import parse_skill_metadata, resolve_skill_files
+from .skill_frontmatter import has_linked_skill_directory, parse_skill_metadata
 from .trust_helpers import has_required_skill_frontmatter
 from .verification_case import RuntimeTrace as RuntimeTrace
 from .verification_case import VerificationCase
@@ -532,13 +532,12 @@ def _check_skill_directory(plugin_dir: Path, skills_dir: Path) -> list[Verificat
             )
         ]
 
-    skill_files, unsafe = resolve_skill_files(plugin_dir, skills_dir)
-    if unsafe:
-        return [VerificationCase("skills", "skill manifests", False, "Linked or unsafe skill input", "frontmatter")]
-    if not skill_files:
+    skill_files = sorted(skills_dir.rglob("SKILL.md"))
+    linked = has_linked_skill_directory(skills_dir)
+    if not skill_files and not linked:
         return [VerificationCase("skills", "skill manifests", False, "No SKILL.md found", "missing-skill")]
 
-    frontmatter_issues: list[str] = []
+    frontmatter_issues: list[str] = ["Linked skill directory"] if linked else []
     reference_issues: list[str] = []
     for index, skill_file in enumerate(skill_files, 1):
         label = f"manifest {index}"
