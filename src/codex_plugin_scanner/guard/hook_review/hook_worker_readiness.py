@@ -244,17 +244,22 @@ def prepare_workspace_policy(
 ) -> dict[str, object] | None:
     """Prepare an ACKed workspace policy for direct Python callers."""
 
-    # The daemon already drives convergence for timed hooks. Explicit readiness
-    # calls can use the standalone planner to prepare policy before hooks start.
-    if (
-        for_readiness
-        and worker._publish_native_policy
-        and isinstance(getattr(worker.policy_snapshot_publisher, "guard_home", None), Path)
-    ):
+    publisher = worker.policy_snapshot_publisher
+    guard_home = getattr(publisher, "guard_home", None)
+    resident = None
+    if worker._publish_native_policy and isinstance(guard_home, Path) and not for_readiness:
+        status_reader = getattr(publisher, "current_runtime_status", None)
+        status = cast(NativeRuntimeStatus | None, status_reader() if callable(status_reader) else None)
+        if status is not None:
+            resident = guard_home, status
+
+    # A timed direct hook can use Rust only through an existing client.
+    # Explicit readiness can also prepare policy before the resident starts.
+    if worker._publish_native_policy and isinstance(guard_home, Path) and (for_readiness or resident is not None):
         from . import hook_worker as owner
 
         established_binding = observed_workspace_policy_binding(
-            worker.policy_snapshot_publisher, workspace, include_proof=True, established_only=True
+            publisher, workspace, include_proof=for_readiness, established_only=True
         )
         if established_binding is not None:
             return established_binding
@@ -264,26 +269,30 @@ def prepare_workspace_policy(
         outcome = converge_direct_workspace(
             readiness_deadline,
             lambda step: workspace_readiness_step(
-                worker, workspace, step, deadline=readiness_deadline, include_proof=True, allow_late_ready=True
+                worker, workspace, step, deadline=readiness_deadline, include_proof=for_readiness, allow_late_ready=True
             ),
             binding_ready=lambda: (
-                observed_workspace_policy_binding(worker.policy_snapshot_publisher, workspace, established_only=True)
-                is not None
+                observed_workspace_policy_binding(publisher, workspace, established_only=True) is not None
             ),
+            resident=resident,
         )
         if outcome == "refused":
             return None
-        if outcome in ("acknowledged", "ready", "unavailable"):
+        if outcome in ("acknowledged", "ready") or (for_readiness and outcome == "unavailable"):
             # An ACK already established under this publisher remains usable
             # if the planner misses its deadline. Only a ready plan permits a
             # fresh coverage probe for a workspace without established coverage.
             return observed_workspace_policy_binding(
-                worker.policy_snapshot_publisher,
+                publisher,
                 workspace,
-                include_proof=True,
+                include_proof=for_readiness,
                 probe_deadline=readiness_deadline if outcome == "ready" else None,
                 established_only=outcome == "acknowledged",
             )
+        if outcome == "unavailable":
+            established_binding = observed_workspace_policy_binding(publisher, workspace, established_only=True)
+            if established_binding is not None:
+                return established_binding
 
     covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
     if not covered and _overlay_pending(worker, workspace):
