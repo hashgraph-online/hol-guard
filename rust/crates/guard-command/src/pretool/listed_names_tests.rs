@@ -90,9 +90,15 @@ fn a_use_outside_the_grammar_is_not_rewritten() {
         "for f in $(ls src); do printf \"$f\"; done",
         "for f in $(ls src); do printf -v name \"$f\"; done",
         "for f in $(ls src); do [ -v \"$f\" ] && cat \"$f\"; done",
+        "for f in $(ls src); do [ \"-v\" \"$f\" = x ]; done",
+        "for f in $(ls src); do [ '-v' \"$f\" ] && cat \"$f\"; done",
         "for f in $(ls src); do [ \"$f\" -eq 1 ] && cat \"$f\"; done",
         "for f in $(ls src); do [ -f $f ] && cat \"$f\"; done",
         "for f in $(ls src); do [ \"$f\" \"$f\" ] && cat \"$f\"; done",
+        // A program that runs or edits what it is given, not a reader.
+        "bash scripts/show-revision.sh $(git rev-parse HEAD | cut -c1-12)",
+        "python3 tool.py $(git ls-files src)",
+        "for f in $(git ls-files src); do node \"$f\"; done",
         // Not one plain listing.
         "cat $(cat list.txt)",
         "cat $(cd docs && ls)",

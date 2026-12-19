@@ -27,7 +27,7 @@
 mod lex;
 
 use super::super::for_loop_unroll::{ordinary_loop_name, valid_identifier};
-use lex::{filled, plain_name, stages, whole, words, Expansion, REFUSED_HEADS};
+use lex::{filled, plain_name, stages, whole, words, Expansion, READERS, REFUSED_HEADS};
 
 const MAX_COMMAND_BYTES: usize = 8192;
 const MAX_STEPS: usize = 48;
@@ -351,10 +351,7 @@ impl Rewrite {
         }
         let plain = |word: &&str| !expands(word) && !unquoted_redirect(word);
         let head = before.first()?;
-        if !before.iter().all(plain)
-            || !head.bytes().all(|byte| byte.is_ascii_alphanumeric())
-            || REFUSED_HEADS.contains(head)
-        {
+        if !before.iter().all(plain) || !READERS.contains(head) {
             return None;
         }
         let list = match whole(last)? {
@@ -434,7 +431,8 @@ fn tests_text_only(words: &[&str]) -> bool {
     let compares = |word: &&str| matches!(*word, "=" | "==" | "!=");
     words.iter().enumerate().all(|(at, word)| {
         if !expands(word) {
-            return !word.starts_with('-') || files_and_text(word);
+            // `"-v"` is the operator `-v` once the shell drops its quotes.
+            return !plain(word).starts_with('-') || files_and_text(&plain(word).as_str());
         }
         word.len() > 1
             && word.starts_with('"')

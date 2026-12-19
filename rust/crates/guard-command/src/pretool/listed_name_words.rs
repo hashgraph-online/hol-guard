@@ -205,6 +205,13 @@ pub(super) fn whole(word: &str) -> Option<Expansion<'_>> {
     (end == inner.len()).then_some(Expansion::Variable(name))
 }
 
+/// Programs a read over listed names may be written as `xargs PROGRAM` for.
+/// Each only reads its operands; a runner such as `bash` or an editor such
+/// as `sed` keeps the command as written.
+pub(super) const READERS: &[&str] = &[
+    "cat", "du", "file", "grep", "head", "ls", "nl", "rg", "sort", "stat", "tail", "uniq", "wc",
+];
+
 /// Command words that open a construct, move the shell or set a variable.
 pub(super) const REFUSED_HEADS: &[&str] = &[
     "!",
