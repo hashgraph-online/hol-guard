@@ -113,7 +113,7 @@ fn without_renames(diff: &str) -> Option<(String, String, bool)> {
     let left = format!(
         "(left out: {lines} changed lines that only rename `{old}` to `{new}`, in {files})"
     );
-    Some((kept.trim_end().to_owned(), left, more == 0))
+    Some((kept.trim_end_matches('\n').to_owned(), left, more == 0))
 }
 
 /// Each file's header and its hunks, every part but the last ending in its
@@ -223,8 +223,21 @@ fn tokens(line: &str) -> Vec<&str> {
     out
 }
 
+/// Words that are values, not names: changing one is not a rename.
+const LITERALS: [&str; 9] = [
+    "True",
+    "False",
+    "None",
+    "true",
+    "false",
+    "null",
+    "nil",
+    "undefined",
+    "NULL",
+];
+
 fn name(token: &str) -> bool {
-    token.starts_with(|c: char| c == '_' || c.is_ascii_alphabetic())
+    token.starts_with(|c: char| c == '_' || c.is_ascii_alphabetic()) && !LITERALS.contains(&token)
 }
 
 #[cfg(test)]

@@ -114,7 +114,8 @@ fn run_diff(git: &Git, against: &[&str], paths: &[String], until: Instant) -> Op
         .chain(paths.iter().map(String::as_str))
         .collect();
     let diff = git.run(&arguments, until)?;
-    Some(diff.trim_end().to_owned())
+    // Only the final newline: a last line's `\r` or blank context line is content.
+    Some(diff.trim_end_matches('\n').to_owned())
 }
 
 /// Whether `git status` or `git log` would show what a diff of the working

@@ -160,3 +160,21 @@ fn a_line_ending_change_is_not_a_rename() {
     let both = "@@ -1 +1 @@\n-items._reset()\r\n+items._reset_impl()\r\n";
     assert_eq!(renamed(both), Some(("_reset", "_reset_impl")));
 }
+
+#[test]
+fn a_value_change_is_not_a_rename() {
+    let flag = "@@ -1 +1 @@\n-allow = True\n+allow = False\n";
+    assert_eq!(renamed(flag), None);
+}
+
+#[test]
+fn a_kept_last_hunk_keeps_its_blank_context_line() {
+    let (diff, texts) = renamed_diff();
+    let diff = format!("{diff}\n \n");
+    let whole = small(diff, &texts, "git diff".to_owned(), None).expect("shown");
+    assert!(
+        whole.shown().contains("+    return sum(items) + 1\n \n```"),
+        "{}",
+        whole.shown()
+    );
+}
