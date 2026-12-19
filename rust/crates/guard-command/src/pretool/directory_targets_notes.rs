@@ -37,10 +37,21 @@ pub(crate) fn verified_home_directory_target(
         {
             return None;
         }
+        // A `;` or `||` can run the later read in the original directory
+        // when the `cd` fails. This fallback proves the read only in the
+        // entered folder, so it covers a chain that runs there or not at all.
+        if !success_only_chain(model) {
+            return None;
+        }
         let directory = if let Some((directory, home)) = own_directory(value, context) {
             // `~/.claude/projects/<project>` itself holds session transcripts.
             // A folder beside the notes, such as `logs`, is not that folder.
             if claude_project_folder(&directory, &home) {
+                return None;
+            }
+            // The shell enters whatever this path names when the command
+            // runs. Only the home folder's owner may be able to replace it.
+            if !owner_only_below_home(&directory, &home) {
                 return None;
             }
             directory
@@ -53,7 +64,7 @@ pub(crate) fn verified_home_directory_target(
         // can pass a screen its full path from the session does not.
         if steps
             .iter()
-            .any(|step| resolves_outside_visible_names(&directory, step))
+            .any(|step| resolves_outside_visible_names(&directory, step, context))
         {
             return None;
         }
@@ -81,7 +92,7 @@ fn linked_skill_folder(value: &str, context: super::super::PathContext<'_>) -> O
 /// `.git/config`. Behind the `cd` that name is judged from inside the folder,
 /// where it can pass screens its full path from the session does not.
 fn names_hidden_entry(step: &CommandSegmentV1) -> bool {
-    step.arguments.iter().any(|word| {
+    file_operands(step).any(|word| {
         word.split('/')
             .any(|part| part.starts_with('.') && part != "." && part != "..")
     })
@@ -89,42 +100,201 @@ fn names_hidden_entry(step: &CommandSegmentV1) -> bool {
 
 /// Whether a later file operand resolves to a hidden entry the spelling did
 /// not name, or to a path outside the entered folder. A missing name is left
-/// to the read proof: there is no file yet for a link to redirect. A `grep`
-/// pattern, `sed` program or `echo` text names no file.
-fn resolves_outside_visible_names(directory: &Path, step: &CommandSegmentV1) -> bool {
-    // `canonicalize` answers in the `\\?\` form on Windows; compare like with like.
-    let Ok(directory) = std::fs::canonicalize(directory) else {
-        return true;
-    };
-    let program = match step.executable.as_deref() {
-        Some("grep" | "echo") => return false,
-        Some("sed") => 1,
-        _ => 0,
-    };
-    let operands = step.arguments.iter().filter(|word| !word.starts_with('-'));
-    operands.skip(program).any(|word| {
-        if word.is_empty() {
-            return false;
-        }
+/// to the read proof: there is no file yet for a link to redirect.
+fn resolves_outside_visible_names(
+    directory: &Path,
+    step: &CommandSegmentV1,
+    context: super::super::PathContext<'_>,
+) -> bool {
+    // Compare in the spelling `canonicalize` returns. On Windows that is the
+    // `\\?\` form, while the directory proof keeps the ordinary drive path.
+    let base = std::fs::canonicalize(directory).unwrap_or_else(|_| directory.to_path_buf());
+    let home = context
+        .home_dir
+        .and_then(|home| std::fs::canonicalize(home).ok());
+    file_operands(step).any(|word| {
         if word.contains(['*', '?', '[']) {
             return true;
         }
-        let spelled = Path::new(word);
-        let joined = if spelled.is_absolute() {
-            spelled.to_path_buf()
-        } else {
-            directory.join(spelled)
+        let Some(joined) = operand_path(directory, word, context) else {
+            return true;
         };
         let Ok(canonical) = std::fs::canonicalize(&joined) else {
             return false;
         };
-        let Ok(relative) = canonical.strip_prefix(&directory) else {
+        let Ok(relative) = canonical.strip_prefix(&base) else {
             return true;
         };
-        relative.components().any(|component| {
+        if relative.components().any(|component| {
             matches!(component, Component::Normal(name) if name.to_string_lossy().starts_with('.'))
-        })
+        }) {
+            return true;
+        }
+        // A folder below the entered directory can still be replaced by
+        // someone else. The chain check stops at the entered directory.
+        home.as_ref()
+            .is_none_or(|home| !descendant_directories_owner_only(&base, &canonical, home))
     })
+}
+
+/// The path a file operand names. An unquoted `~/` spelling is the home
+/// path the reader expands, not a name below the entered folder.
+fn operand_path(
+    directory: &Path,
+    word: &str,
+    context: super::super::PathContext<'_>,
+) -> Option<PathBuf> {
+    if word.starts_with('~') {
+        if !context.shell_home_matches {
+            return None;
+        }
+        let expanded = super::super::read_paths::expand_home_read_path(word, context.home_dir)?;
+        return Some(PathBuf::from(expanded));
+    }
+    let spelled = Path::new(word);
+    Some(if spelled.is_absolute() {
+        spelled.to_path_buf()
+    } else {
+        directory.join(spelled)
+    })
+}
+
+/// The words a later step opens as files. A `grep` that filters standard
+/// input opens none, and neither does `echo` or `pwd`. `sed` opens the words
+/// after its script. After `--`, a dash-prefixed word is a file.
+fn file_operands(step: &CommandSegmentV1) -> impl Iterator<Item = &str> {
+    let executable = step.executable.as_deref();
+    let opens_files = matches!(
+        executable,
+        Some("cat" | "head" | "tail" | "wc" | "ls" | "stat" | "sort" | "uniq" | "cut" | "sed")
+    );
+    let mut operands = Vec::new();
+    if opens_files {
+        let mut rest_are_files = false;
+        let mut skip_sed_script = executable == Some("sed");
+        let mut skip_option_value = false;
+        for word in &step.arguments {
+            if skip_option_value {
+                skip_option_value = false;
+                continue;
+            }
+            if !rest_are_files && word == "--" {
+                rest_are_files = true;
+                continue;
+            }
+            if !rest_are_files && word.starts_with('-') {
+                skip_option_value =
+                    executable.is_some_and(|name| option_takes_separate_value(name, word));
+                continue;
+            }
+            if skip_sed_script {
+                skip_sed_script = false;
+                continue;
+            }
+            operands.push(word.as_str());
+        }
+    }
+    operands.into_iter()
+}
+
+/// Whether `flag` is a separate option whose next word is its value, not a
+/// file. Attached values such as `-d:` and `-f1` stay on the flag itself.
+fn option_takes_separate_value(executable: &str, flag: &str) -> bool {
+    match executable {
+        "head" | "tail" => matches!(flag, "-n" | "-c" | "--lines" | "--bytes"),
+        "cut" => matches!(
+            flag,
+            "-d" | "-f" | "-b" | "-c" | "--delimiter" | "--fields" | "--bytes" | "--characters"
+        ),
+        "sort" => matches!(flag, "-k" | "-t" | "--key" | "--field-separator"),
+        "uniq" => matches!(flag, "-f" | "-s" | "-w"),
+        "stat" => matches!(flag, "-c" | "--format" | "--printf"),
+        _ => false,
+    }
+}
+
+/// Whether every directory from the entered folder down to `canonical` is
+/// one only the home folder's owner may change.
+#[cfg(unix)]
+fn descendant_directories_owner_only(base: &Path, canonical: &Path, home: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(owner) = std::fs::metadata(home).ok().map(|home| home.uid()) else {
+        return false;
+    };
+    let Ok(relative) = canonical.strip_prefix(base) else {
+        return false;
+    };
+    let mut folder = base.to_path_buf();
+    relative.components().all(|component| {
+        let Component::Normal(name) = component else {
+            return false;
+        };
+        folder.push(name);
+        if !folder.is_dir() {
+            return true;
+        }
+        std::fs::metadata(&folder)
+            .is_ok_and(|metadata| metadata.uid() == owner && metadata.mode() & 0o022 == 0)
+            && std::fs::symlink_metadata(&folder).is_ok_and(|entry| entry.uid() == owner)
+    })
+}
+
+/// Windows does not admit this fallback, so no descendant chain is proved.
+#[cfg(not(unix))]
+fn descendant_directories_owner_only(_base: &Path, _canonical: &Path, _home: &Path) -> bool {
+    false
+}
+
+/// Whether every separator lets the later step run only when the `cd` and
+/// the steps before it succeeded.
+fn success_only_chain(model: &CanonicalCommandV1) -> bool {
+    model.segments.windows(2).all(|pair| {
+        let Some(length) = pair[1].span.start.checked_sub(pair[0].span.end) else {
+            return false;
+        };
+        let separator: String = model
+            .normalized_text
+            .chars()
+            .skip(pair[0].span.end)
+            .take(length)
+            .collect();
+        matches!(separator.trim(), "&&" | "|")
+    })
+}
+
+/// Whether the home folder and every folder from it down to `directory` are
+/// owned by the home folder's owner and not writable by anyone else.
+#[cfg(unix)]
+fn owner_only_below_home(directory: &Path, home: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(owner) = std::fs::metadata(home).ok().map(|home| home.uid()) else {
+        return false;
+    };
+    let owned = |folder: &Path| {
+        std::fs::metadata(folder).is_ok_and(|metadata| {
+            metadata.is_dir() && metadata.uid() == owner && metadata.mode() & 0o022 == 0
+        }) && std::fs::symlink_metadata(folder).is_ok_and(|entry| entry.uid() == owner)
+    };
+    let Ok(relative) = directory.strip_prefix(home) else {
+        return false;
+    };
+    let mut folder = home.to_path_buf();
+    owned(&folder)
+        && relative.components().all(|component| {
+            let Component::Normal(name) = component else {
+                return false;
+            };
+            folder.push(name);
+            owned(&folder)
+        })
+}
+
+/// Windows has no owner-and-mode check for the folders below home, so this
+/// fallback does not admit an ordinary tool folder there and the `cd` keeps
+/// its review.
+#[cfg(not(unix))]
+fn owner_only_below_home(_directory: &Path, _home: &Path) -> bool {
+    false
 }
 
 /// A step whose own proof names every path it opens, whatever folder it runs
