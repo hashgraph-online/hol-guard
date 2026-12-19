@@ -591,6 +591,7 @@
       "src/pretool/generic_omp_learn.rs",
       "src/pretool/generic_omp_listing_proof.rs",
       "src/pretool/generic_omp_path_list.rs",
+      "src/pretool/generic_omp_scalars.rs",
       "src/pretool/generic_omp_yield.rs",
       "src/pretool/generic_prompt.rs",
       "src/pretool/generic_prompt_code_format.rs",

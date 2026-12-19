@@ -148,6 +148,19 @@ fn globs_list_names_below_the_workspace() {
             assert_eq!(result.reason_code, "native_omp_directory_listing");
         }
     }
+    // A result limit only stops the host early; "a million names" means all
+    // of them, not a wider walk. A limit that is not a whole count still
+    // gets the full proof.
+    for limit in [json!(20), json!(100_001), json!(1_000_000), json!(u64::MAX)] {
+        let input = json!({"path": ".", "hidden": true, "gitignore": false, "limit": limit});
+        let result = omp(&f, "app", "glob", input);
+        assert!(allowed(&result), "{limit}: {}", result.reason_code);
+        assert_eq!(result.reason_code, "native_omp_directory_listing");
+    }
+    for limit in [json!(-1), json!(1.5), json!("1000000")] {
+        let input = json!({"path": ".", "hidden": true, "gitignore": false, "limit": limit});
+        assert!(!allowed(&omp(&f, "app", "glob", input)), "{limit}");
+    }
     // A walk from home or a credential directory stays on review.
     for path in ["**/*.sh", "*.sh", "**/*{notes,deploy}*"] {
         assert!(

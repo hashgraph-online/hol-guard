@@ -11,6 +11,7 @@ from ..mdm.runtime_request import runtime_answer
 from ..native_execution import _resident_request
 from ..native_policy_snapshot_resident_recovery import RESIDENT_NUDGE_MIN_INTERVAL_SECONDS
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
+from .hook_workspace_convergence import converge_direct_workspace
 
 if TYPE_CHECKING:
     from .hook_worker import HookWorker
@@ -243,6 +244,47 @@ def prepare_workspace_policy(
 ) -> dict[str, object] | None:
     """Prepare an ACKed workspace policy for direct Python callers."""
 
+    # The daemon already drives convergence for timed hooks. Explicit readiness
+    # calls can use the standalone planner to prepare policy before hooks start.
+    if (
+        for_readiness
+        and worker._publish_native_policy
+        and isinstance(getattr(worker.policy_snapshot_publisher, "guard_home", None), Path)
+    ):
+        from . import hook_worker as owner
+
+        established_binding = observed_workspace_policy_binding(
+            worker.policy_snapshot_publisher, workspace, include_proof=True, established_only=True
+        )
+        if established_binding is not None:
+            return established_binding
+        readiness_deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
+        if deadline is not None:
+            readiness_deadline = min(readiness_deadline, deadline)
+        outcome = converge_direct_workspace(
+            readiness_deadline,
+            lambda step: workspace_readiness_step(
+                worker, workspace, step, deadline=readiness_deadline, include_proof=True, allow_late_ready=True
+            ),
+            binding_ready=lambda: (
+                observed_workspace_policy_binding(worker.policy_snapshot_publisher, workspace, established_only=True)
+                is not None
+            ),
+        )
+        if outcome == "refused":
+            return None
+        if outcome in ("acknowledged", "ready", "unavailable"):
+            # An ACK already established under this publisher remains usable
+            # if the planner misses its deadline. Only a ready plan permits a
+            # fresh coverage probe for a workspace without established coverage.
+            return observed_workspace_policy_binding(
+                worker.policy_snapshot_publisher,
+                workspace,
+                include_proof=True,
+                probe_deadline=readiness_deadline if outcome == "ready" else None,
+                established_only=outcome == "acknowledged",
+            )
+
     covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
     if not covered and _overlay_pending(worker, workspace):
         return None
@@ -357,15 +399,29 @@ def workspace_readiness_step(
     return response
 
 
-def observed_workspace_policy_binding(publisher: object, workspace: Path | None) -> dict[str, object] | None:
-    """Re-read current ACK coverage without registering or waiting."""
+def observed_workspace_policy_binding(
+    publisher: object,
+    workspace: Path | None,
+    *,
+    include_proof: bool = False,
+    probe_deadline: float | None = None,
+    established_only: bool = False,
+) -> dict[str, object] | None:
+    """Re-read current ACK coverage without registering or waiting for publication."""
 
     if workspace is None:
         current_binding = getattr(publisher, "current_snapshot_binding", None)
         binding = current_binding() if callable(current_binding) else None
     else:
         current_binding = getattr(publisher, "current_covered_workspace_binding", None)
-        binding = current_binding(workspace) if callable(current_binding) else None
+        kwargs: dict[str, object] = {}
+        if include_proof:
+            kwargs["include_proof"] = True
+        if probe_deadline is not None:
+            kwargs["probe_deadline"] = probe_deadline
+        if established_only:
+            kwargs["established_only"] = True
+        binding = current_binding(workspace, **kwargs) if callable(current_binding) else None
     return binding if isinstance(binding, dict) else None
 
 

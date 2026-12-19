@@ -195,7 +195,8 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
             registration_probe: object = None,
             registration: object = None,
         ) -> dict[str, object]:
-            if allow_late_ready and step == {"action": "begin"}:
+            # The daemon always supplies a registration envelope, even on its first call.
+            if allow_late_ready and registration is not None and step == {"action": "begin"}:
                 preparations.append((owner, workspace))
             return preparation_step(
                 owner,
