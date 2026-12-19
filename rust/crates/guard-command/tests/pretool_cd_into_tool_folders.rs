@@ -32,7 +32,26 @@ const FILES: &[&str] = &[
     "package.json",
 ];
 
-fn home(name: &str) -> PathBuf {
+struct Home {
+    root: PathBuf,
+    path: PathBuf,
+}
+
+impl std::ops::Deref for Home {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn home(name: &str) -> Home {
     use std::os::unix::fs::PermissionsExt;
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/pretool-cd-into-tool-folders")
@@ -83,7 +102,10 @@ fn home(name: &str) -> PathBuf {
         home.join(".claude/skills/release-notes"),
     )
     .unwrap();
-    std::fs::canonicalize(home).unwrap()
+    Home {
+        root,
+        path: std::fs::canonicalize(home).unwrap(),
+    }
 }
 
 fn action(home: &Path, harness: &str, command: &str) -> String {
