@@ -1,5 +1,5 @@
 //! `ls -l` and `ls -d` of a pattern directly below a shared temporary root,
-//! as in `ls -lt /tmp/*.log` or `ls -d /tmp/build-*`.
+//! as in `ls -la /tmp/*.sh` or `ls -d /tmp/build-*`.
 //!
 //! The shell expands the pattern after Guard's screen, so any local user can
 //! plant a matching name in `/tmp` in between. A plain `ls` follows a link
@@ -7,7 +7,12 @@
 //! the directory it names, which is why such a pattern keeps its review.
 //! GNU and BSD `ls` follow a command-line link only when none of `-l`, `-d`
 //! and `-F` is given, so with `-l` or `-d` a planted link prints as the link
-//! itself. What the listing shows is then only what the planting user wrote.
+//! itself.
+//!
+//! `ls -d` prints the matched names and does not open a directory. `ls -l`
+//! lists the children of a matched directory, including one that appears
+//! after this screen. That long listing proceeds only when the pattern
+//! cannot select a name the ordinary listing check would refuse.
 
 use std::path::Path;
 
@@ -66,6 +71,11 @@ pub(super) fn link_free_shared_root_glob(
         ])
         || super::super::sensitive_path_argument(value)
         || super::super::search::literal_glob_names_sensitive_path(value)
+        // `ls -l` lists a matched directory's children. A directory that
+        // appears after this check is not in the scan below, so the pattern
+        // itself must be unable to name a directory the listing check refuses.
+        || (!directories_themselves
+            && super::super::search::glob_can_select_sensitive_path(value))
     {
         return false;
     }
@@ -182,8 +192,9 @@ fn link_free_options(arguments: &[String]) -> Option<bool> {
 }
 
 /// Without `-d`, `ls -l` lists the entries of a matched directory that is not
-/// a link. A directory another user plants holds only what that user wrote,
-/// so only a match that is there now needs the listing screen.
+/// a link. The pattern check above keeps a later name from selecting a
+/// directory the listing screen refuses; a directory that is there now still
+/// has to pass that screen.
 fn matches_list_safely(base: &Path, pattern: &str, context: super::super::PathContext<'_>) -> bool {
     let Ok(entries) = std::fs::read_dir(base) else {
         return false;
