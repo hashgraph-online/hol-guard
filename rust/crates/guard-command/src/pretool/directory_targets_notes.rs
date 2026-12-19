@@ -37,10 +37,21 @@ pub(crate) fn verified_home_directory_target(
         {
             return None;
         }
+        // A `;` or `||` can run the later read in the original directory
+        // when the `cd` fails. This fallback proves the read only in the
+        // entered folder, so it covers a chain that runs there or not at all.
+        if !success_only_chain(model) {
+            return None;
+        }
         let directory = if let Some((directory, home)) = own_directory(value, context) {
             // `~/.claude/projects/<project>` itself holds session transcripts.
             // A folder beside the notes, such as `logs`, is not that folder.
             if claude_project_folder(&directory, &home) {
+                return None;
+            }
+            // The shell enters whatever this path names when the command
+            // runs. Only the home folder's owner may be able to replace it.
+            if !owner_only_below_home(&directory, &home) {
                 return None;
             }
             directory
@@ -87,14 +98,14 @@ fn names_hidden_entry(step: &CommandSegmentV1) -> bool {
     })
 }
 
-/// Whether a later operand resolves to a hidden entry the spelling did not
-/// name, or to a path outside the entered folder. A missing name is left to
-/// the read proof: there is no file yet for a link to redirect.
+/// Whether a later file operand resolves to a hidden entry the spelling did
+/// not name, or to a path outside the entered folder. A missing name is left
+/// to the read proof: there is no file yet for a link to redirect.
 fn resolves_outside_visible_names(directory: &Path, step: &CommandSegmentV1) -> bool {
-    step.arguments.iter().any(|word| {
-        if word.starts_with('-') || word.is_empty() {
-            return false;
-        }
+    // Compare in the spelling `canonicalize` returns. On Windows that is the
+    // `\\?\` form, while the directory proof keeps the ordinary drive path.
+    let base = std::fs::canonicalize(directory).unwrap_or_else(|_| directory.to_path_buf());
+    file_operands(step).any(|word| {
         if word.contains(['*', '?', '[']) {
             return true;
         }
@@ -107,13 +118,95 @@ fn resolves_outside_visible_names(directory: &Path, step: &CommandSegmentV1) -> 
         let Ok(canonical) = std::fs::canonicalize(&joined) else {
             return false;
         };
-        let Ok(relative) = canonical.strip_prefix(directory) else {
+        let Ok(relative) = canonical.strip_prefix(&base) else {
             return true;
         };
         relative.components().any(|component| {
             matches!(component, Component::Normal(name) if name.to_string_lossy().starts_with('.'))
         })
     })
+}
+
+/// The words a later step opens as files. A `grep` that filters standard
+/// input opens none, and neither does `echo` or `pwd`. `sed` opens the words
+/// after its script. After `--`, a dash-prefixed word is a file.
+fn file_operands(step: &CommandSegmentV1) -> impl Iterator<Item = &str> {
+    let executable = step.executable.as_deref();
+    let opens_files = matches!(
+        executable,
+        Some("cat" | "head" | "tail" | "wc" | "ls" | "stat" | "sort" | "uniq" | "cut" | "sed")
+    );
+    let mut operands = Vec::new();
+    if opens_files {
+        let mut rest_are_files = false;
+        let mut skip_sed_script = executable == Some("sed");
+        for word in &step.arguments {
+            if !rest_are_files && word == "--" {
+                rest_are_files = true;
+                continue;
+            }
+            if !rest_are_files && word.starts_with('-') {
+                continue;
+            }
+            if skip_sed_script {
+                skip_sed_script = false;
+                continue;
+            }
+            operands.push(word.as_str());
+        }
+    }
+    operands.into_iter()
+}
+
+/// Whether every separator lets the later step run only when the `cd` and
+/// the steps before it succeeded.
+fn success_only_chain(model: &CanonicalCommandV1) -> bool {
+    model.segments.windows(2).all(|pair| {
+        let Some(length) = pair[1].span.start.checked_sub(pair[0].span.end) else {
+            return false;
+        };
+        let separator: String = model
+            .normalized_text
+            .chars()
+            .skip(pair[0].span.end)
+            .take(length)
+            .collect();
+        matches!(separator.trim(), "&&" | "|")
+    })
+}
+
+/// Whether the home folder and every folder from it down to `directory` are
+/// owned by the home folder's owner and not writable by anyone else.
+#[cfg(unix)]
+fn owner_only_below_home(directory: &Path, home: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(owner) = std::fs::metadata(home).ok().map(|home| home.uid()) else {
+        return false;
+    };
+    let owned = |folder: &Path| {
+        std::fs::metadata(folder).is_ok_and(|metadata| {
+            metadata.is_dir() && metadata.uid() == owner && metadata.mode() & 0o022 == 0
+        }) && std::fs::symlink_metadata(folder).is_ok_and(|entry| entry.uid() == owner)
+    };
+    let Ok(relative) = directory.strip_prefix(home) else {
+        return false;
+    };
+    let mut folder = home.to_path_buf();
+    owned(&folder)
+        && relative.components().all(|component| {
+            let Component::Normal(name) = component else {
+                return false;
+            };
+            folder.push(name);
+            owned(&folder)
+        })
+}
+
+/// Windows keeps no Unix mode bits. The ordinary-folder proof there still
+/// requires the operand's own canonical spelling.
+#[cfg(not(unix))]
+fn owner_only_below_home(_directory: &Path, _home: &Path) -> bool {
+    true
 }
 
 /// A step whose own proof names every path it opens, whatever folder it runs

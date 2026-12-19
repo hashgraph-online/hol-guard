@@ -117,6 +117,8 @@ fn listing_or_printing_after_entering_a_tool_folder_is_allowed() {
             "cd ~/.agents/skills/release-notes && sed -En '1,5p' SKILL.md",
             "cd ~/.agents/skills/release-notes && wc -l SKILL.md notes.md",
             "cd ~/.agents/skills/release-notes && cat SKILL.md | grep -n Rules | head -3",
+            "cd ~/.agents/skills/release-notes && cat SKILL.md | grep '[A-Z]'",
+            "cd ~/.agents/skills/release-notes && cat -- SKILL.md",
             "cd ~/.claude/skills/release-notes && head -20 SKILL.md",
             "cd ~/.claude/skills && ls",
             "cd ~/.claude && ls -la",
@@ -237,6 +239,7 @@ fn a_hidden_entry_keeps_its_review_behind_the_cd() {
         std::fs::write(folder.join(".private/notes.md"), "# Notes\n").unwrap();
         std::fs::write(folder.join("notes.md"), "# Notes\n").unwrap();
         std::os::unix::fs::symlink(folder.join(".private"), folder.join("public")).unwrap();
+        std::os::unix::fs::symlink(folder.join(".private/notes.md"), folder.join("-notes.md")).unwrap();
     }
     for harness in ["claude-code", "codex", "omp"] {
         for command in [
@@ -248,6 +251,8 @@ fn a_hidden_entry_keeps_its_review_behind_the_cd() {
             "cd ~/.workspace/app && cat public/notes.md",
             "cd ~/.workspace/app && ls public",
             "cd ~/.config/tool && cat public/notes.md",
+            "cd ~/.workspace/app && cat -- -notes.md",
+            "cd ~/.agents/skills/release-notes; cat SKILL.md",
         ] {
             assert_ne!(
                 action(&home, harness, command),
