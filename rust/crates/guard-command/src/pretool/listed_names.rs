@@ -307,12 +307,9 @@ impl Rewrite {
     fn names(&self, stage: &[&str]) -> bool {
         stage.iter().any(|word| {
             self.bindings.iter().any(|bound| {
-                // `printf -v "f[0]" …` sets `f` however it is quoted.
-                let target = word.strip_prefix("-v").unwrap_or(word);
-                let target: String = target
-                    .chars()
-                    .filter(|c| !matches!(c, '\'' | '"' | '\\'))
-                    .collect();
+                // `printf "-vf"` and `printf -v "f[0]"` set `f` too.
+                let plain = plain(word);
+                let target = plain.strip_prefix("-v").unwrap_or(&plain);
                 target.split('[').next() == Some(bound.name.as_str())
             })
         })
@@ -480,11 +477,21 @@ fn unquoted_redirect(word: &str) -> bool {
 /// `ls` act on the working directory instead, which `xargs` would hide.
 fn reads_standard_input(words: &[&str]) -> bool {
     const READERS: &[&str] = &["cat", "head", "tail", "wc", "grep", "sort", "uniq", "nl"];
-    let recursive = |word: &&str| match word.strip_prefix("--") {
-        Some(long) => long.starts_with('r') || long.starts_with('d'),
-        None => word.starts_with('-') && word.contains(['r', 'R', 'd']),
+    let recursive = |word: &&str| {
+        let word = plain(word);
+        match word.strip_prefix("--") {
+            Some(long) => long.starts_with('r') || long.starts_with('d'),
+            None => word.starts_with('-') && word.contains(['r', 'R', 'd']),
+        }
     };
     words.first().is_some_and(|head| READERS.contains(head)) && !words.iter().any(recursive)
+}
+
+/// `word` without its quotes and backslashes, as the command reads it.
+fn plain(word: &str) -> String {
+    word.chars()
+        .filter(|c| !matches!(c, '\'' | '"' | '\\'))
+        .collect()
 }
 
 #[cfg(test)]

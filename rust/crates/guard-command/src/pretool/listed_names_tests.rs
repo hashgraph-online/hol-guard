@@ -114,9 +114,14 @@ fn a_use_outside_the_grammar_is_not_rewritten() {
         "for f in $(ls src); do printf -v f %s /etc/passwd; cat \"$f\"; done",
         "f=$(ls src | head -1); printf -v \"f\" %s /etc/passwd; cat \"$f\"",
         "f=$(ls src | head -1); printf -v 'f[0]' %s /etc/passwd; cat \"$f\"",
+        "f=$(ls src | head -1); printf \"-vf\" %s /etc/passwd; cat \"$f\"",
+        "f=$(ls src | head -1); printf '-v'f %s /etc/passwd; cat \"$f\"",
         // Without a file `grep -r` and `ls` ignore standard input.
         "for f in $(ls docs); do grep -rn needle < \"$f\"; done",
         "for f in $(ls docs); do grep -n -d recurse needle < \"$f\"; done",
+        "for f in $(ls docs); do grep '-r' needle < \"$f\"; done",
+        "for f in $(ls docs); do grep \"--recursive\" needle < \"$f\"; done",
+        "for f in $(ls docs); do grep \\-r needle < \"$f\"; done",
         "for f in $(ls docs); do ls < \"$f\"; done",
         // A loop's empty `IFS` does not cover another one.
         "echo 'while IFS= read '; IFS=/; for f in $(ls src); do cat \"$f\"; done",
