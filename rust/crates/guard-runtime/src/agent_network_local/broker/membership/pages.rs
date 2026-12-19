@@ -18,27 +18,34 @@ pub(super) fn fetch(
     grant: &PairedGrant,
     lane: InboxLane,
     preview: bool,
-) -> Result<Inbox, (u16, Value)> {
+    consume: impl FnOnce(Inbox) -> Reply,
+) -> Reply {
     let key = Position {
         grant: grant.grant_id.clone(),
         lane,
         preview,
     };
     let token = grant.token.as_str();
-    scan(&POSITIONS, key, |after| {
-        let operation = match lane {
-            InboxLane::Membership => BrokerOperation::MembershipInbox { token, after },
-            InboxLane::Context => BrokerOperation::ContextInbox { token, after },
-        };
-        read_inbox(&exchange(home, operation, &Value::Null)?)
-    })
+    scan_with(
+        &POSITIONS,
+        key,
+        |after| {
+            let operation = match lane {
+                InboxLane::Membership => BrokerOperation::MembershipInbox { token, after },
+                InboxLane::Context => BrokerOperation::ContextInbox { token, after },
+            };
+            read_inbox(&exchange(home, operation, &Value::Null)?)
+        },
+        consume,
+    )
 }
 
-fn scan(
+fn scan_with<T>(
     positions: &Positions,
     key: Position,
     get: impl FnOnce(Option<&str>) -> Result<Inbox, (u16, Value)>,
-) -> Result<Inbox, (u16, Value)> {
+    consume: impl FnOnce(Inbox) -> Result<T, (u16, Value)>,
+) -> Result<T, (u16, Value)> {
     let lock = || {
         positions
             .lock()
@@ -64,6 +71,13 @@ fn scan(
         .last()
         .filter(|_| full && !invalid)
         .map(|item| item.message_id.clone());
+    // Fatal apply or acknowledgment errors must retry from the same position.
+    // Ordinary deferrals complete successfully and let later messages through.
+    let result = if invalid {
+        Err((502, json!({"error":"broker_membership_inbox_invalid"})))
+    } else {
+        Ok(consume(page)?)
+    };
     let mut saved = lock();
     if saved.iter().find(|(k, _)| *k == key).map(|(_, id)| id) == start.as_ref() {
         saved.retain(|(k, _)| *k != key);
@@ -75,15 +89,20 @@ fn scan(
             saved.push((key, id));
         }
     }
-    if invalid {
-        return Err((502, json!({"error":"broker_membership_inbox_invalid"})));
-    }
-    Ok(page)
+    result
 }
 
 #[cfg(test)]
 mod checks {
     use super::*;
+
+    fn scan(
+        positions: &Positions,
+        key: Position,
+        get: impl FnOnce(Option<&str>) -> Result<Inbox, (u16, Value)>,
+    ) -> Result<Inbox, (u16, Value)> {
+        scan_with(positions, key, get, Ok)
+    }
 
     fn key(grant: &str, lane: InboxLane, preview: bool) -> Position {
         Position {
@@ -141,6 +160,20 @@ mod checks {
             Ok(page(8..9))
         })
         .unwrap();
+        let failure = scan_with(
+            &saved,
+            worker(),
+            |_| Ok(page(8..16)),
+            |inbox| {
+                process_batch(
+                    inbox,
+                    InboxLane::Membership,
+                    |_| (503, Value::Null),
+                    |_, _| panic!("aborted batches cannot acknowledge the failed item"),
+                )
+            },
+        );
+        assert_eq!(failure, Err((503, Value::Null)));
         let second = scan(&saved, worker(), |after| {
             assert_eq!(after, Some("00000000-0000-4000-8000-000000000007"));
             Ok(page(8..9))

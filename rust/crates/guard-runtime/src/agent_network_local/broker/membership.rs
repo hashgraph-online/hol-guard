@@ -170,22 +170,23 @@ fn preview(home: &Path, body: &Value) -> Reply {
         load(home)
     };
     let grant = current(&read_state())?;
-    let inbox = pages::fetch(home, &grant, InboxLane::Membership, true)?;
-    gate(home)?;
-    let state = read_state();
-    if current(&state)?.grant_id != grant.grant_id {
-        return Err((409, json!({"error":"network_membership_route_changed"})));
-    }
-    let member = crate::agent_network_local::mls_lifecycle::pending_member(&state)?;
-    let device = &state.device_key_id;
-    let invite = inbox
-        .items
-        .iter()
-        .filter(|item| item.message_id == item.envelope.message_id && is_uuid(&item.message_id))
-        .find_map(|item| {
-            direct_invite::preview(&member, device, &request, address, &item.envelope)
-        });
-    Ok(json!({"invite":invite, "more":inbox.items.len() == MEMBERSHIP_INBOX_LIMIT}))
+    pages::fetch(home, &grant, InboxLane::Membership, true, |inbox| {
+        gate(home)?;
+        let state = read_state();
+        if current(&state)?.grant_id != grant.grant_id {
+            return Err((409, json!({"error":"network_membership_route_changed"})));
+        }
+        let member = crate::agent_network_local::mls_lifecycle::pending_member(&state)?;
+        let device = &state.device_key_id;
+        let invite = inbox
+            .items
+            .iter()
+            .filter(|item| item.message_id == item.envelope.message_id && is_uuid(&item.message_id))
+            .find_map(|item| {
+                direct_invite::preview(&member, device, &request, address, &item.envelope)
+            });
+        Ok(json!({"invite":invite, "more":inbox.items.len() == MEMBERSHIP_INBOX_LIMIT}))
+    })
 }
 
 pub(crate) fn preview_invite(home: &Path, body: &Value) -> (u16, Value) {
@@ -235,7 +236,7 @@ pub(super) fn poll(home: &Path, body: &Value, lane: InboxLane) -> Reply {
     gate(home)?;
     let grant = load_grant(home, body)?;
     let token = &grant.token;
-    let outcome = pages::fetch(home, &grant, lane, false).and_then(|inbox| {
+    let outcome = pages::fetch(home, &grant, lane, false, |inbox| {
         process_batch(
             inbox,
             lane,
