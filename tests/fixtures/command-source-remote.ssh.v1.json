@@ -3508,6 +3508,45 @@
       "rule_id": "command.remote.ssh.credential-forwarding"
     },
     {
+      "command": "ssh -o SendEnv='*' web-1 true -O",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_credential_send_environment_trailing_control_word",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh web-1 true -O",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_execution_trailing_control_word",
+      "rule_id": "command.remote.ssh.execution"
+    },
+    {
+      "command": "ssh -M -S /tmp/example-ctl web-1 sleep 60 -O",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_execution_master_trailing_control_word",
+      "rule_id": "command.remote.ssh.execution"
+    },
+    {
       "command": "ssh -G web-1",
       "disabled_permissions": [],
       "enabled_extensions": [
@@ -3802,6 +3841,17 @@
       "expected_action": "review",
       "expected_effective_segments": [],
       "id": "ssh_safe_control_exit_with_environment",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh -S /tmp/example-ctl -o SendEnv=EXAMPLE_TOKEN web-1 -O exit",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_control_exit_after_destination",
       "rule_id": "command.remote.ssh.credential-forwarding"
     },
     {

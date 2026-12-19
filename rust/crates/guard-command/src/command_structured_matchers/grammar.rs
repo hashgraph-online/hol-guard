@@ -178,6 +178,50 @@ pub(super) fn split_option_setting(value: &str) -> Result<(String, String), &'st
     Ok((lowercase(key)?, lowercase(setting)?))
 }
 
+/// Flags in the option region of an OpenSSH-style command line: everything
+/// before the second operand. The client parses options before the
+/// destination and again right after it, then stops at the first word of
+/// the remote command, so a flag inside that command never changes what the
+/// client does.
+pub(super) fn leading_option_flags(
+    arguments: &[String],
+    options_with_values: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    let mut operands = 0;
+    let mut index = 0;
+    let mut end = arguments.len();
+    while index < arguments.len() {
+        let argument = &arguments[index];
+        if argument == "--" {
+            end = index;
+            break;
+        }
+        if !argument.starts_with('-') || argument == "-" {
+            operands += 1;
+            if operands == 2 {
+                end = index;
+                break;
+            }
+            index += 1;
+            continue;
+        }
+        let option_name = argument.split('=').next().unwrap_or("");
+        let mut takes_next = options_with_values.contains(option_name) && !argument.contains('=');
+        if !takes_next && !argument.starts_with("--") {
+            // A short-option cluster consumes the next word only when its
+            // last value-taking option is also its final character.
+            for (offset, character) in argument.char_indices().skip(1) {
+                if options_with_values.contains(&format!("-{character}")) {
+                    takes_next = offset + character.len_utf8() == argument.len();
+                    break;
+                }
+            }
+        }
+        index += if takes_next { 2 } else { 1 };
+    }
+    present_flags(&arguments[..end.min(arguments.len())], options_with_values)
+}
+
 pub(crate) fn present_flags(
     arguments: &[String],
     options_with_values: &BTreeSet<String>,
