@@ -291,7 +291,8 @@ fn the_selected_vault_provisions_cold_evidence_state() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().canonicalize().unwrap();
     std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(state_directory(&home).is_none());
+    let state_directory = || super::state_directory(&home, Instant::now() + WRITER_TIMEOUT);
+    assert!(state_directory().is_none());
     assert!(!home.join("native-runtime").exists());
 
     let master = [7; 32];
@@ -302,13 +303,13 @@ fn the_selected_vault_provisions_cold_evidence_state() {
         .unwrap();
     #[cfg(target_os = "linux")]
     {
-        assert!(state_directory(&home).is_none());
+        assert!(state_directory().is_none());
         vault
             .set_secret(&format!("hol-guard:fallback-preferred:{key_ref}"), "1")
             .unwrap();
     }
 
-    let state = state_directory(&home).unwrap();
+    let state = state_directory().unwrap();
     assert_eq!(state, home.join("native-runtime"));
     assert_eq!(
         provision_verifier_key(&state, &master).unwrap(),
@@ -317,11 +318,33 @@ fn the_selected_vault_provisions_cold_evidence_state() {
 
     // A transient publication failure can leave the private directory empty.
     std::fs::remove_file(state.join(VERIFIER_KEY_FILE_NAME)).unwrap();
-    assert_eq!(state_directory(&home), Some(state.clone()));
+    assert_eq!(state_directory(), Some(state.clone()));
     assert_eq!(
         provision_verifier_key(&state, &master).unwrap(),
         VerifierKeyProvision::Verified
     );
+}
+
+#[test]
+fn stalled_provisioning_releases_the_submitter_and_keeps_the_home_lease() {
+    let home = tempfile::tempdir().unwrap();
+    let (started, starting) = mpsc::channel();
+    let (resume, blocked) = mpsc::channel();
+    let answer = provision_before(
+        home.path(),
+        Instant::now() + Duration::from_millis(100),
+        move |_| {
+            started.send(()).unwrap();
+            blocked.recv_timeout(WRITER_TIMEOUT).is_ok()
+        },
+    );
+    assert_eq!(answer, None);
+    starting.recv_timeout(WRITER_TIMEOUT).unwrap();
+    assert_eq!(
+        provision_before(home.path(), Instant::now() + WRITER_TIMEOUT, |_| true),
+        None
+    );
+    resume.send(()).unwrap();
 }
 
 #[cfg(unix)]
@@ -332,5 +355,5 @@ fn state_cannot_redirect_startup_to_another_home() {
     let other_state = other_home.path().join("native-runtime");
     std::fs::create_dir(&other_state).unwrap();
     std::os::unix::fs::symlink(&other_state, home.path().join("native-runtime")).unwrap();
-    assert!(state_directory(home.path()).is_none());
+    assert!(state_directory(home.path(), Instant::now() + WRITER_TIMEOUT).is_none());
 }

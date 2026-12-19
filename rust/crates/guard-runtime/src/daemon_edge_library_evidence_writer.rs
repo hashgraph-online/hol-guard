@@ -1,6 +1,6 @@
 //! Submit settled daemon evidence to the native resident.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,6 +24,28 @@ use crate::sqlite_store_probe::start_evidence_store_recovery;
 const WRITER_TIMEOUT: Duration = Duration::from_secs(5);
 static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 static RECOVERIES: LazyLock<Mutex<HashMap<String, Recovery>>> = LazyLock::new(Mutex::default);
+static PROVISIONING_HOMES: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
+struct ProvisioningLease(PathBuf);
+
+impl ProvisioningLease {
+    fn acquire(home: &Path) -> Option<Self> {
+        PROVISIONING_HOMES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(home.to_owned())
+            .then(|| Self(home.to_owned()))
+    }
+}
+
+impl Drop for ProvisioningLease {
+    fn drop(&mut self) {
+        PROVISIONING_HOMES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.0);
+    }
+}
 
 #[derive(Clone, PartialEq, Eq)]
 struct RecoveryScope {
@@ -190,7 +212,7 @@ impl Writer {
             return split_post_tool(call).map_or(Outcome::Forward, Outcome::Split);
         }
         let deadline = Instant::now() + WRITER_TIMEOUT;
-        let Some(state) = state_directory(Path::new(&self.guard_home)) else {
+        let Some(state) = state_directory(Path::new(&self.guard_home), deadline) else {
             return Outcome::Forward;
         };
         let Ok(digest) = request_digest_with_limit(&request, MAX_REQUEST_BYTES) else {
@@ -223,7 +245,7 @@ impl Writer {
     }
 }
 
-fn state_directory(home: &Path) -> Option<PathBuf> {
+fn state_directory(home: &Path, deadline: Instant) -> Option<PathBuf> {
     let home = home.canonicalize().ok()?;
     let state = home.join("native-runtime");
     let existing = match state.symlink_metadata() {
@@ -241,10 +263,39 @@ fn state_directory(home: &Path) -> Option<PathBuf> {
     }
     // A prior attempt may have created the directory before publishing the
     // verifier. Retry from the selected vault without replacing any key.
-    let provisioned = existing_vault_material(&home)
-        .is_some_and(|material| provision_verifier_key(&state, &material.raw_key).is_ok());
+    let state_to_provision = state.clone();
+    let provisioned = provision_before(&home, deadline, move |home| {
+        existing_vault_material(home).is_some_and(|material| {
+            provision_verifier_key(&state_to_provision, &material.raw_key).is_ok()
+        })
+    })?;
     // An existing directory may still have a live resident that can answer.
     (provisioned || existing).then_some(state)
+}
+
+fn provision_before(
+    home: &Path,
+    deadline: Instant,
+    provision: impl FnOnce(&Path) -> bool + Send + 'static,
+) -> Option<bool> {
+    if Instant::now() >= deadline {
+        return None;
+    }
+    // A storage flush can outlive the submission. Keep the lease in the
+    // worker so subsequent submissions can fall back without queuing more work.
+    let lease = ProvisioningLease::acquire(home)?;
+    let (sender, receiver) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("guard-evidence-provision".to_owned())
+        .spawn(move || {
+            let result = provision(&lease.0);
+            drop(lease);
+            let _ = sender.send(result);
+        })
+        .ok()?;
+    receiver
+        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .ok()
 }
 
 fn effect(call: &[u8]) -> Option<Value> {
