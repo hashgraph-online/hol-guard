@@ -269,13 +269,15 @@ fn an_output_folder_holding_anything_else_keeps_its_review() {
     );
     std::fs::create_dir_all(tmp.join("linked/tool-outputs")).unwrap();
     std::os::unix::fs::symlink(&other, tmp.join("linked/tool-outputs").join(session)).unwrap();
-    let braced = tmp.join("{safe,linked}/tool-outputs").join(session);
-    // The literal folder holds this session's output, so the check sees an
+    // Each literal folder holds this session's output, so the check sees an
     // own folder while the shell searches the expanded roots.
-    write_output(&braced, "b02h3bvjq.output");
-    for payload in folder_searches(&braced) {
-        let result = fixture.evaluate("qoder", payload.clone(), Some(OWN_SESSION));
-        assert!(!allowed(&result), "{payload}");
+    for spelled in ["{safe,linked}", "`echo linked`", "$(echo linked)", "link?d"] {
+        let literal = tmp.join(spelled).join("tool-outputs").join(session);
+        write_output(&literal, "b02h3bvjq.output");
+        for payload in folder_searches(&literal) {
+            let result = fixture.evaluate("qoder", payload.clone(), Some(OWN_SESSION));
+            assert!(!allowed(&result), "{payload}");
+        }
     }
     // A link spelled as the session's folder points somewhere else.
     let fixture = Fixture::new("linked-folder");
