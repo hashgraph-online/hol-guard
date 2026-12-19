@@ -249,15 +249,16 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         # fresh probe for this read without caching it for future timeouts.
         observed = _workspace_overlay_readiness(publisher, candidate, probe_deadline)
         with publisher._condition:
-            readiness = _readiness_or_last_proven(publisher, candidate, observed)
-            if candidate not in publisher._workspace_paths or (
-                candidate in publisher._pending_workspace_paths
-                and (
-                    candidate not in publisher._deferred_workspace_paths
-                    or not publisher._covered_by_ack_locked(candidate, readiness)
-                )
-            ):
+            if candidate not in publisher._workspace_paths:
                 return None
+            if candidate in publisher._pending_workspace_paths:
+                if candidate not in publisher._deferred_workspace_paths:
+                    return None
+                readiness = _readiness_or_last_proven(publisher, candidate, observed)
+                if not publisher._covered_by_ack_locked(candidate, readiness):
+                    if observed is not None:
+                        self._queue_deferred_workspace_publish(candidate)
+                    return None
             return publisher.current_snapshot_binding(readiness_workspace=proof_workspace)
 
     def workspace_admissible_without_overlay(self, workspace: Path | None, *, deadline: float | None = None) -> bool:

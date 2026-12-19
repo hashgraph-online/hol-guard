@@ -149,8 +149,9 @@ def test_direct_binding_rechecks_coverage_before_the_first_overlay_sample(
         publisher.close()
 
 
-def test_direct_binding_uses_proof_committed_during_an_unanswered_probe(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("overlay_added", [False, True])
+def test_direct_binding_rechecks_proof_committed_during_a_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, overlay_added: bool
 ) -> None:
     publisher, _resident, existing = _published(tmp_path, monkeypatch)
     workspace = existing / "candidate"
@@ -164,6 +165,9 @@ def test_direct_binding_uses_proof_committed_during_an_unanswered_probe(
             return _COVERAGE_BASES
         overlapping = True
         assert publisher.workspace_admissible_without_overlay(workspace)
+        if overlay_added:
+            _overlay(workspace)
+            return frozenset()
         return None
 
     monkeypatch.setattr(readiness, "_workspace_overlay_readiness", probe)
@@ -172,8 +176,10 @@ def test_direct_binding_uses_proof_committed_during_an_unanswered_probe(
         publisher._input_fingerprint = publisher._current_input_fingerprint()
         assert publisher.current_covered_workspace_binding(workspace) is None
         binding = publisher.current_covered_workspace_binding(workspace, probe_deadline=time.monotonic() + 1.0)
-        assert binding is not None
-        assert binding == publisher.current_snapshot_binding()
+        expected = None if overlay_added else publisher.current_snapshot_binding()
+        assert binding == expected
+        assert publisher.current_covered_workspace_binding(workspace) == expected
+        assert (workspace in publisher._deferred_workspace_paths) is not overlay_added
     finally:
         publisher.close()
 
