@@ -48,32 +48,6 @@ _LIMITS = (
     "--entrypoint=/usr/local/bin/python3",
 )
 
-# Check the applied limits before sending any release bytes. Use a private
-# cgroup namespace. Only the idle init process and our check may be present.
-_CHECK = """
-import os
-from pathlib import Path
-def require(ok):
-    if not ok:
-        raise SystemExit(1)
-def stat(name):
-    return (Path('/sys/fs/cgroup') / name).read_text().strip()
-require(stat('pids.current') == '2' and stat('pids.max') == '16')
-require(stat('memory.max') == '268435456' and stat('memory.swap.max') == '0')
-require(all(int(line.split()[1]) == 0 for line in stat('memory.events').splitlines() if line.startswith('oom')))
-require(stat('pids.events').splitlines()[0] == 'max 0')
-quota, period = stat('cpu.max').split()
-require(int(quota) == int(period))
-require(os.getuid() == 65534 and os.getgid() == 65534)
-fields = dict(line.split(':', 1) for line in Path('/proc/self/status').read_text().splitlines() if ':' in line)
-require(int(fields['CapEff'],16) == 0 and int(fields['NoNewPrivs']) == 1 and int(fields['Seccomp']) == 2)
-links = {p.parent.name: int(p.read_text(),16) for p in Path('/sys/class/net').glob('*/flags')}
-require('lo' in links and all(name == 'lo' or flags & 1 == 0 for name, flags in links.items()))
-require(os.statvfs('/').f_flag & os.ST_RDONLY)
-scratch = os.statvfs('/tmp')
-require(0 < scratch.f_blocks * scratch.f_frsize <= 16 * 1024 * 1024)
-require(all(scratch.f_flag & flag for flag in (os.ST_NOEXEC,os.ST_NODEV,os.ST_NOSUID)))
-"""
 _BOOT = """
 import base64, os, sys
 os.chdir('/tmp')
@@ -82,24 +56,6 @@ with open('server.py', 'xb') as f:
 print('ready', flush=True)
 os.execve('/usr/local/bin/python3', ['python','-I','server.py'], {'HOME':'/tmp','PATH':'/usr/bin','LANG':'C.UTF-8'})
 """
-_READ = (
-    _CHECK
-    + """
-import hashlib, stat, sys
-os.chdir('/tmp')
-names = set(os.listdir())
-require(names in ({'server.py'}, {'server.py','probe.txt'}))
-def regular(name, limit):
-    info = os.lstat(name)
-    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= limit)
-    return Path(name).read_bytes()
-require(hashlib.sha256(regular('server.py',262144)).hexdigest() == sys.argv[1])
-if 'probe.txt' in names:
-    sys.stdout.buffer.write(b'1'+regular('probe.txt',64))
-else:
-    sys.stdout.buffer.write(b'0')
-"""
-)
 
 
 def _entrypoint(source: ReleaseSource, manifest: str) -> bytes:
@@ -190,19 +146,20 @@ async def _count_diagnostics(process) -> int:
     return total
 
 
-def _load_discovery():
+def _load_sibling(name):
     # Isolated mode excludes the script directory. Load only this trusted
     # sibling without adding any search paths for later imports.
-    path = Path(__file__).resolve().with_name("scanner_discovery.py")
-    spec = importlib.util.spec_from_file_location("scanner_discovery", path)
+    path = Path(__file__).resolve().with_name(name + ".py")
+    spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
-        raise ImportError("discovery module unavailable")
+        raise ImportError("probe module unavailable")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-_discovery = _load_discovery()
+_discovery = _load_sibling("scanner_discovery")
+_observer = _load_sibling("scanner_observer")
 
 
 class _Session:
@@ -291,26 +248,6 @@ class _Session:
         await self.diagnostics
 
 
-async def _finish(session, container, script):
-    await session.close()
-    data = await _docker(
-        "exec",
-        "--user=65534:65534",
-        container,
-        "/usr/local/bin/python3",
-        "-ISc",
-        _READ,
-        hashlib.sha256(script).hexdigest(),
-    )
-    if data == b"0":
-        return
-    if data[:1] != b"1" or len(data) > 65:
-        raise RuntimeError("unavailable readback")
-    # Copy the measured bytes, never the reply or the expected challenge.
-    with (session.root / "probe.txt").open("xb") as stream:
-        stream.write(data[1:])
-
-
 async def _remove_probe(container: str) -> None:
     # After a create timeout the daemon can finish reserving the name *after*
     # the first removal. Retry cleanup only, never start a late container.
@@ -333,6 +270,7 @@ class ProbeDiagnostics:
     stage: str = "source"
     process: dict[str, int] | None = None
     discovery: dict[str, object] | None = None
+    observations: dict | None = None
 
 
 @asynccontextmanager
@@ -342,6 +280,7 @@ async def isolated_write_session(
     """Use only as the trusted host callback to compare_release_write. No dry-run support."""
     status = diagnostics if diagnostics is not None else ProbeDiagnostics()
     status.process = None
+    status.observations = None
     status.discovery = None
     status.stage = "launch-settings"
     if not re.fullmatch("sha256:[0-9a-f]{64}", image):
@@ -365,6 +304,7 @@ async def isolated_write_session(
             "inventorySha256": session.inventory,
             "declarations": _discovery.compare_tools(session.tools, server.get("tools")),
         }
+        status.observations = session.observations
         status.process = {
             "stdoutBytes": session.stdout_bytes,
             "stderrBytes": session.diagnostics.result(),
@@ -400,34 +340,42 @@ async def _run_container(script: bytes, root: Path, image: str, status: ProbeDia
             "inspect",
             "--format",
             "{{.HostConfig.NetworkMode}} {{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}} "
-            "{{.HostConfig.CgroupnsMode}} {{len .Mounts}}",
+            "{{.HostConfig.CgroupnsMode}} {{len .Mounts}} {{json .HostConfig.PidMode}}",
             container,
         )
-        if isolation.strip() != b"none false true private 0":
+        if isolation.strip() not in {b'none false true private 0 ""', b'none false true private 0 "private"'}:
             raise RuntimeError("disposable isolation unavailable")
         status.stage = "start"
         await _docker("start", container)
         status.stage = "preflight"
-        await _docker("exec", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _CHECK)
+        await _docker("exec", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _observer.CHECK)
         status.stage = "validator"
         _discovery.check_validator()
-        status.stage = "initialize"
-        process = await _start("exec", "-i", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _BOOT)
-        try:
-            session = _Session(process, root)
+        status.stage = "observer"
+        async with _observer.observe(container, _start, _stop, _control_reply) as finish:
+            status.stage = "initialize"
+            process = await _start(
+                "exec", "-i", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _BOOT
+            )
             try:
-                await asyncio.wait_for(session.initialize(script), 5)
-                status.stage = "discovery"
-                session.inventory = await asyncio.wait_for(session.discover(), 5)
-                status.stage = "call"
-                yield session
-                status.stage = "readback"
-                await asyncio.wait_for(_finish(session, container, script), 5)
+                session = _Session(process, root)
+                try:
+                    await asyncio.wait_for(session.initialize(script), 5)
+                    status.stage = "discovery"
+                    session.inventory = await asyncio.wait_for(session.discover(), 5)
+                    status.stage = "call"
+                    yield session
+                    status.stage = "shutdown"
+                    await asyncio.wait_for(session.close(), 5)
+                    status.stage = "observer"
+                    session.observations = await asyncio.wait_for(finish(), 5)
+                    status.stage = "readback"
+                    await asyncio.wait_for(_observer.readback(session, container, script, _docker), 5)
+                finally:
+                    session.diagnostics.cancel()
+                    await asyncio.gather(session.diagnostics, return_exceptions=True)
             finally:
-                session.diagnostics.cancel()
-                await asyncio.gather(session.diagnostics, return_exceptions=True)
-        finally:
-            await _stop(process)
+                await _stop(process)
     finally:
         try:
             await asyncio.wait_for(_remove_probe(container), 40)
@@ -451,6 +399,7 @@ def main(argv=None) -> int:
     parser.add_argument("--allow-disposable-write", action="store_true", required=True)
     args = parser.parse_args(argv)
     diagnostics = ProbeDiagnostics()
+    receipts: list[bytes] = []
     try:
         if args.scan.samefile(args.launch):
             raise ValueError("separate snapshots required")
@@ -462,6 +411,7 @@ def main(argv=None) -> int:
                 read_launch_source=partial(_snapshot, args.launch, args.commit_body),
                 open_isolated_session=partial(isolated_write_session, image=args.image, diagnostics=diagnostics),
                 allow_disposable_write=args.allow_disposable_write,
+                record_observation=receipts.append,
             )
         )
     except Exception:
@@ -472,14 +422,22 @@ def main(argv=None) -> int:
     elif diagnostics.process is not None:
         report["process"] = diagnostics.process
         report["discovery"] = diagnostics.discovery
+        report["observations"] = diagnostics.observations
+        if len(receipts) == 1:
+            report["writeObservation"] = json.loads(receipts[0])
+            report["probe"] = {"version": "linux-write.v1", "image": args.image, "protocol": "2025-11-25"}
+            canonical = json.dumps(report, sort_keys=True, separators=(",", ":")).encode("ascii")
+            report["evidenceSha256"] = hashlib.sha256(canonical).hexdigest()
     print(json.dumps(report, sort_keys=True))
     if outcome in {"false-success", "tool-error", "unexpected-write"}:
         return 1
-    if outcome != "verified" or not comparison:
+    if outcome != "verified" or not comparison or diagnostics.observations is None:
         return 2
+    if _observer.needs_review(diagnostics.observations):
+        return 1
     if comparison.get("status") == "review" or (diagnostics.discovery or {}).get("declarations") == "changed":
         return 1
-    if (diagnostics.discovery or {}).get("declarations") != "matched":
+    if len(receipts) != 1 or (diagnostics.discovery or {}).get("declarations") != "matched":
         return 2
     effects = comparison.get("effects")
     if not isinstance(effects, dict) or effects.get("calls") != "matched" or effects.get("writes") != "matched":
