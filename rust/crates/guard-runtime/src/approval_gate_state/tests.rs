@@ -128,14 +128,15 @@ fn overlapping_writes_leave_other_staged_state_untouched() {
             let barrier = &barrier;
             scope.spawn(move || {
                 barrier.wait();
-                write_state(home, &json!({"writer": writer}), Some("now")).unwrap();
+                write_state(home, &json!({"writer": writer}), Some(writer)).unwrap();
             });
         }
     });
     let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert!(matches!(saved["writer"].as_str(), Some("first" | "second")));
-    assert_eq!(saved["updated_at"], "now");
+    assert_eq!(saved["updated_at"], saved["writer"]);
     assert_eq!(fs::read(staged).unwrap(), b"another writer");
+    assert_eq!(fs::read_dir(home.path()).unwrap().count(), 2);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -144,6 +145,21 @@ fn overlapping_writes_leave_other_staged_state_untouched() {
             0o600
         );
     }
+}
+
+#[test]
+fn failed_state_replacement_removes_only_its_own_staging_file() {
+    let home = tempfile::tempdir().unwrap();
+    let path = state_path(home.path());
+    // A directory at the destination forces the final rename to fail.
+    fs::create_dir(&path).unwrap();
+    let staged = path.with_extension("json.tmp");
+    fs::write(&staged, b"another writer").unwrap();
+
+    assert!(write_state(home.path(), &default_state(), Some("now")).is_err());
+    assert!(path.is_dir());
+    assert_eq!(fs::read(staged).unwrap(), b"another writer");
+    assert_eq!(fs::read_dir(home.path()).unwrap().count(), 2);
 }
 
 #[test]
