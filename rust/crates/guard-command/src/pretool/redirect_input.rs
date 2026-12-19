@@ -115,8 +115,10 @@ fn remove_null(chars: &[char], start: usize, out: &mut String, site: &InputSite)
         .count();
     let target: String = chars[index..index + length].iter().collect();
     let number = descriptor(out);
-    // A later here-document or here-string feeds the command after all.
+    // A later here-document or here-string feeds the command after all, and
+    // a line continuation can join a descriptor to the redirect.
     if later_heredoc(&chars[index + length..])
+        || chars.windows(2).any(|pair| pair == ['\\', '\n'])
         || !matches!(
             target.as_str(),
             "/dev/null" | "'/dev/null'" | "\"/dev/null\""
