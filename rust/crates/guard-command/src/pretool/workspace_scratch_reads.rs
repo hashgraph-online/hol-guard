@@ -1,3 +1,4 @@
+use std::io::Read;
 use std::path::{Component, Path};
 
 /// Scratch folder names a script or agent writes its own output into.
@@ -88,9 +89,22 @@ fn checkout_marker(directory: &Path) -> bool {
     if !metadata.is_file() || metadata.len() > 1024 {
         return false;
     }
-    let Ok(text) = std::fs::read_to_string(&marker) else {
+    // Open the same object the size check saw, and read no more than that
+    // bound. A replacement between the two pathname lookups could otherwise
+    // stall the hook or hand it a larger file.
+    let Ok(file) = crate::pretool::regular_file::open_regular(&marker) else {
         return false;
     };
+    let Ok(opened) = file.metadata() else {
+        return false;
+    };
+    if !opened.is_file() || opened.len() > 1024 {
+        return false;
+    }
+    let mut text = String::new();
+    if file.take(1025).read_to_string(&mut text).is_err() || text.len() > 1024 {
+        return false;
+    }
     let Some(target) = text.trim().strip_prefix("gitdir:") else {
         return false;
     };
