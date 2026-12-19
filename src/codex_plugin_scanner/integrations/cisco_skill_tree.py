@@ -22,10 +22,14 @@ def skill_directories(root: Path) -> set[str]:
                 raise ValueError("Unsafe skill directory")
         if any((directory / name).is_symlink() for name in files):
             raise ValueError("Unsafe skill file")
-        if "SKILL.md" in files:
-            if not stat.S_ISREG((directory / "SKILL.md").lstat().st_mode):
-                raise ValueError("Unsafe skill manifest")
-            expected.add(str(directory))
+        # Match the analyzer's filesystem lookup, including case-insensitive volumes.
+        try:
+            mode = (directory / "SKILL.md").lstat().st_mode
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(mode):
+            raise ValueError("Unsafe skill manifest")
+        expected.add(str(directory))
     return expected
 
 

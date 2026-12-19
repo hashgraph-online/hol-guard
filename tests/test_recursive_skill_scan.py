@@ -39,6 +39,12 @@ def test_installed_scanner_covers_nested_only(tmp_path):
     assert not report.skills_skipped and not report.analyzer_gaps
 
 
+def test_manifest_case_follows_the_filesystem(tmp_path):
+    (tmp_path / "skill.md").touch()
+    expected = {str(tmp_path)} if (tmp_path / "SKILL.md").is_file() else set()
+    assert skill_directories(tmp_path) == expected
+
+
 def test_link_failure_is_visible_in_auto_mode(tmp_path):
     pytest.importorskip("skill_scanner")
     root = tmp_path / "weather"
