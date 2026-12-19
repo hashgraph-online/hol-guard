@@ -31,7 +31,7 @@
 //! Watch is proven only while the bridge clock is before it.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use guard_policy_snapshot::{integrity_mac, verifier_key_id, PolicySnapshotV3};
@@ -39,7 +39,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::daemon_policy_authority::hmac_sha256_raw;
-use crate::policy_store::{read_private_file, read_verifier_key};
+use crate::policy_store::{persist_private_bytes, read_private_file, read_verifier_key};
 
 const STATE_DIRECTORY: &str = "native-runtime";
 const AUTHORITY_FILE_NAME: &str = "policy-snapshot-v3.json";
@@ -51,14 +51,15 @@ const SIDECAR_SCHEMA: &str = "guard-harness-postures.v2";
 const SIDECAR_DOMAIN: &[u8] = b"hol-guard/harness-postures/v2\0";
 const SIDECAR_MAX_BYTES: u64 = 16 * 1024;
 pub(crate) const ACKED_BINDING_COMMAND: &str = "policy-snapshot-acked-binding";
-#[cfg(not(windows))]
 pub(crate) const ACKED_BINDING_FEATURE: &str = "native-policy-snapshot-acked-binding-v1";
+pub(crate) const POSTURE_COMMIT_COMMAND: &str = "policy-snapshot-commit-postures";
+pub(crate) const POSTURE_COMMIT_FEATURE: &str = "native-policy-snapshot-commit-postures-v1";
 const POSTURES: [&str; 3] = ["protected", "extra_careful", "watch"];
 const WATCH: &str = "watch";
 const OBSERVE_MODE: &str = "observe";
 
 /// `harness-postures-v1.json` as `write_harness_postures_sidecar` writes it.
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Sidecar {
     pub(crate) schema: String,
@@ -87,9 +88,7 @@ impl PublicationPostures {
     /// Vacate the previous sidecar's generation before changing its postures.
     /// If publication stops between the two writes, it then cannot prove Watch.
     pub(crate) fn generation_to_retire(&self, guard_home: &Path) -> Option<u64> {
-        let path = guard_home.join(STATE_DIRECTORY).join(SIDECAR_FILE_NAME);
-        let bytes =
-            read_private_file(&path, SIDECAR_MAX_BYTES, "harness_postures", guard_home).ok()??;
+        let bytes = read_posture_bytes(guard_home, &guard_home.join(STATE_DIRECTORY))?;
         let previous: Value = serde_json::from_slice(&bytes).ok()?;
         if previous["schema"] != SIDECAR_SCHEMA {
             return None;
@@ -125,21 +124,114 @@ pub(crate) fn harness_in_watch(guard_home: &Path, harness: &str) -> bool {
 }
 
 fn read_sidecar(guard_home: &Path, state_base: &Path) -> Option<Sidecar> {
-    let bytes = read_private_file(
-        &state_base.join(SIDECAR_FILE_NAME),
-        SIDECAR_MAX_BYTES,
-        "harness_postures",
-        guard_home,
-    )
-    .ok()??;
+    let bytes = read_posture_bytes(guard_home, state_base)?;
     serde_json::from_slice(&bytes).ok()
+}
+
+fn read_posture_bytes(guard_home: &Path, state_base: &Path) -> Option<Vec<u8>> {
+    let path = state_base.join(SIDECAR_FILE_NAME);
+    let strict = || read_private_file(&path, SIDECAR_MAX_BYTES, "harness_postures", guard_home);
+    let result = strict();
+    #[cfg(windows)]
+    if result.is_err() {
+        let _ = protect_inherited_sidecar(guard_home, state_base);
+        return strict().ok().flatten();
+    }
+    result.ok().flatten()
+}
+
+#[cfg(windows)]
+fn protect_inherited_sidecar(guard_home: &Path, state_base: &Path) -> Result<(), String> {
+    // Older publishers use inherited ACLs. The bound directory only protects
+    // a verified private single-link file, preserving its bytes.
+    let parent = crate::resident_state::bind_windows_existing_directory(state_base, guard_home)?;
+    parent
+        .protect_inherited_file(std::ffi::OsStr::new(SIDECAR_FILE_NAME))
+        .map_err(|_| "native_policy_snapshot_posture_acl_invalid".to_owned())
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AckedBindingRequest {
-    guard_home: std::path::PathBuf,
+    guard_home: PathBuf,
     verifier_key: [u8; 32],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PostureCommit {
+    guard_home: PathBuf,
+    generation: u64,
+    policy_digest: String,
+    postures: PublicationPostures,
+}
+
+pub(crate) fn commit_posture_command(input: &[u8]) -> Result<Value, String> {
+    let request: PostureCommit = serde_json::from_slice(input)
+        .map_err(|_| "native_policy_snapshot_posture_request_invalid".to_owned())?;
+    if !request.guard_home.is_absolute() {
+        return Err("native_policy_snapshot_posture_home_invalid".to_owned());
+    }
+    let state_base = request.guard_home.join(STATE_DIRECTORY);
+    crate::policy_store::validate_private_directory(&state_base)?;
+    let lock_path = request.guard_home.join(".harness-postures.lock");
+    let lock = crate::resident_state::private_lock_file(&lock_path, &request.guard_home)?;
+    #[cfg(windows)]
+    let (lock, _directory) = lock;
+    crate::resident_state::try_lock_exclusive_briefly(&lock)
+        .map_err(|_| "native_policy_snapshot_posture_commit_busy".to_owned())?;
+    let key = zeroize::Zeroizing::new(read_verifier_key(&state_base)?);
+    let resolved_home = request
+        .guard_home
+        .canonicalize()
+        .map_err(|_| "native_policy_snapshot_posture_home_invalid".to_owned())?;
+    let scope_digest = crate::policy_store::snapshot_scope_digest(&resolved_home.to_string_lossy());
+    let current_snapshot = || {
+        crate::policy_store::read_hook_acked_snapshot(&request.guard_home, &state_base, &key)
+            .filter(|snapshot| {
+                snapshot.generation == request.generation
+                    && snapshot.policy_digest == request.policy_digest
+                    && snapshot.scope_contract.scope_digest == scope_digest
+            })
+            .ok_or_else(|| "native_policy_snapshot_posture_ack_changed".to_owned())
+    };
+    let snapshot = current_snapshot()?;
+    let invalid = || "native_policy_snapshot_posture_request_invalid".to_owned();
+    let to_timestamp = |timestamp| u64::try_from(timestamp).map_err(|_| invalid());
+    let mut sidecar = Sidecar {
+        schema: SIDECAR_SCHEMA.to_owned(),
+        generation: snapshot.generation,
+        policy_digest: snapshot.policy_digest.clone(),
+        harness_postures: request.postures.harness_postures,
+        harness_watch_ends_at_us: request
+            .postures
+            .harness_watch_ends_at_us
+            .into_iter()
+            .map(|(harness, deadline)| Ok((harness, to_timestamp(deadline)?)))
+            .collect::<Result<_, String>>()?,
+        watch_ends_at_us: request
+            .postures
+            .watch_ends_at_us
+            .map(to_timestamp)
+            .transpose()?,
+        mac: String::new(),
+    };
+    sidecar.mac = sidecar_mac(&sidecar, &key[..]).ok_or_else(invalid)?;
+    if read_sidecar(&request.guard_home, &state_base).is_some_and(|current| {
+        sidecar_authentic(&current, &snapshot, &key[..]) && current.mac != sidecar.mac
+    }) {
+        return Err("native_policy_snapshot_posture_requires_new_generation".to_owned());
+    }
+    let bytes = serde_json::to_vec(&sidecar).map_err(|_| invalid())?;
+    persist_private_bytes(
+        &state_base.join(SIDECAR_FILE_NAME),
+        &bytes,
+        SIDECAR_MAX_BYTES,
+        "harness_postures",
+        &request.guard_home,
+    )?;
+    current_snapshot()?;
+    Ok(serde_json::json!({"harness_postures": sidecar.harness_postures}))
 }
 
 pub(crate) fn acked_binding_command(input: Vec<u8>) -> Result<Value, String> {
@@ -229,16 +321,20 @@ pub(crate) fn watch_for(
 }
 
 fn sidecar_authentic(sidecar: &Sidecar, snapshot: &PolicySnapshotV3, key: &[u8]) -> bool {
-    let Some(body) = sidecar_body(sidecar) else {
+    let Some(expected) = sidecar_mac(sidecar, key) else {
         return false;
     };
-    let mut message = SIDECAR_DOMAIN.to_vec();
-    message.extend_from_slice(body.as_bytes());
-    let expected = hex::encode(hmac_sha256_raw(key, &message));
     sidecar.schema == SIDECAR_SCHEMA
         && sidecar.generation == snapshot.generation
         && sidecar.policy_digest == snapshot.policy_digest
         && crate::constant_time_eq(expected.as_bytes(), sidecar.mac.as_bytes())
+}
+
+fn sidecar_mac(sidecar: &Sidecar, key: &[u8]) -> Option<String> {
+    let body = sidecar_body(sidecar)?;
+    let mut message = SIDECAR_DOMAIN.to_vec();
+    message.extend_from_slice(body.as_bytes());
+    Some(hex::encode(hmac_sha256_raw(key, &message)))
 }
 
 /// The bytes `_sidecar_mac` signs: `json.dumps` of the generation, digest,

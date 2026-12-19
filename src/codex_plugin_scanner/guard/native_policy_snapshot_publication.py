@@ -37,6 +37,8 @@ from .native_policy_snapshot_direct_lane_saved import refresh_integrity_state, w
 from .native_policy_snapshot_direct_lane_structured import bound_structured_output_view, with_structured_output_view
 from .native_policy_snapshot_harness_postures import (
     HARNESS_POSTURES_BINDING_KEY,
+    POSTURE_COMMIT_FEATURE,
+    commit_native_harness_postures,
     sidecar_generation_to_retire,
     signed_watch_ends,
     valid_harness_postures,
@@ -487,6 +489,30 @@ class NativePolicySnapshotPublicationMixin:
                     if resident_fingerprint_confirmed is None:
                         publisher._acked = False
                         raise NativePolicySnapshotError("native_policy_snapshot_resident_changed")
+                    generation = cast(int, snapshot["generation"])
+                    policy_digest = cast(str, snapshot["policy_digest"])
+                    if POSTURE_COMMIT_FEATURE in features:
+                        try:
+                            persisted_postures = commit_native_harness_postures(
+                                identity.path,
+                                publisher.guard_home,
+                                generation=generation,
+                                policy_digest=policy_digest,
+                                postures=bound_postures,
+                                watch_ends=bound_watch_ends,
+                            )
+                        except NativePolicySnapshotError:
+                            publisher._acked = False
+                            publisher._close_direct_lane_ack()
+                            raise
+                    else:
+                        persisted_postures = write_harness_postures_sidecar(
+                            publisher.store,
+                            generation=generation,
+                            policy_digest=policy_digest,
+                            postures=bound_postures,
+                            watch_ends=bound_watch_ends,
+                        )
                     # The first client request may create the resident generation
                     # state files. Treat those files as the state of this ACK,
                     # otherwise the observer loop immediately mistakes its own
@@ -511,13 +537,7 @@ class NativePolicySnapshotPublicationMixin:
                     # never a later re-read of config.toml.
                     # Bind only what the sidecar write persisted, so daemon hooks
                     # and readers of the signed file never disagree.
-                    publisher._harness_postures = write_harness_postures_sidecar(
-                        publisher.store,
-                        generation=cast(int, snapshot["generation"]),
-                        policy_digest=cast(str, snapshot["policy_digest"]),
-                        postures=bound_postures,
-                        watch_ends=bound_watch_ends,
-                    )
+                    publisher._harness_postures = persisted_postures
                     publisher._acked = True
                     if publisher._harness_postures == bound_postures:
                         publisher._direct_lane_local_cli_revision = local_cli_revision
