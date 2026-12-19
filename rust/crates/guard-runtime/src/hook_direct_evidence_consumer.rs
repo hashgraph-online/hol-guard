@@ -1,12 +1,8 @@
 //! Exclusive managed-resident ownership of queued direct evidence.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(any(unix, windows))]
-use std::sync::Arc;
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::thread;
-#[cfg(any(unix, windows))]
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -21,7 +17,12 @@ use crate::policy_store::{policy_store_direct_lane::DirectLaneBinding, PolicySna
 mod handoff;
 #[path = "hook_direct_evidence_consumer_health.rs"]
 mod health;
+#[cfg(any(unix, windows))]
+#[path = "hook_direct_evidence_consumer_scheduler.rs"]
+mod scheduler;
 use self::handoff::{handed_off, Handoff};
+#[cfg(any(unix, windows))]
+pub(crate) use scheduler::start_native_consumer;
 
 #[cfg(any(unix, windows))]
 const POLL: Duration = Duration::from_millis(250);
@@ -465,65 +466,6 @@ fn shutdown_failure(
         epoch: store.direct_evidence().epoch.clone(),
         id: fatal.get("id")?.as_str()?.to_owned(),
     })
-}
-
-#[cfg(any(unix, windows))]
-pub(crate) struct EvidenceWorker {
-    store: Arc<PolicySnapshotStore>,
-    thread: Option<JoinHandle<()>>,
-}
-
-#[cfg(any(unix, windows))]
-pub(crate) fn start_native_consumer(
-    store: &Arc<PolicySnapshotStore>,
-) -> Result<EvidenceWorker, String> {
-    store
-        .direct_evidence()
-        .consumer
-        .running
-        .store(true, Ordering::Release);
-    let worker_store = Arc::clone(store);
-    let thread = thread::Builder::new()
-        .name("guard-direct-evidence".to_owned())
-        .spawn(move || {
-            let consumer = &worker_store.direct_evidence().consumer;
-            let mut wait = POLL;
-            while consumer.running.load(Ordering::Acquire) {
-                wait = if consumer.tick(&worker_store) {
-                    POLL
-                } else {
-                    (wait * 2).min(super::MAX_IDLE_POLL)
-                };
-                thread::park_timeout(wait);
-            }
-        })
-        .map_err(|_| {
-            store
-                .direct_evidence()
-                .consumer
-                .running
-                .store(false, Ordering::Release);
-            "direct_hook_evidence_consumer_start_failed".to_owned()
-        })?;
-    Ok(EvidenceWorker {
-        store: Arc::clone(store),
-        thread: Some(thread),
-    })
-}
-
-#[cfg(any(unix, windows))]
-impl Drop for EvidenceWorker {
-    fn drop(&mut self) {
-        self.store
-            .direct_evidence()
-            .consumer
-            .running
-            .store(false, Ordering::Release);
-        if let Some(worker) = self.thread.take() {
-            worker.thread().unpark();
-            let _ = worker.join();
-        }
-    }
 }
 
 #[cfg(all(test, unix))]

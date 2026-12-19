@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Protocol, cast
 
 from .resident_evidence_batch import decode_batch as _decode_batch
+from .resident_evidence_batch import decode_counts, decode_observation
 
 EVIDENCE_BATCH_FEATURE = "hook-direct-evidence-batch-v1"
 EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-v1"
@@ -44,14 +45,6 @@ class _DrainHost(Protocol):
 
     @property
     def activity_writer(self) -> object | None: ...
-
-
-def _counts(value: object) -> tuple[int, int, int] | None:
-    if isinstance(value, dict):
-        pages, records, failures = (value.get(field) for field in ("pages", "records", "failures"))
-        if type(pages) is int and type(records) is int and type(failures) is int and min(pages, records, failures) >= 0:
-            return pages, records, failures
-    return None
 
 
 class ResidentEvidenceDrain:
@@ -348,20 +341,12 @@ class ResidentEvidenceDrain:
                 self._pending_store_fatal = None
 
     def _apply_observation(self, value: object) -> bool:
-        if not isinstance(value, dict):
+        observation = decode_observation(value)
+        if observation is None:
             return False
-        delta = _counts(value.get("delta"))
-        quiesced = value.get("quiesced")
-        if delta is None or (quiesced is not None and type(quiesced) is not bool):
-            return False
-        cursor = value.get("cursor")
+        delta, cursor, quiesced = observation
         if cursor is not None:
-            if not isinstance(cursor, dict) or not isinstance(epoch := cursor.get("epoch"), str):
-                return False
-            totals = _counts(cursor.get("totals"))
-            if totals is None:
-                return False
-            self._consumer_totals = (epoch, *totals)
+            self._consumer_totals = cursor
         self.pages += delta[0]
         self.records += delta[1]
         self.failures += delta[2]
@@ -378,7 +363,7 @@ class ResidentEvidenceDrain:
             self._consumer_quiesced = status.get("quiesced") is True
 
     def _observe_native_totals(self, epoch: object, raw_totals: object) -> bool:
-        totals = _counts(raw_totals)
+        totals = decode_counts(raw_totals)
         if not isinstance(epoch, str) or totals is None:
             return False
         pages, records, failures = totals
