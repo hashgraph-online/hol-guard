@@ -107,9 +107,27 @@ impl Listing<'_> {
                 && !self.members.is_empty()
                 && self.members.iter().all(|member| {
                     !member.contains(WILDCARDS)
+                        && names_a_file(member)
                         && !crate::pretool::sensitive_read_path_argument(member)
                 }))
     }
+}
+
+/// Whether a member name reads as one file. tar selects everything below a
+/// member that is a directory, and those names are never screened, so a
+/// bare name such as `config` or `package/` keeps the command under review.
+/// A member must end in a name with an extension, as a file in a release
+/// archive does.
+fn names_a_file(member: &str) -> bool {
+    !member.ends_with('/')
+        && member
+            .rsplit('/')
+            .next()
+            .and_then(|leaf| leaf.get(1..))
+            .and_then(|rest| rest.rsplit_once('.'))
+            .is_some_and(|(_, extension)| {
+                !extension.is_empty() && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            })
 }
 
 pub(super) fn safe_tar_arguments(

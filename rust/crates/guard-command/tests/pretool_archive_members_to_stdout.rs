@@ -144,6 +144,18 @@ fn an_extraction_that_writes_or_reads_a_secret_keeps_its_review() {
         // A secret, by name or through a link.
         "gzip -dc ~/.ssh/id_rsa",
         "gunzip -c ../downloads/key.gz",
+        // gzip retries a missing name with its suffixes, and `key.gz` links
+        // to the key.
+        "gzip -dc ../downloads/key",
+        "gunzip -c ../downloads/key",
+        "zcat -f ../downloads/key",
+        // The proof must read the name the shell opens, padding included.
+        "gunzip -c '../downloads/run.log.gz '",
+        "zcat ' ../downloads/run.log.gz'",
+        // A member that may be a directory selects everything below it.
+        "tar -xOf ../downloads/app.tar package",
+        "tar -xOf ../downloads/app.tar package/",
+        "tar -xOf ../downloads/app.tar package/README.md config",
     ] {
         let decided = action(&home, "claude-code", command);
         assert!(!decided.starts_with("allow"), "{command}: {decided}");

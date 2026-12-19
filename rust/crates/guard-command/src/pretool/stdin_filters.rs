@@ -393,9 +393,49 @@ pub(super) fn safe_file_arguments(
         && options_proven
         && !operands.is_empty()
         && operands.len() <= maximum
-        && operands
-            .iter()
-            .all(|operand| super::safe_reads::command_read_target(operand, context, false))
+        && operands.iter().all(|operand| {
+            // The proof reads a trimmed name, while the shell opens the word
+            // as spelled, so a padded name could open a different file.
+            operand.trim() == *operand
+                && retry_names(tool, operand, context)
+                    .all(|name| super::safe_reads::command_read_target(&name, context, false))
+        })
+}
+
+/// The names a viewer may open for `operand`. The gzip family retries a
+/// name that opens nothing with each of its known suffixes added, so for a
+/// missing name every one of them must pass the read proof the spelled name
+/// passes.
+fn retry_names<'a>(
+    tool: &str,
+    operand: &'a str,
+    context: super::PathContext<'_>,
+) -> impl Iterator<Item = String> + 'a {
+    const GZIP_SUFFIXES: [&str; 7] = ["", ".gz", ".z", "-z", "_z", "-gz", ".Z"];
+    let retries = matches!(tool, "zcat" | "gzcat" | "gzip" | "gunzip") && !opens(operand, context);
+    let suffixes: &[&str] = if retries {
+        &GZIP_SUFFIXES
+    } else {
+        &GZIP_SUFFIXES[..1]
+    };
+    suffixes
+        .iter()
+        .map(move |suffix| format!("{operand}{suffix}"))
+}
+
+/// Whether `operand` names something that opens now, following links as
+/// gzip does. Anything else counts as missing, so its retries are proven.
+fn opens(operand: &str, context: super::PathContext<'_>) -> bool {
+    let path = match super::read_paths::expand_home_read_path(operand, context.home_dir) {
+        Some(expanded) => std::path::PathBuf::from(expanded),
+        None if operand.starts_with('~') => return false,
+        None if std::path::Path::new(operand).is_absolute() => std::path::PathBuf::from(operand),
+        None => match context.cwd {
+            Some(cwd) => std::path::Path::new(cwd).join(operand),
+            None => return false,
+        },
+    };
+    std::fs::metadata(path).is_ok()
 }
 
 /// One delimiter character. A tab is the separator tabular output really

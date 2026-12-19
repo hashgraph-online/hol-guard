@@ -7043,7 +7043,7 @@
       "commands": [
         "tar -xzOf release/app-1.4.0.tgz package/README.md | head -20",
         "tar --to-stdout -xzf release/app-1.4.0.tgz package/README.md | wc -l",
-        "gzip -dc release/app-1.4.0.tgz | tar -tz | sort",
+        "gzip -dc release/app-1.4.0.tgz | tar -t | sort",
         "gunzip -c release/app-1.4.0.tgz | wc -c"
       ]
     },
