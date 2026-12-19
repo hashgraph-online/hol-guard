@@ -55,6 +55,15 @@ function problems(headline: string, line: string, label: string): string[] {
   assert(good?.always_allow_label === "Always allow delete steps on app.example.test", "T-BCT-6: a scoped label is kept");
   const forged = parseBrowserCard({ ...base, if_you_allow: "Allowed already", always_allow_label: "Always allow‮ everything" });
   assert(forged?.if_you_allow === null && forged?.always_allow_label === null, "T-BCT-7: forged or control-character text is dropped");
+  // A full-length host name (253 characters) keeps both lines.
+  const host = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(56)}.test`;
+  const long = parseBrowserCard({
+    ...base,
+    if_you_allow: `If you allow: the password is sent to ${host}. Guard still checks each later step.`,
+    always_allow_label: `Always allow uploading files on ${host}`,
+  });
+  assert(host.length === 253 && long?.if_you_allow?.includes(host) === true, "T-BCT-8b: a long-host password line is kept");
+  assert(long?.always_allow_label?.endsWith(host) === true, "T-BCT-8c: a long-host upload label is kept");
   const missing = parseBrowserCard(base);
   assert(missing?.if_you_allow === null && missing?.always_allow_label === null, "T-BCT-8: an older card without the lines still parses");
 }
@@ -65,7 +74,15 @@ function problems(headline: string, line: string, label: string): string[] {
     if_you_allow: "If you allow: this one delete step happens. Other delete steps will ask again.",
     always_allow_label: "Always allow delete steps on app.example.test",
   };
-  const request = { ...item("click", { element: "Delete" }, card(scoped)), exact_action_persistence_eligible: true };
+  const durableOffer = {
+    eligible: true, server_name: "playwright", server_identity_hash: "sha256-binding", category: "browser_interaction",
+    verb: "click", allowed_targets: ["exact", "site-verb"], allowed_durations: ["once", "always"],
+  };
+  const request = {
+    ...item("click", { element: "Delete" }, card(scoped)),
+    exact_action_persistence_eligible: true,
+    temporary_mcp_approval: durableOffer,
+  };
   const markup = render(request);
   assert(markup.includes("data-browser-if-you-allow"), "T-BCT-9: the card renders the If-you-allow line");
   assert(markup.includes("Other delete steps will ask again."), "T-BCT-10: the line says what still asks");
@@ -73,6 +90,12 @@ function problems(headline: string, line: string, label: string): string[] {
     decisionButtonLabels({ item: request, allowScope: "artifact", blockScope: "artifact", rememberExactAction, watchOnlyObservation: false, simpleMcp: true });
   assert(labels(true).allowLabel === "Always allow delete steps on app.example.test", "T-BCT-11: the Always button names its scope");
   assert(labels(false).allowLabel === "Allow once", "T-BCT-12: the default button allows once");
+  // Without the durable site grant on offer, Always saves the exact call, so the label says so.
+  const exactOnly = { ...request, temporary_mcp_approval: undefined };
+  assert(
+    decisionButtonLabels({ item: exactOnly, allowScope: "artifact", blockScope: "artifact", rememberExactAction: true, watchOnlyObservation: false, simpleMcp: true }).allowLabel === "Always allow this call",
+    "T-BCT-11b: no durable site grant, no site-wide label",
+  );
   assert(labels(false).blockLabel === "Don't allow", "T-BCT-12b: the block button says Don't allow");
   const plain = { ...item("click", { element: "Delete" }, card({})), exact_action_persistence_eligible: true };
   assert(!render(plain).includes("data-browser-if-you-allow"), "T-BCT-13: an older card shows no empty line");

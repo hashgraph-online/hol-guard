@@ -9,6 +9,7 @@ import type {
 import { parseProviderFindings } from "../browser-call/browser-provider-finding-model";
 import type { McpCallBody } from "./composio-calls";
 import { THOUGHT_CAPTION } from "./composio-calls";
+import { durableSiteGrantFields, parseTemporaryMcpApproval } from "../temporary-mcp-approval";
 import type { McpConsequence, McpFact } from "./mcp-call-types";
 import type { McpEffectKind } from "./mcp-effects";
 import { codeOf, textOf } from "./mcp-input";
@@ -146,9 +147,15 @@ function addressOrNull(value: unknown, origin: string | null): string | null {
   return rest === "" || rest === "/" ? null : value;
 }
 
+/**
+ * The longest card line kept: a full-length host name (253 characters) inside Core's longest
+ * template, with room to spare. A real long host must never drop the line.
+ */
+const MAX_CARD_LINE = 400;
+
 /** A line of Core's card text, kept only when it starts as Core writes it and holds no control character. */
 function cardLineOrNull(value: unknown, prefix: string): string | null {
-  if (typeof value !== "string" || !value.startsWith(prefix) || value.length > 200) return null;
+  if (typeof value !== "string" || !value.startsWith(prefix) || value.length > MAX_CARD_LINE) return null;
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(value)) return null;
   return value;
@@ -205,8 +212,14 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
 }
 
 /** The scoped Always allow label Core wrote for a browser review, or null when there is none. */
-export function browserAlwaysAllowLabel(item: { browser_card?: unknown }): string | null {
-  return parseBrowserCard(item.browser_card)?.always_allow_label ?? null;
+/**
+ * The scoped Always allow label, shown only when the Always choice files the durable site grant
+ * that label names. Without that offer Always saves the exact call, so the label would overstate it.
+ */
+export function browserAlwaysAllowLabel(item: { browser_card?: unknown; temporary_mcp_approval?: unknown }): string | null {
+  const label = parseBrowserCard(item.browser_card)?.always_allow_label ?? null;
+  if (label === null) return null;
+  return durableSiteGrantFields(parseTemporaryMcpApproval(item.temporary_mcp_approval) ?? null) === null ? null : label;
 }
 
 export function browserSurfaceLabel(surface: GuardBrowserSurfaceV1): string {

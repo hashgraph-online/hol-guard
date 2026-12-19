@@ -89,7 +89,7 @@ function ChoiceCard(props: { checked: boolean; title: string; body: string; onCh
         props.checked ? "border-brand-blue bg-brand-blue/[0.06] ring-1 ring-brand-blue/20" : "border-slate-200/70 bg-white hover:bg-slate-50"
       }`}
     >
-      <p className="text-sm font-semibold text-brand-dark">{props.title}</p>
+      <p className="text-sm font-semibold text-brand-dark break-words">{props.title}</p>
       <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{props.body}</p>
     </button>
   );
