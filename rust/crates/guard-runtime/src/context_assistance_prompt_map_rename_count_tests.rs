@@ -175,3 +175,46 @@ fn a_partial_rename_list_names_the_files_it_left_out() {
     let text = map(&list, &found, &asked(30), later()).unwrap().text;
     assert!(text.contains("docs/api.rst\n(and more files)"), "{text}");
 }
+
+/// The marker for more files counts the files the list names, so a listed
+/// file past the paths the walk kept is not mistaken for an unnamed one, and
+/// long paths stop at the block's length rather than the note's.
+#[test]
+fn the_unlisted_files_block_counts_listed_files_and_its_length() {
+    let list = files(&[
+        ("src/core.py", "def _old_name():\n    return 1\n"),
+        (
+            "tests/test_core.py",
+            "def test_old():\n    assert _old_name() == 1\n",
+        ),
+    ]);
+    let terms = [("oldname".to_owned(), true)];
+    let asked = |count: usize, held: Vec<String>| Asked {
+        everywhere: true,
+        spellings: vec!["_old_name".to_owned()],
+        exact: vec![("_old_name".to_owned(), count)],
+        exact_in: vec![held],
+        ..Asked::default()
+    };
+    let walk = Walk {
+        checked: 200,
+        complete: true,
+        ..Walk::default()
+    };
+    let found = sought(&walk, &terms, &[]);
+    // Three files hold it; the walk kept two paths, and the third is listed.
+    let held = vec!["src/core.py".to_owned(), "tests/test_more.py".to_owned()];
+    let text = map(&list, &found, &asked(3, held), later()).unwrap().text;
+    assert!(
+        text.contains("holding `_old_name`:\ntests/test_more.py"),
+        "{text}"
+    );
+    assert!(!text.contains("(and more files)"), "{text}");
+
+    let long: Vec<String> = (0..12)
+        .map(|n| format!("{}/{n}.py", "d".repeat(200)))
+        .collect();
+    let text = map(&list, &found, &asked(14, long), later()).unwrap().text;
+    assert!(text.contains("/4.py\n(and more files)"), "{text}");
+    assert!(!text.contains("/5.py"), "{text}");
+}

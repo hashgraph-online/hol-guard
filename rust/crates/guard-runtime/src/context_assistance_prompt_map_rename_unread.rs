@@ -1,16 +1,19 @@
 //! The project files the walk counted holding a renamed name that the rename
-//! list does not name. The list only covers the files read for the note, so
-//! its title could say "the other 5 also need the rename" without saying
-//! which five; an agent then renamed the files it was shown and left the rest
-//! calling the old name. These files go by path alone, never with their text.
+//! list does not name. The list covers only the files read for the note, and
+//! only the rows that fit, so its title could say "the other 5 also need the
+//! rename" without saying which five; an agent then renamed the files it was
+//! shown and left the rest calling the old name. These files go by path
+//! alone, never with their text, and only files the user's file pick leaves
+//! to CIGAR are kept (`Asked::exact_in` is filtered before it gets here).
 use super::super::{Asked, Blocks, File};
 
-/// Unread files named by path, at most.
-const MAX_UNREAD: usize = 12;
+/// Files named by path, at most, and the length of their paths together.
+const MAX_UNLISTED: usize = 12;
+const MAX_UNLISTED_CHARS: usize = 1_200;
 
 /// `found`, a rename's blocks for `word`, with a block naming the files the
-/// walk counted holding `word` that neither `files` nor `kept` is. Unchanged
-/// when the walk kept no paths for `word` or every file holding it was read.
+/// walk counted holding `word` that no row of the blocks names. Unchanged
+/// when every such file is listed or the walk kept no paths for `word`.
 pub(in super::super) fn added<R>(
     (mut blocks, rewrite): (Blocks, R),
     files: &[File],
@@ -21,18 +24,32 @@ pub(in super::super) fn added<R>(
     let Some(at) = (asked.exact.iter()).position(|(held, _)| held == word) else {
         return (blocks, rewrite);
     };
-    let (count, paths) = (
-        asked.exact[at].1,
-        asked.exact_in.get(at).map_or(&[][..], Vec::as_slice),
-    );
-    let read = |path: &str| files.iter().chain(kept).any(|file| file.path == path);
-    let unread: Vec<String> = (paths.iter()).filter(|path| !read(path)).cloned().collect();
-    if unread.is_empty() {
+    let count = asked.exact[at].1;
+    let paths = asked.exact_in.get(at).map_or(&[][..], Vec::as_slice);
+    // A row starts with its file's path and a colon, whether it quotes the
+    // line or only numbers it for a file Guard keeps out.
+    let listed = |path: &str| {
+        let prefix = format!("{path}:");
+        (blocks.iter()).any(|(_, rows)| rows.iter().any(|row| row.starts_with(&prefix)))
+    };
+    let listed_files = (files.iter().chain(kept))
+        .filter(|file| listed(file.path))
+        .count();
+    let unlisted: Vec<&String> = paths.iter().filter(|path| !listed(path)).collect();
+    if unlisted.is_empty() {
         return (blocks, rewrite);
     }
-    let mut entries: Vec<String> = unread.iter().take(MAX_UNREAD).cloned().collect();
-    // The walk keeps only the first paths, so more files may hold it.
-    if unread.len() > MAX_UNREAD || count > paths.len() {
+    let (mut entries, mut length) = (Vec::new(), 0);
+    for path in unlisted.iter().take(MAX_UNLISTED) {
+        if length + path.len() > MAX_UNLISTED_CHARS {
+            break;
+        }
+        length += path.len();
+        entries.push((*path).clone());
+    }
+    // Files holding it that are neither listed nor named here: past the
+    // paths the walk kept, cut for length, or outside the file pick.
+    if count.saturating_sub(listed_files + entries.len()) > 0 {
         entries.push("(and more files)".to_owned());
     }
     blocks.push((

@@ -13,7 +13,7 @@
 use super::sections::{opening, sections, written_name, Section};
 use super::seen::Span;
 use super::Rendered;
-use crate::context_assistance_engine::{prose, screened_texts, withheld_texts};
+use crate::context_assistance_engine::{picked_paths, prose, screened_texts, withheld_texts};
 use crate::context_assistance_prompt_files::{test_file, Walk};
 use crate::context_assistance_prompt_words::{named, renames, spellings, term_form};
 use std::collections::BTreeSet;
@@ -233,7 +233,9 @@ pub(super) fn mapped(
         root: root.to_path_buf(),
         kept_out,
         exact: walk.exact.clone(),
-        exact_in: walk.exact_in.clone(),
+        exact_in: (walk.exact_in.iter())
+            .map(|paths| picked_paths(home, root, app, paths))
+            .collect(),
     };
     let mapped = map(&texts, &sought, &asked, until);
     let mapped = withheld::added(mapped, &asked.kept_out, &sought, &asked, until);
