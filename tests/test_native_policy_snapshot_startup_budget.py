@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
 from codex_plugin_scanner.guard import native_policy_snapshot_publisher_transport as transport
+from codex_plugin_scanner.guard.native_command_control_binding import capture_native_command_control_binding
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
     _PUBLISH_STARTUP_TIMEOUT_SECONDS,
@@ -145,7 +146,10 @@ def test_packaged_program_binding_follows_selected_publisher_capability(
 
     def build_request(*, command_extensions: dict, **_kwargs: object) -> dict:
         assert command_extensions == original
-        return {"guard_home": str(tmp_path), "command_extensions": dict(command_extensions)}
+        return {
+            "guard_home": str(tmp_path),
+            "command_extensions": capture_native_command_control_binding(command_extensions),
+        }
 
     def run_publish(make_head, _relay, **_kwargs):
         head, _ = make_head(frozenset())
@@ -168,7 +172,7 @@ def test_packaged_program_binding_follows_selected_publisher_capability(
         identity=SimpleNamespace(sha256="6" * 64),
         capabilities=capabilities,
         config=_config(),
-        command_extensions=original,
+        command_extensions=MappingProxyType(original),
         master_key=b"",
         client=lambda **_kwargs: None,
         renew_after_generation=None,

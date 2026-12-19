@@ -122,7 +122,7 @@ def _publish_snapshot_v3(
         issued_at_ms=int(publisher._wall_clock() * 1_000),
         deadline_monotonic=preparation_deadline,
         renew_after_generation=renew_after_generation,
-        command_extensions=command_extensions,
+        command_extensions=dict(command_extensions) if command_extensions is not None else None,
         business_policy=business_policy,
     )
     master_key = b""
