@@ -29,6 +29,7 @@ from ci.gauntlet.review_fixtures import recorded_gh_calls
 
 SCENARIOS = {scenario.id: scenario for scenario in load_catalog()}
 BACKFILLED_CASES = (
+    "omp-native-jq-long-fallback-chains",
     "omp-native-shell-report-looked-up-process",
     "omp-native-git-stage-then-status-trailing-report",
     "omp-native-git-commit-message-credential-word",
@@ -59,6 +60,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-clock-compares-and-branches",
     "omp-native-shell-interpreter-version-substitutions",
     "omp-native-cd-folder-grep-unmatched-glob",
+    "omp-native-null-standard-input-reads",
     "omp-native-github-reads-by-looked-up-id",
     "omp-native-echo-several-values",
     "omp-native-read-a-file-a-search-listed",
@@ -68,6 +70,7 @@ BACKFILLED_CASES = (
     "omp-native-reads-narrowed-by-a-looked-up-value",
     "omp-native-tool-version-banners",
     "omp-native-shell-listed-names-to-readers",
+    "omp-native-shell-lookup-output-as-file-names",
     "omp-native-shell-tool-named-variables",
     "omp-native-shell-author-named-variables",
     "omp-native-shell-cd-then-clean-output-then-build",

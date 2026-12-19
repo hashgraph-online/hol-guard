@@ -43,6 +43,12 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::hook_direct_counters::VIA_DAEMON_FEATURE,
     #[cfg(any(unix, windows))]
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE,
+    #[cfg(any(unix, windows))]
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE,
+    #[cfg(any(unix, windows))]
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE,
+    #[cfg(any(unix, windows))]
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE,
     #[cfg(windows)]
     crate::hook_direct_evidence::WINDOWS_EVIDENCE_CONSUMER_FEATURE,
     crate::context_assistance_op::FEATURE,
@@ -389,6 +395,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_cli_input::EVENT_FILE_FEATURE,
     crate::hook_cli_input::STDIN_FEATURE,
     crate::hook_cli_input::STDIN_ADMISSION_FEATURE,
+    crate::hook_cli_input::ATTRIBUTION_FEATURE,
     crate::hook_payload_facts_op::CLI_AVAILABILITY_FEATURE,
     crate::hook_evidence_writer_op::contained_failure::RECORD_FEATURE,
     crate::hook_evidence_writer_op::contained_failure::RECORD_DIAGNOSIS_FEATURE,
