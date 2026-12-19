@@ -18,6 +18,11 @@
 //! `~/.grok/sessions/<folder>/<session id>/terminal/<call>.log`, and the same
 //! rule admits it during a Grok call. The chat history and prompts beside the
 //! `terminal` folder keep their review.
+//!
+//! Qoder spills the same kind of output to
+//! `~/.qoder/tmp/<project>/tool-outputs/session-<session id>/<call>.output`,
+//! with the folder above the session, and the rule admits it during a Qoder
+//! call.
 
 use std::cell::RefCell;
 use std::path::{Component, Path};
@@ -39,9 +44,12 @@ struct Store {
     tree: &'static str,
     folder: &'static str,
     extensions: &'static [&'static str],
+    /// Whether the folder holds one directory per session, named
+    /// `session-<id>`, rather than sitting inside the session's directory.
+    folder_first: bool,
 }
 
-static STORES: [Store; 2] = [
+static STORES: [Store; 3] = [
     Store {
         harness: "claude-code",
         session_fields: &["session_id"],
@@ -49,6 +57,7 @@ static STORES: [Store; 2] = [
         tree: "projects",
         folder: "tool-results",
         extensions: &["txt", "json"],
+        folder_first: false,
     },
     Store {
         harness: "grok",
@@ -57,6 +66,16 @@ static STORES: [Store; 2] = [
         tree: "sessions",
         folder: "terminal",
         extensions: &["log"],
+        folder_first: false,
+    },
+    Store {
+        harness: "qoder",
+        session_fields: &["session_id"],
+        home: ".qoder",
+        tree: "tmp",
+        folder: "tool-outputs",
+        extensions: &["output"],
+        folder_first: true,
     },
 ];
 
@@ -115,12 +134,77 @@ fn plain_session_id(id: &str) -> bool {
 /// Whether `canonical`, a resolved path, is a regular file holding output that
 /// the calling harness saved for the calling session.
 pub(in crate::pretool) fn own_output(canonical: &Path, home_dir: Option<&str>) -> bool {
-    let Some(Session { store, id }) = SESSION.with(|current| current.borrow().clone()) else {
+    let Some(session) = SESSION.with(|current| current.borrow().clone()) else {
         return false;
     };
-    if !canonical.is_file() {
+    canonical.is_file()
+        && canonical.parent().is_some_and(|folder| {
+            own_folder(&session, folder, home_dir)
+                && canonical
+                    .file_name()
+                    .and_then(|leaf| leaf.to_str())
+                    .is_some_and(|leaf| saved_leaf(session.store, leaf))
+        })
+}
+
+/// Whether `target`, the root a content search names, is the folder where the
+/// calling harness saved the calling session's output, holding nothing but
+/// such output: the search then prints only what the session already saw.
+pub(in crate::pretool) fn own_output_folder(target: &str, home_dir: Option<&str>) -> bool {
+    let Some(session) = SESSION.with(|current| current.borrow().clone()) else {
+        return false;
+    };
+    // The spelling must already be the folder's own: no link, no `..`, no
+    // expansion left to the shell.
+    let folder = Path::new(target.strip_suffix('/').unwrap_or(target));
+    if !folder.is_absolute()
+        || target.contains(['$', '~', '*', '?', '['])
+        || std::fs::canonicalize(folder).ok().as_deref() != Some(folder)
+        || !own_folder(&session, folder, home_dir)
+    {
         return false;
     }
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return false;
+    };
+    let entries = entries.take(MAX_FOLDER_ENTRIES + 1).collect::<Vec<_>>();
+    entries.len() <= MAX_FOLDER_ENTRIES
+        && entries.into_iter().all(|entry| {
+            entry.is_ok_and(|entry| {
+                entry.file_type().is_ok_and(|kind| kind.is_file())
+                    && entry
+                        .file_name()
+                        .to_str()
+                        .is_some_and(|leaf| saved_leaf(session.store, leaf))
+            })
+        })
+}
+
+/// The root a recursive shell search may walk: a bounded read target, or the
+/// session's own output folder.
+pub(in crate::pretool) fn walk_root(
+    target: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
+    super::safe_reads::bounded_read_target(target, home_dir, cwd, true)
+        || own_output_folder(target, home_dir)
+}
+
+/// Saved outputs one search over a session's folder may cover.
+const MAX_FOLDER_ENTRIES: usize = 4096;
+
+fn saved_leaf(store: &Store, leaf: &str) -> bool {
+    !leaf.starts_with('.')
+        && Path::new(leaf)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| store.extensions.contains(&extension))
+}
+
+/// Whether `folder`, a resolved path, is the folder the session's harness
+/// saves the session's output in.
+fn own_folder(Session { store, id }: &Session, folder: &Path, home_dir: Option<&str>) -> bool {
     let Some(home) = home_dir.and_then(|home| std::fs::canonicalize(home).ok()) else {
         return false;
     };
@@ -134,7 +218,7 @@ pub(in crate::pretool) fn own_output(canonical: &Path, home_dir: Option<&str>) -
     {
         return false;
     }
-    let Ok(relative) = canonical.strip_prefix(&tree) else {
+    let Ok(relative) = folder.strip_prefix(&tree) else {
         return false;
     };
     let parts = relative
@@ -144,15 +228,15 @@ pub(in crate::pretool) fn own_output(canonical: &Path, home_dir: Option<&str>) -
             _ => None,
         })
         .collect::<Option<Vec<_>>>();
-    let Some([project, session, folder, leaf]) = parts.as_deref() else {
+    let Some([project, mut session, mut named]) = parts.as_deref() else {
         return false;
     };
-    !project.starts_with('.')
-        && *session == id
-        && *folder == store.folder
-        && !leaf.starts_with('.')
-        && Path::new(leaf)
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| store.extensions.contains(&extension))
+    if store.folder_first {
+        std::mem::swap(&mut session, &mut named);
+        let Some(bare) = session.strip_prefix("session-") else {
+            return false;
+        };
+        session = bare;
+    }
+    !project.starts_with('.') && session == id && named == store.folder
 }
