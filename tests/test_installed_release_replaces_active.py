@@ -135,3 +135,12 @@ def test_a_crashed_runtime_through_the_real_transport_reaches_the_retry(monkeypa
     monkeypatch.setattr(lifecycle.transport, "_run_bounded", lambda *a, **k: (-9, b"", b""))
     with pytest.raises(lifecycle.NativePackLifecycleUnavailableError):
         installed_upgrade.release_replaces_active(object(), _previous(), INSTALLED)
+
+
+def test_an_unreadable_release_reaches_the_startup_retry(floor, monkeypatch):
+    def unreadable(bundle):
+        raise ValueError("installed bundle manifest unreadable")
+
+    monkeypatch.setattr(installed_upgrade.lifecycle, "installed_identity", unreadable)
+    with pytest.raises(ValueError, match="unreadable"):
+        installed_upgrade.release_replaces_active(object(), _previous(), INSTALLED)

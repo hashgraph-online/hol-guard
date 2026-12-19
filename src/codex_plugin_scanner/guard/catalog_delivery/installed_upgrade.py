@@ -85,16 +85,14 @@ def release_replaces_active(store, previous, installed) -> bool:
             candidate=lifecycle.installed_identity(installed),
             ancestry=None,
         )
-    except lifecycle.NativePackLifecycleUnavailableError as error:
-        # The runtime reports a refusal as its code on stderr with a failing
-        # exit, which reaches here as an unavailable runtime. Only those codes
-        # are answers; a timeout or crash is not, so startup reports it and
-        # retries.
+    except ValueError as error:
+        # Only a floor refusal is an answer. The runtime reports one as its code
+        # on stderr with a failing exit, which reaches here as an unavailable
+        # runtime. A timeout, crash or unreadable release is not an answer, so
+        # startup reports it and retries.
         if any(code in str(error) for code in FLOOR_REFUSALS):
             return False
         raise
-    except ValueError:
-        return False
     return True
 
 
