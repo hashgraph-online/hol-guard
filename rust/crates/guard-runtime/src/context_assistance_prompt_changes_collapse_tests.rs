@@ -1,0 +1,111 @@
+use super::*;
+
+fn file(path: &str, hunks: &[&str]) -> String {
+    let mut out =
+        format!("diff --git a/{path} b/{path}\nindex 1..2 100644\n--- a/{path}\n+++ b/{path}\n");
+    hunks.iter().for_each(|hunk| out.push_str(hunk));
+    out
+}
+
+fn rename_hunk(at: usize) -> String {
+    format!(
+        "@@ -{at},3 +{at},3 @@ def caller_{at}():\n     items = load()\n-    items._reset()\n+    items._reset_impl()\n     return items\n"
+    )
+}
+
+/// Many files that only rename `_reset`, then one real change, padded so
+/// the whole diff is far past the limit.
+fn renamed_diff() -> (String, Vec<(String, String)>) {
+    let mut diff = String::new();
+    let mut texts = Vec::new();
+    for index in 0..12 {
+        let path = format!("pkg/mod_{index}.py");
+        let hunks: Vec<String> = (1..6).map(|at| rename_hunk(at * 40)).collect();
+        let hunks: Vec<&str> = hunks.iter().map(String::as_str).collect();
+        diff.push_str(&file(&path, &hunks));
+        texts.push((path, String::new()));
+    }
+    let real =
+        "@@ -9,2 +9,2 @@ def total(items):\n-    return sum(items)\n+    return sum(items) + 1\n";
+    diff.push_str(&file("pkg/core.py", &[real]));
+    texts.push(("pkg/core.py".to_owned(), String::new()));
+    (diff.trim_end().to_owned(), texts)
+}
+
+#[test]
+fn a_hunk_that_only_renames_one_name_names_it() {
+    assert_eq!(renamed(&rename_hunk(4)), Some(("_reset", "_reset_impl")));
+}
+
+#[test]
+fn a_hunk_changing_anything_else_is_not_a_rename() {
+    let other = "@@ -1,2 +1,2 @@\n-    items._reset()\n+    items._reset_impl(True)\n";
+    let two = "@@ -1,2 +1,2 @@\n-    a._reset(b)\n+    a._reset_impl(c)\n";
+    let added = "@@ -1,2 +1,3 @@\n-    x._reset()\n+    x._reset_impl()\n+    log()\n";
+    let literal = "@@ -1 +1 @@\n-    n = 1\n+    n = 2\n";
+    for hunk in [other, two, added, literal] {
+        assert_eq!(renamed(hunk), None, "{hunk}");
+    }
+}
+
+#[test]
+fn each_run_of_removed_lines_pairs_with_the_added_run_after_it() {
+    let hunk =
+        "@@ -1,5 +1,5 @@\n-a._reset()\n+a._reset_impl()\n keep\n-b._reset()\n+b._reset_impl()\n";
+    assert_eq!(renamed(hunk), Some(("_reset", "_reset_impl")));
+    let swapped = "@@ -1,4 +1,4 @@\n-a._reset()\n-b = 2\n+b = 2\n+a._reset_impl()\n";
+    assert_eq!(renamed(swapped), None);
+}
+
+#[test]
+fn a_long_diff_after_a_rename_shows_the_rest_and_names_the_rename() {
+    let (diff, texts) = renamed_diff();
+    assert!(diff.len() > MAX_WHOLE_DIFF);
+    let whole = small(diff, &texts, "git diff -U1 abc1234".to_owned(), None).expect("shown");
+    let shown = whole.shown();
+    assert!(shown.contains("return sum(items) + 1"), "{shown}");
+    assert!(!shown.contains("_reset_impl()\n"), "{shown}");
+    assert!(shown.contains(
+        "(left out: 60 changed lines that only rename `_reset` to `_reset_impl`, in pkg/mod_0.py, \
+         pkg/mod_1.py, pkg/mod_2.py, pkg/mod_3.py, pkg/mod_4.py, pkg/mod_5.py and 6 more)"
+    ));
+    assert_eq!(whole.except(), ", except lines that only rename one name");
+}
+
+#[test]
+fn a_diff_that_is_only_a_rename_shows_just_the_line() {
+    let (diff, texts) = renamed_diff();
+    let cut = diff.find("diff --git a/pkg/core.py").unwrap();
+    let diff = diff[..cut].trim_end().to_owned();
+    let whole = small(diff, &texts, "git diff -U1 abc1234".to_owned(), None).expect("shown");
+    assert!(!whole.shown().contains("```diff"));
+    assert!(whole.shown().contains("only rename `_reset`"));
+}
+
+#[test]
+fn a_short_diff_is_shown_whole() {
+    let diff = file("pkg/core.py", &[&rename_hunk(4)])
+        .trim_end()
+        .to_owned();
+    let texts = vec![("pkg/core.py".to_owned(), String::new())];
+    let whole = small(diff.clone(), &texts, "git diff".to_owned(), None).expect("shown");
+    assert_eq!(whole.except(), "");
+    assert!(whole.shown().contains(&diff));
+}
+
+#[test]
+fn a_long_diff_without_a_common_rename_is_not_shown() {
+    let (diff, texts) = renamed_diff();
+    let mut diff = diff;
+    for index in 0..60 {
+        diff = diff.replacen("_reset_impl", &format!("_n{index}"), 1);
+    }
+    assert!(small(diff, &texts, "git diff".to_owned(), None).is_none());
+}
+
+#[test]
+fn a_file_guard_did_not_read_is_never_shown() {
+    let (diff, mut texts) = renamed_diff();
+    texts.pop();
+    assert!(small(diff, &texts, "git diff".to_owned(), None).is_none());
+}

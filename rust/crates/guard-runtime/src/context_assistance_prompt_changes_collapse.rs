@@ -1,0 +1,219 @@
+//! A rename across many files makes the session's diff too long to show,
+//! and a note without it sent agents reviewing the session to run `git diff`
+//! file by file: after one rename, review steps took half again as many tool
+//! calls as with the diff in the note. Most of such a diff is hunks whose
+//! changed lines differ only in that one name. Those hunks are left out and
+//! named in one line, so the rest of the diff, the part worth reading, fits.
+//! A hunk changing anything else stays whole.
+use super::super::{clean, shown_files};
+use super::{Whole, MAX_WHOLE_DIFF};
+
+/// The fewest hunks one rename must account for before they are left out.
+const MIN_RENAMED_HUNKS: usize = 3;
+/// The most files the line about the left-out hunks names.
+const MAX_NAMED: usize = 6;
+
+/// What `git diff -U1` printed for `command`, when it is small once any
+/// hunks that only rename one name are left out, every file it changes is
+/// one Guard's read accepted, and what is shown holds no secret.
+pub(super) fn small(
+    diff: String,
+    texts: &[(String, String)],
+    command: String,
+    rest: Option<String>,
+) -> Option<Whole> {
+    if diff.is_empty() || !shown_files(&diff, texts) {
+        return None;
+    }
+    let (diff, left) = if diff.len() > MAX_WHOLE_DIFF {
+        let (kept, left) = without_renames(&diff)?;
+        (kept, Some(left))
+    } else {
+        (diff, None)
+    };
+    let screened = format!("{diff}\n{}", left.as_deref().unwrap_or(""));
+    if diff.len() > MAX_WHOLE_DIFF || !clean(&screened) {
+        return None;
+    }
+    Some(Whole {
+        command,
+        diff,
+        rest,
+        left,
+        everything: false,
+    })
+}
+
+impl Whole {
+    /// What the summary of the diff says it leaves out.
+    pub(super) fn except(&self) -> &str {
+        if self.left.is_some() {
+            ", except lines that only rename one name"
+        } else {
+            ""
+        }
+    }
+
+    /// The diff as the note ends with it.
+    pub(super) fn shown(&self) -> String {
+        let left = (self.left.as_ref()).map_or(String::new(), |left| format!("\n{left}"));
+        let block = if self.diff.is_empty() {
+            String::new()
+        } else {
+            format!("\n```diff\n{}\n```", self.diff)
+        };
+        format!("\n\n`{}` prints:{left}{block}", self.command)
+    }
+}
+
+/// `diff` without the hunks whose changed lines differ only in one renamed
+/// name, and a line naming that rename and the files those hunks were in.
+/// Nothing when no one rename accounts for enough hunks.
+fn without_renames(diff: &str) -> Option<(String, String)> {
+    let files = split(diff);
+    let mut counts: Vec<((&str, &str), usize)> = Vec::new();
+    for (_, hunks) in &files {
+        for hunk in hunks {
+            if let Some(pair) = renamed(hunk) {
+                match counts.iter_mut().find(|(seen, _)| *seen == pair) {
+                    Some((_, count)) => *count += 1,
+                    None => counts.push((pair, 1)),
+                }
+            }
+        }
+    }
+    let (pair, count) = counts.into_iter().max_by_key(|(_, count)| *count)?;
+    if count < MIN_RENAMED_HUNKS {
+        return None;
+    }
+    let mut kept = String::new();
+    let mut named: Vec<&str> = Vec::new();
+    let mut lines = 0;
+    for (header, hunks) in &files {
+        let (left, shown): (Vec<&&str>, Vec<&&str>) =
+            (hunks.iter()).partition(|hunk| renamed(hunk) == Some(pair));
+        lines += left
+            .iter()
+            .map(|hunk| changed(hunk).count() / 2)
+            .sum::<usize>();
+        if !left.is_empty() {
+            named.push(path(header));
+        }
+        if !shown.is_empty() {
+            kept.push_str(header);
+            shown.iter().for_each(|hunk| kept.push_str(hunk));
+        }
+    }
+    let more = named.len().saturating_sub(MAX_NAMED);
+    let mut files = named[..named.len().min(MAX_NAMED)].join(", ");
+    if more > 0 {
+        files.push_str(&format!(" and {more} more"));
+    }
+    let (old, new) = pair;
+    let left = format!(
+        "(left out: {lines} changed lines that only rename `{old}` to `{new}`, in {files})"
+    );
+    Some((kept.trim_end().to_owned(), left))
+}
+
+/// Each file's header and its hunks, every part but the last ending in its
+/// newline. A header or hunk line cannot start a changed or context line.
+fn split(diff: &str) -> Vec<(&str, Vec<&str>)> {
+    let mut marks: Vec<usize> = Vec::new();
+    let mut at = 0;
+    for line in diff.split_inclusive('\n') {
+        if line.starts_with("diff --git ") || line.starts_with("@@ ") {
+            marks.push(at);
+        }
+        at += line.len();
+    }
+    marks.push(diff.len());
+    let mut files: Vec<(&str, Vec<&str>)> = Vec::new();
+    for pair in marks.windows(2) {
+        let part = &diff[pair[0]..pair[1]];
+        if part.starts_with("diff --git ") {
+            files.push((part, Vec::new()));
+        } else if let Some((_, hunks)) = files.last_mut() {
+            hunks.push(part);
+        }
+    }
+    files
+}
+
+/// The path a file header names after `b/`.
+fn path(header: &str) -> &str {
+    let first = header.lines().next().unwrap_or("");
+    first.rsplit_once(" b/").map_or(first, |(_, path)| path)
+}
+
+/// The removed and added lines of a hunk, without their marks.
+fn changed(hunk: &str) -> impl Iterator<Item = &str> {
+    (hunk.lines().skip(1)).filter(|line| line.starts_with('-') || line.starts_with('+'))
+}
+
+/// The one name, old and new, that every run of removed lines in `hunk`
+/// changes into the run of added lines after it, line for line, when that is
+/// all the hunk changes.
+fn renamed(hunk: &str) -> Option<(&str, &str)> {
+    let mut pair = None;
+    let mut removed: Vec<&str> = Vec::new();
+    let mut added: Vec<&str> = Vec::new();
+    for line in hunk.lines().skip(1).chain([" "]) {
+        if let Some(old) = line.strip_prefix('-').filter(|_| added.is_empty()) {
+            removed.push(old);
+            continue;
+        }
+        if let Some(new) = line.strip_prefix('+') {
+            added.push(new);
+            continue;
+        }
+        if removed.len() != added.len() {
+            return None;
+        }
+        for (old, new) in removed.drain(..).zip(added.drain(..)) {
+            let (old, new) = (tokens(old), tokens(new));
+            if old.len() != new.len() {
+                return None;
+            }
+            for (a, b) in old.iter().zip(&new).filter(|(a, b)| a != b) {
+                if !name(a) || !name(b) || pair.is_some_and(|pair| pair != (*a, *b)) {
+                    return None;
+                }
+                pair = Some((*a, *b));
+            }
+        }
+        // A removed line right after added ones starts a new run.
+        if let Some(old) = line.strip_prefix('-') {
+            removed.push(old);
+        }
+    }
+    pair
+}
+
+/// `line` as names and single other characters.
+fn tokens(line: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut chars = line.char_indices().peekable();
+    while let Some((start, c)) = chars.next() {
+        let mut end = start + c.len_utf8();
+        if c == '_' || c.is_ascii_alphabetic() {
+            while let Some(&(at, next)) = chars.peek() {
+                if next != '_' && !next.is_ascii_alphanumeric() {
+                    break;
+                }
+                end = at + next.len_utf8();
+                chars.next();
+            }
+        }
+        out.push(&line[start..end]);
+    }
+    out
+}
+
+fn name(token: &str) -> bool {
+    token.starts_with(|c: char| c == '_' || c.is_ascii_alphabetic())
+}
+
+#[cfg(test)]
+#[path = "context_assistance_prompt_changes_collapse_tests.rs"]
+mod tests;
