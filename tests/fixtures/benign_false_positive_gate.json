@@ -100244,6 +100244,40 @@
       "expect": "allow"
     },
     {
+      "id": "jq-five-field-fallback-length",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "jq -r '(.requests // .approvals // .items // .pending // []) | length' ${HOME}/other-project/package.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "jq-piped-five-field-fallback",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${HOME}/other-project/package.json | jq -r '.version // .release // .tag // .name // \"unknown\"'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "jq-arg-select-sibling-package-name",
       "fix_area": "read",
       "harnesses": [
