@@ -128,6 +128,7 @@ fn listing_or_printing_after_entering_a_tool_folder_is_allowed() {
             "cd ~/.agents/skills/release-notes && cut -d '[' -f 1 SKILL.md",
             "cd ~/.agents/skills/release-notes && cat -- SKILL.md",
             "cd ~/.agents/skills/release-notes && sed -n '/^[A-Z]/p' SKILL.md",
+            "cd ~/.agents/skills/release-notes && sed -n -e 1p -e '/[A-Z]/p' SKILL.md",
             "cd ~/.claude/skills/release-notes && head -20 SKILL.md",
             "cd ~/.claude/skills && ls",
             "cd ~/.claude && ls -la",
@@ -255,6 +256,11 @@ fn a_hidden_entry_keeps_its_review_behind_the_cd() {
     let shared = home.join(".config/tool/shared");
     std::fs::create_dir_all(&shared).unwrap();
     std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o775)).unwrap();
+    let skill = home.join(".agents/skills/release-notes");
+    std::fs::create_dir_all(skill.join("shared")).unwrap();
+    std::fs::set_permissions(skill.join("shared"), std::fs::Permissions::from_mode(0o775)).unwrap();
+    std::os::unix::fs::symlink(skill.join("shared/hop"), skill.join("public.md")).unwrap();
+    std::os::unix::fs::symlink(skill.join("SKILL.md"), skill.join("shared/hop")).unwrap();
     for harness in ["claude-code", "codex", "omp"] {
         for command in [
             "cd ~/.workspace/app && cat .private/notes.md",
@@ -268,6 +274,7 @@ fn a_hidden_entry_keeps_its_review_behind_the_cd() {
             "cd ~/.workspace/app && cat -- -notes.md",
             "cd ~/.agents/skills/release-notes; cat SKILL.md",
             "cd ~/.config/tool && cat shared/notes.md",
+            "cd ~/.agents/skills/release-notes && cat public.md",
         ] {
             assert_ne!(
                 action(&home, harness, command),

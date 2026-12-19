@@ -123,9 +123,9 @@ fn resolves_outside_visible_names(
             // A missing leaf still opens through every directory that exists
             // now. Someone who can write one of those directories can put a
             // link there before the shell reads it.
-            return home.as_ref().is_none_or(|home| {
-                unresolved_operand_leaves_owner_chain(&base, &joined, home)
-            });
+            return home
+                .as_ref()
+                .is_none_or(|home| unresolved_operand_leaves_owner_chain(&base, &joined, home));
         };
         let Ok(relative) = canonical.strip_prefix(&base) else {
             return true;
@@ -135,10 +135,11 @@ fn resolves_outside_visible_names(
         }) {
             return true;
         }
-        // A folder below the entered directory can still be replaced by
-        // someone else. The chain check stops at the entered directory.
+        // The resolved destination can sit in an owner-only folder while the
+        // spelling passes through a folder someone else can change. Check the
+        // route the shell will open, including each link target.
         home.as_ref()
-            .is_none_or(|home| !descendant_directories_owner_only(&base, &canonical, home))
+            .is_none_or(|home| spelled_route_leaves_owner_chain(&base, &joined, home))
     })
 }
 
@@ -177,8 +178,18 @@ fn file_operands(step: &CommandSegmentV1) -> impl Iterator<Item = &str> {
     if opens_files {
         let mut rest_are_files = false;
         let mut skip_sed_script = executable == Some("sed");
+        let mut sed_expression = false;
         let mut skip_option_value = false;
         for word in &step.arguments {
+            if executable == Some("sed") && !rest_are_files && word == "-e" {
+                sed_expression = true;
+                skip_sed_script = false;
+                continue;
+            }
+            if sed_expression {
+                sed_expression = false;
+                continue;
+            }
             if skip_option_value {
                 skip_option_value = false;
                 continue;
@@ -243,6 +254,77 @@ fn unresolved_operand_leaves_owner_chain(base: &Path, joined: &Path, home: &Path
         }
     }
     !descendant_directories_owner_only(base, &deepest, home)
+}
+
+/// Whether the spelling of an operand, including each link it follows, passes
+/// through a folder someone other than the home owner can change, or leaves
+/// the entered folder.
+fn spelled_route_leaves_owner_chain(base: &Path, joined: &Path, home: &Path) -> bool {
+    let mut pending = vec![joined.to_path_buf()];
+    let mut hops = 0;
+    while let Some(path) = pending.pop() {
+        hops += 1;
+        if hops > 16 {
+            return true;
+        }
+        let Ok(relative) = path.strip_prefix(base) else {
+            return true;
+        };
+        let mut current = base.to_path_buf();
+        if !owner_only_directory(&current, home) {
+            return true;
+        }
+        let mut components = relative.components();
+        while let Some(component) = components.next() {
+            let Component::Normal(name) = component else {
+                return true;
+            };
+            current.push(name);
+            let Ok(metadata) = std::fs::symlink_metadata(&current) else {
+                break;
+            };
+            if metadata.file_type().is_symlink() {
+                let Ok(target) = std::fs::read_link(&current) else {
+                    return true;
+                };
+                let mut next = if target.is_absolute() {
+                    target
+                } else {
+                    current.parent().unwrap_or(base).join(target)
+                };
+                for rest in components {
+                    let Component::Normal(name) = rest else {
+                        return true;
+                    };
+                    next.push(name);
+                }
+                pending.push(next);
+                break;
+            }
+            if metadata.is_dir() && !owner_only_directory(&current, home) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Whether `folder` is a directory only the home folder's owner may change.
+#[cfg(unix)]
+fn owner_only_directory(folder: &Path, home: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(owner) = std::fs::metadata(home).ok().map(|home| home.uid()) else {
+        return false;
+    };
+    std::fs::metadata(folder).is_ok_and(|metadata| {
+        metadata.is_dir() && metadata.uid() == owner && metadata.mode() & 0o022 == 0
+    }) && std::fs::symlink_metadata(folder).is_ok_and(|entry| entry.uid() == owner)
+}
+
+/// Windows does not admit this fallback.
+#[cfg(not(unix))]
+fn owner_only_directory(_folder: &Path, _home: &Path) -> bool {
+    false
 }
 
 /// Whether every directory from the entered folder down to `canonical` is
