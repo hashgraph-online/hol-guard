@@ -242,7 +242,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
   return <div className="mt-5 space-y-3">
     <NetworkContextComposer replyRef={reply} epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
       workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate} />
-    {visible.length === 0 && <p className="text-sm text-slate-500">No context packages have arrived in this Cluster.</p>}
+    {visible.length === 0 && <p className="text-sm text-slate-500">Nothing has been shared with you here yet.</p>}
     {hasQuarantine && scopes.length > 0 && <div>
       <label htmlFor={selectId} className="block text-sm font-medium text-brand-dark">CIGAR project</label>
       <select ref={projectPicker} id={selectId} value={selected?.scope_id ?? ""}
