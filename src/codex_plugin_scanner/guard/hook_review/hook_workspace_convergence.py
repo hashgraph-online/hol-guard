@@ -37,7 +37,9 @@ def converge_direct_workspace(
         if binding_ready is not None and binding_ready():
             return "acknowledged"
         after_begin = step["action"] == "begin"
-        response, request_id = _plan_step(observation, deadline, after_begin=after_begin)
+        response, request_id = _plan_step(observation, deadline, after_begin=after_begin, binding_ready=binding_ready)
+        if isinstance(response, str):
+            return response
         if response is None:
             return "unavailable"
         result = response.get("result") if response.get("schema") == _RESULT_SCHEMA else None
@@ -64,8 +66,12 @@ def converge_direct_workspace(
 
 
 def _plan_step(
-    observation: dict[str, object], deadline: float, *, after_begin: bool
-) -> tuple[dict[str, object] | None, str]:
+    observation: dict[str, object],
+    deadline: float,
+    *,
+    after_begin: bool,
+    binding_ready: Callable[[], bool] | None,
+) -> tuple[dict[str, object] | Literal["acknowledged"] | None, str]:
     request_id = uuid4().hex
     while True:
         started = time.monotonic()
@@ -93,6 +99,10 @@ def _plan_step(
         )
         if response is not None:
             return response, request_id
+        # Publication can finish while an unanswered plan uses its budget.
+        # Preserve the remaining time for review once the current ACK covers it.
+        if binding_ready is not None and binding_ready():
+            return "acknowledged", request_id
         # The pure planner can be retried without replaying the registration
         # or condition wait that produced this observation.
         remaining = deadline - time.monotonic()

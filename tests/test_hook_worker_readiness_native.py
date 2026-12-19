@@ -92,6 +92,25 @@ def test_direct_workspace_reads_ack_after_wait_without_another_planner_call(tmp_
     assert all(call.kwargs == {"established_only": True} for call in current_binding.call_args_list)
 
 
+def test_direct_workspace_reads_ack_during_an_unanswered_plan(monkeypatch) -> None:
+    status = SimpleNamespace(capabilities=SimpleNamespace(features=(convergence._FEATURE,)))
+    monkeypatch.setattr(convergence, "native_runtime_status", Mock(return_value=status))
+    planner = Mock(return_value=None)
+    monkeypatch.setattr(convergence, "runtime_answer", planner)
+    retry_pause = Mock(side_effect=AssertionError)
+    monkeypatch.setattr(convergence.time, "sleep", retry_pause)
+    observe = Mock(return_value={})
+    binding_ready = Mock(side_effect=[False, True])
+    deadline = convergence.time.monotonic() + 1
+
+    result = convergence.converge_direct_workspace(deadline, observe, binding_ready=binding_ready)
+
+    assert result == "acknowledged"
+    observe.assert_called_once_with({"action": "begin"})
+    planner.assert_called_once()
+    retry_pause.assert_not_called()
+
+
 def test_direct_workspace_rechecks_the_covered_binding_after_native_readiness(tmp_path: Path, monkeypatch) -> None:
     publisher = SimpleNamespace(
         guard_home=tmp_path / "guard-home",
