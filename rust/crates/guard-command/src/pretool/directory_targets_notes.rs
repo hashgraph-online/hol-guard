@@ -172,7 +172,39 @@ fn operand_path(
 /// The words a later step opens as files. A `grep` that filters standard
 /// input opens none, and neither does `echo` or `pwd`. `sed` opens the words
 /// after its script. After `--`, a dash-prefixed word is a file.
+///
+/// `head`, `tail`, `sort` and `uniq` use the same option grammar as their
+/// read proofs, so a count or a parallelism value is not checked as a path.
 fn file_operands(step: &CommandSegmentV1) -> impl Iterator<Item = &str> {
+    reader_file_operands(step)
+        .unwrap_or_else(|| spelled_file_operands(step))
+        .into_iter()
+}
+
+/// Operands named by the reader that will open them, when that reader
+/// accepts the option line.
+fn reader_file_operands(step: &CommandSegmentV1) -> Option<Vec<&str>> {
+    match step.executable.as_deref() {
+        Some(name @ ("head" | "tail")) => {
+            super::super::safe_reads::head_tail_file_operands(&step.arguments, name == "tail")
+        }
+        Some("sort") => {
+            let mut operands = Vec::new();
+            super::super::stdin_filter_sort::safe_sort_arguments(&step.arguments, &mut operands)
+                .then_some(operands)
+        }
+        Some("uniq") => {
+            let mut operands = Vec::new();
+            super::super::stdin_filter_options::safe_uniq_arguments(&step.arguments, &mut operands)
+                .then_some(operands)
+        }
+        _ => None,
+    }
+}
+
+/// A spelling scan used when the reader has no operand list of its own, or
+/// when that reader does not accept the option line.
+fn spelled_file_operands(step: &CommandSegmentV1) -> Vec<&str> {
     let executable = step.executable.as_deref();
     let opens_files = matches!(
         executable,
@@ -214,7 +246,7 @@ fn file_operands(step: &CommandSegmentV1) -> impl Iterator<Item = &str> {
             operands.push(word.as_str());
         }
     }
-    operands.into_iter()
+    operands
 }
 
 /// Whether `flag` is a separate option whose next word is its value, not a

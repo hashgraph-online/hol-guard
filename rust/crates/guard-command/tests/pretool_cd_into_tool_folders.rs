@@ -134,6 +134,48 @@ fn action(home: &Path, harness: &str, command: &str) -> String {
 }
 
 #[test]
+fn an_option_value_is_not_checked_as_a_file_after_the_cd() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = home("option-values");
+    let skill = home.join(".agents/skills/release-notes");
+    std::fs::create_dir_all(skill.join("2")).unwrap();
+    std::fs::set_permissions(skill.join("2"), std::fs::Permissions::from_mode(0o775)).unwrap();
+    std::fs::create_dir_all(skill.join("shared")).unwrap();
+    std::fs::write(skill.join("shared/notes.md"), "# Notes\n").unwrap();
+    std::fs::set_permissions(skill.join("shared"), std::fs::Permissions::from_mode(0o775)).unwrap();
+    std::fs::create_dir_all(skill.join(".private")).unwrap();
+    std::fs::write(skill.join(".private/notes.md"), "# Notes\n").unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        for command in [
+            "cd ~/.agents/skills/release-notes && head -qn 2 SKILL.md",
+            "cd ~/.agents/skills/release-notes && head -qn2 SKILL.md",
+            "cd ~/.agents/skills/release-notes && tail -qn 2 SKILL.md",
+            "cd ~/.agents/skills/release-notes && sort --parallel 2 SKILL.md",
+            "cd ~/.agents/skills/release-notes && sort --buffer-size 2 SKILL.md",
+            "cd ~/.agents/skills/release-notes && uniq -cf 2 SKILL.md",
+            "cd ~/.agents/skills/release-notes && uniq --skip-fields 2 SKILL.md",
+        ] {
+            assert_eq!(
+                action(&home, harness, command),
+                "allow",
+                "{harness}: {command}"
+            );
+        }
+        for command in [
+            "cd ~/.agents/skills/release-notes && head -qn 2 shared/notes.md",
+            "cd ~/.agents/skills/release-notes && sort --parallel 2 .private/notes.md",
+            "cd ~/.agents/skills/release-notes && cat 2/notes.md",
+        ] {
+            assert_ne!(
+                action(&home, harness, command),
+                "allow",
+                "{harness}: {command}"
+            );
+        }
+    }
+}
+
+#[test]
 fn listing_or_printing_after_entering_a_tool_folder_is_allowed() {
     let home = home("allowed");
     for harness in ["claude-code", "codex", "omp"] {
