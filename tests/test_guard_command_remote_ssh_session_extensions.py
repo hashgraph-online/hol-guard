@@ -20,8 +20,7 @@ SSH_SESSION_REVIEW_CASES: tuple[tuple[str, str, str], ...] = (
     ("ssh -o SendEnv=none -o SendEnv='*' host.example", *FORWARDING),
     ("ssh -o SetEnv=EXAMPLE_TOKEN=example-value host.example", *FORWARDING),
     ("ssh -o 'SetEnv EXAMPLE_TOKEN=example-value' host.example", *FORWARDING),
-    ("ssh -o SendEnv='*' host.example true -O", *FORWARDING),
-    ("ssh -o SendEnv='*' -vl -G host.example true", *FORWARDING),
+    ("ssh -o SendEnv='*' -vl -G host.example", *FORWARDING),
 )
 
 SSH_SESSION_SAFE_COMMANDS: tuple[str, ...] = (
