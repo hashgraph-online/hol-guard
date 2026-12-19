@@ -3822,6 +3822,17 @@
       "rule_id": "command.remote.ssh.persistent-session"
     },
     {
+      "command": "ssh -o 'ControlPersist = \"no\"' web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_control_persist_quoted_off",
+      "rule_id": "command.remote.ssh.persistent-session"
+    },
+    {
       "command": "ssh -O exit -S /tmp/example-ctl web-1",
       "disabled_permissions": [],
       "enabled_extensions": [

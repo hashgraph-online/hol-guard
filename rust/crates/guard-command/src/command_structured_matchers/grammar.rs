@@ -175,6 +175,14 @@ pub(super) fn split_option_setting(value: &str) -> Result<(String, String), &'st
     if let Some(rest) = setting.strip_prefix('=') {
         setting = python_trim(rest);
     }
+    // OpenSSH strips one pair of quotes around an argument, so
+    // `ControlPersist = "no"` means the same as `ControlPersist no`.
+    for quote in ['"', '\''] {
+        if setting.len() >= 2 && setting.starts_with(quote) && setting.ends_with(quote) {
+            setting = &setting[1..setting.len() - 1];
+            break;
+        }
+    }
     Ok((lowercase(key)?, lowercase(setting)?))
 }
 

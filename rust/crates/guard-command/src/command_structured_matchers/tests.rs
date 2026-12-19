@@ -294,6 +294,8 @@ fn option_value_key_reads_openssh_keyword_separators() {
     for setting in [
         "ControlPersist = no",
         "ControlPersist no",
+        "ControlPersist = \"no\"",
+        "ControlPersist='no'",
         "SetEnvironment=x",
     ] {
         assert_eq!(
