@@ -187,8 +187,12 @@ fn renamed(hunk: &str) -> Option<(&str, &str)> {
             if old.len() != new.len() {
                 return None;
             }
-            for (a, b) in old.iter().zip(&new).filter(|(a, b)| a != b) {
-                if !name(a) || !name(b) || pair.is_some_and(|pair| pair != (*a, *b)) {
+            for (at, (a, b)) in (old.iter().zip(&new).enumerate()).filter(|(_, (a, b))| a != b) {
+                if !name(a)
+                    || !name(b)
+                    || in_value(&old[..at])
+                    || pair.is_some_and(|pair| pair != (*a, *b))
+                {
                     return None;
                 }
                 pair = Some((*a, *b));
@@ -221,6 +225,20 @@ fn tokens(line: &str) -> Vec<&str> {
         out.push(&line[start..end]);
     }
     out
+}
+
+/// Whether the word after `before` is part of a value rather than a name:
+/// inside a quoted string (an odd count of quote marks before it), or the
+/// rest of a number such as the `e3` of `1.e3`.
+fn in_value(before: &[&str]) -> bool {
+    let quotes = (before.iter())
+        .filter(|token| ["\"", "'", "`"].contains(token))
+        .count();
+    let number = match before {
+        [.., digits, "."] => digits.starts_with(|c: char| c.is_ascii_digit()),
+        _ => false,
+    };
+    quotes % 2 == 1 || number
 }
 
 /// Words that are values, not names: changing one is not a rename.

@@ -178,3 +178,13 @@ fn a_kept_last_hunk_keeps_its_blank_context_line() {
         whole.shown()
     );
 }
+
+#[test]
+fn a_string_or_number_change_is_not_a_rename() {
+    let string = "@@ -1 +1 @@\n-mode = \"read\"\n+mode = \"write\"\n";
+    let exponent = "@@ -1 +1 @@\n-limit = 1.e3\n+limit = 1.e6\n";
+    assert_eq!(renamed(string), None);
+    assert_eq!(renamed(exponent), None);
+    let after_string = "@@ -1 +1 @@\n-log(\"x\", _reset())\n+log(\"x\", _reset_impl())\n";
+    assert_eq!(renamed(after_string), Some(("_reset", "_reset_impl")));
+}
