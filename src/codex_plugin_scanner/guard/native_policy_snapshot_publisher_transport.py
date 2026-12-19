@@ -107,7 +107,12 @@ def _publish_snapshot_v3(
     # A business binding keeps one deadline for the build and the push;
     # otherwise the build gets a publication-sized budget and the push a
     # fresh window.
-    build_deadline = time.monotonic() + publish_timeout
+    started = time.monotonic()
+    build_deadline = started + publish_timeout
+    startup_deadline = started + _PUBLISH_STARTUP_TIMEOUT_SECONDS
+    # Preparing the request can compile uncached policy before Rust can
+    # determine whether the existing posture sidecar requires renewal.
+    preparation_deadline = startup_deadline if posture_authority is not None else build_deadline
     request = native_policy_snapshot_publish_request_v3(
         config=config,
         guard_home=publisher.guard_home,
@@ -115,7 +120,7 @@ def _publish_snapshot_v3(
         rule_digest=capabilities.rule_digest,
         policy_integrity_key=master_key,
         issued_at_ms=int(publisher._wall_clock() * 1_000),
-        deadline_monotonic=build_deadline,
+        deadline_monotonic=preparation_deadline,
         renew_after_generation=renew_after_generation,
         command_extensions=bound_extensions,
         business_policy=business_policy,
@@ -130,8 +135,9 @@ def _publish_snapshot_v3(
         scoped_request = materialize_scope_request(request, features)
         # Count runtime selection and process startup against the shared
         # deadline: Rust starts the budget it is given only after launch.
-        build_budget_ms = int((build_deadline - time.monotonic()) * 1_000)
-        startup_budget_ms = build_budget_ms + int((_PUBLISH_STARTUP_TIMEOUT_SECONDS - publish_timeout) * 1_000)
+        now = time.monotonic()
+        build_budget_ms = int((build_deadline - now) * 1_000)
+        startup_budget_ms = int((startup_deadline - now) * 1_000)
         available_budget_ms = startup_budget_ms if posture_authority is not None else build_budget_ms
         if available_budget_ms <= 0:
             raise NativePolicySnapshotError("native_policy_snapshot_deadline_exceeded")

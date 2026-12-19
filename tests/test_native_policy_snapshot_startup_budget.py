@@ -86,8 +86,9 @@ def test_publication_budget_matches_cold_or_warm_resident(tmp_path: Path, cold: 
     assert len(calls) == 1
 
 
-def test_posture_retirement_sends_both_build_budgets_to_the_native_owner(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("slow", [False, True])
+def test_posture_retirement_carries_startup_budget_through_request_preparation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, slow: bool
 ) -> None:
     status = _status()
     postures = {
@@ -95,8 +96,18 @@ def test_posture_retirement_sends_both_build_budgets_to_the_native_owner(
         "harness_watch_ends_at_us": {"codex": 100},
         "watch_ends_at_us": None,
     }
-    monkeypatch.setattr(transport, "time", SimpleNamespace(monotonic=lambda: 1.0))
-    monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", lambda **_kwargs: {})
+    started = 1.0
+    now = started
+    elapsed = (_PUBLISH_TIMEOUT_SECONDS + _PUBLISH_STARTUP_TIMEOUT_SECONDS) / 2 if slow else 0.0
+    monkeypatch.setattr(transport, "time", SimpleNamespace(monotonic=lambda: now))
+
+    def build_request(*, deadline_monotonic: float, **_kwargs: object) -> dict:
+        nonlocal now
+        now += elapsed
+        assert now < deadline_monotonic == started + _PUBLISH_STARTUP_TIMEOUT_SECONDS
+        return {}
+
+    monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", build_request)
 
     def run_publish(make_head, _relay, **_kwargs):
         with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_runtime_unavailable"):
@@ -105,8 +116,8 @@ def test_posture_retirement_sends_both_build_budgets_to_the_native_owner(
         settings = json.loads(head.splitlines()[0])
         authority = settings["posture_authority"]
         assert authority["postures"] == postures
-        startup_margin = int((_PUBLISH_STARTUP_TIMEOUT_SECONDS - _PUBLISH_TIMEOUT_SECONDS) * 1_000)
-        assert authority["startup_build_budget_ms"] - settings["build_budget_ms"] == startup_margin
+        assert authority["startup_build_budget_ms"] == int((_PUBLISH_STARTUP_TIMEOUT_SECONDS - elapsed) * 1_000)
+        assert settings["build_budget_ms"] == max(0, int((_PUBLISH_TIMEOUT_SECONDS - elapsed) * 1_000))
         return {}, 1
 
     monkeypatch.setattr(transport, "_run_publish", run_publish)
