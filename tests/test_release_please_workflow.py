@@ -39,7 +39,7 @@ def test_release_please_job_is_pinned_and_least_privilege() -> None:
     dispatch = jobs["dispatch-stable-publish"]
 
     assert release["permissions"] == {"contents": "write", "pull-requests": "write"}
-    assert release["if"] == "github.event_name == 'push'"
+    assert release["if"] == "github.repository == 'hashgraph-online/hol-guard' && github.event_name == 'push'"
     assert release["outputs"]["release_created"] == "${{ steps.release.outputs.release_created }}"
     assert release["outputs"]["tag_name"] == "${{ steps.release.outputs.tag_name }}"
     assert release["outputs"]["sha"] == "${{ steps.release.outputs.sha }}"
@@ -158,7 +158,10 @@ def test_alpha_dispatch_is_maintainer_only_and_targets_main() -> None:
     step = next(s for s in dispatch["steps"] if s.get("name") == "Dispatch an alpha of the current main commit")
     run = step["run"]
 
-    assert dispatch["if"] == "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+    assert dispatch["if"] == (
+        "github.repository == 'hashgraph-online/hol-guard' && "
+        "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+    )
     assert "needs" not in dispatch
     assert dispatch["permissions"] == {"actions": "write", "contents": "read"}
     assert step["env"]["ACTOR_ID"] == "${{ github.actor_id }}"

@@ -22,11 +22,15 @@ concurrency:
 jobs:
   publish-action-repo:
     name: Sync action repo + publish release notes
+    # Publication is upstream-only: on a fork this job skips instead of
+    # failing the publication-credentials check (the target repositories
+    # and release App identity belong to the upstream organization).
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.repository == 'hashgraph-online/hol-guard' &&
+      (github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_branch == 'main')
+       github.event.workflow_run.head_branch == 'main'))
     runs-on: ubuntu-24.04
     permissions:
       contents: read
