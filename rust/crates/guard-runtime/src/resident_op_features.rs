@@ -47,6 +47,8 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE,
     #[cfg(any(unix, windows))]
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE,
+    #[cfg(any(unix, windows))]
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE,
     #[cfg(windows)]
     crate::hook_direct_evidence::WINDOWS_EVIDENCE_CONSUMER_FEATURE,
     crate::context_assistance_op::FEATURE,

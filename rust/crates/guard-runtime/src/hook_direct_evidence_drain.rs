@@ -52,6 +52,9 @@ pub(crate) const HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE: &str =
 #[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE: &str =
     "hook-direct-evidence-shutdown-wait-v1";
+#[cfg(any(unix, windows))]
+pub(crate) const HOOK_DIRECT_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE: &str =
+    "hook-direct-evidence-candidate-shutdown-wait-v1";
 #[cfg(windows)]
 pub(crate) const WINDOWS_EVIDENCE_CONSUMER_FEATURE: &str =
     "hook-direct-evidence-consumer-windows-v1";
@@ -174,8 +177,7 @@ pub(crate) fn commit_page(
         && (!batch.shutdown
             || !batch.recover_store
             || batch.observe_only
-            || batch.consumer.is_none()
-            || batch.consumer_candidates.is_some()
+            || batch.consumer.is_some() == batch.consumer_candidates.is_some()
             || batch.store_fatal_check.is_some()
             || batch.store_fatal_ack.is_some())
     {
@@ -218,11 +220,11 @@ pub(crate) fn commit_page(
             return Err("direct_hook_evidence_consumer_candidates_invalid".to_owned());
         }
         let generation = store.evidence_consumer_generation();
-        if batch.recover_store
-            && candidates
-                .resident_generation
-                .is_some_and(|claimed| claimed != generation)
-        {
+        let stale_generation = match candidates.resident_generation {
+            Some(claimed) => batch.recover_store && claimed != generation,
+            None => batch.wait_for_quiescence,
+        };
+        if stale_generation {
             return Err("direct_hook_evidence_consumer_stale".to_owned());
         }
         if let Some(publication) = store.evidence_consumer_publication() {
@@ -237,6 +239,7 @@ pub(crate) fn commit_page(
             };
             return queue.consumer.request(store, &accepted, batch, deadline);
         }
+        // With no managed publication, preserve the sealed legacy drain below.
         if candidates.resident_generation != Some(generation) {
             return Err("direct_hook_evidence_consumer_stale".to_owned());
         }

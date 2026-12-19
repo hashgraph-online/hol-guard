@@ -241,6 +241,50 @@ def test_uncertain_consumer_shutdown_requires_reconciliation(
     assert drain.stop(timeout_seconds=0.025) is quiet
 
 
+@pytest.mark.parametrize(("candidate_wait", "generation"), [(False, 17), (True, None), (True, 17)])
+def test_uncertain_shutdown_waits_natively_with_candidate_proof(
+    tmp_path: Path, candidate_wait: bool, generation: int | None
+) -> None:
+    host = _host(tmp_path)
+    executable = tmp_path / "runtime"
+    features = {
+        resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE,
+        resident_evidence_drain.EVIDENCE_SHUTDOWN_RECOVERY_FEATURE,
+        resident_evidence_drain._EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE,
+        resident_evidence_drain._EVIDENCE_SHUTDOWN_WAIT_FEATURE,
+    }
+    if candidate_wait:
+        features.add(resident_evidence_drain._EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE)
+    host.policy_snapshot_publisher = SimpleNamespace(
+        _last_runtime_status=SimpleNamespace(
+            identity=SimpleNamespace(path=executable), capabilities=SimpleNamespace(features=features)
+        ),
+        direct_evidence_consumer=lambda: (17, "previous"),
+        direct_evidence_consumer_attempt=lambda: ("attempted", generation),
+    )
+    requests: list[dict[str, object]] = []
+
+    def client(*, payload: bytes, **_values: object) -> bytes:
+        requests.append(json.loads(payload)["request"]["batch"])
+        return _batch(
+            record_count=0, pages=0, consumer={"totals": {"pages": 0, "records": 0, "failures": 0}, "quiesced": True}
+        )
+
+    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, client))
+    assert drain.stop(timeout_seconds=0.5)
+    (batch,) = requests
+    assert batch["consumer_candidates"] == {
+        "attempted": "attempted",
+        "previous": "previous",
+        "resident_generation": generation,
+    }
+    assert batch["recover_store"] is True
+    if candidate_wait and generation is not None:
+        assert batch["wait_for_quiescence"] is True
+    else:
+        assert "wait_for_quiescence" not in batch
+
+
 def test_resident_drain_shutdown_uses_the_remaining_budget_for_another_batch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -178,13 +178,24 @@ fn final_flush_waits_for_an_admitted_decision_that_has_not_offered_its_record() 
 
 #[test]
 fn one_shutdown_request_waits_for_an_admitted_producer() {
-    let fixture = managed_fixture("native-evidence-wait-for-producer");
-    let lease = bind(&fixture, FIRST);
-    write_ack(&fixture, FIRST);
-    let queue = fixture.store.direct_evidence();
-    let producer = queue.track_producer();
-    fs::remove_file(ack_path(&fixture)).unwrap();
-    fs2::FileExt::unlock(&lease).unwrap();
+    shutdown_waits_for_admitted_producer(
+        "consumer",
+        json!({"resident_generation": GENERATION, "publication": FIRST}),
+    );
+}
+
+#[test]
+fn candidate_shutdown_waits_for_the_previous_publication() {
+    shutdown_waits_for_admitted_producer(
+        "consumer_candidates",
+        json!({"resident_generation": GENERATION, "attempted": SECOND, "previous": FIRST}),
+    );
+}
+
+#[test]
+fn candidate_shutdown_wait_requires_a_generation() {
+    let fixture = managed_fixture("native-evidence-candidate-without-generation");
+    let _lease = bind(&fixture, FIRST);
     let request = serde_json::from_value(json!({
         "guard_home": fixture.store.guard_home(),
         "batch": {
@@ -192,10 +203,32 @@ fn one_shutdown_request_waits_for_an_admitted_producer() {
             "shutdown": true,
             "recover_store": true,
             "wait_for_quiescence": true,
-            "consumer": {"resident_generation": GENERATION, "publication": FIRST}
+            "consumer_candidates": {"attempted": FIRST}
         }
     }))
     .unwrap();
+    assert_eq!(commit_page(&request, &fixture.store).unwrap_err(), STALE);
+}
+
+fn shutdown_waits_for_admitted_producer(publication_key: &str, publication: Value) {
+    let fixture = managed_fixture("native-evidence-wait-for-producer");
+    let lease = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let queue = fixture.store.direct_evidence();
+    let producer = queue.track_producer();
+    fs::remove_file(ack_path(&fixture)).unwrap();
+    fs2::FileExt::unlock(&lease).unwrap();
+    let mut request = json!({
+        "guard_home": fixture.store.guard_home(),
+        "batch": {
+            "budget_ms": 2_000,
+            "shutdown": true,
+            "recover_store": true,
+            "wait_for_quiescence": true
+        }
+    });
+    request["batch"][publication_key] = publication;
+    let request = serde_json::from_value(request).unwrap();
 
     let reply = thread::scope(|scope| {
         let flush = scope.spawn(|| commit_page(&request, &fixture.store));
