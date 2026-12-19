@@ -16,17 +16,28 @@
 const EDITORS: [&str; 3] = ["sed", "gsed", "perl"];
 
 /// Whether a segment runs an editor, directly or through `find -exec`,
-/// `xargs` or a wrapper, and its text holds a brace the shell expands.
-pub(super) fn expands_braces_into_an_edit(model: &crate::CanonicalCommandV1) -> bool {
-    model.segments.iter().any(|segment| {
+/// `xargs` or a wrapper, and the command holds a brace the shell expands.
+/// The raw command text is read as well as each segment's: a segment the
+/// parser rebuilt from `find -exec` arguments may no longer show the brace.
+pub(super) fn expands_braces_into_an_edit(
+    model: &crate::CanonicalCommandV1,
+    command_text: Option<&str>,
+) -> bool {
+    let runs_an_editor = model.segments.iter().any(|segment| {
         segment
             .wrapper_chain
             .iter()
             .chain(segment.executable.iter())
             .chain(&segment.tokens)
             .any(|word| names_an_editor(word))
-            && holds_brace_expansion(&segment.text)
-    })
+    });
+    runs_an_editor
+        && (command_text.is_some_and(holds_brace_expansion)
+            || holds_brace_expansion(&model.normalized_text)
+            || model
+                .segments
+                .iter()
+                .any(|segment| holds_brace_expansion(&segment.text)))
 }
 
 /// Whether `word` runs an editor, or is a brace word such as `{sed,-i}` one

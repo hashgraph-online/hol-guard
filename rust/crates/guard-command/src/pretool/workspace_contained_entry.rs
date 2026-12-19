@@ -128,7 +128,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             call.execution_environment
                 .map(|environment| environment.path.as_str()),
         )
-        || brace_edit::expands_braces_into_an_edit(model)
+        || brace_edit::expands_braces_into_an_edit(model, call.command_text)
         || removal::destroys_workspace(result, model, &workspace)
         || removal::loses_work(result, model, call.context, call.execution_environment)
         || find_delete::leaves_workspace(model, Path::new(cwd), &workspace)
