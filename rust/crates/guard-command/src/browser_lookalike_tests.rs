@@ -105,4 +105,10 @@ fn sign_in_details_do_not_hide_a_look_alike_host() {
         crate::browser_card_site::origin_host("https://user@shop.example.test:8443/a").as_deref(),
         Some("shop.example.test")
     );
+    // A backslash ends the host part as a slash does, so what follows it is the path.
+    assert!(destination_lookalike_risk(r"https://paypa1.com\@shop.example.test/"));
+    assert_eq!(
+        origin_host(r"https://paypa1.com\@shop.example.test/").as_deref(),
+        Some("paypa1.com")
+    );
 }
