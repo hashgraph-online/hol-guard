@@ -7,10 +7,23 @@ import type { AgentNetworkWorkItem } from "./guard-api";
 import { NetworkEnrollmentPanel } from "./network-enrollment";
 import { NetworkContextComposer } from "./network-context-composer";
 import { readInvite } from "./network-enrollment-api";
+import { networkLabels } from "./network-choice-labels";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
 }
+
+const design = { display_name: "Design", network_id: "network-" + "a".repeat(32) };
+const other = { display_name: "Ｄesign", network_id: "network-" + "b".repeat(32) };
+const lookalike = { display_name: "Design · aaaaaa", network_id: "third" };
+const label = networkLabels([design, other, lookalike]);
+assert(networkLabels([design])(design) === "Design", "unique names need no identifier");
+assert(label(design) === "Design · aaaaaa", "duplicate names use a compact code");
+assert(label(other) === "Ｄesign · bbbbbb", "normalize names for comparison only");
+assert(label(lookalike) !== label(design), "a typed code cannot impersonate the generated label");
+const collision = { ...other, network_id: "network-" + "b".repeat(26) + "aaaaaa" };
+const distinct = networkLabels([design, collision]);
+assert(distinct(design).split(" · ")[1] !== distinct(collision).split(" · ")[1], "colliding codes stay distinct");
 
 const manual = {
   network_id: "room", display_name: "Room", invite_id: "entry", expires_at: "2031-01-01",
