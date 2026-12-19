@@ -1465,4 +1465,8 @@ export type GuardBrowserCardV1 = {
   steps: string[];
   /** The high-stakes step this card asks about, or null for a routine step. */
   step?: GuardBrowserCardStepV1 | null;
+  /** What happens if the person allows the step, and what Guard still checks later. */
+  if_you_allow?: string | null;
+  /** The Always allow button, naming what the saved answer covers. */
+  always_allow_label?: string | null;
 };
