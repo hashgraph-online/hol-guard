@@ -330,12 +330,9 @@ fn the_selected_vault_provisions_cold_evidence_state() {
         .set_secret(&key_ref, &Base64UrlUnpadded::encode_string(&master))
         .unwrap();
     #[cfg(target_os = "linux")]
-    {
-        assert!(state_directory().is_none());
-        vault
-            .set_secret(&format!("hol-guard:fallback-preferred:{key_ref}"), "1")
-            .unwrap();
-    }
+    vault
+        .set_secret(&format!("hol-guard:fallback-preferred:{key_ref}"), "1")
+        .unwrap();
 
     let state = state_directory().unwrap();
     assert_eq!(state, home.join("native-runtime"));

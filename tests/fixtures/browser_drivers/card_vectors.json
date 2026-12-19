@@ -72,7 +72,9 @@
           "always_allow",
           "deny"
         ],
-        "steps": []
+        "steps": [],
+        "if_you_allow": "If you allow: the agent can type into a form this once. Guard still checks each later step.",
+        "always_allow_label": "Always allow typing on shop.example.test"
       }
     },
     {
@@ -150,7 +152,9 @@
           "always_allow",
           "deny"
         ],
-        "steps": []
+        "steps": [],
+        "if_you_allow": "If you allow: the password is sent to shop.example.test. Guard still checks each later step.",
+        "always_allow_label": "Always allow passwords on shop.example.test"
       }
     },
     {
@@ -224,7 +228,9 @@
           "always_allow",
           "deny"
         ],
-        "steps": []
+        "steps": [],
+        "if_you_allow": "If you allow: the agent can type into a form this once. Guard still checks each later step.",
+        "always_allow_label": "Always allow typing on shop.example.test"
       }
     },
     {
@@ -284,7 +290,9 @@
           "always_allow",
           "deny"
         ],
-        "steps": []
+        "steps": [],
+        "if_you_allow": "If you allow: the browser opens this page. Guard still checks each later step.",
+        "always_allow_label": "Always allow opening pages on localhost:4173"
       }
     },
     {
@@ -348,7 +356,9 @@
           "always_allow",
           "deny"
         ],
-        "steps": []
+        "steps": [],
+        "if_you_allow": "If you allow: the browser opens this page. Guard still checks each later step.",
+        "always_allow_label": "Always allow opening pages on login.example.com.xn--exmple-cua.test"
       }
     },
     {
@@ -412,7 +422,9 @@
           "always_allow",
           "deny"
         ],
-        "steps": []
+        "steps": [],
+        "if_you_allow": "If you allow: the browser opens this page. Guard still checks each later step.",
+        "always_allow_label": "Always allow opening pages on 169.254.169.254"
       }
     },
     {
@@ -475,7 +487,9 @@
           "always_allow",
           "deny"
         ],
-        "steps": []
+        "steps": [],
+        "if_you_allow": "If you allow: the browser opens this page. Guard still checks each later step.",
+        "always_allow_label": "Always allow opening pages on printer.local"
       }
     },
     {
@@ -547,7 +561,9 @@
           "always_allow",
           "deny"
         ],
-        "steps": []
+        "steps": [],
+        "if_you_allow": "If you allow: the script runs on this page. Guard still checks each later step.",
+        "always_allow_label": "Always allow this step"
       }
     },
     {
@@ -610,7 +626,9 @@
           "always_allow",
           "deny"
         ],
-        "steps": []
+        "steps": [],
+        "if_you_allow": "If you allow: the agent can take a screenshot this once. Guard still checks each later step.",
+        "always_allow_label": "Always allow screenshots on docs.example.test"
       }
     },
     {

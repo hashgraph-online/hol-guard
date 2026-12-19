@@ -102,8 +102,13 @@ def _selection(layers, registry):
     return set(result["selected"]), set(result["retained"])
 
 
-def prepare_candidate(store, registry, mutation, effective_layers, *, managed_revision=0):
-    """No activation/control write and no mutation lease in this phase."""
+def prepare_candidate(store, registry, mutation, effective_layers, *, managed_revision=0, keep=()):
+    """No activation/control write and no mutation lease in this phase.
+
+    ``keep`` names packs the candidate must carry over. A release upgrade
+    passes the active selection, so a pack a previous release turned on by
+    default stays on when the new release no longer defaults it.
+    """
     previous = activation_store.read(store)
     if previous is not None:
         from ..catalog_delivery.active_security import reconcile
@@ -116,6 +121,7 @@ def prepare_candidate(store, registry, mutation, effective_layers, *, managed_re
             raise ValueError("pack_lifecycle_pack_authority_unavailable")
         return None  # Legacy installation without release-bound pack capability.
     selected, retained = _selection(effective_layers, registry)
+    selected |= set(keep)
     captured_floor, floor = lifecycle_store.inspect(store)
     from ..native_command_control_authority_store import _key
 

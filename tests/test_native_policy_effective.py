@@ -356,14 +356,16 @@ def test_publish_refuses_mapping_configs_before_spawning(monkeypatch) -> None:
     assert seen == []
 
 
-def _resident(monkeypatch: pytest.MonkeyPatch, reply: bytes | None) -> list[dict[str, Any]]:
+def _resident(
+    monkeypatch: pytest.MonkeyPatch, reply: bytes | None, *, home: Path = Path("/guard-home")
+) -> list[dict[str, Any]]:
     from codex_plugin_scanner.guard import native_resident_client
 
     sent: list[dict[str, Any]] = []
 
     def request(**kwargs: Any) -> bytes | None:
         assert kwargs["idle_only"] is True
-        assert kwargs["guard_home"] == Path("/guard-home")
+        assert kwargs["guard_home"] == home
         sent.append(json.loads(kwargs["payload"]))
         return reply
 
@@ -395,6 +397,35 @@ def test_publication_takes_an_idle_resident_answer_without_spawning(monkeypatch)
     assert spawned == []
     assert [envelope["operation"] for envelope in sent] == ["policy_effective"]
     assert sent[0]["request"]["op"] == "publish"
+
+
+def test_workspace_publication_reads_each_time_and_uses_the_idle_resident(monkeypatch, tmp_path: Path) -> None:
+    features = (
+        *_RESIDENT_STATUS,
+        client.POLICY_WORKSPACE_PUBLICATION_FEATURE,
+        client.POLICY_WORKSPACE_PUBLICATION_RESIDENT_FEATURE,
+    )
+    spawned = _install(monkeypatch, None, status=_status(features=features))
+    reply = {
+        **_PUBLISHED,
+        "views": {**_PUBLISHED["views"], "publication_settings": {"structured_output": None, "watch_ends": None}},
+    }
+    home = tmp_path / "guard-home"
+    workspace = tmp_path / "workspace"
+    sent = _resident(monkeypatch, json.dumps(reply).encode(), home=home)
+    for _ in range(2):
+        assert client.compose_native_workspace_publication(home, (workspace,), observed={}) == (
+            {"default_action": "warn"},
+            None,
+            {},
+            client.PublicationSettings(None, None),
+        )
+
+    assert spawned == []
+    assert [item["request"]["workspace_publication"] for item in sent] == [
+        {"guard_home": str(home), "workspaces": [str(workspace)]},
+    ] * 2
+    assert all(item["request"]["configs"] == [] for item in sent)
 
 
 @pytest.mark.parametrize(

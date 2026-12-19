@@ -488,6 +488,12 @@ pub struct BrowserCardV1 {
     /// The high-stakes step this card asks about (PRD B3). Left out for a routine step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<crate::BrowserCardStepV1>,
+    /// What happens if the person allows the step, and what Guard still checks later (PRD B8).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub if_you_allow: String,
+    /// The Always allow button, naming what the saved answer covers (PRD B8).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub always_allow_label: String,
 }
 
 impl BrowserCardV1 {

@@ -24,6 +24,15 @@ pub(super) fn operation_guard_home(operation: &ResidentOperationV1) -> Option<&s
         ResidentOperationV1::GuardConfigLoad(request) => {
             Some(request["guard_home"].as_str().unwrap_or(""))
         }
+        ResidentOperationV1::PolicyEffective(request)
+            if request.get("workspace_publication").is_some() =>
+        {
+            Some(
+                request["workspace_publication"]["guard_home"]
+                    .as_str()
+                    .unwrap_or(""),
+            )
+        }
         ResidentOperationV1::NativeBashPrepare(request) => Some(&request.capture.guard_home),
         ResidentOperationV1::NativeBashExecute(request) => Some(&request.capture.guard_home),
         ResidentOperationV1::NativeBashCancel(request) => Some(&request.guard_home),
