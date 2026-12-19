@@ -44,7 +44,9 @@ pub(super) fn spelled(model: &CanonicalCommandV1, index: usize) -> Cow<'_, Comma
         names.retain(|name| !names_bare(&earlier.text, name));
         names.extend(kept(earlier));
     }
-    names.retain(|name| !names_bare(&segment.text, name) && compared(segment, name));
+    names.retain(|name| {
+        !sets(segment.executable.as_deref(), &segment.arguments, name) && compared(segment, name)
+    });
     let mut spelled = Cow::Borrowed(segment);
     for name in names {
         let text = status_for(&spelled.text, name);
@@ -74,6 +76,30 @@ fn names_bare(text: &str, name: &str) -> bool {
         };
         !expanded && !before.is_some_and(word) && !bytes.get(end).copied().is_some_and(word)
     })
+}
+
+/// Whether a reporting command may set `name`. Only `printf -v` sets a
+/// variable; a label such as `rc=` in the text it prints is only text. A
+/// target spelled with `$` may name any variable.
+fn sets(executable: Option<&str>, arguments: &[String], name: &str) -> bool {
+    let words: Vec<String> = arguments
+        .iter()
+        .map(|word| {
+            word.chars()
+                .filter(|c| !matches!(c, '\'' | '"' | '\\'))
+                .collect()
+        })
+        .collect();
+    executable == Some("printf")
+        && words.iter().enumerate().any(|(index, word)| {
+            let target = match word.strip_prefix("-v") {
+                Some("") => words.get(index + 1).map(String::as_str),
+                other => other,
+            };
+            target.is_some_and(|target| {
+                target.contains('$') || target.split('[').next() == Some(name)
+            })
+        })
 }
 
 /// Whether a `test` or `[` segment uses `name` only as a number: next to a

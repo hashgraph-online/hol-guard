@@ -1,4 +1,4 @@
-use super::{names_bare, status_for};
+use super::{names_bare, sets, status_for};
 
 #[test]
 fn only_the_named_variable_is_written_as_the_status() {
@@ -26,5 +26,33 @@ fn a_bare_use_of_the_name_is_seen() {
     }
     for text in ["echo $rc ${rc}", "echo $rcs rcs src", "exit $rc"] {
         assert!(!names_bare(text, "rc"), "{text}");
+    }
+}
+
+#[test]
+fn only_a_printf_target_sets_the_name() {
+    let words = |text: &str| text.split(' ').map(String::from).collect::<Vec<_>>();
+    for (executable, arguments) in [
+        ("printf", "-v rc %s x"),
+        ("printf", "-vrc %s x"),
+        ("printf", "'-v' 'rc' %s x"),
+        ("printf", "-v \"rc[0]\" %s x"),
+        ("printf", "-v $name %s x"),
+    ] {
+        assert!(
+            sets(Some(executable), &words(arguments), "rc"),
+            "{arguments}"
+        );
+    }
+    for (executable, arguments) in [
+        ("printf", "'rc=%u\\n' \"$rc\""),
+        ("printf", "rc=%s $rc"),
+        ("echo", "-v rc"),
+        ("printf", "-v rcs %s x"),
+    ] {
+        assert!(
+            !sets(Some(executable), &words(arguments), "rc"),
+            "{arguments}"
+        );
     }
 }
