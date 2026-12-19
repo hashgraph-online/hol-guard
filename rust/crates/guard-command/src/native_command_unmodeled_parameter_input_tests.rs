@@ -81,6 +81,11 @@ fn only_an_input_redirect_from_a_bound_parameter_is_removed() {
             r#"for f in a; do while read -r l; do :; done<"$f"; done"#,
             "for f in a; do while read -r l; do :; done; done",
         ),
+        (r#"x=1 f=a.md; wc -l < "$f""#, "x=1 f=a.md; wc -l "),
+        (
+            r#"if true; then f=a.md; fi; wc -l < "$f""#,
+            "if true; then f=a.md; fi; wc -l ",
+        ),
     ] {
         assert_eq!(unread(text).as_deref(), Some(read), "{text}");
     }
@@ -113,6 +118,17 @@ fn only_an_input_redirect_from_a_bound_parameter_is_removed() {
         r#"for f in a; do cat <<EOF; wc -l < "$f"; done"#,
         r#"for f in a; do wc -l < "$f" `id`; done"#,
         r#"for f in a; do echo "é"; wc -l < "$f"; done"#,
+        // A `<` inside quotes is text, not a redirect.
+        r#"for f in a; do echo 'x<$f y'; done"#,
+        r#"for f in a; do echo "x<$f y"; done"#,
+        // Masked text never becomes a name.
+        r#"read 'f'; wc -l < $xxx"#,
+        r#"read "f"; wc -l < $xxx"#,
+        // A binding written as another command's operand binds nothing.
+        r#"echo f=1; wc -l < "$f""#,
+        r#"echo x f=1; wc -l < "$f""#,
+        r#"echo read f; wc -l < "$f""#,
+        r#"printf %s for f in a; wc -l < "$f""#,
     ] {
         assert_eq!(unread(text), None, "{text}");
     }

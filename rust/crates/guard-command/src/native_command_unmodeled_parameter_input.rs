@@ -33,7 +33,9 @@ pub(super) fn without_bound_parameter_input(text: &str) -> Option<String> {
     if !text.is_ascii() || text.contains("<<") || !text.contains('<') {
         return None;
     }
-    let bound = bound_names(&syntax_only(text)?);
+    let (binding, syntax) = syntax_only(text)?;
+    let syntax: Vec<char> = syntax.chars().collect();
+    let bound = bound_names(&binding);
     if bound.is_empty() {
         return None;
     }
@@ -42,7 +44,8 @@ pub(super) fn without_bound_parameter_input(text: &str) -> Option<String> {
     let mut index = 0;
     let mut found = false;
     while index < chars.len() {
-        if chars[index] == '<' {
+        // A `<` inside quotes or a comment is text, not a redirect.
+        if chars[index] == '<' && syntax.get(index) == Some(&'<') {
             if let Some(end) = bound_redirect_end(&chars, index, &bound) {
                 found = true;
                 index = end;
@@ -145,11 +148,13 @@ fn plain_input_operator(chars: &[char], start: usize) -> bool {
     }
 }
 
-/// `text` with every quoted span, every comment and every escaped character
-/// replaced by `x`, so only shell syntax can bind a name. A substitution
-/// inside double quotes is masked whole. `None` when a quote or substitution
+/// Two copies of `text` with every quoted span, every comment and every
+/// escaped character replaced by `.`, which no name or operator contains. In
+/// the first, a substitution inside double quotes is masked whole too, so only
+/// top-level shell syntax binds a name. In the second it is kept, since a
+/// redirect there is still shell syntax. `None` when a quote or substitution
 /// never closes or a backquote appears.
-fn syntax_only(text: &str) -> Option<String> {
+fn syntax_only(text: &str) -> Option<(String, String)> {
     #[derive(Clone, Copy, PartialEq)]
     enum Context {
         Code(usize),
@@ -159,6 +164,7 @@ fn syntax_only(text: &str) -> Option<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut stack = vec![Context::Code(0)];
     let mut out = String::with_capacity(text.len());
+    let mut syntax = String::with_capacity(text.len());
     let mut index = 0;
     while index < chars.len() {
         let value = chars[index];
@@ -167,7 +173,7 @@ fn syntax_only(text: &str) -> Option<String> {
             .iter()
             .any(|context| matches!(context, Context::Single | Context::Double));
         let mut width = 1;
-        let mut masked = quoted;
+        let mut masked = false;
         match (*stack.last()?, value) {
             (_, '`') => return None,
             (Context::Single, '\'') => {
@@ -215,24 +221,27 @@ fn syntax_only(text: &str) -> Option<String> {
         }
         let end = (index + width).min(chars.len());
         for &value in &chars[index..end] {
-            out.push(if masked { 'x' } else { value });
+            out.push(if masked || quoted { '.' } else { value });
+            syntax.push(if masked { '.' } else { value });
         }
         index = end;
     }
-    (stack.len() == 1).then_some(out)
+    (stack.len() == 1).then_some((out, syntax))
 }
 
 /// The names the text binds itself, each with where it is first bound:
-/// `for NAME in`, `read [-OPTIONS] NAME...` and `NAME=` at the start of a word.
-/// `text` is ASCII, so a byte offset is a character index.
+/// `for NAME in`, `read [-OPTIONS] NAME...` and `NAME=`, each where a command
+/// starts. `echo f=1` and `echo read f` bind nothing. `text` is ASCII, so a
+/// byte offset is a character index.
 fn bound_names(text: &str) -> BTreeMap<String, usize> {
     static PATTERNS: OnceLock<[Regex; 3]> = OnceLock::new();
     let [for_header, read, assignment] = PATTERNS.get_or_init(|| {
         [
-            Regex::new(r"(?:^|[\s;&|(])for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s").expect("for header"),
-            Regex::new(r"(?:^|[\s;&|(])read((?:\s+-[A-Za-z]+)*(?:\s+[A-Za-z_][A-Za-z0-9_]*)+)")
+            Regex::new(r"(?:^|[\s;&|(])(for\s+([A-Za-z_][A-Za-z0-9_]*))\s+in\s")
+                .expect("for header"),
+            Regex::new(r"(?:^|[\s;&|(])(read((?:\s+-[A-Za-z]+)*(?:\s+[A-Za-z_][A-Za-z0-9_]*)+))")
                 .expect("read names"),
-            Regex::new(r"(?:^|[\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=").expect("assignment"),
+            Regex::new(r"(?:^|[\s;&|(])(([A-Za-z_][A-Za-z0-9_]*)=)").expect("assignment"),
         ]
     });
     let mut names: BTreeMap<String, usize> = BTreeMap::new();
@@ -241,17 +250,22 @@ fn bound_names(text: &str) -> BTreeMap<String, usize> {
         *first = (*first).min(at);
     };
     for pattern in [for_header, assignment] {
-        for name in pattern
-            .captures_iter(text)
-            .filter_map(|capture| capture.get(1))
-        {
-            bind(name.as_str(), name.start());
+        for capture in pattern.captures_iter(text) {
+            let (Some(command), Some(name)) = (capture.get(1), capture.get(2)) else {
+                continue;
+            };
+            if command_position(text, command.start()) {
+                bind(name.as_str(), name.start());
+            }
         }
     }
-    for words in read
-        .captures_iter(text)
-        .filter_map(|capture| capture.get(1))
-    {
+    for capture in read.captures_iter(text) {
+        let (Some(command), Some(words)) = (capture.get(1), capture.get(2)) else {
+            continue;
+        };
+        if !command_position(text, command.start()) {
+            continue;
+        }
         for word in words.as_str().split_whitespace() {
             if !word.starts_with('-') {
                 bind(word, words.start());
@@ -259,4 +273,29 @@ fn bound_names(text: &str) -> BTreeMap<String, usize> {
         }
     }
     names
+}
+
+/// Whether the word at `start` begins a command: it opens the text or follows
+/// a command separator, a reserved word that a command follows, or an
+/// assignment that is itself in command position.
+fn command_position(text: &str, start: usize) -> bool {
+    let before = text[..start].trim_end_matches([' ', '\t']);
+    if before.is_empty() || before.ends_with([';', '&', '|', '(', '\n']) {
+        return true;
+    }
+    let word_start = before
+        .rfind(|value: char| " \t\n;&|(".contains(value))
+        .map_or(0, |index| index + 1);
+    let word = &before[word_start..];
+    let reserved = matches!(
+        word,
+        "do" | "then" | "else" | "elif" | "if" | "while" | "until" | "{" | "!"
+    );
+    let assignment = word.split_once('=').is_some_and(|(name, _)| {
+        name.starts_with(|value: char| value == '_' || value.is_ascii_alphabetic())
+            && name
+                .chars()
+                .all(|value| value == '_' || value.is_ascii_alphanumeric())
+    });
+    (reserved || assignment) && command_position(text, word_start)
 }
