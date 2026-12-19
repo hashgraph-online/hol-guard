@@ -1,15 +1,76 @@
 //! Recheck the publisher's resident observations before accepting an ACK.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs::{self, Metadata};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 const SCOPE_PREFIX: &str = "resident-v3-";
 const FOREIGN_METADATA: (i128, i64) = (-1, -1);
 
 type Sample = (String, i128, i64);
+
+#[derive(Serialize)]
+pub(crate) struct ResidentObservation {
+    paths: Vec<Sample>,
+    directory: Option<(i128, i64)>,
+}
+
+impl ResidentObservation {
+    pub(crate) fn capture(state: &Path, runtime_identity: &str) -> Option<Self> {
+        let live_scope = format!("{SCOPE_PREFIX}{}", runtime_identity.get(..16)?);
+        let mut paths = Vec::new();
+        for (scope, path) in entries(state, SCOPE_PREFIX)? {
+            if scope != live_scope {
+                paths.push((scope, FOREIGN_METADATA.0, FOREIGN_METADATA.1));
+                continue;
+            }
+            let Some((time, size)) = fs::metadata(&path)
+                .ok()
+                .and_then(|details| metadata(&details))
+            else {
+                continue;
+            };
+            paths.push((scope.clone(), time, size));
+            for (name, entry) in entries(&path, "generation-")? {
+                if let Some((time, size)) = fs::metadata(entry)
+                    .ok()
+                    .and_then(|details| metadata(&details))
+                {
+                    paths.push((format!("{scope}/{name}"), time, size));
+                }
+            }
+        }
+        let directory = fs::symlink_metadata(state)
+            .ok()
+            .filter(Metadata::is_dir)
+            .and_then(|details| metadata(&details));
+        Some(Self { paths, directory })
+    }
+
+    pub(crate) fn wire_value(self) -> Option<serde_json::Value> {
+        let value = serde_json::to_value(self).ok()?;
+        (value.to_string().len() <= guard_policy_snapshot::POLICY_SNAPSHOT_MAX_BYTES)
+            .then_some(value)
+    }
+}
+
+fn entries(directory: &Path, prefix: &str) -> Option<Vec<(String, PathBuf)>> {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return Some(Vec::new());
+    };
+    let mut matching = Vec::new();
+    for entry in entries {
+        let entry = entry.ok()?;
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with(prefix) {
+            matching.push((name.into_string().ok()?, entry.path()));
+        }
+    }
+    matching.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    Some(matching)
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

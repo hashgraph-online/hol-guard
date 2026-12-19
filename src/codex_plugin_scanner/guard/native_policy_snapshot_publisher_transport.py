@@ -32,6 +32,7 @@ from .resident_evidence_drain import EVIDENCE_CONSUMER_FEATURE, WINDOWS_EVIDENCE
 
 _PUBLISH_FEATURE = "native-policy-snapshot-publish-v1"
 _PACKAGED_PROGRAM_BINDING_FEATURE = "native-policy-snapshot-packaged-program-v1"
+_RESIDENT_OBSERVATION_FEATURE = "native-policy-snapshot-resident-observation-v1"
 _PUBLISH_SCHEMA = "guard-native-policy-publish.v1"
 # The build, a push, a renewal build and its push, plus process start-up.
 _PUBLISH_PROCESS_MARGIN_SECONDS = 2.0
@@ -83,6 +84,7 @@ def _publish_snapshot_v3(
     consumer_receipt: Callable[[object], None] | None = None,
     consumer_attempt: Callable[[str | None], None] | None = None,
     renewal_receipt: Callable[[int], None] | None = None,
+    observation_receipt: Callable[[object], None] | None = None,
 ) -> tuple[dict[str, object], int]:
     """Have the native publisher materialize, push and authenticate a snapshot."""
 
@@ -155,6 +157,8 @@ def _publish_snapshot_v3(
                 **request,
                 "command_extensions": _stamp_runtime_program_digest(extension_binding, capabilities),
             }
+        if observation_receipt is not None and _RESIDENT_OBSERVATION_FEATURE in features:
+            settings["observe_resident"] = True
         if posture_authority is not None:
             if POSTURE_RETIREMENT_FEATURE not in features:
                 raise NativePolicySnapshotError("native_policy_snapshot_runtime_unavailable")
@@ -214,6 +218,7 @@ def _publish_snapshot_v3(
             readiness_receipt=receipt,
             windows_evidence_receipt=windows_receipt,
             renewal_receipt=renewal_receipt,
+            observation_receipt=observation_receipt,
         )
     finally:
         _clear_request_key(request)
@@ -238,6 +243,7 @@ def _run_publish(
     readiness_receipt: Callable[[object], None] | None = None,
     windows_evidence_receipt: Callable[[object], None] | None = None,
     renewal_receipt: Callable[[int], None] | None = None,
+    observation_receipt: Callable[[object], None] | None = None,
 ) -> tuple[dict[str, object], int]:
     from .native_policy_snapshot_business_bridge import _selected_runtime
     from .native_policy_snapshot_windows_key import _reported_code
@@ -339,6 +345,8 @@ def _run_publish(
                 expires = result[0].get("expires_at_ms")
                 if type(renewal_due) is int and type(expires) is int and 0 <= renewal_due <= expires:
                     renewal_receipt(renewal_due)
+            if observation_receipt is not None and isinstance(published, dict):
+                observation_receipt(published.get("resident_observation"))
             return result
         if stopped.is_set():
             raise NativePolicySnapshotError("native_policy_snapshot_runtime_unavailable")
@@ -369,3 +377,31 @@ def _published(value: object) -> tuple[dict[str, object], int]:
     ):
         raise NativePolicySnapshotError("native_policy_snapshot_ack_mismatch")
     return cast(dict[str, object], snapshot), resident_generation
+
+
+def publication_resident_observation(
+    publisher: Any, receipts: list[object]
+) -> tuple[tuple[tuple[str, int, int], ...], tuple[int, int] | None]:
+    """Decode the publishing runtime's observation, or sample at the legacy edge."""
+    if receipts and isinstance(receipt := receipts[0], dict):
+        paths, directory = receipt.get("paths"), receipt.get("directory")
+        if (
+            isinstance(paths, list)
+            and all(
+                isinstance(path, list)
+                and len(path) == 3
+                and isinstance(path[0], str)
+                and type(path[1]) is int
+                and type(path[2]) is int
+                for path in paths
+            )
+            and (
+                directory is None
+                or (isinstance(directory, list) and len(directory) == 2 and all(type(v) is int for v in directory))
+            )
+        ):
+            return (
+                tuple((path[0], path[1], path[2]) for path in paths),
+                (directory[0], directory[1]) if directory is not None else None,
+            )
+    return publisher._current_input_fingerprint()[1], publisher._resident_directory_fingerprint()

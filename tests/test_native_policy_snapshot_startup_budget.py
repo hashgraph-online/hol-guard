@@ -177,3 +177,17 @@ def test_packaged_program_binding_follows_selected_publisher_capability(
         client=lambda **_kwargs: None,
         renew_after_generation=None,
     ) == ({}, 1)
+
+
+def test_native_resident_observation_keeps_the_post_ack_sample() -> None:
+    fallback_paths = (("resident-v3-old", 1, 2),)
+    publisher = SimpleNamespace(
+        _current_input_fingerprint=lambda: ((), fallback_paths),
+        _resident_directory_fingerprint=lambda: (3, 4),
+    )
+    observation = {"paths": [["resident-v3-ack", 5, 6]], "directory": [7, 8]}
+    assert transport.publication_resident_observation(publisher, [observation]) == (
+        (("resident-v3-ack", 5, 6),),
+        (7, 8),
+    )
+    assert transport.publication_resident_observation(publisher, []) == (fallback_paths, (3, 4))

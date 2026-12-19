@@ -14,7 +14,7 @@
 //! "resident_generation": n}}` or `{"error": <code>}`.
 #![forbid(unsafe_code)]
 
-use crate::hook_watch_posture::PublicationPostures;
+use crate::hook_watch_posture::{resident_confirmation::ResidentObservation, PublicationPostures};
 use crate::policy_store::policy_snapshot_materialize::{
     materialize, now_ms, parse_request, runtime_directory,
 };
@@ -46,6 +46,8 @@ const MAX_LOCK_WAIT_MS: u64 = 60_000;
 pub(crate) const POSTURE_RETIREMENT_FEATURE: &str = "native-policy-snapshot-posture-retirement-v1";
 pub(crate) const PACKAGED_PROGRAM_BINDING_FEATURE: &str =
     "native-policy-snapshot-packaged-program-v1";
+pub(crate) const RESIDENT_OBSERVATION_FEATURE: &str =
+    "native-policy-snapshot-resident-observation-v1";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,6 +66,8 @@ struct Settings {
     posture_authority: Option<PostureAuthority>,
     #[serde(default)]
     bind_packaged_program: bool,
+    #[serde(default)]
+    observe_resident: bool,
 }
 
 #[derive(Deserialize)]
@@ -90,6 +94,8 @@ struct Ack {
     windows_evidence_publication: Option<String>,
 }
 
+type Publication = (Value, Ack, Option<ResidentObservation>);
+
 pub(crate) fn is_command(command: &str) -> bool {
     command == "policy-snapshot-publish"
 }
@@ -108,7 +114,7 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
     }
     let request = read_line(&mut input)?;
     let answer = match publish(&settings, &request, started, &mut input, &mut output) {
-        Ok((snapshot, ack)) => {
+        Ok((snapshot, ack, observation)) => {
             let renewal_due = snapshot
                 .get("expires_at_ms")
                 .and_then(Value::as_u64)
@@ -128,6 +134,9 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
             }
             if let Some(publication) = ack.windows_evidence_publication {
                 published["windows_evidence_publication"] = publication.into();
+            }
+            if let Some(observation) = observation.and_then(ResidentObservation::wire_value) {
+                published["resident_observation"] = observation;
             }
             json!({"published": published})
         }
@@ -167,7 +176,7 @@ fn publish(
     started: Instant,
     input: &mut impl BufRead,
     output: &mut impl Write,
-) -> Result<(Value, Ack), String> {
+) -> Result<Publication, String> {
     let mut renewal: Option<u64> = None;
     loop {
         let mut request = parse_request(request_bytes)?;
@@ -287,7 +296,12 @@ fn publish(
         {
             return Err(ACK_MISMATCH.into());
         }
-        return Ok((snapshot, ack));
+        let observation = snapshot
+            .get("runtime_identity")
+            .and_then(Value::as_str)
+            .filter(|_| settings.observe_resident && snapshot["mode"] != "observe")
+            .and_then(|identity| ResidentObservation::capture(&state_base, identity));
+        return Ok((snapshot, ack, observation));
     }
 }
 

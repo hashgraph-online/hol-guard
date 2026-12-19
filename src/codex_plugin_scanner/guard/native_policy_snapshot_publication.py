@@ -45,6 +45,7 @@ from .native_policy_snapshot_harness_postures import (
     valid_harness_postures,
     write_harness_postures_sidecar,
 )
+from .native_policy_snapshot_publisher_transport import publication_resident_observation
 from .native_policy_snapshot_reconcile import reconcile_policy_inputs
 from .native_process_stop_scope import native_process_stop_scope
 from .native_resident_client_pool import background_resident_lane
@@ -384,6 +385,7 @@ class NativePolicySnapshotPublicationMixin:
             elif readiness_lease is not None and os.name != "nt":
                 consumer_receipt = readiness_lease.confirm_consumer
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
+            resident_observation: list[object] = []
             renewal_due_at_ms: int | None = None
 
             def record_renewal_due(due_at_ms: int) -> None:
@@ -419,6 +421,7 @@ class NativePolicySnapshotPublicationMixin:
                     ),
                     consumer_receipt=consumer_receipt,
                     renewal_receipt=record_renewal_due,
+                    observation_receipt=resident_observation.append,
                     business_policy=(
                         cast(Mapping[str, object], _strict_json_loads_v3(business_source.binding_bytes))
                         if business_source is not None
@@ -437,8 +440,9 @@ class NativePolicySnapshotPublicationMixin:
                 # The master is only an ephemeral input to derivation/signing;
                 # never retain it in publisher state or an exception context.
                 master_key = None
-            resident_fingerprint = publisher._current_input_fingerprint()[1]
-            resident_directory_fingerprint = publisher._resident_directory_fingerprint()
+            resident_fingerprint, resident_directory_fingerprint = publication_resident_observation(
+                publisher, resident_observation
+            )
             # A separate process may commit authority while the resident is
             # acknowledging this candidate. Re-read verified authority outside
             # the hook barrier and reject an ACK for the earlier controls.
