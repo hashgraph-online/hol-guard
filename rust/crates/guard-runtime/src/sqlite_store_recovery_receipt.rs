@@ -57,14 +57,14 @@ pub(super) fn matches(path: &Path, original: &str) -> bool {
         return false;
     }
     serde_json::from_slice::<Receipt>(&bytes).is_ok_and(|receipt| {
-        receipt.original == original
-            && quarantine_id_is_valid(&receipt.quarantine_id)
+        if !quarantine_id_is_valid(&receipt.quarantine_id) {
+            return false;
+        }
+        let archived = home.join(format!("guard.db.corrupt-{}", receipt.quarantine_id));
+        (receipt.original == original
+            || RecoveredStore::from_key(original).is_some_and(|notice| notice.matches(&archived)))
             && RecoveredStore::from_key(&receipt.replacement)
                 .is_some_and(|replacement| replacement.matches(path))
-            && file_key(&home.join(format!("guard.db.corrupt-{}", receipt.quarantine_id)))
-                .ok()
-                .flatten()
-                .as_deref()
-                == Some(original)
+            && file_key(&archived).ok().flatten().as_deref() == Some(receipt.original.as_str())
     })
 }

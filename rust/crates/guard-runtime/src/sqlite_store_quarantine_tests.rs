@@ -53,6 +53,36 @@ fn interrupted_sidecar_move_rolls_back_before_a_new_quarantine() {
 }
 
 #[test]
+fn an_uncommitted_evidence_journal_returns_the_key_for_caller_staging() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let source = root.join("guard.db");
+    drop(crate::hook_evidence_store_gate::hold_storage_gate(&root, Duration::ZERO).unwrap());
+    let gate = hold_recovery_storage_gate(&root, deadline()).unwrap();
+    fs::write(&source, b"corrupt database").unwrap();
+    let key = file_key(&source).unwrap().unwrap();
+    MovePlan::from_source(&source, "fixture")
+        .unwrap()
+        .publish(&root)
+        .unwrap();
+    drop(gate);
+
+    let outcome = super::super::evidence_recovery::recover_evidence_notice(
+        &root,
+        "native_guard_store_sqlite_corrupt",
+        Some(&key),
+        true,
+        deadline(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(outcome["status"], "staging_required");
+    assert_eq!(outcome["store_key"], key);
+    assert!(!root.join(PENDING_FILE).exists());
+    assert_eq!(fs::read(&source).unwrap(), b"corrupt database");
+}
+
+#[test]
 fn interrupted_committed_move_keeps_the_recovery_source_and_fences_readers() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
