@@ -168,7 +168,10 @@ fn link_free_options(arguments: &[String]) -> Option<bool> {
         for letter in cluster.chars() {
             match letter {
                 'd' => directory = true,
-                'l' | 'n' | 'o' => long = true,
+                // `-o` is the long format in GNU and macOS `ls`, but on
+                // FreeBSD it only adds file flags to `-l`, so it counts for
+                // neither.
+                'l' | 'n' => long = true,
                 'C' | 'x' | 'm' | '1' | 'f' => long = false,
                 _ if SHORT_OPTIONS.contains(letter) => {}
                 _ => return None,

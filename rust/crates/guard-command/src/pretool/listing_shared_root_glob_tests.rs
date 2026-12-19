@@ -107,6 +107,9 @@ fn only_known_options_that_leave_links_unfollowed_count() {
     for (options, expected) in [
         ("-lt", Some(false)),
         ("-ld", Some(true)),
+        ("-lo", Some(false)),
+        ("-o", None),
+        ("-ot", None),
         ("-1d", Some(true)),
         ("-dC", Some(true)),
         ("--directory", Some(true)),
