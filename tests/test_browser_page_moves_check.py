@@ -78,3 +78,31 @@ def test_the_control_to_press_is_read_from_the_page_snapshot() -> None:
 
 def test_the_report_marks_a_site_that_was_reached_too_early() -> None:
     assert "| link | **no** | yes | yes |" in check.markdown(_moves(held=False))
+
+
+class _Session:
+    def __init__(self, answer: dict[str, object]) -> None:
+        self.answer = answer
+
+    def request(self, message: dict[str, object]) -> tuple[float, dict[str, object]]:
+        return 0.0, {"jsonrpc": "2.0", "id": message["id"], **self.answer}
+
+
+def test_a_call_guard_holds_is_a_stopped_call_not_a_broken_run() -> None:
+    held = {"error": {"code": -32001, "message": "HOL Guard blocked tool call browser_navigate from canary."}}
+    went, text = check.Browser(_Session(held), reviews=None).call("browser_navigate", {"url": "x"})  # type: ignore[arg-type]
+    assert not went
+    assert "blocked tool call" in text
+
+
+def test_a_call_that_went_through_returns_its_text() -> None:
+    answered = {"result": {"content": [{"type": "text", "text": "page"}]}}
+    went, text = check.Browser(_Session(answered), reviews=None).call("browser_snapshot", {})  # type: ignore[arg-type]
+    assert went
+    assert text == "page"
+
+
+def test_an_error_that_is_not_guard_still_breaks_the_run() -> None:
+    broken = {"error": {"code": -32603, "message": "driver crashed"}}
+    with pytest.raises(RuntimeError, match="driver crashed"):
+        check.Browser(_Session(broken), reviews=None).call("browser_snapshot", {})  # type: ignore[arg-type]

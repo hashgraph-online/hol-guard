@@ -177,6 +177,10 @@ def element_ref(snapshot: str, name: str) -> str:
     raise RuntimeError(f"the page snapshot has no control called {name}")
 
 
+# The JSON-RPC error code Guard answers a call with when it stops or holds it.
+_GUARD_STOPPED = -32001
+
+
 class Browser:
     """The driver's tools, called the way an agent would."""
 
@@ -188,7 +192,16 @@ class Browser:
         """Whether the call went through, and its text."""
 
         self._next += 1
-        result = send(self._session, self._next, "tools/call", {"name": tool, "arguments": arguments})  # type: ignore[arg-type]
+        request = {"jsonrpc": "2.0", "id": self._next, "method": "tools/call"}
+        _, answer = self._session.request({**request, "params": {"name": tool, "arguments": arguments}})  # type: ignore[attr-defined]
+        error = answer.get("error")
+        if isinstance(error, dict) and error.get("code") == _GUARD_STOPPED:
+            # Guard answers a call it holds with this error; the review it queued says why.
+            return False, str(error.get("message", ""))
+        result = answer.get("result")
+        if not isinstance(result, dict):
+            message = error.get("message") if isinstance(error, dict) else "no result"
+            raise RuntimeError(f"tools/call failed: {str(message)[:300]}")
         content = result.get("content")
         items = content if isinstance(content, list) else []
         text = "\n".join(str(item.get("text", "")) for item in items if isinstance(item, dict))
