@@ -225,7 +225,7 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         *,
         include_proof: bool = False,
         probe_deadline: float | None = None,
-        settled_only: bool = False,
+        established_only: bool = False,
     ) -> dict[str, object] | None:
         """Read the current ACK, optionally probing a deferred workspace within budget."""
 
@@ -237,12 +237,16 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             proof_workspace = candidate if include_proof else None
             if candidate not in publisher._pending_workspace_paths:
                 return publisher.current_snapshot_binding(readiness_workspace=proof_workspace)
-            if settled_only:
+            # A registration hint alone has not been sampled by the watcher.
+            # The hot path can reuse only settled or actively monitored coverage.
+            if established_only and not isinstance(
+                publisher._deferred_workspace_readiness.get(candidate), _MonitoredReadiness
+            ):
                 return None
             readiness = _readiness_or_last_proven(publisher, candidate, None)
             if publisher._covered_by_ack_locked(candidate, readiness):
                 return publisher.current_snapshot_binding(readiness_workspace=proof_workspace)
-            if probe_deadline is None or candidate not in publisher._deferred_workspace_paths:
+            if established_only or probe_deadline is None or candidate not in publisher._deferred_workspace_paths:
                 return None
 
         # A registration hint may precede the first overlay sample. Use a

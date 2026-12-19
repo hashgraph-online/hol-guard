@@ -80,13 +80,15 @@ def test_registration_hints_require_an_admission_probe_before_timeout_reuse(
         assert publisher.register_workspace(workspace, registration_probe=registration_probe)
         assert workspace in publisher._deferred_workspace_paths
         assert publisher.current_covered_workspace_binding(workspace) is None
+        assert publisher.current_covered_workspace_binding(workspace, established_only=True) is None
         if admission_covered:
             publisher._input_fingerprint = publisher._current_input_fingerprint()
         assert publisher.workspace_admissible_without_overlay(workspace) is admission_covered
 
         if admission_covered:
-            assert publisher.current_covered_workspace_binding(workspace) is not None
-            assert publisher.current_covered_workspace_binding(workspace, settled_only=True) is None
+            binding = publisher.current_covered_workspace_binding(workspace)
+            assert binding is not None
+            assert publisher.current_covered_workspace_binding(workspace, established_only=True) == binding
             publisher._input_fingerprint = publisher._current_input_fingerprint()
             assert publisher.workspace_admissible_without_overlay(workspace)
         else:
@@ -179,6 +181,7 @@ def test_direct_binding_rechecks_proof_committed_during_a_probe(
         expected = None if overlay_added else publisher.current_snapshot_binding()
         assert binding == expected
         assert publisher.current_covered_workspace_binding(workspace) == expected
+        assert publisher.current_covered_workspace_binding(workspace, established_only=True) == expected
         assert (workspace in publisher._deferred_workspace_paths) is not overlay_added
     finally:
         publisher.close()

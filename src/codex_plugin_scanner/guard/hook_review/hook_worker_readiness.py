@@ -248,11 +248,11 @@ def prepare_workspace_policy(
 
     guard_home = getattr(worker.policy_snapshot_publisher, "guard_home", None)
     if worker._publish_native_policy and isinstance(guard_home, Path):
-        settled_binding = observed_workspace_policy_binding(
-            worker.policy_snapshot_publisher, workspace, include_proof=for_readiness, settled_only=True
+        established_binding = observed_workspace_policy_binding(
+            worker.policy_snapshot_publisher, workspace, include_proof=for_readiness, established_only=True
         )
-        if settled_binding is not None:
-            return settled_binding
+        if established_binding is not None:
+            return established_binding
         readiness_deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
         if deadline is not None:
             readiness_deadline = min(readiness_deadline, deadline)
@@ -395,7 +395,7 @@ def observed_workspace_policy_binding(
     *,
     include_proof: bool = False,
     probe_deadline: float | None = None,
-    settled_only: bool = False,
+    established_only: bool = False,
 ) -> dict[str, object] | None:
     """Re-read current ACK coverage without registering or waiting for publication."""
 
@@ -409,8 +409,8 @@ def observed_workspace_policy_binding(
             kwargs["include_proof"] = True
         if probe_deadline is not None:
             kwargs["probe_deadline"] = probe_deadline
-        if settled_only:
-            kwargs["settled_only"] = True
+        if established_only:
+            kwargs["established_only"] = True
         binding = current_binding(workspace, **kwargs) if callable(current_binding) else None
     return binding if isinstance(binding, dict) else None
 

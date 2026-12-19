@@ -16,7 +16,7 @@ def test_direct_workspace_reuses_a_settled_binding_without_launching_a_planner(t
     monkeypatch.setattr(readiness, "converge_direct_workspace", Mock(side_effect=AssertionError))
 
     assert readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic()) == binding
-    current_binding.assert_called_once_with(tmp_path, settled_only=True)
+    current_binding.assert_called_once_with(tmp_path, established_only=True)
 
 
 def test_direct_workspace_planner_shares_the_hook_deadline(monkeypatch) -> None:
@@ -61,7 +61,7 @@ def test_direct_workspace_rechecks_the_covered_binding_after_native_readiness(tm
     assert runtime_status.call_args.kwargs["backoff_on_probe_failure"] is False
     assert [call.args[2] for call in step.call_args_list] == [{"action": "begin"}, {"action": "wait", "wait_ms": 10}]
     assert [call.kwargs for call in publisher.current_covered_workspace_binding.call_args_list] == [
-        {"settled_only": True},
+        {"established_only": True},
         {"probe_deadline": deadline},
     ]
 
@@ -78,10 +78,10 @@ def test_direct_workspace_binding_on_planner_failure(tmp_path: Path, monkeypatch
     result = readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic())
     if outcome == "unavailable":
         assert result == binding
-        assert [call.kwargs for call in current_binding.call_args_list] == [{"settled_only": True}, {}]
+        assert [call.kwargs for call in current_binding.call_args_list] == [{"established_only": True}, {}]
     else:
         assert result is None
-        current_binding.assert_called_once_with(tmp_path, settled_only=True)
+        current_binding.assert_called_once_with(tmp_path, established_only=True)
 
 
 def test_native_admission_posture_is_transported_to_rust(monkeypatch, tmp_path: Path) -> None:
