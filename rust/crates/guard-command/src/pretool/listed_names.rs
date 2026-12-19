@@ -61,7 +61,8 @@ pub(super) fn piped(command: &str) -> Option<String> {
     if command.len() > MAX_COMMAND_BYTES
         || !command.contains("$(") && !command.contains("read ")
         || !command.is_ascii()
-        || command.contains("IFS") && !command.contains("while IFS= read ")
+        // Each `IFS` must be the empty one a `while IFS= read` loop sets.
+        || command.matches("IFS").count() != command.matches("while IFS= read ").count()
         || command
             .bytes()
             .any(|byte| byte.is_ascii_control() && !matches!(byte, b'\n' | b'\t'))
@@ -306,8 +307,13 @@ impl Rewrite {
     fn names(&self, stage: &[&str]) -> bool {
         stage.iter().any(|word| {
             self.bindings.iter().any(|bound| {
-                let name = bound.name.as_str();
-                *word == name || word.strip_prefix("-v") == Some(name)
+                // `printf -v "f[0]" …` sets `f` however it is quoted.
+                let target = word.strip_prefix("-v").unwrap_or(word);
+                let target: String = target
+                    .chars()
+                    .filter(|c| !matches!(c, '\'' | '"' | '\\'))
+                    .collect();
+                target.split('[').next() == Some(bound.name.as_str())
             })
         })
     }
@@ -322,8 +328,11 @@ impl Rewrite {
         }
         let pipeline: Vec<&str> = parts.iter().map(|(text, _)| text.as_str()).collect();
         assignment(pipeline[0]).is_none().then_some(())?;
+        // `'cd'` and `\cd` run `cd` too.
         for stage in &pipeline {
-            if REFUSED_HEADS.contains(words(stage)?.first()?) {
+            let words = words(stage)?;
+            let head = *words.first()?;
+            if REFUSED_HEADS.contains(&head) || head.contains(['\'', '"', '\\']) {
                 return None;
             }
         }
@@ -336,11 +345,14 @@ impl Rewrite {
         let (command, suffix) = all.split_at(all.len() - quieted);
         let (last, before) = command.split_last()?;
         // `wc -l < "$f"` opens the file `wc -l "$f"` opens.
-        let (last, before) = match (last.strip_prefix('<'), before.split_last()) {
-            (Some(last), _) => (last, before),
-            (None, Some((&"<", before))) => (*last, before),
-            _ => (*last, before),
+        let (last, before, redirected) = match (last.strip_prefix('<'), before.split_last()) {
+            (Some(last), _) => (last, before, true),
+            (None, Some((&"<", before))) => (*last, before, true),
+            _ => (*last, before, false),
         };
+        if redirected && !reads_standard_input(before) {
+            return None;
+        }
         let plain = |word: &&str| !expands(word) && !unquoted_redirect(word);
         let head = before.first()?;
         if !before.iter().all(plain)
@@ -462,6 +474,17 @@ fn unquoted_redirect(word: &str) -> bool {
         }
         false
     })
+}
+
+/// Whether `words` read standard input when given no file: `grep -r` and
+/// `ls` act on the working directory instead, which `xargs` would hide.
+fn reads_standard_input(words: &[&str]) -> bool {
+    const READERS: &[&str] = &["cat", "head", "tail", "wc", "grep", "sort", "uniq", "nl"];
+    let recursive = |word: &&str| match word.strip_prefix("--") {
+        Some(long) => long.starts_with('r') || long.starts_with('d'),
+        None => word.starts_with('-') && word.contains(['r', 'R', 'd']),
+    };
+    words.first().is_some_and(|head| READERS.contains(head)) && !words.iter().any(recursive)
 }
 
 #[cfg(test)]

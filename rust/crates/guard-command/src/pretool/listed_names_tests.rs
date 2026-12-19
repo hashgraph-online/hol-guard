@@ -112,6 +112,17 @@ fn a_use_outside_the_grammar_is_not_rewritten() {
         "f=$(ls src | head -1); printf -v f %s /etc/passwd; cat \"$f\"",
         "f=$(ls src | head -1); printf -vf %s /etc/passwd; cat \"$f\"",
         "for f in $(ls src); do printf -v f %s /etc/passwd; cat \"$f\"; done",
+        "f=$(ls src | head -1); printf -v \"f\" %s /etc/passwd; cat \"$f\"",
+        "f=$(ls src | head -1); printf -v 'f[0]' %s /etc/passwd; cat \"$f\"",
+        // Without a file `grep -r` and `ls` ignore standard input.
+        "for f in $(ls docs); do grep -rn needle < \"$f\"; done",
+        "for f in $(ls docs); do grep -n -d recurse needle < \"$f\"; done",
+        "for f in $(ls docs); do ls < \"$f\"; done",
+        // A loop's empty `IFS` does not cover another one.
+        "echo 'while IFS= read '; IFS=/; for f in $(ls src); do cat \"$f\"; done",
+        // A quoted `cd` still changes the folder.
+        "n=$('cd' docs); cat $(ls src)",
+        "n=$(\\cd docs); cat $(ls src)",
         // A substitution's `cd` stays in its own subshell.
         "n=$(cd docs); for f in $(ls src); do echo \"$f\"; done; cat note.txt",
         "n=$(cd docs) && echo \"$(cat config.txt)\" && for f in $(ls src); do echo \"$f\"; done",
