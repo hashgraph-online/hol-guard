@@ -44,10 +44,62 @@ pub(crate) fn verified_home_directory_target(
         } else {
             linked_skill_folder(value, context)?
         };
-        let directory = directory.to_str()?;
-        super::super::read_paths::home_hidden_directory(directory, context.home_dir, context.cwd)
-            .then(|| directory.to_owned())
+        let directory_text = directory.to_str()?;
+        // Entering another checkout must not make that checkout's hidden
+        // documents readable. Those reads stay judged from the session's own
+        // directory, where the full path still asks for review.
+        if other_checkout(&directory, context) {
+            return None;
+        }
+        super::super::read_paths::home_hidden_directory(
+            directory_text,
+            context.home_dir,
+            context.cwd,
+        )
+        .then(|| directory_text.to_owned())
     })
+}
+
+/// Whether `directory` sits in a checkout other than the one the session is in.
+/// A home tool folder with no checkout of its own is not another checkout.
+fn other_checkout(directory: &Path, context: super::super::PathContext<'_>) -> bool {
+    let Some(home_for_walk) = context
+        .home_dir
+        .and_then(|home| std::fs::canonicalize(home).ok())
+    else {
+        return true;
+    };
+    let Some(tree) = nearest_checkout(directory, &home_for_walk) else {
+        return false;
+    };
+    let Some(home) = context
+        .home_dir
+        .and_then(|home| std::fs::canonicalize(home).ok())
+    else {
+        return true;
+    };
+    // A dotfiles checkout at or above the home directory is not a checkout
+    // the session works in.
+    if home.starts_with(&tree) {
+        return false;
+    }
+    let Some(cwd) = context
+        .cwd
+        .and_then(|cwd| std::fs::canonicalize(cwd).ok())
+    else {
+        return true;
+    };
+    nearest_checkout(&cwd, &home).as_ref() != Some(&tree)
+}
+
+/// The nearest checkout at or above `path`, staying below the home directory.
+/// A `.git` on the home directory itself is a dotfiles checkout, not a
+/// project the session entered.
+fn nearest_checkout(path: &Path, home: &Path) -> Option<PathBuf> {
+    path.ancestors()
+        .take_while(|ancestor| ancestor.starts_with(home) && *ancestor != home)
+        .find(|ancestor| ancestor.join(".git").symlink_metadata().is_ok())
+        .map(Path::to_path_buf)
 }
 
 /// Whether `dir` is exactly `~/.claude/projects/<project>`, the folder that

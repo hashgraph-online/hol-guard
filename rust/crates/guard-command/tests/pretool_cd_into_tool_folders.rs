@@ -60,6 +60,13 @@ fn home(name: &str) -> PathBuf {
     }
     std::fs::write(home.join(".ssh/id_ed25519"), "fixture\n").unwrap();
     std::fs::write(home.join(".claude/projects/p/data.jsonl"), "{}\n").unwrap();
+    std::fs::create_dir_all(home.join(".workspace/private-repo/.private")).unwrap();
+    std::fs::create_dir_all(home.join(".workspace/private-repo/.git")).unwrap();
+    std::fs::write(
+        home.join(".workspace/private-repo/.private/notes.md"),
+        "private\n",
+    )
+    .unwrap();
     std::fs::write(home.join(".aws/credentials"), "fixture\n").unwrap();
     for folder in [
         "",
@@ -215,6 +222,7 @@ fn a_credential_store_or_an_odd_folder_keeps_its_review() {
             "cd ~/.codex && cat auth.json",
             "cd ~/.claude/projects/p && ls -la",
             "cd ~/.claude/projects/p && cat data.jsonl",
+            "cd ~/.workspace/private-repo && cat .private/notes.md",
         ] {
             assert_ne!(
                 action(&home, harness, command),
