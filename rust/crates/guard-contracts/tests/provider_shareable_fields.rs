@@ -33,7 +33,9 @@ fn full_action() -> BrowserActionV2 {
             "path_prefix": "/checkout",
             "is_loopback": false,
             "is_guard_origin": false,
-            "url_redacted": "https://shop.example.test/checkout?step=[redacted]"
+            "url_redacted": "https://shop.example.test/checkout?step=[redacted]",
+            "address_class": "local_file",
+            "address_flags": ["ip_address"]
         },
         "element": {
             "role": "textbox",
@@ -132,6 +134,8 @@ fn only_the_declared_target_and_action_facts_come_from_the_action() {
 fn identifying_and_content_fields_never_leave_the_device() {
     for field in [
         "/target/url_redacted",
+        "/target/address_class",
+        "/target/address_flags",
         "/target/is_loopback",
         "/element/name_preview",
         "/element/name_digest",

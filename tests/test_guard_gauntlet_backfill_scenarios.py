@@ -65,6 +65,7 @@ BACKFILLED_CASES = (
     "omp-native-redirect-spellings",
     "omp-native-git-route-read-after-cd",
     "omp-native-git-route-back-after-cd",
+    "omp-native-reads-narrowed-by-a-looked-up-value",
     "omp-native-tool-version-banners",
     "omp-native-shell-listed-names-to-readers",
     "omp-native-shell-tool-named-variables",

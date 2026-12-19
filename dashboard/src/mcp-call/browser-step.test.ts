@@ -57,4 +57,12 @@ assert(routine !== null && routine.step === null, "T-BST-13: a card without a st
 const routineBody = explainBrowserCard(routine!, { connector: "Playwright", input: null });
 assert(routineBody.facts.some((fact) => fact.label === "On"), "T-BST-14: a routine click keeps the plain element fact");
 
+const withAddress = (address: unknown) =>
+  parseBrowserCard({ ...card!, site: { origin: "https://repo.example", address } })?.site.address ?? null;
+assert(withAddress("https://repo.example/settings?tab=[redacted]") === "https://repo.example/settings?tab=[redacted]", "T-BST-15: a page address under the origin is kept");
+assert(withAddress("https://repo.example/") === null, "T-BST-16: an address that adds nothing to the origin is dropped");
+assert(withAddress("https://repo.example.other.test/settings") === null, "T-BST-17: an address on another host is dropped");
+assert(withAddress("https://repo.example/a\u202Efdp.exe") === null, "T-BST-18: an address with a direction control is dropped");
+assert(withAddress(42) === null, "T-BST-19: a non-text address is dropped");
+
 console.log("browser-step tests passed");

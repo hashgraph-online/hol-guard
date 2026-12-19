@@ -87,3 +87,39 @@ pub fn browser_session_sites_are_valid(sites: &[String]) -> bool {
             .enumerate()
             .all(|(index, site)| !sites[..index].contains(site))
 }
+
+/// Something about a site's address the person should notice before approving.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserSiteAddressFlagV1 {
+    /// A label is internationalized (`xn--`), so its letters can imitate another site's name.
+    International,
+    /// The address is a bare IP address, not a site name.
+    IpAddress,
+    /// The address is on a private, link-local or shared network, not the public internet.
+    LocalNetwork,
+    /// A label mixes letters of more than one script (Latin, Cyrillic, Greek), as a look-alike
+    /// name does (PRD B5).
+    MixedScript,
+    /// The address held right-to-left or other direction-control characters, which can make
+    /// one site's address read as another's. They are removed before the address is shown.
+    RightToLeftOverride,
+    /// The address carried sign-in details (`user:pass@` before the host). They are removed
+    /// before the address is shown or stored.
+    SignInDetails,
+}
+
+/// An address that is not an ordinary web page (PRD B6). Each class gets its own line on the
+/// card; a web address has no class.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserAddressClassV1 {
+    /// A file on this computer (`file:`).
+    LocalFile,
+    /// A page held inside the address itself (`data:`, `blob:`).
+    InlineData,
+    /// An address that runs script in the open page (`javascript:`).
+    Script,
+    /// A browser's own settings, extension or internal page (`chrome:`, `about:config`).
+    BrowserSettings,
+}

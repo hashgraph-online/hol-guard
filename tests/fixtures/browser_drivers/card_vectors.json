@@ -55,7 +55,8 @@
           "origin": "https://shop.example.test",
           "first_visit_in_task": false,
           "left_granted_site": false,
-          "registrable_domain": "example.test"
+          "registrable_domain": "example.test",
+          "address": "https://shop.example.test/checkout"
         },
         "profile_line": "shared",
         "detail": {
@@ -130,7 +131,8 @@
           "origin": "https://shop.example.test",
           "first_visit_in_task": false,
           "left_granted_site": false,
-          "registrable_domain": "example.test"
+          "registrable_domain": "example.test",
+          "address": "https://shop.example.test/checkout"
         },
         "profile_line": "isolated",
         "detail": {
@@ -205,7 +207,8 @@
           "origin": "https://shop.example.test",
           "first_visit_in_task": false,
           "left_granted_site": false,
-          "registrable_domain": "example.test"
+          "registrable_domain": "example.test",
+          "address": "https://shop.example.test/checkout"
         },
         "profile_line": "shared",
         "detail": {

@@ -295,6 +295,8 @@ fn a_page_on_another_site_after_a_granted_call_has_left_the_granted_site() {
     let sent = page.for_decide().expect("the answered page is known");
     assert_eq!(sent.url, "https://pay.example.invalid/checkout");
     assert!(sent.left_granted_site && !sent.confirmed);
+    // PRD B5: the granted site travels with the page so the resident can name a look-alike.
+    assert_eq!(sent.granted_origin, Some("https://shop.example.test"));
 }
 
 #[test]

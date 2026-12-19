@@ -313,6 +313,10 @@ pub(super) fn prepare(
         if !sent.script_hashes.is_empty() {
             page["script_hashes"] = json!(sent.script_hashes);
         }
+        // PRD B5: the granted site, sent only when a grant covered one.
+        if let Some(granted) = sent.granted_origin {
+            page["granted_origin"] = json!(granted);
+        }
         request
             .as_object_mut()?
             .insert("browser_page".to_owned(), page);

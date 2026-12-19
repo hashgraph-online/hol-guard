@@ -37,7 +37,7 @@
 use super::{commented, dollar_quoted, looped, steered, MAX_BODY_CHARS};
 
 #[path = "chain_literals_counted.rs"]
-mod counted;
+pub(in super::super) mod counted;
 
 /// Operators that compare two operands as numbers.
 const NUMERIC_OPERATORS: &[&str] = &["-eq", "-ne", "-lt", "-le", "-gt", "-ge"];

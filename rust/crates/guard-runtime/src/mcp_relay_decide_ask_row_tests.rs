@@ -86,6 +86,7 @@ fn mark(found: &mut Projection, left_granted_site: bool, reached_mid_task: bool)
         left_granted_site,
         reached_mid_task,
         script_hashes: Vec::new(),
+        granted_origin: None,
     };
     if let Some(intent) = found.browser_intent.as_mut() {
         page.mark_intent(intent);
@@ -369,6 +370,27 @@ fn the_temporary_grant_hint_follows_the_intent_the_row_carries() {
 #[path = "mcp_relay_decide_ask_invariant_tests.rs"]
 mod invariant;
 
+#[test]
+fn an_intent_whose_site_imitates_the_granted_site_names_it() {
+    let page = crate::mcp_relay_decide::BrowserPageV1 {
+        url: "https://example.test/".to_owned(),
+        confirmed: false,
+        left_granted_site: false,
+        reached_mid_task: false,
+        script_hashes: Vec::new(),
+        granted_origin: Some("https://example.test".to_owned()),
+    };
+    let mut imitating =
+        json!({"target_origin": "https://examp1e.test", "origin_source": "argument"});
+    page.mark_intent(&mut imitating);
+    assert_eq!(imitating["lookalike_of"], "example.test");
+    for origin in ["https://docs.example.test", "https://unrelated.test"] {
+        let mut intent = json!({"target_origin": origin, "origin_source": "argument"});
+        page.mark_intent(&mut intent);
+        assert!(intent.get("lookalike_of").is_none(), "{origin}");
+    }
+}
+
 /// BPN-T043: the review row files the step the decision found on the open page, with the page's
 /// site, so the Always allow saved from it is looked up under the same step and site. A click in a
 /// frame files neither.
@@ -413,4 +435,44 @@ fn a_consent_click_files_the_step_and_site_of_its_page() {
     let frame = filed("f2e7");
     assert!(frame["step_kind"].is_null(), "{frame}");
     assert!(frame["target_origin"].is_null(), "{frame}");
+}
+
+/// PRD B5: the risk pass sees the site a grant last covered, so a navigation imitating it adds
+/// the look-alike category, which no grant covers, instead of only naming it on a card.
+#[test]
+fn the_risk_pass_sees_the_granted_site() {
+    let page = crate::mcp_relay_decide::BrowserPageV1 {
+        url: "https://shop.example.test/".to_owned(),
+        confirmed: false,
+        left_granted_site: false,
+        reached_mid_task: false,
+        script_hashes: Vec::new(),
+        granted_origin: Some("https://shop.example.test".to_owned()),
+    };
+    let base: serde_json::Map<String, serde_json::Value> = serde_json::from_value(json!({
+        "server_name": "playwright",
+        "mcp_tool_identity": {"tool_name": "browser_navigate"},
+    }))
+    .unwrap();
+    let unpaged = crate::mcp_relay_decide::page::with_granted_site(base.clone(), None);
+    assert_eq!(unpaged, base);
+    let artifact = guard_contracts::BrowserMcpArtifactV1 {
+        name: "playwright:browser_navigate".to_owned(),
+        command: Some("browser_navigate".to_owned()),
+        metadata: crate::mcp_relay_decide::page::with_granted_site(base, Some(&page)),
+    };
+    let lookalike = guard_command::browser_lookalike::LOOKALIKE_CATEGORY;
+    for (url, expected) in [
+        ("https://examp1e.test/login", true),
+        ("https://docs.example.test/", false),
+    ] {
+        let categories =
+            guard_command::mcp_tool_risk::evaluate_tool_risk(&artifact, &json!({"url": url}))
+                .unwrap();
+        assert_eq!(
+            categories.iter().any(|name| name == lookalike),
+            expected,
+            "{url}"
+        );
+    }
 }
