@@ -142,7 +142,9 @@ class Reviews:
 
     def _run(self, *arguments: str) -> dict[str, object]:
         done = subprocess.run(
-            [str(self._cli), "approvals", *self._homes, "--json", *arguments],
+            # The home options must follow the subcommand: before it they are silently ignored and
+            # the command reads the default Guard home, which holds none of this session's reviews.
+            [str(self._cli), "approvals", arguments[0], *self._homes, "--json", *arguments[1:]],
             env=self._env,
             capture_output=True,
             text=True,
