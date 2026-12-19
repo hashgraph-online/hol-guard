@@ -359,7 +359,9 @@ def run(python: Path) -> dict[str, object]:
             browser.approved("browser_navigate", {"url": sites.url(START)}, lambda _: True)
         except RuntimeError as error:
             # Guard names why it decided nothing on its stderr; the failure carries it.
-            raise RuntimeError(f"{error}; Guard said: {notices(stderr)}") from error
+            config = (root / "installed-config.toml").read_text(encoding="utf-8", errors="replace")
+            said = notices(stderr)
+            raise RuntimeError(f"{error}; Guard said: {said}; config after install: {config[:400]!r}") from error
         moves = [check_move(browser, sites, reviews, move) for move in MOVES]
         said = notices(stderr)
     return {"moves": moves, "notices": said, "behind_relay": any(RELAY_ON in line for line in said)}

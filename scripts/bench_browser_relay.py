@@ -110,6 +110,11 @@ def guarded_session(
         session: _ProxySession | None = None
         try:
             _run_install(cli, "codex", env, home, guard_home, workspace)
+            if guard_config:
+                # Install may rewrite the home config; the session runs under the one asked for.
+                installed = guard_home / "config.toml"
+                (root / "installed-config.toml").write_bytes(installed.read_bytes() if installed.exists() else b"")
+                installed.write_text(guard_config, encoding="utf-8")
             ensure_daemon(cli, env, home, guard_home, workspace)
             argv, proxy_env = _codex_proxy_command(home, server)
             stderr = root / "session.stderr"
