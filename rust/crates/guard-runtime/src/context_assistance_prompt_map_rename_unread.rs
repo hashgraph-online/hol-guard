@@ -27,10 +27,12 @@ pub(in super::super) fn added<R>(
     let count = asked.exact[at].1;
     let paths = asked.exact_in.get(at).map_or(&[][..], Vec::as_slice);
     // A row starts with its file's path and a colon, whether it quotes the
-    // line or only numbers it for a file Guard keeps out.
+    // line or only numbers it for a file Guard keeps out. Only the first
+    // block lists the name itself; later ones list longer names holding it.
+    let first = blocks.first().map_or(&[][..], |(_, rows)| rows.as_slice());
     let listed = |path: &str| {
         let prefix = format!("{path}:");
-        (blocks.iter()).any(|(_, rows)| rows.iter().any(|row| row.starts_with(&prefix)))
+        first.iter().any(|row| row.starts_with(&prefix))
     };
     let listed_files = (files.iter().chain(kept))
         .filter(|file| listed(file.path))

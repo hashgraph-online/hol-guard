@@ -218,3 +218,37 @@ fn the_unlisted_files_block_counts_listed_files_and_its_length() {
     assert!(text.contains("/4.py\n(and more files)"), "{text}");
     assert!(!text.contains("/5.py"), "{text}");
 }
+
+/// A file listed only for a longer name holding the old one does not count
+/// as a file holding the old name, so the marker still says more remain.
+#[test]
+fn a_longer_name_row_does_not_count_toward_the_listed_files() {
+    let list = files(&[
+        ("src/core.py", "def _old_name():\n    return 1\n"),
+        ("src/extra.py", "def _old_name_extra():\n    return 2\n"),
+    ]);
+    let terms = [("oldname".to_owned(), true)];
+    let asked = Asked {
+        everywhere: true,
+        spellings: vec!["_old_name".to_owned()],
+        exact: vec![("_old_name".to_owned(), 3)],
+        exact_in: vec![vec![
+            "src/core.py".to_owned(),
+            "tests/test_more.py".to_owned(),
+        ]],
+        ..Asked::default()
+    };
+    let walk = Walk {
+        checked: 200,
+        complete: true,
+        ..Walk::default()
+    };
+    let text = map(&list, &sought(&walk, &terms, &[]), &asked, later())
+        .unwrap()
+        .text;
+    assert!(text.contains("src/extra.py:1:"), "{text}");
+    assert!(
+        text.contains("tests/test_more.py\n(and more files)"),
+        "{text}"
+    );
+}
