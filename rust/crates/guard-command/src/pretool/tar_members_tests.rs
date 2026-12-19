@@ -99,6 +99,22 @@ fn a_size_tar_ignores_does_not_hide_the_next_header() {
 }
 
 #[test]
+fn a_gnu_sparse_entry_is_not_proven() {
+    let mut packed = archive(&[
+        ("app", b"PUBLIC\n", b'0'),
+        ("sparse", b"", b'S'),
+        ("app/.env", b"SECRET\n", b'0'),
+    ]);
+    // An extended sparse entry is followed by a map block the size field
+    // does not count. The walk must not treat that block as the next header.
+    let sparse = 1024;
+    packed[sparse + 257..sparse + 265].copy_from_slice(b"ustar  \0");
+    packed[sparse + 482] = 1;
+    packed.splice(sparse + 512..sparse + 512, [0_u8; 512]);
+    assert!(!holds_only_files(&packed, &["app"]));
+}
+
+#[test]
 fn a_posix_prefix_counts_when_the_version_is_not_00() {
     let mut packed = archive(&[("pkg", b"PUBLIC\n", b'0'), (".env", b"SECRET\n", b'0')]);
     // The second header stores `.env` under prefix `pkg` and version `01`.

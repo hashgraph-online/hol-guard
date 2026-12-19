@@ -116,6 +116,16 @@ fn walk(source: &mut dyn Source, wanted: &[&str]) -> Option<Vec<bool>> {
         // GNU tar otherwise ignores that field for a hard link, a symlink, a
         // directory, a device or a fifo, and reads the next header at once.
         let kind = header[156];
+        // A GNU sparse entry can carry extra map blocks the size field does
+        // not count, and an unknown type is not framed here. Either keeps
+        // the command under review. Offset 482 is the sparse flag only on a
+        // GNU header; on a POSIX header those bytes are the path prefix.
+        if kind == b'S'
+            || !known_kind(kind)
+            || (&header[257..265] == b"ustar  \0" && header[482] != 0)
+        {
+            return None;
+        }
         let size = match next_size.take() {
             Some(size) => size,
             None if !carries_payload(kind) => 0,
@@ -141,7 +151,6 @@ fn walk(source: &mut dyn Source, wanted: &[&str]) -> Option<Vec<bool>> {
                 }
                 continue;
             }
-            b'g' | b'K' | b'N' | b'V' | b'M' => return None,
             _ => {}
         }
         let name = match next_name.take() {
@@ -168,6 +177,15 @@ fn walk(source: &mut dyn Source, wanted: &[&str]) -> Option<Vec<bool>> {
 /// directory, device or fifo carries none, whatever its size field says.
 fn carries_payload(kind: u8) -> bool {
     !matches!(kind, b'1' | b'2' | b'3' | b'4' | b'5' | b'6')
+}
+
+/// Entry types whose framing this walk follows. GNU sparse `S` and any
+/// other type stay under review.
+fn known_kind(kind: u8) -> bool {
+    matches!(
+        kind,
+        b'\0' | b'0' | b'1' | b'2' | b'3' | b'4' | b'5' | b'6' | b'7' | b'L' | b'x'
+    )
 }
 
 fn header_name(header: &[u8; BLOCK]) -> Option<String> {
