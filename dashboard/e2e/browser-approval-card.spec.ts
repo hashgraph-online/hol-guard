@@ -198,6 +198,27 @@ test("Always allow on a browser step files the site grant its label names", asyn
   expect(bodies[0].persist_policy).not.toBe(true);
 });
 
+test("Always allow with no site label on the card saves only the exact call", async ({ page }) => {
+  const unlabeled: GuardApprovalRequest = {
+    ...browserType,
+    request_id: "browser-card-unlabeled",
+    browser_card: { ...typeCard, always_allow_label: null },
+  } as GuardApprovalRequest;
+  const bodies: Array<Record<string, unknown>> = [];
+  await mount(page, bodies, unlabeled);
+  await page.goto(`/requests/${unlabeled.request_id}?${DAEMON}`);
+
+  await expect(page.getByText(ALWAYS)).toHaveCount(0);
+  const group = page.getByRole("radiogroup", { name: "How long to allow this call" });
+  await group.getByRole("radio", { name: /^Always allow this call/ }).click();
+  await page.getByRole("button", { name: "Always allow this call", exact: true }).click();
+
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0]).toMatchObject({ action: "allow", persist_policy: true });
+  // The card never named the site grant, so it is not filed.
+  expect(bodies[0].mcp_grant_target).not.toBe("site-verb");
+});
+
 // Text zoomed to 200% (WCAG 1.4.4) at a 360px phone width: nothing scrolls sideways, the
 // If-you-allow line and every choice stay readable, and each choice is reachable by keyboard.
 test("the browser card holds at 200% text on a 360px screen", async ({ page }) => {
