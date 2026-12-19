@@ -102,6 +102,9 @@ fn acting_on_listed_names_or_reading_private_ones_still_asks() {
             "for f in $(git ls-files src); do echo \"$f\"; cat ~/.ssh/id_ed25519; done",
             "for f in $(git ls-files src); do echo \"$(cat ~/.ssh/id_ed25519)\"; wc -l \"$f\"; done",
             "for f in $(git ls-files src); do wc -l \"$f\"; done | tee ~/.zshrc",
+            // The tail takes what every step prints, file text included.
+            "for f in $(git ls-files src); do cat \"$f\"; ls docs; done | xargs cat",
+            "for f in $(git ls-files src); do cat \"$f\"; ls docs; done | sh",
             // A bare name can begin with a dash, and `rg --pre` acts.
             "rg -n export $(git ls-files)",
         ] {

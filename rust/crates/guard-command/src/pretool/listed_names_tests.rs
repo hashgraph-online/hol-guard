@@ -24,6 +24,10 @@ fn a_read_over_listed_names_is_written_as_its_xargs_pipeline() {
             "git ls-files src; git ls-files src | xargs head -3 | sort | tail -1",
         ),
         (
+            "for f in $(git ls-files src); do cat \"$f\"; ls docs; done | xargs cat",
+            "git ls-files src; git ls-files src | xargs cat | xargs cat; ls docs | xargs cat",
+        ),
+        (
             "for f in $(ls src); do echo \"$f: $(wc -l < \"$f\" | tr -d ' ')\"; done",
             "ls src; ls src | xargs wc -l | tr -d ' '; echo \"listed-name: listed-name\"",
         ),

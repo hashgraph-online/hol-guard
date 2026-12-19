@@ -188,6 +188,7 @@ impl Rewrite {
     /// Reads `do BODY; done` at `at`, with `name` holding a name of `list`.
     fn looped(&mut self, stages: &[Stage], at: usize, name: &str, list: String) -> Option<usize> {
         self.step(list.clone(), ";")?;
+        let start = self.steps.len();
         self.bind(name, Some(list))?;
         self.used = true;
         let mut at = at;
@@ -210,8 +211,8 @@ impl Rewrite {
                 if !words(rest)?.into_iter().all(quiet) || rest.starts_with(|c: char| c != ' ') {
                     return None;
                 }
-                // `done | sort -rn` filters what every step of the body
-                // prints, so it is judged behind the last one.
+                // `done | sort -rn` takes what every step of the body prints,
+                // so it is judged behind each of them.
                 let tail = &pipeline[1..];
                 if tail
                     .iter()
@@ -219,12 +220,10 @@ impl Rewrite {
                 {
                     return None;
                 }
-                let last = self.steps.last_mut()?;
-                for stage in tail {
-                    last.0.push_str(" | ");
-                    last.0.push_str(stage);
-                }
-                last.1 = operator;
+                let piped: String = tail.iter().map(|stage| format!(" | {stage}")).collect();
+                let body = self.steps.get_mut(start..)?;
+                body.iter_mut().for_each(|step| step.0.push_str(&piped));
+                body.last_mut()?.1 = operator;
                 // The name holds the last file, or none, once the loop ends.
                 self.bindings.retain(|bound| bound.name != name);
                 return Some(end);
