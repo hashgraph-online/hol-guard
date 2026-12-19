@@ -34,7 +34,7 @@
   "tools": [
     {
       "name": "scan_codebase",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "analyze_code",
@@ -42,7 +42,7 @@
     },
     {
       "name": "start_analysis",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_analysis_progress",
@@ -54,11 +54,11 @@
     },
     {
       "name": "cleanup_old_jobs",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "cancel_analysis",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_statistics",
@@ -86,7 +86,7 @@
     },
     {
       "name": "semantic_search",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "generate_embeddings",
@@ -114,11 +114,11 @@
     },
     {
       "name": "add_context_note",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "search_context",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_related_context",
@@ -150,15 +150,15 @@
     },
     {
       "name": "query_with_context",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "start_watching",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "stop_watching",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_watch_status",
@@ -166,115 +166,115 @@
     },
     {
       "name": "get_hover",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_definition",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_references",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_type_definitions",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_implementations",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_completions",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_completion_resolve",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_diagnostics",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_code_actions",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_code_action_resolve",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_document_symbols",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_workspace_symbols",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_symbols",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_project_symbols",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_call_hierarchy",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_incoming_calls",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_outgoing_calls",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_type_hierarchy",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_subtypes",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_supertypes",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_highlights",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_colors",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_folding_ranges",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_selection_range",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_linked_editing_range",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_inlay_hints",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_links",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_semantic_tokens",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "format_document",
@@ -290,35 +290,35 @@
     },
     {
       "name": "get_server_status",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_server_capabilities",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_server_projects",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "get_project_files",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "start_server",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "stop_server",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "restart_server",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "lsp_arch_detect",
-      "state": "review"
+      "state": "inherit"
     },
     {
       "name": "lsp_arch_check",
@@ -338,7 +338,7 @@
     },
     {
       "name": "other",
-      "state": "review"
+      "state": "inherit"
     }
   ],
   "referenceUrls": [
