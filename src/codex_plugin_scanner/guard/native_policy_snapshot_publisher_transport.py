@@ -82,7 +82,7 @@ def _publish_snapshot_v3(
     direct_lane: Mapping[str, object] | None = None,
     readiness_receipt: Callable[[object], None] | None = None,
     consumer_receipt: Callable[[object], None] | None = None,
-    consumer_attempt: Callable[[str | None], None] | None = None,
+    consumer_attempt: Callable[[str | None, int | None], None] | None = None,
     renewal_receipt: Callable[[int], None] | None = None,
     observation_receipt: Callable[[object], None] | None = None,
 ) -> tuple[dict[str, object], int]:
@@ -189,9 +189,9 @@ def _publish_snapshot_v3(
         lifetime = available_budget_ms / 1_000 + push_budget + 2 * _PUBLISH_STARTUP_TIMEOUT_SECONDS
         return _publish_head(settings, materialize_scope_request(publication_request, features)), lifetime
 
-    def relay(payload: bytes, timeout_ms: int) -> bytes | None:
+    def relay(payload: bytes, timeout_ms: int, resident_generation: int | None = None) -> bytes | None:
         if consumer_attempt is not None:
-            consumer_attempt(sent_consumer)
+            consumer_attempt(sent_consumer, resident_generation)
         return client(
             executable=identity.path,
             guard_home=publisher.guard_home,
@@ -237,7 +237,7 @@ def _publish_head(settings: Mapping[str, object], request: Mapping[str, object])
 
 def _run_publish(
     make_head: Callable[[frozenset[str]], tuple[bytearray, float]],
-    relay: Callable[[bytes, int], bytes | None],
+    relay: Callable[[bytes, int, int | None], bytes | None],
     *,
     business: bool,
     readiness_receipt: Callable[[object], None] | None = None,
@@ -314,7 +314,9 @@ def _run_publish(
                 push, timeout_ms = message.get("push"), message.get("timeout_ms")
                 if not isinstance(push, str) or type(timeout_ms) is not int or timeout_ms <= 0:
                     break
-                output = relay(push.encode("utf-8"), timeout_ms)
+                before_push = message.get("resident_generation_before_push")
+                generation = before_push if type(before_push) is int and before_push >= 0 else None
+                output = relay(push.encode("utf-8"), timeout_ms, generation)
                 reply: dict[str, object] = {"output": None, "failure": None}
                 if output is None:
                     reply["failure"] = native_resident_client_failure_code()

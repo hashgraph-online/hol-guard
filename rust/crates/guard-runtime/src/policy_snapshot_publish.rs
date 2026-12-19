@@ -10,11 +10,15 @@
 //! sends the settings line and the materialize request line. Each push is
 //! written as `{"push": <envelope text>, "timeout_ms": n}`; the caller relays
 //! the envelope and answers `{"output": <resident text> | null, "failure":
-//! <code> | null}`. The last line is `{"published": {"snapshot": ...,
+//! <code> | null}`. Evidence-consumer pushes can also carry the observed
+//! `resident_generation_before_push`. The last line is `{"published": {"snapshot": ...,
 //! "resident_generation": n}}` or `{"error": <code>}`.
 #![forbid(unsafe_code)]
 
-use crate::hook_watch_posture::{resident_confirmation::ResidentObservation, PublicationPostures};
+use crate::hook_watch_posture::{
+    resident_confirmation::{live_generation, ResidentObservation},
+    PublicationPostures,
+};
 use crate::policy_store::policy_snapshot_materialize::{
     materialize, now_ms, parse_request, runtime_directory,
 };
@@ -243,10 +247,21 @@ fn publish(
         let budget_ms = push_timeout_ms.min(MAX_PUSH_BUDGET_MS);
         let envelope = push_bytes(snapshot.clone(), budget_ms, settings.direct_lane.as_ref())?;
         let envelope = String::from_utf8(envelope).map_err(|_| ERROR.to_owned())?;
-        write_line(
-            output,
-            &json!({"push": envelope, "timeout_ms": push_timeout_ms}),
-        )?;
+        let mut push = json!({"push": envelope, "timeout_ms": push_timeout_ms});
+        if let Some(generation) = snapshot["runtime_identity"]
+            .as_str()
+            .filter(|_| {
+                settings.observe_resident
+                    && settings
+                        .direct_lane
+                        .as_ref()
+                        .is_some_and(|lane| lane["evidence_consumer"].is_string())
+            })
+            .and_then(|identity| live_generation(&state_base, identity))
+        {
+            push["resident_generation_before_push"] = generation.into();
+        }
+        write_line(output, &push)?;
         let relay: Relay =
             serde_json::from_slice(&read_line(input)?).map_err(|_| ERROR.to_owned())?;
         let ack = match relay.output {

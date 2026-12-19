@@ -11,6 +11,20 @@ const FOREIGN_METADATA: (i128, i64) = (-1, -1);
 
 type Sample = (String, i128, i64);
 
+pub(crate) fn live_generation(state: &Path, runtime_identity: &str) -> Option<u64> {
+    let scope = state.join(live_scope(runtime_identity)?);
+    let candidates = entries(&scope, "generation-")?;
+    let mut generations = candidates
+        .iter()
+        .filter_map(|(name, path)| generation(name).filter(|_| fs::metadata(path).is_ok()));
+    let generation = parse_generation(generations.next()?)?;
+    generations.next().is_none().then_some(generation)
+}
+
+fn live_scope(runtime_identity: &str) -> Option<String> {
+    Some(format!("{SCOPE_PREFIX}{}", runtime_identity.get(..16)?))
+}
+
 #[derive(Serialize)]
 pub(crate) struct ResidentObservation {
     paths: Vec<Sample>,
@@ -19,7 +33,7 @@ pub(crate) struct ResidentObservation {
 
 impl ResidentObservation {
     pub(crate) fn capture(state: &Path, runtime_identity: &str) -> Option<Self> {
-        let live_scope = format!("{SCOPE_PREFIX}{}", runtime_identity.get(..16)?);
+        let live_scope = live_scope(runtime_identity)?;
         let mut paths = Vec::new();
         for (scope, path) in entries(state, SCOPE_PREFIX)? {
             if scope != live_scope {
@@ -144,10 +158,7 @@ impl ResidentConfirmation {
             let Some(text) = generation(path) else {
                 continue;
             };
-            if !text.bytes().all(|byte| byte.is_ascii_digit()) {
-                return false;
-            }
-            let Ok(generation) = text.parse::<u64>() else {
+            let Some(generation) = parse_generation(text) else {
                 return false;
             };
             newest = Some(newest.map_or(generation, |value: u64| value.max(generation)));
@@ -161,6 +172,13 @@ fn generation(path: &str) -> Option<&str> {
         .next()?
         .strip_prefix("generation-")?
         .strip_suffix(".json")
+}
+
+fn parse_generation(text: &str) -> Option<u64> {
+    if !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
 }
 
 fn paths(samples: &[Sample]) -> BTreeSet<&str> {
@@ -212,6 +230,29 @@ mod tests {
             directory: metadata(&fs::symlink_metadata(state).unwrap()),
             resident_generation: 7,
         }
+    }
+
+    #[test]
+    fn observes_one_live_generation_for_an_evidence_attempt() {
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path();
+        let identity = "0111222333444555".repeat(4);
+        let scope = state.join(SCOPE);
+        fs::create_dir(&scope).unwrap();
+        fs::create_dir(state.join(FOREIGN)).unwrap();
+        fs::write(state.join(FOREIGN).join("generation-99.json"), b"foreign").unwrap();
+        assert_eq!(live_generation(state, &identity), None);
+        fs::write(scope.join("generation-7.json"), b"live").unwrap();
+        assert_eq!(live_generation(state, &identity), Some(7));
+        fs::write(scope.join("generation-8.json"), b"concurrent").unwrap();
+        assert_eq!(live_generation(state, &identity), None);
+        fs::remove_file(scope.join("generation-7.json")).unwrap();
+        fs::rename(
+            scope.join("generation-8.json"),
+            scope.join("generation-+8.json"),
+        )
+        .unwrap();
+        assert_eq!(live_generation(state, &identity), None);
     }
 
     #[test]

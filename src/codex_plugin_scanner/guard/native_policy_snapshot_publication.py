@@ -392,6 +392,11 @@ class NativePolicySnapshotPublicationMixin:
                 nonlocal renewal_due_at_ms
                 renewal_due_at_ms = due_at_ms
 
+            def record_consumer_attempt(publication: str | None, resident_generation: int | None) -> None:
+                if publication is not None and resident_generation is None:
+                    resident_generation = publisher._live_resident_generation()
+                publisher._record_direct_evidence_consumer_attempt(publication, resident_generation=resident_generation)
+
             try:
                 business_source = publisher._compiled_business_source()
                 # Shutdown can withdraw the lane while this publication is being prepared.
@@ -415,10 +420,7 @@ class NativePolicySnapshotPublicationMixin:
                     posture_authority=posture_authority,
                     direct_lane=direct_lane,
                     readiness_receipt=readiness_lease.confirm if readiness_lease is not None else None,
-                    consumer_attempt=lambda publication: publisher._record_direct_evidence_consumer_attempt(
-                        publication,
-                        resident_generation=publisher._live_resident_generation() if publication is not None else None,
-                    ),
+                    consumer_attempt=record_consumer_attempt,
                     consumer_receipt=consumer_receipt,
                     renewal_receipt=record_renewal_due,
                     observation_receipt=resident_observation.append,
