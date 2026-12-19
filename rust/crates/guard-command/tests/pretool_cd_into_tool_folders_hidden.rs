@@ -2,7 +2,7 @@
 //! Hidden entries and routes through a folder someone else can change stay
 //! under review after a `cd` into a tool folder.
 
-use crate::pretool_cd_into_tool_folders::{asks, home};
+use crate::pretool_cd_into_tool_folders::{action, asks, home};
 
 #[test]
 fn a_hidden_entry_keeps_its_review_behind_the_cd() {
@@ -46,5 +46,49 @@ fn a_hidden_entry_keeps_its_review_behind_the_cd() {
         ] {
             assert!(asks(&home, harness, command), "{harness}: {command}");
         }
+    }
+}
+
+#[test]
+fn a_linked_skill_route_through_a_folder_someone_else_can_change_asks() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = home("linked-parent");
+    let writable = home.join(".agents/writable");
+    std::fs::create_dir_all(writable.join("decoy")).unwrap();
+    std::fs::set_permissions(&writable, std::fs::Permissions::from_mode(0o777)).unwrap();
+    std::fs::set_permissions(
+        writable.join("decoy"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let link = home.join(".claude/skills/release-notes");
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(
+        "../../.agents/writable/decoy/../../skills/release-notes",
+        &link,
+    )
+    .unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        assert!(
+            asks(
+                &home,
+                harness,
+                "cd ~/.claude/skills/release-notes && cat SKILL.md"
+            ),
+            "{harness}: linked route through a folder someone else can change"
+        );
+    }
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink("../../.agents/skills/release-notes", &link).unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        assert_eq!(
+            action(
+                &home,
+                harness,
+                "cd ~/.claude/skills/release-notes && cat SKILL.md"
+            ),
+            "allow",
+            "{harness}: owner-only relative link"
+        );
     }
 }

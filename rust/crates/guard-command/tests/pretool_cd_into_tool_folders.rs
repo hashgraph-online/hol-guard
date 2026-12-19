@@ -108,7 +108,7 @@ pub(crate) fn home(name: &str) -> Home {
     }
 }
 
-fn action(home: &Path, harness: &str, command: &str) -> String {
+pub(crate) fn action(home: &Path, harness: &str, command: &str) -> String {
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: std::env::var("PATH").unwrap(),
         environment_names: vec!["HOME".into(), "PATH".into()],

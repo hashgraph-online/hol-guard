@@ -10,9 +10,28 @@ use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, 
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
+struct Home {
+    root: PathBuf,
+    path: PathBuf,
+}
+
+impl std::ops::Deref for Home {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
 /// The root stays below the target directory: `$TMPDIR` on macOS resolves
 /// under `/private/var`, which the sensitive-root screen rejects.
-fn home(name: &str) -> PathBuf {
+fn home(name: &str) -> Home {
     use std::os::unix::fs::PermissionsExt;
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/pretool-cd-into-agent-notes")
@@ -64,7 +83,15 @@ fn home(name: &str) -> PathBuf {
             }
         }
     }
-    std::fs::canonicalize(home).unwrap()
+    Home {
+        path: std::fs::canonicalize(&home).unwrap(),
+        root,
+    }
+}
+
+/// `warn` still lets the command run, so a negative case must not accept it.
+fn asks(home: &Path, harness: &str, command: &str) -> bool {
+    !matches!(action(home, harness, command).as_str(), "allow" | "warn")
 }
 
 fn action(home: &Path, harness: &str, command: &str) -> String {
@@ -134,11 +161,7 @@ fn the_notes_directory_is_no_wider_door() {
             "cd ~/.codex/plans && echo step > plan-todo.md",
             "cd ~/.codex/plans && rm plan-todo.md",
         ] {
-            assert_ne!(
-                action(&home, harness, command),
-                "allow",
-                "{harness}: {command}"
-            );
+            assert!(asks(&home, harness, command), "{harness}: {command}");
         }
     }
 }
@@ -166,7 +189,10 @@ fn a_folder_beside_the_notes_lists_like_its_direct_form() {
             let entered = action(&home, harness, &format!("cd {folder} && cat {file}"));
             let direct = action(&home, harness, &format!("cat {folder}/{file}"));
             assert_eq!(entered, direct, "{harness}: {folder}/{file}");
-            assert_ne!(entered, "allow", "{harness}: {folder}/{file}");
+            assert!(
+                !matches!(entered.as_str(), "allow" | "warn"),
+                "{harness}: {folder}/{file}"
+            );
         }
     }
 }
@@ -188,11 +214,7 @@ fn a_linked_notes_root_is_not_proved() {
             "cd ~/.codex/memories && cat auth.json",
             "cd ~/.codex/memories && ls",
         ] {
-            assert_ne!(
-                action(&home, harness, command),
-                "allow",
-                "{harness}: {command}"
-            );
+            assert!(asks(&home, harness, command), "{harness}: {command}");
         }
     }
 }
@@ -202,14 +224,17 @@ fn a_tilde_is_proved_only_against_the_declared_home() {
     let home = home("shell-home");
     let other = home.join("work/project");
     for harness in ["claude-code", "codex", "omp"] {
-        assert_ne!(
-            action_with_shell_home(
-                &home,
-                &other,
-                harness,
-                "cd ~/.codex/plans && sed -n 1,5p plan-todo.md"
+        assert!(
+            !matches!(
+                action_with_shell_home(
+                    &home,
+                    &other,
+                    harness,
+                    "cd ~/.codex/plans && sed -n 1,5p plan-todo.md"
+                )
+                .as_str(),
+                "allow" | "warn"
             ),
-            "allow",
             "{harness}"
         );
     }
