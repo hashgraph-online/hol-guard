@@ -47361,6 +47361,42 @@
       "expect": "allow"
     },
     {
+      "id": "git-plan-patch-preview-check-stat",
+      "fix_area": "git-apply",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -C ${HOME}/other-project apply --check --stat ${HOME}/.codex/plans/sample/add.patch"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-plan-patch-preview-summary-check",
+      "fix_area": "git-apply",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -C ${HOME}/other-project apply --summary --check ${HOME}/.codex/plans/sample/add.patch"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "git-plan-patch-preview-check",
       "fix_area": "git-apply",
       "harnesses": [
