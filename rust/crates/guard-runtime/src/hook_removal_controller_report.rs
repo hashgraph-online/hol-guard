@@ -122,9 +122,83 @@ pub(super) fn display_report(mut report: Value) -> Value {
     report
 }
 
+/// Render an unsettled removal without presenting the planner's output as
+/// observed state. Only the controller's read-only receipt report can supply
+/// a verified backup location or confirmed copies.
+pub(super) fn display_unconfirmed_report(
+    mut report: Value,
+    receipt_report: Option<&Value>,
+) -> Value {
+    let planned = report["backup_dir"].take();
+    let verified = receipt_report.and_then(|receipt| {
+        let directory = receipt["backup_dir"].as_str()?;
+        let backups = receipt["backups"].as_array()?;
+        (!backups.is_empty()).then_some((directory, backups))
+    });
+    if let Some((directory, backups)) = verified {
+        report["backup_dir"] = json!(directory);
+        report["backups"] = json!(backups);
+        report["possible_backup_dir"] = Value::Null;
+    } else {
+        report["backups"] = json!([]);
+        report["possible_backup_dir"] = planned
+            .as_str()
+            .or_else(|| receipt_report.and_then(|receipt| receipt["backup_dir"].as_str()))
+            .map_or(Value::Null, |directory| json!(directory));
+    }
+    report["status"] = json!("partial");
+    report["outcome_unconfirmed"] = json!(true);
+    report["removed_hook_count"] = Value::Null;
+    report["affected_harness_count"] = Value::Null;
+    report["remaining"] = Value::Null;
+    display_report(report)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn partial_report() -> Value {
+        json!({
+            "status": "partial",
+            "removed_hook_count": 0,
+            "affected_harness_count": 1,
+            "remaining": [{"harness": "test-adapter"}],
+            "harnesses": [{"harness": "test-adapter", "adapter_error": "fixture reply unavailable"}],
+            "backup_dir": "planned-directory",
+            "backups": [{"backup_path": "unverified-copy"}],
+        })
+    }
+
+    #[test]
+    fn interrupted_report_does_not_confirm_planned_backups_or_totals() {
+        let mut receipt = partial_report();
+        receipt["backups"] = json!([]);
+        for evidence in [None, Some(&receipt)] {
+            let report = display_unconfirmed_report(partial_report(), evidence);
+            assert_eq!(report["status"], "partial");
+            assert_eq!(report["outcome_unconfirmed"], true);
+            assert_eq!(report["backup_dir"], Value::Null);
+            assert_eq!(report["possible_backup_dir"], "planned-directory");
+            assert_eq!(report["backups"], json!([]));
+            for field in ["removed_hook_count", "affected_harness_count", "remaining"] {
+                assert_eq!(report[field], Value::Null);
+            }
+            assert_eq!(report["harnesses"], partial_report()["harnesses"]);
+        }
+    }
+
+    #[test]
+    fn interrupted_report_keeps_only_receipt_verified_backups() {
+        let mut receipt = partial_report();
+        receipt["backup_dir"] = json!("verified-directory");
+        receipt["backups"] = json!([{"backup_path": "receipt-backed-copy"}]);
+        let report = display_unconfirmed_report(partial_report(), Some(&receipt));
+        assert_eq!(report["backup_dir"], "verified-directory");
+        assert_eq!(report["backups"], receipt["backups"]);
+        assert_eq!(report["possible_backup_dir"], Value::Null);
+        assert_eq!(report["removed_hook_count"], Value::Null);
+    }
 
     #[test]
     fn removal_report_renders_structured_adapter_failures() {
