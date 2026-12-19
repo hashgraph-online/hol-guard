@@ -92011,6 +92011,87 @@
       "expect": "not_allow"
     },
     {
+      "id": "qoder-grep-own-tool-output-folder",
+      "fix_area": "read",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "path": "${QODER_OUTPUTS}/session-benign-fp-gate",
+        "pattern": "FAIL"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "qoder-shell-recursive-grep-own-tool-output-folder",
+      "fix_area": "read",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn FAIL ${QODER_OUTPUTS}/session-benign-fp-gate"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "qoder-shell-rg-own-tool-output-folder",
+      "fix_area": "read",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -n FAIL ${QODER_OUTPUTS}/session-benign-fp-gate/"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-qoder-grep-other-session-tool-output-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "path": "${QODER_OUTPUTS}/session-8f36794a-3383-43d1-a882-d89f5f3e9c05",
+        "pattern": "FAIL"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-qoder-shell-grep-all-session-tool-output-folders",
+      "fix_area": "negative",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn FAIL ${QODER_OUTPUTS}"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-other-harness-grep-qoder-tool-output-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "path": "${QODER_OUTPUTS}/session-benign-fp-gate",
+        "pattern": "FAIL"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "grok-notes-shell-list",
       "fix_area": "shell",
       "harnesses": [
