@@ -10,7 +10,7 @@
 //! that direct reads deny.
 use super::tree::{expanded_operand, walk, HAZARDS};
 use super::ReadContext;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 mod link_hops;
 use link_hops::one_direct_link;
@@ -264,35 +264,36 @@ pub(in crate::pretool) fn unadmitted_link(candidate: &Path, home_dir: Option<&st
 /// and the scripts they name. A link that lands anywhere else, including a
 /// checkout's own tree or the home folder, still asks.
 fn linked_home_skill_root(candidate: &Path, home_dir: Option<&str>) -> bool {
-    let Some(raw_home) = home_dir else {
-        return false;
-    };
-    let Some(home) = std::fs::canonicalize(raw_home).ok() else {
-        return false;
-    };
-    let Some((base, relative)) = [home.as_path(), Path::new(raw_home)]
+    let mut budget = MAX_SKILL_TREE_ENTRIES;
+    linked_home_skill_folder(candidate, home_dir)
+        .is_some_and(|canonical| holds_only_skill_files(&canonical, home_dir, 0, &mut budget))
+}
+
+/// The folder such a link resolves to, by everything above but what the
+/// folder holds. A caller that proves each file it opens needs no more.
+pub(in crate::pretool) fn linked_home_skill_folder(
+    candidate: &Path,
+    home_dir: Option<&str>,
+) -> Option<PathBuf> {
+    let raw_home = home_dir?;
+    let home = std::fs::canonicalize(raw_home).ok()?;
+    let (base, relative) = [home.as_path(), Path::new(raw_home)]
         .into_iter()
-        .find_map(|base| Some((base, candidate.strip_prefix(base).ok()?)))
-    else {
-        return false;
-    };
-    let Some(parts) = relative
+        .find_map(|base| Some((base, candidate.strip_prefix(base).ok()?)))?;
+    let parts = relative
         .components()
         .map(|component| match component {
             std::path::Component::Normal(part) => part.to_str(),
             _ => None,
         })
-        .collect::<Option<Vec<&str>>>()
-    else {
-        return false;
-    };
+        .collect::<Option<Vec<&str>>>()?;
     if parts.len() < 3
         || !parts[0].starts_with('.')
         || parts[1] != "skills"
         || parts[2..].iter().any(|part| part.starts_with('.'))
         || guard_secure_fs::contains_symlink_component(&base.join(parts[0]).join("skills"))
     {
-        return false;
+        return None;
     }
     // The home folder itself first: whoever may change it may rename the
     // tool home below it, whatever that folder's own mode says.
@@ -300,14 +301,12 @@ fn linked_home_skill_root(candidate: &Path, home_dir: Option<&str>) -> bool {
         || !owner_only_chain(base, &parts, &home)
         || !one_direct_link(base, &parts, [home.as_path(), Path::new(raw_home)])
     {
-        return false;
+        return None;
     }
-    let Some(canonical) = std::fs::canonicalize(candidate).ok() else {
-        return false;
-    };
+    let canonical = std::fs::canonicalize(candidate).ok()?;
     // The folders the link resolves through are checked the same way, so no
     // one else can swap the target for another folder after this check.
-    let Some(target_parts) = canonical.strip_prefix(&home).ok().and_then(|relative| {
+    let target_parts = canonical.strip_prefix(&home).ok().and_then(|relative| {
         relative
             .components()
             .map(|component| match component {
@@ -315,15 +314,12 @@ fn linked_home_skill_root(candidate: &Path, home_dir: Option<&str>) -> bool {
                 _ => None,
             })
             .collect::<Option<Vec<&str>>>()
-    }) else {
-        return false;
-    };
-    let mut budget = MAX_SKILL_TREE_ENTRIES;
-    canonical.is_dir()
+    })?;
+    let admitted = canonical.is_dir()
         && owner_only_chain(&home, &target_parts, &home)
         && !home.starts_with(&canonical)
-        && home_tool_skill_tree(&canonical, home_dir)
-        && holds_only_skill_files(&canonical, home_dir, 0, &mut budget)
+        && home_tool_skill_tree(&canonical, home_dir);
+    admitted.then_some(canonical)
 }
 
 /// Every folder from `base` down through `parts`, the last one included, is
