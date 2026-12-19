@@ -474,7 +474,7 @@ pub(super) fn safe_stat_arguments(arguments: &[String], context: super::PathCont
 /// never a content read. It names no other directory, no home path and no
 /// glob, and the `%` keeps it from naming an ordinary file such as `.env` or
 /// a key the working directory holds.
-fn inert_format(value: &str) -> bool {
+pub(in crate::pretool) fn inert_format(value: &str) -> bool {
     stat_format(value)
         && value.contains('%')
         && !value.starts_with(['~', '-'])

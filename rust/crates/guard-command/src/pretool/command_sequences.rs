@@ -130,7 +130,9 @@ fn leading_cd_target(model: &CanonicalCommandV1, context: PathContext<'_>) -> Op
     )
     .or_else(|| crate::pretool::directory_targets::verified_climb_target(target, context))
     .or_else(|| {
-        crate::pretool::directory_targets::notes::verified_note_directory_target(target, context)
+        crate::pretool::directory_targets::notes::verified_home_directory_target(
+            model, target, context,
+        )
     })
 }
 
