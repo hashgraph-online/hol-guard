@@ -573,7 +573,7 @@ fn values_used_as_more_than_output_stay_opaque() {
         "for i in 1 2; do echo \"key: $(cat id_rsa)\"; : (marker|x)(e:'cd ~/.ssh':); done",
         "for i in 1 2; do echo \"key: $(cat id_rsa)\"; : {marker,x}(e:'cd ~/.ssh':); done",
         "trap 'HOME=/tmp/inert' DEBUG; echo \"label: $(cat ~/marker)\"",
-        "cd ~/.ssh && echo \"$(cat id_rsa)\"",
+        "pwd && cd ~/.ssh && echo \"$(cat id_rsa)\"",
         "pushd ~/.ssh; echo \"$(cat id_rsa)\"",
         "HOME=/etc; echo \"$(cat ~/passwd)\"",
         "export F=x && echo \"$(cat x)\"",

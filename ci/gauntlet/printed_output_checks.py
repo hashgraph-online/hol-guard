@@ -75,6 +75,46 @@ def _echo_several_values(calls: Calls, commands: tuple[str, ...], read: Reader) 
     )
 
 
+# The realistic fixture's source folder, including the one name with a space.
+_PRINTED_SOURCE_NAMES = (
+    "batch-alpha.ts",
+    "batch-beta.ts",
+    "café.ts",
+    "move-source.ts",
+    "one.ts",
+    "password-reset-email.tsx",
+    "path with spaces.ts",
+    "settings.ts",
+    "two.ts",
+)
+PRINTED_VALUES_AFTER_CD_CASE = "omp-native-shell-printed-values-after-cd"
+
+
+def _printed_values_after_cd(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    """Require the figures the five commands print after entering ``src``.
+
+    ``echo`` and ``printf`` still exit 0 when a substitution printed nothing, and
+    the short hash differs between a guarded fixture and its host twin. Check the
+    stable fixture text, and accept any short hash of the usual length.
+    """
+    if len(calls) != 5 or len(commands) != 5:
+        return False
+    texts = [read(call) for call in calls]
+    if any(text is None for text in texts):
+        return False
+    lines, listing, head, log, first = (str(text) for text in texts)
+    listed = listing.splitlines()
+    return (
+        re.fullmatch(r"lines:[ \t]*2\n?", lines) is not None
+        and len(listed) == len(_PRINTED_SOURCE_NAMES) + 1
+        and set(listed[:-1]) == set(_PRINTED_SOURCE_NAMES)
+        and listed[-1] == "files: 9"
+        and re.fullmatch(r"head: [0-9a-f]{4,64}\n?", head) is not None
+        and re.fullmatch(r"[0-9a-f]{4,64} Synthetic shapes\ncommits: 2\n?", log) is not None
+        and first == "ordinary-workflow-fixture\n"
+    )
+
+
 def _single_output_containing(marker: str) -> Check:
     def check(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
         return len(calls) == 1 and marker in (read(calls[0]) or "")
@@ -99,4 +139,5 @@ PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
     # Guard once withheld this column-cut line as a password; require it to
     # reach the agent.
     "omp-native-column-cut-test-summary-line": _single_output_containing('{"tests_pass": tru'),
+    PRINTED_VALUES_AFTER_CD_CASE: _printed_values_after_cd,
 }

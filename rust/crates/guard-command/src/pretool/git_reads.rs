@@ -344,17 +344,8 @@ pub(super) fn safe_git_arguments(
         else {
             return false;
         };
-        let directory = directory.to_string_lossy();
         return allow_helper_context
-            && super::git_apply_check::patch_targets(&arguments[1..]).is_some_and(|patches| {
-                patches.iter().all(|patch| {
-                    super::read_paths::bounded_file_read_target(
-                        patch,
-                        context.home_dir,
-                        Some(directory.as_ref()),
-                    )
-                })
-            });
+            && super::git_apply_check::safe_inputs(&arguments[1..], context, &directory);
     }
     if subcommand == "merge-tree" {
         // The conflict check prints a tree, its conflicts and messages. The

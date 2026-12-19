@@ -333,7 +333,7 @@ class NativePolicySnapshotPublicationMixin:
                 evidence_owned
                 and EVIDENCE_CONSUMER_FEATURE in features
                 and EVIDENCE_HEALTH_FEATURE in features
-                and publisher.native_evidence_consumer_enabled()
+                and publisher.native_evidence_consumer_enabled(features)
                 # Preserve an unconfirmed nonce for shutdown until a
                 # replacement binding is itself confirmed.
                 and publisher.direct_evidence_consumer_attempt() is None
@@ -386,7 +386,7 @@ class NativePolicySnapshotPublicationMixin:
                 if (
                     direct_lane is not None
                     and "evidence_consumer" in direct_lane
-                    and not publisher.native_evidence_consumer_enabled()
+                    and not publisher.native_evidence_consumer_enabled(features)
                 ):
                     return
                 snapshot, resident_generation = _publisher_api()._publish_snapshot_v3(

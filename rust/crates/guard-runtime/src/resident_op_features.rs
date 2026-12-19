@@ -10,7 +10,7 @@ pub(crate) const CURSOR_BRIDGE_FEATURES: [&str; 4] = [
     crate::cursor_hook_descriptor::FEATURE,
 ];
 
-pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 14] = [
+pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 18] = [
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_WRITER_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_POST_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE,
@@ -22,6 +22,10 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 14] = [
     crate::hook_evidence_writer_op::HOOK_EDGE_EVIDENCE_FEATURE,
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE,
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE,
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_RECOVERY_FEATURE,
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_SCHEDULED_RECOVERY_FEATURE,
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_SHUTDOWN_RECOVERY_FEATURE,
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE,
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_OBSERVATION_FEATURE,
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE,
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_POLL_FEATURE,
@@ -389,6 +393,8 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_evidence_writer_op::contained_failure::RECORD_FEATURE,
     crate::hook_evidence_writer_op::contained_failure::RECORD_DIAGNOSIS_FEATURE,
     crate::hook_render_op::unavailable_event::CLI_FEATURE,
+    crate::hook_render_op::unavailable_event::CLI_VERDICT_FEATURE,
+    crate::hook_render_op::unavailable_event::CLI_AVAILABILITY_FEATURE,
     crate::hook_removal_sweep::DISCOVERY_FEATURE,
     crate::hook_removal_sweep::PLAN_FEATURE,
     crate::hook_removal_sweep::PREFLIGHT_FEATURE,
@@ -435,6 +441,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-storage-retention-v1",
     "native-resident-state-prune-v1",
     "native-sqlite-store-probe-v1",
+    "native-sqlite-evidence-recovery-v1",
     "native-sqlite-store-recovery-v1",
     "native-sqlite-store-recovery-schema-v1",
     "native-store-quarantine-file-stats-v1",
