@@ -886,9 +886,10 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::ReleaseFeedProject(request) => {
                 crate::release_feed_op::evaluate_release_feed_project(&request)
             }
-            // Pure composition, the same bytes `policy-effective --stdin` prints.
+            // The same bytes `policy-effective --stdin` prints. Workspace
+            // publication is pinned to the resident's Guard home above.
             ResidentOperationV1::PolicyEffective(request) => {
-                crate::policy_effective::evaluate_resident(&request)
+                crate::policy_effective::evaluate_resident(&request, policy_store.is_some())
             }
             // The home's own configuration only: `guard_home` is pinned to
             // this resident's home above.

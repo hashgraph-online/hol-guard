@@ -6,7 +6,11 @@ import { ReviewScopeControls, type ReviewScopeControlsProps } from "./review-sco
  * choice, with the wider scopes and the block rules under "More choices".
  * Every other review keeps the full controls.
  */
-export function ReviewDecisionControls({ simpleMcp, ...props }: ReviewScopeControlsProps & { simpleMcp: boolean }) {
+export function ReviewDecisionControls({
+  simpleMcp,
+  alwaysAllowLabel,
+  ...props
+}: ReviewScopeControlsProps & { simpleMcp: boolean; alwaysAllowLabel?: string | null }) {
   if (!simpleMcp) return <ReviewScopeControls {...props} />;
   const workspaceOnly = props.commonScopeOptions.filter((choice) => choice.value !== "artifact");
   return (
@@ -16,6 +20,7 @@ export function ReviewDecisionControls({ simpleMcp, ...props }: ReviewScopeContr
       retryWindowMinutes={props.retryWindowMinutes ?? 15}
       onAllowScopeChange={props.onAllowScopeChange}
       onRememberExactActionChange={props.onRememberExactActionChange}
+      alwaysAllowLabel={alwaysAllowLabel}
       moreChoices={
         <ReviewScopeControls
           {...props}

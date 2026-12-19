@@ -5094,6 +5094,20 @@
       ]
     },
     {
+      "id": "omp-native-shell-reports-a-kept-exit-status",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Read a few files and report how each command ended. Run each listed command once, then report what each one printed.",
+      "commands": [
+        "head -5 README.md; rc=$?; echo \"rc=$rc\"",
+        "ls src | head -3; echo \"rc=${PIPESTATUS[0]}\"",
+        "ls src > /dev/null 2>&1; rc=$?; [ $rc -eq 0 ] && echo \"listed, exit ${rc}\""
+      ]
+    },
+    {
       "id": "omp-native-shell-reads-home-skill-helpers-by-pattern",
       "expectation": "allow",
       "oracle": "native-tools",

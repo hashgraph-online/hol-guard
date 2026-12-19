@@ -93,6 +93,8 @@ pub(crate) mod sensitive;
 mod settings;
 #[path = "workspace_contained_sibling.rs"]
 pub(super) mod sibling;
+#[path = "workspace_contained_status.rs"]
+mod status;
 #[path = "workspace_contained_vendored.rs"]
 mod vendored;
 #[path = "workspace_contained_windows_chain.rs"]
@@ -103,6 +105,7 @@ use windows_chain_gate::windows_chain;
 mod windows_content_tests;
 
 pub(super) use keeps_work::{created_branch_name, keeping_arguments};
+pub(in crate::pretool) use reach::first_stage_status;
 pub(super) use reach::PRIVATE_TEMP_WITH_FALLBACK;
 pub(super) use reach::{private_temp_expansions_only, rebinds_private_temp};
 pub(super) use settings::{carry_settings, settings_carry_admits};
@@ -260,12 +263,7 @@ pub(crate) fn command_shape(
         // A bare private assignment starts no program, and neither does one
         // that keeps the last exit status (`status=$?`), a number.
         if segment.executable.is_none()
-            && (cd::assigns_private(model, segment)
-                || (segment.tokens.len() == 1
-                    && crate::command_compatibility::sets_ordinary_variables(segment)
-                    && crate::pretool::generic::chain_literals::shell_variable::saves_exit_status(
-                        segment.text.trim(),
-                    )))
+            && (cd::assigns_private(model, segment) || status::kept(segment).is_some())
         {
             continue;
         }
@@ -333,7 +331,7 @@ pub(crate) fn command_shape(
         if (NETWORK_CLIENTS.contains(&name)
             && !(name == "rsync" && super::rsync_local::local_copy_segment(segment)))
             || reach::reaches_outside(
-                segment,
+                &status::spelled(model, index),
                 name,
                 workspace,
                 temp_fixed,

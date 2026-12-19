@@ -49,7 +49,7 @@ pub(crate) fn ordinary_variable_setting(name: &str) -> bool {
     environment::ordinary_setting_name(name) || lowercase_ordinary_name(name)
 }
 
-/// `status=$?` or `rc="$?"`: one assignment that keeps the previous step's
+/// `status=$?`, `rc="$?"` or `rc=${PIPESTATUS[0]}`: one assignment that keeps the previous step's
 /// exit status, a number from 0 to 255, as agents write in `pytest > out.log
 /// 2>&1; status=$?; tail out.log; exit $status`. A number steers nothing, so
 /// the name only has to be an ordinary one, or `status`, which zsh keeps the
@@ -57,7 +57,15 @@ pub(crate) fn ordinary_variable_setting(name: &str) -> bool {
 /// nothing).
 pub(crate) fn saves_exit_status(text: &str) -> bool {
     text.split_once('=').is_some_and(|(name, value)| {
-        matches!(value, "$?" | "\"$?\"") && (name == "status" || ordinary_variable_setting(name))
+        let value = value
+            .strip_prefix('"')
+            .and_then(|inner| inner.strip_suffix('"'))
+            .unwrap_or(value);
+        let first_stage = value.strip_prefix('$').is_some_and(|rest| {
+            let rest: Vec<char> = rest.chars().collect();
+            crate::pretool::workspace_contained::first_stage_status(&rest) == Some(rest.len())
+        });
+        (value == "$?" || first_stage) && (name == "status" || ordinary_variable_setting(name))
     })
 }
 
@@ -86,4 +94,15 @@ fn lowercase_ordinary_name(name: &str) -> bool {
         && !environment::endpoint_steering_environment_name(name)
         && !environment::credential_routing_environment_name(name)
         && !environment::code_or_redirect_environment_name(name)
+}
+
+/// `NAME+=...` or `NAME[...]=...`, which change a variable in place.
+pub(super) fn modifies_in_place(word: &[char]) -> bool {
+    let Some(equals) = word.iter().position(|&c| c == '=') else {
+        return false;
+    };
+    let target: String = word[..equals].iter().collect();
+    let target = target.strip_suffix('+').unwrap_or(&target);
+    let name = target.split_once('[').map_or(target, |(name, _)| name);
+    name.len() < equals && super::identifier(name)
 }
