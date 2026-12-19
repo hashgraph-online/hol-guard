@@ -16,43 +16,14 @@
 
 use std::ffi::c_int;
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{ffi, Connection, OpenFlags, OptionalExtension};
-use serde::Deserialize;
-use serde_json::json;
 
-const COMMAND: &str = "sqlite-store-probe";
-const SCHEMA: &str = "sqlite-store-probe.v1";
-const MAX_REQUEST_BYTES: u64 = 64 * 1024;
 const PROBE_WAIT: Duration = Duration::from_secs(1);
 const WRITE_PROBE_WAIT: Duration = Duration::from_millis(100);
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Request {
-    schema: String,
-    /// `detail` revalidates `path`; `restore` moves `quarantined` to `path`.
-    op: String,
-    path: String,
-    #[serde(default)]
-    guard_home: Option<String>,
-    #[serde(default)]
-    quarantined: Option<String>,
-    #[serde(default)]
-    quarantine_id: Option<String>,
-    #[serde(default)]
-    staged: Option<String>,
-    #[serde(default)]
-    recovery_facts: Option<crate::store_quarantine_forensics::Facts>,
-    #[serde(default)]
-    expected_stamp: Option<[i128; 4]>,
-    /// The remaining connection budget of the caller's storage operation.
-    wait_seconds: f64,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
@@ -85,121 +56,9 @@ struct Detail {
 /// `(st_dev, st_ino, st_size, st_mtime_ns, st_ctime_ns)` of one file.
 type Stamp = [i128; 5];
 
-pub(crate) fn is_command(command: &str) -> bool {
-    command == COMMAND
-}
-
-pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    reader
-        .take(MAX_REQUEST_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| "sqlite_store_probe_request_unreadable".to_owned())?;
-    if bytes.len() as u64 > MAX_REQUEST_BYTES {
-        return Err("sqlite_store_probe_request_too_large".to_owned());
-    }
-    let invalid = || "sqlite_store_probe_request_invalid".to_owned();
-    let request: Request = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    let wait = Duration::try_from_secs_f64(request.wait_seconds)
-        .ok()
-        .filter(|wait| !wait.is_zero())
-        .ok_or_else(invalid)?;
-    let path = absolute(&request.path).ok_or_else(invalid)?;
-    if request.schema != SCHEMA {
-        return Err(invalid());
-    }
-    let answer = match (
-        request.op.as_str(),
-        request.guard_home,
-        request.quarantined,
-        request.quarantine_id,
-        request.staged,
-        request.recovery_facts,
-        request.expected_stamp,
-    ) {
-        ("detail", Some(guard_home), None, None, None, None, None) => {
-            let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
-            let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
-            let detail = recovery_detail(&path, &guard_home, deadline);
-            json!({
-                "proven_unusable": detail.proven_unusable,
-                "first_state": detail.first_state.as_str(),
-                "second_state": detail.second_state.map(State::as_str),
-                "guard_home_accepts_write": detail.guard_home_accepts_write,
-                "identity_stable": detail.identity_stable,
-            })
-        }
-        ("restore", None, Some(quarantined), None, None, None, None) => {
-            let quarantined = absolute(&quarantined).ok_or_else(invalid)?;
-            json!({"restored": restore(&path, &quarantined, PROBE_WAIT.min(wait))})
-        }
-        (
-            "quarantine",
-            Some(guard_home),
-            None,
-            Some(quarantine_id),
-            Some(staged),
-            recovery_facts,
-            expected_stamp,
-        ) => {
-            let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
-            let staged = absolute(&staged).ok_or_else(invalid)?;
-            if path != guard_home.join("guard.db") {
-                return Err(invalid());
-            }
-            quarantine::quarantine(
-                &guard_home,
-                &quarantine_id,
-                &staged,
-                recovery_facts,
-                expected_stamp.map(quarantine::ExpectedStore::Stamp),
-                wait,
-            )?
-        }
-        (
-            "quarantine_fresh",
-            Some(guard_home),
-            None,
-            Some(quarantine_id),
-            Some(staged),
-            recovery_facts,
-            Some(expected_stamp),
-        ) => {
-            let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
-            let staged = absolute(&staged).ok_or_else(invalid)?;
-            if path != guard_home.join("guard.db")
-                || !crate::store_quarantine_forensics::quarantine_id_is_valid(&quarantine_id)
-            {
-                return Err(invalid());
-            }
-            let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
-            recovery_schema::stage(&guard_home, &staged)?;
-            quarantine::quarantine(
-                &guard_home,
-                &quarantine_id,
-                &staged,
-                recovery_facts,
-                Some(quarantine::ExpectedStore::Stamp(expected_stamp)),
-                deadline.saturating_duration_since(Instant::now()),
-            )?
-        }
-        ("resume_recovery", Some(guard_home), None, None, None, None, None) => {
-            let guard_home = absolute(&guard_home).ok_or_else(invalid)?;
-            if path != guard_home.join("guard.db") {
-                return Err(invalid());
-            }
-            let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
-            quarantine::resume(&guard_home, deadline)?
-        }
-        _ => return Err(invalid()),
-    };
-    serde_json::to_vec(&answer).map_err(|_| "sqlite_store_probe_response_unencodable".to_owned())
-}
-
-fn absolute(path: &str) -> Option<PathBuf> {
-    let path = PathBuf::from(path);
-    path.is_absolute().then_some(path)
-}
+#[path = "sqlite_store_probe_command.rs"]
+mod command;
+pub(crate) use command::{is_command, run_command};
 
 fn recovery_detail(path: &Path, home: &Path, deadline: Instant) -> Detail {
     let mut proof = detail(
@@ -278,14 +137,37 @@ pub(crate) fn observe_store_health(path: &Path, deadline: Instant) -> ObservedSt
         return ObservedStoreHealth::Unknown;
     };
     let state = bounded_probe(path, deadline, Duration::ZERO);
-    if Instant::now() >= deadline || usable_identity(path).as_ref() != Some(&before) {
+    let Some(after) = usable_identity(path) else {
+        return ObservedStoreHealth::Unknown;
+    };
+    if Instant::now() >= deadline {
         return ObservedStoreHealth::Unknown;
     }
     match state {
-        State::Healthy => ObservedStoreHealth::Healthy,
-        State::Fatal => ObservedStoreHealth::Corrupt,
-        State::Io | State::Unknown => ObservedStoreHealth::Unknown,
+        State::Healthy if before == after || initialized_empty_wal(&before, &after) => {
+            ObservedStoreHealth::Healthy
+        }
+        State::Fatal if before == after => ObservedStoreHealth::Corrupt,
+        _ => ObservedStoreHealth::Unknown,
     }
+}
+
+/// The first read of a closed WAL database can initialize an empty WAL and
+/// its shared-memory index. Existing files must retain their identities.
+fn initialized_empty_wal(
+    before: &[Option<ReadIdentity>; 4],
+    after: &[Option<ReadIdentity>; 4],
+) -> bool {
+    let [database, wal, shared_memory, journal] = before;
+    let [new_database, new_wal, new_shared_memory, new_journal] = after;
+    database == new_database
+        && journal == new_journal
+        && wal.is_none()
+        && shared_memory.is_none()
+        && new_wal
+            .as_ref()
+            .is_some_and(|identity| identity.stamp[2] == 0)
+        && new_shared_memory.is_some()
 }
 
 fn bounded_probe(path: &Path, deadline: Instant, wait: Duration) -> State {
@@ -465,7 +347,12 @@ mod tests;
 mod evidence_recovery;
 #[path = "sqlite_store_quarantine.rs"]
 mod quarantine;
-pub(crate) use evidence_recovery::recover_evidence_store;
+#[path = "sqlite_store_recovery_receipt.rs"]
+mod recovery_receipt;
+pub(crate) use evidence_recovery::{
+    proves_store_health, recover_evidence_store, recover_evidence_store_identity,
+    refreshed_corrupt_store_key, start_evidence_store_recovery, RecoveredStore,
+};
 pub(crate) use quarantine::file_key as evidence_store_key;
 #[path = "sqlite_store_recovery_schema.rs"]
 mod recovery_schema;

@@ -120,6 +120,12 @@ fn plain_name(name: &str) -> bool {
         })
 }
 
+pub(super) fn closed_input(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| {
+        metadata.is_file() && steady(path, &metadata) && written_path_closed(path)
+    })
+}
+
 /// The user owns the list and nobody else can write it, and every directory
 /// above it belongs to the user or root and is closed to others or sticky, so
 /// the list cannot be rewritten or swapped between the screen and the program.

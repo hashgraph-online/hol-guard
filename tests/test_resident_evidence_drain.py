@@ -334,9 +334,12 @@ def test_drain_reuses_the_live_transport_for_fatal_acknowledgements(tmp_path: Pa
     ]
 
 
-@pytest.mark.parametrize("corrupt,shutdown", [(False, False), (True, False), (False, True)])
+@pytest.mark.parametrize(
+    "corrupt,shutdown,native_recovery",
+    [(False, False, False), (True, False, False), (False, True, False), (True, False, True), (False, True, True)],
+)
 def test_native_health_check_only_delegates_an_exact_corrupt_failure(
-    tmp_path: Path, corrupt: bool, shutdown: bool
+    tmp_path: Path, corrupt: bool, shutdown: bool, native_recovery: bool
 ) -> None:
     executable = tmp_path / "runtime"
     host = _host(tmp_path)
@@ -349,6 +352,7 @@ def test_native_health_check_only_delegates_an_exact_corrupt_failure(
                     resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE,
                     resident_evidence_drain.EVIDENCE_HEALTH_FEATURE,
                     resident_evidence_drain.EVIDENCE_HEALTH_ACK_FEATURE,
+                    *(["hook-direct-evidence-recovery-v1"] if native_recovery else []),
                 ]
             ),
         ),
@@ -360,7 +364,7 @@ def test_native_health_check_only_delegates_an_exact_corrupt_failure(
         store_fatal_ack="fatal",
         consumer={"quiesced": True, "totals": {"pages": 0, "records": 0, "failures": 0}},
     )
-    repair = _batch(record_count=0, store_fatal=fatal, store_fatal_repair="fatal")
+    repair = _batch(record_count=0, store_fatal=fatal, store_fatal_repair=None if native_recovery else "fatal")
     replies = [first, None, _batch(record_count=0, store_fatal=fatal, store_fatal_repair="old")]
     replies.extend([repair, confirmed] if corrupt else [confirmed, _batch(record_count=0)])
     requests: list[dict[str, object]] = []
@@ -386,8 +390,12 @@ def test_native_health_check_only_delegates_an_exact_corrupt_failure(
     if not shutdown:
         checks.append(expected if corrupt else None)
     assert [request.get("store_fatal_check") for request in requests] == checks
+    assert [bool(request.get("recover_store")) for request in requests] == [
+        native_recovery and check is not None and not request["shutdown"]
+        for check, request in zip(checks, requests, strict=True)
+    ]
     assert all("store_fatal_ack" not in request for request in requests)
-    assert recoveries == ([(fatal, False)] if corrupt else [])
+    assert recoveries == ([(fatal, False)] if corrupt and not native_recovery else [])
     assert drain._pending_store_fatal is None
 
 

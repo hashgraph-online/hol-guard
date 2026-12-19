@@ -188,6 +188,7 @@ def test_prompt_alias_stays_blocked_when_rust_is_unavailable(monkeypatch) -> Non
     from codex_plugin_scanner.guard import native_hook_availability as policy
 
     monkeypatch.setattr(policy, "_runtime_availability", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(policy, "_standalone_unavailable_response", lambda *_args, **_kwargs: None)
     event_name = canonical_hook_event_name({"hook_event_name": "prompt"})
     assert event_name == "UserPromptSubmit"
     response = availability_harness_response(
@@ -197,3 +198,42 @@ def test_prompt_alias_stays_blocked_when_rust_is_unavailable(monkeypatch) -> Non
         reason="Native review unavailable.",
     )
     assert response["decision"] == "block"
+
+
+def test_missing_resident_uses_standalone_availability_response(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_render
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    monkeypatch.setattr(native_hook_render, "native_render_cli", lambda *_args, **_kwargs: None)
+
+    def answer(feature, command, request, *, output_limit, deadline, bounded_input):
+        assert feature == "native-hook-availability-response-v1"
+        assert command == "hook-unavailable-event"
+        assert request == {
+            "harness": "pi-agent",
+            "event_name": "PostToolUse",
+            "reason": "Worker unavailable.",
+            "reason_code": "native_hook_worker_unavailable",
+            "prompt_reason": None,
+            "missing_worker": True,
+        }
+        assert output_limit == 64 * 1024
+        assert deadline == 1.0
+        assert bounded_input is True
+        return {
+            "policy_action": "observe",
+            "structured_outage": {"structured_content_mediation": {"action": "withhold"}},
+        }
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    assert availability_harness_response(
+        harness="pi-agent",
+        event_name="PostToolUse",
+        reason="Worker unavailable.",
+        reason_code="native_hook_worker_unavailable",
+        missing_worker=True,
+        deadline=1.0,
+    ) == {
+        "policy_action": "observe",
+        "structured_content_mediation": {"action": "withhold"},
+    }
