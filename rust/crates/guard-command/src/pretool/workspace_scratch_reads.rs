@@ -94,7 +94,11 @@ fn checkout_marker(directory: &Path) -> bool {
     let Some(target) = text.trim().strip_prefix("gitdir:") else {
         return false;
     };
-    let target = Path::new(target.trim());
+    let target = target.trim();
+    if target.is_empty() {
+        return false;
+    }
+    let target = Path::new(target);
     let resolved = if target.is_absolute() {
         target.to_path_buf()
     } else {
@@ -170,6 +174,10 @@ mod tests {
         .unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(sessions.join("missing-gitdir"), sessions.join(".git")).unwrap();
+        let empty_marker = home.join(".codex/empty-marker");
+        std::fs::create_dir_all(empty_marker.join(".scratch")).unwrap();
+        std::fs::write(empty_marker.join(".git"), "gitdir:\n").unwrap();
+        std::fs::write(empty_marker.join(".scratch/report.txt"), "x").unwrap();
         std::fs::write(sessions.join(".scratch/report.txt"), "x").unwrap();
         std::fs::write(worktree.join(".scratch/report.txt"), "x").unwrap();
         std::fs::write(work.join(".scratch/report.txt"), "x").unwrap();
@@ -185,6 +193,13 @@ mod tests {
             &hidden,
             Some(home_text),
             Some(sessions.to_str().unwrap()),
+        ));
+        let empty_marker = std::fs::canonicalize(&empty_marker).unwrap();
+        let empty_scratch = std::fs::canonicalize(empty_marker.join(".scratch/report.txt")).unwrap();
+        assert!(!workspace_scratch_read(
+            &empty_scratch,
+            Some(home_text),
+            Some(empty_marker.to_str().unwrap()),
         ));
         assert!(workspace_scratch_read(
             &checked_out,
