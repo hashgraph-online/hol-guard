@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-Dszj4wNV.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-COkswn56.js","assets/chunks/network-workspace-CMKWmBiR.js","assets/chunks/index-CvgQ7WCf.js","assets/chunks/connect-guard-cloud-button-DaXR08O0.js","assets/chunks/home-dashboard-BshNKzSM.js","assets/chunks/home-protection-module-W8F-rMH-.js","assets/chunks/supply-chain-protection-stats-CFQoky9l.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-DpwzovV7.js","assets/chunks/harness-version-label-cXtSVsTh.js","assets/chunks/guard-repair-control-BwS9nTTm.js","assets/chunks/settings-workspace-C2J1CdNq.js","assets/chunks/integrations-workspace-AR7lHGyh.js","assets/chunks/vault-workspace-CQWJaJP4.js","assets/chunks/extensions-workspace-0DkD1aiY.js","assets/chunks/app-detail-workspace-ByNEBn-_.js","assets/chunks/harness-action-errors-Cn-l3Jt4.js","assets/chunks/supply-chain-hub-workspace-CHLuFF7u.js","assets/chunks/policy-workspace-page-CVJIobfO.js","assets/chunks/about-workspace-DTYvZVbN.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-Dszj4wNV.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-COkswn56.js","assets/chunks/network-workspace-Dfo635FA.js","assets/chunks/index-CvgQ7WCf.js","assets/chunks/connect-guard-cloud-button-DaXR08O0.js","assets/chunks/home-dashboard-BshNKzSM.js","assets/chunks/home-protection-module-W8F-rMH-.js","assets/chunks/supply-chain-protection-stats-CFQoky9l.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-DpwzovV7.js","assets/chunks/harness-version-label-cXtSVsTh.js","assets/chunks/guard-repair-control-BwS9nTTm.js","assets/chunks/settings-workspace-C2J1CdNq.js","assets/chunks/integrations-workspace-AR7lHGyh.js","assets/chunks/vault-workspace-CQWJaJP4.js","assets/chunks/extensions-workspace-0DkD1aiY.js","assets/chunks/app-detail-workspace-ByNEBn-_.js","assets/chunks/harness-action-errors-Cn-l3Jt4.js","assets/chunks/supply-chain-hub-workspace-CHLuFF7u.js","assets/chunks/policy-workspace-page-CVJIobfO.js","assets/chunks/about-workspace-DTYvZVbN.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -15337,9 +15337,21 @@ const SURFACES = {
 };
 const ADDRESS_FLAGS = {
   international: "Uses international letters. Check the spelling",
+  mixed_script: "Mixes letters from different alphabets, as fake sites do",
   ip_address: "A bare IP address, not a site name",
-  local_network: "On a private network, not the public web"
+  local_network: "On a private network, not the public web",
+  right_to_left_override: "Hid characters that reverse text direction. Guard removed them",
+  sign_in_details: "Carried sign-in details. Guard removed them"
 };
+const ADDRESS_CLASSES = {
+  local_file: "A file on this computer",
+  inline_data: "A page held inside the address itself",
+  script: "Code that runs in the open page",
+  browser_settings: "The browser's own settings or internal page"
+};
+function browserAddressClassLabel(addressClass) {
+  return ADDRESS_CLASSES[addressClass];
+}
 function hostOrNull(value) {
   return typeof value === "string" && /^[a-z0-9.-]{1,253}$/i.test(value) ? value.toLowerCase() : null;
 }
@@ -15367,6 +15379,13 @@ function stringOrNull(value) {
 function lengthOrNull(value) {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 }
+function addressOrNull(value, origin) {
+  if (typeof value !== "string" || origin === null || !value.startsWith(origin)) return null;
+  const rest = value.slice(origin.length);
+  if (rest !== "" && !/^[/?#]/.test(rest)) return null;
+  if (/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(value)) return null;
+  return rest === "" || rest === "/" ? null : value;
+}
 function parseBrowserCard(value) {
   if (!isRecord$h(value) || typeof value.headline !== "string" || value.headline.trim().length === 0) return null;
   const verb = value.verb;
@@ -15385,6 +15404,9 @@ function parseBrowserCard(value) {
       first_visit_in_task: site.first_visit_in_task === true,
       left_granted_site: site.left_granted_site === true,
       registrable_domain: hostOrNull(site.registrable_domain),
+      looks_like: hostOrNull(site.looks_like),
+      address_class: typeof site.address_class === "string" && Object.hasOwn(ADDRESS_CLASSES, site.address_class) ? site.address_class : null,
+      address: addressOrNull(site.address, stringOrNull(site.origin)),
       address_flags: Array.isArray(site.address_flags) ? [...new Set(site.address_flags.filter((flag) => typeof flag === "string" && Object.hasOwn(ADDRESS_FLAGS, flag)))] : []
     },
     profile_line: profile,
@@ -38103,11 +38125,26 @@ function asciiHost(host) {
     return host.toLowerCase();
   }
 }
+const HOST_SHOWN_MAX = 32;
+function cutHostLeft(host, keep) {
+  if (host.length <= HOST_SHOWN_MAX || keep === null || !host.toLowerCase().endsWith(`.${keep.toLowerCase()}`)) {
+    return host;
+  }
+  const labels = host.split(".");
+  let tail2 = host.slice(-keep.length);
+  for (let index = labels.length - tail2.split(".").length - 1; index >= 0; index -= 1) {
+    const next = `${labels[index]}.${tail2}`;
+    if (next.length + 2 > HOST_SHOWN_MAX) break;
+    tail2 = next;
+  }
+  return tail2 === host ? host : `….${tail2}`;
+}
 function SiteName({ label, domain }) {
   const shown = label.split(/[/:]/, 1)[0] ?? label;
   const host = shown.endsWith(".") ? shown.slice(0, -1) : shown;
   const owned = domain !== null && asciiHost(host).endsWith(`.${domain}`);
   const marked = owned && host.toLowerCase().endsWith(`.${domain}`);
+  const shownHost = cutHostLeft(host, marked ? domain : null);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     owned && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-site-owner": "", className: "font-mono text-[13px] font-semibold text-brand-dark", children: domain }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -38116,10 +38153,10 @@ function SiteName({ label, domain }) {
         className: owned ? "break-all font-mono text-xs text-brand-dark/70" : "break-all font-mono text-[13px] text-brand-dark",
         title: label,
         children: marked ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          host.slice(0, host.length - domain.length),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold text-brand-dark", children: domain }),
+          shownHost.slice(0, shownHost.length - domain.length),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold text-brand-dark", children: shownHost.slice(shownHost.length - domain.length) }),
           label.slice(host.length)
-        ] }) : label
+        ] }) : `${shownHost}${label.slice(host.length)}`
       }
     )
   ] });
@@ -38135,14 +38172,44 @@ function isLoopbackOrigin(origin) {
   return host === "localhost" || host.endsWith(".localhost") || /^127(?:\.\d{1,3}){3}$/.test(host) || host === "0.0.0.0" || host === "[::1]" || host === "[::]" || // An IPv4-mapped 127/8 address parses to `[::ffff:7fXX:XXXX]`; a mapped public address keeps its warning.
   /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host);
 }
+function PageAddress({ address, origin }) {
+  if (!address.startsWith(origin) || !/^[/?#]/.test(address.slice(origin.length))) return null;
+  const end = address.search(/[?#]/);
+  const page = end === -1 ? address : address.slice(0, end);
+  const path = page.slice(origin.length);
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1 block min-w-0", children: [
+    path.length > 0 && path !== "/" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-page-path": "", className: "block break-all font-mono text-xs text-brand-dark/70", children: path }),
+    end !== -1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-0.5 text-xs text-brand-dark/70", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer select-none", children: "Show full address" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-full-address": "", className: "block break-all font-mono", children: address })
+    ] })
+  ] });
+}
 function BrowserSiteLine({ site }) {
   const label = browserSiteLabel(site.origin);
   const addressFlags = site.address_flags ?? [];
   const plaintext = site.origin !== null && /^http:\/\//i.test(site.origin) && !addressFlags.includes("local_network") && !isLoopbackOrigin(site.origin);
-  const showFlags = plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
+  const looksLike = site.looks_like ?? null;
+  const showFlags = looksLike !== null || plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
+  let siteContent;
+  if (label !== null) {
+    siteContent = /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(SiteName, { label, domain: site.registrable_domain ?? null }),
+      site.address && site.origin !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(PageAddress, { address: site.address, origin: site.origin })
+    ] });
+  } else if (site.address_class) {
+    siteContent = /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark", "data-browser-address-class": site.address_class, children: browserAddressClassLabel(site.address_class) });
+  } else {
+    siteContent = /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" });
+  }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniGlobeAlt, label: "Site", children: [
-    label !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx(SiteName, { label, domain: site.registrable_domain ?? null }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" }),
+    siteContent,
     showFlags && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1.5 flex flex-wrap gap-1.5", children: [
+      looksLike !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { "data-browser-looks-like": "", className: "min-w-0 [overflow-wrap:anywhere]", children: [
+        "Looks like ",
+        looksLike,
+        ", but is a different site"
+      ] }) }),
       addressFlags.map((flag) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: flag === "ip_address" ? "note" : "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-address-flag": flag, children: browserAddressFlagLabel(flag) }) }, flag)),
       plaintext && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-plaintext": "", children: "Not encrypted (http). Others on the network can see it" }) }),
       site.first_visit_in_task && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "note", children: "First visit in this task" }),
@@ -47112,7 +47179,7 @@ function NetworkUnavailable({ alphaEligible, onNavigate }) {
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-Dszj4wNV.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-CMKWmBiR.js"), true ? __vite__mapDeps([5,6,7,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-Dfo635FA.js"), true ? __vite__mapDeps([5,6,7,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-BshNKzSM.js"), true ? __vite__mapDeps([8,9,10,11,12,13,14]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DpwzovV7.js"), true ? __vite__mapDeps([15,16,7,14,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
 const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-C2J1CdNq.js"), true ? __vite__mapDeps([18,17,14,6,19,7,2,11]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));

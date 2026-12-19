@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from .checks.manifest import load_manifest
+from .checks.manifest_support import codex_skill_path
 from .checks.skill_security import SkillSecurityContext
 from .integrations.cisco_skill_scanner import CiscoIntegrationStatus
 from .path_support import is_safe_relative_path, iter_safe_matching_files
@@ -34,13 +35,13 @@ def _skill_files(plugin_dir: Path, manifest: dict[str, object] | None) -> tuple[
     standalone_skill = plugin_dir / "SKILL.md"
     if manifest is None:
         return (standalone_skill,) if standalone_skill.is_file() else ()
-    skills_root = manifest.get("skills")
+    skills_root = codex_skill_path(plugin_dir, manifest.get("skills"))
     if not isinstance(skills_root, str) or not skills_root.strip():
         return (standalone_skill,) if standalone_skill.is_file() else ()
     if not is_safe_relative_path(plugin_dir, skills_root):
         return (standalone_skill,) if standalone_skill.is_file() else ()
     skills_dir = plugin_dir / skills_root
-    if not skills_dir.is_dir():
+    if skills_dir.is_symlink() or not skills_dir.is_dir():
         return (standalone_skill,) if standalone_skill.is_file() else ()
     skill_files = tuple(iter_safe_matching_files(plugin_dir, skills_dir, "**/SKILL.md"))
     if skill_files:

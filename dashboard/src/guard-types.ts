@@ -1416,7 +1416,16 @@ export type GuardBrowserQuietOfferV1 = {
   reason_label: string;
 };
 
-export type GuardBrowserSiteAddressFlagV1 = "international" | "ip_address" | "local_network";
+export type GuardBrowserSiteAddressFlagV1 =
+  | "international"
+  | "mixed_script"
+  | "ip_address"
+  | "local_network"
+  | "right_to_left_override"
+  | "sign_in_details";
+
+/** An address that is not an ordinary web page. */
+export type GuardBrowserAddressClassV1 = "local_file" | "inline_data" | "script" | "browser_settings";
 
 export type GuardBrowserCardStepV1 = {
   kind: GuardBrowserStepKindV1;
@@ -1434,6 +1443,12 @@ export type GuardBrowserCardV1 = {
     /** The registrable domain when it is shorter than the host; absent otherwise. */
     registrable_domain?: string | null;
     address_flags?: GuardBrowserSiteAddressFlagV1[];
+    /** The known site this one imitates; absent when it imitates none. */
+    looks_like?: string | null;
+    /** The kind of address when it is not an ordinary web page; absent for a web page. */
+    address_class?: GuardBrowserAddressClassV1 | null;
+    /** The page address with query values redacted, when it says more than the origin. */
+    address?: string | null;
   };
   profile_line: GuardBrowserProfileLineV1;
   detail: {

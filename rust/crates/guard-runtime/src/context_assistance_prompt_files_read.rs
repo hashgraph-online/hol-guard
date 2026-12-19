@@ -17,6 +17,8 @@ use std::time::SystemTime;
 const MAX_SCANNED_BYTES: u64 = 12 * 1024 * 1024;
 /// Files read from Git's search, at most.
 const MAX_SEARCHED: usize = 16;
+/// Paths kept per exact name, for a rename note to name the files it did not list.
+const MAX_HELD_PATHS: usize = 24;
 
 /// What the walk has read so far.
 pub(super) struct Reading<'a> {
@@ -29,6 +31,7 @@ pub(super) struct Reading<'a> {
     pub(super) complete: bool,
     spelled_in: Vec<usize>,
     held: Vec<(String, usize)>,
+    held_in: Vec<Vec<String>>,
     read: HashSet<String>,
 }
 
@@ -54,6 +57,7 @@ impl<'a> Reading<'a> {
             scanned: 0,
             complete: true,
             spelled_in: vec![0; terms.len()],
+            held_in: vec![Vec::new(); held.len()],
             held,
             read: HashSet::new(),
         }
@@ -62,7 +66,7 @@ impl<'a> Reading<'a> {
     /// The walk's result; `stopped` when it ran out of time or visits.
     pub(super) fn finish(self, stopped: bool) -> Walk {
         let complete = self.complete && !stopped;
-        let counts = (self.spelled_in, self.held, complete);
+        let counts = (self.spelled_in, (self.held, self.held_in), complete);
         finish(self.seen, self.files, self.terms, self.phrases, counts)
     }
 
@@ -89,8 +93,12 @@ impl<'a> Reading<'a> {
         }
         // Read as written, as the rename list reads each file it lists.
         let text = text.unwrap_or_default();
-        for (word, count) in &mut self.held {
-            *count += usize::from(holds_word(&text, word));
+        for ((word, count), paths) in self.held.iter_mut().zip(&mut self.held_in) {
+            let holds = holds_word(&text, word);
+            *count += usize::from(holds);
+            if holds && paths.len() < MAX_HELD_PATHS {
+                paths.push(relative.clone());
+            }
         }
         let text = text.to_lowercase();
         let hits: Vec<u8> = terms

@@ -1000,6 +1000,8 @@ _MCP_RISK_CATEGORIES = frozenset(
         "browser_shared_profile",
         "browser_sensitive_surface",
         "browser_guard_origin",
+        "browser_lookalike_site",
+        "browser_special_address",
     }
 )
 
