@@ -176,6 +176,34 @@ fn an_option_value_is_not_checked_as_a_file_after_the_cd() {
 }
 
 #[test]
+fn a_stat_format_is_not_checked_as_a_hidden_file_after_the_cd() {
+    let home = home("stat-format");
+    for harness in ["claude-code", "codex", "omp"] {
+        for command in [
+            "cd ~/.agents/skills/release-notes && stat -c '%n' SKILL.md",
+            "cd ~/.agents/skills/release-notes && stat -f '.%N' SKILL.md",
+            "cd ~/.agents/skills/release-notes && stat -f '%N' SKILL.md",
+            "cd ~/.agents/skills/release-notes && stat -t '%N' SKILL.md",
+        ] {
+            assert_eq!(
+                action(&home, harness, command),
+                "allow",
+                "{harness}: {command}"
+            );
+        }
+        assert_ne!(
+            action(
+                &home,
+                harness,
+                "cd ~/.agents/skills/release-notes && stat -f .env SKILL.md"
+            ),
+            "allow",
+            "{harness}: hidden stat operand"
+        );
+    }
+}
+
+#[test]
 fn listing_or_printing_after_entering_a_tool_folder_is_allowed() {
     let home = home("allowed");
     for harness in ["claude-code", "codex", "omp"] {
