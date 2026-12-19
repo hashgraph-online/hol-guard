@@ -15,8 +15,25 @@ def test_direct_workspace_reuses_a_settled_binding_without_launching_a_planner(t
     worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
     monkeypatch.setattr(readiness, "converge_direct_workspace", Mock(side_effect=AssertionError))
 
-    assert readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic()) == binding
-    current_binding.assert_called_once_with(tmp_path, established_only=True)
+    assert (
+        readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic(), for_readiness=True)
+        == binding
+    )
+    current_binding.assert_called_once_with(tmp_path, include_proof=True, established_only=True)
+
+
+def test_timed_hook_uses_existing_publisher_wait_without_standalone_planner(tmp_path: Path, monkeypatch) -> None:
+    binding = {"generation": 42}
+    publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_snapshot_binding=Mock(return_value=binding))
+    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    wait = Mock(return_value=True)
+    monkeypatch.setattr(readiness, "_wait_for_workspace_publication", wait)
+    monkeypatch.setattr(readiness, "converge_direct_workspace", Mock(side_effect=AssertionError))
+
+    now = readiness.time.monotonic()
+    deadline = now + 1.0
+    assert readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=deadline) == binding
+    wait.assert_called_once_with(worker, tmp_path, now=now, deadline=deadline)
 
 
 def test_direct_workspace_planner_shares_the_hook_deadline(monkeypatch) -> None:
@@ -86,10 +103,18 @@ def test_direct_workspace_reads_ack_after_wait_without_another_planner_call(tmp_
     planner = Mock(side_effect=wait_plan)
     monkeypatch.setattr(convergence, "runtime_answer", planner)
 
-    assert readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic()) == binding
+    assert (
+        readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic(), for_readiness=True)
+        == binding
+    )
     planner.assert_called_once()
     assert [call.args[2] for call in observe.call_args_list] == [{"action": "begin"}, {"action": "wait", "wait_ms": 10}]
-    assert all(call.kwargs == {"established_only": True} for call in current_binding.call_args_list)
+    assert [call.kwargs for call in current_binding.call_args_list] == [
+        {"include_proof": True, "established_only": True},
+        {"established_only": True},
+        {"established_only": True},
+        {"include_proof": True, "established_only": True},
+    ]
 
 
 def test_direct_workspace_reads_ack_during_an_unanswered_plan(monkeypatch) -> None:
@@ -135,14 +160,14 @@ def test_direct_workspace_rechecks_the_covered_binding_after_native_readiness(tm
 
     now = readiness.time.monotonic()
     deadline = now + 1.0
-    assert readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=deadline) is None
+    assert readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=deadline, for_readiness=True) is None
     assert runtime_status.call_args.kwargs["backoff_on_probe_failure"] is False
     assert [call.args[2] for call in step.call_args_list] == [{"action": "begin"}, {"action": "wait", "wait_ms": 10}]
     assert [call.kwargs for call in publisher.current_covered_workspace_binding.call_args_list] == [
+        {"include_proof": True, "established_only": True},
         {"established_only": True},
         {"established_only": True},
-        {"established_only": True},
-        {"probe_deadline": deadline},
+        {"include_proof": True, "probe_deadline": deadline},
     ]
 
 
@@ -155,13 +180,16 @@ def test_direct_workspace_binding_on_planner_failure(tmp_path: Path, monkeypatch
     monkeypatch.setattr(readiness, "converge_direct_workspace", lambda *_args, **_kwargs: outcome)
     monkeypatch.setattr(readiness, "_wait_for_workspace_publication", Mock(side_effect=AssertionError))
 
-    result = readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic())
+    result = readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic(), for_readiness=True)
     if outcome == "unavailable":
         assert result == binding
-        assert [call.kwargs for call in current_binding.call_args_list] == [{"established_only": True}, {}]
+        assert [call.kwargs for call in current_binding.call_args_list] == [
+            {"include_proof": True, "established_only": True},
+            {"include_proof": True},
+        ]
     else:
         assert result is None
-        current_binding.assert_called_once_with(tmp_path, established_only=True)
+        current_binding.assert_called_once_with(tmp_path, include_proof=True, established_only=True)
 
 
 def test_native_admission_posture_is_transported_to_rust(monkeypatch, tmp_path: Path) -> None:

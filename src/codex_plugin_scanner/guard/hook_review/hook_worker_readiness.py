@@ -244,12 +244,17 @@ def prepare_workspace_policy(
 ) -> dict[str, object] | None:
     """Prepare an ACKed workspace policy for direct Python callers."""
 
-    from . import hook_worker as owner
+    # The daemon already drives convergence for timed hooks. Explicit readiness
+    # calls can use the standalone planner to prepare policy before hooks start.
+    if (
+        for_readiness
+        and worker._publish_native_policy
+        and isinstance(getattr(worker.policy_snapshot_publisher, "guard_home", None), Path)
+    ):
+        from . import hook_worker as owner
 
-    guard_home = getattr(worker.policy_snapshot_publisher, "guard_home", None)
-    if worker._publish_native_policy and isinstance(guard_home, Path):
         established_binding = observed_workspace_policy_binding(
-            worker.policy_snapshot_publisher, workspace, include_proof=for_readiness, established_only=True
+            worker.policy_snapshot_publisher, workspace, include_proof=True, established_only=True
         )
         if established_binding is not None:
             return established_binding
@@ -259,7 +264,7 @@ def prepare_workspace_policy(
         outcome = converge_direct_workspace(
             readiness_deadline,
             lambda step: workspace_readiness_step(
-                worker, workspace, step, deadline=readiness_deadline, include_proof=for_readiness, allow_late_ready=True
+                worker, workspace, step, deadline=readiness_deadline, include_proof=True, allow_late_ready=True
             ),
             binding_ready=lambda: (
                 observed_workspace_policy_binding(worker.policy_snapshot_publisher, workspace, established_only=True)
@@ -275,7 +280,7 @@ def prepare_workspace_policy(
             return observed_workspace_policy_binding(
                 worker.policy_snapshot_publisher,
                 workspace,
-                include_proof=for_readiness,
+                include_proof=True,
                 probe_deadline=readiness_deadline if outcome == "ready" else None,
                 established_only=outcome == "acknowledged",
             )
