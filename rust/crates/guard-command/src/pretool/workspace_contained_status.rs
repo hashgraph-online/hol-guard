@@ -38,8 +38,15 @@ pub(super) fn spelled(model: &CanonicalCommandV1, index: usize) -> Cow<'_, Comma
     {
         return Cow::Borrowed(segment);
     }
+    let mut names: Vec<&str> = Vec::new();
+    for earlier in &model.segments[..index] {
+        // A later command that names the variable may set it to anything.
+        names.retain(|name| !names_bare(&earlier.text, name));
+        names.extend(kept(earlier));
+    }
+    names.retain(|name| !names_bare(&segment.text, name) && compared(segment, name));
     let mut spelled = Cow::Borrowed(segment);
-    for name in model.segments[..index].iter().filter_map(kept) {
+    for name in names {
         let text = status_for(&spelled.text, name);
         if text != spelled.text {
             let segment = spelled.to_mut();
@@ -50,6 +57,41 @@ pub(super) fn spelled(model: &CanonicalCommandV1, index: usize) -> Cow<'_, Comma
         }
     }
     spelled
+}
+
+/// Whether `text` names `name` other than as `$name` or `${name}`: as an
+/// assignment, a `printf -v` or `read` target, or any other word.
+fn names_bare(text: &str, name: &str) -> bool {
+    let bytes = text.as_bytes();
+    let word = |value: u8| value == b'_' || value.is_ascii_alphanumeric();
+    text.match_indices(name).any(|(at, _)| {
+        let end = at + name.len();
+        let before = at.checked_sub(1).map(|index| bytes[index]);
+        let expanded = match before {
+            Some(b'$') => true,
+            Some(b'{') => at >= 2 && bytes[at - 2] == b'$',
+            _ => false,
+        };
+        !expanded && !before.is_some_and(word) && !bytes.get(end).copied().is_some_and(word)
+    })
+}
+
+/// Whether a `test` or `[` segment uses `name` only as a number: next to a
+/// numeric comparison. Other reporters print or exit with it.
+fn compared(segment: &CommandSegmentV1, name: &str) -> bool {
+    const NUMERIC: &[&str] = &["-eq", "-ne", "-lt", "-le", "-gt", "-ge"];
+    if !matches!(segment.executable.as_deref(), Some("test" | "[")) {
+        return true;
+    }
+    let arguments = &segment.arguments;
+    arguments.iter().enumerate().all(|(index, argument)| {
+        status_for(argument, name) == *argument
+            || [index.checked_sub(1), Some(index + 1)]
+                .into_iter()
+                .flatten()
+                .filter_map(|at| arguments.get(at))
+                .any(|operator| NUMERIC.contains(&operator.as_str()))
+    })
 }
 
 /// `text` with `$NAME` and `${NAME}` written as `$?`.

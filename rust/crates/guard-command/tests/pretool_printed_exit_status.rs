@@ -92,6 +92,27 @@ fn a_build_that_reports_its_status_runs_in_the_sandbox() {
 }
 
 #[test]
+fn a_status_set_again_or_tested_as_a_file_keeps_its_own_answer() {
+    let root = fixture("reassigned");
+    for command in [
+        "make build; rc=$?; printf -v rc %b '\\057etc\\057passwd'; test -r \"$rc\"",
+        "make build; rc=$?; printf -v rc %s ../notes.md; test -f \"$rc\"",
+        "make build; rc=$?; test -r \"$rc\"",
+        "make build; rc=$?; [ -e $rc ] && echo found",
+    ] {
+        assert_ne!(
+            decision(&root, "omp", command),
+            (
+                "sandbox-required".to_owned(),
+                "native_workspace_containment_required".to_owned()
+            ),
+            "{command}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn a_status_used_as_a_path_or_beside_a_private_read_is_not_allowed() {
     let root = fixture("refusals");
     for command in [
