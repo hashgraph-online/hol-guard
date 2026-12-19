@@ -143,6 +143,8 @@ def _resident_request(
     send = native_resident_client_request
     if restart_deadline is not None:
         send = partial(send, deadline_monotonic=restart_deadline, native_restart_wait=True)
+    elif operation == "hook_review_pause" and deadline_monotonic is not None:
+        send = partial(send, deadline_monotonic=deadline_monotonic)
     if on_send is not None:
         on_send()
     response = send(

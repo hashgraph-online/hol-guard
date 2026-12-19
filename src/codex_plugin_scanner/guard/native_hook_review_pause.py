@@ -295,7 +295,9 @@ def native_hook_review_pause(
     if deadline is not None and deadline <= time.monotonic():
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
     status = native_runtime_status(deadline_monotonic=deadline)
-    timeout = 1.0 if deadline is None else min(1.0, deadline - time.monotonic())
+    now = time.monotonic()
+    transport_deadline = min(deadline, now + 1.0) if deadline is not None else None
+    timeout = 1.0 if transport_deadline is None else transport_deadline - now
     if status.identity is None or timeout <= 0:
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
     supports_fallback = status.capabilities is not None and _REUSE_FALLBACK_FEATURE in status.capabilities.features
@@ -311,6 +313,7 @@ def native_hook_review_pause(
         max_request_bytes=64 * 1024,
         record_success=False,
         status=status,
+        deadline_monotonic=transport_deadline,
     )
     result = response.get("result") if isinstance(response, Mapping) else None
     action = result.get("action") if isinstance(result, Mapping) else None

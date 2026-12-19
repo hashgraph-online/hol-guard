@@ -6,7 +6,11 @@ import pytest
 from codex_plugin_scanner.guard import native_hook_review_pause as pause
 
 
-def test_disposition_decodes_bound_resident_plan(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("deadline", [None, 10.5, 12.0])
+def test_disposition_decodes_bound_resident_plan(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, deadline: float | None
+) -> None:
+    monkeypatch.setattr(pause, "time", SimpleNamespace(monotonic=lambda: 10.0))
     monkeypatch.setattr(
         pause,
         "native_runtime_status",
@@ -18,6 +22,7 @@ def test_disposition_decodes_bound_resident_plan(monkeypatch: pytest.MonkeyPatch
         assert isinstance(request, dict)
         assert "include_reuse_fallback" not in request
         assert kwargs["required_feature"] == pause.FEATURE
+        assert kwargs["deadline_monotonic"] == (min(deadline, 11.0) if deadline is not None else None)
         return {
             "schema": pause.RESULT_SCHEMA,
             "result": {"request_id": request["request_id"], "action": "custom_block"},
@@ -37,6 +42,7 @@ def test_disposition_decodes_bound_resident_plan(monkeypatch: pytest.MonkeyPatch
             "retry_peek": False,
         },
         guard_home=tmp_path,
+        deadline=deadline,
     ) == pause.PausePlan("custom_block")
 
 

@@ -136,11 +136,20 @@ def select_review_pause(
         # A scalar reply from an older store only confirms that the retry
         # exists. The planner is read-only and this path never settles again.
         if plan is None:
-            plan = standalone_plan(
-                plan_inputs,
-                guard_home=guard_home,
-                deadline=time.monotonic() + _PENDING_RETRY_PLAN_SECONDS,
-            )
+            try:
+                plan = standalone_plan(
+                    plan_inputs,
+                    guard_home=guard_home,
+                    deadline=time.monotonic() + _PENDING_RETRY_PLAN_SECONDS,
+                )
+            except NativeHookReviewPauseError:
+                # Preserve an already-bound response or keep the confirmed
+                # retry pending when the older peer cannot reach the planner.
+                if saved:
+                    return PauseSelection("saved_decision")
+                if custom:
+                    return PauseSelection("custom_response")
+                return PauseSelection("reuse", "pending")
         if plan.action not in {"saved_decision", "custom_response", "reuse"}:
             raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
         return PauseSelection(plan.action, "pending" if plan.action == "reuse" else None)

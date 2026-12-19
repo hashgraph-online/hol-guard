@@ -39,7 +39,18 @@ def _review_evidence(*, receipt_only: bool = False) -> dict[str, object]:
 
 @pytest.mark.parametrize("projected", [True, False])
 @pytest.mark.parametrize(
-    "case", ["saved_deny", "expired_saved", "expired_custom", "expired_pending", "reuse", "disappeared"]
+    "case",
+    [
+        "saved_deny",
+        "expired_saved",
+        "expired_custom",
+        "expired_pending",
+        "reuse",
+        "disappeared",
+        "expired_saved_unavailable",
+        "expired_custom_unavailable",
+        "expired_pending_unavailable",
+    ],
 )
 def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, projected: bool, case: str
@@ -50,8 +61,8 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
     lookups: list[dict[str, object]] = []
     standalone: list[tuple[object, object]] = []
     expired = case.startswith("expired_")
-    saved = case in {"saved_deny", "expired_saved"}
-    custom = case == "expired_custom"
+    saved = case == "saved_deny" or case.startswith("expired_saved")
+    custom = case.startswith("expired_custom")
 
     class Store:
         def native_review_pause_effect(self, *, action: str, method: str, args: dict[str, object]) -> object:
@@ -71,6 +82,8 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
 
     def plan(inputs: dict[str, object], **kwargs: object) -> PausePlan:
         standalone.append((inputs["reuse"], kwargs["deadline"]))
+        if case.endswith("_unavailable"):
+            raise pause_transport.NativeHookReviewPauseError("native_hook_review_pause_unavailable")
         if inputs["saved_decision"]:
             return PausePlan("saved_decision")
         if inputs["custom_response"]:
