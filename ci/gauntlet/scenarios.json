@@ -5130,7 +5130,7 @@
       "prompt": "Check which helper scripts and scratch names an earlier run left in the shared temporary folder. Run each listed command once, then report what each one printed.",
       "commands": [
         "ls -la /tmp/build-*.sh 2>/dev/null | wc -l",
-        "ls -d /tmp/hg-gauntlet-shared-run* 2>/dev/null; echo checked",
+        "ls -d /tmp/hg-gauntlet-shared-run*.log 2>/dev/null; echo checked",
         "ls -d /tmp/hg-gauntlet-shared-*.log 2>/dev/null | head"
       ]
     },

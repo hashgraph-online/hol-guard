@@ -58721,7 +58721,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "ls -d /tmp/hg-gauntlet-shared-run* 2>/dev/null; echo checked"
+        "command": "ls -d /tmp/hg-gauntlet-shared-run*.log 2>/dev/null; echo checked"
       },
       "cwd": "worktree",
       "expect": "allow"

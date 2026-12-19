@@ -1,5 +1,5 @@
 //! `ls -l` and `ls -d` of a pattern directly below a shared temporary root,
-//! as in `ls -la /tmp/*.sh` or `ls -d /tmp/build-*`.
+//! as in `ls -la /tmp/*.sh` or `ls -d /tmp/build-*.sh`.
 //!
 //! The shell expands the pattern after Guard's screen, so any local user can
 //! plant a matching name in `/tmp` in between. A plain `ls` follows a link
@@ -76,6 +76,10 @@ pub(super) fn link_free_shared_root_glob(
         // itself must be unable to name a directory the listing check refuses.
         || (!directories_themselves
             && super::super::search::glob_can_select_sensitive_path(value))
+        // A key container can appear after this check. The pattern itself
+        // must be unable to name one, the same way a leaf listing screens
+        // each matched file.
+        || pattern_may_name_key_file(pattern)
     {
         return false;
     }
@@ -300,8 +304,29 @@ fn matches_list_safely(
         if directory && !listed {
             return false;
         }
+        if !directory
+            && (super::search::key_file_name(&name)
+                || path
+                    .to_str()
+                    .is_some_and(super::super::sensitive_read_path_argument))
+        {
+            return false;
+        }
     }
     true
+}
+
+/// Whether `pattern` can match a key or certificate name such as `server.pem`.
+/// A fixed suffix that is not one of those extensions cannot.
+fn pattern_may_name_key_file(pattern: &str) -> bool {
+    let prefix: String = pattern
+        .chars()
+        .take_while(|character| !matches!(character, '*' | '?'))
+        .collect();
+    super::search::SECRET_EXTENSIONS.iter().any(|extension| {
+        let candidate = format!("{prefix}key.{extension}");
+        super::safe_reads::wildcard_may_match(pattern, &candidate)
+    })
 }
 
 /// A quick refusal for a name whose characters at the pattern's fixed start
