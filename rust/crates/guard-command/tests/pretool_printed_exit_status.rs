@@ -125,6 +125,7 @@ fn a_status_used_as_a_path_or_beside_a_private_read_is_not_allowed() {
         "cat notes.md; rc=$?; echo \"$(cat ~/.ssh/$rc)\"",
         "cat notes.md; rc=$?; echo \"$rc\" | xargs -I{} cat ~/.ssh/{}",
         "cat notes.md; rc=$?; rc=~/.ssh/id_ed25519; echo \"$rc\"; cat $rc",
+        "cat notes.md; rc=$?; rc=$?; echo \"$rc\"",
         "cat notes.md; rc=$?; printf -v f '%s' ~/.ssh/id_ed25519; echo $rc; cat $f",
         "cat notes.md | tail -1; cat ~/.ssh/${PIPESTATUS[0]}",
         "rc=$?; echo \"rc=$rc\"; rm -rf ~/documents",

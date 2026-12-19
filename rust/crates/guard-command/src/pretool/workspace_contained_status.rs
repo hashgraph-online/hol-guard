@@ -38,11 +38,17 @@ pub(super) fn spelled(model: &CanonicalCommandV1, index: usize) -> Cow<'_, Comma
     {
         return Cow::Borrowed(segment);
     }
-    let mut names: Vec<&str> = Vec::new();
+    let (mut names, mut assigned): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
     for earlier in &model.segments[..index] {
-        // A later command that names the variable may set it to anything.
+        // A later command that names the variable may set it to anything,
+        // and a name saved twice is no longer one plain status.
         names.retain(|name| !names_bare(&earlier.text, name));
-        names.extend(kept(earlier));
+        if let Some(name) = kept(earlier) {
+            if !assigned.contains(&name) {
+                names.push(name);
+            }
+            assigned.push(name);
+        }
     }
     names.retain(|name| {
         !sets(segment.executable.as_deref(), &segment.arguments, name) && compared(segment, name)
@@ -90,16 +96,27 @@ fn sets(executable: Option<&str>, arguments: &[String], name: &str) -> bool {
                 .collect()
         })
         .collect();
-    executable == Some("printf")
-        && words.iter().enumerate().any(|(index, word)| {
-            let target = match word.strip_prefix("-v") {
-                Some("") => words.get(index + 1).map(String::as_str),
-                other => other,
-            };
-            target.is_some_and(|target| {
-                target.contains('$') || target.split('[').next() == Some(name)
-            })
-        })
+    if executable != Some("printf") {
+        return false;
+    }
+    // Options end at `--` or the format; a word after it is printed data. A
+    // word the shell expands there may itself be `-v`.
+    let mut words = words.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        let target = match word.strip_prefix("-v") {
+            Some("") => words.next(),
+            Some(target) => Some(target),
+            None if word.starts_with('$') => return true,
+            None if word == "--" || !word.starts_with('-') => return false,
+            None => continue,
+        };
+        if target
+            .is_some_and(|target| target.contains('$') || target.split('[').next() == Some(name))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether a `test` or `[` segment uses `name` only as a number: next to a

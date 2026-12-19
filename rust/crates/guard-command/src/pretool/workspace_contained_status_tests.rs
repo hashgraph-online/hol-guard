@@ -38,6 +38,7 @@ fn only_a_printf_target_sets_the_name() {
         ("printf", "'-v' 'rc' %s x"),
         ("printf", "-v \"rc[0]\" %s x"),
         ("printf", "-v $name %s x"),
+        ("printf", "$opt %s x"),
     ] {
         assert!(
             sets(Some(executable), &words(arguments), "rc"),
@@ -49,6 +50,8 @@ fn only_a_printf_target_sets_the_name() {
         ("printf", "rc=%s $rc"),
         ("echo", "-v rc"),
         ("printf", "-v rcs %s x"),
+        ("printf", "'%u %s\\n' \"$rc\" -vrc"),
+        ("printf", "-- -vrc x"),
     ] {
         assert!(
             !sets(Some(executable), &words(arguments), "rc"),
