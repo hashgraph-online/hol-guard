@@ -1,0 +1,154 @@
+#![cfg(unix)]
+//! Hidden entries and routes through a folder someone else can change stay
+//! under review after a `cd` into a tool folder.
+
+use crate::pretool_cd_into_tool_folders::{action, asks, home};
+
+#[test]
+fn a_hidden_entry_keeps_its_review_behind_the_cd() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = home("hidden");
+    let checkout = home.join(".workspace/app");
+    std::fs::create_dir_all(checkout.join(".git")).unwrap();
+    std::fs::write(checkout.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(checkout.join(".git/config"), "[core]\n").unwrap();
+    for folder in [checkout.clone(), home.join(".config/tool")] {
+        std::fs::create_dir_all(folder.join(".private")).unwrap();
+        std::fs::write(folder.join(".private/notes.md"), "# Notes\n").unwrap();
+        std::fs::write(folder.join("notes.md"), "# Notes\n").unwrap();
+        std::os::unix::fs::symlink(folder.join(".private"), folder.join("public")).unwrap();
+        std::os::unix::fs::symlink(folder.join(".private/notes.md"), folder.join("-notes.md"))
+            .unwrap();
+    }
+    let shared = home.join(".config/tool/shared");
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o775)).unwrap();
+    let skill = home.join(".agents/skills/release-notes");
+    std::fs::create_dir_all(skill.join("shared")).unwrap();
+    std::fs::set_permissions(skill.join("shared"), std::fs::Permissions::from_mode(0o775)).unwrap();
+    std::os::unix::fs::symlink(skill.join("shared/hop"), skill.join("public.md")).unwrap();
+    std::os::unix::fs::symlink(skill.join("SKILL.md"), skill.join("shared/hop")).unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        for command in [
+            "cd ~/.workspace/app && cat .private/notes.md",
+            "cd ~/.workspace/app && head -3 .git/config",
+            "cd ~/.workspace/app && ls && cat ./.private/notes.md",
+            "cd ~/.config/tool && cat .private/notes.md",
+            "cd ~/.config/tool && sed -n 1,5p .private/notes.md",
+            "cd ~/.workspace/app && cat public/notes.md",
+            "cd ~/.workspace/app && ls public",
+            "cd ~/.config/tool && cat public/notes.md",
+            "cd ~/.workspace/app && cat -- -notes.md",
+            "cd ~/.agents/skills/release-notes; cat SKILL.md",
+            "cd ~/.config/tool && cat shared/notes.md",
+            "cd ~/.agents/skills/release-notes && cat public.md",
+            "cd ~/.agents/skills/release-notes && sort -tt public.md",
+        ] {
+            assert!(asks(&home, harness, command), "{harness}: {command}");
+        }
+    }
+}
+
+#[test]
+fn a_linked_skill_route_through_a_folder_someone_else_can_change_asks() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = home("linked-parent");
+    let writable = home.join(".agents/writable");
+    std::fs::create_dir_all(writable.join("decoy")).unwrap();
+    std::fs::set_permissions(&writable, std::fs::Permissions::from_mode(0o777)).unwrap();
+    std::fs::set_permissions(
+        writable.join("decoy"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let link = home.join(".claude/skills/release-notes");
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(
+        "../../.agents/writable/decoy/../../skills/release-notes",
+        &link,
+    )
+    .unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        assert!(
+            asks(
+                &home,
+                harness,
+                "cd ~/.claude/skills/release-notes && cat SKILL.md"
+            ),
+            "{harness}: linked route through a folder someone else can change"
+        );
+    }
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink("../../.agents/skills/release-notes", &link).unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        assert_eq!(
+            action(
+                &home,
+                harness,
+                "cd ~/.claude/skills/release-notes && cat SKILL.md"
+            ),
+            "allow",
+            "{harness}: owner-only relative link"
+        );
+    }
+}
+
+#[test]
+fn a_piped_grep_file_after_a_dash_pattern_keeps_its_review() {
+    let home = home("grep-dash-pattern");
+    let tool = home.join(".config/tool");
+    std::fs::create_dir_all(tool.join(".private")).unwrap();
+    std::fs::write(tool.join(".private/notes.md"), "secret\n").unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        assert!(
+            asks(
+                &home,
+                harness,
+                "cd ~/.config/tool && cat notes.md | grep -- -n .private/notes.md"
+            ),
+            "{harness}: grep file after a dash pattern"
+        );
+        assert_eq!(
+            action(
+                &home,
+                harness,
+                "cd ~/.agents/skills/release-notes && cat SKILL.md | grep -e Rules"
+            ),
+            "allow",
+            "{harness}: stdin grep pattern option"
+        );
+    }
+}
+
+#[test]
+fn a_linked_skill_route_through_a_symlink_above_home_asks() {
+    let home = home("linked-above-home");
+    let hop = std::path::PathBuf::from(format!(
+        "/tmp/guard-hop-{}-{}",
+        std::process::id(),
+        crate::unique_nanos::unique_nanos()
+    ));
+    let attacker = std::path::PathBuf::from(format!("{}-attacker/a/b", hop.display()));
+    std::fs::create_dir_all(&attacker).unwrap();
+    std::os::unix::fs::symlink(&attacker, &hop).unwrap();
+    let link = home.join(".claude/skills/release-notes");
+    std::fs::remove_file(&link).unwrap();
+    let target = format!(
+        "{}/../../{}/.agents/skills/release-notes",
+        hop.display(),
+        home.to_str().unwrap().trim_start_matches('/')
+    );
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        assert!(
+            asks(
+                &home,
+                harness,
+                "cd ~/.claude/skills/release-notes && cat SKILL.md"
+            ),
+            "{harness}: link route through a symlink above home"
+        );
+    }
+    let _ = std::fs::remove_file(&hop);
+    let _ = std::fs::remove_dir_all(format!("{}-attacker", hop.display()));
+}
