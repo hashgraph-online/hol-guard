@@ -3,6 +3,34 @@ use std::thread;
 use super::*;
 
 #[test]
+fn expired_owner_handoff_never_dispatches() {
+    let deadline = Instant::now();
+    for now in [deadline, deadline + Duration::from_millis(1)] {
+        let calls = std::cell::Cell::new(0);
+        let result = owner_before_deadline(deadline, || now, || calls.set(calls.get() + 1));
+        assert_eq!(result, None);
+        assert_eq!(calls.get(), 0);
+    }
+}
+
+#[test]
+fn live_owner_handoff_preserves_the_request_result() {
+    let now = Instant::now();
+    let deadline = now + Duration::from_millis(1);
+    let calls = std::cell::Cell::new(0);
+    let result = owner_before_deadline(
+        deadline,
+        || now,
+        || {
+            calls.set(calls.get() + 1);
+            Err::<(), _>(EVIDENCE_SUBMISSION_UNCERTAIN)
+        },
+    );
+    assert_eq!(result, Some(Err(EVIDENCE_SUBMISSION_UNCERTAIN)));
+    assert_eq!(calls.get(), 1);
+}
+
+#[test]
 fn the_daemon_acknowledges_a_fatal_notice_only_after_native_recovery() {
     let temporary = tempfile::tempdir().unwrap();
     let home = temporary.path().canonicalize().unwrap();
@@ -277,6 +305,87 @@ fn an_unprovisioned_owner_falls_back_before_startup() {
     );
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn the_selected_vault_provisions_cold_evidence_state() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use base64ct::{Base64UrlUnpadded, Encoding};
+
+    use crate::encrypted_secret_store::EncryptedFileSecretStore;
+    use crate::policy_integrity_resolver::{build_scoped_secret_ref, POLICY_INTEGRITY_KEY_REF};
+    use crate::policy_verifier_key_provision::VerifierKeyProvision;
+
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let state_directory = || super::state_directory(&home, Instant::now() + WRITER_TIMEOUT);
+    assert!(state_directory().is_none());
+    assert!(!home.join("native-runtime").exists());
+
+    let master = [7; 32];
+    let key_ref = build_scoped_secret_ref(POLICY_INTEGRITY_KEY_REF, &home);
+    let mut vault = EncryptedFileSecretStore::new(&home);
+    vault
+        .set_secret(&key_ref, &Base64UrlUnpadded::encode_string(&master))
+        .unwrap();
+    #[cfg(target_os = "linux")]
+    vault
+        .set_secret(&format!("hol-guard:fallback-preferred:{key_ref}"), "1")
+        .unwrap();
+
+    let state = state_directory().unwrap();
+    assert_eq!(state, home.join("native-runtime"));
+    assert_eq!(
+        provision_verifier_key(&state, &master).unwrap(),
+        VerifierKeyProvision::Verified
+    );
+
+    // A transient publication failure can leave the private directory empty.
+    std::fs::remove_file(state.join(VERIFIER_KEY_FILE_NAME)).unwrap();
+    assert_eq!(state_directory(), Some(state.clone()));
+    assert_eq!(
+        provision_verifier_key(&state, &master).unwrap(),
+        VerifierKeyProvision::Verified
+    );
+}
+
+#[test]
+fn stalled_state_access_releases_the_submitter_and_keeps_the_home_lease() {
+    let home = tempfile::tempdir().unwrap();
+    let (started, starting) = mpsc::channel();
+    let (resume, blocked) = mpsc::channel();
+    let answer = access_state_before(
+        home.path(),
+        Instant::now() + Duration::from_millis(100),
+        &INSPECTING_HOMES,
+        move |_| {
+            started.send(()).unwrap();
+            blocked.recv_timeout(WRITER_TIMEOUT).is_ok()
+        },
+    );
+    assert_eq!(answer, None);
+    starting.recv_timeout(WRITER_TIMEOUT).unwrap();
+    assert_eq!(
+        state_directory(home.path(), Instant::now() + WRITER_TIMEOUT),
+        None
+    );
+    resume.send(()).unwrap();
+}
+
+#[test]
+fn an_in_flight_provisioner_preserves_access_to_an_existing_owner() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let _lease = StateAccessLease::acquire(&home, &PROVISIONING_HOMES).unwrap();
+    let state_directory = || super::state_directory(&home, Instant::now() + WRITER_TIMEOUT);
+    assert!(state_directory().is_none());
+
+    let state = home.join("native-runtime");
+    std::fs::create_dir(&state).unwrap();
+    assert_eq!(state_directory(), Some(state));
+}
+
 #[cfg(unix)]
 #[test]
 fn state_cannot_redirect_startup_to_another_home() {
@@ -285,5 +394,5 @@ fn state_cannot_redirect_startup_to_another_home() {
     let other_state = other_home.path().join("native-runtime");
     std::fs::create_dir(&other_state).unwrap();
     std::os::unix::fs::symlink(&other_state, home.path().join("native-runtime")).unwrap();
-    assert!(state_directory(home.path()).is_none());
+    assert!(state_directory(home.path(), Instant::now() + WRITER_TIMEOUT).is_none());
 }

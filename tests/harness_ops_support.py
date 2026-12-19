@@ -10,18 +10,27 @@ from typing import TYPE_CHECKING
 
 from codex_plugin_scanner.guard import native_harness_install_ops as _install_ops
 from codex_plugin_scanner.guard import native_harness_ops as _ops
+from codex_plugin_scanner.guard.diagnostics_bridge import shell_command
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.inventory_contract import (
     GuardAgentInventorySnapshot,
     inventory_snapshot_from_detection,
 )
-from codex_plugin_scanner.guard.native_harness_client import canonical_harness
+from codex_plugin_scanner.guard.native_harness_client import canonical_harness, run_op
 from codex_plugin_scanner.guard.native_owned import owner_request
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from codex_plugin_scanner.guard.codex_hook_manifest import CodexHookManifestSpec
+
+
+def claude_argv(which: str, context: HarnessContext) -> tuple[str, ...]:
+    return tuple(str(part) for part in run_op("claude-code", "argv", context, which=which)["argv"])
+
+
+def claude_hook_command(context: HarnessContext) -> str:
+    return shell_command(claude_argv("hook", context))
 
 
 def codex_generation_sources(spec: CodexHookManifestSpec) -> tuple[Path, ...]:

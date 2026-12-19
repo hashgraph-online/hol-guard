@@ -111,6 +111,18 @@ export function defaultTemporaryMcpDuration(options: TemporaryMcpApprovalOptions
   return fallbackDuration(temporaryMcpDurationsFor(options, defaultTemporaryMcpTarget(options)));
 }
 
+/**
+ * The durable "Always allow <verb> on <site>" grant the card's Always choice files, or null when
+ * this request is not offered one. Without it the Always choice saves only the exact call.
+ */
+export function durableSiteGrantFields(
+  options: TemporaryMcpApprovalOptions | null,
+): { mcp_grant_target: GuardTemporaryMcpGrantTarget; mcp_grant_duration: GuardTemporaryMcpGrantDuration } | null {
+  if (options === null || !options.allowed_targets.includes(DURABLE_TARGET)) return null;
+  if (!temporaryMcpDurationsFor(options, DURABLE_TARGET).includes(DURABLE_DURATION)) return null;
+  return { mcp_grant_target: DURABLE_TARGET, mcp_grant_duration: DURABLE_DURATION };
+}
+
 export function validTemporaryMcpSelection(
   options: TemporaryMcpApprovalOptions | null,
   target: GuardTemporaryMcpGrantTarget,

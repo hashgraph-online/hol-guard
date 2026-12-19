@@ -72,6 +72,7 @@ from tests.claude_notice_support import (
     call_claude_authority_state,
     claude_guard_approval_question_text,
     record_claude_permission_notice,
+    submit_claude_question_hook,
 )
 from tests.codex_toml_support import read_toml_payload
 from tests.guard_signed_approval_fixtures import write_synthetic_daemon_auth_token
@@ -9276,7 +9277,7 @@ def test_guard_hook_claude_tampered_pending_state_cannot_bootstrap_signed_allow(
             (json.dumps(tampered), pending_key),
         )
 
-    persisted = guard_commands_module._settle_claude_guard_question(
+    response = submit_claude_question_hook(
         store,
         {
             "session_id": session_id,
@@ -9297,7 +9298,7 @@ def test_guard_hook_claude_tampered_pending_state_cannot_bootstrap_signed_allow(
         },
     )
 
-    assert persisted is None
+    assert response is None or response.get("outcome") == "defer"
     assert store.list_policy_decisions("claude-code") == []
     assert store.get_sync_payload(pending_key) is None
     events = store.list_events(event_name="rule.ignored.local_integrity")
@@ -9339,7 +9340,7 @@ def test_guard_hook_claude_signed_unseen_pending_cannot_bootstrap_allow(tmp_path
     approval_question = str(pending["approval_question"])
     approval_options = pending["approval_options"]
     assert isinstance(approval_options, list)
-    question_saved = guard_commands_module._settle_claude_guard_question(
+    response = submit_claude_question_hook(
         store,
         {
             "session_id": session_id,
@@ -9357,7 +9358,7 @@ def test_guard_hook_claude_signed_unseen_pending_cannot_bootstrap_allow(tmp_path
             "tool_response": {"answers": {approval_question: "Allow once"}},
         },
     )
-    assert question_saved is False
+    assert response == {"harness_response": {}}
     assert store.list_policy_decisions("claude-code") == []
     events = store.list_events(event_name="approval.pending_prompt_unseen")
     event_payloads = [event_payload for event in events if isinstance(event_payload := event.get("payload"), dict)]
@@ -9394,7 +9395,7 @@ def test_guard_hook_claude_ask_user_question_unsigned_legacy_pending_state_canno
         now,
     )
 
-    persisted = guard_commands_module._settle_claude_guard_question(
+    response = submit_claude_question_hook(
         store,
         {
             "session_id": session_id,
@@ -9431,7 +9432,7 @@ def test_guard_hook_claude_ask_user_question_unsigned_legacy_pending_state_canno
     )
     policies = store.list_policy_decisions("claude-code")
 
-    assert persisted is None
+    assert response is None or response.get("outcome") == "defer"
     assert policies == []
     # The native store write provisions the local authority key, so the
     # resident can check the unsigned index and drops it instead of trusting it.
@@ -9469,7 +9470,7 @@ def test_guard_hook_claude_ask_user_question_unsigned_bound_pending_cannot_persi
         now,
     )
 
-    persisted = guard_commands_module._settle_claude_guard_question(
+    response = submit_claude_question_hook(
         store,
         {
             "session_id": session_id,
@@ -9506,7 +9507,7 @@ def test_guard_hook_claude_ask_user_question_unsigned_bound_pending_cannot_persi
     )
     policies = store.list_policy_decisions("claude-code")
 
-    assert persisted is None
+    assert response is None or response.get("outcome") == "defer"
     assert policies == []
 
 
