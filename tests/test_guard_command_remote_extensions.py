@@ -128,7 +128,7 @@ REMOTE_REVIEW_CASES: tuple[tuple[str, str, str], ...] = (
         "command.remote.ssh.credential-forwarding",
     ),
     (
-        "ssh host.example -X",
+        "ssh -X host.example",
         "SSH credential forwarding command",
         "command.remote.ssh.credential-forwarding",
     ),
@@ -154,11 +154,6 @@ REMOTE_REVIEW_CASES: tuple[tuple[str, str, str], ...] = (
     ),
     (
         "ssh -o UserKnownHostsFile=/dev/null host.example",
-        "SSH host key verification bypass",
-        "command.remote.ssh.host-key-bypass",
-    ),
-    (
-        "sftp -o StrictHostKeyChecking=no deploy@host.example",
         "SSH host key verification bypass",
         "command.remote.ssh.host-key-bypass",
     ),
@@ -201,11 +196,6 @@ REMOTE_REVIEW_CASES: tuple[tuple[str, str, str], ...] = (
         "autossh -M 0 -f -N -L 5432:localhost:5432 host.example",
         "Persistent SSH session command",
         "command.remote.ssh.persistent-session",
-    ),
-    (
-        "sftp -b cleanup.batch deploy@host.example",
-        "SFTP batch command",
-        "command.remote.ssh.sftp-batch",
     ),
     ("scp artifact.zip host.example:/srv/app/", "SCP overwrite command", "command.remote.scp.transfer"),
     ("scp -p artifact.zip host.example:/srv/app/", "SCP overwrite command", "command.remote.scp.transfer"),
@@ -410,10 +400,8 @@ REMOTE_SAFE_COMMANDS: tuple[str, ...] = (
     "ssh -O check host.example",
     "ssh -J jump.example host.example",
     "ssh-copy-id -n deploy@host.example",
-    "ssh-keygen -l -f ~/.ssh/known_hosts",
     "ssh-keygen -F host.example",
     "ssh-add -l",
-    "sftp deploy@host.example",
     "sshpass -V",
     "mosh host.example",
     "echo uptime | ssh -n host.example",

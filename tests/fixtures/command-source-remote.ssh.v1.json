@@ -546,49 +546,66 @@
               "matcher": {
                 "config": {},
                 "consumer": {
-                  "config": {
-                    "executables": [
-                      "ssh",
-                      "ssh.cmd",
-                      "ssh.exe"
-                    ],
-                    "forbidden_flags": [
-                      "-G",
-                      "-N",
-                      "-O",
-                      "-Q",
-                      "-V",
-                      "-W",
-                      "-f",
-                      "-n"
-                    ],
-                    "minimum_operands": 1,
-                    "options_with_values": [
-                      "-B",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-J",
-                      "-L",
-                      "-O",
-                      "-P",
-                      "-Q",
-                      "-R",
-                      "-S",
-                      "-W",
-                      "-b",
-                      "-c",
-                      "-e",
-                      "-i",
-                      "-l",
-                      "-m",
-                      "-o",
-                      "-p",
-                      "-w"
-                    ]
-                  },
-                  "op": "leading-operand-count.v1"
+                  "config": {},
+                  "matchers": [
+                    {
+                      "config": {
+                        "executables": [
+                          "ssh",
+                          "ssh.cmd",
+                          "ssh.exe"
+                        ],
+                        "required_arguments": []
+                      },
+                      "op": "arguments.v1"
+                    },
+                    {
+                      "config": {
+                        "executables": [
+                          "ssh",
+                          "ssh.cmd",
+                          "ssh.exe"
+                        ],
+                        "forbidden_flags": [
+                          "-G",
+                          "-N",
+                          "-O",
+                          "-Q",
+                          "-V",
+                          "-W",
+                          "-f",
+                          "-n"
+                        ],
+                        "minimum_operands": 1,
+                        "options_with_values": [
+                          "-B",
+                          "-D",
+                          "-E",
+                          "-F",
+                          "-I",
+                          "-J",
+                          "-L",
+                          "-O",
+                          "-P",
+                          "-Q",
+                          "-R",
+                          "-S",
+                          "-W",
+                          "-b",
+                          "-c",
+                          "-e",
+                          "-i",
+                          "-l",
+                          "-m",
+                          "-o",
+                          "-p",
+                          "-w"
+                        ]
+                      },
+                      "op": "leading-operand-count.v1"
+                    }
+                  ],
+                  "op": "all.v1"
                 },
                 "op": "pipeline.v1",
                 "producer": {
