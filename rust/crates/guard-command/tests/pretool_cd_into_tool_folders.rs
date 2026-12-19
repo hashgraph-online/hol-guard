@@ -303,25 +303,22 @@ fn a_parent_step_after_a_symlink_still_checks_the_folder_it_leaves() {
     let home = home("folded-parent");
     let skill = home.join(".agents/skills/release-notes");
     std::fs::create_dir_all(skill.join("docs/shared")).unwrap();
+    std::fs::write(skill.join("docs/SKILL.md"), "# Rules\n").unwrap();
     std::fs::set_permissions(skill.join("docs"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::set_permissions(skill.join("docs/shared"), std::fs::Permissions::from_mode(0o775)).unwrap();
+    std::fs::set_permissions(skill.join("docs/shared"), std::fs::Permissions::from_mode(0o755)).unwrap();
     std::os::unix::fs::symlink("docs", skill.join("alias")).unwrap();
+    let command = "cd ~/.agents/skills/release-notes && cat alias/shared/../SKILL.md";
     for harness in ["claude-code", "codex", "omp"] {
         assert_eq!(
-            action(
-                &home,
-                harness,
-                "cd ~/.agents/skills/release-notes && cat docs/../SKILL.md"
-            ),
+            action(&home, harness, command),
             "allow",
             "{harness}: owner-only parent step"
         );
+    }
+    std::fs::set_permissions(skill.join("docs/shared"), std::fs::Permissions::from_mode(0o775)).unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
         assert!(
-            asks(
-                &home,
-                harness,
-                "cd ~/.agents/skills/release-notes && cat alias/shared/../SKILL.md"
-            ),
+            asks(&home, harness, command),
             "{harness}: parent step out of a folder someone else can change"
         );
     }
