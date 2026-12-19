@@ -48,16 +48,28 @@ pub(crate) struct BrowserPageV1 {
     /// the protocol relay inventoried them. Empty when unknown.
     #[serde(default)]
     pub(crate) script_hashes: Vec<String>,
+    /// PRD B5: the site a grant last covered in the session, so a call whose site imitates it
+    /// can say so on its card. Grants store only a digest of the site, so only the relay knows it.
+    #[serde(default)]
+    pub(crate) granted_origin: Option<String>,
 }
 
 impl BrowserPageV1 {
     /// BP-T062: mark an intent whose site came from this page as off the site a grant last
     /// covered ("Outside the site you allowed") or first reached partway through the task
-    /// ("First visit in this task"). An intent that names its own site is left alone.
+    /// ("First visit in this task"). An intent that names its own site is left alone, except that
+    /// any intent whose site imitates the granted one is marked `lookalike_of` (PRD B5).
     pub(crate) fn mark_intent(&self, intent: &mut Value) {
         let Some(intent) = intent.as_object_mut() else {
             return;
         };
+        let imitated = self.granted_origin.as_deref().and_then(|granted| {
+            let origin = intent.get("target_origin").and_then(Value::as_str)?;
+            guard_command::browser_lookalike::origin_imitates(origin, granted)
+        });
+        if let Some(imitated) = imitated {
+            intent.insert("lookalike_of".to_owned(), Value::String(imitated));
+        }
         if intent.get("origin_source").and_then(Value::as_str)
             != Some(crate::browser_page_scope::PAGE_ORIGIN_SOURCE)
         {
@@ -72,6 +84,25 @@ impl BrowserPageV1 {
             }
         }
     }
+}
+
+/// PRD B5: `metadata` with the site a grant last covered, so the risk pass adds the look-alike
+/// category for a call whose site imitates it, as it does for a bundled match. The card reads the
+/// same fact through [`BrowserPageV1::mark_intent`].
+pub(super) fn with_granted_site(
+    mut metadata: Map<String, Value>,
+    page: Option<&BrowserPageV1>,
+) -> Map<String, Value> {
+    let granted = page
+        .and_then(|page| page.granted_origin.as_deref())
+        .filter(|granted| !granted.is_empty());
+    if let Some(granted) = granted {
+        metadata.insert(
+            guard_command::browser_lookalike::GRANTED_SITE_KEY.to_owned(),
+            Value::String(granted.to_owned()),
+        );
+    }
+    metadata
 }
 
 /// The decision source of an allow a temporary grant gave.

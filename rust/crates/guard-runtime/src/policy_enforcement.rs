@@ -480,6 +480,7 @@ mod browser;
 #[path = "policy_enforcement_browser_launch.rs"]
 mod browser_launch;
 pub(crate) use browser_launch::every_entry as every_server_entry;
+pub(crate) use browser_launch::{relayed_launch, Relayed};
 #[path = "policy_enforcement_omp_eval.rs"]
 mod eval_output;
 #[path = "policy_enforcement_post.rs"]

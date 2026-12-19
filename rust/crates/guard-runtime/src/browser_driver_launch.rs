@@ -114,33 +114,35 @@ impl Driver {
     /// package runner (`npx`, `bunx`, `pnpm dlx`, `npm exec`, behind `cmd /c`
     /// on Windows). A driver name among another program's arguments does not.
     pub(crate) fn launches(&self, entry: &Map<String, Value>) -> bool {
-        self.launch_of(entry).is_some()
+        self.with_launch(entry, |_| ()).is_some()
     }
 
     /// How an active entry starts this driver; `None` when it runs something
     /// else.
     pub(crate) fn started(&self, server: &ActiveServer) -> Option<Started> {
-        let Launched {
-            launch,
-            passed,
-            npm_keeps_options,
-        } = self.launch_of(&server.entry)?;
-        let (package, version) = match launch {
-            Launch::Package(spec) => (
-                Some(package_name(&spec).to_owned()),
-                exact_version(&spec).map(str::to_owned),
-            ),
-            Launch::Program => (None, None),
-        };
-        Some(Started {
-            name: server.name.clone(),
-            package,
-            version,
-            guard_owned: server.name == self.server
-                && server.guard_keys
-                && self.has_guard_shape(&server.entry),
-            passes_options: self.options.iter().all(|option| turns_on(&passed, option)),
-            npm_keeps_options,
+        self.with_launch(&server.entry, |launched| {
+            let Launched {
+                launch,
+                passed,
+                npm_keeps_options,
+            } = launched;
+            let (package, version) = match launch {
+                Launch::Package(spec) => (
+                    Some(package_name(&spec).to_owned()),
+                    exact_version(&spec).map(str::to_owned),
+                ),
+                Launch::Program => (None, None),
+            };
+            Started {
+                name: server.name.clone(),
+                package,
+                version,
+                guard_owned: server.name == self.server
+                    && server.guard_keys
+                    && self.has_guard_shape(&server.entry),
+                passes_options: self.options.iter().all(|option| turns_on(&passed, option)),
+                npm_keeps_options,
+            }
         })
     }
 
@@ -148,7 +150,7 @@ impl Driver {
     /// `0.0.86` for `@playwright/mcp@0.0.86`. A tag, a range, a pre-release
     /// or a bare package name is no version, and an installed program has
     /// none Guard could vouch for.
-    fn pins(&self, entry: &Map<String, Value>) -> Option<String> {
+    pub(super) fn pins(&self, entry: &Map<String, Value>) -> Option<String> {
         exact_version(&self.spec_of(entry)?).map(str::to_owned)
     }
 
@@ -214,23 +216,23 @@ impl Driver {
     /// The package spec an entry hands to a package runner to start this
     /// driver; `None` when it starts something else or an installed program.
     pub(crate) fn spec_of(&self, entry: &Map<String, Value>) -> Option<String> {
-        match self.launch_of(entry)?.launch {
+        self.with_launch(entry, |launched| match launched.launch {
             Launch::Package(spec) => Some(spec),
             Launch::Program => None,
-        }
+        })
+        .flatten()
     }
 
-    /// How an entry starts this driver, and the arguments the driver itself gets.
-    fn launch_of<'a>(&self, entry: &'a Map<String, Value>) -> Option<Launched<'a>> {
-        let command = entry.get("command").and_then(Value::as_str)?;
-        let args: Vec<&str> = entry
-            .get("args")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
-        self.runs(command, &args)
+    /// Project while the decoded argument storage is still in scope. The
+    /// relay decoder owns its strings; callers receive only their own result.
+    fn with_launch<T>(
+        &self,
+        entry: &Map<String, Value>,
+        project: impl for<'a> FnOnce(Launched<'a>) -> T,
+    ) -> Option<T> {
+        let (command, arguments) = super::protocol::launch(entry)?;
+        let args: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        self.runs(&command, &args).map(project)
     }
 
     /// What `command` starts of this driver, and the arguments that reach the

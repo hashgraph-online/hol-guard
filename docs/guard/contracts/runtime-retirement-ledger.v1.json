@@ -559,7 +559,7 @@
   {
    "old_node": "tests/test_hook_claude_question_save.py::test_a_missing_field_is_refused",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/daemon_edge_hook_lifecycle_tests.rs::the_reply_is_read_as_the_python_settlement_read_it"
+    "rust/crates/guard-runtime/src/daemon_edge_hook_lifecycle_question_tests.rs::the_reply_is_read_as_the_python_settlement_read_it"
    ],
    "status": "native_behavior_ported_requires_ci"
   },

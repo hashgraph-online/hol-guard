@@ -112,6 +112,7 @@ pub(crate) fn connections_with(
     environment: &Environment,
     procs: &[crate::browser_driver_running::Proc],
 ) -> RouteAnswer {
+    let chrome = connect::chrome_installed(environment);
     let stale = crate::browser_driver_running::stale(environment, procs);
     let stale = &stale;
     let rows: Vec<Value> = DRIVERS
@@ -131,6 +132,9 @@ pub(crate) fn connections_with(
                         "action": plan.server.action,
                         "connected": plan.server.action == "already_connected",
                         "restart": restart,
+                        "protocol_protection": plan
+                            .protection
+                            .map(|read| read.given_chrome(chrome).to_json(harness)),
                     }),
                     Err(failure) => json!({
                         "driver": driver.id,
@@ -139,6 +143,7 @@ pub(crate) fn connections_with(
                         "settings_path": null,
                         "action": "unreadable",
                         "connected": false,
+                        "protocol_protection": null,
                         "problem": failure.message,
                     }),
                 }

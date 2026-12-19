@@ -36629,6 +36629,74 @@
       "expect": "allow"
     },
     {
+      "id": "null-input-search",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -n export src/*.ts </dev/null"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "null-input-listing-then-count",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls src </dev/null; wc -l src/*.ts </dev/null"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "null-input-loop-reads",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in src/*.ts; do head -2 \"$f\" </dev/null; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "null-input-before-a-pipe",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat src/one.ts </dev/null | head -5"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "redirect-spelling-discard",
       "fix_area": "shell",
       "harnesses": [
@@ -36692,6 +36760,57 @@
       "tool": "shell",
       "tool_input": {
         "command": "cat .env >&2"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-null-input-secret",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat .env </dev/null"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-null-input-home-delete",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rm -rf ~ </dev/null"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-null-input-after-pipe",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls src | rg -uu SAMPLE </dev/null"
       },
       "cwd": "worktree",
       "expect": "not_allow"
@@ -60792,6 +60911,160 @@
       },
       "cwd": "worktree",
       "expect": "not_allow"
+    },
+    {
+      "id": "github-runs-of-the-current-branch",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh run list --branch \"$(git branch --show-current)\" --limit 3"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "github-runs-of-a-named-current-branch",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "branch=$(git branch --show-current); gh run list --branch \"$branch\" --limit 3"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "github-runs-of-the-checked-out-commit",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sha=$(git rev-parse HEAD); gh run list --commit \"$sha\" --limit 3"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-log-by-the-configured-author",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "who=$(git config user.name); git log --author \"$who\" --oneline -3"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-log-as-many-commits-as-counted",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "n=$(git rev-list --count HEAD); git log --oneline -n \"$n\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-log-range-from-the-current-branch",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "b=$(git branch --show-current); git log --oneline HEAD..\"$b\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-github-runs-filtered-by-a-secret-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh run list --branch \"$(cat .env)\" --limit 3"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-github-merge-of-the-current-branch",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr merge $(git branch --show-current) --admin"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-log-filter-smuggles-an-output-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log --author --grep \"$(echo --output=README.md)\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-gh-listed-pull-request-merged-as-admin",
@@ -101604,6 +101877,50 @@
       },
       "expect": "allow",
       "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-navigate-near-name-site-grant",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://paypal.example.test/docs"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-navigate-lookalike-saved-exact",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://paypal.com.account-check.test/signin"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-navigate-direction-control-site-grant",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/\u202efdp.exe"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-navigate-inline-data-saved-exact",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "data:text/html,<h1>Report</h1>"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {

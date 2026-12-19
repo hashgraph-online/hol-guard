@@ -234,6 +234,25 @@ pub(crate) fn quick_excerpts(
     (parts, names)
 }
 
+/// Of `paths`, in order, the ones CIGAR's file pick for `app` keeps to in
+/// `workspace`; none when the project may not be drawn on. A note naming
+/// files by path alone still names only files the user left to CIGAR.
+pub(crate) fn picked_paths(
+    home: &Path,
+    workspace: &Path,
+    app: &str,
+    paths: &[String],
+) -> Vec<String> {
+    let Some(root) = screened(home, workspace, app) else {
+        return Vec::new();
+    };
+    let chosen = kept_to(home, root.path(), app);
+    (paths.iter())
+        .filter(|relative| chosen.as_ref().is_none_or(|files| files.contains(relative)))
+        .cloned()
+        .collect()
+}
+
 /// The whole text of each of `found` that passes the checks
 /// `quick_excerpts` applies, in order, reading at most `limit` files and
 /// stopping at `until`.

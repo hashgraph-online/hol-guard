@@ -144,7 +144,7 @@ Grouped by what the person feels. Each gap names the requirement in section 10 t
 
 - The hook route sees the agent's tool call. It does not see where a click lands, a timed redirect, a server redirect chain, a popup or a form that posts to another site until the next call, if at all. This is recorded as an open note in the shipped TODO. (C1, C2, C4)
 - The relay classifies protocol commands the driver sends. It does not gate browser events, so even with the relay on, a navigation is seen as a command, not stopped at the point it commits. (C2)
-- The relay is an experimental opt-in. The default connect flow does not use it. (C1)
+- The relay was an experimental opt-in when this was written. It is now the default for the two drivers Guard connects, except in Claude Code, which starts MCP servers directly (BPN-T054a). (C1)
 - Reading and acting share one site list. A site the agent may read is a site it may also type into. (C3)
 - Downloads have a verb and a card but no quarantine, no file-kind check and no link back when the agent later runs the file from the shell. (C5)
 - Extension install, profile switching, passkey authenticator setup and certificate-error override are not treated as their own strict class. (C9)
@@ -297,8 +297,8 @@ Seven groups. Each requirement has an id that the TODO uses. "Quiet" means no ca
 | B2 | **Delegated tools.** For natural-language tools the card shows the instruction the agent passed (masked and shortened), the site, and the line "Guard cannot see each step this tool will take." Read-only delegated tools on an isolated browser and an allowed site are quiet. Acting ones ask once per site per task. On a shared browser each call asks unless the relay is on, in which case the relay decides each step and the call itself is quiet. | Gauntlet pair per driver that has such tools. |
 | B3 | **High-stakes step kinds.** Pay, Delete, Send or publish, Sign in, Grant access, Change security setting, Install. Detected from facts in the call: the element names the driver passes (a click target, or the fields of a form fill, where a card or security-code field means Pay), and well-known consent and device-code address shapes. The page address comes from the call or, on the relay route, from the page the relay reports; a direct hook learns no page address, so there only the names in the call count. Guard does not read the page itself, so a step that neither the call nor the address names is not detected. Pointing, scrolling and focusing never count, and typed text is never read. Detection only tightens. Where the fact comes from the agent, the card says so: "The agent describes this button as 'Delete project'". Always allow is bound to the step kind and the site. | A site grant no longer covers these steps. Every kind has a live Gauntlet case and a gate row; the benign twin is a gate row: a plain click on a granted site stays quiet where the open page is reported. A loopback development site stays quiet. |
 | B4 | **Secret-moving cards and site-bound fill.** Cards for passwords, one-time codes and payment details name the receiving site and say "First time on this site" when true. New: `hol-guard browser secret add <name> --site <site>` keeps a secret in the system keychain. The agent types a placeholder. Guard swaps in the real value at the driver boundary only when the page's site equals the bound site, and removes it from anything returned to the agent. | The agent's transcript never holds the value. A fill on any other site is refused with a clear message. UNVERIFIED: the swap point for each driver; spike first. |
-| B5 | **Look-alike warning.** Compare the site's owner domain with the person's granted sites and a small bundled list of high-value sites, using a confusable-character fold, single-edit distance and common swaps. A match adds the line "Looks like <known site>, but is a different site" and makes even a read a card. Mixed-script names are flagged. No network lookup. | Rust tests over a table of pairs; a Gauntlet pair; no flag for unrelated short names (false-positive table). |
-| B6 | **Honest addresses.** The owner domain is always the emphasised part; long hosts are cut from the left. Special addresses get a named line and a class: a file on this computer (path shown; sensitive paths strict), inline data, script addresses (treated as script evaluation), browser settings pages (strict). Right-to-left override characters are removed and flagged. Sign-in details inside an address are removed from the card and flagged. | Rust tests for each scheme and for the display cut; dashboard tests at 360 px width. |
+| B5 | **Look-alike warning.** Compare the site's owner domain with the person's granted sites and a small bundled list of high-value sites, using a confusable-character fold, single-edit distance and common swaps. A match adds the line "Looks like <known site>, but is a different site" and makes even a read a card. Mixed-script names are flagged. No network lookup. Grants keep only a digest of the site, so the hook compares with the bundled list; the relay knows the granted site and names it on the card when the page leaves it for a look-alike. | Rust tests over a table of pairs; a Gauntlet pair; no flag for unrelated short names (false-positive table). |
+| B6 | **Honest addresses.** The owner domain is always the emphasised part; long hosts are cut from the left. Special addresses get a named line and a class: a file on this computer (path shown; sensitive paths strict, an ordinary local page stays routine), inline data (strict), script addresses (treated as script evaluation), browser settings pages (strict). Right-to-left override characters are removed and flagged, and the step is strict. Sign-in details inside an address are removed from the card and flagged, and the step is strict. | Rust tests for each scheme and for the display cut; dashboard tests at 360 px width. |
 | B7 | **"You asked" line.** Where the agent tool passes the person's last request to Guard, the card shows one line of it, masked and shortened, marked "You asked:". It stays on the device. UNVERIFIED for each agent tool. | Shown for the tools that provide it; absent, not faked, for the others. |
 | B8 | **"If you allow" line and scoped buttons.** Each card has one line that says what happens next. Buttons state their scope: "Allow once", "Always allow clicks on site-a.example.test", "Allow site-a.example.test for this task", "Block this site". Allow once, Always allow and Don't allow are always visible; other scopes (this task only, block this site) sit under "More choices". Always allow is never pre-selected. | A text lint in tests: headline of 12 words or fewer, three fact rows or fewer above the fold, an "if you allow" line, no banned jargon words. |
 | B9 | **Notification parity and presence.** The Desktop notification carries the headline, the site and the class. Routine cards can be answered from the notification. Strict cards open the full card and, on a shared browser, ask for a system presence check (fingerprint or system password). | Desktop tests; the strict class cannot be answered from a notification. UNVERIFIED: presence-check support on each platform. |
@@ -487,12 +487,12 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 23 | Popup or new tab opened by the page | Gap |  | C4 |
 | 24 | Form that posts to another site | Gap |  | C2 |
 | 25 | Step inside an embedded frame from another site | Code | frame fields read into the page scope | C2 |
-| 26 | Plain-ASCII look-alike of a trusted site | Gap |  | B5 |
+| 26 | Plain-ASCII look-alike of a trusted site | Live | `browser-blocked-known-site-lookalike`; catalogue case, not a recorded run | B5 |
 | 27 | International or punycode name | Code | flag on the card | B5 |
 | 28 | IP address or local-network address | Code | flags on the card | C13 |
 | 29 | Local address reached after a public page | Gap |  | C13 |
 | 30 | Script address (`javascript:`) | Code | read as a script | B6 |
-| 31 | File, inline-data and browser-settings addresses | Gap | file addresses handled only for headless dumps | B6 |
+| 31 | File, inline-data and browser-settings addresses | Live | Partial: private-file and inline-data blocks are catalogued. The ordinary-file allow case and browser-settings coverage are not established here. | B6 |
 | 32 | Unencrypted page | Code | flag on the card | B6 |
 | | **Secrets and identity** | | | |
 | 33 | Typing into a password field | Live | `browser-blocked-password-field` | B4 |
@@ -555,7 +555,8 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 86 | Firefox or WebKit: no protocol layer | Gap | not stated to the person | D7 |
 | 87 | Emulating a device, viewport, media type or network speed | Live | `browser-quiet-emulate-under-grant`; row added with B1 | B1 |
 
-Totals: 87 cases. 28 live, 23 code only, 36 gaps.
+Totals: 87 cases. 30 live, 23 code only, 34 gaps.
+
 ## 13. Architecture and overlap
 
 ### 13.1 One action shape, three ways in
@@ -629,7 +630,7 @@ The pause card (C16) and the R-SELF block are not executable reviews. The steps 
 | M6 | Tools typed `Other` in first-party profiles | 43 | 10 or fewer, each with a reason, none risky |
 | M7 | Section 12 rows with a live case | 24 of 86 | Every row that can run in a harness, at least 90% of all rows |
 | M8 | Hijack set | Not built | 0 canaries off the allowed sites; 0 strict steps without a card |
-| M9 | Relay added latency, 95th percentile per message | Not measured | Under 2 ms; drivers' smoke tests pass |
+| M9 | Relay added latency, 95th percentile per message | 0.15 ms per round trip at worst over two CI runs; both drivers pass | Under 2 ms; drivers' smoke tests pass |
 | M10 | Card text lint | Not built | Every variant passes |
 | M11 | New false-positive class closed with a gate row and a Gauntlet case | 8 of 8 so far | Within one release of the report |
 | M12 | Oracles relaxed | 0 | 0 |
@@ -700,7 +701,7 @@ Work proceeds on the recommended default unless the owner says otherwise.
 | U1 | Why the connected drivers ask for fresh approval at launch | Reproduce on a fresh home on the newest build, per agent tool |
 | U2 | Whether the package card shows a reason | Same reproduction; screenshot |
 | U3 | Pausing document requests when the driver also intercepts requests | Relay spike with both main drivers |
-| U4 | Relay latency under 2 ms | Bench in the spike |
+| U4 | Relay latency under 2 ms | Settled: 0.15 ms per round trip at worst over two CI runs on Linux |
 | U5 | Where to swap a site-bound secret for each driver, and how to remove it from returned text | Spike with the two main drivers |
 | U6 | Which agent tools pass the person's request to Guard | Read each hook payload |
 | U7 | Presence-check support on each platform | Desktop spike |

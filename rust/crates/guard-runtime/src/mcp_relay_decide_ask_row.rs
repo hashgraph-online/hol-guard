@@ -51,10 +51,13 @@ pub(super) fn project(
             artifact: BrowserMcpArtifactV1 {
                 name: artifact.name.clone(),
                 command: artifact.command.clone(),
-                metadata: crate::browser_page_scope::with_step_page(
-                    &artifact.metadata,
-                    &arguments,
-                    request.browser_page.as_ref().map(|page| page.url.as_str()),
+                metadata: super::page::with_granted_site(
+                    crate::browser_page_scope::with_step_page(
+                        &artifact.metadata,
+                        &arguments,
+                        request.browser_page.as_ref().map(|page| page.url.as_str()),
+                    ),
+                    request.browser_page.as_ref(),
                 ),
             },
             arguments: request.arguments.clone(),

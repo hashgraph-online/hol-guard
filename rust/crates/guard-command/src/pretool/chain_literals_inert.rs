@@ -213,7 +213,8 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                             {
                                 display::DISPLAY_VALUE
                             }
-                            _ => return None,
+                            // A value that only narrows a read (`read_value`).
+                            _ => read_value::stand_in(&masked, &substitutions, substitution)?,
                         };
                         let judged = display::entered::judged(&masked, substitution, value);
                         (value.to_owned(), judged, false)
@@ -471,6 +472,9 @@ pub(super) mod listed_files;
 
 #[path = "chain_literals_process_id.rs"]
 mod process_id;
+
+#[path = "chain_literals_read_value.rs"]
+mod read_value;
 
 #[path = "chain_literals_temp_cd.rs"]
 pub(crate) mod temp_cd;

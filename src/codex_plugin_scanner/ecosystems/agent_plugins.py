@@ -34,7 +34,7 @@ def _read_manifest(root: Path, path: Path) -> dict[str, object] | None:
 def portable_skill_files(root: Path) -> tuple[tuple[Path, ...], bool]:
     """Identify the bounded set of fixed-location skill components and unsafe siblings."""
     skills_dir = root / "skills"
-    files, unsafe_entries = resolve_skill_files(root, skills_dir)
+    files, unsafe_entries = resolve_skill_files(root, skills_dir, portable=True)
     portable_files = (path for path in files if path.parent.parent == skills_dir and not path.is_symlink())
     return tuple(islice(portable_files, _MAX_PORTABLE_SKILLS)), unsafe_entries
 
