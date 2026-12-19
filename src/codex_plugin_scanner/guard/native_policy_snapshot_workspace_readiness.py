@@ -219,7 +219,9 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         with publisher._condition:
             return candidate in publisher._pending_workspace_paths
 
-    def current_covered_workspace_binding(self, workspace: Path) -> dict[str, object] | None:
+    def current_covered_workspace_binding(
+        self, workspace: Path, *, include_proof: bool = False
+    ) -> dict[str, object] | None:
         """Read the current ACK using only the publisher's established coverage."""
 
         publisher = cast("NativePolicySnapshotPublisher", self)
@@ -231,7 +233,7 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
                 readiness = _readiness_or_last_proven(publisher, candidate, None)
                 if not publisher._covered_by_ack_locked(candidate, readiness):
                     return None
-            return publisher.current_snapshot_binding()
+            return publisher.current_snapshot_binding(readiness_workspace=candidate if include_proof else None)
 
     def workspace_admissible_without_overlay(self, workspace: Path | None, *, deadline: float | None = None) -> bool:
         """True when the ACKed snapshot already holds this pending workspace's policy.

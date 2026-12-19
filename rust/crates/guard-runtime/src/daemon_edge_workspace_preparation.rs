@@ -5,34 +5,11 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+use crate::hook_workspace_convergence::{
+    self, Convergence, Preparation, Step, MAX_PUBLICATION_WAIT,
+};
+
 pub(super) const VERSION: u64 = 2;
-const NUDGE_INTERVAL: Duration = Duration::from_millis(500);
-const MAX_PUBLICATION_WAIT: Duration = Duration::from_secs(25);
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Preparation {
-    acknowledged: bool,
-    covered_by_ack: bool,
-    overlay_pending: bool,
-}
-
-impl Preparation {
-    fn ready(&self) -> bool {
-        self.acknowledged && (self.covered_by_ack || !self.overlay_pending)
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Convergence {
-    closed: bool,
-    can_wait: bool,
-    can_nudge: bool,
-    last_error: Option<String>,
-    resident_failure_streak: u64,
-    remaining_ms: u64,
-}
 
 /// The current publisher's receipt for one workspace. Its scope is one
 /// convergence, so the daemon keeps no second pending-workspace registry.
@@ -193,28 +170,24 @@ fn drive(
             action = "begin";
             json!({"action": action})
         } else {
-            if facts.ready() && (allow_late_ready || !remaining.is_zero()) {
-                return Outcome::Ready;
+            match hook_workspace_convergence::select(
+                &facts,
+                &progress,
+                remaining,
+                action == "begin",
+                allow_late_ready,
+            ) {
+                Step::Ready => return Outcome::Ready,
+                Step::Refuse => return Outcome::Refused(progress),
+                Step::Wait { wait_ms } => {
+                    action = "wait";
+                    json!({"action": action, "wait_ms": wait_ms})
+                }
+                Step::Retry { wait_ms } => {
+                    action = "retry";
+                    json!({"action": action, "wait_ms": wait_ms})
+                }
             }
-            if remaining.is_zero()
-                || !progress.can_wait
-                || !crate::hook_policy_admission_op::waits_for_ack(
-                    progress.last_error.as_deref(),
-                    progress.resident_failure_streak,
-                )
-            {
-                return Outcome::Refused(progress);
-            }
-            let wait = if progress.can_nudge {
-                remaining.min(NUDGE_INTERVAL)
-            } else {
-                remaining
-            };
-            if wait.as_millis() == 0 {
-                return Outcome::Refused(progress);
-            }
-            action = if action == "begin" { "wait" } else { "retry" };
-            json!({"action": action, "wait_ms": u64::try_from(wait.as_millis()).unwrap_or_default()})
         };
         let Some(next) = call(step, remaining, registration.as_ref()) else {
             return Outcome::Unanswered;

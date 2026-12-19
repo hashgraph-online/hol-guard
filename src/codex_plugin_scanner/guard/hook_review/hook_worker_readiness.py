@@ -11,6 +11,7 @@ from ..mdm.runtime_request import runtime_answer
 from ..native_execution import _resident_request
 from ..native_policy_snapshot_resident_recovery import RESIDENT_NUDGE_MIN_INTERVAL_SECONDS
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
+from .hook_workspace_convergence import converge_direct_workspace
 
 if TYPE_CHECKING:
     from .hook_worker import HookWorker
@@ -243,6 +244,27 @@ def prepare_workspace_policy(
 ) -> dict[str, object] | None:
     """Prepare an ACKed workspace policy for direct Python callers."""
 
+    from . import hook_worker as owner
+
+    guard_home = getattr(worker.policy_snapshot_publisher, "guard_home", None)
+    if worker._publish_native_policy and isinstance(guard_home, Path):
+        readiness_deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
+        if deadline is not None:
+            readiness_deadline = min(readiness_deadline, deadline)
+        ready = converge_direct_workspace(
+            guard_home,
+            readiness_deadline,
+            lambda step: workspace_readiness_step(
+                worker, workspace, step, deadline=readiness_deadline, include_proof=for_readiness, allow_late_ready=True
+            ),
+        )
+        if ready is not None:
+            if not ready:
+                return None
+            return observed_workspace_policy_binding(
+                worker.policy_snapshot_publisher, workspace, include_proof=for_readiness
+            )
+
     covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
     if not covered and _overlay_pending(worker, workspace):
         return None
@@ -357,7 +379,9 @@ def workspace_readiness_step(
     return response
 
 
-def observed_workspace_policy_binding(publisher: object, workspace: Path | None) -> dict[str, object] | None:
+def observed_workspace_policy_binding(
+    publisher: object, workspace: Path | None, *, include_proof: bool = False
+) -> dict[str, object] | None:
     """Re-read current ACK coverage without registering or waiting."""
 
     if workspace is None:
@@ -365,7 +389,8 @@ def observed_workspace_policy_binding(publisher: object, workspace: Path | None)
         binding = current_binding() if callable(current_binding) else None
     else:
         current_binding = getattr(publisher, "current_covered_workspace_binding", None)
-        binding = current_binding(workspace) if callable(current_binding) else None
+        kwargs = {"include_proof": True} if include_proof else {}
+        binding = current_binding(workspace, **kwargs) if callable(current_binding) else None
     return binding if isinstance(binding, dict) else None
 
 

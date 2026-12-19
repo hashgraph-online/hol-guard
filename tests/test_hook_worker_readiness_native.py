@@ -3,6 +3,39 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from codex_plugin_scanner.guard.hook_review import hook_worker_readiness as readiness
+from codex_plugin_scanner.guard.hook_review import hook_workspace_convergence as convergence
+
+
+def test_direct_workspace_rechecks_the_covered_binding_after_native_readiness(tmp_path: Path, monkeypatch) -> None:
+    publisher = SimpleNamespace(
+        guard_home=tmp_path / "guard-home",
+        current_covered_workspace_binding=Mock(return_value=None),
+    )
+    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    observation = {"workspace_preparation": {"acknowledged": True, "covered_by_ack": True, "overlay_pending": False}}
+    step = Mock(return_value=observation)
+    monkeypatch.setattr(readiness, "workspace_readiness_step", step)
+    monkeypatch.setattr(
+        convergence,
+        "native_runtime_status",
+        lambda **_: SimpleNamespace(capabilities=SimpleNamespace(features=(convergence._FEATURE,))),
+    )
+    actions = iter([{"action": "wait", "wait_ms": 10}, {"action": "ready"}])
+
+    def native_plan(**kwargs: object) -> dict[str, object]:
+        request = kwargs["request"]
+        assert isinstance(request, dict)
+        return {
+            "schema": "guard-hook-policy-admission-result.v1",
+            "result": {"request_id": request["request_id"], "workspace_step": next(actions)},
+        }
+
+    monkeypatch.setattr(convergence, "_resident_request", native_plan)
+    monkeypatch.setattr(readiness, "_wait_for_workspace_publication", Mock(side_effect=AssertionError))
+
+    assert readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic()) is None
+    assert [call.args[2] for call in step.call_args_list] == [{"action": "begin"}, {"action": "wait", "wait_ms": 10}]
+    publisher.current_covered_workspace_binding.assert_called_once_with(tmp_path)
 
 
 def test_native_admission_posture_is_transported_to_rust(monkeypatch, tmp_path: Path) -> None:

@@ -1076,6 +1076,7 @@ mod hook_review_pause_effect_op;
 mod hook_review_pause_op;
 mod hook_review_reuse_completion;
 mod hook_worker_route;
+mod hook_workspace_convergence;
 mod insights_share_payload;
 mod installation_continuity;
 mod integrations_providers_cli;
