@@ -113,12 +113,15 @@ fn walk(source: &mut dyn Source, wanted: &[&str]) -> Option<Vec<bool>> {
             return Some(found);
         }
         // A pax `size` record replaces the size field of the entry that follows.
+        // GNU tar otherwise ignores that field for a hard link, a symlink, a
+        // directory, a device or a fifo, and reads the next header at once.
+        let kind = header[156];
         let size = match next_size.take() {
             Some(size) => size,
+            None if !carries_payload(kind) => 0,
             None => octal(&header[124..136])?,
         };
         let padded = size.checked_add(BLOCK as u64 - 1)? / BLOCK as u64 * BLOCK as u64;
-        let kind = header[156];
         match kind {
             b'L' | b'x' => {
                 if size > MAX_NAME_BYTES {
@@ -159,6 +162,12 @@ fn walk(source: &mut dyn Source, wanted: &[&str]) -> Option<Vec<bool>> {
         source.skip(padded)?;
     }
     None
+}
+
+/// Whether tar stores a payload after this header. A hard link, symlink,
+/// directory, device or fifo carries none, whatever its size field says.
+fn carries_payload(kind: u8) -> bool {
+    !matches!(kind, b'1' | b'2' | b'3' | b'4' | b'5' | b'6')
 }
 
 fn header_name(header: &[u8; BLOCK]) -> Option<String> {

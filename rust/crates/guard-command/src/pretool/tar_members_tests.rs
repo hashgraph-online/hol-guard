@@ -83,6 +83,22 @@ fn a_link_a_missing_member_or_an_unread_archive_is_not_proven() {
 }
 
 #[test]
+fn a_size_tar_ignores_does_not_hide_the_next_header() {
+    for kind in [b'1', b'2', b'5'] {
+        let mut packed = archive(&[
+            ("a", b"PUBLIC\n", b'0'),
+            ("x", b"", kind),
+            ("a/secret", b"SECRET\n", b'0'),
+        ]);
+        // The size field says 1024, and no payload follows. tar reads the next
+        // header at once, so `a/secret` is still stored below `a`.
+        let link = 1024;
+        packed[link + 124..link + 135].copy_from_slice(b"00000002000");
+        assert!(!holds_only_files(&packed, &["a"]), "{kind}");
+    }
+}
+
+#[test]
 fn a_gnu_header_is_not_read_as_a_posix_prefix() {
     let mut packed = archive(&[("pkg", b"PUBLIC\n", b'0'), ("pkg/.env", b"SECRET\n", b'0')]);
     // GNU magic is `ustar  \0`. Offset 345 is an access time, and reading it
