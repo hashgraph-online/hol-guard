@@ -99,6 +99,17 @@ fn a_size_tar_ignores_does_not_hide_the_next_header() {
 }
 
 #[test]
+fn a_posix_prefix_counts_when_the_version_is_not_00() {
+    let mut packed = archive(&[("pkg", b"PUBLIC\n", b'0'), (".env", b"SECRET\n", b'0')]);
+    // The second header stores `.env` under prefix `pkg` and version `01`.
+    // tar reads that name as `pkg/.env`.
+    let second = 1024;
+    packed[second + 263..second + 265].copy_from_slice(b"01");
+    packed[second + 345..second + 348].copy_from_slice(b"pkg");
+    assert!(!holds_only_files(&packed, &["pkg"]));
+}
+
+#[test]
 fn a_gnu_header_is_not_read_as_a_posix_prefix() {
     let mut packed = archive(&[("pkg", b"PUBLIC\n", b'0'), ("pkg/.env", b"SECRET\n", b'0')]);
     // GNU magic is `ustar  \0`. Offset 345 is an access time, and reading it

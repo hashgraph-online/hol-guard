@@ -129,17 +129,21 @@ fn zstd_arguments<'a>(arguments: &'a [String], operands: &mut Vec<&'a str>) -> b
     true
 }
 
+/// Variables that add options to gzip, bzip2 or xz. Tar's own variables do
+/// not change what those programs open.
+pub(super) const STEERING_VARIABLES: [&str; 5] = ["GZIP", "BZIP", "BZIP2", "XZ_OPT", "XZ_DEFAULTS"];
+
 /// Whether neither the session nor this command adds options a decompressor
 /// reads from its environment.
 pub(super) fn environment_clear(
     segment: &crate::CommandSegmentV1,
     context: super::PathContext<'_>,
 ) -> bool {
-    context.psql_environment.tar_options_unset
-        && !segment.environment_names.iter().any(|name| {
-            super::archive_listing::tar_listing::STEERING_VARIABLES
-                .contains(&name.to_ascii_uppercase().as_str())
-        })
+    context.psql_environment.decompressor_options_unset
+        && !segment
+            .environment_names
+            .iter()
+            .any(|name| STEERING_VARIABLES.contains(&name.to_ascii_uppercase().as_str()))
 }
 
 /// Whether this name is one of the fixed decompress-to-stdout viewers, or a

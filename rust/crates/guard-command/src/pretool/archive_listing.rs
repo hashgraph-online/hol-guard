@@ -181,11 +181,16 @@ fn archive_operands(operands: &[String], context: super::PathContext<'_>) -> boo
             .all(|member| !member.is_empty() && !member.contains(EXPANDING))
         && !archive.contains(['{', '}'])
         && wildcard_below_directory
+        // The read proof trims a name, while unzip opens the word as spelled.
+        && archive.trim() == archive
         && archive_names(archive, context).is_some_and(|names| {
             names.iter().all(|name| {
-                RETRY_SUFFIXES.iter().all(|suffix| {
-                    safe_reads::command_read_target(&format!("{name}{suffix}"), context, false)
-                })
+                name.trim() == name
+                    && RETRY_SUFFIXES.iter().all(|suffix| {
+                        let spelled = format!("{name}{suffix}");
+                        spelled.trim() == spelled
+                            && safe_reads::command_read_target(&spelled, context, false)
+                    })
             })
         })
 }

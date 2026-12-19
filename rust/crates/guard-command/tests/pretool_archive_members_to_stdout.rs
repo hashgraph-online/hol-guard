@@ -129,6 +129,31 @@ fn action_with_names(home: &Path, command: &str, names: &[&str]) -> String {
     format!("{} {}", result.minimum_action, result.reason_code)
 }
 
+fn reason_with_names(home: &Path, command: &str, names: &[&str]) -> String {
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: "/usr/bin:/bin".to_owned(),
+        environment_digest: "0".repeat(64),
+        environment_names: names.iter().map(|name| (*name).to_owned()).collect(),
+        home: Some(home.to_str().unwrap().to_owned()),
+        ..Default::default()
+    };
+    let cwd = home.join("project");
+    evaluate_pre_tool_envelope_with_execution_context(
+        "claude-code",
+        "PreToolUse",
+        &json!({"tool_name": "bash", "tool_input": {"command": command}}),
+        None,
+        None,
+        PathContext {
+            home_dir: home.to_str(),
+            cwd: cwd.to_str(),
+            ..PathContext::default()
+        },
+        Some(&environment),
+    )
+    .reason
+}
+
 #[test]
 fn a_decompressor_variable_keeps_the_review() {
     let (_root, home) = home();
@@ -169,14 +194,36 @@ fn a_decompressor_variable_keeps_the_review() {
         );
     }
     // The same reads proceed when the session sets none of those variables.
-    for command in [
-        "xz -dc ../downloads/run.log.xz",
-        "cat ../downloads/run.log.xz | xz -dc",
-        "gzip -dc ../downloads/run.log.gz",
+    // Tar's own variables do not steer a decompressor.
+    for (command, names) in [
+        ("xz -dc ../downloads/run.log.xz", &["PATH", "HOME"][..]),
+        (
+            "cat ../downloads/run.log.xz | xz -dc",
+            &["PATH", "HOME"][..],
+        ),
+        ("gzip -dc ../downloads/run.log.gz", &["PATH", "HOME"][..]),
+        (
+            "gzip -dc ../downloads/run.log.gz",
+            &["PATH", "HOME", "TAR_OPTIONS"][..],
+        ),
+        (
+            "gzip -dc ../downloads/run.log.gz",
+            &["PATH", "HOME", "TAPE"][..],
+        ),
     ] {
-        let decided = action_with_names(&home, command, &["PATH", "HOME"]);
-        assert!(decided.starts_with("allow"), "{command}: {decided}");
+        let decided = action_with_names(&home, command, names);
+        assert!(
+            decided.starts_with("allow"),
+            "{command} {names:?}: {decided}"
+        );
     }
+    let reason = reason_with_names(
+        &home,
+        "printf x | xz -dc; rm -rf ../outside",
+        &["PATH", "HOME", "XZ_OPT"],
+    );
+    assert!(reason.contains("xz"), "{reason}");
+    assert!(reason.contains("rm"), "{reason}");
 }
 
 #[test]
@@ -234,6 +281,7 @@ fn an_extraction_that_writes_or_reads_a_secret_keeps_its_review() {
         "tar -xOf ../downloads/app.tar",
         "tar -xOf ../downloads/app.tar '*.txt'",
         "unzip -p ../downloads/app.zip",
+        "unzip -p 'dist/app.zip ' docs/notes.txt",
         // A second mode beside the extraction.
         "tar -txOf ../downloads/app.tar package/README.md",
         "tar -xOf ../downloads/app.tar --list package/README.md",

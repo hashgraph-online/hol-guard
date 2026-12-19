@@ -172,9 +172,9 @@ fn carries_payload(kind: u8) -> bool {
 
 fn header_name(header: &[u8; BLOCK]) -> Option<String> {
     let name = text(until_nul(&header[0..100]))?;
-    // POSIX magic is `ustar\0` and version `00`. GNU magic is `ustar  \0`,
-    // and offset 345 is then an access time rather than a path prefix.
-    let prefix = if &header[257..265] == b"ustar\x0000" {
+    // POSIX magic is `ustar\0`, whatever the version bytes say. GNU magic is
+    // `ustar  \0`, and offset 345 is then an access time rather than a prefix.
+    let prefix = if &header[257..263] == b"ustar\0" {
         text(until_nul(&header[345..500]))?
     } else {
         ""

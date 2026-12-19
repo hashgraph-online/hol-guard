@@ -48,6 +48,7 @@ pub(super) fn psql_environment(
             }),
         routing_unset: unset(&PSQL_ROUTING_VARIABLES),
         tar_options_unset: unset(&super::archive_listing::tar_listing::STEERING_VARIABLES),
+        decompressor_options_unset: unset(&super::decompress_reads::STEERING_VARIABLES),
     }
 }
 
