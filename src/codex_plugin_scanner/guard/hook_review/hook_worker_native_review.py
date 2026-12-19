@@ -60,6 +60,20 @@ class NativePolicyBindingRefreshError(RuntimeError):
         self.recording_only = recording_only is True
 
 
+def _refresh_binding_mode(decision: Mapping[str, object] | None, failure_code: str) -> str | None:
+    if decision is None or decision.get("decision") != "refresh":
+        return None
+    if "replacement_mode" not in decision:
+        # An older resident can still ask to refresh without a mode field.
+        return "any_acknowledged" if failure_code == SNAPSHOT_NOT_CURRENT_ERROR else "enforce"
+    mode = decision["replacement_mode"]
+    return mode if isinstance(mode, str) and mode in ("any_acknowledged", "enforce") else None
+
+
+def _accepts_refreshed_binding(snapshot: Mapping[str, object] | None, mode: str) -> bool:
+    return snapshot is not None and (mode == "any_acknowledged" or snapshot.get("mode") == "enforce")
+
+
 def superseded_post_tool_snapshot(
     worker: _HookWorkerNativeHost,
     policy_snapshot: Mapping[str, object] | None,
@@ -107,7 +121,8 @@ def superseded_post_tool_snapshot(
             generation=generation,
             deadline=deadline,
         )
-        if decision is None or decision.get("decision") != "refresh":
+        replacement_mode = _refresh_binding_mode(decision, SNAPSHOT_NOT_CURRENT_ERROR)
+        if replacement_mode is None:
             return None
         if time.monotonic() >= deadline:
             return None
@@ -121,7 +136,9 @@ def superseded_post_tool_snapshot(
     finally:
         record_native_resident_client_failure_code(SNAPSHOT_NOT_CURRENT_ERROR)
         record_native_resident_client_failure_hold_key(hold_key)
-    return refreshed if refreshed is not None and time.monotonic() < deadline else None
+    if _accepts_refreshed_binding(refreshed, replacement_mode) and time.monotonic() < deadline:
+        return refreshed
+    return None
 
 
 def review_native_edge(
@@ -240,16 +257,14 @@ def review_native_edge(
                     generation=error.generation,
                     deadline=deadline,
                 )
-                if decision is not None and decision.get("decision") == "refresh" and deadline is not None:
+                replacement_mode = _refresh_binding_mode(decision, error.code)
+                if replacement_mode is not None and deadline is not None:
                     publisher = getattr(worker, "policy_snapshot_publisher", None)
                     request_refresh = getattr(publisher, "request_control_binding_refresh", None)
                     if callable(request_refresh) and time.monotonic() < deadline:
                         request_refresh(error.generation, deadline=deadline)
                         snapshot = worker._native_policy_snapshot(workspace, deadline=deadline)
-                        refreshed = snapshot is not None and (
-                            error.code == SNAPSHOT_NOT_CURRENT_ERROR or snapshot.get("mode") == "enforce"
-                        )
-                        if refreshed and time.monotonic() < deadline:
+                        if _accepts_refreshed_binding(snapshot, replacement_mode) and time.monotonic() < deadline:
                             refreshed_once = True
                             continue
                 response = _record_unavailable_native(

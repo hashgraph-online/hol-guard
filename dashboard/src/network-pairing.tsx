@@ -44,7 +44,10 @@ export function readNetworkJoinRequest(text: string): AgentNetworkJoinRequest | 
   }
 }
 
-function NetworkRelayConnect({ onConnected }: { onConnected?: (address: string) => void }) {
+function NetworkRelayConnect({ onConnected, onPending }: {
+  onConnected?: (address: string) => void;
+  onPending?: (pending: boolean) => void;
+}) {
   const id = useId();
   const [code, setCode] = useState("");
   const [pending, setPending] = useState(false);
@@ -55,6 +58,7 @@ function NetworkRelayConnect({ onConnected }: { onConnected?: (address: string) 
     if (!valid || pending) return;
     const submitted = code.trim();
     setPending(true);
+    onPending?.(true);
     setCode("");
     setResult(undefined);
     try {
@@ -68,6 +72,7 @@ function NetworkRelayConnect({ onConnected }: { onConnected?: (address: string) 
       setResult({ text: "Guard couldn’t connect to the relay. Check your connection and get a fresh pairing code, or continue manually.", failed: true });
     } finally {
       setPending(false);
+      onPending?.(false);
     }
   }
 
@@ -107,6 +112,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
 }) {
   const [request, setRequest] = useState<AgentNetworkJoinRequest | null>(null);
   const [connectedAddress, setConnectedAddress] = useState<string>();
+  const [connecting, setConnecting] = useState(false);
   const [inviteText, setInviteText] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState<"request" | "check" | "join" | null>(null);
@@ -117,13 +123,16 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
     setProfilePending(saving);
     if (saving) setConfirmed(false);
   }, []);
-  const busy = !!pending || profilePending;
+  const busy = !!pending || profilePending || connecting;
   const [error, setError] = useState("");
   const invite = inviteText ? readInvite(inviteText) : null;
   const expiresAt = invite ? Date.parse(invite.expires_at) : NaN;
   const expired = useExpired(expiresAt);
   const [hasInvite, setHasInvite] = useState(false);
-  const relayAddress = connectedAddress ?? request?.relay_uaid;
+  const relayAddress = request?.relay_uaid ?? connectedAddress;
+  const requestHint = request && relayAddress && !request.relay_uaid
+    ? "Your join request changed. Share the updated request privately and compare the new code with the owner."
+    : "Send your request privately to the owner. Open their reply here, on this device.";
 
   async function checkInvite() {
     if (!request || !relayAddress || busy || inviteText) return;
@@ -153,7 +162,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
     setError("");
     try {
       const reply = await createAgentNetworkJoinRequest();
-      setRequest({ key_package: reply.key_package, relay_uaid: reply.relay_uaid });
+      setRequest({ key_package: reply.key_package, relay_uaid: reply.relay_uaid ?? connectedAddress });
     } catch {
       setError("Guard could not create a join request. Try again.");
     } finally {
@@ -187,15 +196,16 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
     <div className="mt-6 space-y-5">
       {!hasInvite && !received && <section aria-labelledby="network-request-title">
         <h3 id="network-request-title" className={labelClass}>{request ? "Waiting for the owner" : "Ask the owner for an invite for this device"}</h3>
-        <p className="my-2 text-sm text-slate-700">Send your request privately to the owner. Open their reply here, on this device.</p>
+        <p role="status" className="my-2 text-sm text-slate-700">{requestHint}</p>
         {request
-          ? <CopyValue id="network-join-request" label="Join request"
+          ? <CopyValue key={relayAddress} id="network-join-request" label="Join request"
               value={relayAddress ? JSON.stringify({ key_package: request.key_package, relay_uaid: relayAddress }) : request.key_package} />
-          : <ActionButton variant="outline" disabled={pending !== null} onClick={() => void requestInvite()}>
+          : <ActionButton variant="outline" disabled={busy} onClick={() => void requestInvite()}>
             {pending === "request" ? "Creating request…" : "Create join request"}
           </ActionButton>}
         {request && !invite && <RequestCheck request={{ key_package: request.key_package, relay_uaid: relayAddress }} />}
-        {!busy && !invite && !relayAddress && <NetworkRelayConnect onConnected={setConnectedAddress} />}
+        {!pending && !profilePending && !invite && !relayAddress &&
+          <NetworkRelayConnect onConnected={setConnectedAddress} onPending={setConnecting} />}
         {request && relayAddress ? (
           <details className="mt-4 text-sm text-brand-dark">
             <summary className="cursor-pointer font-medium">Share a manual join request</summary>
@@ -203,7 +213,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
             {!invite && <RequestCheck request={{ key_package: request.key_package }} />}
           </details>
         ) : null}
-        {!request && <ActionButton variant="quiet" disabled={!!pending} onClick={() => setHasInvite(true)}>I already have an invite</ActionButton>}
+        {!request && <ActionButton variant="quiet" disabled={busy} onClick={() => setHasInvite(true)}>I already have an invite</ActionButton>}
       </section>}
       {(request || hasInvite) && <section className="border-t border-brand-dark/15 pt-5" aria-label="Check the owner’s invite">
         {request && relayAddress && !inviteText && <div className="mb-4">
