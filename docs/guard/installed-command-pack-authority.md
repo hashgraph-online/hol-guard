@@ -56,9 +56,11 @@ such as new rules or permissions for a command extension, without touching the
 compiler. Keeping the active packs then left existing installs on the previous
 release's data until some later release changed the engine, while a fresh
 install got the new data at once. Packs prepared from a remote publication stay
-active, as do packs from this same release. A release the protected floor
-refuses, such as an older or reused version, leaves the active packs in place
-instead of failing every startup.
+active, as do packs from this same release. A committed subset keeps the root
+it was cut from, so a subset of remote packs stays too. A release the protected
+floor refuses, such as an older or reused version, leaves the active packs in
+place instead of failing every startup. A runtime that cannot answer is not a
+refusal: startup records the failure and retries.
 
 Fresh enrollment and successful legacy migration write a separate scoped
 credential-store enrollment stamp before writing/readback of the floor. Retained

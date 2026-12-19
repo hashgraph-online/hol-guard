@@ -59,7 +59,15 @@ def release_replaces_active(store, previous, installed) -> bool:
     from ..native_command_control_authority_store import _key
 
     captured, floor = lifecycle_store.inspect(store)
-    if not isinstance(floor.get("installed"), dict) or floor["installed"].get("source") != previous.source_sha:
+    released = floor.get("installed")
+    # A committed subset keeps the root it was cut from, so the root, not the
+    # profile, shows whether the packs came from that installed release or
+    # from a remote publication of the same source.
+    if (
+        not isinstance(released, dict)
+        or released.get("source") != previous.source_sha
+        or released.get("root") != record.get("root_digest")
+    ):
         return False
     try:
         lifecycle.invoke(

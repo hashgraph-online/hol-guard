@@ -240,13 +240,16 @@ impl Ctx<'_> {
             // packs came from the floor's last installed release and this
             // release differs from it: a release that changed only extension
             // data must still replace them. Packs from a remote publication,
-            // or from this release, stay.
+            // or from this release, stay. A committed subset keeps the root
+            // it was cut from, so the root, not the profile, shows whether a
+            // subset came from that installed release or a remote one.
             (
                 previous["engine"] == installed["engine"]
                     && (previous["authority_profile"] == "remote"
                         || previous["authority_profile"].is_null()
                         || previous["source_sha"] == installed["source"]
-                        || previous["source_sha"] != released["installed"]["source"]),
+                        || previous["source_sha"] != released["installed"]["source"]
+                        || previous["root_digest"] != released["installed"]["root"]),
                 "previous activation already uses the installed release",
             ),
             (

@@ -23,14 +23,17 @@ OLD = "a" * 40
 NEW = "b" * 40
 
 
-def _previous(*, engine=ENGINE, source=OLD, profile="installed"):
-    record = {} if profile is None else {"authority_profile": profile}
+OLD_ROOT = "d" * 64
+
+
+def _previous(*, engine=ENGINE, source=OLD, profile="installed", root=OLD_ROOT):
+    record = {"root_digest": root} if profile is None else {"authority_profile": profile, "root_digest": root}
     return SimpleNamespace(engine=engine, source_sha=source, record=lambda: record)
 
 
 @pytest.fixture
 def floor(monkeypatch):
-    state = {"installed": {"source": OLD}, "refuse": False, "unavailable": False, "transitions": []}
+    state = {"installed": {"source": OLD, "root": OLD_ROOT}, "refuse": False, "unavailable": False, "transitions": []}
     monkeypatch.setattr(installed_upgrade.lifecycle_store, "inspect", lambda store: ("sealed-floor", state))
     monkeypatch.setattr(native_command_control_authority_store, "_key", lambda store: b"\0" * 32)
     monkeypatch.setattr(installed_upgrade.lifecycle, "installed_identity", lambda bundle: {"source": bundle.source_sha})
@@ -77,7 +80,7 @@ def test_same_engine_keeps_packs_this_release_does_not_supersede(floor, previous
 
 
 def test_same_engine_keeps_packs_from_a_source_the_floor_did_not_install(floor):
-    floor["installed"] = {"source": "c" * 40}
+    floor["installed"] = {"source": "c" * 40, "root": OLD_ROOT}
     assert not installed_upgrade.release_replaces_active(object(), _previous(), INSTALLED)
 
 
@@ -91,3 +94,12 @@ def test_an_unanswered_transition_reaches_the_startup_retry(floor):
     floor["unavailable"] = True
     with pytest.raises(installed_upgrade.lifecycle.NativePackLifecycleUnavailableError):
         installed_upgrade.release_replaces_active(object(), _previous(), INSTALLED)
+
+
+def test_same_engine_keeps_a_subset_cut_from_a_remote_publication_of_that_source(floor):
+    # Saving an unchanged selection re-seals remote packs as a committed
+    # subset; the remote root it keeps tells it apart from the installed one.
+    assert not installed_upgrade.release_replaces_active(
+        object(), _previous(profile="committed-subset", root="f" * 64), INSTALLED
+    )
+    assert floor["transitions"] == []
