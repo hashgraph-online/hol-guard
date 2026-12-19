@@ -28,7 +28,7 @@
 //! misses its value, a `gh pr` read falls back to the current branch, and a
 //! range ends at `HEAD`: each is still a read of the same kind.
 
-use super::display::compared::counted::prints_count;
+use super::display::compared::counted::{plain_rev_list, prints_count};
 use super::{git_value, ShellCommandSubstitution};
 
 /// Stand-in for a branch name or a commit hash.
@@ -139,10 +139,10 @@ fn valued(words: &[&str]) -> bool {
 /// Whether `body` prints one count. An `awk` program that prints a count for
 /// each line can print several, and unquoted each becomes a word of its own:
 /// `head -n $(awk …) README.md` would read a file named by the second, and
-/// `git rev-list --left-right --count` prints two.
+/// a `git rev-list --count` with another option may print two.
 fn one_count(body: &str, quoted: bool) -> bool {
     let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
-    prints_count(body) && (quoted || !(compact.contains("int($") || body.contains("--left-right")))
+    prints_count(body) && (quoted || (!compact.contains("int($") && plain_rev_list(body)))
 }
 
 fn git(words: &[&str], place: &Place, body: &str) -> Option<&'static str> {

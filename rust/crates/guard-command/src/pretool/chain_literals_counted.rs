@@ -105,6 +105,20 @@ const REDIRECT: &str = "<\0";
 /// into file names. A stage before the last may drop its errors with
 /// `2>/dev/null` or pass them on with `2>&1`: the last stage still prints
 /// the value, and only its own output.
+/// Whether a `git rev-list` count in `body` takes no option but `--count`.
+/// `--left-right`, `--cherry-mark` and the like print a count per side, in
+/// any quoting the shell removes.
+pub(in super::super::super) fn plain_rev_list(body: &str) -> bool {
+    stages(body)
+        .and_then(|stages| stages.into_iter().last())
+        .is_some_and(|stage| match stage.as_slice() {
+            [git, rev_list, rest @ ..] if git == "git" && rev_list == "rev-list" => rest
+                .iter()
+                .all(|word| !word.starts_with('-') || word == "--count"),
+            _ => true,
+        })
+}
+
 fn stages(body: &str) -> Option<Vec<Vec<String>>> {
     if body.contains('\0') {
         return None;
