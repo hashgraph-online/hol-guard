@@ -91,7 +91,8 @@ impl InputSite {
             || (self.list_only
                 && !self.piped
                 && !out
-                    .split(|value: char| value.is_whitespace() || value == ';')
+                    // Split on any operator too: `ls|while`, `true&&until`.
+                    .split(|value: char| !value.is_ascii_alphanumeric())
                     .any(|word| COMPOUND_WORDS.contains(&word)))
     }
 }
@@ -115,8 +116,7 @@ fn remove_null(chars: &[char], start: usize, out: &mut String, site: &InputSite)
     let target: String = chars[index..index + length].iter().collect();
     let number = descriptor(out);
     // A later here-document or here-string feeds the command after all.
-    let rest: String = chars[index + length..].iter().collect();
-    if rest.contains("<<")
+    if later_heredoc(&chars[index + length..])
         || !matches!(
             target.as_str(),
             "/dev/null" | "'/dev/null'" | "\"/dev/null\""
@@ -147,6 +147,19 @@ fn descriptor(out: &str) -> Option<&str> {
             && !escaped(&before, before.len() - 1)
     });
     (start < out.len() && separated).then_some(&out[start..])
+}
+
+/// Whether `<<` appears in `rest` outside quotes.
+fn later_heredoc(rest: &[char]) -> bool {
+    let (mut single, mut double) = (false, false);
+    rest.iter().enumerate().any(|(at, value)| {
+        match value {
+            '\'' if !double && (single || !escaped(rest, at)) => single = !single,
+            '"' if !single && !escaped(rest, at) => double = !double,
+            _ => {}
+        }
+        !single && !double && *value == '<' && rest.get(at + 1) == Some(&'<')
+    })
 }
 
 /// `;`, a newline, or either half of `&&` or `||`.
