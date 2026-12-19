@@ -15,6 +15,8 @@ pub(super) mod du_quiet;
 mod glob_matches;
 #[path = "listing_leaf_glob.rs"]
 mod leaf_glob;
+#[path = "listing_shared_root_glob.rs"]
+mod shared_root_glob;
 pub(super) use leaf_glob::{leaf_glob_operand, matched_leaf_glob_operand};
 #[path = "listing_words.rs"]
 mod words;
@@ -128,6 +130,7 @@ pub(super) fn safe_listing_segment(
                         && glob_matches::lists_like_its_matches(argument, arguments, context))
                     || (!recursive
                         && search::safe_literal_bracket_listing_target(argument, context))
+                    || shared_root_glob::link_free_shared_root_glob(argument, arguments, context)
             }
         };
         if !allowed || !search::listable_spelling(argument, context, recursive, kinds.is_some()) {
