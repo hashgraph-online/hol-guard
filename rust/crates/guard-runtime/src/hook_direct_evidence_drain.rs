@@ -24,6 +24,7 @@ mod consumer;
 #[cfg(any(unix, windows))]
 pub(crate) use consumer::start_native_consumer;
 pub(crate) use consumer::NativeEvidenceConsumer;
+use consumer::{AttemptError, ConsumerReply};
 
 const DEFAULT_DRAIN_RECORDS: usize = 256;
 const MAX_BATCH_MS: u64 = 2_000;
@@ -239,7 +240,7 @@ pub(crate) fn commit_page(
             };
             return queue.consumer.request(store, &accepted, batch, deadline);
         }
-        // With no managed publication, preserve the sealed legacy drain below.
+        // A legacy writer needs an exact generation before sealing its queue.
         if candidates.resident_generation != Some(generation) {
             return Err("direct_hook_evidence_consumer_stale".to_owned());
         }
@@ -251,16 +252,37 @@ pub(crate) fn commit_page(
     if batch.store_fatal_ack.is_some() {
         store.require_guard_home(&request.guard_home)?;
     }
-    let mut consumer = queue.consumer.exclusive_until(deadline)?;
+    let reply =
+        NativeEvidenceConsumer::settle_unmanaged(batch.wait_for_quiescence, deadline, || {
+            commit_unmanaged_page(request, store, deadline)
+        })?;
+    reply
+        .outcome
+        .into_wire_with_consumer(queue, reply.acknowledged.as_deref(), None, Some(batch))
+}
+
+fn commit_unmanaged_page(
+    request: &HookDirectEvidenceCommitRequestV1,
+    store: &crate::policy_store::PolicySnapshotStore,
+    deadline: Instant,
+) -> Result<ConsumerReply, AttemptError> {
+    let batch = &request.batch;
+    let queue = store.direct_evidence();
+    let mut consumer = queue
+        .consumer
+        .exclusive_until(deadline)
+        .map_err(AttemptError::Admission)?;
     let native = store.evidence_consumer_publication().is_some();
     if native && batch.shutdown {
-        return Err("direct_hook_evidence_native_consumer".to_owned());
+        return Err(AttemptError::Admission(
+            "direct_hook_evidence_native_consumer".to_owned(),
+        ));
     }
     let legacy_seal = if batch.consumer_candidates.is_some() {
         Some(
             store
                 .seal_legacy_evidence_for_shutdown()
-                .map_err(|error| error.code().to_owned())?,
+                .map_err(|error| AttemptError::Admission(error.code().to_owned()))?,
         )
     } else {
         None
@@ -281,7 +303,7 @@ pub(crate) fn commit_page(
     // A relay's response-to-inbox barrier settles already queued evidence
     // even if a refresh has withdrawn the publication. It shares the gate
     // with the scheduler and final flush.
-    let result = commit_while(batch.shutdown, deadline, || {
+    let mut outcome = commit_while(batch.shutdown, deadline, || {
         if legacy_seal
             .as_ref()
             .is_some_and(|seal| !store.legacy_evidence_seal_holds(seal.as_ref()))
@@ -298,30 +320,33 @@ pub(crate) fn commit_page(
         )
         .map(Some)
     })
-    .and_then(|mut outcome| {
-        outcome.legacy_quiesced = legacy_seal.as_ref().map(|seal| {
-            let observed = match drained_writer_health(store.guard_home()) {
-                DrainedWriterHealth::Observed(fatal) => {
-                    if outcome.store_fatal.is_none() {
-                        outcome.store_fatal = fatal.filter(|fatal| !fatal.is_null());
-                    }
-                    true
+    .map_err(AttemptError::Commit)?;
+    let mut writer_health_busy = false;
+    outcome.legacy_quiesced = legacy_seal.as_ref().map(|seal| {
+        writer_health_busy = match drained_writer_health(store.guard_home()) {
+            DrainedWriterHealth::Observed(fatal) => {
+                if outcome.store_fatal.is_none() {
+                    outcome.store_fatal = fatal.filter(|fatal| !fatal.is_null());
                 }
-                DrainedWriterHealth::Busy => false,
-            };
-            observed
-                && outcome.failure.is_none()
-                && outcome.store_fatal.is_none()
-                && !queue.has_unsettled_work()
-                && store.legacy_evidence_seal_holds(seal.as_ref())
-        });
-        outcome.native_totals = queue.consumer.legacy_totals();
-        outcome.into_wire_with_consumer(queue, acknowledged, None, Some(batch))
+                false
+            }
+            DrainedWriterHealth::Busy => true,
+        };
+        !writer_health_busy
+            && outcome.failure.is_none()
+            && outcome.store_fatal.is_none()
+            && !queue.has_unsettled_work()
+            && store.legacy_evidence_seal_holds(seal.as_ref())
     });
-    if result.is_ok() {
-        note_counters(Path::new(&request.guard_home), queue);
-    }
-    result
+    outcome.native_totals = queue.consumer.legacy_totals();
+    let quiesced = outcome.legacy_quiesced == Some(true);
+    note_counters(Path::new(&request.guard_home), queue);
+    Ok(ConsumerReply {
+        outcome,
+        acknowledged: acknowledged.map(str::to_owned),
+        quiesced,
+        writer_health_busy,
+    })
 }
 
 fn acknowledge<'a>(
