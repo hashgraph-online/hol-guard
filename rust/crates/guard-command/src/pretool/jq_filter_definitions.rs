@@ -17,6 +17,25 @@ use super::super::{
 };
 use super::{identifier_byte, keyword, nesting_bounded, top_level, KEYWORDS, MAX_PROGRAM};
 
+/// How many uses of a definition one filter may expand. Each use expands
+/// its arguments even where the body discards them, so the output-size limit
+/// alone does not bound the work: definitions that each pass the one before
+/// to a helper that drops it would double the steps at every level.
+const MAX_EXPANSIONS: usize = 1024;
+
+std::thread_local! {
+    static EXPANSIONS_LEFT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Spends one expansion, or reports that the filter has used them all.
+fn spend_expansion() -> Option<()> {
+    EXPANSIONS_LEFT.with(|left| {
+        let remaining = left.get().checked_sub(1)?;
+        left.set(remaining);
+        Some(())
+    })
+}
+
 /// A `def` already read: its name, its parameters, its body as written, and
 /// how many earlier definitions its body sees. An argument bound to a
 /// parameter is one too, with its text already inlined and no scope.
@@ -45,6 +64,13 @@ pub(super) fn inline_definitions(text: &str) -> Option<String> {
     if !nesting_bounded(text) {
         return None;
     }
+    EXPANSIONS_LEFT.with(|left| left.set(MAX_EXPANSIONS));
+    let inlined = inline_all(text);
+    EXPANSIONS_LEFT.with(|left| left.set(0));
+    inlined
+}
+
+fn inline_all(text: &str) -> Option<String> {
     let mut definitions: Vec<Definition<'_>> = Vec::new();
     let mut output = String::new();
     let mut rest = text;
@@ -213,6 +239,7 @@ fn substitute_word(
     let definition = definitions.iter().rev().find(|definition| {
         definition.name == word && definition.parameters.len() == arguments.len()
     })?;
+    spend_expansion()?;
     let mut bound = Vec::with_capacity(arguments.len());
     for (&name, argument) in definition.parameters.iter().zip(arguments) {
         let argument = argument.trim();

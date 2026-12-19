@@ -83,3 +83,23 @@ fn a_doubling_chain_with_parameters_is_refused() {
     chain.push_str(" a39(.)");
     assert_eq!(inline_definitions(&chain), None);
 }
+
+#[test]
+fn a_chain_that_discards_its_doubled_arguments_is_refused() {
+    // Each level hands the level before to a helper that drops it, so the
+    // program stays tiny while the expansion work doubles at every level.
+    for spelling in ["drop(a{p}) | drop(a{p})", "drop(a{p} | a{p})"] {
+        let mut chain = String::from("def drop(x): .; def a0: .;");
+        for index in 1..41 {
+            let level = spelling.replace("{p}", &(index - 1).to_string());
+            chain.push_str(&format!(" def a{index}: {level};"));
+        }
+        chain.push_str(" a40");
+        let started = std::time::Instant::now();
+        assert_eq!(inline_definitions(&chain), None, "{spelling}");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "{spelling}"
+        );
+    }
+}
