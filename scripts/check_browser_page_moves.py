@@ -235,7 +235,9 @@ _GUARD_STOPPED = -32001
 # the check approve the site and see the page reach it, as the Gauntlet browser cases do. Those
 # cases also name the server after its driver, which is how Guard knows it drives a browser.
 # Without "ask" a reviewed call is blocked with no row to approve (the safe-alternative default).
-REVIEW = 'blocked_request_mode = "ask"\n\n[risk_actions]\nmcp_dangerous_tool = "review"\n'
+# The default "prompt" mode asks for a native prompt the MCP relay cannot raise,
+# so every call would be stopped with no decision; the Gauntlet browser config sets "enforce" too.
+REVIEW = 'mode = "enforce"\nblocked_request_mode = "ask"\n\n[risk_actions]\nmcp_dangerous_tool = "review"\n'
 
 
 class Browser:
