@@ -1,5 +1,5 @@
 //! `ls -l` and `ls -d` of a pattern directly below a shared temporary root,
-//! as in `ls -lt /tmp/*.log` or `ls -d /tmp/build-*`.
+//! as in `ls -la /tmp/*.sh` or `ls -d /tmp/build-*`.
 //!
 //! The shell expands the pattern after Guard's screen, so any local user can
 //! plant a matching name in `/tmp` in between. A plain `ls` follows a link
@@ -7,7 +7,12 @@
 //! the directory it names, which is why such a pattern keeps its review.
 //! GNU and BSD `ls` follow a command-line link only when none of `-l`, `-d`
 //! and `-F` is given, so with `-l` or `-d` a planted link prints as the link
-//! itself. What the listing shows is then only what the planting user wrote.
+//! itself.
+//!
+//! `ls -d` prints the matched names and does not open a directory. `ls -l`
+//! lists the children of a matched directory, including one that appears
+//! after this screen. That long listing proceeds only when the pattern
+//! cannot select a name the ordinary listing check would refuse.
 
 use std::path::Path;
 
@@ -66,6 +71,11 @@ pub(super) fn link_free_shared_root_glob(
         ])
         || super::super::sensitive_path_argument(value)
         || super::super::search::literal_glob_names_sensitive_path(value)
+        // `ls -l` lists a matched directory's children. A directory that
+        // appears after this check is not in the scan below, so the pattern
+        // itself must be unable to name a directory the listing check refuses.
+        || (!directories_themselves
+            && super::super::search::glob_can_select_sensitive_path(value))
     {
         return false;
     }
@@ -102,25 +112,72 @@ fn settled_above(base: &Path, context: super::super::PathContext<'_>) -> bool {
         .all(|ancestor| !super::glob_matches::another_user_may_replace(ancestor, owner))
 }
 
-/// Every step of the spelled directory sits in a directory no other user can
-/// change, and every link on the way belongs to root or the home owner, so
-/// the shell expands in the root screened here. Another user's link in `/tmp`,
-/// or any step below a folder another user may write, could be pointed
-/// elsewhere after this check.
+/// Every step of the spelled directory, and every step inside a link target
+/// that spelling follows, sits in a directory no other user can change. A
+/// link on the way belongs to root or the home owner. A trusted alias that
+/// points through another user's link could be aimed elsewhere after this
+/// check, so the walk follows each target instead of stopping at the spelling.
 fn spelled_links_settled(directory: &str, context: super::super::PathContext<'_>) -> bool {
     let owner = context.home_dir.and_then(super::glob_matches::home_owner);
-    Path::new(directory).ancestors().all(|step| {
-        let settled_parent = step
+    let mut pending: Vec<std::ffi::OsString> = Path::new(directory)
+        .components()
+        .filter_map(|component| match component {
+            std::path::Component::Normal(name) => Some(name.to_os_string()),
+            std::path::Component::RootDir => None,
+            _ => Some(std::ffi::OsString::new()),
+        })
+        .collect();
+    if pending.iter().any(|name| name.is_empty()) {
+        return false;
+    }
+    let mut current = Path::new("/").to_path_buf();
+    let mut hops = 0_usize;
+    while let Some(name) = pending.first().cloned() {
+        pending.remove(0);
+        current.push(&name);
+        let settled_parent = current
             .parent()
             .is_none_or(|parent| !super::glob_matches::another_user_may_replace(parent, owner));
-        match std::fs::symlink_metadata(step) {
-            Ok(metadata) if metadata.file_type().is_symlink() => {
-                settled_parent && trusted_owner(&metadata, owner)
-            }
-            Ok(_) => settled_parent,
-            Err(_) => false,
+        let Ok(metadata) = std::fs::symlink_metadata(&current) else {
+            return false;
+        };
+        if !settled_parent {
+            return false;
         }
-    })
+        if !metadata.file_type().is_symlink() {
+            continue;
+        }
+        if !trusted_owner(&metadata, owner) {
+            return false;
+        }
+        hops += 1;
+        if hops > 16 {
+            return false;
+        }
+        let Ok(target) = std::fs::read_link(&current) else {
+            return false;
+        };
+        let next = if target.is_absolute() {
+            Path::new("/").to_path_buf()
+        } else {
+            current
+                .parent()
+                .unwrap_or_else(|| Path::new("/"))
+                .to_path_buf()
+        };
+        let mut rest = Vec::new();
+        for component in target.components() {
+            match component {
+                std::path::Component::RootDir | std::path::Component::CurDir => {}
+                std::path::Component::Normal(part) => rest.push(part.to_os_string()),
+                _ => return false,
+            }
+        }
+        rest.append(&mut pending);
+        pending = rest;
+        current = next;
+    }
+    true
 }
 
 #[cfg(unix)]
@@ -138,11 +195,27 @@ fn trusted_owner(_metadata: &std::fs::Metadata, _owner: Option<u32>) -> bool {
 /// itself, and if so whether `-d` lists matched directories as themselves.
 /// `-d` keeps a link unfollowed whatever the format; otherwise the last format
 /// option decides, as in `ls`, so `-lC`, `-l1` and `-lf` follow links again.
+/// GNU `ls` with `POSIXLY_CORRECT` stops reading options at the first operand,
+/// so a protective flag after an operand does not count.
 fn link_free_options(arguments: &[String]) -> Option<bool> {
     let (mut long, mut directory) = (false, false);
+    let mut seen_operand = false;
     for argument in arguments {
         if argument == "--" {
             break;
+        }
+        if seen_operand {
+            if argument.starts_with('-') {
+                return None;
+            }
+            continue;
+        }
+        if argument == "-" {
+            return None;
+        }
+        if !argument.starts_with('-') {
+            seen_operand = true;
+            continue;
         }
         if let Some(option) = argument.strip_prefix("--") {
             match option {
@@ -182,10 +255,11 @@ fn link_free_options(arguments: &[String]) -> Option<bool> {
 }
 
 /// Without `-d`, `ls -l` lists the entries of a matched directory that is not
-/// a link. A directory another user plants holds only what that user wrote,
-/// so only a match that is there now needs the listing screen. With `-d` a
-/// match prints only its own name, and only a match that holds the declared
-/// home keeps the review, as a listing of the home tree does.
+/// a link. The pattern check above keeps a later name from selecting a
+/// directory the listing screen refuses; a directory that is there now still
+/// has to pass that screen. With `-d` a match prints only its own name, and
+/// only a match that holds the declared home keeps the review, as a listing
+/// of the home tree does.
 fn matches_list_safely(
     base: &Path,
     pattern: &str,

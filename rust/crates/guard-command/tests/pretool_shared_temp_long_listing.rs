@@ -1,7 +1,8 @@
 #![cfg(unix)]
 //! `ls -l` and `ls -d` print a link named on the command line as the link
-//! itself, so a pattern directly below `/tmp` lists names and never follows
-//! one another user planted. The forms that follow links keep their review.
+//! itself. `ls -d` lists the matched names. `ls -l` also lists a matched
+//! directory, so a pattern that can name a credential directory keeps its
+//! review. The forms that follow links keep their review.
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -61,7 +62,7 @@ impl Drop for Scratch {
 
 fn scratch() -> Scratch {
     let stem = format!(
-        "/tmp/guard-shared-listing-{}-{}",
+        "/tmp/build-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -80,12 +81,7 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_proceeds() {
     let scratch = scratch();
     let p = &scratch.0;
     for harness in HARNESSES {
-        for command in [
-            format!("ls -lt {p}*.log 2>/dev/null | head"),
-            format!("ls -la {p}*.sh"),
-            format!("ls -d {p}-r*"),
-            "ls -lt /tmp/guard-shared-listing-absent-*.log 2>/dev/null".to_owned(),
-        ] {
+        for command in [format!("ls -la {p}*.sh"), format!("ls -d {p}-r*")] {
             let decided = action(&home, harness, &command);
             assert!(
                 decided.starts_with("allow"),
@@ -104,12 +100,15 @@ fn a_listing_that_follows_links_keeps_its_review() {
         for command in [
             format!("ls {p}*.log"),
             format!("ls -1 {p}*.log"),
+            format!("ls -lt {p}*.log"),
+            format!("ls -l {p}*"),
             format!("ls -lL {p}*"),
             format!("ls -lH {p}*"),
             format!("ls -lR {p}*"),
             format!("ls -Il {p}*"),
             "ls -l /tmp/.guard-shared-*".to_owned(),
             "ls -l /tmp/id_*".to_owned(),
+            "ls -lt /tmp/build-absent-*.log 2>/dev/null".to_owned(),
         ] {
             let decided = action(&home, harness, &command);
             assert!(
