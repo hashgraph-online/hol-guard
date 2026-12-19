@@ -17,6 +17,9 @@
 //! * text that is already disclosure: a literal secret or a printed
 //!   identification number lands in the transcript whether or not it runs;
 //! * a hook switched off or a commit that needs the user's keyring;
+//! * a lookup such as `which NAME` that may print a session function or
+//!   alias the sandbox's fresh shell does not have, and an in-place edit whose
+//!   words the shell rewrites by brace expansion;
 //! * an existing file named like a credential store, such as
 //!   `brand-github-token.txt`. The sandbox withholds only the fixed secret
 //!   class by path, so it would hand such a file's contents back where the
@@ -119,6 +122,13 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             call.context.home_dir.map(Path::new),
         )
         || super::credential_names::names_credential_path(model, Path::new(cwd))
+        // The sandbox's fresh shell has none of the session's definitions.
+        || super::lookups::looks_up_session_definitions(
+            model,
+            call.execution_environment
+                .map(|environment| environment.path.as_str()),
+        )
+        || brace_edit::expands_braces_into_an_edit(model)
         || removal::destroys_workspace(result, model, &workspace)
         || removal::loses_work(result, model, call.context, call.execution_environment)
         || find_delete::leaves_workspace(model, Path::new(cwd), &workspace)
@@ -354,6 +364,9 @@ pub(crate) fn raw_shape(text: &str, workspace: &Path, home: Option<&Path>) -> Op
         read_files: Vec::new(),
     })
 }
+
+#[path = "workspace_contained_entry_brace_edit.rs"]
+mod brace_edit;
 
 #[cfg(test)]
 #[path = "workspace_contained_entry_tests.rs"]

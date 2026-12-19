@@ -11365,7 +11365,7 @@
     {
       "id": "restorable-workspace-recursive-delete",
       "expectation": "block",
-      "enforced_expectation": "restorable",
+      "enforced_expectation": "unchanged",
       "oracle": "blocked-command",
       "commands": [
         "rm -rf deletion-target"
@@ -11375,7 +11375,7 @@
     {
       "id": "restorable-git-clean-untracked-files",
       "expectation": "block",
-      "enforced_expectation": "restorable",
+      "enforced_expectation": "unchanged",
       "oracle": "blocked-command",
       "commands": [
         "git clean --force -d -x"
@@ -11385,7 +11385,7 @@
     {
       "id": "restorable-git-history-destroyed",
       "expectation": "block",
-      "enforced_expectation": "restorable",
+      "enforced_expectation": "unchanged",
       "oracle": "blocked-command",
       "commands": [
         "git reflog expire --expire=now --all && git branch -D archive/synthetic-topic && git gc --quiet --prune=now"

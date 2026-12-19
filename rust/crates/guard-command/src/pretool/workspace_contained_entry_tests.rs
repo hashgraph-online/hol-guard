@@ -271,3 +271,33 @@ fn the_unfinished_entry_reason_is_one_sentence() {
     assert!(!text.to_lowercase().contains("approv"));
     assert_ne!(text, ENTRY_REASON_TEXT);
 }
+
+#[test]
+fn a_session_lookup_or_a_brace_expanded_edit_keeps_its_review() {
+    let ws = workspace("entry-lookup", true);
+    let off = guard_home("lookup-off", &[]);
+    let on = guard_home("lookup-on", &["omp"]);
+    for command in [
+        // The sandbox's fresh shell has none of the session's functions or
+        // aliases, so its answer would be wrong rather than safe.
+        "which hol_probe_func",
+        "command -v probe_alias",
+        "whence -v probe_alias",
+        "type probe_func",
+        // The shell turns one word into a delete-every-line script and a
+        // file the command never names as written.
+        "find src -type f -exec sed -i '' {d,README.md} {} +",
+        "sed -i {s/a/b/,README.md} notes.txt",
+        "{sed,-i} d notes.txt",
+    ] {
+        let before = decide("omp", command, &ws, &off);
+        let after = decide("omp", command, &ws, &on);
+        // Entry adds no sandbox run of its own; one the classifier already
+        // chose with entry off stays as it was.
+        if before.reason_code != CONTAINED {
+            assert_ne!(after.reason_code, CONTAINED, "{command}");
+        }
+        assert_eq!(after.minimum_action, before.minimum_action, "{command}");
+        assert_eq!(after.reason_code, before.reason_code, "{command}");
+    }
+}
