@@ -81,6 +81,7 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
             return "pending"
 
     def plan(inputs: dict[str, object], **kwargs: object) -> PausePlan:
+        assert kwargs.get("cached_runtime_only", False) == expired
         standalone.append((inputs["reuse"], kwargs["deadline"]))
         if case.endswith("_unavailable"):
             raise pause_transport.NativeHookReviewPauseError("native_hook_review_pause_unavailable")

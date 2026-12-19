@@ -283,7 +283,7 @@ def _reuse_completion(reuse: object, response: object) -> ReuseCompletion | None
 
 
 def native_hook_review_pause(
-    inputs: Mapping[str, object], *, guard_home: Path, deadline: float | None = None
+    inputs: Mapping[str, object], *, guard_home: Path, deadline: float | None = None, cached_runtime_only: bool = False
 ) -> PausePlan:
     """Return the ordered action and the resident's fallback if a reuse disappears."""
 
@@ -294,7 +294,7 @@ def native_hook_review_pause(
     }
     if deadline is not None and deadline <= time.monotonic():
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
-    status = native_runtime_status(deadline_monotonic=deadline)
+    status = native_runtime_status(deadline_monotonic=deadline, cached_only=cached_runtime_only)
     now = time.monotonic()
     transport_deadline = min(deadline, now + 1.0) if deadline is not None else None
     timeout = 1.0 if transport_deadline is None else transport_deadline - now

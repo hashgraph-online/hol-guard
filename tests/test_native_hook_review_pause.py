@@ -46,6 +46,24 @@ def test_disposition_decodes_bound_resident_plan(
     ) == pause.PausePlan("custom_block")
 
 
+def test_cached_only_plan_skips_resident_request_on_a_cold_runtime(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(pause, "time", SimpleNamespace(monotonic=lambda: 10.0))
+
+    def runtime_status(**kwargs: object) -> object:
+        assert kwargs == {"deadline_monotonic": 10.05, "cached_only": True}
+        return SimpleNamespace(identity=None)
+
+    monkeypatch.setattr(pause, "native_runtime_status", runtime_status)
+    monkeypatch.setattr(pause, "_resident_request", lambda **_: pytest.fail("no verified runtime in cache"))
+
+    with pytest.raises(pause.NativeHookReviewPauseError, match="unavailable"):
+        pause.native_hook_review_pause(
+            {"reuse": "pending"}, guard_home=tmp_path, deadline=10.05, cached_runtime_only=True
+        )
+
+
 def test_malformed_plan_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     failures: list[tuple[object, ...]] = []
     monkeypatch.setattr(

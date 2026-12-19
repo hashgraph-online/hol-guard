@@ -141,6 +141,7 @@ def select_review_pause(
                     plan_inputs,
                     guard_home=guard_home,
                     deadline=time.monotonic() + _PENDING_RETRY_PLAN_SECONDS,
+                    cached_runtime_only=True,
                 )
             except NativeHookReviewPauseError:
                 # Preserve an already-bound response or keep the confirmed
