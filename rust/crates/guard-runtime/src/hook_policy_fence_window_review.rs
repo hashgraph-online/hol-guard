@@ -113,9 +113,15 @@ fn review_retry_decision(
             || request.snapshot_enforcing
             || legacy_pre_admission);
     if can_refresh {
+        let replacement_mode = if failure == SNAPSHOT_NOT_CURRENT_ERROR {
+            "any_acknowledged"
+        } else {
+            "enforce"
+        };
         return Some(json!({
             "decision": "refresh",
             "generation": request.generation,
+            "replacement_mode": replacement_mode,
         }));
     }
     Some(json!({"decision": "unavailable"}))
