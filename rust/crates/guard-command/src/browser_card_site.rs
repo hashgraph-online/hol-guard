@@ -13,6 +13,10 @@ const LOCAL_NETWORK_SUFFIXES: &[&str] = &[".local", ".internal", ".lan", ".home.
 pub(crate) fn origin_host(origin: &str) -> Option<String> {
     let rest = origin.split_once("://").map_or(origin, |(_, rest)| rest);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    // Sign-in details ahead of `@` are not the host, however much they look like one.
+    let authority = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
     let host = if authority.starts_with('[') {
         authority.split_inclusive(']').next().unwrap_or_default()
     } else {

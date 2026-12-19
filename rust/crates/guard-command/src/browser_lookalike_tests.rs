@@ -85,3 +85,24 @@ fn a_known_name_ahead_of_another_owner_matches_at_label_boundaries() {
     assert!(!looks_like("notpaypal.com.signin.test", "paypal.com"));
     assert!(!looks_like("paypal.example.test", "paypal.com"));
 }
+
+#[test]
+fn sign_in_details_do_not_hide_a_look_alike_host() {
+    let empty = serde_json::Map::new();
+    assert!(destination_lookalike_risk(
+        "https://paypal.com@paypa1.com/login",
+        &empty
+    ));
+    assert!(destination_lookalike_risk(
+        "view-source:https://shop.example.test@paypa1.com/",
+        &empty
+    ));
+    assert!(!destination_lookalike_risk(
+        "https://paypa1.com@shop.example.test/",
+        &empty
+    ));
+    assert_eq!(
+        crate::browser_card_site::origin_host("https://user@shop.example.test:8443/a").as_deref(),
+        Some("shop.example.test")
+    );
+}
