@@ -72,9 +72,11 @@ fn checkout_under_home(root: &Path, home: &Path) -> bool {
     false
 }
 
-/// A checkout marker is a `.git` directory, or a regular gitfile whose
-/// `gitdir:` target exists. A symlink is not a marker: a dangling link would
-/// otherwise make a session folder look like a checkout.
+/// A checkout marker is a `.git` directory with a regular `HEAD` file, or a
+/// regular gitfile whose `gitdir:` target is such a directory. An empty
+/// `.git` directory, or a gitfile that names an unrelated folder, is not a
+/// checkout. A symlink is not a marker: a dangling link would otherwise make
+/// a session folder look like a checkout.
 fn checkout_marker(directory: &Path) -> bool {
     let marker = directory.join(".git");
     let Ok(metadata) = marker.symlink_metadata() else {
@@ -84,7 +86,7 @@ fn checkout_marker(directory: &Path) -> bool {
         return false;
     }
     if metadata.is_dir() {
-        return true;
+        return checkout_head(&marker);
     }
     if !metadata.is_file() || metadata.len() > 1024 {
         return false;
@@ -118,7 +120,13 @@ fn checkout_marker(directory: &Path) -> bool {
     } else {
         directory.join(target)
     };
-    resolved.is_dir()
+    resolved.is_dir() && checkout_head(&resolved)
+}
+
+/// Git writes `HEAD` into a repository directory and into a worktree's
+/// gitdir. A folder without that regular file is not a checkout.
+fn checkout_head(git_dir: &Path) -> bool {
+    std::fs::symlink_metadata(git_dir.join("HEAD")).is_ok_and(|metadata| metadata.is_file())
 }
 
 /// A scratch folder, or an entry below one, in a directory the session made
@@ -181,6 +189,7 @@ mod tests {
         std::fs::create_dir_all(work.join(".scratch")).unwrap();
         let admin = root.join("admin");
         std::fs::create_dir_all(&admin).unwrap();
+        std::fs::write(admin.join("HEAD"), "ref: refs/heads/main\n").unwrap();
         std::fs::write(
             worktree.join(".git"),
             format!("gitdir: {}\n", admin.display()),
@@ -225,6 +234,47 @@ mod tests {
             &plain,
             Some(home_text),
             Some(work.to_str().unwrap()),
+        ));
+        let planted = home.join(".codex/planted");
+        std::fs::create_dir_all(planted.join(".git")).unwrap();
+        std::fs::create_dir_all(planted.join(".scratch")).unwrap();
+        std::fs::write(planted.join(".scratch/report.txt"), "x").unwrap();
+        let planted_scratch = std::fs::canonicalize(planted.join(".scratch/report.txt")).unwrap();
+        let planted = std::fs::canonicalize(&planted).unwrap();
+        assert!(!workspace_scratch_read(
+            &planted_scratch,
+            Some(home_text),
+            Some(planted.to_str().unwrap()),
+        ));
+        let pointed = home.join(".codex/pointed");
+        let unrelated = root.join("unrelated");
+        std::fs::create_dir_all(pointed.join(".scratch")).unwrap();
+        std::fs::create_dir_all(&unrelated).unwrap();
+        std::fs::write(pointed.join(".scratch/report.txt"), "x").unwrap();
+        std::fs::write(
+            pointed.join(".git"),
+            format!("gitdir: {}\n", unrelated.display()),
+        )
+        .unwrap();
+        let pointed_scratch = std::fs::canonicalize(pointed.join(".scratch/report.txt")).unwrap();
+        let pointed = std::fs::canonicalize(&pointed).unwrap();
+        assert!(!workspace_scratch_read(
+            &pointed_scratch,
+            Some(home_text),
+            Some(pointed.to_str().unwrap()),
+        ));
+        let repository = home.join(".codex/repository");
+        std::fs::create_dir_all(repository.join(".git")).unwrap();
+        std::fs::write(repository.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::create_dir_all(repository.join(".scratch")).unwrap();
+        std::fs::write(repository.join(".scratch/report.txt"), "x").unwrap();
+        let repository_scratch =
+            std::fs::canonicalize(repository.join(".scratch/report.txt")).unwrap();
+        let repository = std::fs::canonicalize(&repository).unwrap();
+        assert!(workspace_scratch_read(
+            &repository_scratch,
+            Some(home_text),
+            Some(repository.to_str().unwrap()),
         ));
         let _ = std::fs::remove_dir_all(&root);
     }
