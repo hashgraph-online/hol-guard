@@ -30,7 +30,10 @@ pub(super) fn expands_braces_into_an_edit(
             .chain(segment.executable.iter())
             .chain(&segment.tokens)
             .any(|word| names_an_editor(word))
-    });
+    }) || command_text
+        .into_iter()
+        .chain([model.normalized_text.as_str()])
+        .any(text_names_an_editor);
     runs_an_editor
         && (command_text.is_some_and(holds_brace_expansion)
             || holds_brace_expansion(&model.normalized_text)
@@ -46,6 +49,15 @@ pub(super) fn expands_braces_into_an_edit(
 fn names_an_editor(word: &str) -> bool {
     EDITORS.contains(&super::super::super::executable_basename(word))
         || (holds_brace_expansion(word) && EDITORS.iter().any(|editor| word.contains(editor)))
+}
+
+/// Whether any shell word of `text` names an editor. The parser's segments
+/// can leave out a program `find -exec` runs, so the issued text is read too;
+/// quotes are dropped from each word, which only adds review candidates.
+fn text_names_an_editor(text: &str) -> bool {
+    text.split(|ch: char| ch.is_whitespace() || ";&|()<>`".contains(ch))
+        .map(|word| word.trim_matches(|ch| ch == '\'' || ch == '"'))
+        .any(names_an_editor)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -114,7 +126,7 @@ fn holds_brace_expansion(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{holds_brace_expansion, names_an_editor};
+    use super::{holds_brace_expansion, names_an_editor, text_names_an_editor};
 
     #[test]
     fn a_brace_word_that_may_name_an_editor_is_a_candidate() {
@@ -123,6 +135,20 @@ mod tests {
         }
         for word in ["cat", "{a,b}", "sedate", "notes.txt"] {
             assert!(!names_an_editor(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn the_issued_text_names_an_editor_that_find_runs() {
+        for text in [
+            "find src -type f -exec sed -i '' {d,README.md} {} +",
+            "find . -exec 'perl' -pi -e 1 {} ;",
+            "ls|gsed -n p",
+        ] {
+            assert!(text_names_an_editor(text), "{text}");
+        }
+        for text in ["find src -type f -exec cat {} +", "echo sedate"] {
+            assert!(!text_names_an_editor(text), "{text}");
         }
     }
 
