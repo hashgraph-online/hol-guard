@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from ..models import Finding, Severity
-from ..path_support import is_safe_relative_path
+from ..path_support import is_safe_relative_path, path_entry_exists
 
 RECOMMENDED_FIELDS = ("author", "homepage", "repository", "license", "keywords")
 INTERFACE_METADATA_FIELDS = ("displayName", "shortDescription", "longDescription", "developerName", "category")
@@ -66,6 +66,14 @@ def codex_ignores_manifest_path(value: str) -> bool:
     """
     relative = value.removeprefix("./")
     return relative == value or not relative or relative.startswith(("/", "\\")) or ".." in relative.split("/")
+
+
+def codex_skill_path(plugin_dir: Path, declared: object) -> str | None:
+    """Review the host fallback when a declaration is absent or ignored."""
+    path = declared if isinstance(declared, str) and declared.strip() else None
+    if (not path or codex_ignores_manifest_path(path)) and path_entry_exists(plugin_dir / "skills"):
+        return "./skills"
+    return path
 
 
 def safe_manifest_path(plugin_dir: Path, value: str, *, require_exists: bool = False) -> bool:

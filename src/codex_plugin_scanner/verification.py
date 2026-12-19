@@ -12,7 +12,7 @@ import urllib.parse
 from dataclasses import replace
 from pathlib import Path
 
-from .checks.manifest_support import safe_manifest_path
+from .checks.manifest_support import codex_skill_path, safe_manifest_path
 from .deepseek_harness_support import dsh_runtime_verify_message, validate_dsh_package
 from .ecosystems.detect import detect_packages
 from .ecosystems.registry import get_default_adapters
@@ -487,6 +487,8 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
         ]
     skills_root = manifest.get("skills")
     if not isinstance(skills_root, str) or not skills_root:
+        skills_root = codex_skill_path(plugin_dir, skills_root)
+    if not skills_root:
         return [VerificationCase("skills", "skills optional", True, "No skills field declared", "optional")]
     if not safe_manifest_path(plugin_dir, skills_root):
         return [
@@ -500,6 +502,8 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
         ]
 
     skills_dir = plugin_dir / skills_root
+    if skills_dir.is_symlink():
+        return [VerificationCase("skills", "skills directory", False, "Linked skills directory", "schema")]
     if not skills_dir.exists():
         return [
             VerificationCase(

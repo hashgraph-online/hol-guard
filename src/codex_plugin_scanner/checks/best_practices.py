@@ -9,7 +9,7 @@ from ..models import CheckResult, Finding, Severity
 from ..path_support import is_safe_relative_path
 from ..skill_frontmatter import read_skill_metadata, skill_field_issue
 from .manifest import load_manifest
-from .manifest_support import codex_ignores_manifest_path
+from .manifest_support import codex_ignores_manifest_path, codex_skill_path
 
 ENV_FILES = {".env", ".env.local", ".env.production"}
 
@@ -148,7 +148,7 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
                 applicable=False,
             )
     else:
-        skills = manifest.get("skills")
+        skills = codex_skill_path(plugin_dir, manifest.get("skills"))
         if not skills:
             return CheckResult(
                 name="SKILL.md frontmatter",
@@ -168,7 +168,7 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
                 findings=(),
             )
         skills_root = plugin_dir / skills
-        if not skills_root.is_dir():
+        if skills_root.is_symlink() or not skills_root.is_dir():
             return CheckResult(
                 name="SKILL.md frontmatter",
                 passed=True,
@@ -177,7 +177,7 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
                 message="Skills directory not found, skipping check",
                 applicable=False,
             )
-        skill_files = sorted(skills_root.glob("*/SKILL.md"))
+        skill_files = sorted(skills_root.glob("**/SKILL.md"))
         if not skill_files:
             return CheckResult(
                 name="SKILL.md frontmatter",
