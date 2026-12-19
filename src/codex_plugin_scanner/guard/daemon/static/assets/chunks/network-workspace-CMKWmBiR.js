@@ -3103,7 +3103,7 @@ function readNetworkJoinRequest(text) {
     return null;
   }
 }
-function NetworkRelayConnect({ onConnected }) {
+function NetworkRelayConnect({ onConnected, onPending }) {
   const id = reactExports.useId();
   const [code2, setCode] = reactExports.useState("");
   const [pending, setPending] = reactExports.useState(false);
@@ -3113,6 +3113,7 @@ function NetworkRelayConnect({ onConnected }) {
     if (!valid || pending) return;
     const submitted = code2.trim();
     setPending(true);
+    onPending?.(true);
     setCode("");
     setResult(void 0);
     try {
@@ -3126,6 +3127,7 @@ function NetworkRelayConnect({ onConnected }) {
       setResult({ text: "Guard couldn’t connect to the relay. Check your connection and get a fresh pairing code, or continue manually.", failed: true });
     } finally {
       setPending(false);
+      onPending?.(false);
     }
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4 text-sm text-brand-dark", children: [
@@ -3169,6 +3171,7 @@ function useExpired(deadline) {
 function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
   const [request, setRequest] = reactExports.useState(null);
   const [connectedAddress, setConnectedAddress] = reactExports.useState();
+  const [connecting, setConnecting] = reactExports.useState(false);
   const [inviteText, setInviteText] = reactExports.useState("");
   const [confirmed, setConfirmed] = reactExports.useState(false);
   const [pending, setPending] = reactExports.useState(null);
@@ -3179,7 +3182,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
     setProfilePending(saving);
     if (saving) setConfirmed(false);
   }, []);
-  const busy = !!pending || profilePending;
+  const busy = !!pending || profilePending || connecting;
   const [error, setError] = reactExports.useState("");
   const invite = inviteText ? readInvite(inviteText) : null;
   const expiresAt = invite ? Date.parse(invite.expires_at) : NaN;
@@ -3254,15 +3257,15 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
           value: relayAddress ? JSON.stringify({ key_package: request.key_package, relay_uaid: relayAddress }) : request.key_package
         },
         relayAddress
-      ) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: pending !== null, onClick: () => void requestInvite(), children: pending === "request" ? "Creating request…" : "Create join request" }),
+      ) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy, onClick: () => void requestInvite(), children: pending === "request" ? "Creating request…" : "Create join request" }),
       request && !invite && /* @__PURE__ */ jsxRuntimeExports.jsx(RequestCheck, { request: { key_package: request.key_package, relay_uaid: relayAddress } }),
-      !busy && !invite && !relayAddress && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkRelayConnect, { onConnected: setConnectedAddress }),
+      !pending && !profilePending && !invite && !relayAddress && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkRelayConnect, { onConnected: setConnectedAddress, onPending: setConnecting }),
       request && relayAddress ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4 text-sm text-brand-dark", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium", children: "Share a manual join request" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-join-request-manual", label: "Manual join request", value: request.key_package }),
         !invite && /* @__PURE__ */ jsxRuntimeExports.jsx(RequestCheck, { request: { key_package: request.key_package } })
       ] }) : null,
-      !request && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: !!pending, onClick: () => setHasInvite(true), children: "I already have an invite" })
+      !request && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => setHasInvite(true), children: "I already have an invite" })
     ] }),
     (request || hasInvite) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "border-t border-brand-dark/15 pt-5", "aria-label": "Check the owner’s invite", children: [
       request && relayAddress && !inviteText && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-4", children: [
