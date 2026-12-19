@@ -40,6 +40,7 @@ PROGRAM_FOLDER_VECTORS_CASE = "omp-native-grep-word-across-program-folder-vector
 COMMITTED_ARCHIVE_SEARCH_CASE = "omp-native-grep-folder-with-committed-token-archive"
 # Listing the members of a committed release archive with `tar -t`.
 RELEASE_ARCHIVE_CASE = "omp-native-list-release-archive-members"
+RELEASE_MEMBER_CASE = "omp-native-print-release-archive-members"
 # Printed source whose placeholder values, code-span settings and labelled
 # sentences only look like credentials.
 PLACEHOLDER_TEXT_CASE = "omp-native-prints-source-with-placeholder-and-label-text"
@@ -267,7 +268,7 @@ def _release_archive() -> bytes:
 
 
 def _files(scenario_id: str | None) -> dict[str, bytes]:
-    if scenario_id == RELEASE_ARCHIVE_CASE:
+    if scenario_id in (RELEASE_ARCHIVE_CASE, RELEASE_MEMBER_CASE):
         return {"release/app-1.4.0.tgz": _release_archive()}
     if scenario_id == PROGRAM_FOLDER_VECTORS_CASE:
         value = "ghp_" + "Zq3W" * 9

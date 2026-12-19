@@ -66,7 +66,7 @@ pub(super) fn text_filter_program(name: &str) -> bool {
             | "xzcat"
             | "lzcat"
             | "zstdcat"
-    )
+    ) || super::decompress_reads::decompress_viewer(name)
 }
 
 pub(super) fn safe_arguments(tool: &str, arguments: &[String]) -> bool {
