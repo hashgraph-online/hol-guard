@@ -1,6 +1,24 @@
 import { useEffect, useState } from "react";
+import { ActionButton } from "./approval-center-primitives";
 import type { AgentNetworkJoinRequest } from "./guard-api";
 import { sha256 } from "./network-digest";
+
+export function InviteCheck({ checking, waiting, disabled, onCheck }: {
+  checking: boolean;
+  waiting: boolean | "more";
+  disabled: boolean;
+  onCheck: () => void;
+}) {
+  let label = "Check for invite";
+  if (checking) label = "Checking…";
+  else if (waiting === "more") label = "Keep checking";
+  return <div className="mb-4">
+    <ActionButton variant="outline" disabled={disabled} onClick={onCheck}>{label}</ActionButton>
+    {waiting && !checking && <p role="status" className="mt-2 text-sm">{waiting === "more"
+      ? "Your invite may be further down the list. Keep checking to continue."
+      : "No invite yet. Check again after the owner approves your request."}</p>}
+  </div>;
+}
 
 export function RequestCheck({ request, onConfirm, verified, disabled }: {
   request: AgentNetworkJoinRequest;

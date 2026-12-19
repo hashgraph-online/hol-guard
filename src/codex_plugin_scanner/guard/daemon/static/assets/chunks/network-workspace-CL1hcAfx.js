@@ -3071,6 +3071,15 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
     ] })
   ] });
 }
+function InviteCheck({ checking, waiting, disabled, onCheck }) {
+  let label2 = "Check for invite";
+  if (checking) label2 = "Checking…";
+  else if (waiting === "more") label2 = "Keep checking";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-4", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled, onClick: onCheck, children: label2 }),
+    waiting && !checking && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-2 text-sm", children: waiting === "more" ? "Your invite may be further down the list. Keep checking to continue." : "No invite yet. Check again after the owner approves your request." })
+  ] });
+}
 function RequestCheck({ request, onConfirm, verified, disabled }) {
   const input = JSON.stringify(["guard-cluster-request/v1", request.key_package, request.relay_uaid ?? null]);
   const [result, setResult] = reactExports.useState();
@@ -3293,10 +3302,15 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
       !request && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => setHasInvite(true), children: "I already have an invite" })
     ] }),
     (request || hasInvite) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "border-t border-brand-dark/15 pt-5", "aria-label": "Check the owner’s invite", children: [
-      request && relayAddress && !inviteText && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-4", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy, onClick: () => void checkInvite(), children: pending === "check" ? "Checking…" : waiting === "more" ? "Keep checking" : "Check for invite" }),
-        waiting && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-2 text-sm", children: waiting === "more" ? "There are more invites to check for this device." : "No invite yet. Check again after the owner approves your request." })
-      ] }),
+      request && relayAddress && !inviteText && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        InviteCheck,
+        {
+          checking: pending === "check",
+          waiting,
+          disabled: busy,
+          onCheck: () => void checkInvite()
+        }
+      ),
       received ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: labelClass, children: "Invite received. Verify the owner before joining." }) : pending !== "check" && /* @__PURE__ */ jsxRuntimeExports.jsx(
         TransferInput,
         {

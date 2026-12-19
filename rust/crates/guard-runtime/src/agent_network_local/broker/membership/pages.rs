@@ -48,19 +48,21 @@ fn scan(
         .iter()
         .find(|(k, _)| *k == key)
         .map(|(_, id)| id.clone());
-    let mut page = get(start.as_deref())?;
-    if page
+    let page = get(start.as_deref())?;
+    let full = page.items.len() == MEMBERSHIP_INBOX_LIMIT;
+    let invalid = page
         .items
         .iter()
         .any(|item| Some(&item.message_id) == start.as_ref())
-    {
-        // An older server ignored the cursor. Don't apply the same page twice.
-        page.items.clear();
-    }
+        || (full
+            && page
+                .items
+                .last()
+                .is_some_and(|item| !is_uuid(&item.message_id)));
     let after = page
         .items
         .last()
-        .filter(|item| page.items.len() == MEMBERSHIP_INBOX_LIMIT && is_uuid(&item.message_id))
+        .filter(|_| full && !invalid)
         .map(|item| item.message_id.clone());
     let mut saved = lock();
     if saved.iter().find(|(k, _)| *k == key).map(|(_, id)| id) == start.as_ref() {
@@ -72,6 +74,9 @@ fn scan(
             }
             saved.push((key, id));
         }
+    }
+    if invalid {
+        return Err((502, json!({"error":"broker_membership_inbox_invalid"})));
     }
     Ok(page)
 }
@@ -146,12 +151,15 @@ mod checks {
     }
 
     #[test]
-    fn repeated_preview_page_is_neither_duplicated_nor_retried_forever() {
+    fn repeated_cursor_is_rejected_and_resets_the_scan() {
         let saved = Mutex::new(Vec::new());
         let preview = || key("one", InboxLane::Membership, true);
         scan(&saved, preview(), |_| Ok(page(0..8))).unwrap();
-        let result = scan(&saved, preview(), |_| Ok(page(0..8))).unwrap();
-        assert!(result.items.is_empty());
+        let error = scan(&saved, preview(), |_| Ok(page(0..8))).err().unwrap();
+        assert_eq!(
+            error,
+            (502, json!({"error":"broker_membership_inbox_invalid"}))
+        );
         assert!(saved.lock().unwrap().is_empty());
     }
 }

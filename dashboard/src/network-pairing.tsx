@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
 import { NetworkProfiles } from "./network-profiles";
-import { RequestCheck } from "./network-request-check";
+import { InviteCheck, RequestCheck } from "./network-request-check";
 import { joinAgentNetwork, maxInviteLength, NetworkInviteProfileMismatch, NetworkInviteRejected, previewClusterInvite, readInvite } from "./network-enrollment-api";
 import type { GuardCloudUserProfile } from "./guard-types";
 
@@ -219,14 +219,8 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
         {!request && <ActionButton variant="quiet" disabled={busy} onClick={() => setHasInvite(true)}>I already have an invite</ActionButton>}
       </section>}
       {(request || hasInvite) && <section className="border-t border-brand-dark/15 pt-5" aria-label="Check the owner’s invite">
-        {request && relayAddress && !inviteText && <div className="mb-4">
-          <ActionButton variant="outline" disabled={busy} onClick={() => void checkInvite()}>
-            {pending === "check" ? "Checking…" : waiting === "more" ? "Keep checking" : "Check for invite"}
-          </ActionButton>
-          {waiting && <p role="status" className="mt-2 text-sm">{waiting === "more"
-            ? "There are more invites to check for this device."
-            : "No invite yet. Check again after the owner approves your request."}</p>}
-        </div>}
+        {request && relayAddress && !inviteText && <InviteCheck checking={pending === "check"}
+          waiting={waiting} disabled={busy} onCheck={() => void checkInvite()} />}
         {received ? <p role="status" className={labelClass}>Invite received. Verify the owner before joining.</p>
           : pending !== "check" && <TransferInput id="network-invite" label="Invite from the owner" limit={maxInviteLength}
           value={inviteText} disabled={busy}
