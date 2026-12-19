@@ -507,6 +507,7 @@
       "src/pretool/directory_targets.rs",
       "src/pretool/directory_targets_home_variable.rs",
       "src/pretool/directory_targets_notes.rs",
+      "src/pretool/directory_targets_owner_chain.rs",
       "src/pretool/directory_targets_quoted_brackets.rs",
       "src/pretool/directory_targets_quoted_brackets_windows_tests.rs",
       "src/pretool/directory_targets_sibling.rs",
