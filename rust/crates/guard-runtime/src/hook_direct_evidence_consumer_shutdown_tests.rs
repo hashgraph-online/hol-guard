@@ -10,6 +10,42 @@ fn an_expired_budget_cannot_take_an_idle_gate() {
 }
 
 #[test]
+fn a_failed_shutdown_retry_preserves_committed_counts_and_acknowledgement() {
+    for error in [BUSY, STALE] {
+        let consumer = NativeEvidenceConsumer::default();
+        let first = ConsumerReply {
+            outcome: CommittedBatch {
+                pages: 2,
+                record_count: 3,
+                ..CommittedBatch::default()
+            },
+            acknowledged: Some("recovery-ack".into()),
+            quiesced: false,
+        };
+        let mut first = Some(first);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let reply = consumer
+            .request_until_settled(true, deadline, || first.take().ok_or_else(|| error.into()))
+            .unwrap();
+        assert_eq!(reply.outcome.pages, 2);
+        assert_eq!(reply.outcome.record_count, 3);
+        assert_eq!(reply.acknowledged.as_deref(), Some("recovery-ack"));
+        assert_eq!(reply.outcome.failure.as_deref(), Some(error));
+        assert!(!reply.quiesced);
+        assert_eq!(consumer.status(reply.quiesced)["totals"]["failures"], 1);
+    }
+}
+
+#[test]
+fn an_initial_shutdown_failure_is_still_an_error() {
+    let consumer = NativeEvidenceConsumer::default();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let result = consumer.request_until_settled(true, deadline, || Err(STALE.into()));
+    assert!(matches!(result, Err(error) if error == STALE));
+    assert_eq!(consumer.status(false)["totals"]["failures"], 0);
+}
+
+#[test]
 fn final_flush_waits_for_a_busy_writer_health_slot() {
     let fixture = managed_fixture("native-evidence-writer-health");
     let lease = bind(&fixture, FIRST);

@@ -20,6 +20,8 @@ mod health;
 #[cfg(any(unix, windows))]
 #[path = "hook_direct_evidence_consumer_scheduler.rs"]
 mod scheduler;
+#[path = "hook_direct_evidence_consumer_shutdown.rs"]
+mod shutdown;
 use self::handoff::{handed_off, Handoff};
 #[cfg(any(unix, windows))]
 pub(crate) use scheduler::start_native_consumer;
@@ -27,7 +29,6 @@ pub(crate) use scheduler::start_native_consumer;
 #[cfg(any(unix, windows))]
 const POLL: Duration = Duration::from_millis(250);
 const RETRY: Duration = Duration::from_millis(5);
-const QUIESCENCE_RETRY: Duration = Duration::from_millis(10);
 const BUSY: &str = "direct_hook_evidence_consumer_busy";
 const STALE: &str = "direct_hook_evidence_consumer_stale";
 
@@ -110,26 +111,9 @@ impl NativeEvidenceConsumer {
         batch: &Batch,
         deadline: Instant,
     ) -> Result<Vec<u8>, String> {
-        let mut reply = self.request_once(store, requested, batch, deadline)?;
-        while batch.wait_for_quiescence && !reply.quiesced {
-            if deadline.saturating_duration_since(Instant::now()) <= QUIESCENCE_RETRY {
-                break;
-            }
-            // A producer or recovery worker may still owe evidence. Do not
-            // hold the consumer gate while waiting for it.
-            thread::sleep(QUIESCENCE_RETRY);
-            if Instant::now() >= deadline {
-                break;
-            }
-            let mut next = self.request_once(store, requested, batch, deadline)?;
-            next.outcome.pages = next.outcome.pages.saturating_add(reply.outcome.pages);
-            next.outcome.record_count = next
-                .outcome
-                .record_count
-                .saturating_add(reply.outcome.record_count);
-            next.acknowledged = next.acknowledged.or(reply.acknowledged);
-            reply = next;
-        }
+        let reply = self.request_until_settled(batch.wait_for_quiescence, deadline, || {
+            self.request_once(store, requested, batch, deadline)
+        })?;
         reply.outcome.into_wire_with_consumer(
             store.direct_evidence(),
             reply.acknowledged.as_deref(),
@@ -331,6 +315,14 @@ impl NativeEvidenceConsumer {
         json!({"quiesced": quiesced, "totals": *totals})
     }
 
+    fn note_failure(&self) {
+        let mut totals = self
+            .totals
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        totals.failures = totals.failures.saturating_add(1);
+    }
+
     pub(super) fn legacy_totals(&self) -> Option<Value> {
         let totals = self
             .totals
@@ -348,7 +340,7 @@ impl NativeEvidenceConsumer {
     ) -> Result<CommittedBatch, String> {
         let home = store.guard_home();
         let queue = store.direct_evidence();
-        let result = commit_while(shutdown, deadline, || {
+        let batch = commit_while(shutdown, deadline, || {
             if !shutdown && !self.running.load(Ordering::Acquire) {
                 return Ok(None);
             }
@@ -361,24 +353,19 @@ impl NativeEvidenceConsumer {
                 binding.review.review_oauth_source.as_deref(),
             )?;
             Ok(Some(page))
-        });
+        })?;
         // Keep cumulative diagnostics so a lost observer reply cannot lose
         // counts. The queue epoch scopes them to this resident generation.
         let mut totals = self
             .totals
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        match &result {
-            Ok(batch) => {
-                totals.pages = totals.pages.saturating_add(batch.pages);
-                totals.records = totals.records.saturating_add(batch.record_count);
-                totals.failures = totals
-                    .failures
-                    .saturating_add(usize::from(batch.failure.is_some()));
-            }
-            Err(_) => totals.failures = totals.failures.saturating_add(1),
-        }
-        result
+        totals.pages = totals.pages.saturating_add(batch.pages);
+        totals.records = totals.records.saturating_add(batch.record_count);
+        totals.failures = totals
+            .failures
+            .saturating_add(usize::from(batch.failure.is_some()));
+        Ok(batch)
     }
 
     #[cfg(any(unix, windows))]
@@ -428,6 +415,9 @@ impl NativeEvidenceConsumer {
             );
         }
         let outcome = self.commit(store, &publication, false, deadline);
+        if outcome.is_err() {
+            self.note_failure();
+        }
         outcome.is_ok_and(|batch| {
             batch.record_count > 0 && batch.failure.is_none() && batch.store_fatal.is_none()
         })
