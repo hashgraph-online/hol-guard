@@ -56,39 +56,203 @@ fn credential_pattern(word: &str, cwd: &Path) -> bool {
 /// unquoted, holding a wildcard or a brace list, and free of any other
 /// expansion. A quoted pattern reaches the program as written, as a search
 /// pattern or a program does, so it is not one. A heredoc body is program
-/// text, so the scan stops at the first `<<`. `None` when a word mixes quoted
-/// text with an unquoted wildcard, as `"docs"/*` does: the shell still expands
-/// it, and its targets are not read here, so the review stays.
+/// text and is skipped, but a command substitution inside double quotes is
+/// scanned as the command it runs. `None` when a word mixes quoted text with
+/// an unquoted wildcard, as `"docs"/*` does, or when the text cannot be read
+/// with confidence: the targets are then unknown, so the review stays.
 fn shell_patterns(text: &str) -> Option<Vec<String>> {
-    let mut found = Vec::new();
-    let mut word = Word::default();
-    let mut characters = text.chars().peekable();
-    while let Some(character) = characters.next() {
-        match character {
-            '\'' | '"' => {
-                word.quoted = true;
-                for inner in characters.by_ref() {
-                    if inner == character {
-                        break;
+    let chars: Vec<char> = text.chars().collect();
+    let mut scan = Scan {
+        chars: &chars,
+        at: 0,
+        found: Vec::new(),
+        heredocs: Vec::new(),
+    };
+    scan.run()?;
+    Some(scan.found)
+}
+
+struct Scan<'a> {
+    chars: &'a [char],
+    at: usize,
+    found: Vec<String>,
+    /// Heredocs opened on the current line: delimiter, `<<-`, quoted.
+    heredocs: Vec<(String, bool, bool)>,
+}
+
+fn separator(c: char) -> bool {
+    c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '<' | '>' | '`')
+}
+
+impl Scan<'_> {
+    fn next(&mut self) -> Option<char> {
+        let c = self.chars.get(self.at).copied();
+        self.at += 1;
+        c
+    }
+
+    fn peek(&self, offset: usize) -> Option<char> {
+        self.chars.get(self.at + offset).copied()
+    }
+
+    fn run(&mut self) -> Option<()> {
+        let mut word = Word::default();
+        while let Some(c) = self.next() {
+            match c {
+                '\'' => {
+                    word.quoted = true;
+                    while self.next()? != '\'' {}
+                }
+                '"' => {
+                    word.quoted = true;
+                    self.double_quoted()?;
+                }
+                '\\' => {
+                    word.quoted = true;
+                    self.next();
+                }
+                '#' if word.text.is_empty() && !word.quoted => {
+                    while self.peek(0).is_some_and(|c| c != '\n') {
+                        self.at += 1;
                     }
                 }
+                // A here-string's word is not a file name; scanning goes on.
+                '<' if self.peek(0) == Some('<') && self.peek(1) == Some('<') => {
+                    word.finish(&mut self.found)?;
+                    self.at += 2;
+                }
+                '<' if self.peek(0) == Some('<') => {
+                    word.finish(&mut self.found)?;
+                    self.at += 1;
+                    self.heredoc()?;
+                }
+                '\n' => {
+                    word.finish(&mut self.found)?;
+                    self.bodies()?;
+                }
+                c if separator(c) => word.finish(&mut self.found)?,
+                c => {
+                    word.wildcard |= matches!(c, '*' | '?' | '[' | '{');
+                    word.text.push(c);
+                }
             }
-            '\\' => {
-                word.quoted = true;
-                characters.next();
-            }
-            '<' if characters.peek() == Some(&'<') => break,
-            c if c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '<' | '>') => {
-                word.finish(&mut found)?;
-            }
-            c => {
-                word.wildcard |= matches!(c, '*' | '?' | '[' | '{');
-                word.text.push(c);
+        }
+        word.finish(&mut self.found)
+    }
+
+    /// Skips a double-quoted span. A backslash escapes the next character,
+    /// and `$(...)` or a backtick runs a command whose words are scanned.
+    fn double_quoted(&mut self) -> Option<()> {
+        loop {
+            match self.next()? {
+                '"' => return Some(()),
+                '\\' => {
+                    self.next()?;
+                }
+                '$' if self.peek(0) == Some('(') => {
+                    self.at += 1;
+                    let mut depth = 1;
+                    let mut body = String::new();
+                    loop {
+                        let c = self.next()?;
+                        match c {
+                            '(' => depth += 1,
+                            ')' => depth -= 1,
+                            _ => {}
+                        }
+                        if depth == 0 {
+                            break;
+                        }
+                        body.push(c);
+                    }
+                    self.found.extend(shell_patterns(&body)?);
+                }
+                '`' => {
+                    let mut body = String::new();
+                    loop {
+                        match self.next()? {
+                            '`' => break,
+                            '\\' => body.push(self.next()?),
+                            c => body.push(c),
+                        }
+                    }
+                    self.found.extend(shell_patterns(&body)?);
+                }
+                _ => {}
             }
         }
     }
-    word.finish(&mut found)?;
-    Some(found)
+
+    /// Reads a heredoc's delimiter; its body starts on the next line.
+    fn heredoc(&mut self) -> Option<()> {
+        let strip = self.peek(0) == Some('-');
+        if strip {
+            self.at += 1;
+        }
+        while matches!(self.peek(0), Some(' ' | '\t')) {
+            self.at += 1;
+        }
+        let mut delimiter = String::new();
+        let mut quoted = false;
+        while let Some(c) = self.peek(0).filter(|c| !separator(*c)) {
+            self.at += 1;
+            match c {
+                '\'' | '"' => {
+                    quoted = true;
+                    loop {
+                        match self.next()? {
+                            q if q == c => break,
+                            q => delimiter.push(q),
+                        }
+                    }
+                }
+                '\\' => {
+                    quoted = true;
+                    delimiter.push(self.next()?);
+                }
+                c => delimiter.push(c),
+            }
+        }
+        if delimiter.is_empty() {
+            return None;
+        }
+        self.heredocs.push((delimiter, strip, quoted));
+        Some(())
+    }
+
+    /// Skips the bodies of the heredocs opened on the line just ended. An
+    /// unquoted delimiter's body still runs command substitutions, which are
+    /// not read here, so one holding `$(` or a backtick keeps the review, as
+    /// does a body with no terminator line: a `<<` that opened no heredoc,
+    /// such as a shift in `$((1<<2))`, would otherwise hide the rest.
+    fn bodies(&mut self) -> Option<()> {
+        for (delimiter, strip, quoted) in std::mem::take(&mut self.heredocs) {
+            loop {
+                if self.at >= self.chars.len() {
+                    return None;
+                }
+                let start = self.at;
+                let end = self.chars[start..]
+                    .iter()
+                    .position(|c| *c == '\n')
+                    .map_or(self.chars.len(), |n| start + n);
+                let text: String = self.chars[start..end].iter().collect();
+                self.at = end + 1;
+                let line = if strip {
+                    text.trim_start_matches('\t')
+                } else {
+                    text.as_str()
+                };
+                if line == delimiter {
+                    break;
+                }
+                if !quoted && (line.contains("$(") || line.contains('`')) {
+                    return None;
+                }
+            }
+        }
+        Some(())
+    }
 }
 
 #[derive(Default)]
@@ -154,4 +318,54 @@ fn credential_operand(value: &str, cwd: &Path) -> bool {
     (named(resolved.strip_prefix(cwd).unwrap_or(&resolved))
         || named(real.strip_prefix(&root).unwrap_or(&real)))
         && !crate::pretool::search_scope_tracked::names::tracked_document(&real, cwd.to_str())
+}
+
+#[cfg(test)]
+mod scan_tests {
+    use super::shell_patterns;
+
+    fn words(text: &str) -> Option<Vec<String>> {
+        shell_patterns(text)
+    }
+
+    #[test]
+    fn every_expanded_word_is_read_past_heredocs_quotes_and_comments() {
+        let found = |text: &str| words(text).unwrap_or_else(|| panic!("{text}"));
+        assert_eq!(found("cat <<< x docs/*.tx?"), ["docs/*.tx?"]);
+        assert_eq!(found("cat <<'EOF'\nhi *\nEOF\ncat docs/*"), ["docs/*"]);
+        assert_eq!(found("cat <<-EOF\n\tx *\n\tEOF\ncat docs/*"), ["docs/*"]);
+        assert_eq!(found("cat docs/*<<EOF\nx\nEOF"), ["docs/*"]);
+        assert_eq!(found("echo \"a\\\" b\" docs/*"), ["docs/*"]);
+        assert_eq!(found("# it's a note\ncat docs/*"), ["docs/*"]);
+        assert_eq!(found("echo \"$(cat docs/*)\""), ["docs/*"]);
+        assert_eq!(found("echo \"`cat docs/*`\""), ["docs/*"]);
+        assert_eq!(found("echo `cat docs/*`"), ["docs/*"]);
+    }
+
+    #[test]
+    fn quoted_patterns_and_heredoc_bodies_are_program_text() {
+        for text in [
+            "grep -E '(a|b){1,3}' src",
+            "rg -g 'src/**' token",
+            "find . -name \"*.py\"",
+            "echo \"exit=$?\"",
+            "python3 - <<'EOF'\nprint(glob('*'))\nEOF",
+            "echo $((1<<2))",
+        ] {
+            assert_eq!(words(text), Some(Vec::new()), "{text}");
+        }
+    }
+
+    #[test]
+    fn text_that_cannot_be_read_keeps_the_review() {
+        for text in [
+            "cat \"docs\"/*",
+            "cat 'unterminated docs/*",
+            "cat <<EOF\n$(cat docs/*)\nEOF",
+            "echo $((1<<2))\ncat docs/*",
+            "cat <<\nx",
+        ] {
+            assert_eq!(words(text), None, "{text}");
+        }
+    }
 }

@@ -51,6 +51,14 @@ fn a_wildcard_or_brace_list_that_reaches_a_credential_named_file_keeps_its_revie
         "cat docs/*/brand-*",
         "cat docs/design/brand-github-token.{txt,md}",
         "cat \"docs\"/design/*",
+        "cat <<< x docs/design/brand-github-token.tx?",
+        "cat <<'EOF'\nhello\nEOF\ncat docs/design/*",
+        "cat docs/*/brand-*<<EOF\nx\nEOF",
+        "echo \"a\\\" b\" docs/design/*",
+        "# it's a note\ncat docs/design/*",
+        "echo \"$(cat docs/design/*)\"",
+        "cat <<EOF\n$(cat docs/design/*)\nEOF",
+        "echo $((1<<2))\ncat docs/design/*",
     ] {
         assert_ne!(reason("omp", command, &ws, true), CONTAINED, "{command}");
     }
