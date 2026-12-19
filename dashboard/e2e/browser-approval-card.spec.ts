@@ -84,6 +84,16 @@ const browserType: GuardApprovalRequest = {
   },
   decision_v2_json: null,
   browser_card: typeCard,
+  // Core offers the durable site grant the Always label names.
+  temporary_mcp_approval: {
+    eligible: true,
+    server_name: "playwright",
+    server_identity_hash: "sha256-browser-card-binding",
+    category: "browser_interaction",
+    verb: "type",
+    allowed_targets: ["exact", "site-verb"],
+    allowed_durations: ["once", "always"],
+  },
 };
 
 async function mount(page: Page, bodies: Array<Record<string, unknown>>, request: GuardApprovalRequest): Promise<void> {
@@ -166,7 +176,7 @@ for (const width of [320, 360, 390, 720, 800, 1024, 1440]) {
   });
 }
 
-test("Always allow on a browser step saves the exact call under the scope contract", async ({ page }) => {
+test("Always allow on a browser step files the site grant its label names", async ({ page }) => {
   const bodies: Array<Record<string, unknown>> = [];
   await mount(page, bodies, browserType);
   await page.goto(`/requests/${browserType.request_id}?${DAEMON}`);
@@ -179,10 +189,13 @@ test("Always allow on a browser step saves the exact call under the scope contra
   expect(bodies[0]).toMatchObject({
     action: "allow",
     scope: "artifact",
-    persist_policy: true,
+    mcp_grant_target: "site-verb",
+    mcp_grant_duration: "always",
     scope_contract_version: "guard.approval-scopes.v6",
     scope_contract_digest: "browser-card-contract-digest",
   });
+  // The grant replaces the remembered exact call; the two never ride together.
+  expect(bodies[0].persist_policy).not.toBe(true);
 });
 
 // Text zoomed to 200% (WCAG 1.4.4) at a 360px phone width: nothing scrolls sideways, the
