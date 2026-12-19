@@ -106,9 +106,21 @@ fn sign_in_details_do_not_hide_a_look_alike_host() {
         Some("shop.example.test")
     );
     // A backslash ends the host part as a slash does, so what follows it is the path.
-    assert!(destination_lookalike_risk(r"https://paypa1.com\@shop.example.test/"));
+    assert!(destination_lookalike_risk(
+        r"https://paypa1.com\@shop.example.test/",
+        &empty
+    ));
     assert_eq!(
-        origin_host(r"https://paypa1.com\@shop.example.test/").as_deref(),
+        crate::browser_card_site::origin_host(r"https://paypa1.com\@shop.example.test/").as_deref(),
+        Some("paypa1.com")
+    );
+    // Tabs and line breaks are dropped by the browser, so they cannot split a look-alike name.
+    assert!(destination_lookalike_risk(
+        "https://pay\tpa1.com/login",
+        &empty
+    ));
+    assert_eq!(
+        crate::browser_card_site::origin_host("https://pay\npa1.com/").as_deref(),
         Some("paypa1.com")
     );
 }

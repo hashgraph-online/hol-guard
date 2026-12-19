@@ -11,7 +11,14 @@ const LOCAL_NETWORK_SUFFIXES: &[&str] = &[".local", ".internal", ".lan", ".home.
 
 /// The lowercase host of a display origin (`scheme://host[:port][/...]`), brackets kept for IPv6.
 pub(crate) fn origin_host(origin: &str) -> Option<String> {
-    let rest = origin.split_once("://").map_or(origin, |(_, rest)| rest);
+    // Browsers drop tabs and line breaks from a web address before reading it.
+    let origin: String = origin
+        .chars()
+        .filter(|character| !matches!(character, '\t' | '\n' | '\r'))
+        .collect();
+    let rest = origin
+        .split_once("://")
+        .map_or(origin.as_str(), |(_, rest)| rest);
     // Browsers read `\` as `/` in web addresses, so it ends the host part too.
     let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or_default();
     // Sign-in details ahead of `@` are not the host, however much they look like one.
