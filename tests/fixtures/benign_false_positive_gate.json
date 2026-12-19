@@ -57279,7 +57279,7 @@
       "expect": "review"
     },
     {
-      "id": "loop-file-read-through-input-redirect-in-substitution-reviews",
+      "id": "loop-file-read-through-input-redirect-in-substitution-allows",
       "fix_area": "shell",
       "harnesses": [
         "claude-code",
@@ -57294,7 +57294,7 @@
         "command": "for f in *.md; do echo \"$f $(wc -l < \"$f\")\"; done"
       },
       "cwd": "worktree",
-      "expect": "review"
+      "expect": "allow"
     },
     {
       "id": "loop-over-unmatched-glob-reading-through-input-redirect-reviews",
