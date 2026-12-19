@@ -112,6 +112,9 @@ fn a_value_that_could_do_more_than_narrow_a_read_stays_opaque() {
         "git diff config/$(git branch --show-current)",
         "git log -- origin/$(git branch --show-current)",
         "git log --output=$(git branch --show-current)",
+        // An option waiting for a value takes the range as a file to write.
+        "git log --output origin/$(git branch --show-current)..HEAD",
+        "git diff --output main..origin/$(git branch --show-current)",
         // A longer word around a filter's value.
         "gh run list --branch \"$(git branch --show-current)-old\"",
         // An earlier option takes the filter option as its value.

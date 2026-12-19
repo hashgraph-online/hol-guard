@@ -169,10 +169,15 @@ fn git(words: &[&str], place: &Place, body: &str) -> Option<&'static str> {
         }
     }
     // A bare `origin/BRANCH` names a path when no such remote ref exists;
-    // the dots of a range keep it a revision.
+    // the dots of a range keep it a revision. An option such as `--output`
+    // would take the range as its value, so none may be waiting for one.
     let range = glued.contains("..") || place.rest.starts_with("..");
-    (current_branch(body) && behind_a_ref(glued) && ends_a_ref(&place.rest) && range)
-        .then_some(NAME_VALUE)
+    (current_branch(body)
+        && behind_a_ref(glued)
+        && ends_a_ref(&place.rest)
+        && range
+        && waiting_option(arguments) == Some(""))
+    .then_some(NAME_VALUE)
 }
 
 /// The option that takes the word after `arguments` as its value, `""` when
