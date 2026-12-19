@@ -1,7 +1,7 @@
 //! The listener end to end against a fake browser on loopback.
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -96,7 +96,17 @@ pub(crate) fn browser_refusing(refused: &'static str) -> Browser {
     }
 }
 
-fn serve_browser(mut stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>, refused: &str) {
+/// Serves one connection, then closes it even though the test keeps a handle: on Windows a
+/// relay thread blocked reading this socket only wakes when this side closes.
+fn serve_browser(stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>, refused: &str) {
+    let closing = stream.try_clone();
+    serve_connection(stream, own, seen, refused);
+    if let Ok(closing) = closing {
+        let _ = closing.shutdown(Shutdown::Both);
+    }
+}
+
+fn serve_connection(mut stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>, refused: &str) {
     let Ok(Ok((request, _))) = read_head(&mut stream, parse_request) else {
         return;
     };

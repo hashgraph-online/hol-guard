@@ -142,6 +142,8 @@ fn the_driver_is_cut_off_when_the_page_gate_ends() {
     while let Some(message) = read_message(&mut stream, &mut buf, Sender::Server) {
         assert!(matches!(message, Message::Close(_)), "{message:?}");
     }
+    // A driver closes its end once cut off; the relay waits for that on Windows.
+    drop(stream);
     fake.wait_for_stops(1);
 }
 
