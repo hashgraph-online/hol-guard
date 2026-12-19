@@ -36,15 +36,21 @@ pub(super) fn fetch(
             };
             read_inbox(&exchange(home, operation, &Value::Null)?)
         },
-        consume,
+        |inbox| consume(inbox).map(|reply| progress(preview, reply)),
     )
+}
+
+fn progress(preview: bool, reply: Value) -> (Value, bool) {
+    // A lost preview response must leave the matching page available for retry.
+    let advance = !preview || reply["invite"].is_null();
+    (reply, advance)
 }
 
 fn scan_with<T>(
     positions: &Positions,
     key: Position,
     get: impl FnOnce(Option<&str>) -> Result<Inbox, (u16, Value)>,
-    consume: impl FnOnce(Inbox) -> Result<T, (u16, Value)>,
+    consume: impl FnOnce(Inbox) -> Result<(T, bool), (u16, Value)>,
 ) -> Result<T, (u16, Value)> {
     let lock = || {
         positions
@@ -76,7 +82,11 @@ fn scan_with<T>(
     let result = if invalid {
         Err((502, json!({"error":"broker_membership_inbox_invalid"})))
     } else {
-        Ok(consume(page)?)
+        let (value, advance) = consume(page)?;
+        if !advance {
+            return Ok(value);
+        }
+        Ok(value)
     };
     let mut saved = lock();
     if saved.iter().find(|(k, _)| *k == key).map(|(_, id)| id) == start.as_ref() {
@@ -101,7 +111,7 @@ mod checks {
         key: Position,
         get: impl FnOnce(Option<&str>) -> Result<Inbox, (u16, Value)>,
     ) -> Result<Inbox, (u16, Value)> {
-        scan_with(positions, key, get, Ok)
+        scan_with(positions, key, get, |inbox| Ok((inbox, true)))
     }
 
     fn key(grant: &str, lane: InboxLane, preview: bool) -> Position {
@@ -171,6 +181,7 @@ mod checks {
                     |_| (503, Value::Null),
                     |_, _| panic!("aborted batches cannot acknowledge the failed item"),
                 )
+                .map(|reply| progress(false, reply))
             },
         );
         assert_eq!(failure, Err((503, Value::Null)));
@@ -181,6 +192,31 @@ mod checks {
         .unwrap();
         assert_eq!(second.items[0].envelope.epoch, 8);
         assert!(saved.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn retry_after_lost_preview_reads_the_same_full_page() {
+        let saved = Mutex::new(Vec::new());
+        let preview = || key("one", InboxLane::Membership, true);
+        scan_with(
+            &saved,
+            preview(),
+            |_| Ok(page(0..8)),
+            |_| Ok(progress(true, json!({"invite":null}))),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            scan_with(
+                &saved,
+                preview(),
+                |after| {
+                    assert_eq!(after, Some("00000000-0000-4000-8000-000000000007"));
+                    Ok(page(8..16))
+                },
+                |_| Ok(progress(true, json!({"invite":{"id":"match"}}))),
+            )
+            .unwrap();
+        }
     }
 
     #[test]
