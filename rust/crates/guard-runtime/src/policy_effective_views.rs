@@ -65,7 +65,10 @@ pub(super) fn views(configs: &[Map<String, Value>]) -> Value {
     {
         views["publication_settings"] = json!({
             "structured_output": uniform_structured_output_view(configs),
-            "watch_ends": merged_watch_deadlines(configs),
+            "watch_ends": merged_watch_deadlines(configs.iter().map(|config| {
+                let input = config.get("publication_settings")?.get("watch")?;
+                serde_json::from_value(input.clone()).ok()
+            })),
         });
     }
     views
@@ -99,13 +102,13 @@ fn uniform_structured_output_view(configs: &[Map<String, Value>]) -> Option<&Val
         .then_some(view)
 }
 
-fn merged_watch_deadlines(configs: &[Map<String, Value>]) -> Option<Value> {
+pub(super) fn merged_watch_deadlines(
+    watches: impl IntoIterator<Item = Option<WatchInput>>,
+) -> Option<Value> {
     let mut posture: Option<i64> = None;
     let mut harnesses: BTreeMap<String, i64> = BTreeMap::new();
-    for config in configs {
-        let input = config.get("publication_settings")?.get("watch")?;
-        let watch: WatchInput = serde_json::from_value(input.clone()).ok()?;
-        let (end, overrides) = watch_deadlines(&watch);
+    for watch in watches {
+        let (end, overrides) = watch_deadlines(&watch?);
         if let Some(end) = end {
             posture = Some(posture.map_or(end, |current| current.min(end)));
         }

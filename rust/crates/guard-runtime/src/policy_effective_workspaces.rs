@@ -30,7 +30,6 @@ const PUBLICATION_FIELDS: &[&str] = &[
     "new_network_domain_action",
     "protection_posture",
     "protection_posture_explicit",
-    "publication_settings",
     "publisher_actions",
     "receipt_redaction_level",
     "risk_actions",
@@ -55,13 +54,19 @@ pub(super) fn publish(
     {
         return Err(POLICY_INVALID);
     }
-    publish_with_authority(source, observed, &ManagedPolicySource::native())
+    publish_with_authority(
+        source,
+        observed,
+        &ManagedPolicySource::native(),
+        CONFIG_BUDGET_BYTES,
+    )
 }
 
 fn publish_with_authority(
     source: PublicationSource,
     observed: Option<Observed>,
     authority: &ManagedPolicySource,
+    config_budget_bytes: u64,
 ) -> Result<Map<String, Value>, Fail> {
     let state = load_managed_policy(authority);
     let policy = effective_managed_policy(&state);
@@ -84,7 +89,9 @@ fn publish_with_authority(
     let structured = views::stable_structured_output(&structured).then_some(structured);
 
     let mut configs = Vec::new();
-    let mut config_bytes = 2_u64;
+    let mut watches = Vec::new();
+    // Charge the array brackets and one separator between each pair of configs.
+    let mut config_bytes = 1_u64;
     for workspace in
         std::iter::once(None).chain(source.workspaces.iter().map(|p| Some(p.as_path())))
     {
@@ -94,34 +101,32 @@ fn publish_with_authority(
         config.insert("managed_policy_status".into(), json!(status));
         config.insert("managed_policy_hash".into(), json!(hash));
         config.insert("managed_locked_settings".into(), locked.clone());
-        config.insert(
-            "publication_settings".into(),
-            json!({
-                "watch": {
-                    "auto_revert_hours": config["watch_auto_revert_hours"],
-                    "protection_posture": config["protection_posture"],
-                    "watch_entered_at": config["watch_entered_at"],
-                    "harness_postures": config["harness_postures"],
-                    "harness_watch_entered_at": config["harness_watch_entered_at"],
-                },
-            }),
+        watches.push(
+            serde_json::from_value(json!({
+                "auto_revert_hours": config["watch_auto_revert_hours"],
+                "protection_posture": config["protection_posture"],
+                "watch_entered_at": config["watch_entered_at"],
+                "harness_postures": config["harness_postures"],
+                "harness_watch_entered_at": config["harness_watch_entered_at"],
+            }))
+            .ok(),
         );
         config.retain(|name, _| PUBLICATION_FIELDS.contains(&name.as_str()));
         config_bytes += serde_json::to_vec(config)
             .map_err(|_| POLICY_INVALID)?
             .len() as u64
             + 1;
-        if config_bytes > CONFIG_BUDGET_BYTES {
+        if config_bytes > config_budget_bytes {
             return Err("policy_effective_request_too_large");
         }
         configs.push(std::mem::take(config));
     }
     let mut result = publication(&configs, observed)?;
-    // A single authority supplied every workspace's structured-output view.
-    if let Some(structured) = structured {
-        result.get_mut("views").ok_or(POLICY_INVALID)?["publication_settings"]
-            ["structured_output"] = structured;
-    }
+    // The views are bounded separately so they cannot crowd out policy inputs.
+    result.get_mut("views").ok_or(POLICY_INVALID)?["publication_settings"] = json!({
+        "structured_output": structured,
+        "watch_ends": views::merged_watch_deadlines(watches),
+    });
     Ok(result)
 }
 
@@ -155,6 +160,7 @@ mod tests {
             },
             None,
             &authority,
+            CONFIG_BUDGET_BYTES,
         )
         .unwrap();
         assert_eq!(publication["policy"]["subprocess_action"], "warn");
@@ -170,6 +176,40 @@ mod tests {
         assert_eq!(
             settings["structured_output"]["managed_locked_settings"],
             json!([])
+        );
+    }
+
+    #[test]
+    fn publication_views_do_not_consume_the_config_budget() {
+        let home = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let mut authority = ManagedPolicySource::native();
+        authority.system = MachineSystem::Other;
+        authority.machine_root = Some(home.path().to_owned());
+        let configs: Vec<_> = [None, Some(workspace.path())]
+            .into_iter()
+            .map(|workspace| {
+                let loaded = load_under(home.path(), workspace, None).unwrap();
+                let mut config = loaded.as_object().unwrap().clone();
+                config.retain(|name, _| PUBLICATION_FIELDS.contains(&name.as_str()));
+                config.insert("managed_policy_status".into(), json!("absent"));
+                config.insert("managed_policy_hash".into(), Value::Null);
+                config.insert("managed_locked_settings".into(), json!([]));
+                config
+            })
+            .collect();
+        let exact_budget = serde_json::to_vec(&configs).unwrap().len() as u64;
+        let source = || PublicationSource {
+            guard_home: home.path().to_owned(),
+            workspaces: vec![workspace.path().to_owned()],
+        };
+        let result = publish_with_authority(source(), None, &authority, exact_budget).unwrap();
+        let settings = &result["views"]["publication_settings"];
+        assert!(settings["structured_output"].is_object());
+        assert!(settings["watch_ends"].is_object());
+        assert_eq!(
+            publish_with_authority(source(), None, &authority, exact_budget - 1).unwrap_err(),
+            "policy_effective_request_too_large"
         );
     }
 }
