@@ -1,0 +1,89 @@
+//! A loop that reads each file it walks through `< "$f"`, on its own or
+//! inside a substitution, reaches a review card. The projection refuses every
+//! computed redirect target, so the loop blocked with no approval to give
+//! once its pattern matched more names than the unroller writes out.
+use super::parameter_input::without_bound_parameter_input as unread;
+use super::tests::{controls, decision, github};
+
+const FAILED: &str = "native_command_extension_evaluation_failed";
+
+#[test]
+fn a_loop_that_reads_each_file_through_an_input_redirect_reaches_review() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        r#"for f in docs/*.md; do wc -l < "$f"; done"#,
+        r#"for f in docs/*.md; do wc -l < $f; done"#,
+        r#"for f in docs/*.md; do wc -l < "${f}"; done"#,
+        r#"for f in docs/*.md; do wc -l <"$f"; done"#,
+        r#"for f in notes-*.txt; do head -3 < "$f"; done"#,
+        r#"for f in docs/*.md; do grep -c TODO < "$f"; done"#,
+        r#"for f in docs/*.md; do while read -r line; do :; done < "$f"; done"#,
+        r#"for f in docs/*.md; do echo "$f $(wc -l < "$f")"; done"#,
+        r#"for f in docs/*.md; do n=$(wc -l < "$f"); echo "$f $n"; done"#,
+        r#"for f in docs/*.md; do echo "$(cat < "$f" | wc -l)"; done"#,
+        r#"for f in docs/*.md; do x=$(head -1 <"$f"); echo "$x"; done"#,
+        r#"f=README.md; echo "$(grep -c x < "$f")""#,
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_ne!(code, FAILED, "{command}");
+        assert_ne!(action, "block", "{command}: {code}");
+    }
+}
+
+#[test]
+fn an_interpreter_or_a_write_behind_the_redirect_keeps_its_block() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        r#"for f in docs/*.md; do bash < "$f"; done"#,
+        r#"for f in docs/*.md; do echo "$(sh <"$f")"; done"#,
+        r#"for f in docs/*.md; do wc -l > "$f"; done"#,
+        r#"for f in docs/*.md; do echo "$(wc -l < "$f" > out.txt)"; done"#,
+        r#"for f in docs/*.md; do echo "$(wc -l < "$f$g")"; done"#,
+    ] {
+        assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+    }
+}
+
+#[test]
+fn only_an_input_redirect_from_a_bound_parameter_is_removed() {
+    for (text, read) in [
+        (
+            r#"for f in a; do wc -l < "$f"; done"#,
+            "for f in a; do wc -l ; done",
+        ),
+        (
+            r#"for f in a; do n=$(wc -l <"$f"); done"#,
+            "for f in a; do n=$(wc -l ); done",
+        ),
+        (
+            r#"for f in a; do wc -l < ${f}|sort; done"#,
+            "for f in a; do wc -l |sort; done",
+        ),
+        (r#"f=a.md; wc -l < "${f}""#, "f=a.md; wc -l "),
+        (
+            r#"while read -r f; do wc -l < $f; done"#,
+            "while read -r f; do wc -l ; done",
+        ),
+    ] {
+        assert_eq!(unread(text).as_deref(), Some(read), "{text}");
+    }
+    for text in [
+        r#"while read id; do gh pr view $id; done < $FILE"#,
+        r#"for f in a; do wc -l < "$g"; done"#,
+        r#"for f in a; do wc -l < "$f$g"; done"#,
+        r#"for f in a; do wc -l < "$f/x"; done"#,
+        r#"for f in a; do wc -l < $f.bak; done"#,
+        r#"for f in a; do wc -l < '$f'; done"#,
+        r#"for f in a; do wc -l < "$f; done"#,
+        r#"for f in a; do wc -l < "${f"; done"#,
+        r#"for f in a; do wc -l << "$f"; done"#,
+        r#"for f in a; do wc -l <<< "$f"; done"#,
+        r#"for f in a; do wc -l <> "$f"; done"#,
+        r#"for f in a; do wc -l 0< "$f"; done"#,
+        r#"for f in a; do wc -l <&3; done"#,
+        r#"for f in a; do wc -l > "$f"; done"#,
+        r#"for f in a; do diff <(sort "$f") b; done"#,
+    ] {
+        assert_eq!(unread(text), None, "{text}");
+    }
+}
