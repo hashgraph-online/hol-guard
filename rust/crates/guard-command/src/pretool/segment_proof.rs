@@ -918,8 +918,8 @@ pub(super) fn exact_safe_segment_with_context(
         "numfmt" => super::stdin_filters::safe_number_arguments(&segment.arguments),
         name if super::stdin_filters::text_filter_program(name) => {
             (segment.pipeline_index > 0
-                && super::stdin_filters::safe_arguments(basename, &segment.arguments))
-                || super::stdin_filters::safe_file_arguments(basename, &segment.arguments, context)
+                && super::stdin_filters::safe_stdin_segment(basename, segment, context))
+                || super::stdin_filters::safe_file_segment(basename, segment, context)
         }
         "rg" | "grep" | "egrep" | "fgrep" | "fd" => {
             (match basename {
