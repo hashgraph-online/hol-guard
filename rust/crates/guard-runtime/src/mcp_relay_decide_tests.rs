@@ -163,7 +163,10 @@ fn route_defers_everything_else() {
     assert_eq!(route(&disabled, &allow, None), Err(ROUTE_UNSUPPORTED));
     let mut needs = proxy(json!({"kind": "stored_block"}));
     needs["route"]["need"] = json!({"kind": "grant_lookup"});
-    assert_eq!(route(&needs, &allow, None), Err(ROUTE_UNSUPPORTED));
+    assert_eq!(
+        route(&needs, &allow, None),
+        Err(queue::ROUTE_NEED_UNSUPPORTED)
+    );
     let mut overridden = proxy(json!({"kind": "stored_block"}));
     overridden["route"]["decision_override"] = json!({"action": "review"});
     assert_eq!(route(&overridden, &allow, None), Err(ROUTE_UNSUPPORTED));

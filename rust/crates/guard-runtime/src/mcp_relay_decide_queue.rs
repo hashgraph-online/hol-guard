@@ -37,6 +37,9 @@ pub(super) const ROUTE_MODE_UNBOUND: &str = "mcp_relay_route_mode_unbound";
 pub(super) const ROUTE_CENTER_UNBOUND: &str = "mcp_relay_route_center_unbound";
 /// A safe-alternative block with no receipt redaction level to write it with.
 pub(super) const ROUTE_REDACTION_UNBOUND: &str = "mcp_relay_route_redaction_unbound";
+/// The route names a fact other than the inline prompt, which only the
+/// Python proxy can gather.
+pub(super) const ROUTE_NEED_UNSUPPORTED: &str = "mcp_relay_route_need_unsupported";
 /// The one fact the relay gathers itself, by raising the client's prompt.
 const INLINE_NEED: &str = "inline_approval";
 /// The one forward that also saves the allow it was granted.
@@ -62,12 +65,12 @@ pub(super) fn route(
         // The inline prompt is the one fact the relay gathers; every other
         // need is a fact only the Python proxy holds.
         if need != INLINE_NEED {
-            return Err(ROUTE_UNSUPPORTED);
+            return Err(ROUTE_NEED_UNSUPPORTED);
         }
         return Ok(Routed::Elicit);
     }
     if !routed["need"].is_null() {
-        return Err(ROUTE_UNSUPPORTED);
+        return Err(ROUTE_NEED_UNSUPPORTED);
     }
     let route = &routed["route"];
     let text = |key: &str| route.get(key).and_then(Value::as_str).map(str::to_owned);

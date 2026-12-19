@@ -46,7 +46,7 @@ fn route_queues_a_decided_call_with_its_policy_action() {
     // The `ask` mode names a prompt need, which the resident cannot answer.
     let mut prompted = queued;
     prompted["route"]["need"] = json!({"kind": "native_prompt"});
-    assert_eq!(route(&prompted, &review, None), Err(ROUTE_UNSUPPORTED));
+    assert_eq!(route(&prompted, &review, None), Err(ROUTE_NEED_UNSUPPORTED));
 }
 
 #[test]
@@ -115,7 +115,7 @@ fn the_relay_gathers_the_inline_prompt_and_no_other_need() {
     let mut held = asked;
     // Every other need is a fact only the Python proxy holds.
     held["route"]["need"] = json!("package_policy");
-    assert_eq!(route(&held, &review, None), Err(ROUTE_UNSUPPORTED));
+    assert_eq!(route(&held, &review, None), Err(ROUTE_NEED_UNSUPPORTED));
 }
 
 #[test]

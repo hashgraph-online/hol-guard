@@ -192,5 +192,8 @@ fn an_observed_call_under_ask_forwards_as_under_safe_alternative() {
 fn an_observed_call_under_any_other_blocked_request_mode_defers() {
     let review = decision(GuardAction::Review);
     assert_eq!(forward(Some("block"), &review), Err(ROUTE_UNSUPPORTED));
-    assert_eq!(forward(None, &review), Err(ROUTE_UNSUPPORTED));
+    assert_eq!(
+        forward(None, &review),
+        Err(super::super::queue::ROUTE_MODE_UNBOUND)
+    );
 }
