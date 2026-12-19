@@ -95,6 +95,7 @@ fn a_use_outside_the_grammar_is_not_rewritten() {
         "for f in $(ls src); do [ \"$f\" -eq 1 ] && cat \"$f\"; done",
         "for f in $(ls src); do [ -f $f ] && cat \"$f\"; done",
         "for f in $(ls src); do [ \"$f\" \"$f\" ] && cat \"$f\"; done",
+        "for f in $(ls); do echo $f; done",
         // A program that runs or edits what it is given, not a reader.
         "bash scripts/show-revision.sh $(git rev-parse HEAD | cut -c1-12)",
         "python3 tool.py $(git ls-files src)",

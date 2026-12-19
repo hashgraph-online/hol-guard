@@ -392,7 +392,9 @@ impl Rewrite {
                 out.push((*word).to_owned());
                 continue;
             }
-            if unquoted_redirect(word) {
+            // An unquoted name is split and globbed into other words.
+            let quoted = word.len() > 1 && word.starts_with('"') && word.ends_with('"');
+            if unquoted_redirect(word) || expands(word) && !quoted {
                 return None;
             }
             let mut bodies = Vec::new();
