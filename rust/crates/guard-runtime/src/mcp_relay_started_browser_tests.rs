@@ -33,6 +33,28 @@ fn chrome_opens_a_page_in_its_own_profile_and_a_window_only_with_a_display() {
 }
 
 #[test]
+fn chrome_keeps_the_host_settings_the_driver_environment_leaves_out() {
+    let driver = BTreeMap::from([("PATH".to_owned(), "/usr/bin".to_owned())]);
+    let inherited = BTreeMap::from([
+        ("DISPLAY".to_owned(), ":0".to_owned()),
+        ("ProgramFiles".to_owned(), "C:\\Program Files".to_owned()),
+        ("PATH".to_owned(), "/opt/other".to_owned()),
+        ("SAMPLE_PRIVATE".to_owned(), "kept-out".to_owned()),
+    ]);
+    let environment = browser_environment(&driver, &inherited);
+    assert_eq!(environment.get("DISPLAY").map(String::as_str), Some(":0"));
+    assert!(environment.contains_key("ProgramFiles"));
+    assert_eq!(
+        environment.get("PATH").map(String::as_str),
+        Some("/usr/bin")
+    );
+    assert!(!environment.contains_key("SAMPLE_PRIVATE"));
+    if cfg!(all(unix, not(target_os = "macos"))) {
+        assert!(has_display(&environment));
+    }
+}
+
+#[test]
 fn a_profile_is_locked_while_held_and_removed_when_dropped() {
     let root = tempfile::tempdir().unwrap();
     let profile = Profile::create(root.path()).unwrap();

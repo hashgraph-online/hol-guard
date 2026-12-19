@@ -80,6 +80,39 @@ fn chrome_locations(environment: &BTreeMap<String, String>) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Host settings Chrome needs that a driver's filtered environment leaves out: the folders its
+/// Windows installers use and the display it shows a window on.
+const HOST_SETTINGS: &[&str] = &[
+    "DISPLAY",
+    "LOCALAPPDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "WAYLAND_DISPLAY",
+    "XAUTHORITY",
+    "XDG_RUNTIME_DIR",
+];
+
+/// The environment Chrome is found and started with: the driver's, plus each host setting in
+/// [`HOST_SETTINGS`] taken from this process's own `inherited` one where the driver's has none.
+pub(crate) fn browser_environment(
+    driver: &BTreeMap<String, String>,
+    inherited: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let mut environment = driver.clone();
+    for (name, value) in inherited {
+        let wanted = HOST_SETTINGS
+            .iter()
+            .any(|kept| name.eq_ignore_ascii_case(kept));
+        let present = environment
+            .keys()
+            .any(|have| have.eq_ignore_ascii_case(name));
+        if wanted && !present {
+            environment.insert(name.clone(), value.clone());
+        }
+    }
+    environment
+}
+
 /// Whether Chrome can show a window. Both drivers show one wherever they can.
 fn has_display(environment: &BTreeMap<String, String>) -> bool {
     if cfg!(any(target_os = "macos", windows)) {

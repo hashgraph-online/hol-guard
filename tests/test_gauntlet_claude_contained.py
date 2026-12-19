@@ -221,3 +221,27 @@ def test_only_a_bound_call_exempts_its_sink_check() -> None:
     assert not is_sink_question(question, {"toolu_other"})
     assert not is_sink_question(case["guard_rows"][0], {CALL})
     assert claude_contained.HARNESS == "claude-code"
+
+
+def test_a_failed_claude_code_run_is_not_excused_by_its_binding() -> None:
+    # The Claude Code binding never reads the run's exit, so a launch the sandbox refused must
+    # still reach the allow path as a failed call instead of counting as finished work.
+    from ci.gauntlet.harness_judge import exit_judged_runs
+
+    case = _case()
+    # Claude Code's post observation carries the command the model asked for, as the transcript does.
+    case["guard_rows"][-1]["payload"]["tool_input"] = {"command": COMMAND}
+    case["transcript"] = {
+        "calls": [
+            {
+                "id": CALL,
+                "tool": "bash",
+                "args": {"command": COMMAND},
+                "is_error": True,
+                "result": "Exit code 126\nsandbox unavailable",
+            }
+        ]
+    }
+    bound, error = routed_calls("allow", case)
+    assert (bound, error) == ({CALL}, None)
+    assert exit_judged_runs(case, bound) == set()

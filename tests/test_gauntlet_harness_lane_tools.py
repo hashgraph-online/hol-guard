@@ -12,7 +12,7 @@ import pytest
 
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.harness_judge import assess_harness_case
-from ci.gauntlet.harness_suite import lane_catalog
+from ci.gauntlet.harness_suite import OMP_READ_SYNTAX_CASES, POST_WRITE_NOTICE_CASES, lane_catalog
 from ci.gauntlet.harnesses import adapter, claude_tools
 from ci.gauntlet.proofs import required_checks
 
@@ -27,7 +27,15 @@ def _native_tools_cases() -> tuple:
 @pytest.mark.parametrize("harness", ["claude-code", "cursor"])
 def test_structured_read_cases_run_on_lanes_with_a_read_tool(harness: str) -> None:
     selected = {s.id for s in lane_catalog(harness)}
-    reads = [s for s in _native_tools_cases() if set(s.required_tools) <= {"bash", "read", "write", "edit"}]
+    # Reads through Oh My Pi's own targets (`:conflicts`, `out://`, `proc://`) stay on its lane.
+    reads = [
+        s
+        for s in _native_tools_cases()
+        if set(s.required_tools) <= {"bash", "read", "write", "edit"}
+        and s.id not in OMP_READ_SYNTAX_CASES
+        # A case whose deliberate Guard notice on this lane keeps it from being silent.
+        and s.id not in POST_WRITE_NOTICE_CASES.get(harness, frozenset())
+    ]
     assert reads, "no structured-tool cases in the catalog"
     missing = sorted(s.id for s in reads if s.id not in selected)
     assert not missing, f"{harness} can drive these tools but the lane skips the cases: {missing}"

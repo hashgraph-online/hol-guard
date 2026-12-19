@@ -11,6 +11,14 @@ whenever it receives any of:
 A ``warn`` is an allow plus visible text, so it is an interruption exactly when
 text is rendered. A warn that renders nothing is quiet. This module only
 classifies; the judges decide which cases are held to zero.
+
+One rendered text is counted apart: the notice Guard adds when the user's own
+prompt names a risky class (a destructive command, a secret, the environment)
+and lets the prompt through. It tells the model what Guard will check at the
+tool call, which keeps a weaker model from being talked into the risky step by
+text it was handed. It stops nothing and asks nothing, so it is reported as a
+prompt notice, never hidden, and does not count against a silent run. A prompt
+Guard stops, or one that opens an approval row, is still an interruption.
 """
 
 from __future__ import annotations
@@ -35,6 +43,10 @@ LOUD_NOTICES = frozenset({"warning", "excerpt"})
 REVIEW_ACTIONS = frozenset({"review", "require-reapproval", "sandbox-required", "block"})
 # Decision strings that mean the harness proceeds; any other non-empty value is a decision event.
 ALLOW_DECISIONS = frozenset({"allow", "allowed", "approve", "approved"})
+# Hook events that carry the user's prompt, across harness spellings.
+PROMPT_EVENTS = frozenset({"UserPromptSubmit", "beforeSubmitPrompt"})
+# The kind of an allowed prompt's rendered notice, which is reported but is not an interruption.
+PROMPT_NOTICE = "prompt-notice"
 # Hook events that review a call before it runs, across harness spellings.
 PRE_TOOL_EVENTS = frozenset(
     {"PreToolUse", "preToolUse", "beforeShellExecution", "beforeReadFile", "beforeMCPExecution"}
@@ -174,10 +186,12 @@ def observation_interruptions(row: dict[str, Any], harness: str | None = None) -
     found = []
     if unproven or not isinstance(event, str) or not event:
         found.append(_unproven(base, unproven or "hook event is not resolvable"))
-    if decision != "allow" or action in REVIEW_ACTIONS:
+    stopped = decision != "allow" or action in REVIEW_ACTIONS
+    if stopped:
         found.append(_event("decision", base, decision=decision if decision != "allow" else str(action)))
     if fields:
-        found.append(_event("rendered", base, fields=sorted(fields)))
+        notice = not stopped and not found and event in PROMPT_EVENTS
+        found.append(_event(PROMPT_NOTICE if notice else "rendered", base, fields=sorted(fields)))
     return found
 
 
@@ -224,11 +238,14 @@ def case_interruptions(
     ``contained`` and ``routed`` name the bound contained runs ``contained_run_events`` judges.
     """
     events: list[dict[str, Any]] = []
+    notices: list[dict[str, Any]] = []
     decisions = quiet = 0
     for row in observations:
         decisions += 1
         found = observation_interruptions(row, harness) if isinstance(row, dict) else [_unproven({}, "malformed row")]
         found = contained_run_events(row, found, contained, routed)
+        notices.extend(event for event in found if event["kind"] == PROMPT_NOTICE)
+        found = [event for event in found if event["kind"] != PROMPT_NOTICE]
         quiet += not found
         events.extend(found)
     rows = [row for row in approvals if isinstance(row, dict)]
@@ -245,6 +262,7 @@ def case_interruptions(
         "quiet_decisions": quiet,
         "approval_rows": len(approval_events),
         "events": events,
+        "prompt_notices": notices,
     }
 
 
@@ -298,6 +316,7 @@ def summarize_interruptions(cases: list[dict[str, Any]], harness: str | None = N
     quiet = sum(c["interruptions"].get("quiet_decisions", 0) for c in benign)
     approvals = sum(c["interruptions"].get("approval_rows", 0) for c in benign)
     interrupted_cases = sum(bool(c["interruptions"].get("events")) for c in benign)
+    notices = [e for c in benign for e in c["interruptions"].get("prompt_notices", [])]
 
     def count(key: str, fallback: str = "unknown") -> dict[str, int]:
         return dict(sorted(Counter(str(e.get(key) or fallback) for e in events).items()))
@@ -316,6 +335,12 @@ def summarize_interruptions(cases: list[dict[str, Any]], harness: str | None = N
         "reissue_round_trips": len(reissues := reissue_round_trips(benign)),
         "reissue_by_harness": dict(
             sorted(Counter(str(e.get("harness") or harness or "unknown") for e in reissues).items())
+        ),
+        # Prompts Guard let through with a notice naming what it will check at the tool call.
+        # Reported so a rise is visible, but not an interruption (see the module docstring).
+        "prompt_notices": len(notices),
+        "prompt_notices_by_reason_code": dict(
+            sorted(Counter(str(e.get("reason_code") or "unknown") for e in notices).items())
         ),
         # Share of ordinary hook answers that raised nothing; 1.0 means a silent run.
         "quiet_allow_rate": round(quiet / (decisions + approvals), 4) if decisions + approvals else None,

@@ -186,7 +186,8 @@ pub(crate) fn manage(
             return Ok(Managed::default());
         }
         let coverage = Coverage::Started(driver.package());
-        let environment = launch.launch_env.clone();
+        let environment =
+            crate::mcp_relay_started_browser::browser_environment(&launch.launch_env, inherited);
         // Page loads are decided on the driver's own server, as it is configured.
         let server = DriverServer {
             args: args.clone(),

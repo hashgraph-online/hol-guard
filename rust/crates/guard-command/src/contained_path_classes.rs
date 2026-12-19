@@ -7,8 +7,9 @@
 //! on Linux), so a class changes here and nowhere else.
 //!
 //! The name screen over command text (`workspace_contained_credential_names`)
-//! is not part of a class. The contained entry route never consults it; the
-//! classifier route keeps it until the per-mode expectations ship.
+//! is not part of a class. Both the classifier route and the contained entry
+//! route consult it, so a file named like a credential store, which the box
+//! would open, keeps the read review it gets outside the box.
 
 /// Credential-bearing paths every contained run withholds. Letters match
 /// either case, and each entry matches a `/`-separated path, absolute or
@@ -91,6 +92,10 @@ pub const TOOLCHAIN_READ: ToolchainRead = ToolchainRead {
         (".asdf/installs", true),
         (".bun/bin", false),
         (".cargo/bin", false),
+        // Codex's standalone install puts its bundled `rg` in each release's
+        // `codex-path` and puts that directory at the front of the PATH its
+        // shell commands get. Only that directory is granted.
+        (".codex/packages/standalone/releases", false),
     ],
     package_siblings: &["Cellar", "opt"],
 };

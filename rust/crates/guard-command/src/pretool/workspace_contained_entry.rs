@@ -17,6 +17,10 @@
 //! * text that is already disclosure: a literal secret or a printed
 //!   identification number lands in the transcript whether or not it runs;
 //! * a hook switched off or a commit that needs the user's keyring;
+//! * an existing file named like a credential store, such as
+//!   `brand-github-token.txt`. The sandbox withholds only the fixed secret
+//!   class by path, so it would hand such a file's contents back where the
+//!   read review holds it;
 //! * package installs and one-shot executions, which supply-chain admission
 //!   owns;
 //! * network clients and privilege escalation. Both would only fail in the
@@ -114,6 +118,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             &workspace,
             call.context.home_dir.map(Path::new),
         )
+        || super::credential_names::names_credential_path(model, Path::new(cwd))
         || removal::destroys_workspace(result, model, &workspace)
         || removal::loses_work(result, model, call.context, call.execution_environment)
         || find_delete::leaves_workspace(model, Path::new(cwd), &workspace)
