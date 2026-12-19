@@ -98,10 +98,7 @@
               "tmuxresume"
             ],
             "forbidden_flags": [],
-            "forbidden_flags_before_delimiter": [
-              "--help",
-              "-h"
-            ],
+            "forbidden_flags_before_delimiter": [],
             "interleaved_options_with_values": [],
             "options_with_values": [
               "--socket-name",
@@ -122,7 +119,36 @@
         ],
         "rule_id": "command.tmuxresume.forget",
         "rule_version": "1.0.0",
-        "safe_variants": [],
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "forget",
+                  "--help"
+                ],
+                "executable": "tmuxresume"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Help for forget",
+            "variant_id": "help"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "forget",
+                  "-h"
+                ],
+                "executable": "tmuxresume"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Short help for forget",
+            "variant_id": "short-help"
+          }
+        ],
         "safer_alternatives": [
           "Check what would be lost with tmuxresume show <session> and tmuxresume history <session> before forgetting it."
         ],
@@ -144,10 +170,7 @@
                   "tmuxresume"
                 ],
                 "forbidden_flags": [],
-                "forbidden_flags_before_delimiter": [
-                  "--help",
-                  "-h"
-                ],
+                "forbidden_flags_before_delimiter": [],
                 "interleaved_options_with_values": [],
                 "options_with_values": [
                   "--as",
@@ -172,10 +195,7 @@
                   "tmuxresume"
                 ],
                 "forbidden_flags": [],
-                "forbidden_flags_before_delimiter": [
-                  "--help",
-                  "-h"
-                ],
+                "forbidden_flags_before_delimiter": [],
                 "interleaved_options_with_values": [],
                 "options_with_values": [
                   "--as",
@@ -200,10 +220,7 @@
                   "tmuxresume"
                 ],
                 "forbidden_flags": [],
-                "forbidden_flags_before_delimiter": [
-                  "--help",
-                  "-h"
-                ],
+                "forbidden_flags_before_delimiter": [],
                 "interleaved_options_with_values": [],
                 "options_with_values": [
                   "--as",
@@ -244,8 +261,8 @@
               },
               "op": "reviewed-literal.v1"
             },
-            "title": "Preview of the rebuild",
-            "variant_id": "dry-run"
+            "title": "Preview of the rebuild through resume",
+            "variant_id": "resume-dry-run"
           },
           {
             "matcher": {
@@ -259,8 +276,68 @@
               },
               "op": "reviewed-literal.v1"
             },
-            "title": "Preview of the rebuild with reordered flags",
-            "variant_id": "dry-run-reordered"
+            "title": "Preview of the rebuild through resume with reordered flags",
+            "variant_id": "resume-dry-run-reordered"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "restore",
+                  "--all",
+                  "--dry-run"
+                ],
+                "executable": "tmuxresume"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview of the rebuild through restore",
+            "variant_id": "restore-dry-run"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "restore",
+                  "--dry-run",
+                  "--all"
+                ],
+                "executable": "tmuxresume"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview of the rebuild through restore with reordered flags",
+            "variant_id": "restore-dry-run-reordered"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "r",
+                  "--all",
+                  "--dry-run"
+                ],
+                "executable": "tmuxresume"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview of the rebuild through r",
+            "variant_id": "r-dry-run"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "r",
+                  "--dry-run",
+                  "--all"
+                ],
+                "executable": "tmuxresume"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview of the rebuild through r with reordered flags",
+            "variant_id": "r-dry-run-reordered"
           }
         ],
         "safer_alternatives": [
