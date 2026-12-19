@@ -66,10 +66,14 @@ fn a_long_diff_after_a_rename_shows_the_rest_and_names_the_rename() {
     assert!(shown.contains("return sum(items) + 1"), "{shown}");
     assert!(!shown.contains("_reset_impl()\n"), "{shown}");
     assert!(shown.contains(
-        "(left out: 60 changed lines that only rename `_reset` to `_reset_impl`, in pkg/mod_0.py, \
-         pkg/mod_1.py, pkg/mod_2.py, pkg/mod_3.py, pkg/mod_4.py, pkg/mod_5.py and 6 more)"
+        "(left out: 60 changed lines whose only change is the word `_reset` replaced by `_reset_impl`, \
+         in pkg/mod_0.py, pkg/mod_1.py, \
+         pkg/mod_2.py, pkg/mod_3.py, pkg/mod_4.py, pkg/mod_5.py and 6 more)"
     ));
-    assert_eq!(whole.except(), ", except lines that only rename one name");
+    assert_eq!(
+        whole.except(),
+        ", except lines whose only change is one word replaced by another"
+    );
 }
 
 #[test]
@@ -79,7 +83,9 @@ fn a_diff_that_is_only_a_rename_shows_just_the_line() {
     let diff = diff[..cut].trim_end().to_owned();
     let whole = small(diff, &texts, "git diff -U1 abc1234".to_owned(), None).expect("shown");
     assert!(!whole.shown().contains("```diff"));
-    assert!(whole.shown().contains("only rename `_reset`"));
+    assert!(whole
+        .shown()
+        .contains("the word `_reset` replaced by `_reset_impl`"));
 }
 
 #[test]
@@ -187,4 +193,14 @@ fn a_string_or_number_change_is_not_a_rename() {
     assert_eq!(renamed(exponent), None);
     let after_string = "@@ -1 +1 @@\n-log(\"x\", _reset())\n+log(\"x\", _reset_impl())\n";
     assert_eq!(renamed(after_string), Some(("_reset", "_reset_impl")));
+}
+
+#[test]
+fn quote_marks_are_paired_by_kind_and_escapes() {
+    let apostrophe = "@@ -1 +1 @@\n-mode = \"can't read\"\n+mode = \"can't write\"\n";
+    assert_eq!(renamed(apostrophe), None);
+    let escaped = "@@ -1 +1 @@\n-s = \"a\\\" read\"\n+s = \"a\\\" write\"\n";
+    assert_eq!(renamed(escaped), None);
+    let after = "@@ -1 +1 @@\n-log(\"can't\", _reset())\n+log(\"can't\", _reset_impl())\n";
+    assert_eq!(renamed(after), Some(("_reset", "_reset_impl")));
 }

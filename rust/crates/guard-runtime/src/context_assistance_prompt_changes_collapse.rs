@@ -50,7 +50,7 @@ impl Whole {
     /// What the summary of the diff says it leaves out.
     pub(super) fn except(&self) -> &str {
         if self.left.is_some() {
-            ", except lines that only rename one name"
+            ", except lines whose only change is one word replaced by another"
         } else {
             ""
         }
@@ -111,7 +111,7 @@ fn without_renames(diff: &str) -> Option<(String, String, bool)> {
     }
     let (old, new) = pair;
     let left = format!(
-        "(left out: {lines} changed lines that only rename `{old}` to `{new}`, in {files})"
+        "(left out: {lines} changed lines whose only change is the word `{old}` replaced by `{new}`, in {files})"
     );
     Some((kept.trim_end_matches('\n').to_owned(), left, more == 0))
 }
@@ -228,17 +228,27 @@ fn tokens(line: &str) -> Vec<&str> {
 }
 
 /// Whether the word after `before` is part of a value rather than a name:
-/// inside a quoted string (an odd count of quote marks before it), or the
-/// rest of a number such as the `e3` of `1.e3`.
+/// inside a string opened on this line (tracking which quote mark opened it
+/// and backslash escapes), or the rest of a number such as the `e3` of
+/// `1.e3`. A word inside a string opened on an earlier line can still be
+/// taken; the note then says exactly which word replaced which.
 fn in_value(before: &[&str]) -> bool {
-    let quotes = (before.iter())
-        .filter(|token| ["\"", "'", "`"].contains(token))
-        .count();
+    let mut open: Option<&str> = None;
+    let mut escaped = false;
+    for token in before {
+        match open {
+            Some(_) if escaped => escaped = false,
+            Some(_) if *token == "\\" => escaped = true,
+            Some(quote) if *token == quote => open = None,
+            None if ["\"", "'", "`"].contains(token) => open = Some(token),
+            _ => {}
+        }
+    }
     let number = match before {
         [.., digits, "."] => digits.starts_with(|c: char| c.is_ascii_digit()),
         _ => false,
     };
-    quotes % 2 == 1 || number
+    open.is_some() || number
 }
 
 /// Words that are values, not names: changing one is not a rename.
