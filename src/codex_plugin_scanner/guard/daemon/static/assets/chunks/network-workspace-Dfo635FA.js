@@ -1710,6 +1710,25 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
   ] });
   return { picker, owned, setOwned, choice: page?.agents.find((item) => item.uaid === owned) };
 }
+function useNameSelection(checking) {
+  const nameInput = reactExports.useRef(null);
+  const selection = reactExports.useRef(null);
+  const rememberSelection = reactExports.useCallback(() => {
+    const input = nameInput.current;
+    if (input && !input.readOnly && document.activeElement === input)
+      selection.current = [input.selectionStart ?? 0, input.selectionEnd ?? 0, input.selectionDirection ?? "none"];
+  }, []);
+  reactExports.useEffect(() => {
+    if (checking) return;
+    const range = selection.current;
+    selection.current = null;
+    const input = nameInput.current;
+    if (!range || !input || input.readOnly || document.activeElement !== document.body) return;
+    input.focus();
+    input.setSelectionRange(...range);
+  }, [checking]);
+  return { nameInput, rememberSelection };
+}
 function useRegistrationName() {
   const [manual, setManual] = reactExports.useState("");
   const [page, setPage] = reactExports.useState();
@@ -2059,6 +2078,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
     window.addEventListener("blur", invalidate);
     return () => window.removeEventListener("blur", invalidate);
   }, [saved]);
+  const { nameInput, rememberSelection } = useNameSelection(checking);
   reactExports.useEffect(() => {
     if (connected) return;
     const recheck = () => {
@@ -2069,13 +2089,14 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
         return;
       }
       enrollmentVersion++;
+      rememberSelection();
       setRuntime(void 0);
       setChecking(true);
       setRefresh((value) => value + 1);
     };
     window.addEventListener("focus", recheck);
     return () => window.removeEventListener("focus", recheck);
-  }, [saved, connected, checking, locked, needsConsent]);
+  }, [saved, connected, checking, locked, needsConsent, rememberSelection]);
   function reload() {
     clearLookup();
     setChecking(true);
@@ -2352,6 +2373,7 @@ function Enrollment({ networks, initialAgent, scope, onNavigate, checks }) {
                   /* @__PURE__ */ jsxRuntimeExports.jsx(
                     "input",
                     {
+                      ref: nameInput,
                       className: field,
                       maxLength: 120,
                       readOnly: !!profileScope,
