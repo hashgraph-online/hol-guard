@@ -130,7 +130,7 @@ def test_native_publish_stops_when_its_owner_closes(tmp_path: Path, monkeypatch)
     with native_process_stop_scope(stop), pytest.raises(NativePolicySnapshotError) as stopped:
         transport._run_publish(
             lambda _features: (bytearray(b"{}\n{}\n"), 60.0),
-            lambda _payload, _timeout: None,
+            lambda _payload, _timeout, _generation: None,
             business=False,
         )
     assert stopped.value.args[0] == "native_policy_snapshot_runtime_unavailable"
