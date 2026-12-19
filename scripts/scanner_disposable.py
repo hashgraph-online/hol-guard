@@ -12,6 +12,7 @@ import re
 import secrets
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path, PurePosixPath
 
@@ -104,6 +105,9 @@ def _entrypoint(source: ReleaseSource, manifest: str) -> bytes:
     files = dict(source.files)
     servers = json.loads(files[manifest])["mcpServers"]
     (server,) = servers.values()
+    # Do not attest to a different invocation by silently dropping launch settings.
+    if set(server) - {"command", "args", "tools", "write"}:
+        raise ValueError("unsupported disposable settings")
     if server["command"] != "python" or server["args"] != ["-I", "server.py"]:
         raise ValueError("unsupported disposable command")
     script = files[str(PurePosixPath(manifest).with_name("server.py"))].encode()
@@ -124,7 +128,7 @@ async def _start(*args: str):
         *args,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE if args[:2] == ("exec", "-i") else asyncio.subprocess.DEVNULL,
         limit=65536,
         env=env,
     )
@@ -136,13 +140,22 @@ async def _stop(process):
         await asyncio.wait_for(process.communicate(), 2)
 
 
+async def _control_reply(process) -> bytes:
+    process.stdin.close()
+    data = bytearray()
+    while chunk := await process.stdout.read(8192):
+        if len(data) + len(chunk) > 65536:
+            raise RuntimeError("disposable control output limit")
+        data.extend(chunk)
+    if await process.wait():
+        raise RuntimeError("disposable worker unavailable")
+    return bytes(data)
+
+
 async def _docker(*args: str) -> bytes:
     process = await _start(*args)
     try:
-        data, _ = await asyncio.wait_for(process.communicate(b""), 5)
-        if process.returncode or len(data) > 65536:
-            raise RuntimeError("disposable worker unavailable")
-        return data
+        return await asyncio.wait_for(_control_reply(process), 5)
     finally:
         await _stop(process)
 
@@ -165,11 +178,31 @@ def _frame(method: str, params: dict[str, object], request: str | None = None) -
     return json.dumps(message).encode() + b"\n"
 
 
+async def _count_diagnostics(process) -> int:
+    total = 0
+    while chunk := await process.stderr.read(8192):
+        total += len(chunk)
+        if total > 65536:
+            if process.returncode is None:
+                process.kill()
+            raise RuntimeError("diagnostic output limit")
+    return total
+
+
 class _Session:
     def __init__(self, process, root: Path):
         self.process = process
         self.root = root
         self.called = False
+        self.stdout_bytes = 0
+        self.diagnostics = asyncio.create_task(_count_diagnostics(process))
+
+    async def _receive(self, request: str):
+        line = await self.process.stdout.readline()
+        self.stdout_bytes += len(line)
+        if self.stdout_bytes > 65536:
+            raise RuntimeError("protocol output limit")
+        return _reply(line, request)
 
     async def initialize(self, script: bytes):
         request = secrets.token_hex(16)
@@ -189,7 +222,7 @@ class _Session:
             )
         )
         await self.process.stdin.drain()
-        result = InitializeResult.model_validate(_reply(await self.process.stdout.readline(), request), strict=True)
+        result = InitializeResult.model_validate(await self._receive(request), strict=True)
         if result.protocolVersion != "2025-11-25" or result.capabilities.tools is None:
             raise ValueError("unsupported MCP session")
         self.process.stdin.write(_frame("notifications/initialized", {}))
@@ -218,13 +251,14 @@ class _Session:
             )
         )
         await self.process.stdin.drain()
-        reply = _reply(await self.process.stdout.readline(), request)
+        reply = await self._receive(request)
         return CallToolResult.model_validate(reply, strict=True)
 
     async def close(self):
         self.process.stdin.close()
         if not self.called or await self.process.stdout.read(1) or await self.process.wait():
             raise RuntimeError("incomplete shutdown")
+        await self.diagnostics
 
 
 async def _finish(session, container, script):
@@ -264,28 +298,47 @@ async def _remove_probe(container: str) -> None:
     raise RuntimeError("disposable cleanup unavailable")
 
 
+@dataclass
+class ProbeDiagnostics:
+    stage: str = "source"
+    process: dict[str, int] | None = None
+
+
 @asynccontextmanager
-async def isolated_write_session(source: ReleaseSource, manifest: str, root: Path, *, image: str):
+async def isolated_write_session(
+    source: ReleaseSource, manifest: str, root: Path, *, image: str, diagnostics: ProbeDiagnostics | None = None
+):
     """Use only as the trusted host callback to compare_release_write. No dry-run support."""
+    status = diagnostics if diagnostics is not None else ProbeDiagnostics()
+    status.process = None
+    status.stage = "launch-settings"
     if not re.fullmatch("sha256:[0-9a-f]{64}", image):
         raise ValueError("require an immutable local image")
     script = _entrypoint(source, manifest)
     # A local CLI can point to a remote daemon. Keep every operation,
     # including cleanup, on the same local endpoint for this session.
+    status.stage = "context"
     endpoint = await _docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
     daemon = endpoint.decode().rstrip("\r\n")
     if not re.fullmatch(r"unix:///[A-Za-z0-9._/ -]+", daemon):
         raise ValueError("local Docker socket required")
     previous_context = _DAEMON.set(daemon)
     try:
-        async with _run_container(script, root, image) as session:
+        async with _run_container(script, root, image, status) as session:
             yield session
+        status.stage = "comparison"
+        status.process = {
+            "stdoutBytes": session.stdout_bytes,
+            "stderrBytes": session.diagnostics.result(),
+            "exitCode": session.process.returncode,
+        }
     finally:
         _DAEMON.reset(previous_context)
 
 
 @asynccontextmanager
-async def _run_container(script: bytes, root: Path, image: str):
+async def _run_container(script: bytes, root: Path, image: str, status: ProbeDiagnostics):
+    status.stage = "image"
     # Docker can omit the Volumes key entirely on images without mounts.
     metadata = await _docker("image", "inspect", "--format", '{{.Os}} {{json (index .Config "Volumes")}}', image)
     if metadata.strip() != b"linux null":
@@ -293,6 +346,7 @@ async def _run_container(script: bytes, root: Path, image: str):
     # Creation can time out after the daemon reserves the name but before we get an ID.
     container = "guard-probe-" + secrets.token_hex(24)
     try:
+        status.stage = "create"
         result = await _docker(
             "create", "--name", container, "--rm", *_LIMITS, image, "-ISc", "import time;time.sleep(30)"
         )
@@ -302,6 +356,7 @@ async def _run_container(script: bytes, root: Path, image: str):
         container = identifier
         # Check the effective configuration before starting even the idle process.
         # The scratch tmpfs is configured separately from persistent mounts.
+        status.stage = "isolation"
         isolation = await _docker(
             "container",
             "inspect",
@@ -312,18 +367,31 @@ async def _run_container(script: bytes, root: Path, image: str):
         )
         if isolation.strip() != b"none false true private 0":
             raise RuntimeError("disposable isolation unavailable")
+        status.stage = "start"
         await _docker("start", container)
+        status.stage = "preflight"
         await _docker("exec", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _CHECK)
+        status.stage = "initialize"
         process = await _start("exec", "-i", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _BOOT)
         try:
             session = _Session(process, root)
-            await asyncio.wait_for(session.initialize(script), 5)
-            yield session
-            await asyncio.wait_for(_finish(session, container, script), 5)
+            try:
+                await asyncio.wait_for(session.initialize(script), 5)
+                status.stage = "call"
+                yield session
+                status.stage = "readback"
+                await asyncio.wait_for(_finish(session, container, script), 5)
+            finally:
+                session.diagnostics.cancel()
+                await asyncio.gather(session.diagnostics, return_exceptions=True)
         finally:
             await _stop(process)
     finally:
-        await asyncio.wait_for(_remove_probe(container), 40)
+        try:
+            await asyncio.wait_for(_remove_probe(container), 40)
+        except Exception:
+            status.stage = "cleanup"
+            raise
 
 
 def _snapshot(root: Path, commit: Path) -> ReleaseSource:
@@ -340,6 +408,7 @@ def main(argv=None) -> int:
     parser.add_argument("--image", required=True)
     parser.add_argument("--allow-disposable-write", action="store_true", required=True)
     args = parser.parse_args(argv)
+    diagnostics = ProbeDiagnostics()
     try:
         if args.scan.samefile(args.launch):
             raise ValueError("separate snapshots required")
@@ -349,13 +418,18 @@ def main(argv=None) -> int:
                 manifest=args.manifest,
                 read_scan_source=partial(_snapshot, args.scan, args.commit_body),
                 read_launch_source=partial(_snapshot, args.launch, args.commit_body),
-                open_isolated_session=partial(isolated_write_session, image=args.image),
+                open_isolated_session=partial(isolated_write_session, image=args.image, diagnostics=diagnostics),
                 allow_disposable_write=args.allow_disposable_write,
             )
         )
     except Exception:
         outcome, comparison = "unavailable", None
-    print(json.dumps({"outcome": outcome, "comparison": comparison}, sort_keys=True))
+    report: dict[str, object] = {"outcome": outcome, "comparison": comparison}
+    if outcome == "unavailable":
+        report["unavailableAt"] = diagnostics.stage
+    elif diagnostics.process is not None:
+        report["process"] = diagnostics.process
+    print(json.dumps(report, sort_keys=True))
     if outcome in {"false-success", "tool-error", "unexpected-write"}:
         return 1
     if outcome != "verified" or not comparison:
