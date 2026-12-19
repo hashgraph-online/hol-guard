@@ -24,26 +24,33 @@ use crate::sqlite_store_probe::start_evidence_store_recovery;
 const WRITER_TIMEOUT: Duration = Duration::from_secs(5);
 static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 static RECOVERIES: LazyLock<Mutex<HashMap<String, Recovery>>> = LazyLock::new(Mutex::default);
+static INSPECTING_HOMES: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
 static PROVISIONING_HOMES: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
 
-struct ProvisioningLease(PathBuf);
+struct StateAccessLease {
+    home: PathBuf,
+    active: &'static Mutex<HashSet<PathBuf>>,
+}
 
-impl ProvisioningLease {
-    fn acquire(home: &Path) -> Option<Self> {
-        PROVISIONING_HOMES
+impl StateAccessLease {
+    fn acquire(home: &Path, active: &'static Mutex<HashSet<PathBuf>>) -> Option<Self> {
+        active
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(home.to_owned())
-            .then(|| Self(home.to_owned()))
+            .then(|| Self {
+                home: home.to_owned(),
+                active,
+            })
     }
 }
 
-impl Drop for ProvisioningLease {
+impl Drop for StateAccessLease {
     fn drop(&mut self) {
-        PROVISIONING_HOMES
+        self.active
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&self.0);
+            .remove(&self.home);
     }
 }
 
@@ -246,50 +253,74 @@ impl Writer {
 }
 
 fn state_directory(home: &Path, deadline: Instant) -> Option<PathBuf> {
-    let home = home.canonicalize().ok()?;
-    let state = home.join("native-runtime");
-    let existing = match state.symlink_metadata() {
-        Ok(metadata) if metadata.is_dir() => true,
-        Err(error) if error.kind() == ErrorKind::NotFound => false,
-        _ => return None,
-    };
-    if existing
-        && !matches!(
-            state.join(VERIFIER_KEY_FILE_NAME).symlink_metadata(),
-            Err(error) if error.kind() == ErrorKind::NotFound
-        )
-    {
-        return Some(state);
+    let StateDirectory {
+        home,
+        path,
+        existing,
+        needs_verifier,
+    } = access_state_before(home, deadline, &INSPECTING_HOMES, inspect_state_directory)??;
+    if !needs_verifier {
+        return Some(path);
     }
-    // A prior attempt may have created the directory before publishing the
-    // verifier. Retry from the selected vault without replacing any key.
-    let state_to_provision = state.clone();
-    let provisioned = provision_before(&home, deadline, move |home| {
+    // Keep inspection separate from provisioning so a stalled write does
+    // not prevent the next submission from reaching an existing resident.
+    let state_to_provision = path.clone();
+    let provisioned = access_state_before(&home, deadline, &PROVISIONING_HOMES, move |home| {
         existing_vault_material(home).is_some_and(|material| {
             provision_verifier_key(&state_to_provision, &material.raw_key).is_ok()
         })
     })
     .unwrap_or(false);
-    // An existing directory may still have a live resident that can answer.
-    (provisioned || existing).then_some(state)
+    (provisioned || existing).then_some(path)
 }
 
-fn provision_before(
+struct StateDirectory {
+    home: PathBuf,
+    path: PathBuf,
+    existing: bool,
+    needs_verifier: bool,
+}
+
+fn inspect_state_directory(home: &Path) -> Option<StateDirectory> {
+    let home = home.canonicalize().ok()?;
+    let path = home.join("native-runtime");
+    let existing = match path.symlink_metadata() {
+        Ok(metadata) if metadata.is_dir() => true,
+        Err(error) if error.kind() == ErrorKind::NotFound => false,
+        _ => return None,
+    };
+    // A prior attempt may have created the directory before publishing the
+    // verifier. Retry from the selected vault without replacing any key.
+    let needs_verifier = !existing
+        || matches!(
+            path.join(VERIFIER_KEY_FILE_NAME).symlink_metadata(),
+            Err(error) if error.kind() == ErrorKind::NotFound
+        );
+    Some(StateDirectory {
+        home,
+        path,
+        existing,
+        needs_verifier,
+    })
+}
+
+fn access_state_before<T: Send + 'static>(
     home: &Path,
     deadline: Instant,
-    provision: impl FnOnce(&Path) -> bool + Send + 'static,
-) -> Option<bool> {
+    active: &'static Mutex<HashSet<PathBuf>>,
+    access: impl FnOnce(&Path) -> T + Send + 'static,
+) -> Option<T> {
     if Instant::now() >= deadline {
         return None;
     }
-    // A storage flush can outlive the submission. Keep the lease in the
+    // Filesystem access can outlive the submission. Keep the lease in the
     // worker so subsequent submissions can fall back without queuing more work.
-    let lease = ProvisioningLease::acquire(home)?;
+    let lease = StateAccessLease::acquire(home, active)?;
     let (sender, receiver) = mpsc::channel();
     std::thread::Builder::new()
-        .name("guard-evidence-provision".to_owned())
+        .name("guard-evidence-state".to_owned())
         .spawn(move || {
-            let result = provision(&lease.0);
+            let result = access(&lease.home);
             drop(lease);
             let _ = sender.send(result);
         })

@@ -326,13 +326,14 @@ fn the_selected_vault_provisions_cold_evidence_state() {
 }
 
 #[test]
-fn stalled_provisioning_releases_the_submitter_and_keeps_the_home_lease() {
+fn stalled_state_access_releases_the_submitter_and_keeps_the_home_lease() {
     let home = tempfile::tempdir().unwrap();
     let (started, starting) = mpsc::channel();
     let (resume, blocked) = mpsc::channel();
-    let answer = provision_before(
+    let answer = access_state_before(
         home.path(),
         Instant::now() + Duration::from_millis(100),
+        &INSPECTING_HOMES,
         move |_| {
             started.send(()).unwrap();
             blocked.recv_timeout(WRITER_TIMEOUT).is_ok()
@@ -341,7 +342,7 @@ fn stalled_provisioning_releases_the_submitter_and_keeps_the_home_lease() {
     assert_eq!(answer, None);
     starting.recv_timeout(WRITER_TIMEOUT).unwrap();
     assert_eq!(
-        provision_before(home.path(), Instant::now() + WRITER_TIMEOUT, |_| true),
+        state_directory(home.path(), Instant::now() + WRITER_TIMEOUT),
         None
     );
     resume.send(()).unwrap();
@@ -351,7 +352,7 @@ fn stalled_provisioning_releases_the_submitter_and_keeps_the_home_lease() {
 fn an_in_flight_provisioner_preserves_access_to_an_existing_owner() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().canonicalize().unwrap();
-    let _lease = ProvisioningLease::acquire(&home).unwrap();
+    let _lease = StateAccessLease::acquire(&home, &PROVISIONING_HOMES).unwrap();
     let state_directory = || super::state_directory(&home, Instant::now() + WRITER_TIMEOUT);
     assert!(state_directory().is_none());
 
