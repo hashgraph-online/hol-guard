@@ -133,3 +133,35 @@ fn only_an_input_redirect_from_a_bound_parameter_is_removed() {
         assert_eq!(unread(text), None, "{text}");
     }
 }
+
+#[test]
+fn a_binding_the_redirect_cannot_see_or_a_comparison_keeps_the_text() {
+    for text in [
+        // A subshell or substitution binds only inside its own group.
+        r#"(f=local); wc -l < "$f""#,
+        r#"x=$(f=local); wc -l < "$f""#,
+        r#"(read f); wc -l < "$f""#,
+        // A prefix assignment sets the variable for that one command only.
+        r#"f=local true; wc -l < "$f""#,
+        r#"f=local g=x env; wc -l < "$f""#,
+        // A newline ends the `read` command, so the next line binds nothing.
+        "read id\nwc -l < \"$wc\"",
+        // An option value names no variable.
+        r#"read -p f x; wc -l < "$f""#,
+        // Inside arithmetic or `[[`, `<` compares two values.
+        r#"f=0; echo "$((1+1<$f))""#,
+        r#"f=0; (( a < $f )) && echo y"#,
+        r#"f=0; [[ a < $f ]] && echo y"#,
+        r#"f=0; echo $[1<$f]"#,
+    ] {
+        assert_eq!(unread(text), None, "{text}");
+    }
+    // Bindings that do persist still clear the redirect.
+    for (text, kept) in [
+        (r#"f=a g=b; wc -l < "$f""#, r#"f=a g=b; wc -l "#),
+        (r#"(f=a; wc -l < "$f")"#, r#"(f=a; wc -l )"#),
+        (r#"read -r f x; wc -l < "$x""#, r#"read -r f x; wc -l "#),
+    ] {
+        assert_eq!(unread(text).as_deref(), Some(kept), "{text}");
+    }
+}

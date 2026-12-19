@@ -30,7 +30,7 @@ use regex::Regex;
 /// `text` without each input redirect from a parameter it binds itself, or
 /// `None` when it has none.
 pub(super) fn without_bound_parameter_input(text: &str) -> Option<String> {
-    if !text.is_ascii() || text.contains("<<") || !text.contains('<') {
+    if !text.is_ascii() || text.contains("<<") || !text.contains('<') || compares(text) {
         return None;
     }
     let (binding, syntax) = syntax_only(text)?;
@@ -63,7 +63,7 @@ pub(super) fn without_bound_parameter_input(text: &str) -> Option<String> {
 fn bound_redirect_end(
     chars: &[char],
     start: usize,
-    bound: &BTreeMap<String, usize>,
+    bound: &BTreeMap<String, Vec<(usize, usize)>>,
 ) -> Option<usize> {
     // `<<`, `<<<`, `<>`, `<&` and `<(` are other operators.
     if !plain_input_operator(chars, start) {
@@ -116,7 +116,10 @@ fn bound_redirect_end(
     let ends = chars
         .get(index)
         .is_none_or(|value| matches!(value, ' ' | '\t' | '\n' | ';' | ')' | '|' | '&'));
-    let bound_before = bound.get(&name).is_some_and(|&at| at < start);
+    // A name bound inside `( … )` or `$( … )` is gone once the group closes.
+    let bound_before = bound
+        .get(&name)
+        .is_some_and(|scopes| scopes.iter().any(|&(at, end)| at < start && start < end));
     (ends && bound_before).then_some(index)
 }
 
@@ -146,6 +149,54 @@ fn plain_input_operator(chars: &[char], start: usize) -> bool {
             !descriptor && trailing % 2 == 0
         }
     }
+}
+
+/// Whether `<` may be a comparison rather than a redirect: inside `(( … ))`,
+/// `$(( … ))`, `$[ … ]` or `[[ … ]]` it compares two values. Any such span
+/// holding a `<` keeps the evaluation failure.
+fn compares(text: &str) -> bool {
+    if text.contains("$[") {
+        return true;
+    }
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while index + 1 < bytes.len() {
+        let span_end = match &bytes[index..index + 2] {
+            b"((" => {
+                let mut depth = 0usize;
+                let mut end = bytes.len();
+                for (offset, &value) in bytes[index..].iter().enumerate() {
+                    match value {
+                        b'(' => depth += 1,
+                        b')' => {
+                            depth = depth.saturating_sub(1);
+                            if depth == 0 {
+                                end = index + offset;
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Some(end)
+            }
+            b"[[" => Some(
+                text[index..]
+                    .find("]]")
+                    .map_or(bytes.len(), |end| index + end),
+            ),
+            _ => None,
+        };
+        if let Some(end) = span_end {
+            if bytes[index..end].contains(&b'<') {
+                return true;
+            }
+            index = end.max(index + 1);
+        } else {
+            index += 1;
+        }
+    }
+    false
 }
 
 /// Two copies of `text` with every quoted span, every comment and every
@@ -229,34 +280,46 @@ fn syntax_only(text: &str) -> Option<(String, String)> {
     (stack.len() == 1).then_some((out, syntax))
 }
 
-/// The names the text binds itself, each with where it is first bound:
-/// `for NAME in`, `read [-OPTIONS] NAME...` and `NAME=`, each where a command
-/// starts. `echo f=1` and `echo read f` bind nothing. `text` is ASCII, so a
-/// byte offset is a character index.
-fn bound_names(text: &str) -> BTreeMap<String, usize> {
+/// The names the text binds itself, each with where it is bound and where the
+/// group holding that binding closes: `for NAME in`, `read [-OPTIONS] NAME...`
+/// and a `NAME=` that is the whole simple command, each where a command
+/// starts. `echo f=1`, `echo read f` and `f=1 true` bind nothing for a later
+/// command. `text` is ASCII, so a byte offset is a character index.
+fn bound_names(text: &str) -> BTreeMap<String, Vec<(usize, usize)>> {
     static PATTERNS: OnceLock<[Regex; 3]> = OnceLock::new();
     let [for_header, read, assignment] = PATTERNS.get_or_init(|| {
         [
-            Regex::new(r"(?:^|[\s;&|(])(for\s+([A-Za-z_][A-Za-z0-9_]*))\s+in\s")
+            Regex::new(r"(?:^|[\s;&|(])(for[ \t]+([A-Za-z_][A-Za-z0-9_]*))[ \t]+in\s")
                 .expect("for header"),
-            Regex::new(r"(?:^|[\s;&|(])(read((?:\s+-[A-Za-z]+)*(?:\s+[A-Za-z_][A-Za-z0-9_]*)+))")
-                .expect("read names"),
+            // A newline ends the command, so the names stop there.
+            Regex::new(
+                r"(?:^|[\s;&|(])(read((?:[ \t]+-[A-Za-z]+)*(?:[ \t]+[A-Za-z_][A-Za-z0-9_]*)+))",
+            )
+            .expect("read names"),
             Regex::new(r"(?:^|[\s;&|(])(([A-Za-z_][A-Za-z0-9_]*)=)").expect("assignment"),
         ]
     });
-    let mut names: BTreeMap<String, usize> = BTreeMap::new();
+    let mut names: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
     let mut bind = |name: &str, at: usize| {
-        let first = names.entry(name.to_owned()).or_insert(at);
-        *first = (*first).min(at);
+        names
+            .entry(name.to_owned())
+            .or_default()
+            .push((at, group_end(text, at)));
     };
-    for pattern in [for_header, assignment] {
-        for capture in pattern.captures_iter(text) {
-            let (Some(command), Some(name)) = (capture.get(1), capture.get(2)) else {
-                continue;
-            };
-            if command_position(text, command.start()) {
-                bind(name.as_str(), name.start());
-            }
+    for capture in for_header.captures_iter(text) {
+        let (Some(command), Some(name)) = (capture.get(1), capture.get(2)) else {
+            continue;
+        };
+        if command_position(text, command.start()) {
+            bind(name.as_str(), name.start());
+        }
+    }
+    for capture in assignment.captures_iter(text) {
+        let (Some(command), Some(name)) = (capture.get(1), capture.get(2)) else {
+            continue;
+        };
+        if command_position(text, command.start()) && assignments_only(text, command.end()) {
+            bind(name.as_str(), name.start());
         }
     }
     for capture in read.captures_iter(text) {
@@ -266,13 +329,70 @@ fn bound_names(text: &str) -> BTreeMap<String, usize> {
         if !command_position(text, command.start()) {
             continue;
         }
+        // `-a`, `-d`, `-i`, `-n`, `-N`, `-p`, `-t` and `-u` take the next word
+        // as their value, which names no variable read sets.
+        let mut takes_value = false;
         for word in words.as_str().split_whitespace() {
-            if !word.starts_with('-') {
+            if std::mem::take(&mut takes_value) {
+                continue;
+            }
+            if let Some(flags) = word.strip_prefix('-') {
+                takes_value = flags.ends_with(['a', 'd', 'i', 'n', 'N', 'p', 't', 'u']);
+            } else {
                 bind(word, words.start());
             }
         }
     }
     names
+}
+
+/// Where the `( … )` or `$( … )` group holding `at` closes, or the end of
+/// the text when `at` is at top level.
+fn group_end(text: &str, at: usize) -> usize {
+    let mut depth = 0usize;
+    for (offset, value) in text[at..].bytes().enumerate() {
+        match value {
+            b'(' => depth += 1,
+            b')' if depth == 0 => return at + offset,
+            b')' => depth -= 1,
+            _ => {}
+        }
+    }
+    usize::MAX
+}
+
+/// Whether the simple command holding the assignment whose value starts at
+/// `value_start` is nothing but assignments, so each persists for the
+/// commands after it. `f=1 true` only sets `f` in the environment of `true`.
+fn assignments_only(text: &str, value_start: usize) -> bool {
+    let bytes = text.as_bytes();
+    let mut index = value_start;
+    let mut depth = 0usize;
+    while let Some(&value) = bytes.get(index) {
+        match value {
+            b'(' => depth += 1,
+            b')' if depth > 0 => depth -= 1,
+            b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b')' if depth == 0 => break,
+            _ => {}
+        }
+        index += 1;
+    }
+    while matches!(bytes.get(index), Some(b' ' | b'\t')) {
+        index += 1;
+    }
+    match bytes.get(index) {
+        None | Some(b'\n' | b';' | b'&' | b'|' | b')') => true,
+        Some(_) => {
+            let rest = &text[index..];
+            let name_end = rest
+                .find(|value: char| value != '_' && !value.is_ascii_alphanumeric())
+                .unwrap_or(rest.len());
+            name_end > 0
+                && !rest.starts_with(|value: char| value.is_ascii_digit())
+                && rest[name_end..].starts_with('=')
+                && assignments_only(text, index + name_end + 1)
+        }
+    }
 }
 
 /// Whether the word at `start` begins a command: it opens the text or follows
