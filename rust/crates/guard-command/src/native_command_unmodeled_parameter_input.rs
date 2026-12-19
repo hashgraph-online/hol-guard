@@ -9,16 +9,20 @@
 //!
 //! The shape is read here with each such redirect removed, which leaves the
 //! programs the text names unchanged. Only a parameter the text binds itself
-//! counts: a `for NAME in` header, a `read NAME` or a `NAME=` assignment. A
-//! file named by the environment, as in `while read id; do gh pr view $id;
-//! done < $FILE`, can feed any data to the loop, so it keeps its evaluation
-//! failure. Only `<` with a bare or double-quoted `$NAME` or `${NAME}` target
-//! is removed; a here-document, `<>`, a descriptor such as `0<`, an output
-//! redirect, and a target with anything besides the one parameter stay as
-//! written. This reading only decides whether the shape is reviewable; the
-//! command that runs is the raw text, and the floor never drops below review.
+//! counts: a `for NAME in` header, a `read NAME` or a `NAME=` assignment
+//! written as shell syntax ahead of the redirect, never inside quotes, a
+//! comment or a later step. A file named by the environment, as in
+//! `while read id; do gh pr view $id; done < $FILE`, can feed any data to the
+//! loop, so it keeps its evaluation failure, as does text with a
+//! here-document, a backquote or a character outside ASCII. Only `<` with a
+//! bare or double-quoted `$NAME` or `${NAME}` target is removed, attached to
+//! the word before it or not; `<<`, `<>`, a descriptor such as `0<` or
+//! `{fd}<`, an escaped `\<`, an output redirect, and a target with anything
+//! besides the one parameter stay as written. This reading only decides
+//! whether the shape is reviewable; the command that runs is the raw text,
+//! and the floor never drops below review.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -26,8 +30,11 @@ use regex::Regex;
 /// `text` without each input redirect from a parameter it binds itself, or
 /// `None` when it has none.
 pub(super) fn without_bound_parameter_input(text: &str) -> Option<String> {
-    let bound = bound_names(text);
-    if bound.is_empty() || !text.contains('<') {
+    if !text.is_ascii() || text.contains("<<") || !text.contains('<') {
+        return None;
+    }
+    let bound = bound_names(&syntax_only(text)?);
+    if bound.is_empty() {
         return None;
     }
     let chars: Vec<char> = text.chars().collect();
@@ -50,11 +57,13 @@ pub(super) fn without_bound_parameter_input(text: &str) -> Option<String> {
 
 /// The index just past a `<` redirect at `start` whose whole target is one
 /// bound parameter, or `None` when the `<` at `start` is anything else.
-fn bound_redirect_end(chars: &[char], start: usize, bound: &BTreeSet<String>) -> Option<usize> {
-    // `<<`, `<<<`, `<>`, `<&` and `<(` are other operators, and a digit or
-    // word character in front makes a descriptor redirect such as `0<`.
-    let before = start.checked_sub(1).map(|index| chars[index]);
-    if before.is_some_and(|value| !matches!(value, ' ' | '\t' | '\n' | ';' | '(' | '|' | '&')) {
+fn bound_redirect_end(
+    chars: &[char],
+    start: usize,
+    bound: &BTreeMap<String, usize>,
+) -> Option<usize> {
+    // `<<`, `<<<`, `<>`, `<&` and `<(` are other operators.
+    if !plain_input_operator(chars, start) {
         return None;
     }
     let mut index = start + 1;
@@ -104,12 +113,119 @@ fn bound_redirect_end(chars: &[char], start: usize, bound: &BTreeSet<String>) ->
     let ends = chars
         .get(index)
         .is_none_or(|value| matches!(value, ' ' | '\t' | '\n' | ';' | ')' | '|' | '&'));
-    (ends && bound.contains(&name)).then_some(index)
+    let bound_before = bound.get(&name).is_some_and(|&at| at < start);
+    (ends && bound_before).then_some(index)
 }
 
-/// The names the text binds itself: `for NAME in`, `read [-OPTIONS] NAME...`
-/// and `NAME=` at the start of a word.
-fn bound_names(text: &str) -> BTreeSet<String> {
+/// Whether the `<` at `start` opens standard input rather than a descriptor.
+/// The word it is attached to, as in `wc -l<"$f"`, is the command's own
+/// argument, but all digits (`0<`), a `{fd}` name or a trailing backslash
+/// make it something else.
+fn plain_input_operator(chars: &[char], start: usize) -> bool {
+    let breaks = |value: char| " \t\n;()|&<>".contains(value);
+    let mut word_start = start;
+    while word_start > 0 && !breaks(chars[word_start - 1]) {
+        word_start -= 1;
+    }
+    let word = &chars[word_start..start];
+    match start.checked_sub(1).map(|index| chars[index]) {
+        None => true,
+        Some(' ' | '\t' | '\n' | ';' | '(' | '|' | '&') => true,
+        Some(_) if word.is_empty() => false,
+        Some(_) => {
+            let trailing = word
+                .iter()
+                .rev()
+                .take_while(|&&value| value == '\\')
+                .count();
+            let descriptor = word.iter().all(char::is_ascii_digit)
+                || (word.first() == Some(&'{') && word.last() == Some(&'}'));
+            !descriptor && trailing % 2 == 0
+        }
+    }
+}
+
+/// `text` with every quoted span, every comment and every escaped character
+/// replaced by `x`, so only shell syntax can bind a name. A substitution
+/// inside double quotes is masked whole. `None` when a quote or substitution
+/// never closes or a backquote appears.
+fn syntax_only(text: &str) -> Option<String> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Context {
+        Code(usize),
+        Single,
+        Double,
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut stack = vec![Context::Code(0)];
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < chars.len() {
+        let value = chars[index];
+        let next = chars.get(index + 1).copied();
+        let quoted = stack
+            .iter()
+            .any(|context| matches!(context, Context::Single | Context::Double));
+        let mut width = 1;
+        let mut masked = quoted;
+        match (*stack.last()?, value) {
+            (_, '`') => return None,
+            (Context::Single, '\'') => {
+                stack.pop();
+                masked = true;
+            }
+            (Context::Single, _) => masked = true,
+            (Context::Double | Context::Code(_), '\\') => {
+                width = 2;
+                masked = true;
+            }
+            (Context::Double, '"') => {
+                stack.pop();
+                masked = true;
+            }
+            (Context::Double | Context::Code(_), '$') if next == Some('(') => {
+                stack.push(Context::Code(0));
+                width = 2;
+            }
+            (Context::Double, _) => masked = true,
+            (Context::Code(_), '\'') => {
+                stack.push(Context::Single);
+                masked = true;
+            }
+            (Context::Code(_), '"') => {
+                stack.push(Context::Double);
+                masked = true;
+            }
+            (Context::Code(depth), '(') => *stack.last_mut()? = Context::Code(depth + 1),
+            (Context::Code(depth), ')') if stack.len() > 1 => {
+                if depth == 0 {
+                    stack.pop();
+                } else {
+                    *stack.last_mut()? = Context::Code(depth - 1);
+                }
+            }
+            (Context::Code(_), '#') if index == 0 || " \t\n;&|(".contains(chars[index - 1]) => {
+                width = chars[index..]
+                    .iter()
+                    .position(|&value| value == '\n')
+                    .unwrap_or(chars.len() - index);
+                masked = true;
+            }
+            _ => {}
+        }
+        let end = (index + width).min(chars.len());
+        for &value in &chars[index..end] {
+            out.push(if masked { 'x' } else { value });
+        }
+        index = end;
+    }
+    (stack.len() == 1).then_some(out)
+}
+
+/// The names the text binds itself, each with where it is first bound:
+/// `for NAME in`, `read [-OPTIONS] NAME...` and `NAME=` at the start of a word.
+/// `text` is ASCII, so a byte offset is a character index.
+fn bound_names(text: &str) -> BTreeMap<String, usize> {
     static PATTERNS: OnceLock<[Regex; 3]> = OnceLock::new();
     let [for_header, read, assignment] = PATTERNS.get_or_init(|| {
         [
@@ -119,20 +235,28 @@ fn bound_names(text: &str) -> BTreeSet<String> {
             Regex::new(r"(?:^|[\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=").expect("assignment"),
         ]
     });
-    let mut names: BTreeSet<String> = BTreeSet::new();
-    for capture in for_header.captures_iter(text) {
-        names.insert(capture[1].to_owned());
+    let mut names: BTreeMap<String, usize> = BTreeMap::new();
+    let mut bind = |name: &str, at: usize| {
+        let first = names.entry(name.to_owned()).or_insert(at);
+        *first = (*first).min(at);
+    };
+    for pattern in [for_header, assignment] {
+        for name in pattern
+            .captures_iter(text)
+            .filter_map(|capture| capture.get(1))
+        {
+            bind(name.as_str(), name.start());
+        }
     }
-    for capture in assignment.captures_iter(text) {
-        names.insert(capture[1].to_owned());
-    }
-    for capture in read.captures_iter(text) {
-        names.extend(
-            capture[1]
-                .split_whitespace()
-                .filter(|word| !word.starts_with('-'))
-                .map(str::to_owned),
-        );
+    for words in read
+        .captures_iter(text)
+        .filter_map(|capture| capture.get(1))
+    {
+        for word in words.as_str().split_whitespace() {
+            if !word.starts_with('-') {
+                bind(word, words.start());
+            }
+        }
     }
     names
 }

@@ -23,6 +23,8 @@ fn a_loop_that_reads_each_file_through_an_input_redirect_reaches_review() {
         r#"for f in docs/*.md; do echo "$(cat < "$f" | wc -l)"; done"#,
         r#"for f in docs/*.md; do x=$(head -1 <"$f"); echo "$x"; done"#,
         r#"f=README.md; echo "$(grep -c x < "$f")""#,
+        r#"for f in notes-*.txt; do wc -l<"$f"; done"#,
+        r#"for f in notes-*.txt; do echo "$f $(wc -l<"$f")"; done"#,
     ] {
         let (action, code) = decision(&controls, command);
         assert_ne!(code, FAILED, "{command}");
@@ -39,6 +41,9 @@ fn an_interpreter_or_a_write_behind_the_redirect_keeps_its_block() {
         r#"for f in docs/*.md; do wc -l > "$f"; done"#,
         r#"for f in docs/*.md; do echo "$(wc -l < "$f" > out.txt)"; done"#,
         r#"for f in docs/*.md; do echo "$(wc -l < "$f$g")"; done"#,
+        r#"echo ' FILE='; while read id; do gh pr view $id; done < $FILE"#,
+        r#"printf '%s\n' " FILE="; while read id; do gh pr view "$id"; done < "$FILE""#,
+        r#"while read id; do gh pr view $id; done < $FILE; FILE=x"#,
     ] {
         assert_eq!(decision(&controls, command).1, FAILED, "{command}");
     }
@@ -64,6 +69,18 @@ fn only_an_input_redirect_from_a_bound_parameter_is_removed() {
             r#"while read -r f; do wc -l < $f; done"#,
             "while read -r f; do wc -l ; done",
         ),
+        (
+            r#"for f in a; do wc -l<"$f"; done"#,
+            "for f in a; do wc -l; done",
+        ),
+        (
+            r#"for f in a; do n=$(wc -l<$f); done"#,
+            "for f in a; do n=$(wc -l); done",
+        ),
+        (
+            r#"for f in a; do while read -r l; do :; done<"$f"; done"#,
+            "for f in a; do while read -r l; do :; done; done",
+        ),
     ] {
         assert_eq!(unread(text).as_deref(), Some(read), "{text}");
     }
@@ -83,6 +100,19 @@ fn only_an_input_redirect_from_a_bound_parameter_is_removed() {
         r#"for f in a; do wc -l <&3; done"#,
         r#"for f in a; do wc -l > "$f"; done"#,
         r#"for f in a; do diff <(sort "$f") b; done"#,
+        r#"for f in a; do wc -l 10<"$f"; done"#,
+        r#"for f in a; do wc -l {fd}<"$f"; done"#,
+        r#"for f in a; do wc -l \<"$f"; done"#,
+        r#"for f in a; do cat 2>&1<"$f"; done"#,
+        r#"echo ' FILE='; wc -l < $FILE"#,
+        r#"echo " FILE="; wc -l < "$FILE""#,
+        r#"echo "$(echo " FILE=")"; wc -l < $FILE"#,
+        r#"echo x \ FILE=; wc -l < $FILE"#,
+        "# FILE=x\nwc -l < $FILE",
+        r#"wc -l < $FILE; FILE=x"#,
+        r#"for f in a; do cat <<EOF; wc -l < "$f"; done"#,
+        r#"for f in a; do wc -l < "$f" `id`; done"#,
+        r#"for f in a; do echo "é"; wc -l < "$f"; done"#,
     ] {
         assert_eq!(unread(text), None, "{text}");
     }
