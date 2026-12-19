@@ -268,8 +268,10 @@ fn prints_named_files(step: &CommandSegmentV1) -> bool {
             saw_flag && quiet
         }
         Some("grep") => {
-            let plain =
-                |flag: &String| flag.len() > 1 && flag[1..].chars().all(|c| "ivEcnFox".contains(c));
+            let plain = |flag: &String| {
+                flag == "--"
+                    || (flag.len() > 1 && flag[1..].chars().all(|c| "ivEcnFox".contains(c)))
+            };
             step.pipeline_index > 0
                 && matches!(step.arguments.as_slice(), [flags @ .., pattern]
                     if !pattern.starts_with('-')

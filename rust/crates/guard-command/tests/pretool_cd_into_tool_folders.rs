@@ -238,6 +238,41 @@ fn an_existing_stat_format_name_keeps_its_route_check() {
 }
 
 #[test]
+fn a_piped_grep_terminator_and_an_owner_only_parent_link_are_allowed() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = home("grep-and-parent-link");
+    let skill = home.join(".agents/skills/release-notes");
+    std::fs::create_dir_all(skill.join("docs")).unwrap();
+    std::fs::set_permissions(skill.join("docs"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink("docs/../SKILL.md", skill.join("guide.md")).unwrap();
+    let shared = skill.join("shared");
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o775)).unwrap();
+    std::os::unix::fs::symlink("shared/../SKILL.md", skill.join("via-shared.md")).unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        for command in [
+            "cd ~/.agents/skills/release-notes && cat SKILL.md | grep -- Rules",
+            "cd ~/.agents/skills/release-notes && cat guide.md",
+        ] {
+            assert_eq!(
+                action(&home, harness, command),
+                "allow",
+                "{harness}: {command}"
+            );
+        }
+        assert_ne!(
+            action(
+                &home,
+                harness,
+                "cd ~/.agents/skills/release-notes && cat via-shared.md"
+            ),
+            "allow",
+            "{harness}: link through a folder someone else can change"
+        );
+    }
+}
+
+#[test]
 fn listing_or_printing_after_entering_a_tool_folder_is_allowed() {
     let home = home("allowed");
     for harness in ["claude-code", "codex", "omp"] {

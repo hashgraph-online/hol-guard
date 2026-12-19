@@ -54,10 +54,18 @@ pub(super) fn spelled_route_leaves_owner_chain(base: &Path, joined: &Path, home:
         }
         let mut components = relative.components();
         while let Some(component) = components.next() {
-            let Component::Normal(name) = component else {
-                return true;
-            };
-            current.push(name);
+            match component {
+                Component::Normal(name) => current.push(name),
+                // `docs/../SKILL.md` stays inside the entered folder. A `..`
+                // that would leave it is the same refusal as any other escape.
+                Component::ParentDir => {
+                    if current == base || !current.pop() || !current.starts_with(base) {
+                        return true;
+                    }
+                    continue;
+                }
+                _ => return true,
+            }
             let Ok(metadata) = std::fs::symlink_metadata(&current) else {
                 break;
             };
@@ -71,10 +79,15 @@ pub(super) fn spelled_route_leaves_owner_chain(base: &Path, joined: &Path, home:
                     current.parent().unwrap_or(base).join(target)
                 };
                 for rest in components {
-                    let Component::Normal(name) = rest else {
-                        return true;
-                    };
-                    next.push(name);
+                    match rest {
+                        Component::Normal(name) => next.push(name),
+                        Component::ParentDir => {
+                            if !next.pop() {
+                                return true;
+                            }
+                        }
+                        _ => return true,
+                    }
                 }
                 pending.push(next);
                 break;
@@ -90,13 +103,7 @@ pub(super) fn spelled_route_leaves_owner_chain(base: &Path, joined: &Path, home:
 /// Whether `folder` is a directory only the home folder's owner may change.
 #[cfg(unix)]
 pub(super) fn owner_only_directory(folder: &Path, home: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let Some(owner) = std::fs::metadata(home).ok().map(|home| home.uid()) else {
-        return false;
-    };
-    std::fs::metadata(folder).is_ok_and(|metadata| {
-        metadata.is_dir() && metadata.uid() == owner && metadata.mode() & 0o022 == 0
-    }) && std::fs::symlink_metadata(folder).is_ok_and(|entry| entry.uid() == owner)
+    crate::pretool::search::owner_only_home_folder(folder, home)
 }
 
 /// Windows does not admit this fallback.

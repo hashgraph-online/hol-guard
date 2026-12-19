@@ -352,6 +352,11 @@ fn owner_only_folder(_folder: &Path, _home: &Path) -> bool {
     false
 }
 
+/// The owner-only folder check shared with the tool-folder read route.
+pub(in crate::pretool) fn owner_only_home_folder(folder: &Path, home: &Path) -> bool {
+    owner_only_folder(folder, home)
+}
+
 /// Entries one home skill-tree check may inspect before it gives up.
 const MAX_SKILL_TREE_ENTRIES: usize = 4096;
 
