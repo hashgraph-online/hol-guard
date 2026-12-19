@@ -22,9 +22,9 @@ from codex_plugin_scanner.guard.codex_hook_launch_runtime import (
     isolated_hook_environment,
     run_isolated_hook_process,
 )
-from codex_plugin_scanner.guard.codex_hook_runtime_trust import validate_codex_hook_launch
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests import harness_ops_support as harness_support
+from tests.codex_hook_integrity_fixtures import validate_codex_hook_launch
 
 
 def _installed_launch(tmp_path: Path) -> tuple[HarnessContext, tuple[str, ...], dict[str, object]]:

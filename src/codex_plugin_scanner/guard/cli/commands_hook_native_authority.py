@@ -353,7 +353,7 @@ def route_native_hook(
                 started_at=time.monotonic() if started_at is None else started_at,
                 capture_environment=capture_environment,
             )
-        event_name, deadline, environment, workspace = admission
+        event_name, deadline, environment, workspace, _resolved_harness = admission
         response = None
         if time.monotonic() < deadline:
             payload = dict(payload)

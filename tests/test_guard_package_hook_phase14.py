@@ -478,7 +478,7 @@ def test_phase14_claude_compatibility_hook_enforces_package_install_without_node
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Claude compatibility hooks must not depend on Node for supply-chain enforcement."""
-    from codex_plugin_scanner.guard.claude_hook_entry import claude_argv
+    from tests.harness_ops_support import claude_argv
 
     home_dir = tmp_path / "home"
     workspace_dir = tmp_path / "workspace"

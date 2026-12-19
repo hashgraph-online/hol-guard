@@ -19,6 +19,7 @@ from codex_plugin_scanner.guard.cli import uninstall_commands
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.runtime_transition import TransitionError, TransitionFile
 from codex_plugin_scanner.guard.store import GuardStore
+from tests import harness_ops_support as harness_support
 from tests.native_runtime_stamp import stamp_native_runtime
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX mode bits")
@@ -116,12 +117,12 @@ def test_claude_hooks_use_entrypoint_not_dash_c_when_frozen(monkeypatch: pytest.
     _frozen(monkeypatch)
     monkeypatch.setattr(native_caller, "_native_runtime", lambda: None)
     context = HarnessContext(home_dir=tmp_path / "h", workspace_dir=None, guard_home=tmp_path / "g")
-    session = claude_code.claude_argv("session_start", context)
-    fallback = claude_code.claude_argv("hook", context)
+    session = harness_support.claude_argv("session_start", context)
+    fallback = harness_support.claude_argv("hook", context)
     for argv in (session, fallback):
         assert "-c" not in argv and "-m" not in argv
     with pytest.raises(RuntimeError, match="hol-guard repair"):
-        claude_code.claude_argv("daemon", context)
+        harness_support.claude_argv("daemon", context)
     assert session[1:3] == (_FROZEN_CLAUDE_HOOK_COMMAND, CLAUDE_GUARD_SESSION_START_HOOK_MARKER)
     assert fallback[1] == "hook"
 
@@ -136,7 +137,7 @@ def test_frozen_claude_daemon_hook_runs_the_durable_native_bridge(
     digest = stamp_native_runtime(monkeypatch, source, ("claude-hook-bridge-v1",))
     runtime = tmp_path / "g" / "native-runtime" / digest / "hol-guard-runtime"
     context = HarnessContext(home_dir=tmp_path / "h", workspace_dir=None, guard_home=tmp_path / "g")
-    daemon = claude_code.claude_argv("daemon", context)
+    daemon = harness_support.claude_argv("daemon", context)
 
     assert daemon[:3] == (str(runtime), "claude-hook-bridge", CLAUDE_GUARD_DAEMON_HOOK_MARKER)
     assert sys.executable not in daemon
@@ -146,7 +147,7 @@ def test_frozen_claude_daemon_hook_runs_the_durable_native_bridge(
 def test_claude_hooks_keep_python_launcher_when_not_frozen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(claude_code, "load_guard_daemon_url", lambda _guard_home: "http://127.0.0.1:1")
     context = HarnessContext(home_dir=tmp_path / "h", workspace_dir=None, guard_home=tmp_path / "g")
-    session = claude_code.claude_argv("session_start", context)
+    session = harness_support.claude_argv("session_start", context)
     assert session[1] == "-c"
 
 
