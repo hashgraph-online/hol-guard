@@ -1524,9 +1524,7 @@
                   "-Q",
                   "-V"
                 ],
-                "ignored_values": [
-                  "none"
-                ],
+                "ignored_values": [],
                 "option_names": [
                   "-o"
                 ],

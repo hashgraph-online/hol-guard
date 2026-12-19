@@ -222,6 +222,11 @@ REMOTE_REVIEW_CASES: tuple[tuple[str, str, str], ...] = (
         "SSH credential forwarding command",
         "command.remote.ssh.credential-forwarding",
     ),
+    (
+        "ssh -o SendEnv=none -o SendEnv='*' host.example",
+        "SSH credential forwarding command",
+        "command.remote.ssh.credential-forwarding",
+    ),
     ("scp artifact.zip host.example:/srv/app/", "SCP overwrite command", "command.remote.scp.transfer"),
     ("scp -p artifact.zip host.example:/srv/app/", "SCP overwrite command", "command.remote.scp.transfer"),
     (
@@ -426,7 +431,6 @@ REMOTE_SAFE_COMMANDS: tuple[str, ...] = (
     "ssh -o ControlMaster=auto -o ControlPath=/tmp/example-ctl host.example",
     "ssh -o ControlPersist=no host.example",
     "ssh -O exit -S /tmp/example-ctl host.example",
-    "ssh -o SendEnv=none host.example",
     "ssh-copy-id -n deploy@host.example",
     "ssh-keygen -F host.example",
     "ssh-add -l",

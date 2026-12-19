@@ -1529,9 +1529,7 @@
                         "-Q",
                         "-V"
                       ],
-                      "ignored_values": [
-                        "none"
-                      ],
+                      "ignored_values": [],
                       "option_names": [
                         "-o"
                       ],
@@ -3470,6 +3468,19 @@
       "rule_id": "command.remote.ssh.credential-forwarding"
     },
     {
+      "command": "ssh -o SendEnv=none -o SendEnv='*' web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_credential_send_environment_after_none",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
       "command": "ssh -G web-1",
       "disabled_permissions": [],
       "enabled_extensions": [
@@ -3765,17 +3776,6 @@
       "expected_effective_segments": [],
       "id": "ssh_safe_master_resolved_config",
       "rule_id": "command.remote.ssh.persistent-session"
-    },
-    {
-      "command": "ssh -o SendEnv=none web-1",
-      "disabled_permissions": [],
-      "enabled_extensions": [
-        "command.remote.ssh"
-      ],
-      "expected_action": "review",
-      "expected_effective_segments": [],
-      "id": "ssh_safe_send_environment_none",
-      "rule_id": "command.remote.ssh.credential-forwarding"
     }
   ],
   "schema": "guard.command-extension-fixtures.v1"
