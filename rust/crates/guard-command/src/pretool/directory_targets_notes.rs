@@ -76,7 +76,15 @@ fn prints_named_files(step: &CommandSegmentV1) -> bool {
             "cat" | "head" | "tail" | "wc" | "ls" | "stat" | "sort" | "uniq" | "cut" | "echo"
             | "pwd",
         ) => true,
-        Some("sed") => step.arguments.first().is_some_and(|flag| flag == "-n"),
+        // The reader proof accepts `-n`, `-E` and `-r` alone or joined, as in
+        // `-nE`. The program and the path are still proved after this step.
+        Some("sed") => step.arguments.first().is_some_and(|flag| {
+            flag.strip_prefix('-').is_some_and(|letters| {
+                !letters.is_empty()
+                    && letters.bytes().all(|byte| matches!(byte, b'n' | b'E' | b'r'))
+                    && letters.contains('n')
+            })
+        }),
         Some("grep") => {
             let plain =
                 |flag: &String| flag.len() > 1 && flag[1..].chars().all(|c| "ivEcnFox".contains(c));

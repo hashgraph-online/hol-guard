@@ -28,13 +28,16 @@ pub(in crate::pretool) fn workspace_scratch_read(
     }
     // A session folder under a hidden home entry (`~/.codex/sessions`) is not
     // a workspace. Scratch below it would skip the hidden-path screen that
-    // the same file keeps when it is named from the real workspace.
+    // the same file keeps when it is named from the real workspace. A
+    // checkout under a hidden folder, such as `~/.codex/worktrees/<id>/repo`,
+    // is a workspace and keeps the scratch read.
     if root.strip_prefix(&home).is_ok_and(|below| {
         below.components().any(|component| match component {
             Component::Normal(name) => name.to_string_lossy().starts_with('.'),
             _ => false,
         })
-    }) {
+    }) && !checkout_under_home(&root, &home)
+    {
         return false;
     }
     let Ok(relative) = canonical.strip_prefix(&root) else {
@@ -49,6 +52,23 @@ pub(in crate::pretool) fn workspace_scratch_read(
         .flatten()
         .is_some_and(|first| SCRATCH_FOLDERS.contains(&first))
         && names.all(|name| name.is_some_and(|name| !name.starts_with('.')))
+}
+
+/// Whether `root` is a checkout, or sits inside one, below the user home.
+/// A worktree's `.git` is a file, so either marker counts. The walk stops at
+/// the home directory and does not treat the home itself as the checkout.
+fn checkout_under_home(root: &Path, home: &Path) -> bool {
+    let mut current = root;
+    while current.starts_with(home) && current != home {
+        if current.join(".git").symlink_metadata().is_ok() {
+            return true;
+        }
+        let Some(parent) = current.parent() else {
+            break;
+        };
+        current = parent;
+    }
+    false
 }
 
 /// A scratch folder, or an entry below one, in a directory the session made
@@ -105,20 +125,31 @@ mod tests {
         let home = root.join("home");
         let work = root.join("work");
         let sessions = home.join(".codex/sessions");
+        let worktree = home.join(".codex/worktrees/abc/repo");
         std::fs::create_dir_all(sessions.join(".scratch")).unwrap();
+        std::fs::create_dir_all(worktree.join(".scratch")).unwrap();
         std::fs::create_dir_all(work.join(".scratch")).unwrap();
+        std::fs::write(worktree.join(".git"), "gitdir: elsewhere\n").unwrap();
         std::fs::write(sessions.join(".scratch/report.txt"), "x").unwrap();
+        std::fs::write(worktree.join(".scratch/report.txt"), "x").unwrap();
         std::fs::write(work.join(".scratch/report.txt"), "x").unwrap();
         let home = std::fs::canonicalize(&home).unwrap();
         let sessions = std::fs::canonicalize(&sessions).unwrap();
+        let worktree = std::fs::canonicalize(&worktree).unwrap();
         let work = std::fs::canonicalize(&work).unwrap();
         let hidden = std::fs::canonicalize(sessions.join(".scratch/report.txt")).unwrap();
+        let checked_out = std::fs::canonicalize(worktree.join(".scratch/report.txt")).unwrap();
         let plain = std::fs::canonicalize(work.join(".scratch/report.txt")).unwrap();
         let home_text = home.to_str().unwrap();
         assert!(!workspace_scratch_read(
             &hidden,
             Some(home_text),
             Some(sessions.to_str().unwrap()),
+        ));
+        assert!(workspace_scratch_read(
+            &checked_out,
+            Some(home_text),
+            Some(worktree.to_str().unwrap()),
         ));
         assert!(workspace_scratch_read(
             &plain,
