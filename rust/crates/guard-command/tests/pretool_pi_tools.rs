@@ -100,7 +100,7 @@ fn pi_keeps_review_for_secrets_escapes_and_unmodeled_input() {
     for (tool, input) in [
         ("ls", json!({"path": "~/.ssh"})),
         ("ls", json!({"path": "/etc"})),
-        ("ls", json!({"path": ".", "limit": 1_000_000})),
+        ("ls", json!({"path": ".", "limit": -1})),
         ("ls", json!({"path": ".", "follow": true})),
         ("find", json!({"pattern": "../../.ssh/*", "path": "."})),
         ("find", json!({"pattern": "*", "path": "~/.ssh"})),
