@@ -243,14 +243,35 @@ mod tests {
             "native_policy_snapshot_mcp_store_schema_required"
         );
         let connection = rusqlite::Connection::open(home.path().join(STORE_FILE_NAME)).unwrap();
+        connection
+            .execute_batch(
+                "create table local_cli_schema_migration (singleton integer, version integer, checksum text);",
+            )
+            .unwrap();
+        connection
+            .execute(
+                "insert into local_cli_schema_migration values (1, ?1, ?2)",
+                (
+                    SUPPORTED_SCHEMA_VERSION,
+                    schema_checksum(SUPPORTED_SCHEMA_VERSION),
+                ),
+            )
+            .unwrap();
+        assert_eq!(
+            publish(source(), None).unwrap_err(),
+            "native_policy_snapshot_policy_unavailable"
+        );
         connection.execute_batch(
-            "create table local_cli_schema_migration (singleton integer, version integer, checksum text);
-             create table local_cli_observation (cli_id text, identity_hash text, surface text,
+            "create table local_cli_observation (cli_id text, identity_hash text, surface text,
                  server_command text, server_identity_hash text, last_seen_at text);
              create table local_cli_grant (cli_id text, identity_hash text, state text);
              create table local_mcp_provider_grant (cli_id text, identity_hash text, tool_slug text, state text);
              create table local_mcp_provider_authority (cli_id text, identity_hash text, digest text);",
         ).unwrap();
+        let empty = publish(source(), None).unwrap();
+        assert!(empty["policy"].get("mcp_tool_actions").is_none());
+        assert!(empty["policy"].get("mcp_provider_actions").is_none());
+        assert!(empty["policy"].get("mcp_provider_catalog_hash").is_none());
         let marker = "observed-mcp:claude-code:mcp__composio__";
         let connector = marker_source(marker).unwrap();
         let identity = connector.identity_hash();
@@ -262,15 +283,6 @@ mod tests {
             "insert into local_mcp_provider_grant values (?1, ?2, 'send', 'block')",
             "insert into local_mcp_provider_authority values (?1, ?2, 'catalog-digest')",
         ];
-        connection
-            .execute(
-                "insert into local_cli_schema_migration values (1, ?1, ?2)",
-                (
-                    SUPPORTED_SCHEMA_VERSION,
-                    schema_checksum(SUPPORTED_SCHEMA_VERSION),
-                ),
-            )
-            .unwrap();
         connection
             .execute(insertions[0], (cli_id, &identity, marker))
             .unwrap();

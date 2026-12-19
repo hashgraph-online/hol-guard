@@ -18,7 +18,7 @@ use crate::guard_store_mcp_provider_reads::{provider_authority_hash, provider_ch
 use crate::guard_store_observed_mcp::observed_mcp_tool_actions;
 use crate::hook_evidence_store_gate::hold_storage_gate;
 use crate::local_store_read::{
-    open_read_only_cached, schema_version, STORE_FILE_NAME, SUPPORTED_SCHEMA_VERSION,
+    open_read_only_cached, schema_version, table_exists, STORE_FILE_NAME, SUPPORTED_SCHEMA_VERSION,
 };
 
 use super::{stricter, Fail, StringMap, ACTIONS, OBSERVED_BUDGET_BYTES, POLICY_INVALID};
@@ -54,6 +54,9 @@ pub(super) fn read_store(guard_home: &Path) -> Result<Observed, Fail> {
         None => return Err(STORE_SCHEMA_REQUIRED),
         Some(version) if version < SUPPORTED_SCHEMA_VERSION => return Err(STORE_SCHEMA_REQUIRED),
         Some(_) => return Err(STORE_UNAVAILABLE),
+    }
+    if !table_exists(&snapshot, "local_cli_observation").map_err(|_| STORE_UNAVAILABLE)? {
+        return Err(STORE_UNAVAILABLE);
     }
     let observed = json!({
         "mcp_tool_actions": observed_mcp_tool_actions(&snapshot).map_err(|_| STORE_UNAVAILABLE)?,
