@@ -761,9 +761,9 @@ use floor::{add_authority_repair_hint, evaluation_error_reason, rank, rule_floor
 pub(crate) use floor::{explain_expired_proof, TIMED_OUT_REVIEW_REASON};
 pub(crate) use precedence::settle_with_explicit_allow;
 pub(crate) use unmodeled::{
-    bounds_its_owners, launcher_body, literal_inherited_pythonpath, local_pythonpath,
-    prefix_reads_a_program_file, python_is_builtin_only, python_stdin, unread_file_interpreter,
-    without_local_pythonpath, without_python_timeouts, Handover,
+    behind_launcher_prefix, bounds_its_owners, launcher_body, literal_inherited_pythonpath,
+    local_pythonpath, prefix_reads_a_program_file, python_is_builtin_only, python_stdin,
+    unread_file_interpreter, without_local_pythonpath, without_python_timeouts, Handover,
 };
 pub(crate) use unmodeled::{may_leave_a_link, parameters_only_root_paths};
 

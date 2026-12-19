@@ -99,7 +99,9 @@ use link_makers::link_precedes_a_write;
 pub(crate) use link_makers::may_leave_a_link;
 use literal_redirects::{bare_literal_redirects_only, literal_redirects_only};
 use operands::text_in_command_positions;
-pub(crate) use prefix::{launcher_body, prefix_reads_a_program_file, Handover};
+pub(crate) use prefix::{
+    behind_launcher_prefix, launcher_body, prefix_reads_a_program_file, Handover,
+};
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
 use shapes::{data_heredocs, without_lookups, without_plain_awk};

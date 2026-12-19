@@ -251,7 +251,14 @@ ADAPTERS = {
         ("claude",),
         credential_files=(".claude/.credentials.json",),
         credential_env=("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"),
-        extra_env={"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1"},
+        extra_env={
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+            "DISABLE_AUTOUPDATER": "1",
+            # Each case pins its commands from the project root, the way the other lanes start
+            # every shell call. Claude Code otherwise keeps a ``cd`` between calls, so a second
+            # ``cd src`` lands below the first and the case no longer runs what it pins.
+            "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR": "1",
+        },
         macos_keychain=True,
         default_model="claude-sonnet-5-5",
         native_tools=frozenset({"bash", "read", "write", "edit"}),

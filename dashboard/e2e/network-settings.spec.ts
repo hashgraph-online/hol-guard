@@ -328,7 +328,14 @@ test("Cluster Swarm isolates memberships and clears unavailable peers", async ({
   expect(writes).toEqual([]);
   await page.getByRole("button", { name: "All Clusters" }).click();
   await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Agents" }).click();
-  await page.getByRole("button", { name: "Pair manually", exact: true }).click();
+  const pair = page.getByRole("button", { name: "Pair manually", exact: true });
+  await page.setViewportSize({ width: 320, height: 812 });
+  await expect(pair).toBeVisible();
+  await pair.evaluate(button => { button.style.fontSize = "28px"; });
+  await expect.poll(() => pair.evaluate(button =>
+    button.scrollWidth <= button.clientWidth && button.getBoundingClientRect().right <= innerWidth
+  )).toBe(true);
+  await pair.press("Enter");
   for (const field of ["Agent id", "Display name", "Fingerprint sha256", "Capability digest", "Public key"]) {
     await page.getByRole("textbox", { name: field, exact: true }).first().fill("a".repeat(64));
   }

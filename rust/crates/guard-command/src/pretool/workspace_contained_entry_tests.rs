@@ -140,27 +140,39 @@ fn the_entry_reason_is_one_sentence() {
     assert!(!ENTRY_REASON_TEXT.to_lowercase().contains("approv"));
 }
 
-/// Contained entry consults no name screen over the command text: the box
-/// withholds the secret class by path, so an operand merely named for a
-/// credential neither keeps the review nor reaches anything the box would
-/// not already withhold.
+/// The box withholds only the fixed secret class by path, so it would open a
+/// file the read review holds for its name. An existing operand named for a
+/// credential keeps the review; a missing one, such as a search word, does
+/// not.
 #[test]
-fn an_operand_named_for_a_credential_enters_like_any_other() {
+fn an_operand_named_for_a_credential_keeps_its_review() {
     let ws = workspace("entry-named", true);
-    std::fs::create_dir_all(ws.join("notes")).unwrap();
+    std::fs::create_dir_all(ws.join("docs/design")).unwrap();
     std::fs::write(
-        ws.join("notes/release-token-rotation.txt"),
-        "rotate quarterly\n",
+        ws.join("docs/design/brand-github-token.txt"),
+        "synthetic marker\n",
     )
     .unwrap();
     let on = guard_home("named-on", &["omp"]);
-    let command = "python3 ../shared/tool.py notes/release-token-rotation.txt";
-    let after = decide("omp", command, &ws, &on);
+    for command in [
+        "cat docs/design/brand-github-token.txt",
+        "python3 ../shared/tool.py docs/design/brand-github-token.txt",
+    ] {
+        let after = decide("omp", command, &ws, &on);
+        assert_ne!(after.reason_code, CONTAINED, "{command}");
+        assert_ne!(after.minimum_action, "sandbox-required", "{command}");
+    }
+    let absent = decide(
+        "omp",
+        "python3 ../shared/tool.py notes/release-token-rotation.txt",
+        &ws,
+        &on,
+    );
     if !(cfg!(unix) && host()) {
         return;
     }
-    assert_eq!(after.reason_code, CONTAINED, "{}", after.reason);
-    assert_eq!(after.minimum_action, "sandbox-required");
+    assert_eq!(absent.reason_code, CONTAINED, "{}", absent.reason);
+    assert_eq!(absent.minimum_action, "sandbox-required");
 }
 
 fn decide_late(harness: &str, command: &str, cwd: &Path, home: &Path) -> PreToolResultV1 {
