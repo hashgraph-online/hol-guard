@@ -111,7 +111,7 @@ def guarded_session(
         try:
             _run_install(cli, "codex", env, home, guard_home, workspace)
             ensure_daemon(cli, env, home, guard_home, workspace)
-            argv, proxy_env = _codex_proxy_command(home)
+            argv, proxy_env = _codex_proxy_command(home, server)
             stderr = root / "session.stderr"
             session = _ProxySession(argv, {**env, **proxy_env}, workspace, stderr)
             yield session, stderr
