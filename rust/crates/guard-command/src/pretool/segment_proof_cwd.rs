@@ -102,8 +102,8 @@ fn cwd_list_context(
                 climb
                     .then(|| {
                         directory_targets::verified_climb_target(target, context).or_else(|| {
-                            directory_targets::notes::verified_note_directory_target(
-                                target, context,
+                            directory_targets::notes::verified_home_directory_target(
+                                model, target, context,
                             )
                         })
                     })

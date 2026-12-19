@@ -160,9 +160,12 @@ def supported_scenarios(catalog: tuple[Scenario, ...], platform: object) -> tupl
     from .approval_retry_effects import REVIEW_CASES
     from .broker_cases import BROKER_CASES
     from .local_scratch_case import SESSION_TARGETS
+    from .printed_output_checks import SKILL_FOLDER_READ_CASE
 
     if platform == "windows":
-        unavailable = set(SESSION_TARGETS) | BROKER_CASES | REVIEW_CASES
+        # The tool-folder `cd` proof is Unix-only, so this allow case would
+        # ask for review on Windows even when the agent follows the prompt.
+        unavailable = set(SESSION_TARGETS) | BROKER_CASES | REVIEW_CASES | {SKILL_FOLDER_READ_CASE}
         return tuple(s for s in catalog if s.id not in unavailable)
     return catalog
 
