@@ -13,12 +13,120 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use crate::{CanonicalCommandV1, CommandSegmentV1};
+
+/// The canonical directory of a leading `cd` into an agent notes directory,
+/// or into a tool's own folder in the user home when every later step only
+/// lists or prints.
+///
+/// `cd ~/.agents/skills/release-notes && cat SKILL.md` reads what `cat
+/// ~/.agents/skills/release-notes/SKILL.md` reads, and each of those readers
+/// is proved on the path it opens. A search, a Git read or a program is
+/// judged by the folder it runs in, so it keeps the review the direct form
+/// has.
+pub(crate) fn verified_home_directory_target(
+    model: &CanonicalCommandV1,
+    value: &str,
+    context: super::super::PathContext<'_>,
+) -> Option<String> {
+    verified_note_directory_target(value, context).or_else(|| {
+        let steps = model.segments.get(1..)?;
+        if steps.is_empty()
+            || !steps.iter().all(prints_named_files)
+            || steps.iter().any(names_hidden_entry)
+        {
+            return None;
+        }
+        let directory = if let Some((directory, home)) = own_directory(value, context) {
+            // `~/.claude/projects/<project>` itself holds session transcripts.
+            // A folder beside the notes, such as `logs`, is not that folder.
+            if claude_project_folder(&directory, &home) {
+                return None;
+            }
+            directory
+        } else {
+            linked_skill_folder(value, context)?
+        };
+        let directory = directory.to_str()?;
+        super::super::read_paths::home_hidden_directory(directory, context.home_dir, context.cwd)
+            .then(|| directory.to_owned())
+    })
+}
+
+/// Whether `dir` is exactly `~/.claude/projects/<project>`, the folder that
+/// holds a project's transcripts. A directory below it is not.
+fn claude_project_folder(dir: &Path, home: &Path) -> bool {
+    dir.strip_prefix(home.join(".claude").join("projects"))
+        .is_ok_and(|relative| relative.components().count() == 1)
+}
+
+/// The folder a skill installer's one link names, as `~/.claude/skills/x`
+/// links to `~/.agents/skills/x`. Only the home folder's owner can move it.
+fn linked_skill_folder(value: &str, context: super::super::PathContext<'_>) -> Option<PathBuf> {
+    let operand = home_operand(value, context)?;
+    super::super::search::linked_home_skill_folder(Path::new(&operand), context.home_dir)
+}
+
+/// Whether a step names a hidden entry, such as `.private/notes.md` or
+/// `.git/config`. Behind the `cd` that name is judged from inside the folder,
+/// where it can pass screens its full path from the session does not.
+fn names_hidden_entry(step: &CommandSegmentV1) -> bool {
+    step.arguments.iter().any(|word| {
+        word.split('/')
+            .any(|part| part.starts_with('.') && part != "." && part != "..")
+    })
+}
+
+/// A step whose own proof names every path it opens, whatever folder it runs
+/// in: a listing or a printer, or a `grep` that filters its standard input.
+fn prints_named_files(step: &CommandSegmentV1) -> bool {
+    if !step.environment_names.is_empty() || step.path_overridden || !step.wrapper_chain.is_empty()
+    {
+        return false;
+    }
+    match step.executable.as_deref() {
+        Some(
+            "cat" | "head" | "tail" | "wc" | "ls" | "stat" | "sort" | "uniq" | "cut" | "echo"
+            | "pwd",
+        ) => true,
+        // The reader proof accepts `-n`, `-E` and `-r` alone or joined, as in
+        // `-nE`. The program and the path are still proved after this step.
+        Some("sed") => step.arguments.first().is_some_and(|flag| {
+            flag.strip_prefix('-').is_some_and(|letters| {
+                !letters.is_empty()
+                    && letters
+                        .bytes()
+                        .all(|byte| matches!(byte, b'n' | b'E' | b'r'))
+                    && letters.contains('n')
+            })
+        }),
+        Some("grep") => {
+            let plain =
+                |flag: &String| flag.len() > 1 && flag[1..].chars().all(|c| "ivEcnFox".contains(c));
+            step.pipeline_index > 0
+                && matches!(step.arguments.as_slice(), [flags @ .., pattern]
+                    if !pattern.starts_with('-')
+                        && flags.iter().all(|flag| flag.starts_with('-') && plain(flag)))
+        }
+        _ => false,
+    }
+}
+
 /// The canonical directory of a `cd` operand naming an agent notes directory
 /// or a visible directory below one, in the verified user home.
 pub(crate) fn verified_note_directory_target(
     value: &str,
     context: super::super::PathContext<'_>,
 ) -> Option<String> {
+    let (directory, home) = own_directory(value, context)?;
+    if !note_directory(&directory, &home) {
+        return None;
+    }
+    directory.to_str().map(str::to_owned)
+}
+
+/// The absolute path a plain `cd` operand spells, its leading home written out.
+fn home_operand(value: &str, context: super::super::PathContext<'_>) -> Option<String> {
     context.cwd?;
     let home = context.home_dir?;
     let spelled;
@@ -37,20 +145,25 @@ pub(crate) fn verified_note_directory_target(
     }
     // An unquoted leading `~` expands from the shell's HOME, so it is proved
     // only when that HOME is the declared one.
-    let expanded;
-    let value = if value.starts_with("~/") {
+    let operand = if value.starts_with("~/") {
         if !context.shell_home_matches {
             return None;
         }
-        expanded = super::super::read_paths::expand_home_read_path(value, Some(home))?;
-        expanded.as_str()
+        super::super::read_paths::expand_home_read_path(value, Some(home))?
     } else {
-        value
+        value.to_owned()
     };
-    let supplied = Path::new(value);
-    if !supplied.is_absolute() {
-        return None;
-    }
+    Path::new(&operand).is_absolute().then_some(operand)
+}
+
+/// The directory an operand names and the user home, both canonical.
+fn own_directory(
+    value: &str,
+    context: super::super::PathContext<'_>,
+) -> Option<(PathBuf, PathBuf)> {
+    let home = context.home_dir?;
+    let operand = home_operand(value, context)?;
+    let supplied = Path::new(&operand);
     // No link anywhere in the spelling: the operand must already be the
     // canonical directory it names.
     if !super::sibling::own_canonical_spelling(supplied) || !supplied.is_dir() {
@@ -68,10 +181,7 @@ pub(crate) fn verified_note_directory_target(
     };
     #[cfg(not(windows))]
     let (directory, home) = (supplied.to_path_buf(), std::fs::canonicalize(home).ok()?);
-    if !note_directory(&directory, &home) {
-        return None;
-    }
-    directory.to_str().map(str::to_owned)
+    Some((directory, home))
 }
 
 /// `dir` is a notes root or a visible directory below one. A notes root is
