@@ -255,6 +255,28 @@ fn an_output_folder_holding_anything_else_keeps_its_review() {
             assert!(!allowed(&result), "{plant} {payload}");
         }
     }
+    // A brace list the shell expands into a session folder and a link
+    // spelled as one that leads to another session's folder.
+    let fixture = Fixture::new("brace-folder");
+    let own = qoder_outputs(&fixture, OWN_SESSION);
+    let other = qoder_outputs(&fixture, OTHER_SESSION);
+    write_output(&other, "b02h3bvjq.output");
+    let tmp = own.ancestors().nth(3).unwrap().to_path_buf();
+    let session = own.file_name().unwrap();
+    write_output(
+        &tmp.join("safe/tool-outputs").join(session),
+        "b02h3bvjq.output",
+    );
+    std::fs::create_dir_all(tmp.join("linked/tool-outputs")).unwrap();
+    std::os::unix::fs::symlink(&other, tmp.join("linked/tool-outputs").join(session)).unwrap();
+    let braced = tmp.join("{safe,linked}/tool-outputs").join(session);
+    // The literal folder holds this session's output, so the check sees an
+    // own folder while the shell searches the expanded roots.
+    write_output(&braced, "b02h3bvjq.output");
+    for payload in folder_searches(&braced) {
+        let result = fixture.evaluate("qoder", payload.clone(), Some(OWN_SESSION));
+        assert!(!allowed(&result), "{payload}");
+    }
     // A link spelled as the session's folder points somewhere else.
     let fixture = Fixture::new("linked-folder");
     let real = fixture.workspace.join("elsewhere");

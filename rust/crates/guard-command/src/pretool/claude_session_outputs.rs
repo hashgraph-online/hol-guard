@@ -155,10 +155,11 @@ pub(in crate::pretool) fn own_output_folder(target: &str, home_dir: Option<&str>
         return false;
     };
     // The spelling must already be the folder's own: no link, no `..`, no
-    // expansion left to the shell.
+    // expansion left to the shell. A brace list may expand into other
+    // roots, and a quote or escape may hide one, so either keeps the review.
     let folder = Path::new(target.strip_suffix('/').unwrap_or(target));
     if !folder.is_absolute()
-        || target.contains(['$', '~', '*', '?', '['])
+        || target.contains(['$', '~', '*', '?', '[', '{', '}', '\\', '\'', '"'])
         || std::fs::canonicalize(folder).ok().as_deref() != Some(folder)
         || !own_folder(&session, folder, home_dir)
     {
