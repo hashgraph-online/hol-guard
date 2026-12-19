@@ -101,3 +101,51 @@ fn a_metadata_predicate_answers_through_a_parent_component() {
         assert_decision(&cwd, home, command, false);
     }
 }
+
+/// `test -d .git`, `[ -d .venv ]` and `test -d ~/.cargo` are how a script
+/// learns whether it stands in a checkout, has a virtual environment or has
+/// a toolchain installed. `ls -d` of each of these directories is already
+/// allowed, and the predicate answers less than that listing prints.
+#[test]
+fn a_metadata_predicate_answers_for_a_hidden_directory_a_listing_may_name() {
+    let layout = layout("predicate-hidden-directory");
+    let (home, org) = (&layout.home, &layout.org);
+    let cwd = org.join("app-portal");
+    let service = org.join("service-api");
+    std::fs::create_dir_all(cwd.join(".venv/bin")).unwrap();
+    std::fs::create_dir_all(home.join(".cargo/bin")).unwrap();
+    for command in [
+        "test -d .git && echo repo".to_owned(),
+        "[ -d .git ]".to_owned(),
+        "[[ -d .git ]] && echo repo".to_owned(),
+        "test -e .venv".to_owned(),
+        "if [ -d .venv ]; then echo venv; fi".to_owned(),
+        "test -L .venv".to_owned(),
+        "test -d .github".to_owned(),
+        format!("test -d {}/.git", shell_word(&service)),
+        format!("test -d {}/.github", shell_word(&service)),
+        "test -d ~/.cargo".to_owned(),
+        "[ -d ~/.cargo ] && echo cargo".to_owned(),
+    ] {
+        assert_decision(&cwd, home, &command, true);
+    }
+}
+
+/// The hidden directories a listing keeps its review for keep it here too.
+#[test]
+fn a_predicate_on_a_guarded_hidden_directory_keeps_its_review() {
+    let layout = layout("predicate-guarded-hidden-directory");
+    let (home, org) = (&layout.home, &layout.org);
+    let cwd = org.join("app-portal");
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    std::fs::create_dir_all(home.join(".aws")).unwrap();
+    std::fs::create_dir_all(cwd.join(".env.d")).unwrap();
+    for command in [
+        "test -d ~/.ssh && echo VISIBLE",
+        "[ -d ~/.aws ]",
+        "test -d .env.d",
+        "test -d .env.d && cat .env.d/x",
+    ] {
+        assert_decision(&cwd, home, command, false);
+    }
+}

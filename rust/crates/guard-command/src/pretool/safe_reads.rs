@@ -93,8 +93,14 @@ pub(super) fn safe_file_predicate_arguments(
 /// screens could not follow. A listing answers that question too, with the
 /// bounds it needs: every missing component visible, and the nearest
 /// existing ancestor a directory this context may name.
+///
+/// A hidden directory `ls -d` may already name, such as a repository's
+/// `.git`, `.venv` or `.github`, or a tool home like `~/.cargo`, answers the
+/// same one bit: whether it is there and of which kind.
 fn metadata_only_target(target: &str, context: super::PathContext<'_>) -> bool {
-    super::tool_bin_listing::credential_file_metadata_operand(target, context)
+    super::read_paths::repository_hidden_directory(target, context.home_dir, context.cwd)
+        || super::read_paths::home_hidden_directory(target, context.home_dir, context.cwd)
+        || super::tool_bin_listing::credential_file_metadata_operand(target, context)
         || super::listing_reads::absent_listing_operand(target, context)
         || super::tool_bin_listing::venv_interpreter_operand(target, context)
 }
