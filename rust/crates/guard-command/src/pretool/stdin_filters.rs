@@ -69,6 +69,19 @@ pub(super) fn text_filter_program(name: &str) -> bool {
     ) || super::decompress_reads::decompress_viewer(name)
 }
 
+/// Whether a later pipeline stage only filters standard input. A decompressor
+/// also reads options from the session, so that stage is proven only when
+/// neither the session nor the command sets one of those variables.
+pub(super) fn safe_stdin_segment(
+    tool: &str,
+    segment: &crate::CommandSegmentV1,
+    context: super::PathContext<'_>,
+) -> bool {
+    safe_arguments(tool, &segment.arguments)
+        && (!super::decompress_reads::decompress_viewer(tool)
+            || super::decompress_reads::environment_clear(segment, context))
+}
+
 pub(super) fn safe_arguments(tool: &str, arguments: &[String]) -> bool {
     match tool {
         "sort" => {
@@ -366,6 +379,8 @@ pub(super) fn safe_file_segment(
 ) -> bool {
     safe_file_arguments(tool, &segment.arguments, context)
         && super::directory_targets::home_targets_unquoted(segment)
+        && (!super::decompress_reads::decompress_viewer(tool)
+            || super::decompress_reads::environment_clear(segment, context))
 }
 
 fn safe_file_arguments(tool: &str, arguments: &[String], context: super::PathContext<'_>) -> bool {

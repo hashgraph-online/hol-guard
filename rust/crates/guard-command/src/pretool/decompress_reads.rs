@@ -12,6 +12,12 @@
 //! under another name, and its remaining options go through that viewer's
 //! screen. A compressor without `-d` keeps its review, and so do `zstd -o`
 //! and `xz --files`, which name further files.
+//!
+//! The session can add options the command does not show. gzip reads `GZIP`,
+//! bzip2 reads `BZIP` and `BZIP2`, and xz reads `XZ_OPT` and `XZ_DEFAULTS`.
+//! `XZ_OPT=--files=list` makes `xz -dc` open every name in that list, so a
+//! decompressor read is proven only when neither the session nor the command
+//! sets one of those variables.
 
 /// The `zcat`/`gzcat` options that carry no value. `-l` lists a member table
 /// and `-t` tests integrity; both only print.
@@ -121,6 +127,19 @@ fn zstd_arguments<'a>(arguments: &'a [String], operands: &mut Vec<&'a str>) -> b
         }
     }
     true
+}
+
+/// Whether neither the session nor this command adds options a decompressor
+/// reads from its environment.
+pub(super) fn environment_clear(
+    segment: &crate::CommandSegmentV1,
+    context: super::PathContext<'_>,
+) -> bool {
+    context.psql_environment.tar_options_unset
+        && !segment.environment_names.iter().any(|name| {
+            super::archive_listing::tar_listing::STEERING_VARIABLES
+                .contains(&name.to_ascii_uppercase().as_str())
+        })
 }
 
 /// Whether this name is one of the fixed decompress-to-stdout viewers, or a

@@ -104,6 +104,81 @@ fn action(home: &Path, harness: &str, command: &str) -> String {
     format!("{} {}", result.minimum_action, result.reason_code)
 }
 
+fn action_with_names(home: &Path, command: &str, names: &[&str]) -> String {
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: "/usr/bin:/bin".to_owned(),
+        environment_digest: "0".repeat(64),
+        environment_names: names.iter().map(|name| (*name).to_owned()).collect(),
+        home: Some(home.to_str().unwrap().to_owned()),
+        ..Default::default()
+    };
+    let cwd = home.join("project");
+    let result = evaluate_pre_tool_envelope_with_execution_context(
+        "claude-code",
+        "PreToolUse",
+        &json!({"tool_name": "bash", "tool_input": {"command": command}}),
+        None,
+        None,
+        PathContext {
+            home_dir: home.to_str(),
+            cwd: cwd.to_str(),
+            ..PathContext::default()
+        },
+        Some(&environment),
+    );
+    format!("{} {}", result.minimum_action, result.reason_code)
+}
+
+#[test]
+fn a_decompressor_variable_keeps_the_review() {
+    let (_root, home) = home();
+    for (command, names) in [
+        (
+            "xz -dc ../downloads/run.log.xz",
+            &["PATH", "HOME", "XZ_OPT"][..],
+        ),
+        (
+            "xzcat ../downloads/run.log.xz",
+            &["PATH", "HOME", "XZ_DEFAULTS"][..],
+        ),
+        (
+            "cat ../downloads/run.log.xz | xz -dc",
+            &["PATH", "HOME", "XZ_OPT"][..],
+        ),
+        (
+            "gzip -dc ../downloads/run.log.gz",
+            &["PATH", "HOME", "GZIP"][..],
+        ),
+        (
+            "zcat ../downloads/run.log.gz",
+            &["PATH", "HOME", "GZIP"][..],
+        ),
+        (
+            "bzip2 -dc ../downloads/run.log.bz2",
+            &["PATH", "HOME", "BZIP"][..],
+        ),
+        (
+            "bunzip2 -c ../downloads/run.log.bz2",
+            &["PATH", "HOME", "BZIP2"][..],
+        ),
+    ] {
+        let decided = action_with_names(&home, command, names);
+        assert!(
+            !decided.starts_with("allow"),
+            "{command} {names:?}: {decided}"
+        );
+    }
+    // The same reads proceed when the session sets none of those variables.
+    for command in [
+        "xz -dc ../downloads/run.log.xz",
+        "cat ../downloads/run.log.xz | xz -dc",
+        "gzip -dc ../downloads/run.log.gz",
+    ] {
+        let decided = action_with_names(&home, command, &["PATH", "HOME"]);
+        assert!(decided.starts_with("allow"), "{command}: {decided}");
+    }
+}
+
 #[test]
 fn a_member_printed_to_standard_output_proceeds() {
     let (_root, home) = home();
