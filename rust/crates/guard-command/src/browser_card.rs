@@ -119,12 +119,12 @@ pub(crate) fn verb_phrase(verb: BrowserVerbV1) -> &'static str {
         Attach => "attach to a browser",
         ExtensionManage => "change browser extensions",
         ProfileManage => "switch browser accounts",
-        AuthenticatorManage => "use a passkey or security key",
+        AuthenticatorManage => "use passkeys or security keys",
         AppInstall => "install an app",
         Record => "record the browser",
         Emulate => "imitate another device or place",
-        Delegate => "hand browser work to another agent",
-        DelegateRead => "ask another agent to read the page",
+        Delegate => "give another agent browser work",
+        DelegateRead => "have another agent read pages",
         Other => "control the browser",
     }
 }
