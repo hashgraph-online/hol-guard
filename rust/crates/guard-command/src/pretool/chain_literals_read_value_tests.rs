@@ -24,7 +24,7 @@ fn a_looked_up_value_that_narrows_a_read_takes_a_stand_in() {
             "gh pr list --head=current-branch",
         ),
         (
-            "gh pr checks $(git branch --show-current)",
+            "gh pr checks $(git rev-parse HEAD)",
             "gh pr checks current-branch",
         ),
         (
@@ -78,6 +78,13 @@ fn a_value_that_could_do_more_than_narrow_a_read_stays_opaque() {
         // A command that writes.
         "gh pr merge $(git branch --show-current)",
         "gh pr create --head $(git branch --show-current)",
+        // A branch may be named `--web`, and an operand would read it as
+        // that option.
+        "gh pr view \"$(git branch --show-current)\"",
+        "gh pr checks $(git branch --show-current)",
+        // A count for each line, unquoted, is several words.
+        "head -n $(awk '{print int($1)}' counts.txt) README.md",
+        "git log --oneline -n $(awk '{print int($1)}' counts.txt)",
         "git push origin $(git branch --show-current)",
         "git branch -D $(git branch --show-current)",
         "git reset --hard origin/$(git branch --show-current)",

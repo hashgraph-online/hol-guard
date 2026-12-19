@@ -60910,7 +60910,8 @@
         "command": "git log --author --grep \"$(echo --output=README.md)\""
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-gh-listed-pull-request-merged-as-admin",

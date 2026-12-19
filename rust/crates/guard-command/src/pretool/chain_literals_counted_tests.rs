@@ -37,6 +37,8 @@ fn a_pipeline_that_can_print_other_text_is_not_a_count() {
         "wc -l out.log",
         "wc -l a.log b.log",
         "wc -l out.log | tr -d ' '",
+        // Without `tr`, the counter prints the value, errors included.
+        "grep -c ok missing.log 2>&1 | tr -d ' '",
         "tr -d ' '",
         "wc -l < out.log | tr -d 0",
         "wc -l < out.log | tr ' ' a",

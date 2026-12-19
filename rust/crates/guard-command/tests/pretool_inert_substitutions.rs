@@ -353,7 +353,7 @@ fn a_looked_up_value_narrows_a_read_as_a_typed_one_does() {
         "branch=$(git branch --show-current); gh run list --branch \"$branch\" --limit 3",
         "sha=$(git rev-parse HEAD); gh run list --commit \"$sha\" --limit 3",
         "gh pr list --head $(git branch --show-current) --json number",
-        "gh pr view \"$(git branch --show-current)\" --json state",
+        "gh pr view \"$(git rev-parse HEAD)\" --json state",
     ] {
         let result = evaluate(&root, &controls, command);
         assert_eq!(
@@ -393,6 +393,26 @@ fn a_looked_up_value_narrows_a_read_as_a_typed_one_does() {
         "git push --force origin $(git branch --show-current)",
         "git log --author --grep \"$(echo --output=notes.md)\"",
         "git log \"$(echo --output=notes.md)\"",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_ne!(result.minimum_action, "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_looked_up_value_that_could_spell_more_stays_reviewed() {
+    let (root, _cleanup) = workspace("read-values-spelled");
+    let controls = git_github_controls("default", "default");
+    for command in [
+        // A branch may be named `--web`, which `gh pr view` reads as an option.
+        "gh pr view \"$(git branch --show-current)\" --web",
+        "gh pr checks $(git branch --show-current)",
+        "branch=$(git branch --show-current); gh pr diff \"$branch\"",
+        // A count for each line becomes several words, the second a file.
+        "head -n $(awk '{print int($1)}' counts.txt) README.md",
+        "git log --oneline -n $(awk '{print int($1)}' counts.txt)",
+        // Errors passed on to standard output are not a count.
+        "head -n $(grep -c ok missing.log 2>&1 | tr -d ' ') README.md",
     ] {
         let result = evaluate(&root, &controls, command);
         assert_ne!(result.minimum_action, "allow", "{command}");

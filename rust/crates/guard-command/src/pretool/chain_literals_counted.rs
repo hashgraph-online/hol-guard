@@ -30,8 +30,11 @@ pub(in super::super::super) fn prints_count(body: &str) -> bool {
     let Some(mut stages) = stages(body) else {
         return false;
     };
-    // `wc` pads its count with blanks, and `tr -d ' '` takes them out.
+    // `wc` pads its count with blanks, and `tr -d ' '` takes them out. The
+    // stage before it then prints the value, so it may not pass its errors
+    // on with `2>&1`.
     if stages.len() > 1
+        && !body.contains("2>&1")
         && stages.last().is_some_and(|stage| {
             matches!(stage.as_slice(), [tr, delete, set] if tr == "tr"
                 && delete == "-d" && matches!(set.as_str(), " " | "[:space:]" | "[:blank:]"))

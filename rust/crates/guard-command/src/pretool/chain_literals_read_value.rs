@@ -10,14 +10,16 @@
 //! - the branch or commit filter of `gh run list` and `gh pr list`, and the
 //!   operand of a `gh pr` read, filled by the current branch or a commit hash
 //!   ([`names_revision`]). Both hold no blank and no pattern character, so the
-//!   value stays one word even unquoted. Any other lookup stays opaque there:
+//!   value stays one word even unquoted. A branch may start with `-`, so the
+//!   operand of a `gh pr` read takes only a commit hash. Any other lookup stays opaque there:
 //!   the filter is sent to GitHub, and the output of `cat` is not a name;
 //! - the value of a `git log` filter such as `--author` or `--since`, as a
 //!   double-quoted word. Git compares it with what the history holds, on this
 //!   machine, whatever the text is. Unquoted, the second word of a name would
 //!   be read as a revision;
 //! - the line or commit count of `head`, `tail` and `git log`, filled by a
-//!   lookup that prints only digits and blanks (`counted`);
+//!   lookup that prints only digits and blanks (`counted`), and one count
+//!   unless the value is quoted;
 //! - the current branch behind `origin/`, `upstream/` or the dots of a range
 //!   in a Git read. A ref may start with `-`, so the branch alone could spell
 //!   an option and stays opaque; behind those characters it cannot.
@@ -69,8 +71,14 @@ pub(super) fn stand_in(
     let body = substitution.body.as_str();
     match words.as_slice() {
         ["gh", rest @ ..] => {
-            (place.rest.is_empty() && gh_names(rest, &place.glued) && names_revision(body))
-                .then_some(NAME_VALUE)
+            let looked_up = match gh_names(rest, &place.glued) {
+                Some(Slot::Option) => names_revision(body),
+                // A branch may be named `--web`, and here it would be read as
+                // that option. A commit hash never starts with `-`.
+                Some(Slot::Operand) => git_value::stand_in(body).is_some(),
+                None => false,
+            };
+            (place.rest.is_empty() && looked_up).then_some(NAME_VALUE)
         }
         ["git", rest @ ..] => git(subcommand(rest)?, &place, body),
         ["head" | "tail", options @ ..] => {
@@ -78,24 +86,41 @@ pub(super) fn stand_in(
                 [.., "-n"] => matches!(place.glued.as_str(), "" | "+" | "-"),
                 _ => matches!(place.glued.as_str(), "-n" | "-"),
             };
-            (counts && place.rest.is_empty() && prints_count(body)).then_some(COUNT_VALUE)
+            (counts && place.rest.is_empty() && one_count(body, place.quoted))
+                .then_some(COUNT_VALUE)
         }
         _ => None,
     }
 }
 
+/// Where a `gh` read takes a branch or a commit.
+enum Slot {
+    /// The value of an option, taken whatever it starts with.
+    Option,
+    /// An operand, which a value starting with `-` would turn into an option.
+    Operand,
+}
+
 /// Whether a `gh` read takes a branch or a commit where the value stands.
-fn gh_names(words: &[&str], glued: &str) -> bool {
+fn gh_names(words: &[&str], glued: &str) -> Option<Slot> {
     let options = match words {
         ["run", "list", ..] => "--branch --commit -b -c",
         ["pr", "list", ..] => "--base --head -B -H",
-        ["pr", "view" | "checks" | "diff"] => return glued.is_empty(),
-        _ => return false,
+        ["pr", "view" | "checks" | "diff"] => return glued.is_empty().then_some(Slot::Operand),
+        _ => return None,
     };
-    match glued.strip_suffix('=') {
+    let taken = match glued.strip_suffix('=') {
         Some(option) => option.starts_with("--") && listed(options, option),
         None => glued.is_empty() && words.last().is_some_and(|word| listed(options, word)),
-    }
+    };
+    taken.then_some(Slot::Option)
+}
+
+/// Whether `body` prints one count. An `awk` program that prints a count for
+/// each line can print several, and unquoted each becomes a word of its own:
+/// `head -n $(awk …) README.md` would read a file named by the second.
+fn one_count(body: &str, quoted: bool) -> bool {
+    prints_count(body) && (quoted || !body.contains("int($"))
 }
 
 fn git(words: &[&str], place: &Place, body: &str) -> Option<&'static str> {
@@ -119,7 +144,7 @@ fn git(words: &[&str], place: &Place, body: &str) -> Option<&'static str> {
             return place.quoted.then_some(TEXT_VALUE);
         }
         if listed(COUNT_FILTERS, option) || (matches!(glued, "-" | "-n") && waiting == Some("")) {
-            return prints_count(body).then_some(COUNT_VALUE);
+            return one_count(body, place.quoted).then_some(COUNT_VALUE);
         }
     }
     (current_branch(body) && behind_a_ref(glued) && ends_a_ref(&place.rest)).then_some(NAME_VALUE)
