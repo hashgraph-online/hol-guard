@@ -50,6 +50,8 @@ const SIDECAR_FILE_NAME: &str = "harness-postures-v1.json";
 const SIDECAR_SCHEMA: &str = "guard-harness-postures.v2";
 const SIDECAR_DOMAIN: &[u8] = b"hol-guard/harness-postures/v2\0";
 const SIDECAR_MAX_BYTES: u64 = 16 * 1024;
+pub(crate) const ACKED_BINDING_COMMAND: &str = "policy-snapshot-acked-binding";
+pub(crate) const ACKED_BINDING_FEATURE: &str = "native-policy-snapshot-acked-binding-v1";
 const POSTURES: [&str; 3] = ["protected", "extra_careful", "watch"];
 const WATCH: &str = "watch";
 const OBSERVE_MODE: &str = "observe";
@@ -111,23 +113,65 @@ pub(crate) fn harness_in_watch(guard_home: &Path, harness: &str) -> bool {
     let Some(snapshot) = authenticated_snapshot(&state_base, guard_home, &key) else {
         return false;
     };
-    let sidecar = match read_private_file(
-        &state_base.join(SIDECAR_FILE_NAME),
-        SIDECAR_MAX_BYTES,
-        "harness_postures",
-        guard_home,
-    ) {
-        Ok(Some(bytes)) => match serde_json::from_slice::<Sidecar>(&bytes) {
-            Ok(sidecar) => sidecar,
-            Err(_) => return false,
-        },
-        Ok(None) | Err(_) => return false,
+    let Some(sidecar) = read_sidecar(guard_home, &state_base) else {
+        return false;
     };
     let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
         return false;
     };
     let now_us = u64::try_from(now.as_micros()).unwrap_or(u64::MAX);
     watch_for(&snapshot, &sidecar, harness, &key, now_us)
+}
+
+fn read_sidecar(guard_home: &Path, state_base: &Path) -> Option<Sidecar> {
+    let bytes = read_private_file(
+        &state_base.join(SIDECAR_FILE_NAME),
+        SIDECAR_MAX_BYTES,
+        "harness_postures",
+        guard_home,
+    )
+    .ok()??;
+    serde_json::from_slice(&bytes).ok()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AckedBindingRequest {
+    guard_home: std::path::PathBuf,
+    verifier_key: [u8; 32],
+}
+
+pub(crate) fn acked_binding_command(input: Vec<u8>) -> Result<Value, String> {
+    let input = zeroize::Zeroizing::new(input);
+    let AckedBindingRequest {
+        guard_home,
+        verifier_key,
+    } = serde_json::from_slice(&input)
+        .map_err(|_| "native_policy_snapshot_acked_binding_request_invalid".to_owned())?;
+    let verifier_key = zeroize::Zeroizing::new(verifier_key);
+    Ok(acked_binding(&guard_home, &verifier_key).unwrap_or(Value::Null))
+}
+
+fn acked_binding(guard_home: &Path, verifier_key: &[u8; 32]) -> Option<Value> {
+    let state_base = guard_home.join(STATE_DIRECTORY);
+    let snapshot =
+        crate::policy_store::read_hook_acked_snapshot(guard_home, &state_base, verifier_key)?;
+    let mut binding = serde_json::json!({
+        "generation": snapshot.generation,
+        "policy_digest": snapshot.policy_digest,
+        "runtime_identity": snapshot.runtime_identity,
+        "mode": snapshot.mode,
+    });
+    if snapshot.command_extensions.is_some() {
+        binding["command_extensions_bound"] = Value::Bool(true);
+    }
+    if let Some(sidecar) = read_sidecar(guard_home, &state_base)
+        .filter(|sidecar| sidecar_authentic(sidecar, &snapshot, verifier_key))
+        .filter(|sidecar| !sidecar.harness_postures.is_empty())
+    {
+        binding["harness_postures"] = serde_json::to_value(sidecar.harness_postures).ok()?;
+    }
+    Some(binding)
 }
 
 /// The ACKed snapshot in the authority record, when its integrity MAC holds
