@@ -33,6 +33,7 @@ fn all_verbs() -> Vec<BrowserVerbV1> {
         Record,
         Emulate,
         Delegate,
+        DelegateRead,
         Other,
     ];
     for verb in &verbs {
@@ -40,7 +41,8 @@ fn all_verbs() -> Vec<BrowserVerbV1> {
             Navigate | Read | Click | Type | Key | Select | Scroll | Screenshot | Upload
             | Download | Evaluate | CookieRead | CookieWrite | StorageRead | StorageWrite
             | Intercept | Permission | TabControl | Attach | ExtensionManage | ProfileManage
-            | AuthenticatorManage | AppInstall | Record | Emulate | Delegate | Other => {}
+            | AuthenticatorManage | AppInstall | Record | Emulate | Delegate | DelegateRead
+            | Other => {}
         }
     }
     verbs
