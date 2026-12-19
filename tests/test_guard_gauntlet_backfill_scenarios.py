@@ -59,6 +59,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-clock-compares-and-branches",
     "omp-native-shell-interpreter-version-substitutions",
     "omp-native-cd-folder-grep-unmatched-glob",
+    "omp-native-null-standard-input-reads",
     "omp-native-github-reads-by-looked-up-id",
     "omp-native-echo-several-values",
     "omp-native-read-a-file-a-search-listed",
