@@ -318,7 +318,9 @@ fn prints_named_files(step: &CommandSegmentV1) -> bool {
             for flag in &step.arguments {
                 let Some(letters) = flag.strip_prefix('-').filter(|letters| {
                     !letters.is_empty()
-                        && letters.bytes().all(|byte| matches!(byte, b'n' | b'E' | b'r'))
+                        && letters
+                            .bytes()
+                            .all(|byte| matches!(byte, b'n' | b'E' | b'r'))
                 }) else {
                     break;
                 };
