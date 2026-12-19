@@ -58601,6 +58601,42 @@
       "expect": "allow"
     },
     {
+      "id": "shared-temp-long-listing-of-a-pattern",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -lt /tmp/hg-gate-shared-*.log 2>/dev/null | head"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shared-temp-directory-listing-of-a-pattern",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -d /tmp/hg-gate-shared-run* 2>/dev/null; ls -la /tmp/hg-gate-shared-*.sh 2>/dev/null"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "absent-temporary-read-then-hop-git-diff",
       "fix_area": "shell",
       "harnesses": [

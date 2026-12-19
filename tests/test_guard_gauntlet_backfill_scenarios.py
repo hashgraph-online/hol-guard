@@ -37,6 +37,7 @@ BACKFILLED_CASES = (
     "omp-native-sed-counted-print-range-sibling-file",
     "omp-native-shell-loops-over-a-folder-variable",
     "omp-native-shell-reports-a-kept-exit-status",
+    "omp-native-ls-long-listing-of-shared-temp-patterns",
     "omp-native-ls-missing-name-in-sibling-hidden-folder",
     "omp-native-missing-file-fallback-then-cd-subfolder-status",
     "omp-native-route-folder-bracket-name-reads",
