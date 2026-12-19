@@ -260,6 +260,7 @@ test("the same request code reaches both devices and a failed check cannot admit
     } }));
     await page.getByText("Browse Clusters", { exact: true }).click();
     await page.getByRole("button", { name: "Team", exact: true }).click();
+    await page.getByRole("button", { name: "Review a request" }).click();
     const input = page.locator('input[type="file"]');
     await input.setInputFiles(file(request));
     await expect(page.getByTestId("request-code")).toHaveText(await codes.first().innerText());
@@ -321,6 +322,7 @@ test("checking a queued invite preserves its reply route across a profile mismat
     });
     await page.getByText("Browse Clusters", { exact: true }).click();
     await page.getByRole("button", { name: "Team", exact: true }).click();
+    await page.getByRole("button", { name: "Review a request" }).click();
     await page.locator('input[type="file"]').setInputFiles(file(await member.locator("#network-join-request").inputValue()));
     await page.getByLabel("Send the encrypted invite", { exact: false }).check();
     const approve = page.getByRole("button", { name: "Approve and send invite" });
@@ -366,6 +368,7 @@ test("a full relay queue permits a separately verified manual invite", async ({ 
   });
   await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
+  await page.getByRole("button", { name: "Review a request" }).click();
   const request = { key_package: "fixture_package", relay_uaid: "uaid:first" };
   await page.locator('input[type="file"]').setInputFiles(file(JSON.stringify(request)));
   await page.getByLabel("Send the encrypted invite").check();
@@ -395,6 +398,7 @@ test("an uncertain approval cannot be repeated after losing the response", async
   });
   await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
+  await page.getByRole("button", { name: "Review a request" }).click();
   const input = page.locator('input[type="file"]');
   await input.setInputFiles(file("fixture_package"));
   const approve = page.getByRole("button", { name: "Approve and create invite" });
@@ -437,6 +441,7 @@ test("a prepared reply survives a failed refresh without exporting membership up
   } }));
   await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
+  await page.getByRole("button", { name: "Review a request" }).click();
   await page.getByText("Paste text instead").click();
   await page.getByRole("textbox", { name: "Member’s join request" }).fill("fixture_package");
   await page.getByLabel("The full request code matches.").check();

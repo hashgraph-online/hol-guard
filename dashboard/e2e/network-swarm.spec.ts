@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { openEnabledNetworks } from "./network-settings-fixture";
 
 for (const count of [0, 1, 8, 100]) {
-  test(`Cluster Swarm inspects ${count} agents without sending or loading individual records`, async ({ page }) => {
+  test(`Cluster overview inspects ${count} agents without sending or loading individual records`, async ({ page }) => {
     await openEnabledNetworks(page);
     await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
       enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 2 }],
@@ -33,10 +33,10 @@ for (const count of [0, 1, 8, 100]) {
     });
     await page.getByText("Browse Clusters", { exact: true }).click();
     await page.getByRole("button", { name: "Team", exact: true }).click();
-    const swarm = page.getByRole("region", { name: "Cluster Swarm" });
+    const swarm = page.getByRole("region", { name: "Cluster overview" });
     const agent = swarm.getByLabel("Inspect agent");
     if (!count) {
-      await expect(swarm.getByRole("status").filter({ hasText: "No agents paired or pending in Team." })).toBeVisible();
+      await expect(swarm.getByRole("status").filter({ hasText: "No agents yet" })).toBeVisible();
       await expect(agent).toHaveCount(0);
     } else {
       await expect(agent.locator("option")).toHaveCount(count);
@@ -69,7 +69,7 @@ for (const count of [0, 1, 8, 100]) {
       await expect(view).toBeFocused();
       await expect(agent).toHaveValue(id);
       expect(reads).toBe(1);
-      await expect(swarm).toContainText("Online status is unknown");
+      await expect(swarm).toContainText("Guard can’t tell who’s online");
       if (count === 1) {
         await expect(swarm).toContainText("Key paired");
         await expect(swarm).not.toContainText("capabilities verified");
@@ -82,7 +82,7 @@ for (const count of [0, 1, 8, 100]) {
       }
       removed = true;
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      if (count === 1) await expect(swarm.getByText(/No agents paired/)).toBeVisible();
+      if (count === 1) await expect(swarm.getByText(/No agents yet/)).toBeVisible();
       else await expect(agent.locator("option")).toHaveCount(count - 1);
       await expect(swarm).not.toContainText(id);
       await expect(swarm.getByText("Key prefix")).toBeHidden();
@@ -104,7 +104,7 @@ test("same names keep distinct sources", async ({ page }) => {
   } }));
   await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
-  const swarm = page.getByRole("region", { name: "Cluster Swarm" });
+  const swarm = page.getByRole("region", { name: "Cluster overview" });
   const picker = swarm.getByLabel("Inspect agent");
   await expect(picker.locator("option")).toHaveText(["River · Muse", "River · Grok · record-1", "RIVER · Grok · record-2"]);
 });

@@ -47,6 +47,32 @@ for (const identified of [true, false]) test(`the local task composer respects t
   expect(calls).toEqual([]);
 });
 
+test("creating a Cluster leads straight to one scoped choice without registering an agent", async ({ page }) => {
+  const { calls } = await openNetwork(page);
+  const created = { network_id: "private-id", display_name: "Design", can_invite: true, mls_epoch: 1 };
+  await page.route("**/v1/agent-network/networks", async route => {
+    await page.route("**/v1/agent-network/status", request => request.fulfill({ json: {
+      enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1, local_networks: [created],
+    } }));
+    await route.fulfill({ json: created });
+  });
+  await page.getByRole("button", { name: "Create a Cluster", exact: true }).click();
+  await page.getByLabel("Cluster name").fill("Design");
+  await page.getByRole("button", { name: "Create Cluster", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Overview · Design" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "No agents yet" })).toBeVisible();
+  const add = page.getByRole("button", { name: "Add an agent", exact: true });
+  for (const width of [320, 375, 1280]) {
+    await page.setViewportSize({ width, height: 812 });
+    await expect(add).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  expect(await page.locator("body").innerText()).not.toMatch(/private-id|epoch|relay|membership record|public key/i);
+  await add.press("Enter");
+  await expect(page.getByRole("heading", { name: "Add an agent to a Cluster" })).toBeFocused();
+  expect(calls).toEqual([]);
+});
+
 for (const denied of [false, true]) test(`an owner can share steps from the roster (clipboard denied=${denied})`, async ({ page }) => {
   const { calls } = await openNetwork(page);
   await page.addInitScript(blocked => Object.defineProperty(navigator, "clipboard", {
@@ -57,10 +83,13 @@ for (const denied of [false, true]) test(`an owner can share steps from the rost
   }), denied);
   await page.setViewportSize({ width: 320, height: 680 });
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  await expect(page.getByRole("region", { name: "Cluster overview" })).toBeVisible();
+  await expect(page.locator("#network-peer-request")).toBeHidden();
+  await expect(page.locator("body")).not.toContainText(/local membership record|Local key epoch/);
   await page.getByRole("button", { name: "Review a request" }).click();
   await expect(page.getByRole("heading", { name: "Invite a member" })).toBeFocused();
   await expect(page.locator("body")).not.toHaveAttribute("data-copied");
-  await page.getByRole("button", { name: "Invite a member · Copy steps", exact: true }).click();
+  await page.getByRole("button", { name: "Invite someone", exact: true }).click();
   const steps = await page.locator("#network-invite-steps").inputValue();
   expect(steps.split("\n").filter(line => line.includes("://"))).toEqual(["hol-guard-desktop://networks/join"]);
   expect(steps).toContain("Browse Clusters → Join a Cluster → Create join request");
@@ -74,7 +103,7 @@ for (const denied of [false, true]) test(`an owner can share steps from the rost
     local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: false }],
   } }));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByRole("button", { name: /Invite a member/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Invite someone/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Approve and create invite" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add an agent" })).toBeVisible();
   expect(calls).toEqual([]);
