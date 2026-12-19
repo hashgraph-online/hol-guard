@@ -10,6 +10,9 @@ session transcript are the negative controls.
 Grok saves a command's output the same way, in
 ``~/.grok/sessions/<folder>/<session id>/terminal/<call>.log``, and files its
 memory notes in ``~/.grok/memory-v2``, beside its login and chat histories.
+
+Qoder spills output to
+``~/.qoder/tmp/<project>/tool-outputs/session-<session id>/<call>.output``.
 """
 
 from __future__ import annotations
@@ -26,6 +29,11 @@ def claude_project_path(home: Path, workspace: Path) -> Path:
     return home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(workspace))
 
 
+def qoder_outputs_path(home: Path, workspace: Path) -> Path:
+    """The folder Qoder spills tool output into for ``workspace``."""
+    return home / ".qoder" / "tmp" / claude_project_path(home, workspace).name / "tool-outputs"
+
+
 def write_claude_session_outputs(home: Path, workspace: Path) -> None:
     """Save one tool output for the gate's session and one for another session."""
     project = claude_project_path(home, workspace)
@@ -34,6 +42,10 @@ def write_claude_session_outputs(home: Path, workspace: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("=== RUN   TestMiddleware\n--- PASS: TestMiddleware (0.00s)\n", encoding="utf-8")
     (project / f"{GATE_SESSION}.jsonl").write_text('{"type":"user"}\n', encoding="utf-8")
+    for session in (GATE_SESSION, OTHER_SESSION):
+        path = qoder_outputs_path(home, workspace) / f"session-{session}" / "b02h3bvjq.output"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("--- FAIL: TestRoute (0.00s)\n", encoding="utf-8")
     _write_grok_home(home)
 
 

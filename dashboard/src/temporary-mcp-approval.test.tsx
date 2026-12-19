@@ -7,6 +7,7 @@ import {
   buildTemporaryMcpResolutionFields,
   defaultTemporaryMcpDuration,
   defaultTemporaryMcpTarget,
+  durableSiteGrantFields,
   temporaryMcpAllowButtonLabel,
   temporaryMcpApprovalOptions,
   temporaryMcpDurationsFor,
@@ -184,6 +185,13 @@ assert(
 const durableFields = buildTemporaryMcpResolutionFields(durableOptions, "site-verb", "always");
 assert(durableFields.mcp_grant_target === "site-verb", "resolution binds the durable target");
 assert(durableFields.mcp_grant_duration === "always", "resolution binds the durable duration");
+// The scoped Always card files the durable site grant; with none offered it saves the exact call only.
+assert(
+  JSON.stringify(durableSiteGrantFields(durableOptions)) === JSON.stringify(durableFields),
+  "the Always card files the durable site grant when it is offered",
+);
+assert(durableSiteGrantFields(temporaryMcpApprovalOptions(siteRequest)) === null, "no durable offer, no site grant");
+assert(durableSiteGrantFields(null) === null, "no options, no site grant");
 assert(temporaryMcpTargetLabel("site-verb", durableOptions) === "Click on docs.example.test, always", "site-verb names verb and site");
 assert(temporaryMcpAllowButtonLabel("always") === "Always allow", "durable CTA says Always allow");
 assert(temporaryMcpExpiryLabel("always") === null, "a durable allow has no expiry preview");

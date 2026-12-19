@@ -14870,6 +14870,170 @@ function slugLabel(slug) {
   const { app, action } = splitToolSlug(slug);
   return app !== null ? `${app} · ${action}` : action;
 }
+const SITE_TARGETS = /* @__PURE__ */ new Set([
+  "session-site",
+  "site-verb",
+  "site-category",
+  "site",
+  "site-group"
+]);
+const TARGETS$1 = /* @__PURE__ */ new Set(["exact", "category", "server", ...SITE_TARGETS]);
+const DURATIONS$1 = /* @__PURE__ */ new Set(["once", "15m", "1h", "5h", "session", "always"]);
+const DURABLE_TARGET = "site-verb";
+const DURABLE_DURATION = "always";
+const SESSION_BOUND_MS = 5 * 60 * 6e4;
+function nonEmpty$1(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+function validTargets(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((item) => TARGETS$1.has(item)))];
+}
+function validDurations(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((item) => DURATIONS$1.has(item)))];
+}
+function parseTemporaryMcpApproval(value) {
+  if (typeof value !== "object" || value === null) return void 0;
+  const raw = value;
+  if (raw.eligible !== true || !nonEmpty$1(raw.server_name) || !nonEmpty$1(raw.server_identity_hash) || !nonEmpty$1(raw.category)) {
+    return void 0;
+  }
+  const allowedTargets = validTargets(raw.allowed_targets);
+  const allowedDurations = validDurations(raw.allowed_durations);
+  if (allowedTargets.length === 0 || allowedDurations.length === 0) return void 0;
+  return {
+    eligible: true,
+    server_name: raw.server_name.trim(),
+    server_identity_hash: raw.server_identity_hash,
+    category: raw.category.trim(),
+    target_label: nonEmpty$1(raw.target_label) ? raw.target_label.trim() : null,
+    verb: nonEmpty$1(raw.verb) ? raw.verb.trim() : null,
+    allowed_targets: allowedTargets,
+    allowed_durations: allowedDurations,
+    hard_risk_exclusions: Array.isArray(raw.hard_risk_exclusions) ? raw.hard_risk_exclusions.filter(nonEmpty$1).map((entry) => entry.trim()) : []
+  };
+}
+function temporaryMcpApprovalOptions(item) {
+  const value = parseTemporaryMcpApproval(item.temporary_mcp_approval);
+  if (value === void 0) return null;
+  const { eligible: _, ...options } = value;
+  return options;
+}
+function defaultTemporaryMcpTarget(options) {
+  for (const preferred of ["site-category", "category"]) {
+    if (options.allowed_targets.includes(preferred)) return preferred;
+  }
+  return options.allowed_targets[0];
+}
+function temporaryMcpDurationsFor(options, target2) {
+  return options.allowed_durations.filter((duration) => {
+    if (target2 === DURABLE_TARGET || duration === DURABLE_DURATION) {
+      return target2 === DURABLE_TARGET && duration === DURABLE_DURATION;
+    }
+    return duration !== "session" || target2 === "session-site";
+  });
+}
+function fallbackDuration(durations) {
+  return durations.includes("once") ? "once" : durations[0] ?? "once";
+}
+function defaultTemporaryMcpDuration(options) {
+  return fallbackDuration(temporaryMcpDurationsFor(options, defaultTemporaryMcpTarget(options)));
+}
+function durableSiteGrantFields(options) {
+  if (options === null || !options.allowed_targets.includes(DURABLE_TARGET)) return null;
+  if (!temporaryMcpDurationsFor(options, DURABLE_TARGET).includes(DURABLE_DURATION)) return null;
+  return { mcp_grant_target: DURABLE_TARGET, mcp_grant_duration: DURABLE_DURATION };
+}
+function validTemporaryMcpSelection(options, target2, duration) {
+  if (options === null) return { target: "exact", duration: "once" };
+  const pickedTarget = options.allowed_targets.includes(target2) ? target2 : defaultTemporaryMcpTarget(options);
+  const durations = temporaryMcpDurationsFor(options, pickedTarget);
+  return { target: pickedTarget, duration: durations.includes(duration) ? duration : fallbackDuration(durations) };
+}
+function temporaryMcpTargetLabel(target2, options) {
+  const site = options.target_label ?? "this site";
+  if (target2 === "exact") return "This exact call";
+  if (target2 === "category") return "This browser capability";
+  if (target2 === DURABLE_TARGET) return `${browserVerbLabel(options.verb)} on ${site}, always`;
+  if (target2 === "site-category") return `${browserCapabilityLabel(options.category)} on ${site}`;
+  if (target2 === "site") return `Routine calls on ${site}`;
+  if (target2 === "site-group") return `${site} and its related sites`;
+  if (target2 === "session-site") return `${site} in this browser session`;
+  return `All routine calls from ${options.server_name}`;
+}
+function browserCapabilityLabel(category) {
+  const labels = {
+    browser_navigation: "Navigate",
+    browser_inspection: "Inspect",
+    browser_interaction: "Interact"
+  };
+  return labels[category] ?? category.replace(/^browser_/, "").replaceAll("_", " ");
+}
+function browserCategoryReadsOnly(category) {
+  return category === "browser_navigation" || category === "browser_inspection";
+}
+function browserVerbLabel(verb) {
+  if (!nonEmpty$1(verb)) return "This action";
+  const labels = {
+    navigate: "Navigate",
+    read: "Read pages",
+    click: "Click",
+    type: "Type",
+    key: "Press keys",
+    select: "Select options",
+    scroll: "Scroll",
+    screenshot: "Take screenshots",
+    tab_control: "Manage tabs"
+  };
+  return labels[verb] ?? verb.replaceAll("_", " ");
+}
+function temporaryMcpDurationLabel(duration) {
+  return {
+    once: "Once",
+    "15m": "15 min",
+    "1h": "1 hour",
+    "5h": "5 hours",
+    session: "This session",
+    always: "Always"
+  }[duration];
+}
+function temporaryMcpAllowButtonLabel(duration) {
+  if (duration === "once") return "Approve once";
+  if (duration === "session") return "Allow for this session";
+  if (duration === DURABLE_DURATION) return "Always allow";
+  return `Allow for ${temporaryMcpDurationLabel(duration)}`;
+}
+function temporaryMcpExpiryLabel(duration, now2 = /* @__PURE__ */ new Date()) {
+  if (duration === "once" || duration === DURABLE_DURATION) return null;
+  const milliseconds = {
+    "15m": 15 * 6e4,
+    "1h": 60 * 6e4,
+    "5h": 5 * 60 * 6e4,
+    session: SESSION_BOUND_MS
+  }[duration];
+  return new Intl.DateTimeFormat(void 0, {
+    dateStyle: "medium",
+    timeStyle: "short"
+  }).format(new Date(now2.getTime() + milliseconds));
+}
+function summaryCoverage(options, target2) {
+  if (target2 === DURABLE_TARGET) return browserVerbLabel(options.verb);
+  if (target2 === "session-site" && browserCategoryReadsOnly(options.category)) return "Open and read pages";
+  if (target2 === "server" || target2 === "site" || target2 === "site-group" || target2 === "session-site") {
+    return "Routine tools";
+  }
+  return browserCapabilityLabel(options.category);
+}
+function temporaryMcpSummary(options, target2, duration) {
+  return ["Allow", options.server_name, summaryCoverage(options, target2), options.target_label, temporaryMcpDurationLabel(duration)].filter(nonEmpty$1).join(" · ");
+}
+function buildTemporaryMcpResolutionFields(options, target2, duration, persistExactAction = false) {
+  if (persistExactAction || options === null || duration === "once" || !options.allowed_targets.includes(target2) || !temporaryMcpDurationsFor(options, target2).includes(duration)) {
+    return {};
+  }
+  return { mcp_grant_target: target2, mcp_grant_duration: duration };
+}
 const FILE_KEYS = ["paths", "filePath", "filePaths", "filename", "files", "path"];
 const SHOWN$1 = 5;
 const MAX_SHOWN_PART = 240;
@@ -15386,6 +15550,12 @@ function addressOrNull(value, origin) {
   if (/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(value)) return null;
   return rest === "" || rest === "/" ? null : value;
 }
+const MAX_CARD_LINE = 400;
+function cardLineOrNull(value, prefix) {
+  if (typeof value !== "string" || !value.startsWith(prefix) || value.length > MAX_CARD_LINE) return null;
+  if (/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(value)) return null;
+  return value;
+}
 function parseBrowserCard(value) {
   if (!isRecord$h(value) || typeof value.headline !== "string" || value.headline.trim().length === 0) return null;
   const verb = value.verb;
@@ -15421,8 +15591,15 @@ function parseBrowserCard(value) {
     more_provider_findings: lengthOrNull(value.more_provider_findings) ?? 0,
     choices: Array.isArray(value.choices) ? value.choices.filter((choice) => typeof choice === "string") : [],
     steps: [],
-    step: parseBrowserStep(value.step)
+    step: parseBrowserStep(value.step),
+    if_you_allow: cardLineOrNull(value.if_you_allow, "If you allow: "),
+    always_allow_label: cardLineOrNull(value.always_allow_label, "Always allow ")
   };
+}
+function browserAlwaysAllowLabel(item) {
+  const label = parseBrowserCard(item.browser_card)?.always_allow_label ?? null;
+  if (label === null) return null;
+  return durableSiteGrantFields(parseTemporaryMcpApproval(item.temporary_mcp_approval) ?? null) === null ? null : label;
 }
 function browserSurfaceLabel(surface) {
   return SURFACES[surface];
@@ -36708,8 +36885,8 @@ function McpDecisionChoice(props) {
         ChoiceCard,
         {
           checked: exact && props.rememberExactAction,
-          title: "Always allow this call",
-          body: "Lets the agent make exactly this call whenever it asks. A different call still asks you first.",
+          title: props.alwaysAllowLabel ?? "Always allow this call",
+          body: props.alwaysAllowLabel ? "Guard remembers this answer for this kind of step on this site. Other steps and other sites still ask you first." : "Lets the agent make exactly this call whenever it asks. A different call still asks you first.",
           onChoose: chooseAlways
         }
       )
@@ -36730,7 +36907,7 @@ function ChoiceCard(props) {
       onClick: props.onChoose,
       className: `rounded-xl border px-4 py-3 text-left transition-all focus:outline-none focus:ring-2 focus:ring-brand-blue/20 ${props.checked ? "border-brand-blue bg-brand-blue/[0.06] ring-1 ring-brand-blue/20" : "border-slate-200/70 bg-white hover:bg-slate-50"}`,
       children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-semibold text-brand-dark", children: props.title }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-semibold text-brand-dark break-words", children: props.title }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-xs leading-snug text-muted-foreground", children: props.body })
       ]
     }
@@ -36888,7 +37065,11 @@ function blockButtonLabel(scope) {
   }
   return "Block matching actions";
 }
-function ReviewDecisionControls({ simpleMcp, ...props }) {
+function ReviewDecisionControls({
+  simpleMcp,
+  alwaysAllowLabel,
+  ...props
+}) {
   if (!simpleMcp) return /* @__PURE__ */ jsxRuntimeExports.jsx(ReviewScopeControls, { ...props });
   const workspaceOnly = props.commonScopeOptions.filter((choice) => choice.value !== "artifact");
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -36899,6 +37080,7 @@ function ReviewDecisionControls({ simpleMcp, ...props }) {
       retryWindowMinutes: props.retryWindowMinutes ?? 15,
       onAllowScopeChange: props.onAllowScopeChange,
       onRememberExactActionChange: props.onRememberExactActionChange,
+      alwaysAllowLabel,
       moreChoices: /* @__PURE__ */ jsxRuntimeExports.jsx(
         ReviewScopeControls,
         {
@@ -36920,13 +37102,16 @@ function decisionButtonLabels(input) {
   if (watchOnlyObservation) {
     allowLabel = "Keep allowing";
   } else if (input.simpleMcp && allowScope === "artifact") {
-    allowLabel = persistExactAllow ? "Always allow this call" : "Allow once";
+    allowLabel = persistExactAllow ? browserAlwaysAllowLabel(item) ?? "Always allow this call" : "Allow once";
   } else if (persistExactAllow && !versionBoundScript) {
     allowLabel = "Approve and remember";
   } else if (retryCannotReuseApproval(item)) {
     allowLabel = "Choose an available approval duration";
   }
-  const blockLabel = watchOnlyObservation || persistExactBlock ? "Stop this next time" : blockButtonLabel(blockScope);
+  let blockLabel = watchOnlyObservation || persistExactBlock ? "Stop this next time" : blockButtonLabel(blockScope);
+  if (!watchOnlyObservation && !persistExactBlock && blockScope === "artifact" && browserAlwaysAllowLabel(item) !== null) {
+    blockLabel = "Don't allow";
+  }
   return { persistExactAllow, persistExactBlock, allowLabel, blockLabel };
 }
 function resolvedActionCopy(item, action, persistedExactAction) {
@@ -38286,6 +38471,7 @@ function BrowserCallCard(props) {
           ),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserRiskChips, { chips })
         ] }),
+        card.if_you_allow && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { "data-browser-if-you-allow": true, className: "border-t border-slate-100 px-4 py-2.5 text-sm text-brand-dark break-words sm:px-5", children: card.if_you_allow }),
         browserGateNeedsSetup(card.profile_line, props.approvalGate) && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserGatePrompt, {}),
         /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserBurstSteps, { requestId: item.request_id }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProviderFindings, { findings: card.provider_findings, more: card.more_provider_findings }),
@@ -40717,9 +40903,9 @@ function useReviewDecisionResolve(params) {
     useCooldown
   };
 }
-const TARGETS$1 = /* @__PURE__ */ new Set(["deny-site", "deny-site-group"]);
-const DURATIONS$1 = /* @__PURE__ */ new Set(["session", "always"]);
-function nonEmpty$1(value) {
+const TARGETS = /* @__PURE__ */ new Set(["deny-site", "deny-site-group"]);
+const DURATIONS = /* @__PURE__ */ new Set(["session", "always"]);
+function nonEmpty(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 function known(value, allowed) {
@@ -40729,9 +40915,9 @@ function known(value, allowed) {
 function parseBrowserSiteDeny(value) {
   if (typeof value !== "object" || value === null) return null;
   const raw = value;
-  if (!nonEmpty$1(raw.site) || !nonEmpty$1(raw.site_group)) return null;
-  const targets = known(raw.allowed_targets, TARGETS$1);
-  const durations = known(raw.allowed_durations, DURATIONS$1);
+  if (!nonEmpty(raw.site) || !nonEmpty(raw.site_group)) return null;
+  const targets = known(raw.allowed_targets, TARGETS);
+  const durations = known(raw.allowed_durations, DURATIONS);
   if (targets.length === 0 || durations.length === 0) return null;
   return {
     site: raw.site.trim(),
@@ -40765,165 +40951,6 @@ function buildBrowserSiteDenyFields(options, target2, duration, exactCallBlock) 
   }
   return { mcp_grant_target: target2, mcp_grant_duration: duration };
 }
-const SITE_TARGETS = /* @__PURE__ */ new Set([
-  "session-site",
-  "site-verb",
-  "site-category",
-  "site",
-  "site-group"
-]);
-const TARGETS = /* @__PURE__ */ new Set(["exact", "category", "server", ...SITE_TARGETS]);
-const DURATIONS = /* @__PURE__ */ new Set(["once", "15m", "1h", "5h", "session", "always"]);
-const DURABLE_TARGET = "site-verb";
-const DURABLE_DURATION = "always";
-const SESSION_BOUND_MS = 5 * 60 * 6e4;
-function nonEmpty(value) {
-  return typeof value === "string" && value.trim().length > 0;
-}
-function validTargets(value) {
-  if (!Array.isArray(value)) return [];
-  return [...new Set(value.filter((item) => TARGETS.has(item)))];
-}
-function validDurations(value) {
-  if (!Array.isArray(value)) return [];
-  return [...new Set(value.filter((item) => DURATIONS.has(item)))];
-}
-function parseTemporaryMcpApproval(value) {
-  if (typeof value !== "object" || value === null) return void 0;
-  const raw = value;
-  if (raw.eligible !== true || !nonEmpty(raw.server_name) || !nonEmpty(raw.server_identity_hash) || !nonEmpty(raw.category)) {
-    return void 0;
-  }
-  const allowedTargets = validTargets(raw.allowed_targets);
-  const allowedDurations = validDurations(raw.allowed_durations);
-  if (allowedTargets.length === 0 || allowedDurations.length === 0) return void 0;
-  return {
-    eligible: true,
-    server_name: raw.server_name.trim(),
-    server_identity_hash: raw.server_identity_hash,
-    category: raw.category.trim(),
-    target_label: nonEmpty(raw.target_label) ? raw.target_label.trim() : null,
-    verb: nonEmpty(raw.verb) ? raw.verb.trim() : null,
-    allowed_targets: allowedTargets,
-    allowed_durations: allowedDurations,
-    hard_risk_exclusions: Array.isArray(raw.hard_risk_exclusions) ? raw.hard_risk_exclusions.filter(nonEmpty).map((entry) => entry.trim()) : []
-  };
-}
-function temporaryMcpApprovalOptions(item) {
-  const value = parseTemporaryMcpApproval(item.temporary_mcp_approval);
-  if (value === void 0) return null;
-  const { eligible: _, ...options } = value;
-  return options;
-}
-function defaultTemporaryMcpTarget(options) {
-  for (const preferred of ["site-category", "category"]) {
-    if (options.allowed_targets.includes(preferred)) return preferred;
-  }
-  return options.allowed_targets[0];
-}
-function temporaryMcpDurationsFor(options, target2) {
-  return options.allowed_durations.filter((duration) => {
-    if (target2 === DURABLE_TARGET || duration === DURABLE_DURATION) {
-      return target2 === DURABLE_TARGET && duration === DURABLE_DURATION;
-    }
-    return duration !== "session" || target2 === "session-site";
-  });
-}
-function fallbackDuration(durations) {
-  return durations.includes("once") ? "once" : durations[0] ?? "once";
-}
-function defaultTemporaryMcpDuration(options) {
-  return fallbackDuration(temporaryMcpDurationsFor(options, defaultTemporaryMcpTarget(options)));
-}
-function validTemporaryMcpSelection(options, target2, duration) {
-  if (options === null) return { target: "exact", duration: "once" };
-  const pickedTarget = options.allowed_targets.includes(target2) ? target2 : defaultTemporaryMcpTarget(options);
-  const durations = temporaryMcpDurationsFor(options, pickedTarget);
-  return { target: pickedTarget, duration: durations.includes(duration) ? duration : fallbackDuration(durations) };
-}
-function temporaryMcpTargetLabel(target2, options) {
-  const site = options.target_label ?? "this site";
-  if (target2 === "exact") return "This exact call";
-  if (target2 === "category") return "This browser capability";
-  if (target2 === DURABLE_TARGET) return `${browserVerbLabel(options.verb)} on ${site}, always`;
-  if (target2 === "site-category") return `${browserCapabilityLabel(options.category)} on ${site}`;
-  if (target2 === "site") return `Routine calls on ${site}`;
-  if (target2 === "site-group") return `${site} and its related sites`;
-  if (target2 === "session-site") return `${site} in this browser session`;
-  return `All routine calls from ${options.server_name}`;
-}
-function browserCapabilityLabel(category) {
-  const labels = {
-    browser_navigation: "Navigate",
-    browser_inspection: "Inspect",
-    browser_interaction: "Interact"
-  };
-  return labels[category] ?? category.replace(/^browser_/, "").replaceAll("_", " ");
-}
-function browserCategoryReadsOnly(category) {
-  return category === "browser_navigation" || category === "browser_inspection";
-}
-function browserVerbLabel(verb) {
-  if (!nonEmpty(verb)) return "This action";
-  const labels = {
-    navigate: "Navigate",
-    read: "Read pages",
-    click: "Click",
-    type: "Type",
-    key: "Press keys",
-    select: "Select options",
-    scroll: "Scroll",
-    screenshot: "Take screenshots",
-    tab_control: "Manage tabs"
-  };
-  return labels[verb] ?? verb.replaceAll("_", " ");
-}
-function temporaryMcpDurationLabel(duration) {
-  return {
-    once: "Once",
-    "15m": "15 min",
-    "1h": "1 hour",
-    "5h": "5 hours",
-    session: "This session",
-    always: "Always"
-  }[duration];
-}
-function temporaryMcpAllowButtonLabel(duration) {
-  if (duration === "once") return "Approve once";
-  if (duration === "session") return "Allow for this session";
-  if (duration === DURABLE_DURATION) return "Always allow";
-  return `Allow for ${temporaryMcpDurationLabel(duration)}`;
-}
-function temporaryMcpExpiryLabel(duration, now2 = /* @__PURE__ */ new Date()) {
-  if (duration === "once" || duration === DURABLE_DURATION) return null;
-  const milliseconds = {
-    "15m": 15 * 6e4,
-    "1h": 60 * 6e4,
-    "5h": 5 * 60 * 6e4,
-    session: SESSION_BOUND_MS
-  }[duration];
-  return new Intl.DateTimeFormat(void 0, {
-    dateStyle: "medium",
-    timeStyle: "short"
-  }).format(new Date(now2.getTime() + milliseconds));
-}
-function summaryCoverage(options, target2) {
-  if (target2 === DURABLE_TARGET) return browserVerbLabel(options.verb);
-  if (target2 === "session-site" && browserCategoryReadsOnly(options.category)) return "Open and read pages";
-  if (target2 === "server" || target2 === "site" || target2 === "site-group" || target2 === "session-site") {
-    return "Routine tools";
-  }
-  return browserCapabilityLabel(options.category);
-}
-function temporaryMcpSummary(options, target2, duration) {
-  return ["Allow", options.server_name, summaryCoverage(options, target2), options.target_label, temporaryMcpDurationLabel(duration)].filter(nonEmpty).join(" · ");
-}
-function buildTemporaryMcpResolutionFields(options, target2, duration, persistExactAction = false) {
-  if (persistExactAction || options === null || duration === "once" || !options.allowed_targets.includes(target2) || !temporaryMcpDurationsFor(options, target2).includes(duration)) {
-    return {};
-  }
-  return { mcp_grant_target: target2, mcp_grant_duration: duration };
-}
 function useTemporaryMcpGrant(item, subjectKey, suppressed) {
   const options = reactExports.useMemo(() => item ? temporaryMcpApprovalOptions(item) : null, [item]);
   const [target2, setTarget] = reactExports.useState(
@@ -40946,6 +40973,8 @@ function useTemporaryMcpGrant(item, subjectKey, suppressed) {
     setTarget,
     setDuration,
     fields: fields2,
+    /** What the Always choice files: the durable site grant, or null for the exact call only. */
+    alwaysFields: durableSiteGrantFields(options),
     allowLabel: granting ? temporaryMcpAllowButtonLabel(selection.duration) : null
   };
 }
@@ -41424,6 +41453,7 @@ function ReviewDecisionCard(props) {
   const decisionSubjectKey = item ? approvalDecisionSubjectKey(item) : null;
   const grantSuppressed = rememberExactAction || watchOnlyObservation || allowScope !== "artifact";
   const grant = useTemporaryMcpGrant(item, decisionSubjectKey, grantSuppressed);
+  const siteAlwaysFields = item && browserAlwaysAllowLabel(item) !== null ? grant.alwaysFields : null;
   const siteDeny = useBrowserSiteDeny(item, decisionSubjectKey, blockScope === "artifact" && !watchOnlyObservation);
   reactExports.useEffect(() => {
     if (item) {
@@ -41478,8 +41508,8 @@ function ReviewDecisionCard(props) {
     hasAllowScope,
     canSubmitAllow,
     watchOnlyObservation,
-    rememberExactAction,
-    allowGrantFields: grant.fields,
+    rememberExactAction: rememberExactAction && siteAlwaysFields === null,
+    allowGrantFields: rememberExactAction && siteAlwaysFields || grant.fields,
     blockGrantFields: siteDeny.fields,
     extensionDialogActive,
     decisionContractKey,
@@ -41648,6 +41678,7 @@ function ReviewDecisionCard(props) {
         ReviewDecisionControls,
         {
           simpleMcp,
+          alwaysAllowLabel: browserAlwaysAllowLabel(item),
           commonScopeOptions,
           broaderScopeOptions,
           advancedScopeOptions,

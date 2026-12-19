@@ -279,8 +279,14 @@ fn state_directory(home: &Path, deadline: Instant) -> Option<PathBuf> {
     // not prevent the next submission from reaching an existing resident.
     let state_to_provision = path.clone();
     let provisioned = access_state_before(&home, deadline, &PROVISIONING_HOMES, move |home| {
-        existing_vault_material(home).is_some_and(|material| {
-            provision_verifier_key(&state_to_provision, &material.raw_key).is_ok()
+        let material = existing_vault_material(home);
+        #[cfg(target_os = "linux")]
+        let material = material.or_else(|| {
+            crate::policy_integrity_resolver::mirrored_read::existing_material(home, deadline)
+        });
+        material.is_some_and(|material| {
+            Instant::now() < deadline
+                && provision_verifier_key(&state_to_provision, &material.raw_key).is_ok()
         })
     })
     .unwrap_or(false);

@@ -12,7 +12,7 @@ from .native_business_source_store import ANCHOR_FILE_NAME, SOURCE_FILE_NAME
 from .native_command_control_authority import AUTHORITY_FILE_NAME
 from .native_command_control_binding import read_native_command_control_binding
 from .native_guard_config import WORKSPACE_CONFIG_FILENAMES
-from .native_policy_effective import compose_native_publication_with_settings
+from .native_policy_effective import compose_native_publication_with_settings, compose_native_workspace_publication
 from .native_policy_snapshot_codec import _digest_v3
 from .native_policy_snapshot_constants import (
     NATIVE_POLICY_VERIFIER_KEY_NAME,
@@ -307,8 +307,6 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         self._compiled_structured_output_view = None
         self._compiled_mcp_relay_harnesses = None
         self._compiled_watch_ends = None
-        configs = [load_guard_config(self.guard_home)]
-        configs.extend(load_guard_config(self.guard_home, workspace=workspace) for workspace in selected_workspaces)
         # The composer lays the operator's MCP choices over the configured
         # policy; this side only reads them from the store.
         try:
@@ -323,10 +321,14 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
             provider_hash = provider_authority_reader()
             if provider_hash is not None:
                 observed["mcp_provider_catalog_hash"] = provider_hash
-        # Rust derives the publication settings from the same configs it composes into policy.
-        policy, blocked_request_mode, harnesses, settings = compose_native_publication_with_settings(
-            tuple(configs), observed=observed, guard_home=self.guard_home
-        )
+        publication = compose_native_workspace_publication(self.guard_home, selected_workspaces, observed=observed)
+        if publication is None:
+            configs = [load_guard_config(self.guard_home)]
+            configs.extend(load_guard_config(self.guard_home, workspace=workspace) for workspace in selected_workspaces)
+            publication = compose_native_publication_with_settings(
+                tuple(configs), observed=observed, guard_home=self.guard_home
+            )
+        policy, blocked_request_mode, harnesses, settings = publication
         self._compiled_blocked_request_mode = blocked_request_mode
         self._compiled_mcp_relay_harnesses = harnesses
         self._compiled_structured_output_view = settings.structured_output

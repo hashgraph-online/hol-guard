@@ -33,6 +33,14 @@ pub(super) use agent_root::{
     agent_root_listing, skill_link_resolves_over_home, skill_listing_root, skill_tree_search_root,
     unadmitted_link,
 };
+
+/// A hidden folder in the agent's home that a content search may still start
+/// from: a skill tree, or the folder where the calling harness saved this
+/// session's tool output. The search walk still screens every file.
+pub(super) fn agent_search_root(target: &str, home_dir: Option<&str>, cwd: Option<&str>) -> bool {
+    skill_tree_search_root(target, home_dir, cwd)
+        || super::claude_session_outputs::own_output_folder(target, home_dir)
+}
 pub(super) use git_metadata::safe_git_entry;
 use options::unsafe_search_value;
 pub(super) use rg::{rg_hidden_whitelist_reason, safe_rg_stdin_arguments};

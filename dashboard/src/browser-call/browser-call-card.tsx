@@ -129,6 +129,11 @@ export function BrowserCallCard(props: {
         />
         <BrowserRiskChips chips={chips} />
       </div>
+      {card.if_you_allow && (
+        <p data-browser-if-you-allow className="border-t border-slate-100 px-4 py-2.5 text-sm text-brand-dark break-words sm:px-5">
+          {card.if_you_allow}
+        </p>
+      )}
       {browserGateNeedsSetup(card.profile_line, props.approvalGate) && <BrowserGatePrompt />}
       <BrowserBurstSteps requestId={item.request_id} />
       <BrowserProviderFindings findings={card.provider_findings} more={card.more_provider_findings} />
