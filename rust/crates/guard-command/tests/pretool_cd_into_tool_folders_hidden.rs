@@ -124,22 +124,28 @@ fn a_piped_grep_file_after_a_dash_pattern_keeps_its_review() {
 #[test]
 fn a_linked_skill_route_through_a_symlink_above_home_asks() {
     let home = home("linked-above-home");
-    let hop = std::path::PathBuf::from(format!(
-        "/tmp/guard-hop-{}-{}",
+    let root = home.parent().and_then(Path::parent).unwrap();
+    let hop = root.join(format!(
+        "guard-hop-{}-{}",
         std::process::id(),
         crate::unique_nanos::unique_nanos()
     ));
-    let attacker = std::path::PathBuf::from(format!("{}-attacker/a/b", hop.display()));
-    std::fs::create_dir_all(&attacker).unwrap();
-    std::os::unix::fs::symlink(&attacker, &hop).unwrap();
+    let attacker = std::path::PathBuf::from(format!("{}-attacker", hop.display()));
+    std::fs::create_dir_all(attacker.join("a/b")).unwrap();
+    std::os::unix::fs::symlink(attacker.join("a/b"), &hop).unwrap();
     let link = home.join(".claude/skills/release-notes");
     std::fs::remove_file(&link).unwrap();
-    let target = format!(
-        "{}/../../{}/.agents/skills/release-notes",
-        hop.display(),
-        home.to_str().unwrap().trim_start_matches('/')
-    );
+    let skill = home.join(".agents/skills/release-notes");
+    let rest = skill.strip_prefix(root).unwrap();
+    // `hop` is a symlink to `attacker/a/b`, so three `..` steps return to
+    // `root` and the route resolves to the real skill folder.
+    let target = format!("{}/../../../{}", hop.display(), rest.display());
     std::os::unix::fs::symlink(&target, &link).unwrap();
+    assert_eq!(
+        std::fs::canonicalize(&link).unwrap(),
+        std::fs::canonicalize(&skill).unwrap(),
+        "above-home route resolves to the skill folder"
+    );
     for harness in ["claude-code", "codex", "omp"] {
         assert!(
             asks(
@@ -151,7 +157,7 @@ fn a_linked_skill_route_through_a_symlink_above_home_asks() {
         );
     }
     let _ = std::fs::remove_file(&hop);
-    let _ = std::fs::remove_dir_all(format!("{}-attacker", hop.display()));
+    let _ = std::fs::remove_dir_all(&attacker);
 }
 
 #[test]
