@@ -229,7 +229,7 @@ def _linked_skill_folders(home: Path) -> None:
     # Guard follows a skill link only when nobody else may change a folder on
     # either path; clear group and other write so the runner's umask cannot
     # decide the case.
-    for folder in (shared, linked):
+    for folder in (shared, shared / "scripts", linked):
         current = home
         for part in (".", *folder.relative_to(home).parts):
             current = current / part
