@@ -153,12 +153,15 @@ class Reviews:
             raise RuntimeError(f"approvals {arguments[0]} failed: {(done.stderr or done.stdout)[-500:]}")
         return dict(json.loads(done.stdout))
 
-    def waiting(self) -> list[dict[str, object]]:
+    def _listed(self) -> list[dict[str, object]]:
         listed = self._run("list")
         items = listed.get("items", listed.get("requests", listed.get("pending")))
         if not isinstance(items, list):
             raise RuntimeError(f"approvals list named no reviews: {sorted(listed)}")
-        return [item for item in items if isinstance(item, dict) and item.get("status", "pending") == "pending"]
+        return [item for item in items if isinstance(item, dict)]
+
+    def waiting(self) -> list[dict[str, object]]:
+        return [item for item in self._listed() if item.get("status", "pending") == "pending"]
 
     def wait_for(self, wanted: Callable[[dict[str, object]], bool], seconds: float) -> list[dict[str, object]]:
         """The waiting reviews ``wanted`` accepts, once one shows up or ``seconds`` pass."""
@@ -173,8 +176,7 @@ class Reviews:
     def summary(self) -> str:
         """What the queue holds, for a report: each review's status, tool and reason."""
 
-        items = self._run("list").get("items")
-        rows = items if isinstance(items, list) else []
+        rows = self._listed()
         return (
             "; ".join(
                 f"{row.get('status')} {row.get('artifact_name')} {str(row.get('reason', ''))[:80]}"
@@ -186,6 +188,19 @@ class Reviews:
 
     def approve(self, review: dict[str, object]) -> None:
         self._run("approve", str(review["request_id"]))
+
+    def approve_named(self, text: str) -> bool:
+        """Approve the review a stopped call's answer names, if it names one."""
+
+        found = _REQUEST_ID.search(text)
+        if found is None:
+            return False
+        self._run("approve", found.group(1))
+        return True
+
+
+# A stopped call's answer names the review it queued: "(request <id>)" and a link to it.
+_REQUEST_ID = re.compile(r"\(request ([0-9a-f]{32})\)")
 
 
 def names_site(review: dict[str, object], host: str) -> bool:
@@ -248,6 +263,9 @@ class Browser:
             if not reviews:
                 # The review a stopped call queued is saved just after its answer.
                 reviews = self.reviews.wait_for(wanted, _REVIEW_WAIT_SECONDS)
+            if not reviews and not went and self.reviews.approve_named(text):
+                # The answer names its review even where the listed row does not name the site.
+                continue
             if not reviews:
                 held = self.reviews.summary()
                 raise RuntimeError(f"{tool} was stopped with no review to approve: {text[:300]} (queue: {held})")

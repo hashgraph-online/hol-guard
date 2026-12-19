@@ -142,3 +142,38 @@ def test_a_review_saved_just_after_the_stop_is_still_approved() -> None:
     browser = check.Browser(_HeldThenAnswered(), reviews)  # type: ignore[arg-type]
     assert browser.approved("browser_navigate", {"url": "x"}, lambda _: True) == "opened"
     assert reviews.approved == ["r1"]
+
+
+class _UnlistedReviews:
+    """A queue whose rows the check's filter does not pick, as in CI's first run."""
+
+    def __init__(self) -> None:
+        self.named: list[str] = []
+
+    def waiting(self) -> list[dict[str, object]]:
+        return []
+
+    def wait_for(self, wanted: object, seconds: float) -> list[dict[str, object]]:
+        return []
+
+    def approve_named(self, text: str) -> bool:
+        found = check._REQUEST_ID.search(text)
+        if found:
+            self.named.append(found.group(1))
+        return found is not None
+
+
+class _HeldWithIdThenAnswered(_HeldThenAnswered):
+    def request(self, message: dict[str, object]) -> tuple[float, dict[str, object]]:
+        self.calls += 1
+        if self.calls == 1:
+            text = "HOL Guard stopped tool call browser_navigate from playwright (request " + "ab" * 16 + ")."
+            return 0.0, {"id": message["id"], "error": {"code": -32001, "message": text}}
+        return 0.0, {"id": message["id"], "result": {"content": [{"type": "text", "text": "opened"}]}}
+
+
+def test_the_review_a_stopped_answer_names_is_approved() -> None:
+    reviews = _UnlistedReviews()
+    browser = check.Browser(_HeldWithIdThenAnswered(), reviews)  # type: ignore[arg-type]
+    assert browser.approved("browser_navigate", {"url": "x"}, lambda _: True) == "opened"
+    assert reviews.named == ["ab" * 16]
