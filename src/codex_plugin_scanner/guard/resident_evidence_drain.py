@@ -24,6 +24,7 @@ _EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE = "hook-direct-evidence-shutdown-recovery
 _EVIDENCE_OBSERVATION_FEATURE = "hook-direct-evidence-observation-v1"
 _EVIDENCE_HEALTH_TRANSITION_FEATURE = "hook-direct-evidence-health-transition-v1"
 _EVIDENCE_POLL_FEATURE = "hook-direct-evidence-poll-v1"
+_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE = "hook-direct-evidence-scheduled-observation-v1"
 _DRAIN_INTERVAL_SECONDS = 0.25
 # While the queue stays empty the poll interval doubles up to this. Each poll
 # is a resident request, and on a loaded host a steady four a second keeps a
@@ -452,7 +453,8 @@ class ResidentEvidenceDrain:
                 native_wait = None
                 records = self.records
                 with suppress(Exception):
-                    more, native_wait = self._drain_once(previous_wait_seconds=wait_seconds)
+                    if not self._resident_schedules_observation():
+                        more, native_wait = self._drain_once(previous_wait_seconds=wait_seconds)
                 if more:
                     wait_seconds = self._interval_seconds
                     continue
@@ -461,6 +463,26 @@ class ResidentEvidenceDrain:
                 else:
                     wait_seconds = self._next_wait_seconds(wait_seconds, drained=self.records != records)
                 self._stop.wait(wait_seconds)
+
+    def _resident_schedules_observation(self) -> bool:
+        # Check publication on every wake so a downgrade or changed owner
+        # resumes compatibility polling. Shutdown still requests a final proof.
+        if (
+            self._pending_store_fatal is not None
+            or self._store_fatal_ack is not None
+            or self._consumer_attempt() is not None
+            or self._consumer_publication() is None
+        ):
+            return False
+        reader = getattr(self._host.policy_snapshot_publisher, "current_runtime_status", None)
+        status = reader() if callable(reader) else None
+        capabilities = getattr(status, "capabilities", None)
+        features = getattr(capabilities, "features", ())
+        return (
+            _EVIDENCE_SCHEDULED_OBSERVATION_FEATURE in features
+            and EVIDENCE_SCHEDULED_RECOVERY_FEATURE in features
+            and _EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE in features
+        )
 
     def _next_wait_seconds(self, previous: float, *, drained: bool) -> float:
         """Poll at the base interval after records arrive; back off while idle."""

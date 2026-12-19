@@ -46,6 +46,9 @@ pub(crate) const HOOK_DIRECT_EVIDENCE_POLL_FEATURE: &str = "hook-direct-evidence
 const MAX_IDLE_POLL: Duration = Duration::from_secs(2);
 #[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE: &str = "hook-direct-evidence-consumer-v1";
+#[cfg(any(unix, windows))]
+pub(crate) const HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE: &str =
+    "hook-direct-evidence-scheduled-observation-v1";
 #[cfg(windows)]
 pub(crate) const WINDOWS_EVIDENCE_CONSUMER_FEATURE: &str =
     "hook-direct-evidence-consumer-windows-v1";

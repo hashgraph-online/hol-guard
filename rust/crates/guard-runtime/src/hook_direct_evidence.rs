@@ -556,7 +556,10 @@ pub(crate) use drain_ops::{
     HOOK_DIRECT_EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE,
 };
 #[cfg(any(unix, windows))]
-pub(crate) use drain_ops::{start_native_consumer, HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE};
+pub(crate) use drain_ops::{
+    start_native_consumer, HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE,
+    HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE,
+};
 
 #[path = "hook_direct_evidence_notice.rs"]
 pub(crate) mod notice;

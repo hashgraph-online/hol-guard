@@ -500,3 +500,57 @@ def test_resident_drain_loop_polls_less_while_the_queue_is_empty(
     assert len(requests) == 5
     assert waits == sorted(waits)
     assert waits[0] > resident_evidence_drain._DRAIN_INTERVAL_SECONDS
+
+
+def test_resident_scheduled_observation_skips_background_rpc_only_while_confirmed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executable = tmp_path / "runtime"
+    requests: list[dict[str, object]] = []
+    status = SimpleNamespace(
+        identity=SimpleNamespace(path=executable),
+        capabilities=SimpleNamespace(
+            features={
+                resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE,
+                resident_evidence_drain.EVIDENCE_SCHEDULED_RECOVERY_FEATURE,
+                resident_evidence_drain.EVIDENCE_SHUTDOWN_RECOVERY_FEATURE,
+                resident_evidence_drain._EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE,
+                resident_evidence_drain._EVIDENCE_SCHEDULED_OBSERVATION_FEATURE,
+            }
+        ),
+    )
+    publisher = SimpleNamespace(
+        direct_evidence_consumer=lambda: (1, "current"),
+        direct_evidence_consumer_attempt=lambda: None,
+        current_runtime_status=lambda: status,
+        _last_runtime_status=status,
+    )
+    host = _host(tmp_path)
+    host.policy_snapshot_publisher = publisher
+
+    def client(*, payload: bytes, **_values: object) -> bytes:
+        batch = json.loads(payload)["request"]["batch"]
+        requests.append(batch)
+        assert batch["consumer"] == {"resident_generation": 1, "publication": "current"}
+        return _batch(
+            record_count=0, pages=0, consumer={"totals": {"pages": 0, "records": 0, "failures": 0}, "quiesced": True}
+        )
+
+    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, client))
+    wakes = 0
+
+    def wait(_seconds: float) -> bool:
+        nonlocal wakes
+        wakes += 1
+        if wakes == 1:
+            assert requests == []
+            publisher.current_runtime_status = lambda: None
+        else:
+            drain._stop.set()
+        return drain._stop.is_set()
+
+    monkeypatch.setattr(drain._stop, "wait", wait)
+    drain._run()
+    assert [batch["shutdown"] for batch in requests] == [False]
+    assert drain.stop() is True
+    assert [batch["shutdown"] for batch in requests] == [False, True]

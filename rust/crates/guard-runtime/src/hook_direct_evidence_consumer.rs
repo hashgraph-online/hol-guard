@@ -346,6 +346,9 @@ impl NativeEvidenceConsumer {
         if !self.running.load(Ordering::Acquire) {
             return false;
         }
+        // A deferral can change the counters without queuing any evidence.
+        // Publish those counts even on an idle tick, outside the consumer gate.
+        note_counters(store.guard_home(), store.direct_evidence());
         let Ok(mut state) = self.try_exclusive() else {
             return false;
         };
@@ -385,7 +388,6 @@ impl NativeEvidenceConsumer {
             );
         }
         let outcome = self.commit(store, &publication, false, deadline);
-        note_counters(store.guard_home(), store.direct_evidence());
         outcome.is_ok_and(|batch| {
             batch.record_count > 0 && batch.failure.is_none() && batch.store_fatal.is_none()
         })
