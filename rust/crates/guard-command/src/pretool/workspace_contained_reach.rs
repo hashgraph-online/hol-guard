@@ -469,7 +469,9 @@ pub(super) fn through_root_link(path: &Path, workspace: &Path) -> bool {
 
 #[path = "workspace_contained_dollar.rs"]
 mod dollar;
-pub(super) use dollar::expands_variable;
+pub(in crate::pretool) use dollar::{
+    expands_variable, pipestatus_first_stage as first_stage_status,
+};
 
 #[path = "workspace_contained_name_patterns.rs"]
 mod name_patterns;
