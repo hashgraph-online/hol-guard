@@ -3,6 +3,7 @@
 //! under review after a `cd` into a tool folder.
 
 use crate::pretool_cd_into_tool_folders::{action, asks, home};
+use std::path::Path;
 
 #[test]
 fn a_hidden_entry_keeps_its_review_behind_the_cd() {
@@ -151,4 +152,74 @@ fn a_linked_skill_route_through_a_symlink_above_home_asks() {
     }
     let _ = std::fs::remove_file(&hop);
     let _ = std::fs::remove_dir_all(format!("{}-attacker", hop.display()));
+}
+
+#[test]
+fn a_rooted_name_inside_the_entered_folder_matches_the_direct_read() {
+    let home = home("rooted-inside");
+    std::fs::create_dir_all(home.join(".config/tool/.private")).unwrap();
+    std::fs::write(home.join(".config/tool/.private/notes.md"), "# Notes\n").unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        for command in [
+            "cd ~/.config/tool && ls ~/.config/tool",
+            "cd ~/.agents/skills/release-notes && cat ~/.agents/skills/release-notes/SKILL.md",
+            "cd ~/.claude/skills/release-notes && cat ~/.claude/skills/release-notes/SKILL.md",
+        ] {
+            assert_eq!(
+                action(&home, harness, command),
+                "allow",
+                "{harness}: {command}"
+            );
+        }
+        for command in [
+            "cd ~/.config/tool && cat ~/.config/tool/.private/notes.md",
+            "cd ~/.config/tool && cat ~/.ssh/id_ed25519",
+        ] {
+            assert!(asks(&home, harness, command), "{harness}: {command}");
+        }
+    }
+}
+
+#[test]
+fn a_linked_skill_route_through_a_folder_outside_home_asks() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = home("linked-outside-home");
+    let root = home.parent().and_then(Path::parent).unwrap();
+    let detour = root.join(format!(
+        "guard-detour-{}-{}",
+        std::process::id(),
+        crate::unique_nanos::unique_nanos()
+    ));
+    std::fs::create_dir_all(&detour).unwrap();
+    std::fs::set_permissions(&detour, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let link = home.join(".claude/skills/release-notes");
+    std::fs::remove_file(&link).unwrap();
+    let skill = home.join(".agents/skills/release-notes");
+    let rest = skill.strip_prefix(root).unwrap();
+    let target = format!("{}/../{}", detour.display(), rest.display());
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        assert!(
+            asks(
+                &home,
+                harness,
+                "cd ~/.claude/skills/release-notes && cat SKILL.md"
+            ),
+            "{harness}: link route through a folder outside home that others can change"
+        );
+    }
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(home.join(".agents/skills/release-notes"), &link).unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        assert_eq!(
+            action(
+                &home,
+                harness,
+                "cd ~/.claude/skills/release-notes && cat SKILL.md"
+            ),
+            "allow",
+            "{harness}: direct absolute link"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&detour);
 }

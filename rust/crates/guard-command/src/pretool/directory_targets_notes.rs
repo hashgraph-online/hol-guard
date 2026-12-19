@@ -44,10 +44,7 @@ pub(crate) fn verified_home_directory_target(
         let reported =
             super::super::contained_wrapper::trailing_report_steps(model, &model.segments, 1);
         let steps = steps.get(..steps.len().saturating_sub(reported))?;
-        if steps.is_empty()
-            || !steps.iter().all(prints_named_files)
-            || steps.iter().any(names_hidden_entry)
-        {
+        if steps.is_empty() || !steps.iter().all(prints_named_files) {
             return None;
         }
         // A `;` or `||` can run the later read in the original directory
@@ -71,14 +68,23 @@ pub(crate) fn verified_home_directory_target(
         } else {
             linked_skill_folder(value, context)?
         };
+        // The folder's own hidden prefix, as in `~/.config/tool`, is not a
+        // hidden entry below it. A name that does not start at that folder
+        // still keeps the raw scan, so `~/.ssh/id_ed25519` stays under review.
+        let entered = home_operand(value, context)?;
+        if steps
+            .iter()
+            .any(|step| names_hidden_entry(&directory, Path::new(&entered), step, context))
+        {
+            return None;
+        }
         // A visible name can still open a hidden entry, as `public/notes.md`
         // does when `public` links to `.private`. The later read is then
         // judged from inside the entered folder, where that hidden document
         // can pass a screen its full path from the session does not.
-        if steps
-            .iter()
-            .any(|step| resolves_outside_visible_names(&directory, step, context))
-        {
+        if steps.iter().any(|step| {
+            resolves_outside_visible_names(&directory, Path::new(&entered), step, context)
+        }) {
             return None;
         }
         let directory = directory.to_str()?;
@@ -104,7 +110,15 @@ fn linked_skill_folder(value: &str, context: super::super::PathContext<'_>) -> O
 /// Whether a step names a hidden entry, such as `.private/notes.md` or
 /// `.git/config`. Behind the `cd` that name is judged from inside the folder,
 /// where it can pass screens its full path from the session does not.
-fn names_hidden_entry(step: &CommandSegmentV1) -> bool {
+///
+/// A rooted operand may repeat the entered folder, including the link a skill
+/// installer wrote. Only the components below that folder are hidden entries.
+fn names_hidden_entry(
+    directory: &Path,
+    entered: &Path,
+    step: &CommandSegmentV1,
+    context: super::super::PathContext<'_>,
+) -> bool {
     file_operands(step).any(|word| {
         // A missing `.%N` is a `stat` format, not a hidden file. An existing
         // name of that shape is checked with the other operands once the
@@ -112,9 +126,33 @@ fn names_hidden_entry(step: &CommandSegmentV1) -> bool {
         if step.executable.as_deref() == Some("stat") && inert_format(word) {
             return false;
         }
-        word.split('/')
-            .any(|part| part.starts_with('.') && part != "." && part != "..")
+        let rooted = word.starts_with('~') || Path::new(word).is_absolute();
+        if rooted {
+            let Some(joined) = operand_path(directory, word, context) else {
+                return true;
+            };
+            if let Some(relative) = remainder_below(&joined, directory, entered) {
+                return hidden_component(&relative.to_string_lossy());
+            }
+        }
+        hidden_component(word)
     })
+}
+
+/// The part of `path` below the entered folder, when the spelling starts at
+/// that folder or at the link the `cd` named. The comparison stays lexical,
+/// so a hidden component that `..` later leaves is still visible here.
+fn remainder_below(path: &Path, directory: &Path, entered: &Path) -> Option<PathBuf> {
+    [directory, entered].into_iter().find_map(|root| {
+        path.strip_prefix(root)
+            .ok()
+            .map(|relative| relative.to_path_buf())
+    })
+}
+
+fn hidden_component(word: &str) -> bool {
+    word.split('/')
+        .any(|part| part.starts_with('.') && part != "." && part != "..")
 }
 
 /// Whether a later file operand resolves to a hidden entry the spelling did
@@ -122,6 +160,7 @@ fn names_hidden_entry(step: &CommandSegmentV1) -> bool {
 /// to the read proof: there is no file yet for a link to redirect.
 fn resolves_outside_visible_names(
     directory: &Path,
+    entered: &Path,
     step: &CommandSegmentV1,
     context: super::super::PathContext<'_>,
 ) -> bool {
@@ -152,13 +191,22 @@ fn resolves_outside_visible_names(
                 return true;
             }
         }
+        // The `cd` may name a skill link, while `directory` is the folder
+        // that link resolves to. A rooted operand repeats the link spelling.
+        let route_base = if joined.starts_with(&base) {
+            base.as_path()
+        } else if joined.starts_with(entered) {
+            entered
+        } else {
+            base.as_path()
+        };
         let Ok(canonical) = std::fs::canonicalize(&joined) else {
             // A missing leaf still opens through every directory that exists
             // now. Someone who can write one of those directories can put a
             // link there before the shell reads it.
-            return home
-                .as_ref()
-                .is_none_or(|home| unresolved_operand_leaves_owner_chain(&base, &joined, home));
+            return home.as_ref().is_none_or(|home| {
+                unresolved_operand_leaves_owner_chain(route_base, &joined, home)
+            });
         };
         let Ok(relative) = canonical.strip_prefix(&base) else {
             return true;
@@ -172,7 +220,7 @@ fn resolves_outside_visible_names(
         // spelling passes through a folder someone else can change. Check the
         // route the shell will open, including each link target.
         home.as_ref()
-            .is_none_or(|home| spelled_route_leaves_owner_chain(&base, &joined, home))
+            .is_none_or(|home| spelled_route_leaves_owner_chain(route_base, &joined, home))
     })
 }
 

@@ -6,7 +6,10 @@
 //! whoever may change that folder could point it somewhere else after the
 //! check. Only one direct link is followed. The link's own target is walked
 //! as spelled, including a directory that `..` later leaves, so a folder
-//! another account can change cannot sit on that route.
+//! another account can change cannot sit on that route. A directory the
+//! absolute target enters outside home, and then leaves with `..`, must be
+//! one only the home owner can change. A prefix of home itself stays
+//! unchecked, so a system ancestor does not have to belong to that owner.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -51,12 +54,18 @@ fn spelled_target(parent: &Path, target: &Path, homes: [&Path; 2]) -> Option<Pat
     };
     for component in target.components() {
         match component {
-            Component::Prefix(_) | Component::RootDir => current.push(component),
+            Component::Prefix(_) | Component::RootDir => {
+                current.push(component);
+                if !off_home_route_step(&current, homes) {
+                    return None;
+                }
+            }
             Component::CurDir => {}
             Component::ParentDir => {
-                // A `..` above the home folder only shortens the spelling.
-                // Once the route is inside home, the folder it leaves must be
-                // one only the owner can change, and the step must stay in home.
+                // A `..` above home leaves either a prefix of home or a
+                // directory only the owner can change. Once the route is
+                // inside home, the folder it leaves must be owner-only, and
+                // the step must stay in home.
                 if at_or_below_home(&current, homes) {
                     if below_home(&current, homes) && !owner_only_step(&current, homes) {
                         return None;
@@ -64,16 +73,17 @@ fn spelled_target(parent: &Path, target: &Path, homes: [&Path; 2]) -> Option<Pat
                     if !current.pop() || !at_or_below_home(&current, homes) {
                         return None;
                     }
-                } else if symlink_off_home_route(&current, homes) || !current.pop() {
+                } else if !off_home_route_step(&current, homes) || !current.pop() {
                     return None;
                 }
             }
             Component::Normal(name) => {
                 current.push(name);
-                // A symlink above home can make a later `..` leave the path
-                // the lexical walk returns. A prefix of the home spelling
-                // itself may be a symlink, as `/var` is on macOS.
-                if symlink_off_home_route(&current, homes) {
+                // A directory off the home route can be replaced before the
+                // shell walks it, and a symlink there can make a later `..`
+                // leave the path this walk returns. A prefix of the home
+                // spelling itself may be a symlink, as `/var` is on macOS.
+                if !off_home_route_step(&current, homes) {
                     return None;
                 }
                 if below_home(&current, homes) {
@@ -107,12 +117,21 @@ fn at_or_below_home(path: &Path, homes: [&Path; 2]) -> bool {
     homes.iter().any(|home| path.starts_with(home))
 }
 
-/// Whether `path` is a symlink that is not a prefix of either home spelling.
-fn symlink_off_home_route(path: &Path, homes: [&Path; 2]) -> bool {
-    if at_or_below_home(path, homes) || homes.iter().any(|home| home.starts_with(path)) {
-        return false;
+/// Whether an absolute step may stand on `path`. Home, the folders below it,
+/// and a prefix of either home spelling are left to the checks around this
+/// walk. Any other directory must be one only the home owner can change, and
+/// it must not be a symlink.
+fn off_home_route_step(path: &Path, homes: [&Path; 2]) -> bool {
+    if path.as_os_str().is_empty()
+        || at_or_below_home(path, homes)
+        || homes.iter().any(|home| home.starts_with(path))
+    {
+        return true;
     }
-    std::fs::symlink_metadata(path).is_ok_and(|entry| entry.file_type().is_symlink())
+    let Ok(entry) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    entry.is_dir() && !entry.file_type().is_symlink() && owner_only_step(path, homes)
 }
 
 /// A path inside the home folder, spelled from either name of it, that
