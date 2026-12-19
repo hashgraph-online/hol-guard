@@ -91,6 +91,8 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
             "method": "tools/call",
             "params": params,
         });
+        // The driver's own reads for the probe belong to it, as an allowed call's do.
+        let _cover = crate::browser_relay_call_cover::ProbeCover::new(&request);
         self.child.send(&request)?;
         let deadline = Instant::now() + self.probe_timeout;
         loop {

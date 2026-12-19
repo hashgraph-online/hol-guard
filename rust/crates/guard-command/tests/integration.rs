@@ -340,6 +340,7 @@ pub mod pretool_network_reads;
 pub mod pretool_node_check_environment;
 pub mod pretool_node_help_environment;
 pub mod pretool_npm_reads;
+pub mod pretool_null_standard_input;
 pub mod pretool_omp_agent_listing;
 pub mod pretool_omp_agent_skill_refs;
 pub mod pretool_omp_artifact_search;

@@ -250,10 +250,21 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
     let origin = action.target.origin.as_deref().and_then(display_origin);
     let site = origin.as_deref().and_then(site_label);
     let host = origin.as_deref().and_then(browser_card_site::origin_host);
-    let address_flags = origin
+    let mut address_flags = origin
         .as_deref()
         .map(browser_card_site::origin_address_flags)
         .unwrap_or_default();
+    // Direction controls and sign-in details were removed from the address; name them instead.
+    for flag in &action.target.address_flags {
+        if !address_flags.contains(flag) {
+            address_flags.push(*flag);
+        }
+    }
+    let looks_like = request.lookalike_of.clone().or_else(|| {
+        origin
+            .as_deref()
+            .and_then(browser_card_site::origin_looks_like)
+    });
     let mut risk_chips = Vec::with_capacity(action.sensitive_surface_flags.len());
     for flag in &action.sensitive_surface_flags {
         if !risk_chips.contains(flag) {
@@ -265,13 +276,22 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         headline: headline(&agent, action, site.as_deref()),
         verb: action.verb,
         site: BrowserCardSiteV1 {
-            origin,
+            origin: origin.clone(),
             first_visit_in_task: request.first_visit_in_task,
             left_granted_site: request.left_granted_site,
             registrable_domain: host
                 .as_deref()
                 .and_then(browser_card_site::registrable_domain),
             address_flags,
+            looks_like,
+            address_class: action.target.address_class,
+            address: origin.as_deref().and_then(|shown| {
+                action
+                    .target
+                    .url_redacted
+                    .as_deref()
+                    .and_then(|url| crate::browser_address::card_address(shown, url))
+            }),
         },
         profile_line: action.session.profile_mode.into(),
         detail: detail(action),

@@ -197,6 +197,10 @@ pub(crate) fn approval_browser_card(
         agent: agent_name(harness).to_owned(),
         first_visit_in_task,
         left_granted_site,
+        lookalike_of: browser_intent
+            .get("lookalike_of")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
         provider_findings,
     };
     let mut card = browser_card(&request).ok()?;

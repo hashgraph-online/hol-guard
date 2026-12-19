@@ -69,6 +69,13 @@ pub struct CommandFacts {
     /// Lowercase hex SHA-256 of the command's `params` as relayed. An approval of a command that
     /// runs script binds this, so a different script asks again.
     pub params_digest: String,
+    /// The origin of the page the command's session shows, whatever object, node or frame the
+    /// command names. `None` while it is unknown, and for a URL-bearing command, which leaves its
+    /// page. A command with no `site` of its own is still known to act inside this page.
+    pub page_site: Option<String>,
+    /// The second half of an input the driver already started: a key, button or touch going up.
+    /// The first half may have moved the page.
+    pub input_release: bool,
 }
 
 /// Longest destination URL carried into a decision; a longer one is decided with none.
@@ -155,6 +162,15 @@ pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
     } else {
         Vec::new()
     };
+    let page_site = if url_bearing {
+        None
+    } else {
+        tracker.origin(Scope {
+            session_id: command.session_id.as_deref(),
+            frame_id: None,
+            context_id: None,
+        })
+    };
     CommandFacts {
         method: command.method.clone(),
         site,
@@ -162,7 +178,18 @@ pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
         destination: destination.map(str::to_owned),
         script_hashes,
         params_digest: params_digest(&command.params),
+        page_site,
+        input_release: input_release(command),
     }
+}
+
+/// Whether the command lets go of a key, a mouse button or a touch.
+fn input_release(command: &Command) -> bool {
+    command.method.starts_with("Input.dispatch")
+        && matches!(
+            command.params.get("type").and_then(Value::as_str),
+            Some("keyUp" | "mouseReleased" | "touchEnd")
+        )
 }
 
 /// Lowercase hex SHA-256 of `params` serialized as JSON.

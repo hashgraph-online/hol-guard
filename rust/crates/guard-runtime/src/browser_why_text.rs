@@ -16,7 +16,7 @@ const ROUTINE_QUIETER: &str = "Nothing to change for this part: under the defaul
      not ask on its own. When the call asked, another reason listed here caused it, or a browser \
      tool policy you set to review did.";
 
-const TEXTS: [(&str, WhyText); 10] = [
+const TEXTS: [(&str, WhyText); 12] = [
     (
         "browser_navigation",
         WhyText {
@@ -91,6 +91,25 @@ const TEXTS: [(&str, WhyText); 10] = [
         },
     ),
     (
+        "browser_lookalike_site",
+        WhyText {
+            why: "The site's name imitates a well-known site or the site you allowed: a swapped \
+                 letter, a digit for a letter, a letter from another alphabet, or the known name \
+                 in front of another owner's address.",
+            quieter: "None. No grant covers a look-alike site. Check the address yourself and \
+                 answer the card.",
+        },
+    ),
+    (
+        "browser_special_address",
+        WhyText {
+            why: "The address is not an ordinary web page: a private file on this computer, a \
+                 page held inside the address itself, or the browser's own settings, or it hid \
+                 direction controls or sign-in details that Guard removed before showing it.",
+            quieter: "None. No grant covers this address. Check it yourself and answer the card.",
+        },
+    ),
+    (
         "browser_guard_origin",
         WhyText {
             why: "The call reaches Guard's own approval center, which only the person at this \
@@ -115,7 +134,11 @@ mod tests {
     #[test]
     fn every_browser_reason_code_has_why_text() {
         // The bitset is full, so later categories are added by name (`mcp_tool_risk.rs`).
-        let by_name = [guard_command::browser_step_kind::HIGH_STAKES_STEP_CATEGORY];
+        let by_name = [
+            guard_command::browser_step_kind::HIGH_STAKES_STEP_CATEGORY,
+            guard_command::browser_lookalike::LOOKALIKE_CATEGORY,
+            guard_command::browser_address::SPECIAL_ADDRESS_CATEGORY,
+        ];
         let browser = guard_command::mcp_tool_risk::risk_category_names()
             .iter()
             .chain(by_name.iter())

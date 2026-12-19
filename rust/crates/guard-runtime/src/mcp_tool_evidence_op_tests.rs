@@ -85,7 +85,23 @@ fn risk_vectors_match_the_python_oracle() {
     assert!(vectors.len() >= 20);
     for case in vectors {
         let payload = risk(case["input"].clone()).unwrap();
-        assert_eq!(payload, case["expected"], "risk case {}", case["name"]);
+        let historical = &case["expected"];
+        let expected = if let Some(native) = case.get("native_expected") {
+            for field in ["risk_categories", "signals"] {
+                let legacy = historical[field].as_array().expect("legacy list");
+                let current = native[field].as_array().expect("native list");
+                assert!(
+                    current.len() > legacy.len()
+                        && legacy.iter().all(|entry| current.contains(entry)),
+                    "native override must retain legacy {field}: {}",
+                    case["name"]
+                );
+            }
+            native
+        } else {
+            historical
+        };
+        assert_eq!(&payload, expected, "risk case {}", case["name"]);
     }
 }
 

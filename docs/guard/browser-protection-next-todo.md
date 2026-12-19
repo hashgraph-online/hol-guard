@@ -208,10 +208,14 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 13: Look-alike warning and honest addresses
 
-- [ ] **BPN-T046** Look-alike check: confusable fold, single-edit distance and common swaps against granted sites and a bundled list; mixed-script flag; no network. Evidence: pair table tests and a false-positive table.
-- [ ] **BPN-T047** Address classes for file, inline data, script and browser-settings addresses; remove right-to-left override characters and sign-in details inside addresses, and flag both. Evidence: Rust tests per class.
-- [ ] **BPN-T048** Display: owner domain emphasised, long hosts cut from the left, query hidden behind "Show full address". Evidence: dashboard tests at 360 px.
+- [x] **BPN-T046** Look-alike check: confusable fold, single-edit distance and common swaps against granted sites and a bundled list; mixed-script flag; no network. Evidence: pair table tests and a false-positive table.
+  Landed: `browser_lookalike` adds `browser_lookalike_site`, which no grant covers, for a bundled-list match, a mixed-script name, or a site imitating the one a grant last covered in the relayed session (the relay passes that site to the risk pass and the card). The known name ahead of another owner counts at any label boundary (`www.paypal.com.other.test`). Relayed navigations read their nested destination for special addresses, and file addresses in operating-system folders or on another host are special addresses. Single substitutions count only for names of eight letters or more, so `strike.com` and `docket.com` stay quiet. Gauntlet case `browser-blocked-known-site-lookalike`; gate rows `browser-playwright-navigate-near-name-site-grant` and `browser-playwright-navigate-lookalike-saved-exact`.
+- [x] **BPN-T047** Address classes for file, inline data, script and browser-settings addresses; remove right-to-left override characters and sign-in details inside addresses, and flag both. Evidence: Rust tests per class.
+  Landed: `browser_address` gives each non-web address a class the card names, and flags direction controls and sign-in details. Inline data, browser settings pages, a private file, direction controls and sign-in details add `browser_special_address`, which no grant covers; an ordinary local page stays routine and script addresses stay script evaluation.
+- [x] **BPN-T048** Display: owner domain emphasised, long hosts cut from the left, query hidden behind "Show full address". Evidence: dashboard tests at 360 px.
+  Landed: the card carries the redacted page address; the site line shows the path, keeps the query behind "Show full address", and cuts a host longer than a 360 px card fits from the left at a label boundary, keeping the owner domain whole and emphasised.
 - [ ] **BPN-T049** Gauntlet pairs: look-alike, file address, inline-data address. Evidence: case ids.
+  Blocked look-alike, private-file and inline-data cases are listed. The allowed ordinary-file counterpart is missing; the inline-data allow case does not cover it. Listed cases are not run results.
 
 ### PR 14: Card text rules, lint, accessibility, preview
 
@@ -224,10 +228,12 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 15: Relay by default for connected browsers `[series]`
 
-- [ ] **BPN-T054** Connect entries for the two main drivers start the browser through the relay. Evidence: connect tests; drivers' smoke tests pass through the relay.
-- [ ] **BPN-T055** Fallback: a throwaway browser falls back to the hook route with a notice; your own browser does not start. Browser area shows "Protocol protection: on / off / not available". Evidence: tests for each state.
-- [ ] **BPN-T056** Latency bench as CI tooling with the 2 ms target. Evidence: bench output in CI.
-- [ ] **BPN-T057** Remove the experimental flag for the two drivers on macOS, Linux and Windows; document the rollback switch. Evidence: docs; CI on three systems.
+- [x] **BPN-T054** Connect entries for the two main drivers start the browser through the relay. Evidence: connect tests; drivers' smoke tests pass through the relay. Landed: Guard's MCP relay starts the pinned Playwright MCP and Chrome DevTools MCP launches on a Chrome it starts itself, behind the protocol relay. In the warm-path latency workflow both real drivers open a page through it and pass.
+- [ ] **BPN-T054b** The relay reaches the browser Guard starts through Chrome's loopback debugging port, so a local process that finds the port can send commands that skip the relay. Move the relay onto the debugging pipe Guard already holds and stop opening the port. Evidence: a test that the started browser opens no debugging port and the relay still serves both drivers.
+- [ ] **BPN-T054a** Claude Code starts MCP servers directly, so its drivers are decided at the tool call only. Give it a relay lane, or record why it cannot have one. Evidence: the Browser area shows "on" for a driver connected in Claude Code, or a decision note.
+- [x] **BPN-T055** Fallback: a throwaway browser falls back to the hook route with a notice; your own browser does not start. Browser area shows "Protocol protection: on / off / not available". Evidence: tests for each state. Landed: a missing Chrome, listener or profile folder falls back with a notice; an attached browser is refused. The Browser area lists each connected driver with its state and the reason. The state is read from the settings, so a browser that fails to start later is reported by the driver and not on the page.
+- [x] **BPN-T056** Latency bench as CI tooling with the 2 ms target. Evidence: bench output in CI. Landed: `scripts/bench_browser_relay.py` runs in the warm-path latency workflow. Two runs measured 0.150 ms and 0.109 ms added per round trip at the 95th percentile, at worst. A broken run fails; a slow one is reported, because shared runners are noisy.
+- [x] **BPN-T057** Remove the experimental flag for the two drivers on macOS, Linux and Windows; document the rollback switch. Evidence: docs; CI on three systems. Landed: on by default without a flag. `HOL_GUARD_BROWSER_RELAY=off` is the way back, documented in the browser protection guide and ADR 0017. Pull-request CI runs the relay tests on Linux and Windows; the nightly job runs the whole Rust workspace on macOS too. Only Linux CI drives a real browser.
 
 ### PR 16: Navigation gate, read and act lists, new tabs `[series]`
 
