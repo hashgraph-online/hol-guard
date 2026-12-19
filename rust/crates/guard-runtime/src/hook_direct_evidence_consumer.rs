@@ -25,6 +25,7 @@ mod shutdown;
 use self::handoff::{handed_off, Handoff};
 #[cfg(any(unix, windows))]
 pub(crate) use scheduler::start_native_consumer;
+use shutdown::AttemptError;
 
 #[cfg(any(unix, windows))]
 const POLL: Duration = Duration::from_millis(250);
@@ -128,15 +129,15 @@ impl NativeEvidenceConsumer {
         requested: &ConsumerPublication,
         batch: &Batch,
         deadline: Instant,
-    ) -> Result<ConsumerReply, String> {
+    ) -> Result<ConsumerReply, AttemptError> {
         let publication = requested.publication.as_str();
         if requested.resident_generation != store.evidence_consumer_generation() {
-            return Err(STALE.to_owned());
+            return Err(AttemptError::Admission(STALE.to_owned()));
         }
         let queue = store.direct_evidence();
         if store.evidence_consumer_publication().as_deref() != Some(publication) {
             if !batch.shutdown {
-                return Err(STALE.to_owned());
+                return Err(AttemptError::Admission(STALE.to_owned()));
             }
             // The attested peer owns the queue, or withdrew with it settled.
             // Wait out any page this publication committed before it lost the
@@ -144,9 +145,11 @@ impl NativeEvidenceConsumer {
             // displaced still drains its own queue below, from the binding
             // withdrawn with its lease.
             if handed_off(store, queue, publication).is_some() {
-                let mut state = self.exclusive_until(deadline)?;
+                let mut state = self
+                    .exclusive_until(deadline)
+                    .map_err(AttemptError::Admission)?;
                 let Some(handoff) = handed_off(store, queue, publication) else {
-                    return Err(STALE.to_owned());
+                    return Err(AttemptError::Admission(STALE.to_owned()));
                 };
                 let recovered = if matches!(handoff, Handoff::RetiredPeer) {
                     self.recover_shutdown(store, publication, batch, &mut state, deadline)
@@ -229,9 +232,11 @@ impl NativeEvidenceConsumer {
             });
         }
 
-        let mut state = self.exclusive_until(deadline)?;
+        let mut state = self
+            .exclusive_until(deadline)
+            .map_err(AttemptError::Admission)?;
         if store.evidence_consumer_binding(publication, true).is_none() {
-            return Err(STALE.to_owned());
+            return Err(AttemptError::Admission(STALE.to_owned()));
         }
         state.retired = Some(publication.to_owned());
         let recovered = self.recover_shutdown(store, publication, batch, &mut state, deadline);
@@ -239,7 +244,9 @@ impl NativeEvidenceConsumer {
             .as_deref()
             .or_else(|| acknowledge(store, batch))
             .or_else(|| self.healthy_acknowledgement(store, batch));
-        let mut outcome = self.commit(store, publication, true, deadline)?;
+        let mut outcome = self
+            .commit(store, publication, true, deadline)
+            .map_err(AttemptError::Commit)?;
         let observed = match drained_writer_health(store.guard_home()) {
             DrainedWriterHealth::Observed(fatal) => {
                 if outcome.store_fatal.is_none() {

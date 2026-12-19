@@ -25,7 +25,11 @@ fn a_failed_shutdown_retry_preserves_committed_counts_and_acknowledgement() {
         let mut first = Some(first);
         let deadline = Instant::now() + Duration::from_secs(2);
         let reply = consumer
-            .request_until_settled(true, deadline, || first.take().ok_or_else(|| error.into()))
+            .request_until_settled(true, deadline, || {
+                first
+                    .take()
+                    .ok_or_else(|| AttemptError::Admission(error.into()))
+            })
             .unwrap();
         assert_eq!(reply.outcome.pages, 2);
         assert_eq!(reply.outcome.record_count, 3);
@@ -37,12 +41,45 @@ fn a_failed_shutdown_retry_preserves_committed_counts_and_acknowledgement() {
 }
 
 #[test]
-fn an_initial_shutdown_failure_is_still_an_error() {
+fn an_initial_shutdown_rejection_does_not_count_as_a_commit_failure() {
     let consumer = NativeEvidenceConsumer::default();
     let deadline = Instant::now() + Duration::from_secs(2);
-    let result = consumer.request_until_settled(true, deadline, || Err(STALE.into()));
+    let result = consumer.request_until_settled(true, deadline, || {
+        Err(AttemptError::Admission(STALE.into()))
+    });
     assert!(matches!(result, Err(error) if error == STALE));
     assert_eq!(consumer.status(false)["totals"]["failures"], 0);
+}
+
+#[test]
+fn an_initial_shutdown_commit_failure_is_counted_once() {
+    let fixture = managed_fixture("native-evidence-initial-commit-failure");
+    let lease = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let queue = fixture.store.direct_evidence();
+    let record = crate::mcp_relay_receipt::tests::record("block", "policy-block", "block");
+    assert!(crate::mcp_relay_receipt::is_plain(&record));
+    assert!(!fixture
+        .root
+        .join(crate::local_store_read::STORE_FILE_NAME)
+        .exists());
+    assert!(queue.offer(record));
+    fs::remove_file(ack_path(&fixture)).unwrap();
+    fs2::FileExt::unlock(&lease).unwrap();
+
+    let request = serde_json::from_value(json!({
+        "guard_home": fixture.store.guard_home(),
+        "batch": {
+            "budget_ms": 2_000,
+            "shutdown": true,
+            "consumer": {"resident_generation": GENERATION, "publication": FIRST}
+        }
+    }))
+    .unwrap();
+    let error = commit_page(&request, &fixture.store).unwrap_err();
+    assert_eq!(error, "mcp_relay_receipt_unwritten:1");
+    assert_eq!(queue.consumer.status(false)["totals"]["failures"], 1);
+    assert_eq!(queue.pending_len(), 1);
 }
 
 #[test]

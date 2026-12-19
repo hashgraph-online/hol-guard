@@ -7,14 +7,26 @@ use super::{ConsumerReply, NativeEvidenceConsumer};
 
 const QUIESCENCE_RETRY: Duration = Duration::from_millis(10);
 
+pub(super) enum AttemptError {
+    Admission(String),
+    Commit(String),
+}
+
 impl NativeEvidenceConsumer {
     pub(super) fn request_until_settled(
         &self,
         wait_for_quiescence: bool,
         deadline: Instant,
-        mut attempt: impl FnMut() -> Result<ConsumerReply, String>,
+        mut attempt: impl FnMut() -> Result<ConsumerReply, AttemptError>,
     ) -> Result<ConsumerReply, String> {
-        let mut reply = attempt()?;
+        let mut reply = match attempt() {
+            Ok(reply) => reply,
+            Err(AttemptError::Admission(error)) => return Err(error),
+            Err(AttemptError::Commit(error)) => {
+                self.note_failure();
+                return Err(error);
+            }
+        };
         while wait_for_quiescence && !reply.quiesced {
             if deadline.saturating_duration_since(Instant::now()) <= QUIESCENCE_RETRY {
                 break;
@@ -27,7 +39,7 @@ impl NativeEvidenceConsumer {
             }
             let mut next = match attempt() {
                 Ok(next) => next,
-                Err(error) => {
+                Err(AttemptError::Admission(error) | AttemptError::Commit(error)) => {
                     self.note_failure();
                     reply.outcome.failure = Some(error);
                     break;
