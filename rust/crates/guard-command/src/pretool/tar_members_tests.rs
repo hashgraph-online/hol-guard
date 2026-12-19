@@ -83,6 +83,34 @@ fn a_link_a_missing_member_or_an_unread_archive_is_not_proven() {
 }
 
 #[test]
+fn a_gnu_header_is_not_read_as_a_posix_prefix() {
+    let mut packed = archive(&[("pkg", b"PUBLIC\n", b'0'), ("pkg/.env", b"SECRET\n", b'0')]);
+    // GNU magic is `ustar  \0`. Offset 345 is an access time, and reading it
+    // as a prefix would hide the descendant from the name check.
+    let second = 512 + 512;
+    packed[second + 257..second + 265].copy_from_slice(b"ustar  \0");
+    packed[second + 345..second + 356].copy_from_slice(b"17000000000");
+    assert!(!holds_only_files(&packed, &["pkg"]));
+}
+
+#[test]
+fn a_pax_size_record_moves_the_header_the_walk_reads() {
+    let record = b"12 size=512\n";
+    let mut packed = archive(&[
+        ("pkg", b"PUBLIC\n", b'0'),
+        ("PaxHeader/decoy", record, b'x'),
+        ("decoy.txt", b"", b'0'),
+        ("pkg/.env", b"SECRET\n", b'0'),
+    ]);
+    // The physical size of `decoy.txt` is zero, and the pax record makes its
+    // payload one block. A walk that skips nothing reads that block as the
+    // end of the archive and never sees `pkg/.env`.
+    let decoy = 512 + 512 + 512 + record.len().div_ceil(512) * 512;
+    packed.splice(decoy + 512..decoy + 512, [0_u8; 512]);
+    assert!(!holds_only_files(&packed, &["pkg"]));
+}
+
+#[test]
 fn an_extended_header_name_is_the_one_tar_compares() {
     let record = "path=notes/.env\n";
     let length = record.len() + 3;

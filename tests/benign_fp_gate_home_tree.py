@@ -100,6 +100,10 @@ def write_home_tree(home: Path) -> None:
     )
     _linked_skill_folders(home)
     _write(home / ".web-client" / "artifacts" / "2026-10" / "run.log", "inert run log\n")
+    # Compressed logs beside the project. The outside-project decompress rows
+    # name these files, so the gate does not depend on a host `/tmp` path.
+    _write(home / "downloads" / "run.log.gz", "inert compressed log\n")
+    _write(home / "downloads" / "run.log.xz", "inert compressed log\n")
     _write(
         home / ".report-lane" / "usage-rollup" / "2026-10" / "web-client-summary.md",
         "# Summary\nInert report text.\n",

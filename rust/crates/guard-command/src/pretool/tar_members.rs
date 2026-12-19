@@ -105,13 +105,18 @@ impl<R: Read> Source for Skipping<R> {
 fn walk(source: &mut dyn Source, wanted: &[&str]) -> Option<Vec<bool>> {
     let mut found = vec![false; wanted.len()];
     let mut next_name: Option<String> = None;
+    let mut next_size: Option<u64> = None;
     let mut header = [0_u8; BLOCK];
     for _ in 0..MAX_ENTRIES {
         source.fill(&mut header)?;
         if header.iter().all(|&byte| byte == 0) {
             return Some(found);
         }
-        let size = octal(&header[124..136])?;
+        // A pax `size` record replaces the size field of the entry that follows.
+        let size = match next_size.take() {
+            Some(size) => size,
+            None => octal(&header[124..136])?,
+        };
         let padded = size.checked_add(BLOCK as u64 - 1)? / BLOCK as u64 * BLOCK as u64;
         let kind = header[156];
         match kind {
@@ -122,13 +127,14 @@ fn walk(source: &mut dyn Source, wanted: &[&str]) -> Option<Vec<bool>> {
                 let mut data = vec![0_u8; usize::try_from(padded).ok()?];
                 source.fill(&mut data)?;
                 data.truncate(usize::try_from(size).ok()?);
-                let name = if kind == b'L' {
-                    Some(text(&data)?.trim_end_matches('\0').to_owned())
+                if kind == b'L' {
+                    next_name = Some(text(&data)?.trim_end_matches('\0').to_owned());
                 } else {
-                    pax_path(&data)?
-                };
-                if name.is_some() {
-                    next_name = name;
+                    let pax = pax_header(&data)?;
+                    if pax.path.is_some() {
+                        next_name = pax.path;
+                    }
+                    next_size = pax.size;
                 }
                 continue;
             }
@@ -157,7 +163,9 @@ fn walk(source: &mut dyn Source, wanted: &[&str]) -> Option<Vec<bool>> {
 
 fn header_name(header: &[u8; BLOCK]) -> Option<String> {
     let name = text(until_nul(&header[0..100]))?;
-    let prefix = if &header[257..262] == b"ustar" {
+    // POSIX magic is `ustar\0` and version `00`. GNU magic is `ustar  \0`,
+    // and offset 345 is then an access time rather than a path prefix.
+    let prefix = if &header[257..265] == b"ustar\x0000" {
         text(until_nul(&header[345..500]))?
     } else {
         ""
@@ -169,11 +177,19 @@ fn header_name(header: &[u8; BLOCK]) -> Option<String> {
     })
 }
 
-/// The `path` a pax extended header sets for the next entry. Records are
-/// `<length> <key>=<value>\n`.
-fn pax_path(data: &[u8]) -> Option<Option<String>> {
+/// The records a pax extended header sets for the next entry. Records are
+/// `<length> <key>=<value>\n`. `size` changes how far that entry reaches, so
+/// the walk uses it. A key that can change the framing in another way, such
+/// as a sparse map, keeps the archive under review.
+struct PaxHeader {
+    path: Option<String>,
+    size: Option<u64>,
+}
+
+fn pax_header(data: &[u8]) -> Option<PaxHeader> {
     let mut rest = data;
     let mut path = None;
+    let mut size = None;
     while !rest.is_empty() {
         let space = rest.iter().position(|&byte| byte == b' ')?;
         let length: usize = text(&rest[..space])?.parse().ok()?;
@@ -182,12 +198,16 @@ fn pax_path(data: &[u8]) -> Option<Option<String>> {
         }
         let record = text(&rest[space + 1..length])?.strip_suffix('\n')?;
         let (key, value) = record.split_once('=')?;
-        if key == "path" {
-            path = Some(value.to_owned());
+        match key {
+            "path" => path = Some(value.to_owned()),
+            "size" => size = Some(value.parse().ok()?),
+            "linkpath" | "mtime" | "atime" | "ctime" | "uid" | "gid" | "uname" | "gname"
+            | "charset" | "comment" | "hdrcharset" => {}
+            _ => return None,
         }
         rest = &rest[length..];
     }
-    Some(path)
+    Some(PaxHeader { path, size })
 }
 
 fn until_nul(field: &[u8]) -> &[u8] {
