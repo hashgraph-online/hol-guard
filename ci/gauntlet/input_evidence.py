@@ -211,7 +211,12 @@ def shows_whole_file(display: dict[str, Any], total: object) -> bool:
     if type(total) is not int or total < 1:
         return False
     numbers = display.get("lineNumbers")
-    return display.get("startLine") == 1 and numbers == list(range(1, total + 1))
+    return (
+        display.get("startLine") == 1
+        and isinstance(numbers, list)
+        and len(numbers) == total
+        and all(type(number) is int and number == line for line, number in enumerate(numbers, start=1))
+    )
 
 
 def displays_selected_line(display: dict[str, Any], first: int, *, single: bool, total: object = None) -> bool:

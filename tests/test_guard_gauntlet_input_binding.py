@@ -378,5 +378,7 @@ def test_range_read_binds_when_the_host_shows_the_whole_small_file():
     assert not post_input_matches("read", {"path": "src/one.ts:2-2"}, post, result(1, [1, 2], None))
     assert not post_input_matches("read", {"path": "src/one.ts:2-2"}, post, result(1, [1, 2], True))
     assert not post_input_matches("read", {"path": "src/one.ts:2-2"}, post, result(1, None, 2))
+    assert not post_input_matches("read", {"path": "src/one.ts:2-2"}, post, result(1, [True, 2], 2))
+    assert not post_input_matches("read", {"path": "src/one.ts:2-2"}, post, result(1, [2, 1], 2))
     # The resolved source must still be the named file.
     assert not post_input_matches("read", {"path": "src/one.ts:2-2"}, {"path": "{{workspace}}/.env"}, whole)
