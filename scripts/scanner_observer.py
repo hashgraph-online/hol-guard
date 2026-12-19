@@ -108,6 +108,7 @@ while True:
         events += 1
         require(events <= 2048 and wd == watch and not mask & 0xEC00)
         if mask == 0x40000001 and size == 0:
+            extra = True
             continue
         require(0 < size <= 256 and cursor+size <= len(data))
         name = data[cursor:cursor+size].split(b'\\0',1)[0]

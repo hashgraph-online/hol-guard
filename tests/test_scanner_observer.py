@@ -93,6 +93,7 @@ def test_observer_must_be_ready_before_launch():
     [
         ("pass", 0, "baseline"),
         ("path.read_bytes()", 1, "read"),
+        ("os.listdir('.')", 1, "scratch"),
         (
             "import socket,time;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);"
             "s.bind(('localhost',0));s.connect(s.getsockname());time.sleep(0.4);s.close()",

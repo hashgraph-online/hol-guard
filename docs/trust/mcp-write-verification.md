@@ -187,8 +187,9 @@ A separate unprivileged process starts a Linux inotify watch before the
 server starts. It watches the scratch directory through shutdown. It also
 measures changes in loopback byte counters. During the server run,
 `scratchReadEvents` counts read notifications, including interpreter
-access to the script. Reading the challenge file before the independent
-readback sets `probeRead` and requests review. The observer samples
+access to the script. An inotify access notification for the challenge
+file before independent readback sets `probeRead` and requests review.
+A directory access notification also requests review. The observer samples
 TCP and UDP peer classes for the server user, including connected sockets
 that never send data. A sampled loopback or other peer requests review.
 The local `observations` record
@@ -225,8 +226,8 @@ loopback traffic or additional processes. Exit 2 means insufficient evidence, in
 commands or missing declarations. The JSON result omits the request,
 answer, local paths and server diagnostics. This check cannot identify
 reads outside scratch, environment reads, exact destinations or blocked
-attempts. Short connections can escape sampling. No sampled peer does
-not rule out network activity.
+attempts. Memory-mapped reads can occur without an access notification.
+Short connections can escape sampling even when traffic counters change.
 Never treat it as evidence of overall safety.
 
 The Linux worker requires cgroup v2, a read-only root, no external network,
