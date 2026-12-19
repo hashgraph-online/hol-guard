@@ -1,0 +1,214 @@
+//! Recheck the publisher's resident observations before accepting an ACK.
+
+use serde::Deserialize;
+use std::collections::BTreeSet;
+use std::fs::{self, Metadata};
+use std::path::{Component, Path};
+use std::time::UNIX_EPOCH;
+
+const SCOPE_PREFIX: &str = "resident-v3-";
+const FOREIGN_METADATA: (i128, i64) = (-1, -1);
+
+type Sample = (String, i128, i64);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ResidentConfirmation {
+    before: Vec<Sample>,
+    observed: Vec<Sample>,
+    directory: Option<(i128, i64)>,
+    resident_generation: u64,
+}
+
+impl ResidentConfirmation {
+    pub(super) fn matches(&self, state: &Path, observe_mode: bool) -> bool {
+        if !self
+            .before
+            .iter()
+            .chain(&self.observed)
+            .all(|sample| valid_path(&sample.0))
+            || !self.matches_generation()
+        {
+            return false;
+        }
+        // Observe-mode hook traffic can change metadata in place. Keep the
+        // matching ACK when no resident path was added or removed.
+        if observe_mode && paths(&self.before) == paths(&self.observed) {
+            return true;
+        }
+        if !self.before.is_empty() && self.before != self.observed && !self.started_in_empty_roots()
+        {
+            return false;
+        }
+        let Some(directory) = self.directory else {
+            return self.observed.is_empty();
+        };
+        fs::symlink_metadata(state)
+            .is_ok_and(|details| details.is_dir() && metadata(&details) == Some(directory))
+            && self.observed.iter().all(|(path, time, size)| {
+                fs::symlink_metadata(state.join(path)).is_ok_and(|details| {
+                    if (*time, *size) == FOREIGN_METADATA {
+                        return details.is_dir();
+                    }
+                    (details.is_file() || details.is_dir())
+                        && metadata(&details) == Some((*time, *size))
+                })
+            })
+    }
+
+    fn started_in_empty_roots(&self) -> bool {
+        if self.before.iter().any(|(path, _, _)| path.contains('/')) {
+            return false;
+        }
+        let before = self
+            .before
+            .iter()
+            .map(|(path, _, _)| path)
+            .collect::<BTreeSet<_>>();
+        let after = self
+            .observed
+            .iter()
+            .filter_map(|(path, _, _)| (!path.contains('/')).then_some(path))
+            .collect::<BTreeSet<_>>();
+        before == after
+            && self
+                .observed
+                .iter()
+                .any(|(path, _, _)| generation(path).is_some())
+    }
+
+    fn matches_generation(&self) -> bool {
+        let mut newest = None;
+        for (path, _, _) in &self.observed {
+            let Some(text) = generation(path) else {
+                continue;
+            };
+            if !text.bytes().all(|byte| byte.is_ascii_digit()) {
+                return false;
+            }
+            let Ok(generation) = text.parse::<u64>() else {
+                return false;
+            };
+            newest = Some(newest.map_or(generation, |value: u64| value.max(generation)));
+        }
+        newest.is_none_or(|generation| generation == self.resident_generation)
+    }
+}
+
+fn generation(path: &str) -> Option<&str> {
+    path.rsplit('/')
+        .next()?
+        .strip_prefix("generation-")?
+        .strip_suffix(".json")
+}
+
+fn paths(samples: &[Sample]) -> BTreeSet<&str> {
+    samples.iter().map(|sample| sample.0.as_str()).collect()
+}
+
+fn valid_path(path: &str) -> bool {
+    let mut parts = path.split('/');
+    let normal = |part: &str| {
+        let mut components = Path::new(part).components();
+        !part.contains(['\\', ':', '\0'])
+            && matches!(components.next(), Some(Component::Normal(_)))
+            && components.next().is_none()
+    };
+    parts
+        .next()
+        .is_some_and(|scope| scope.starts_with(SCOPE_PREFIX) && normal(scope))
+        && parts
+            .next()
+            .is_none_or(|entry| entry.starts_with("generation-") && normal(entry))
+        && parts.next().is_none()
+}
+
+fn metadata(details: &Metadata) -> Option<(i128, i64)> {
+    let modified = details.modified().ok()?;
+    let nanos = match modified.duration_since(UNIX_EPOCH) {
+        Ok(duration) => i128::try_from(duration.as_nanos()).ok()?,
+        Err(error) => -i128::try_from(error.duration().as_nanos()).ok()?,
+    };
+    Some((nanos, i64::try_from(details.len()).ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCOPE: &str = "resident-v3-0111222333444555";
+    const FOREIGN: &str = "resident-v3-aaaa000011112222";
+
+    fn sample(state: &Path, path: &str) -> Sample {
+        let (time, size) = metadata(&fs::symlink_metadata(state.join(path)).unwrap()).unwrap();
+        (path.to_owned(), time, size)
+    }
+
+    fn expected(state: &Path, before: Vec<Sample>, observed: Vec<Sample>) -> ResidentConfirmation {
+        ResidentConfirmation {
+            before,
+            observed,
+            directory: metadata(&fs::symlink_metadata(state).unwrap()),
+            resident_generation: 7,
+        }
+    }
+
+    #[test]
+    fn accepts_an_acked_start_in_an_empty_scope() {
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path();
+        fs::create_dir(state.join(SCOPE)).unwrap();
+        let before = vec![sample(state, SCOPE)];
+        let generation = format!("{SCOPE}/generation-7.json");
+        fs::write(state.join(&generation), b"fixture").unwrap();
+        let observed = vec![sample(state, SCOPE), sample(state, &generation)];
+        let receipt = expected(state, before, observed);
+        assert!(receipt.matches(state, false));
+        fs::rename(
+            state.join(&generation),
+            state.join(SCOPE).join("generation-8.json"),
+        )
+        .unwrap();
+        assert!(!receipt.matches(state, false));
+    }
+
+    #[test]
+    fn preserves_watch_only_for_the_same_paths_and_ack_generation() {
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path();
+        fs::create_dir(state.join(SCOPE)).unwrap();
+        let generation = format!("{SCOPE}/generation-7.json");
+        fs::write(state.join(&generation), b"fixture").unwrap();
+        let before = vec![sample(state, SCOPE), sample(state, &generation)];
+        fs::write(state.join(&generation), b"updated fixture").unwrap();
+        let observed = vec![sample(state, SCOPE), sample(state, &generation)];
+        let mut receipt = expected(state, before, observed);
+        assert!(!receipt.matches(state, false));
+        assert!(receipt.matches(state, true));
+        receipt.resident_generation = 6;
+        assert!(!receipt.matches(state, true));
+        receipt.resident_generation = 7;
+        receipt.observed[1].0 = format!("{SCOPE}/generation-8.json");
+        assert!(!receipt.matches(state, true));
+    }
+
+    #[test]
+    fn ignores_foreign_scope_traffic_but_requires_the_scope_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path();
+        fs::create_dir(state.join(SCOPE)).unwrap();
+        fs::create_dir(state.join(FOREIGN)).unwrap();
+        let generation = format!("{SCOPE}/generation-7.json");
+        fs::write(state.join(&generation), b"fixture").unwrap();
+        let observed = vec![
+            sample(state, SCOPE),
+            sample(state, &generation),
+            (FOREIGN.to_owned(), FOREIGN_METADATA.0, FOREIGN_METADATA.1),
+        ];
+        let receipt = expected(state, observed.clone(), observed);
+        fs::write(state.join(FOREIGN).join("generation-9.json"), b"foreign").unwrap();
+        assert!(receipt.matches(state, false));
+        fs::rename(state.join(FOREIGN), state.join("retired")).unwrap();
+        assert!(!receipt.matches(state, false));
+    }
+}
