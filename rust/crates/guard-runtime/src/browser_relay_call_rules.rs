@@ -8,8 +8,9 @@
 //!
 //! - [`is_setup`]: attaching, enabling event domains, start-up emulation and answering requests the
 //!   driver already paused. A driver sends these whenever a page opens, so they need no call.
-//! - [`covers`]: reading the page and running the driver's own page scripts belong to any call.
-//!   Input needs a call that acts, on the site the call was allowed on. A navigation needs the
+//! - [`covers`]: reading the page and running page scripts belong to any call, on the site the
+//!   call was allowed on or the destination it names. A script for every new document needs a
+//!   call in flight. Input needs a call that acts, on the site the call was allowed on. A navigation needs the
 //!   call's own destination. Cookies, files, storage, permissions and the rest need a call of that
 //!   same kind.
 
@@ -52,7 +53,6 @@ const SETUP: &[&str] = &[
     "Log.startViolationsReport",
     "Network.enable",
     "Network.setAttachDebugStack",
-    "Page.addScriptToEvaluateOnNewDocument",
     "Page.createIsolatedWorld",
     "Page.enable",
     "Page.getFrameTree",
@@ -81,17 +81,21 @@ const SETUP: &[&str] = &[
     "WebMCP.enable",
 ];
 
-/// Commands any call in flight covers besides the reads: how both drivers find, describe and wait
-/// for an element.
+/// Commands any call in flight covers on any page: how both drivers find and wait for an
+/// element, and the scripts they register for each new document when a page opens. A driver
+/// registers those on a page that shows nothing yet, so no site can be checked.
 const PAGE_WORK: &[&str] = &[
     "DOM.resolveNode",
     "DOM.scrollIntoViewIfNeeded",
     "IO.close",
     "IO.read",
+    "Page.addScriptToEvaluateOnNewDocument",
     "Runtime.addBinding",
-    "Runtime.callFunctionOn",
-    "Runtime.evaluate",
 ];
+
+/// Commands that run script in the page. With the reads, a call covers them only on its own
+/// pages ([`on_call_pages`]).
+const PAGE_SCRIPTS: &[&str] = &["Runtime.callFunctionOn", "Runtime.evaluate"];
 
 /// What one allowed tool call is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,8 +127,11 @@ pub(crate) fn covers(scope: &CallScope, facts: &CommandFacts) -> bool {
             .is_some_and(|(command, call)| same_destination(call, command));
     }
     let row = cdp_method_verb(method);
-    if PAGE_WORK.contains(&method) || (row.classified && row.verb == Verb::Read) {
+    if PAGE_WORK.contains(&method) {
         return true;
+    }
+    if PAGE_SCRIPTS.contains(&method) || (row.classified && row.verb == Verb::Read) {
+        return on_call_pages(scope, facts);
     }
     if method.starts_with("Input.") || method == "DOM.focus" {
         return acts(scope.verb) && on_call_site(scope, facts);
@@ -161,6 +168,23 @@ fn on_call_site(scope: &CallScope, facts: &CommandFacts) -> bool {
         Some(allowed) => facts.input_release || facts.page_site.as_deref() == Some(allowed),
         None => true,
     }
+}
+
+/// The command reads or runs script on one of the call's pages: the site it was allowed on or
+/// the destination it names. A page another tab shows, or the one a session moved on to, is not
+/// one; nor is a page not known yet, when the call was allowed on a known site.
+fn on_call_pages(scope: &CallScope, facts: &CommandFacts) -> bool {
+    let Some(allowed) = scope.origin.as_deref() else {
+        return true;
+    };
+    let named = scope
+        .destination
+        .as_deref()
+        .and_then(|url| origin(&with_scheme(url.trim())));
+    facts
+        .page_site
+        .as_deref()
+        .is_some_and(|page| page == allowed || named.as_deref() == Some(page))
 }
 
 /// Commands that belong to a call of another verb than their row in the protocol table.

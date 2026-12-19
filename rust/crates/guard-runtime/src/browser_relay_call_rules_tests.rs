@@ -52,6 +52,7 @@ fn opening_a_page_needs_no_call_and_acting_on_it_does() {
         "DOM.setFileInputFiles",
         "Browser.close",
         "Browser.grantPermissions",
+        "Page.addScriptToEvaluateOnNewDocument",
     ] {
         assert!(!is_setup(&command(method)), "{method}");
     }
@@ -224,4 +225,47 @@ fn a_destination_is_read_the_way_the_drivers_write_it() {
     ] {
         assert!(!same_destination(call, command), "{call} {command}");
     }
+}
+
+#[test]
+fn page_scripts_and_reads_stay_on_the_calls_pages() {
+    let elsewhere = "https://elsewhere.example.test";
+    for method in [
+        "Runtime.evaluate",
+        "Runtime.callFunctionOn",
+        "Accessibility.getFullAXTree",
+    ] {
+        let mut ran = command(method);
+        assert!(covers(&scope(Verb::Read), &ran), "{method}");
+        ran.page_site = Some(elsewhere.to_owned());
+        assert!(!covers(&scope(Verb::Read), &ran), "another page: {method}");
+        ran.page_site = None;
+        assert!(
+            !covers(&scope(Verb::Read), &ran),
+            "an unknown page: {method}"
+        );
+        let unknown_call = CallScope {
+            origin: None,
+            ..scope(Verb::Read)
+        };
+        assert!(
+            covers(&unknown_call, &ran),
+            "a call on no known page: {method}"
+        );
+    }
+    let mut arrived = command("Runtime.evaluate");
+    arrived.page_site = Some(elsewhere.to_owned());
+    let navigate = CallScope {
+        destination: Some("elsewhere.example.test/items".to_owned()),
+        ..scope(Verb::Navigate)
+    };
+    assert!(covers(&navigate, &arrived));
+}
+
+#[test]
+fn a_script_for_new_documents_needs_a_call_in_flight() {
+    let mut register = command("Page.addScriptToEvaluateOnNewDocument");
+    assert!(!is_setup(&register));
+    register.page_site = None;
+    assert!(covers(&scope(Verb::Navigate), &register));
 }

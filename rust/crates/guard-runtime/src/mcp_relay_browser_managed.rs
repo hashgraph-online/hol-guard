@@ -186,7 +186,8 @@ pub(crate) fn manage(
             return Ok(Managed::default());
         }
         let coverage = Coverage::Started(driver.package());
-        let environment = launch.launch_env.clone();
+        let environment =
+            crate::mcp_relay_started_browser::browser_environment(&launch.launch_env, inherited);
         let mut browser = None;
         let started = start_for_driver(driver, args, launch, |options| {
             let prepared = Arc::new(GuardBrowser::prepare(&args.guard_home, &environment)?);
