@@ -49,6 +49,9 @@ pub(crate) const HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE: &str = "hook-direct-evid
 #[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE: &str =
     "hook-direct-evidence-scheduled-observation-v1";
+#[cfg(any(unix, windows))]
+pub(crate) const HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE: &str =
+    "hook-direct-evidence-shutdown-wait-v1";
 #[cfg(windows)]
 pub(crate) const WINDOWS_EVIDENCE_CONSUMER_FEATURE: &str =
     "hook-direct-evidence-consumer-windows-v1";
@@ -73,6 +76,8 @@ struct Batch {
     store_fatal_check: Option<FatalAcknowledgement>,
     #[serde(default)]
     recover_store: bool,
+    #[serde(default)]
+    wait_for_quiescence: bool,
     #[serde(default)]
     consumer: Option<ConsumerPublication>,
     #[serde(default)]
@@ -164,6 +169,17 @@ pub(crate) fn commit_page(
     let batch = &request.batch;
     if !(1..=MAX_BATCH_MS).contains(&batch.budget_ms) {
         return Err("direct_hook_evidence_batch_budget_invalid".to_owned());
+    }
+    if batch.wait_for_quiescence
+        && (!batch.shutdown
+            || !batch.recover_store
+            || batch.observe_only
+            || batch.consumer.is_none()
+            || batch.consumer_candidates.is_some()
+            || batch.store_fatal_check.is_some()
+            || batch.store_fatal_ack.is_some())
+    {
+        return Err("direct_hook_evidence_shutdown_wait_invalid".to_owned());
     }
     if batch.store_fatal_check.is_some()
         && (batch.observe_only

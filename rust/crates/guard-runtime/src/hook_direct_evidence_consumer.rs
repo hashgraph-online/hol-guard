@@ -26,6 +26,7 @@ use self::handoff::{handed_off, Handoff};
 #[cfg(any(unix, windows))]
 const POLL: Duration = Duration::from_millis(250);
 const RETRY: Duration = Duration::from_millis(5);
+const QUIESCENCE_RETRY: Duration = Duration::from_millis(10);
 const BUSY: &str = "direct_hook_evidence_consumer_busy";
 const STALE: &str = "direct_hook_evidence_consumer_stale";
 
@@ -48,6 +49,12 @@ struct Totals {
     pages: usize,
     records: usize,
     failures: usize,
+}
+
+struct ConsumerReply {
+    outcome: CommittedBatch,
+    acknowledged: Option<String>,
+    quiesced: bool,
 }
 
 impl NativeEvidenceConsumer {
@@ -102,6 +109,41 @@ impl NativeEvidenceConsumer {
         batch: &Batch,
         deadline: Instant,
     ) -> Result<Vec<u8>, String> {
+        let mut reply = self.request_once(store, requested, batch, deadline)?;
+        while batch.wait_for_quiescence && !reply.quiesced {
+            if deadline.saturating_duration_since(Instant::now()) <= QUIESCENCE_RETRY {
+                break;
+            }
+            // A producer or recovery worker may still owe evidence. Do not
+            // hold the consumer gate while waiting for it.
+            thread::sleep(QUIESCENCE_RETRY);
+            if Instant::now() >= deadline {
+                break;
+            }
+            let mut next = self.request_once(store, requested, batch, deadline)?;
+            next.outcome.pages = next.outcome.pages.saturating_add(reply.outcome.pages);
+            next.outcome.record_count = next
+                .outcome
+                .record_count
+                .saturating_add(reply.outcome.record_count);
+            next.acknowledged = next.acknowledged.or(reply.acknowledged);
+            reply = next;
+        }
+        reply.outcome.into_wire_with_consumer(
+            store.direct_evidence(),
+            reply.acknowledged.as_deref(),
+            Some(self.status(reply.quiesced)),
+            Some(batch),
+        )
+    }
+
+    fn request_once(
+        &self,
+        store: &PolicySnapshotStore,
+        requested: &ConsumerPublication,
+        batch: &Batch,
+        deadline: Instant,
+    ) -> Result<ConsumerReply, String> {
         let publication = requested.publication.as_str();
         if requested.resident_generation != store.evidence_consumer_generation() {
             return Err(STALE.to_owned());
@@ -143,12 +185,11 @@ impl NativeEvidenceConsumer {
                         DrainedWriterHealth::Busy => false,
                     },
                 };
-                return outcome.into_wire_with_consumer(
-                    queue,
-                    acknowledged,
-                    Some(self.status(quiesced)),
-                    Some(batch),
-                );
+                return Ok(ConsumerReply {
+                    outcome,
+                    acknowledged: acknowledged.map(str::to_owned),
+                    quiesced,
+                });
             }
         }
         // Routine observations neither acquire the consumer gate nor start a writer.
@@ -196,12 +237,11 @@ impl NativeEvidenceConsumer {
                 ..CommittedBatch::default()
             };
             note_counters(store.guard_home(), queue);
-            return observed.into_wire_with_consumer(
-                queue,
-                acknowledged,
-                Some(self.status(false)),
-                Some(batch),
-            );
+            return Ok(ConsumerReply {
+                outcome: observed,
+                acknowledged: acknowledged.map(str::to_owned),
+                quiesced: false,
+            });
         }
 
         let mut state = self.exclusive_until(deadline)?;
@@ -230,12 +270,11 @@ impl NativeEvidenceConsumer {
             && settled(store, queue)
             && store.evidence_consumer_binding(publication, true).is_some();
         note_counters(store.guard_home(), queue);
-        outcome.into_wire_with_consumer(
-            queue,
-            acknowledged,
-            Some(self.status(quiesced)),
-            Some(batch),
-        )
+        Ok(ConsumerReply {
+            outcome,
+            acknowledged: acknowledged.map(str::to_owned),
+            quiesced,
+        })
     }
 
     fn recover_shutdown(

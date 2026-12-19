@@ -502,8 +502,9 @@ def test_resident_drain_loop_polls_less_while_the_queue_is_empty(
     assert waits[0] > resident_evidence_drain._DRAIN_INTERVAL_SECONDS
 
 
+@pytest.mark.parametrize("native_shutdown_wait", [False, True])
 def test_resident_scheduled_observation_skips_background_rpc_only_while_confirmed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_shutdown_wait: bool
 ) -> None:
     executable = tmp_path / "runtime"
     requests: list[dict[str, object]] = []
@@ -519,6 +520,8 @@ def test_resident_scheduled_observation_skips_background_rpc_only_while_confirme
             }
         ),
     )
+    if native_shutdown_wait:
+        status.capabilities.features.add(resident_evidence_drain._EVIDENCE_SHUTDOWN_WAIT_FEATURE)
     publisher = SimpleNamespace(
         direct_evidence_consumer=lambda: (1, "current"),
         direct_evidence_consumer_attempt=lambda: None,
@@ -554,3 +557,8 @@ def test_resident_scheduled_observation_skips_background_rpc_only_while_confirme
     assert [batch["shutdown"] for batch in requests] == [False]
     assert drain.stop() is True
     assert [batch["shutdown"] for batch in requests] == [False, True]
+    assert "wait_for_quiescence" not in requests[0]
+    if native_shutdown_wait:
+        assert requests[1]["wait_for_quiescence"] is True
+    else:
+        assert "wait_for_quiescence" not in requests[1]

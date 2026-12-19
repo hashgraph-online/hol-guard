@@ -558,7 +558,7 @@ pub(crate) use drain_ops::{
 #[cfg(any(unix, windows))]
 pub(crate) use drain_ops::{
     start_native_consumer, HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE,
-    HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE,
+    HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE, HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE,
 };
 
 #[path = "hook_direct_evidence_notice.rs"]

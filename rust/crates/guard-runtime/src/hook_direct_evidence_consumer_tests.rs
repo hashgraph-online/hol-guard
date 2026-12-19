@@ -496,6 +496,51 @@ fn final_flush_waits_for_an_admitted_decision_that_has_not_offered_its_record() 
     assert_eq!(complete["record_count"], 1);
 }
 
+#[test]
+fn one_shutdown_request_waits_for_an_admitted_producer() {
+    let fixture = managed_fixture("native-evidence-wait-for-producer");
+    let lease = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let queue = fixture.store.direct_evidence();
+    let producer = queue.track_producer();
+    fs::remove_file(ack_path(&fixture)).unwrap();
+    fs2::FileExt::unlock(&lease).unwrap();
+    let request = serde_json::from_value(json!({
+        "guard_home": fixture.store.guard_home(),
+        "batch": {
+            "budget_ms": 2_000,
+            "shutdown": true,
+            "recover_store": true,
+            "wait_for_quiescence": true,
+            "consumer": {"resident_generation": GENERATION, "publication": FIRST}
+        }
+    }))
+    .unwrap();
+
+    let reply = thread::scope(|scope| {
+        let flush = scope.spawn(|| commit_page(&request, &fixture.store));
+        let deadline = Instant::now() + Duration::from_secs(1);
+        loop {
+            if queue
+                .consumer
+                .try_exclusive()
+                .is_ok_and(|state| state.retired.as_deref() == Some(FIRST))
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(RETRY);
+        }
+        assert!(queue.offer(json!({"kind": "settled-evidence"})));
+        drop(producer);
+        flush.join().unwrap().unwrap()
+    });
+    let reply: Value = serde_json::from_slice(&reply).unwrap();
+    assert_eq!(reply["consumer"]["quiesced"], true);
+    assert_eq!(reply["record_count"], 1);
+    assert_eq!(queue.pending_len(), 0);
+}
+
 /// A one-shot publisher binds the same policy for its own consumer, so the
 /// daemon's binding is displaced. `restore_first` reads the lane once before
 /// the daemon withdraws, which swaps the daemon's binding back in.
