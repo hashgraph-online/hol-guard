@@ -114,10 +114,14 @@ fn remove_null(chars: &[char], start: usize, out: &mut String, site: &InputSite)
         .count();
     let target: String = chars[index..index + length].iter().collect();
     let number = descriptor(out);
-    if !matches!(
-        target.as_str(),
-        "/dev/null" | "'/dev/null'" | "\"/dev/null\""
-    ) || number.is_some_and(|number| number != "0")
+    // A later here-document or here-string feeds the command after all.
+    let rest: String = chars[index + length..].iter().collect();
+    if rest.contains("<<")
+        || !matches!(
+            target.as_str(),
+            "/dev/null" | "'/dev/null'" | "\"/dev/null\""
+        )
+        || number.is_some_and(|number| number != "0")
         || trailing_word(out).ends_with('}')
         || !site.unpiped(out)
     {
