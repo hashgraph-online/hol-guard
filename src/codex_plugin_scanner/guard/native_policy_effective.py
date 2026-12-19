@@ -31,7 +31,9 @@ if TYPE_CHECKING:
 POLICY_EFFECTIVE_COMMAND = "policy-effective"
 POLICY_EFFECTIVE_FEATURE = "native-policy-effective-v1"
 POLICY_PUBLISH_FEATURE = "native-policy-effective-publish-v1"
+POLICY_WORKSPACE_PUBLICATION_FEATURE = "native-policy-workspace-publication-v1"
 POLICY_EFFECTIVE_RESIDENT_FEATURE = "policy-effective-resident-v1"
+POLICY_WORKSPACE_PUBLICATION_RESIDENT_FEATURE = "policy-workspace-publication-resident-v1"
 POLICY_EFFECTIVE_SCHEMA = "guard-effective-policy.v1"
 POLICY_EFFECTIVE_TIMEOUT_SECONDS = 10.0
 _UNAVAILABLE = "native_policy_effective_unavailable"
@@ -108,6 +110,8 @@ def _call(
     deadline_monotonic: float | None = None,
     guard_home: Path | None = None,
     publication_settings: bool = False,
+    workspace_publication: dict[str, object] | None = None,
+    identity: NativeRuntimeIdentity | None = None,
 ) -> dict[str, Any]:
     from .native_resident_command import resident_command_answer
     from .native_runtime import _MAX_RESPONSE_BYTES, _run_native_process
@@ -136,6 +140,8 @@ def _call(
     }
     if observed is not None:
         request["observed"] = dict(observed)
+    if workspace_publication is not None:
+        request["workspace_publication"] = workspace_publication
     try:
         text = json.dumps(request, separators=(",", ":"), default=_json_default)
         if (
@@ -158,26 +164,29 @@ def _call(
     if deadline - time.monotonic() <= 0:
         # An expired caller budget must neither probe nor spawn.
         raise NativePolicySnapshotError(_UNAVAILABLE)
-    identity = _runtime_identity(deadline, POLICY_PUBLISH_FEATURE if op == "publish" else POLICY_EFFECTIVE_FEATURE)
+    if identity is None:
+        identity = _runtime_identity(deadline, POLICY_PUBLISH_FEATURE if op == "publish" else POLICY_EFFECTIVE_FEATURE)
     path = identity.path
     # The path stays the same when a runtime is replaced in place. The digest
     # is what says the derivation tables changed.
     memo_key = (str(path), identity.sha256, text)
-    with _MEMO_LOCK:
-        cached = _MEMO.get(memo_key)
-        if cached is not None:
-            _MEMO.move_to_end(memo_key)
-            return copy.deepcopy(cached)
+    if workspace_publication is None:
+        with _MEMO_LOCK:
+            cached = _MEMO.get(memo_key)
+            if cached is not None:
+                _MEMO.move_to_end(memo_key)
+                return copy.deepcopy(cached)
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise NativePolicySnapshotError(_UNAVAILABLE)
-    # Composition is pure, so an idle resident gives the command's exact
-    # answer without a process spawn; the command stays the fallback.
+    # The resident gives the same answer without a process spawn.
     response: object = None
     if guard_home is not None:
         response = resident_command_answer(
             operation="policy_effective",
-            feature=POLICY_EFFECTIVE_RESIDENT_FEATURE,
+            feature=POLICY_EFFECTIVE_RESIDENT_FEATURE
+            if workspace_publication is None
+            else POLICY_WORKSPACE_PUBLICATION_RESIDENT_FEATURE,
             executable=path,
             runtime_sha256=identity.sha256,
             guard_home=guard_home,
@@ -209,10 +218,11 @@ def _call(
         raise NativePolicySnapshotError(reason if isinstance(reason, str) and reason else _INVALID)
     if not _has_policy_fields(response, publish=op == "publish"):
         raise NativePolicySnapshotError(_INVALID)
-    with _MEMO_LOCK:
-        _MEMO[memo_key] = copy.deepcopy(response)
-        while len(_MEMO) > _MEMO_LIMIT:
-            _MEMO.popitem(last=False)
+    if workspace_publication is None:
+        with _MEMO_LOCK:
+            _MEMO[memo_key] = copy.deepcopy(response)
+            while len(_MEMO) > _MEMO_LIMIT:
+                _MEMO.popitem(last=False)
     return cast("dict[str, Any]", response)
 
 
@@ -323,6 +333,36 @@ class PublicationSettings:
     watch_ends: tuple[int | None, dict[str, int]] | None
 
 
+def compose_native_workspace_publication(
+    guard_home: Path,
+    workspaces: tuple[Path, ...],
+    *,
+    observed: Mapping[str, object],
+) -> tuple[dict[str, object], str | None, dict[str, object], PublicationSettings] | None:
+    deadline = time.monotonic() + POLICY_EFFECTIVE_TIMEOUT_SECONDS
+    try:
+        identity = _runtime_identity(deadline, POLICY_WORKSPACE_PUBLICATION_FEATURE)
+    except NativePolicySnapshotError:
+        return None
+    response = _call(
+        "publish",
+        (),
+        guard_config=True,
+        observed=observed,
+        deadline_monotonic=deadline,
+        guard_home=guard_home.absolute(),
+        workspace_publication={
+            "guard_home": str(guard_home.absolute()),
+            "workspaces": [str(path) for path in workspaces],
+        },
+        identity=identity,
+    )
+    policy, blocked_mode, harnesses, settings = _decode_publication(response)
+    if settings is None:
+        raise NativePolicySnapshotError(_INVALID)
+    return policy, blocked_mode, harnesses, settings
+
+
 def compose_native_publication_with_settings(
     configs: tuple[GuardConfig, ...],
     *,
@@ -369,6 +409,12 @@ def _compose_publication(
         guard_home=guard_home,
         publication_settings=publication_settings,
     )
+    return _decode_publication(response)
+
+
+def _decode_publication(
+    response: Mapping[str, Any],
+) -> tuple[dict[str, object], str | None, dict[str, object], PublicationSettings | None]:
     views = response["views"]
     return (
         cast("dict[str, object]", response["policy"]),
