@@ -29,10 +29,12 @@ use guard_policy_snapshot::{
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 use std::io::{BufRead, Write};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
+
+#[path = "policy_snapshot_publish_renewal.rs"]
+mod renewal;
 
 const SCHEMA: &str = "guard-native-policy-publish.v1";
 const ERROR: &str = "native_policy_snapshot_build_invalid";
@@ -124,7 +126,7 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
                 .and_then(Value::as_u64)
                 .zip(now_ms().ok())
                 .map(|(expires, now)| {
-                    renewal_due_ms(expires, now, ack.generation, &ack.policy_digest)
+                    renewal::due_ms(expires, now, ack.generation, &ack.policy_digest)
                 });
             let mut published = json!({
                 "snapshot": snapshot,
@@ -147,17 +149,6 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
         Err(code) => json!({"error": code}),
     };
     write_line(&mut output, &answer)
-}
-
-fn renewal_due_ms(expires: u64, now: u64, generation: u64, digest: &str) -> u64 {
-    let remaining = expires.saturating_sub(now) as f64;
-    let lead = (remaining * 0.1).clamp(1_000.0, 300_000.0);
-    let seed = Sha256::digest(format!("{generation}:{digest}").as_bytes());
-    let fraction = f64::from(u32::from_be_bytes([seed[0], seed[1], seed[2], seed[3]]))
-        / (f64::from(u32::MAX) + 1.0);
-    let jitter = (remaining * 0.05).min(30_000.0) * fraction;
-    now.min(expires)
-        .saturating_add((remaining - lead - jitter).max(0.0) as u64)
 }
 
 fn bind_packaged_program(binding: &mut NativeCommandControlBindingV1) {
