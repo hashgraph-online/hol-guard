@@ -10,6 +10,16 @@ use std::path::PathBuf;
 const KEY: [u8; 32] = [7; 32];
 
 fn private_file(path: &Path, bytes: &[u8]) {
+    #[cfg(windows)]
+    {
+        use std::io::Write;
+
+        let state_base = path.parent().unwrap();
+        let private_root = crate::resident_state::private_root_for_state_base(state_base).unwrap();
+        let mut file = crate::resident_state::private_file(path, false, &private_root).unwrap();
+        file.write_all(bytes).unwrap();
+    }
+    #[cfg(not(windows))]
     fs::write(path, bytes).unwrap();
     #[cfg(unix)]
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
