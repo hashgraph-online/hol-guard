@@ -345,18 +345,29 @@ def test_browser_web_category_is_a_v2_listing_category() -> None:
         validate_listing(v1)
 
 
-def test_category_labels_are_total_for_supported_ids() -> None:
-    for extension_id in [
-        "command.git",
-        "command.cloud.aws",
-        "command.database.postgresql",
-        "command.remote.essh",
-        "command.email",
-        "command.package.node",
-        "mcp.filesystem",
-        "command.unknown",
-    ]:
-        assert category_for_extension(extension_id) in CATEGORY_LABELS
+@pytest.mark.parametrize(
+    ("extension_id", "expected"),
+    [
+        ("command.git", "core-safety"),
+        ("command.api-gateway", "cloud-infrastructure"),
+        ("command.cloud.aws", "cloud-infrastructure"),
+        ("command.database.postgresql", "data-resilience"),
+        ("command.github", "delivery-remote"),
+        ("command.remote.essh", "delivery-remote"),
+        ("command.email", "managed-services"),
+        ("command.messaging.fixture", "managed-services"),
+        ("command.package.node", "package-supply-chain"),
+        ("command.tui-runner", "specialized-tools"),
+        ("mcp.filesystem", "specialized-tools"),
+        ("command.git.extra", "other"),
+        ("command.cloud", "other"),
+        ("Command.Git", "other"),
+        ("command.unknown", "other"),
+    ],
+)
+def test_shared_listing_categories_preserve_exact_and_prefix_rules(extension_id: str, expected: str) -> None:
+    assert category_for_extension(extension_id) == expected
+    assert CATEGORY_LABELS[expected]
 
 
 def test_validation_does_not_access_network(monkeypatch: pytest.MonkeyPatch) -> None:

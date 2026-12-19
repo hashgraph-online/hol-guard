@@ -1,5 +1,6 @@
 //! Private prototype; offline display metadata only.
 use regex::Regex;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::fmt::Write;
 use std::sync::LazyLock;
@@ -78,10 +79,33 @@ const PROFILE: &str = "listing_profile";
 const CONTRIBUTORS: &str = "listing_contributors";
 const REFERENCES: &str = "listing_references";
 const SIZE: &str = "listing_limit";
-const LIMITS: [&str; 2] = [
-    "Coverage is limited to the reviewed operations and the surrounding Guard policy.",
-    "A maintainer profile is not a security certification or an official upstream endorsement.",
-];
+#[derive(Deserialize)]
+struct CategoryRule {
+    category: String,
+    exact: Vec<String>,
+    prefix: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct ListingTemplate {
+    mcp_category: String,
+    default_category: String,
+    tagline_limit: usize,
+    icon_url: String,
+    limitations: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct ListingMetadata {
+    category_rules: Vec<CategoryRule>,
+    default_category: String,
+    template: ListingTemplate,
+}
+
+static METADATA: LazyLock<ListingMetadata> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("listing_schemas/listing-metadata.v1.json"))
+        .expect("valid built-in listing metadata")
+});
 
 fn listing_diagnostic(reason: &str) -> Option<(&'static str, &'static str)> {
     Some(match reason {
@@ -335,15 +359,16 @@ pub fn validate(v: &Value, expected_id: Option<&str>) -> Result<(), &'static str
     Ok(())
 }
 pub fn template(id: &str, kind: &str, name: &str, homepage: &str) -> Result<String, &'static str> {
+    let defaults = &METADATA.template;
     let tagline: String = format!("Reviewed operation coverage for {name}.")
         .chars()
-        .take(140)
+        .take(defaults.tagline_limit)
         .collect();
     let mut row = json!({
         "schemaVersion": V3, "extensionId": id, "tagline":tagline.trim_end_matches(space),
-        "category": if kind=="mcp" { "specialized-tools" } else { "other" },
-        "limitations":LIMITS, "summary":format!("Reviewed operation coverage for {name} through the native Guard contract."),
-        "icon":{"url":"https://example.com/icon.svg","alt":format!("{name} icon")},
+        "category": if kind == "mcp" { &defaults.mcp_category } else { &defaults.default_category },
+        "limitations":defaults.limitations, "summary":format!("Reviewed operation coverage for {name} through the native Guard contract."),
+        "icon":{"url":defaults.icon_url,"alt":format!("{name} icon")},
         "contributors":[], "originalContributions":[], "upstream":null
     });
     if public_https(homepage).is_ok() {
@@ -357,68 +382,12 @@ pub fn template(id: &str, kind: &str, name: &str, homepage: &str) -> Result<Stri
 mod tests;
 
 pub fn category(id: &str) -> &'static str {
-    if matches!(
-        id,
-        "command.container-runtime"
-            | "command.data-protection"
-            | "command.encoded-execution"
-            | "command.filesystem"
-            | "command.git"
-            | "command.guard-self-protection"
-            | "command.kubernetes-secrets"
-            | "command.shell-mutations"
-            | "command.system"
-            | "command.windows"
-    ) {
-        return "core-safety";
+    for rule in &METADATA.category_rules {
+        if rule.exact.iter().any(|exact| exact == id)
+            || rule.prefix.iter().any(|prefix| id.starts_with(prefix.as_str()))
+        {
+            return &rule.category;
+        }
     }
-    if matches!(
-        id,
-        "command.api-gateway"
-            | "command.cdn"
-            | "command.infrastructure-as-code"
-            | "command.kubernetes-operations"
-            | "command.load-balancer"
-    ) || ["command.cloud.", "command.dns."]
-        .iter()
-        .any(|prefix| id.starts_with(prefix))
-    {
-        return "cloud-infrastructure";
-    }
-    if ["command.backup.", "command.database.", "command.storage."]
-        .iter()
-        .any(|prefix| id.starts_with(prefix))
-    {
-        return "data-resilience";
-    }
-    if id == "command.github"
-        || ["command.cicd.", "command.platform.", "command.remote."]
-            .iter()
-            .any(|prefix| id.starts_with(prefix))
-    {
-        return "delivery-remote";
-    }
-    if matches!(
-        id,
-        "command.email" | "command.feature-flags" | "command.monitoring" | "command.payment"
-    ) || ["command.messaging.", "command.search."]
-        .iter()
-        .any(|prefix| id.starts_with(prefix))
-    {
-        return "managed-services";
-    }
-    if ["command.package."]
-        .iter()
-        .any(|prefix| id.starts_with(prefix))
-    {
-        return "package-supply-chain";
-    }
-    if matches!(id, "command.skill-sunset" | "command.tui-runner")
-        || ["command.mcp-", "mcp."]
-            .iter()
-            .any(|prefix| id.starts_with(prefix))
-    {
-        return "specialized-tools";
-    }
-    "other"
+    &METADATA.default_category
 }
