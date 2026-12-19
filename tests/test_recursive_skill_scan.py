@@ -39,7 +39,9 @@ def test_default_skill_directory_is_reviewed(tmp_path, fields):
         "skills/groups/weather/SKILL.md"
     ]
     assert _skill_files(plugin, data) == (skill,)
-    assert any(not case.passed for case in _check_skills(plugin))
+    failures = {case.classification for case in _check_skills(plugin) if not case.passed}
+    assert "frontmatter" in failures
+    assert ("schema" in failures) == bool(fields)
 
 
 def test_linked_default_skill_directory_is_incomplete(tmp_path):

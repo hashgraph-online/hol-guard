@@ -485,13 +485,11 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
                 "optional",
             )
         ]
-    skills_root = manifest.get("skills")
-    if not isinstance(skills_root, str) or not skills_root:
-        skills_root = codex_skill_path(plugin_dir, skills_root)
-    if not skills_root:
-        return [VerificationCase("skills", "skills optional", True, "No skills field declared", "optional")]
-    if not safe_manifest_path(plugin_dir, skills_root):
-        return [
+    declared = manifest.get("skills")
+    skills_root = codex_skill_path(plugin_dir, declared)
+    cases: list[VerificationCase] = []
+    if "skills" in manifest and (not isinstance(declared, str) or not safe_manifest_path(plugin_dir, declared)):
+        cases.append(
             VerificationCase(
                 "skills",
                 "skills directory",
@@ -499,9 +497,15 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
                 'Skills path must start with "./", name a directory inside the plugin, and contain no ".."',
                 "schema",
             )
-        ]
+        )
+    if not skills_root:
+        return cases or [VerificationCase("skills", "skills optional", True, "No skills field declared", "optional")]
+    if not safe_manifest_path(plugin_dir, skills_root):
+        return cases or [VerificationCase("skills", "skills directory", False, "Unsafe skills directory", "schema")]
+    return cases + _check_skill_directory(plugin_dir, plugin_dir / skills_root)
 
-    skills_dir = plugin_dir / skills_root
+
+def _check_skill_directory(plugin_dir: Path, skills_dir: Path) -> list[VerificationCase]:
     if skills_dir.is_symlink():
         return [VerificationCase("skills", "skills directory", False, "Linked skills directory", "schema")]
     if not skills_dir.exists():
