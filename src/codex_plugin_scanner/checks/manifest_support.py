@@ -71,8 +71,11 @@ def codex_ignores_manifest_path(value: str) -> bool:
 def codex_skill_path(plugin_dir: Path, declared: object) -> str | None:
     """Review the host fallback when a declaration is absent or ignored."""
     path = declared if isinstance(declared, str) and declared.strip() else None
-    if (not path or codex_ignores_manifest_path(path)) and path_entry_exists(plugin_dir / "skills"):
-        return "./skills"
+    if not path or codex_ignores_manifest_path(path):
+        if path_entry_exists(plugin_dir / "skills"):
+            return "./skills"
+        if not path or is_safe_relative_path(plugin_dir, path):
+            return None
     return path
 
 

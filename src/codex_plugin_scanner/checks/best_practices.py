@@ -7,7 +7,7 @@ from pathlib import Path
 from ..manifest_report import report_name
 from ..models import CheckResult, Finding, Severity
 from ..path_support import is_safe_relative_path
-from ..skill_frontmatter import read_skill_metadata, skill_field_issue
+from ..skill_frontmatter import read_skill_metadata, resolve_skill_files, skill_field_issue
 from .manifest import load_manifest
 from .manifest_support import codex_ignores_manifest_path, codex_skill_path
 
@@ -137,7 +137,7 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
     if manifest is None:
         standalone = plugin_dir / "SKILL.md"
         if standalone.is_file() and not standalone.is_symlink():
-            skill_files = [standalone]
+            skill_files = (standalone,)
         else:
             return CheckResult(
                 name="SKILL.md frontmatter",
@@ -177,7 +177,16 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
                 message="Skills directory not found, skipping check",
                 applicable=False,
             )
-        skill_files = sorted(skills_root.glob("**/SKILL.md"))
+        skill_files, unsafe = resolve_skill_files(plugin_dir, skills_root)
+        if unsafe:
+            return CheckResult(
+                name="SKILL.md frontmatter",
+                passed=False,
+                completed=False,
+                points=0,
+                max_points=3,
+                message="Linked or unsafe entries prevented complete skill verification",
+            )
         if not skill_files:
             return CheckResult(
                 name="SKILL.md frontmatter",

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.checks.best_practices import check_skill_frontmatter
 from codex_plugin_scanner.checks.skill_security import _availability_check
 from codex_plugin_scanner.integrations import cisco_skill_scanner as adapter
 from codex_plugin_scanner.integrations.cisco_skill_tree import skill_directories, verify_skill_directories
@@ -42,6 +43,30 @@ def test_default_skill_directory_is_reviewed(tmp_path, fields):
     failures = {case.classification for case in _check_skills(plugin) if not case.passed}
     assert "frontmatter" in failures
     assert ("schema" in failures) == bool(fields)
+
+
+@pytest.mark.parametrize("fields", [{}, {"skills": "./skills"}])
+def test_linked_child_is_incomplete(tmp_path, fields):
+    plugin = tmp_path / "plugin"
+    manifest = plugin / ".codex-plugin/plugin.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({"name": "weather", **fields}), encoding="utf-8")
+    write_skill(tmp_path / "outside")
+    symlink_or_skip(plugin / "skills/weather", tmp_path / "outside")
+    assert not check_skill_frontmatter(plugin).completed
+    assert any(f.rule_id == "CISCO-SCANNER-UNAVAILABLE" for f in scan_plugin(plugin).findings)
+    assert any(not case.passed for case in _check_skills(plugin))
+
+
+def test_ignored_directory_is_not_scored_as_loaded(tmp_path):
+    data = {"name": "weather", "skills": "ignored"}
+    manifest = tmp_path / ".codex-plugin/plugin.json"
+    manifest.parent.mkdir()
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    write_skill(tmp_path / "ignored")
+    assert not _skill_files(tmp_path, data)
+    assert not check_skill_frontmatter(tmp_path).applicable
+    assert any(case.classification == "schema" for case in _check_skills(tmp_path))
 
 
 def test_linked_default_skill_directory_is_incomplete(tmp_path):

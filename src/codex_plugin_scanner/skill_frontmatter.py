@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Hashable
 from pathlib import Path
@@ -84,8 +85,14 @@ def resolve_skill_files(root: Path, skills_dir: Path) -> tuple[tuple[Path, ...],
     if not resolves_within_root(root, skills_dir, require_exists=True):
         return (), True
     safe_files: list[Path] = []
-    unsafe_entries_detected = False
+    # Recursive glob skips linked directories, including trees with no regular manifests.
+    unsafe_entries_detected = any(
+        (Path(parent) / name).is_symlink() for parent, directories, _ in os.walk(skills_dir) for name in directories
+    )
     for skill_path in sorted(skills_dir.glob("**/SKILL.md")):
+        if skill_path.is_symlink():
+            unsafe_entries_detected = True
+            continue
         if not skill_path.is_file():
             continue
         if resolves_within_root(root, skill_path, require_exists=True):
