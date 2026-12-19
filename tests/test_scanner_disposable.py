@@ -1,6 +1,7 @@
 """Exercise the host adapter with a synthetic stdio server, never an external service."""
 
 import asyncio
+import hashlib
 import json
 import os
 import shutil
@@ -281,7 +282,7 @@ def test_disposable_server(tmp_path, monkeypatch, body, expected):
 
 
 @pytest.mark.parametrize(
-    "fault", ["same", "changed", "revision", "volume", "mount", "network", "preflight", "validator"]
+    "fault", ["same", "changed", "revision", "volume", "mount", "network", "pid", "preflight", "validator"]
 )
 def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
     root = tmp_path / "scan"
@@ -306,10 +307,12 @@ def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
         if args[0] == "container":
             assert args[-1] == "a" * 64
             if fault == "mount":
-                return b"none false true private 1"
+                return b'none false true private 1 ""'
             if fault == "network":
-                return b"bridge false true private 0"
-            return b"none false true private 0"
+                return b'bridge false true private 0 ""'
+            if fault == "pid":
+                return b'none false true private 0 "host"'
+            return b'none false true private 0 ""'
         if args[0] == "exec" and fault != "validator":
             raise RuntimeError("private error")
         if args[0] == "rm":
@@ -345,6 +348,7 @@ def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
         "volume": ["image"],
         "mount": ["image", "create", "container", "rm"],
         "network": ["image", "create", "container", "rm"],
+        "pid": ["image", "create", "container", "rm"],
     }
     assert commands == expected.get(fault, [])
     output = capsys.readouterr()
@@ -355,9 +359,8 @@ def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
         "volume": "image",
         "mount": "isolation",
         "network": "isolation",
-        "preflight": "preflight",
-        "validator": "validator",
-    }.get(fault, "source")
+        "pid": "isolation",
+    }.get(fault, fault if fault in {"preflight", "validator"} else "source")
 
 
 @pytest.mark.skipif(not _IMAGE, reason="requires an explicitly pinned local image")
@@ -409,6 +412,13 @@ def test_local_release_command(tmp_path, capsys, write, code, drift):
     assert set(measured) == {"stdoutBytes", "stderrBytes", "exitCode"}
     assert measured["stderrBytes"] == 7 and measured["exitCode"] == 0
     assert 64 < measured["stdoutBytes"] < 1024
+    if write is None:
+        assert "evidenceSha256" not in result and "writeObservation" not in result
+    else:
+        digest = result.pop("evidenceSha256")
+        assert digest == hashlib.sha256(json.dumps(result, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        assert result["writeObservation"]["sourceRevision"] == revision
+        assert result["probe"]["image"] == _IMAGE
     expected = {True: "matched", False: "undeclared", None: "unknown"}
     assert result["comparison"]["effects"]["writes"] == expected[write]
 

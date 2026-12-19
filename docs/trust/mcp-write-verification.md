@@ -128,8 +128,8 @@ dedicated test host with a trusted local Docker daemon. Never run a copy of
 the checker from the server under test. Keep access to Docker away from the
 server, and supply the image and commit pins independently of its manifest.
 
-Keep `scanner_disposable.py` and `scanner_discovery.py` together in the
-trusted scripts directory outside both snapshots. The host needs two
+Keep `scanner_disposable.py`, `scanner_discovery.py` and `scanner_observer.py`
+together in the trusted scripts directory outside both snapshots. The host needs two
 separate, complete snapshots with the same Git contents
 and the raw commit body outside both directories. Use the same text and path
 restrictions as the release scan. The check supports one server with
@@ -183,12 +183,36 @@ separate process checks for surviving tasks, unexpected entries and changes
 to the script. It reads at most 64 bytes from a single regular file. The
 host compares those bytes with the challenge. No host directory is mounted.
 
-Exit 0 means the inventory names, call and write matched explicit declarations. Exit 1 means
-review the observed mismatch, false success or tool error. Exit 2 means
-insufficient evidence, including unsupported commands or missing declarations.
-The JSON result omits the request, answer, local paths and server diagnostics.
-It cannot establish what the server read, attempted to contact, or removed
-before exit. Never treat it as evidence of overall safety.
+A separate unprivileged process starts a Linux inotify watch before the
+server starts. It watches the scratch directory through shutdown. It also
+measures changes in loopback byte counters. The local `observations` record
+contains no names, packet contents or addresses. A created and deleted
+scratch entry can trigger review even if the final directory looks normal.
+Inotify can combine events, so the count is not a count of system calls.
+A missing watch, lost events or more than 2,048 events makes the check
+unavailable. The optional `peakTasks` is a cgroup high-water mark including
+the timer, observer, server and startup overhead. It is null when the
+kernel lacks the counter. In a private process namespace, the observer
+also samples the number of distinct processes under the server user
+every 20 milliseconds. More than one warrants review. A short-lived
+child may be missed, and the count cannot identify programs. Process
+identifiers and command lines stay out of the report.
+
+With a fresh write receipt, the report includes `writeObservation` and
+the probe version, image ID and protocol. To check `evidenceSha256`, remove
+that field and hash the remaining report as ASCII JSON with sorted keys,
+compact separators and non-ASCII characters escaped. The digest detects
+changes only when compared to a trusted copy. It does not authenticate the
+observer. Keep the result local.
+
+Exit 0 requires matching inventory names, call and write declarations,
+a receipt and no unexpected observed activity. Exit 1 requests review
+for a mismatch, false success, tool error, extra scratch changes or
+loopback traffic or additional processes. Exit 2 means insufficient evidence, including unsupported
+commands or missing declarations. The JSON result omits the request,
+answer, local paths and server diagnostics. This check cannot identify
+file reads, environment reads, network destinations or blocked attempts.
+Never treat it as evidence of overall safety.
 
 The Linux worker requires cgroup v2, a read-only root, no external network,
 no capabilities, no new privileges and an active seccomp filter. Each run
