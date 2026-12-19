@@ -7,7 +7,7 @@ import pytest
 
 from codex_plugin_scanner.guard import codex_hook_file_integrity as files
 from codex_plugin_scanner.guard import codex_hook_launch_runtime as launches
-from codex_plugin_scanner.guard import codex_hook_runtime_trust as trust
+from tests import codex_hook_integrity_fixtures as trust
 from tests.codex_hook_integrity_fixtures import load_authenticated_hook_manifest_path
 
 

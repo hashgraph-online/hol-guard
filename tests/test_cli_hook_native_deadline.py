@@ -51,7 +51,7 @@ def test_hinted_deadline_bounds_blocked_policy_readiness(tmp_path):
     worker.policy_snapshot_publisher = BlockedPublisher()  # type: ignore[assignment]
     started = time.monotonic()
     try:
-        event, deadline, _, _ = native_cli_hook_admission({**_PAYLOAD, "guard_remaining_ms": 1500}, started_at=started)
+        event, deadline, *_ = native_cli_hook_admission({**_PAYLOAD, "guard_remaining_ms": 1500}, started_at=started)
         assert event == "PreToolUse"
         snapshot = worker._native_policy_snapshot(tmp_path / "workspace", deadline=deadline)
     finally:
@@ -62,7 +62,7 @@ def test_hinted_deadline_bounds_blocked_policy_readiness(tmp_path):
 
 def test_non_finite_seconds_leave_the_ms_hint_available():
     started = time.monotonic()
-    event, deadline, _, _ = native_cli_hook_admission(
+    event, deadline, *_ = native_cli_hook_admission(
         {**_PAYLOAD, "guard_remaining_seconds": float("nan"), "guard_remaining_ms": 2000},
         started_at=started,
     )
@@ -72,7 +72,7 @@ def test_non_finite_seconds_leave_the_ms_hint_available():
 
 def test_cli_hook_without_a_hint_reviews_under_the_explicit_maximum():
     before = time.monotonic()
-    event, deadline, _, _ = native_cli_hook_admission(_PAYLOAD, started_at=before)
+    event, deadline, *_ = native_cli_hook_admission(_PAYLOAD, started_at=before)
     # The edge's own default is 0.75 s; a one-shot CLI hook gets the full budget.
     assert event == "PreToolUse"
     assert deadline - before == pytest.approx(9.75)
@@ -100,7 +100,7 @@ def test_cold_cli_lookup_deadline_stays_within_the_harness_budget(monkeypatch, h
     monkeypatch.setattr(native_payload_facts, "runtime_answer", unavailable)
     result = native_cli_hook_admission({**_PAYLOAD, **hints}, started_at=started)
     assert deadlines == [pytest.approx(started + expected_seconds)]
-    assert result == (None, started, None, None)
+    assert result == CliAdmission(None, started, None)
 
 
 @pytest.mark.parametrize("local_projection", [False, True])
@@ -141,11 +141,8 @@ def test_cli_projects_lookup_fields_without_forwarding_the_full_environment(monk
         monkeypatch.setattr(native_payload_facts.time, "monotonic", lambda: 100.0)
         assert current_hook_execution_environment(deadline=100.1) == expected
         return
-    assert native_cli_hook_admission(_PAYLOAD, started_at=100.0, capture_environment=True) == (
-        "PreToolUse",
-        102.0,
-        expected,
-        None,
+    assert native_cli_hook_admission(_PAYLOAD, started_at=100.0, capture_environment=True) == CliAdmission(
+        "PreToolUse", 102.0, expected
     )
 
 
@@ -182,7 +179,7 @@ def test_cli_keeps_legacy_admission_when_combined_environment_request_is_too_lar
 
     monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
     result = native_cli_hook_admission(payload, started_at=100.0, capture_environment=True)
-    assert result == ("PreToolUse", 102.0, None, None)
+    assert result == CliAdmission("PreToolUse", 102.0, None)
 
 
 def test_cli_input_returns_payload_and_admission_together(monkeypatch):
@@ -207,7 +204,7 @@ def test_cli_input_returns_payload_and_admission_together(monkeypatch):
     monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
     assert native_cli_hook_input(raw_text=raw, started_at=start) == (
         json.loads(raw),
-        ("PreToolUse", 100.75, None, None),
+        CliAdmission("PreToolUse", 100.75, None),
     )
 
 
@@ -218,7 +215,7 @@ def test_cli_input_fallback_uses_the_existing_admission_window(monkeypatch, curr
 
     result = native_cli_hook_input(raw_text="{}", started_at=100.0)
 
-    assert result == ({}, ("PreToolUse", current_time, None, None))
+    assert result == ({}, CliAdmission("PreToolUse", current_time, None))
 
 
 def test_a_short_escaped_hint_bounds_cli_input_even_if_the_runtime_is_cold(monkeypatch):
@@ -233,7 +230,7 @@ def test_a_short_escaped_hint_bounds_cli_input_even_if_the_runtime_is_cold(monke
 
     assert native_cli_hook_input(raw_text=raw, started_at=100.0) == (
         {"hook_event_name": "PostToolUse"},
-        (None, 100.3, None, None),
+        CliAdmission(None, 100.3, None),
     )
 
 
@@ -250,7 +247,7 @@ def test_cli_lookup_timeout_retains_the_event_without_a_budget_hint(monkeypatch,
 
     assert native_cli_hook_input(raw_text=raw, started_at=100.0) == (
         {"hook_event_name": event},
-        (None, 110.0, None, None),
+        CliAdmission(None, 110.0, None),
     )
 
 
@@ -330,9 +327,11 @@ def test_cli_workspace_uses_the_admitted_selection_unless_overridden(
 
 
 @pytest.mark.usefixtures("approval_questionnaire_mode")
+@pytest.mark.parametrize("admitted_harness", [None, "cursor"])
 def test_cli_frames_raw_payload_before_harness_normalization(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    admitted_harness: str | None,
 ) -> None:
     raw_payload: dict[str, object] = {
         "event": "beforeShellExecution",
@@ -350,6 +349,7 @@ def test_cli_frames_raw_payload_before_harness_normalization(
     monkeypatch.setattr(commands_hook, "_require_guard_config", lambda _value: config)
 
     def attribute_harness(requested: str) -> str:
+        assert admitted_harness is None
         assert requested == "claude-code"
         return "cursor"
 
@@ -359,7 +359,7 @@ def test_cli_frames_raw_payload_before_harness_normalization(
         seen["admission"] = kwargs["admission"]
         return 17
 
-    admission = CliAdmission("PreToolUse", 105.0, None)
+    admission = CliAdmission("PreToolUse", 105.0, None, resolved_harness=admitted_harness)
     monkeypatch.setattr(commands_hook, "resolve_runtime_hook_harness", attribute_harness)
     monkeypatch.setattr(commands_hook, "native_cli_hook_input", lambda **_kwargs: (raw_payload, admission))
     monkeypatch.setattr(commands_hook, "route_native_hook", route_native)

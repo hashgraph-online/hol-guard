@@ -249,20 +249,6 @@ def isolated_hook_environment(environment: Mapping[str, str] | None = None) -> d
     return dict(_hook_environment(tuple(sorted(source.items()))))
 
 
-def private_hook_runtime_cwd(manifest_path: Path) -> Path:
-    """Return the authenticated manifest's private Guard-owned directory."""
-    answer = native_launcher_call({"op": "private_runtime_cwd", "manifest_path": str(manifest_path)})
-    if answer is None:
-        raise ValueError("managed Codex hook runtime directory is unavailable")
-    message = answer.get("error")
-    if isinstance(message, str):
-        raise ValueError(message)
-    path = answer.get("path")
-    if not isinstance(path, str):
-        raise ValueError("managed Codex hook runtime directory is unavailable")
-    return Path(path)
-
-
 def windows_system_executable_path(filename: str) -> str:
     """Resolve a system executable without trusting PATH or environment variables."""
     if os.name != "nt":
@@ -424,7 +410,6 @@ __all__ = [
     "launcher_popen_options",
     "native_launcher_call",
     "native_launcher_path",
-    "private_hook_runtime_cwd",
     "run_isolated_hook_process",
     "windows_system_executable_path",
 ]

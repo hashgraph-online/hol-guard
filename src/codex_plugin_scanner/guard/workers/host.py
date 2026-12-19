@@ -315,7 +315,6 @@ class WorkerHost:
     def _build_hook_worker(self) -> Any:
         from ..hook_review.hook_worker import HookWorker
         from ..resident_evidence_client import ResidentEvidenceClient
-        from ..resident_evidence_dispatch import ResidentEvidenceDispatch
 
         try:
             # Direct answers are bound only while their evidence has a writer,
@@ -324,7 +323,6 @@ class WorkerHost:
                 store=self.store,
                 home_dir=self.home_dir,
                 activity_writer=ResidentEvidenceClient(store=self.store),
-                evidence_dispatch=ResidentEvidenceDispatch(),
                 wait_for_native_policy=False,
                 start_native_policy=False,
                 daemon_origin=True,
