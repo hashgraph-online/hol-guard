@@ -27,7 +27,9 @@
 mod lex;
 
 use super::super::for_loop_unroll::{ordinary_loop_name, valid_identifier};
-use lex::{filled, plain_name, stages, whole, words, Expansion, READERS, REFUSED_HEADS};
+use lex::{
+    filled, one_quoted_span, plain_name, stages, whole, words, Expansion, READERS, REFUSED_HEADS,
+};
 
 const MAX_COMMAND_BYTES: usize = 8192;
 const MAX_STEPS: usize = 48;
@@ -392,8 +394,8 @@ impl Rewrite {
                 out.push((*word).to_owned());
                 continue;
             }
-            // An unquoted name is split and globbed into other words.
-            let quoted = word.len() > 1 && word.starts_with('"') && word.ends_with('"');
+            // A name outside one double-quoted span is split and globbed.
+            let quoted = one_quoted_span(word);
             if unquoted_redirect(word) || expands(word) && !quoted {
                 return None;
             }

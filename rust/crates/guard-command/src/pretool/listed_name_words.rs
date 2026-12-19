@@ -21,6 +21,11 @@ pub(super) fn substitution_end(bytes: &[u8], at: usize) -> Option<usize> {
     None
 }
 
+/// Whether `word` is one double-quoted span, whose expansions stay one word.
+pub(super) fn one_quoted_span(word: &str) -> bool {
+    word.starts_with('"') && unit_end(word.as_bytes(), 0) == Some(word.len())
+}
+
 /// The index after the quoted text, escape, expansion or plain byte at `at`.
 fn unit_end(bytes: &[u8], at: usize) -> Option<usize> {
     match bytes[at] {
