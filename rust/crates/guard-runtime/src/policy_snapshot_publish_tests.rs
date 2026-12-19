@@ -201,22 +201,21 @@ fn an_accepted_push_returns_the_snapshot_and_resident_generation() {
 fn changed_posture_retires_the_sidecar_generation_before_push() {
     let root = home("posture-retirement");
     let sidecar = runtime_directory(&root).join("harness-postures-v1.json");
-    std::fs::write(
+    let payload = json!({
+        "schema": "guard-harness-postures.v2", "generation": 42,
+        "harness_postures": {"codex": "watch"},
+        "harness_watch_ends_at_us": {"codex": 100},
+        "watch_ends_at_us": null,
+    })
+    .to_string();
+    crate::policy_store::persist_private_bytes(
         &sidecar,
-        json!({
-            "schema": "guard-harness-postures.v2", "generation": 42,
-            "harness_postures": {"codex": "watch"},
-            "harness_watch_ends_at_us": {"codex": 100},
-            "watch_ends_at_us": null,
-        })
-        .to_string(),
+        payload.as_bytes(),
+        16 * 1024,
+        "harness_postures",
+        &root,
     )
     .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(sidecar, std::fs::Permissions::from_mode(0o600)).unwrap();
-    }
     let mut settings = settings(None);
     settings["posture_authority"] = json!({
         "startup_build_budget_ms": 9_000,

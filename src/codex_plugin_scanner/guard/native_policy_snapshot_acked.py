@@ -75,9 +75,9 @@ def _read_acked_binding(store: object, guard_home: Path, verifier_key: bytes) ->
     output = _run_native_process(
         status.identity.path,
         ("policy-snapshot-acked-binding", "--stdin"),
-        input_text=_canonical_json_bytes_v3({"guard_home": str(guard_home), "verifier_key": list(verifier_key)}).decode(
-            "utf-8"
-        ),
+        input_text=_canonical_json_bytes_v3(
+            {"guard_home": str(guard_home.absolute()), "verifier_key": list(verifier_key)}
+        ).decode("utf-8"),
         timeout_seconds=remaining,
         bounded_input_deadline=deadline,
     )

@@ -395,6 +395,7 @@ def test_acked_snapshot_binding_fails_closed_when_secret_material_load_raises(
 def test_acked_snapshot_binding_uses_the_native_reader_when_advertised(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, binding: dict[str, object] | None
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     runtime = tmp_path / "runtime"
     status = SimpleNamespace(
         available=True,
@@ -403,7 +404,7 @@ def test_acked_snapshot_binding_uses_the_native_reader_when_advertised(
         capabilities=SimpleNamespace(features={"native-policy-snapshot-acked-binding-v1"}),
     )
     store = SimpleNamespace(
-        guard_home=tmp_path,
+        guard_home=Path("guard-home"),
         _policy_integrity_secret_material=lambda **_kwargs: (b"x" * 32, "fixture"),
     )
     monkeypatch.setattr(acked_reader, "native_runtime_status", lambda **_kwargs: status)
@@ -417,7 +418,10 @@ def test_acked_snapshot_binding_uses_the_native_reader_when_advertised(
         assert (
             kwargs["input_text"]
             == _canonical_json_bytes_v3(
-                {"guard_home": str(tmp_path), "verifier_key": list(derive_native_policy_verifier_key(b"x" * 32))}
+                {
+                    "guard_home": str(Path.cwd() / "guard-home"),
+                    "verifier_key": list(derive_native_policy_verifier_key(b"x" * 32)),
+                }
             ).decode()
         )
         return _canonical_json_bytes_v3(binding).decode()
