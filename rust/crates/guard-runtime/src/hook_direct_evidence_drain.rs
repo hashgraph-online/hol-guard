@@ -1,7 +1,9 @@
 //! Native drain and acknowledgment of direct hook evidence.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(test)]
+use std::time::Instant;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
