@@ -29,6 +29,14 @@ use serde_json::Value;
 pub(super) const SAFE_ALTERNATIVE_MODE: &str = "safe-alternative";
 /// The decision source `_queue_approval_center_response` records.
 pub(super) const SAFE_ALTERNATIVE_SOURCE: &str = "policy-safe-alternative";
+/// The binding and the session config leave the blocked-request mode unset,
+/// so the queue route has no answer. Named apart from other unsupported
+/// routes so the relay's notice says which setting is missing.
+pub(super) const ROUTE_MODE_UNBOUND: &str = "mcp_relay_route_mode_unbound";
+/// A safe-alternative block with no approval center to link its inbox row to.
+pub(super) const ROUTE_CENTER_UNBOUND: &str = "mcp_relay_route_center_unbound";
+/// A safe-alternative block with no receipt redaction level to write it with.
+pub(super) const ROUTE_REDACTION_UNBOUND: &str = "mcp_relay_route_redaction_unbound";
 /// The one fact the relay gathers itself, by raising the client's prompt.
 const INLINE_NEED: &str = "inline_approval";
 /// The one forward that also saves the allow it was granted.
@@ -132,6 +140,9 @@ pub(super) fn safe_alternative(
             redaction_level: level.to_owned(),
             center: Some(center.to_owned()),
         }),
+        (None, _, _) => Err(ROUTE_MODE_UNBOUND),
+        (Some(SAFE_ALTERNATIVE_MODE), None, _) => Err(ROUTE_REDACTION_UNBOUND),
+        (Some(SAFE_ALTERNATIVE_MODE), _, None) => Err(ROUTE_CENTER_UNBOUND),
         _ => Err(ROUTE_UNSUPPORTED),
     }
 }
