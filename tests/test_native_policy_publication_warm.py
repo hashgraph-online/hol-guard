@@ -22,12 +22,12 @@ class _Publisher(NativePolicySnapshotPublisherInputs):
 
     def _compiled_effective_policy(
         self, *, settled_only: bool = False, workspaces: frozenset[Path] | None = None
-    ) -> dict[str, object]:
+    ) -> tuple[dict[str, object], str | None]:
         del settled_only
         if self.failure is not None:
             raise self.failure
         self.compiled.append(workspaces)
-        return {"mode": "prompt"}
+        return {"mode": "prompt"}, None
 
 
 @pytest.fixture

@@ -128,7 +128,9 @@ dedicated test host with a trusted local Docker daemon. Never run a copy of
 the checker from the server under test. Keep access to Docker away from the
 server, and supply the image and commit pins independently of its manifest.
 
-The host needs two separate, complete snapshots with the same Git contents
+Keep `scanner_disposable.py` and `scanner_discovery.py` together in the
+trusted scripts directory outside both snapshots. The host needs two
+separate, complete snapshots with the same Git contents
 and the raw commit body outside both directories. Use the same text and path
 restrictions as the release scan. The check supports one server with
 `"command": "python"` and `"args": ["-I", "server.py"]`. Only that sibling
@@ -152,7 +154,20 @@ python -I scripts/scanner_disposable.py \
 ```
 
 The probe negotiates MCP 2025-11-25 over newline-delimited stdio and accepts
-one correlated reply per request. The two replies together may use up to
+one correlated reply per request. Before sending a challenge, it follows
+up to four pages of `tools/list` within five seconds. Missing or duplicate
+tools, incomplete pagination and invalid schemas stop the check at discovery.
+The runner supports a direct `write_file` with plain string `path` and
+`content` properties, no other required fields and no read-only hint.
+It skips contracts that require evaluating patterns or following references.
+
+After cleanup, `discovery` reports the tool count, the order-independent
+`mcp-tools.v1` inventory digest and whether the names matched the manifest.
+An extra or missing advertised tool warrants review even when the write
+succeeds. Advertising a tool provides no evidence that it ran. Tool names,
+descriptions, schemas and pagination cursors stay out of the local report.
+
+All replies together may use up to
 65,536 bytes including line endings. The separate diagnostic stream has
 the same limit. After successful shutdown, readback and cleanup, the
 local command reports `process.stdoutBytes` for the replies,
@@ -168,7 +183,7 @@ separate process checks for surviving tasks, unexpected entries and changes
 to the script. It reads at most 64 bytes from a single regular file. The
 host compares those bytes with the challenge. No host directory is mounted.
 
-Exit 0 means both call and write matched explicit declarations. Exit 1 means
+Exit 0 means the inventory names, call and write matched explicit declarations. Exit 1 means
 review the observed mismatch, false success or tool error. Exit 2 means
 insufficient evidence, including unsupported commands or missing declarations.
 The JSON result omits the request, answer, local paths and server diagnostics.

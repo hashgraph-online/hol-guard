@@ -262,6 +262,9 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # Encodes one MDM request and decodes the runtime's JSON object answer;
         # the runtime command owns every check and verdict.
         "src/codex_plugin_scanner/guard/mdm/runtime_request.py",
+        # Converts the canonical ACK binding request to native subprocess text.
+        # Rust authenticates and projects the persisted binding.
+        "src/codex_plugin_scanner/guard/native_policy_snapshot_acked.py",
     }
 )
 _ASYNC_POLICY_PATHS: Final = frozenset(

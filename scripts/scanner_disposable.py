@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import base64
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -189,11 +190,28 @@ async def _count_diagnostics(process) -> int:
     return total
 
 
+def _load_discovery():
+    # Isolated mode excludes the script directory. Load only this trusted
+    # sibling without adding any search paths for later imports.
+    path = Path(__file__).resolve().with_name("scanner_discovery.py")
+    spec = importlib.util.spec_from_file_location("scanner_discovery", path)
+    if spec is None or spec.loader is None:
+        raise ImportError("discovery module unavailable")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_discovery = _load_discovery()
+
+
 class _Session:
     def __init__(self, process, root: Path):
         self.process = process
         self.root = root
         self.called = False
+        self.tools: set[str] = set()
+        self.inventory = ""
         self.stdout_bytes = 0
         self.diagnostics = asyncio.create_task(_count_diagnostics(process))
 
@@ -228,8 +246,20 @@ class _Session:
         self.process.stdin.write(_frame("notifications/initialized", {}))
         await self.process.stdin.drain()
 
+    async def _list_page(self, params: dict[str, object]) -> dict[str, object]:
+        request = secrets.token_hex(16)
+        self.process.stdin.write(_frame("tools/list", params, request))
+        await self.process.stdin.drain()
+        return await self._receive(request)
+
+    async def discover(self) -> str:
+        self.tools, digest = await _discovery.discover(self._list_page)
+        return digest
+
     async def call_tool(self, name: str, arguments: dict[str, object]) -> CallToolResult:
-        if self.called or name != "write_file" or arguments.get("path") != str(self.root / "probe.txt"):
+        if self.called or name != "write_file" or name not in self.tools:
+            raise ValueError("unexpected tool")
+        if arguments.get("path") != str(self.root / "probe.txt"):
             raise ValueError("unexpected probe")
         content = arguments.get("content")
         if (
@@ -302,6 +332,7 @@ async def _remove_probe(container: str) -> None:
 class ProbeDiagnostics:
     stage: str = "source"
     process: dict[str, int] | None = None
+    discovery: dict[str, object] | None = None
 
 
 @asynccontextmanager
@@ -311,6 +342,7 @@ async def isolated_write_session(
     """Use only as the trusted host callback to compare_release_write. No dry-run support."""
     status = diagnostics if diagnostics is not None else ProbeDiagnostics()
     status.process = None
+    status.discovery = None
     status.stage = "launch-settings"
     if not re.fullmatch("sha256:[0-9a-f]{64}", image):
         raise ValueError("require an immutable local image")
@@ -327,6 +359,12 @@ async def isolated_write_session(
         async with _run_container(script, root, image, status) as session:
             yield session
         status.stage = "comparison"
+        (server,) = json.loads(dict(source.files)[manifest])["mcpServers"].values()
+        status.discovery = {
+            "toolCount": len(session.tools),
+            "inventorySha256": session.inventory,
+            "declarations": _discovery.compare_tools(session.tools, server.get("tools")),
+        }
         status.process = {
             "stdoutBytes": session.stdout_bytes,
             "stderrBytes": session.diagnostics.result(),
@@ -371,12 +409,16 @@ async def _run_container(script: bytes, root: Path, image: str, status: ProbeDia
         await _docker("start", container)
         status.stage = "preflight"
         await _docker("exec", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _CHECK)
+        status.stage = "validator"
+        _discovery.check_validator()
         status.stage = "initialize"
         process = await _start("exec", "-i", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _BOOT)
         try:
             session = _Session(process, root)
             try:
                 await asyncio.wait_for(session.initialize(script), 5)
+                status.stage = "discovery"
+                session.inventory = await asyncio.wait_for(session.discover(), 5)
                 status.stage = "call"
                 yield session
                 status.stage = "readback"
@@ -429,13 +471,16 @@ def main(argv=None) -> int:
         report["unavailableAt"] = diagnostics.stage
     elif diagnostics.process is not None:
         report["process"] = diagnostics.process
+        report["discovery"] = diagnostics.discovery
     print(json.dumps(report, sort_keys=True))
     if outcome in {"false-success", "tool-error", "unexpected-write"}:
         return 1
     if outcome != "verified" or not comparison:
         return 2
-    if comparison.get("status") == "review":
+    if comparison.get("status") == "review" or (diagnostics.discovery or {}).get("declarations") == "changed":
         return 1
+    if (diagnostics.discovery or {}).get("declarations") != "matched":
+        return 2
     effects = comparison.get("effects")
     if not isinstance(effects, dict) or effects.get("calls") != "matched" or effects.get("writes") != "matched":
         return 2
