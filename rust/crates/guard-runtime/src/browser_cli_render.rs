@@ -126,3 +126,37 @@ pub(super) fn why(answer: &Map<String, Value>) -> String {
     }
     text
 }
+
+/// `browser explain --card`: the approval card the call would get, as plain text (BPN-T053).
+pub(super) fn card(answer: &Map<String, Value>) -> String {
+    let Some(Value::Object(card)) = answer.get("card") else {
+        return format!(
+            "No card: Guard does not classify this call ({}).\n\n{}",
+            show(answer.get("unclassified")),
+            explained(answer)
+        );
+    };
+    let site = object(card.get("site"));
+    let mut text = format!("{}\n", show(card.get("headline")));
+    let origin = site.get("origin").and_then(Value::as_str).unwrap_or("none");
+    text.push_str(&format!("  Site: {origin}\n"));
+    text.push_str(&format!("  Browser: {}\n", show(card.get("profile_line"))));
+    if let Some(chips) = listed(card.get("risk_chips")) {
+        text.push_str(&format!("  Can reach: {chips}\n"));
+    }
+    if let Some(line) = card.get("if_you_allow").and_then(Value::as_str) {
+        text.push_str(&format!("{line}\n"));
+    }
+    let always = card
+        .get("always_allow_label")
+        .and_then(Value::as_str)
+        .unwrap_or("Always allow this step");
+    text.push_str(&format!("Choices: Allow once | {always} | Don't allow\n"));
+    let decision = object(answer.get("decision"));
+    text.push_str(&format!(
+        "Default decision: {} ({})\n",
+        show(decision.get("action")),
+        show(decision.get("summaryCode"))
+    ));
+    text
+}

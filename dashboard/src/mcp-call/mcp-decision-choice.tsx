@@ -30,6 +30,8 @@ type McpDecisionChoiceProps = {
   onRememberExactActionChange: (checked: boolean) => void;
   /** The broader and blocking choices, kept one click away. */
   moreChoices: ReactNode;
+  /** A browser review's scoped Always allow label, such as "Always allow delete steps on app.example.test". */
+  alwaysAllowLabel?: string | null;
 };
 
 /** Once or always, in two plain cards. Wider scopes and blocking rules sit under "More choices". */
@@ -57,8 +59,12 @@ export function McpDecisionChoice(props: McpDecisionChoiceProps) {
         />
         <ChoiceCard
           checked={exact && props.rememberExactAction}
-          title="Always allow this call"
-          body="Lets the agent make exactly this call whenever it asks. A different call still asks you first."
+          title={props.alwaysAllowLabel ?? "Always allow this call"}
+          body={
+            props.alwaysAllowLabel
+              ? "Guard remembers this answer for this kind of step on this site. Other steps and other sites still ask you first."
+              : "Lets the agent make exactly this call whenever it asks. A different call still asks you first."
+          }
           onChoose={chooseAlways}
         />
       </div>
@@ -83,7 +89,7 @@ function ChoiceCard(props: { checked: boolean; title: string; body: string; onCh
         props.checked ? "border-brand-blue bg-brand-blue/[0.06] ring-1 ring-brand-blue/20" : "border-slate-200/70 bg-white hover:bg-slate-50"
       }`}
     >
-      <p className="text-sm font-semibold text-brand-dark">{props.title}</p>
+      <p className="text-sm font-semibold text-brand-dark break-words">{props.title}</p>
       <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{props.body}</p>
     </button>
   );
