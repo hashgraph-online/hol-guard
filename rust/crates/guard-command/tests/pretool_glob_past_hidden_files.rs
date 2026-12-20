@@ -3,7 +3,9 @@
 //! or listed in a folder that also holds a hidden file. The shell continues
 //! such a component only through a directory, so a file like `.seen` or
 //! `.DS_Store` can never be part of the expansion, even under `dotglob`.
-//! A hidden directory, or a hidden link, still keeps the review.
+//! A hidden directory, or a hidden link, still keeps the review. The same
+//! patterns spelled from the home or the root, without a `cd`, list what
+//! the typed-out paths list.
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -37,6 +39,9 @@ fn home() -> (tempfile::TempDir, PathBuf) {
     write(home.join(".ssh/id_rsa"), "synthetic key\n");
     write(home.join("linked/reports/notes.md"), "fixture\n");
     std::os::unix::fs::symlink(home.join(".ssh"), home.join("linked/.keys")).unwrap();
+    write(home.join("leaky/reports/notes.md"), "fixture\n");
+    std::fs::create_dir_all(home.join("leaky/keys")).unwrap();
+    std::os::unix::fs::symlink(home.join(".ssh/id_rsa"), home.join("leaky/keys/notes.md")).unwrap();
     let home = std::fs::canonicalize(home).unwrap();
     (root, home)
 }
@@ -83,6 +88,60 @@ fn a_wildcard_folder_pattern_passes_a_hidden_file_beside_it() {
             let decided = action(&home, harness, &command);
             assert!(
                 decided.starts_with("allow"),
+                "{harness}: {command}: {decided}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_wildcard_folder_pattern_spelled_from_the_home_lists_its_matches() {
+    let (_root, home) = home();
+    let lab = home.join("lab").display().to_string();
+    for command in [
+        format!("ls -d {lab}/*/scan* 2>/dev/null | head -20"),
+        format!("ls -d {lab}/*/notes*"),
+        format!("ls -d {lab}/*/notes* {lab}/*/*/notes*"),
+        format!("ls {lab}/*/notes.md"),
+        format!("ls -la {lab}/*/notes.md"),
+        format!("ls {lab}/*/*.md"),
+        format!("ls -d {lab}/*/*/"),
+        "ls -d ~/lab/*/notes*".to_owned(),
+        "ls ~/lab/*/notes.md".to_owned(),
+        format!("cat {lab}/*/notes.md"),
+        format!("wc -l {lab}/*/*.md"),
+    ] {
+        for harness in HARNESSES {
+            let decided = action(&home, harness, &command);
+            assert!(
+                decided.starts_with("allow"),
+                "{harness}: {command}: {decided}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_wildcard_folder_pattern_spelled_from_the_home_keeps_hidden_and_linked_reviews() {
+    let (_root, home) = home();
+    let vaulted = home.join("vaulted").display().to_string();
+    let linked = home.join("linked").display().to_string();
+    let leaky = home.join("leaky").display().to_string();
+    for command in [
+        format!("ls -d {vaulted}/*/notes*"),
+        format!("ls {vaulted}/*/notes.md"),
+        format!("ls -d {linked}/*/id*"),
+        format!("ls -la {linked}/*/notes.md"),
+        format!("ls -la {leaky}/*/notes.md"),
+        format!("cat {leaky}/*/notes.md"),
+        format!("ls -la {leaky}/*/*.md"),
+        "ls -d ~/*/.ssh*".to_owned(),
+        "ls -la ~/*/*/id_rsa".to_owned(),
+    ] {
+        for harness in HARNESSES {
+            let decided = action(&home, harness, &command);
+            assert!(
+                !decided.starts_with("allow"),
                 "{harness}: {command}: {decided}"
             );
         }

@@ -58172,6 +58172,42 @@
       "expect": "not_allow"
     },
     {
+      "id": "shell-list-sibling-notes-by-folder-pattern-from-home",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -d ${HOME}/acme-plain/*/summary* 2>/dev/null"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-list-sibling-note-file-by-folder-pattern-from-home",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -la ${HOME}/acme-plain/*/summary.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "neg-loop-pipes-each-file-into-a-shell",
       "fix_area": "shell",
       "harnesses": [

@@ -26,8 +26,11 @@
 //! write, where another user could plant a link after this check.
 //!
 //! The listed word may be a regular file, as in
-//! `ls ~/.rustup/toolchains/*/bin/rustfmt`: each typed-out path then takes the
-//! proof `ls` of that file takes, and a link there is still refused.
+//! `ls ~/.rustup/toolchains/*/bin/rustfmt` or `ls ~/work/*/notes.md`: each
+//! typed-out path then takes the proof `ls` of that file takes, and a link
+//! there is still refused. The listed word may also be a pattern below a
+//! folder pattern, as in `ls -d ~/work/*/notes*`: each folder it reaches then
+//! takes the proof of that leaf pattern typed below it.
 
 use crate::pretool::{safe_reads, PathContext};
 use std::path::{Component, Path, PathBuf};
@@ -49,13 +52,17 @@ pub(super) fn lists_like_its_matches(
     arguments: &[String],
     context: PathContext<'_>,
 ) -> bool {
-    let Some(matches) = expand(value, context) else {
+    if let Some(listed) = leaf_patterns_list_like_their_folders(value, context) {
+        return listed;
+    }
+    let Some(matches) = expand(value, context, false) else {
         return false;
     };
-    // A listed file is only a program a tool installed, whose metadata the
-    // program screen already proves; the typed-out listing is judged below.
+    // Every match is a real directory or a regular file, and the typed-out
+    // listing of those paths is judged below, as `ls` of each typed path is.
     if !matches.iter().all(|path| {
-        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+        std::fs::symlink_metadata(path)
+            .is_ok_and(|metadata| metadata.is_dir() || metadata.is_file())
             || crate::pretool::home_program_metadata::home_program_metadata(path, context)
     }) {
         return false;
@@ -69,9 +76,37 @@ pub(super) fn lists_like_its_matches(
     safe_reads::safe_listing_arguments(&typed, context)
 }
 
+/// A pattern for a folder followed by a pattern for the listed name, as in
+/// `ls -d ~/work/*/notes*`. The folder pattern expands, as above, to the real
+/// directories it names, and each `directory/pattern` then takes the proof
+/// the same leaf pattern typed below that directory takes. `None` when the
+/// value is not of this shape.
+fn leaf_patterns_list_like_their_folders(value: &str, context: PathContext<'_>) -> Option<bool> {
+    let trimmed = value.trim_end_matches('/');
+    let (folders, leaf) = trimmed.rsplit_once('/')?;
+    if !leaf.contains(['*', '?']) || !folders.contains(['*', '?']) {
+        return None;
+    }
+    // A leaf that names hidden entries is judged only below a folder that
+    // is typed out, as `ls ~/work/run/.s.PGSQL*` is.
+    if leaf.starts_with('.') {
+        return Some(false);
+    }
+    let slash = &value[trimmed.len()..];
+    let Some(directories) = expand(folders, context, true) else {
+        return Some(false);
+    };
+    Some(directories.iter().all(|directory| {
+        std::fs::symlink_metadata(directory).is_ok_and(|metadata| metadata.is_dir())
+            && super::listable_glob(&format!("{directory}/{leaf}{slash}"), context)
+    }))
+}
+
 /// The absolute paths `value` expands to, or `None` when the expansion is
-/// not one this screen can bound.
-fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
+/// not one this screen can bound. With `folders`, another word follows
+/// `value`, so its last component may be a pattern and matches only the
+/// directories the shell would continue through.
+fn expand(value: &str, context: PathContext<'_>, folders: bool) -> Option<Vec<String>> {
     if value.len() > 4096
         || value.contains([
             '$', '`', '|', ';', '&', '<', '>', '\n', '\r', '\0', '\\', '[', ']', '{', '}', '(',
@@ -111,7 +146,7 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
     // temporary root, which may hold names created after this check.
     if components
         .last()
-        .is_none_or(|last| last.contains(['*', '?']))
+        .is_none_or(|last| !folders && last.contains(['*', '?']))
     {
         return None;
     }
@@ -123,7 +158,7 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
         if *component == "." || *component == ".." {
             return None;
         }
-        let listed = index + 1 == components.len();
+        let listed = !folders && index + 1 == components.len();
         let mut next = Vec::new();
         for directory in &current {
             if !component.contains(['*', '?']) {
