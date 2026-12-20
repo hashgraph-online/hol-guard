@@ -35,7 +35,7 @@ from pathlib import Path
 
 from .native_policy_snapshot_codec import _strict_json_loads_v3, derive_native_policy_verifier_key
 from .native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS, NativePolicySnapshotError
-from .native_runtime import _run_native_process
+from .native_runtime import _run_native_process, native_bundled_helper_status, native_runtime_status
 from .protection_posture import VALID_PROTECTION_POSTURES
 
 logger = logging.getLogger(__name__)
@@ -43,6 +43,7 @@ logger = logging.getLogger(__name__)
 HARNESS_POSTURES_BINDING_KEY = "harness_postures"
 HARNESS_POSTURES_SIDECAR_NAME = "harness-postures-v1.json"
 POSTURE_COMMIT_FEATURE = "native-policy-snapshot-commit-postures-v1"
+POSTURE_RETIREMENT_PLAN_FEATURE = "native-policy-snapshot-plan-posture-retirement-v1"
 POSTURE_RESIDENT_CONFIRMATION_FEATURE = "native-policy-snapshot-resident-confirmation-v1"
 _SIDECAR_SCHEMA = "guard-harness-postures.v2"
 _SIDECAR_DOMAIN = b"hol-guard/harness-postures/v2\0"
@@ -114,47 +115,46 @@ def _sidecar_mac(verifier_key: bytes, fields: Mapping[str, object]) -> str:
     return hmac.new(verifier_key, _SIDECAR_DOMAIN + body, hashlib.sha256).hexdigest()
 
 
-def _read_sidecar_document(guard_home: object) -> dict[str, object] | None:
-    try:
-        path = _sidecar_path(guard_home)
-        if path.stat().st_size > _MAX_SIDECAR_BYTES:
-            return None
-        document = json.loads(path.read_bytes())
-    except (OSError, ValueError, NativePolicySnapshotError):
-        return None
-    if not isinstance(document, dict) or document.get("schema") != _SIDECAR_SCHEMA:
-        return None
-    return document
-
-
-def sidecar_generation_to_retire(store: object, *, postures: Mapping[str, str], watch_ends: WatchEnds) -> int | None:
-    """The generation a publish must move past before it rewrites the sidecar.
-
-    The materializer keeps the generation when only postures change, because
-    they ride beside the snapshot. If that publish then stopped before the new
-    sidecar was written, the old sidecar would still match the ACKed
-    generation and keep proving the old posture to a bridge whose daemon is
-    down. When the sidecar on disk signs something else, its generation is
-    returned so the publisher renews past it. The file is read without
-    authentication: it only decides whether to spend a new generation.
-    """
-
-    guard_home = getattr(store, "guard_home", None)
-    if guard_home is None:
-        return None
-    document = _read_sidecar_document(guard_home)
-    if document is None:
-        return None
-    generation = document.get("generation")
-    if isinstance(generation, bool) or not isinstance(generation, int) or generation <= 0:
-        return None
-    expected = _sidecar_fields(generation, "", valid_harness_postures(postures), watch_ends)
-    if all(
-        document.get(key) == expected[key]
-        for key in ("harness_postures", "harness_watch_ends_at_us", "watch_ends_at_us")
-    ):
-        return None
-    return generation
+def sidecar_generation_to_retire(guard_home: Path, *, postures: Mapping[str, str], watch_ends: WatchEnds) -> int | None:
+    """Ask Rust whether the older publisher must renew before rewriting postures."""
+    deadline = time.monotonic() + _PUBLISH_TIMEOUT_SECONDS
+    for get_status in (native_runtime_status, native_bundled_helper_status):
+        status = get_status(deadline_monotonic=deadline)
+        if (
+            status.available
+            and status.compatible
+            and status.identity is not None
+            and status.capabilities is not None
+            and POSTURE_RETIREMENT_PLAN_FEATURE in status.capabilities.features
+        ):
+            break
+    else:
+        raise NativePolicySnapshotError("native_policy_snapshot_runtime_unavailable")
+    fields = {
+        "guard_home": str(guard_home.absolute()),
+        "postures": {
+            "harness_postures": dict(postures),
+            "harness_watch_ends_at_us": watch_ends[1],
+            "watch_ends_at_us": watch_ends[0],
+        },
+    }
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise NativePolicySnapshotError("native_policy_snapshot_deadline_exceeded")
+    output = _run_native_process(
+        status.identity.path,
+        ("policy-snapshot-plan-posture-retirement", "--stdin"),
+        input_text=json.dumps(fields, separators=(",", ":")),
+        timeout_seconds=remaining,
+        bounded_input_deadline=deadline,
+        output_limit=_MAX_SIDECAR_BYTES,
+    )
+    reply = _strict_json_loads_v3(output.encode("utf-8")) if output is not None else None
+    if isinstance(reply, dict) and set(reply) == {"retire_after_generation"}:
+        generation = reply["retire_after_generation"]
+        if generation is None or (type(generation) is int and 0 < generation < 2**64):
+            return generation
+    raise NativePolicySnapshotError("native_policy_snapshot_posture_retirement_invalid")
 
 
 def _sidecar_path(guard_home: object) -> Path:

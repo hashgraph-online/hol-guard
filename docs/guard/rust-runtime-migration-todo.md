@@ -13,7 +13,7 @@ Deliver the remaining work in one pull request. Use the draft for early hosted c
 - [x] Verify that Rust binds the observed policy inputs before publishing a direct lane. Cover invalid or repeated paths, the snapshot-only fallback, and evidence-consumer ownership when the publisher omits an invalid or oversized binding.
 - [ ] Move the remaining workspace-registration policy out of the Python publisher. The Rust driver sequences registration, ACK waits, and retries. Rust translates earlier residents' overlay observations into the current ACK reuse conditions within the existing probe deadline. The publisher still checks those conditions against its live ACK and watched inputs.
 - [x] Remove the Python readers for persisted hook ACKs, retained snapshot authority, and signed posture overrides. Use the selected Rust reader or the manifest-verified bundled reader within the original deadline. Retain independent fixture decoders under `tests/python_oracles`.
-- [ ] Retire the Python posture publisher's compatibility branches for sidecar retirement and publication. Verify the previous selected runtime preserves Watch deadlines and retires the old generation before a posture change becomes visible.
+- [ ] Retire the Python posture publisher's compatibility branches. Rust plans sidecar retirement for earlier selected runtimes. Move sidecar publication to Rust and verify the previous selected runtime preserves Watch deadlines and retires the old generation before a posture change becomes visible.
 - [x] Move publication retry and resident revival planning into Rust. The installed Rust helper handles recovery and renewal when an earlier runtime is selected. The publisher releases the failed attempt's readiness lease before requesting a plan and discards results invalidated by a newer attempt. Without a plan it schedules a short poll and leaves the resident alone.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [x] Use the Rust renderer for containment review receipts. A verified bundled runtime supplies the same review marker when the selected resident cannot render it. If neither runtime answers, refuse the attempt without queueing approval.
@@ -59,6 +59,8 @@ The previous stable daemon used the draft Rust relay and persisted two
 distinct activities across a library restart after re-establishing readiness.
 The four business-policy probes accepted matching source-bound ACKs.
 Repeat these checks on the final candidate.
+The installed macOS wheel with the Rust ACK reader also passed 14 removal,
+lost-reply, and repair checks.
 The combined branch removes the Python dispatch worker. A stopped consumer
 cannot hold the relay's reply-state lock during shutdown. After a lost Rust
 readiness reply, the caller only reuses an independently verified ACK. The

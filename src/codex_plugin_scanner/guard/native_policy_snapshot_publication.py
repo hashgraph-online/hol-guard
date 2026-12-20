@@ -290,7 +290,7 @@ class NativePolicySnapshotPublicationMixin:
                 }
             else:
                 retired_generation = sidecar_generation_to_retire(
-                    publisher.store, postures=bound_postures, watch_ends=bound_watch_ends
+                    publisher.guard_home, postures=bound_postures, watch_ends=bound_watch_ends
                 )
                 if retired_generation is not None:
                     renew_after_generation = max(renew_after_generation or 0, retired_generation)
