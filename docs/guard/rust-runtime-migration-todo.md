@@ -6,7 +6,7 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 Deliver the remaining work in one pull request. Use the draft for early hosted checks, then verify the final candidate before merging.
 
-- Validate all remaining changes on one branch and run the required hosted checks on the combined candidate. Keep remediation on that same branch through review and merge.
+- Validate all remaining changes on one branch and run the required hosted checks on the combined candidate. Keep remediation on that same branch through review and merge. Rebuild generated coverage from the combined catalog and run `tests/test_gauntlet_threat_tags.py` before each push that changes the catalog or its coverage table.
 - [ ] Finish the source and installed-package inventory, including paths selected by an older runtime. Keep the list below current as code is retired.
 - [x] Move POSIX generation and readiness leases, ACK issuance, renewal, and retirement to Rust. Verify descriptor lifetime after the issuer exits, stale retirement against a replacement, and use of the manifest-verified helper while the previous runtime remains selected.
 - [ ] Verify the packaged Windows direct-lane leases and ACK retirement. Rust holds the readiness lease, checks whether an ACK was superseded, prepares the exact bytes for the resident to commit, and settles evidence ACK withdrawal using the recorded receipts. The bundled driver sequences withdrawal through an earlier resident. An unanswered mutation ends the sequence.
@@ -85,8 +85,10 @@ remain acceptance gates for the final build.
 
 The focused repair tests passed against an optimized Apple Silicon runtime.
 They exercised a configured hook repair through commit and a reviewed inverse
-publication through receipt retirement. Repeat both with the installed
-candidate and the previous resident selected.
+publication through receipt retirement. Eight lifecycle checks on an earlier
+installed draft wheel also exercised removal backups, receipt recovery, and
+installation while a Codex session remained open. Repeat repair and removal
+with the final installed candidate and the previous resident selected.
 
 An earlier store's confirmed pending approval goes to the read-only Rust
 planner without another store call. If the planner cannot answer, the
