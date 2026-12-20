@@ -102,11 +102,12 @@ const RECEIVERS: [&str; 3] = ["echo", "printf", "sleep"];
 /// Whether the word at `open` is an argument of `echo`, `printf` or
 /// `sleep`. Any other program, an extension's among them, could judge the
 /// number itself, and the stand-in is not the number the shell computes.
-/// The braces of a parameter expansion, `echo ${n}`, delimit the name and
-/// are not a group or a brace expansion.
+/// The braces of a plain parameter expansion, `echo ${n}`, delimit the name
+/// and are not a group or a brace expansion. Any other `${…}` can hold an
+/// operator and a word, `${x:-; echo }`, so it refuses.
 fn printed(chars: &[char], spans: &[ShellCommandSubstitution], open: usize) -> bool {
     let (mut single, mut double, mut escaped) = (false, false, false);
-    let (mut begins, mut expansions) = (0, 0usize);
+    let (mut begins, mut closes) = (0, None);
     for (at, &character) in chars.iter().enumerate().take(open) {
         if spans.iter().any(|span| span.start <= at && at < span.end) {
             continue;
@@ -120,9 +121,12 @@ fn printed(chars: &[char], spans: &[ShellCommandSubstitution], open: usize) -> b
             '\'' if !double => single = !single,
             '"' if !single => double = !double,
             '{' if !single && at.checked_sub(1).is_some_and(|before| chars[before] == '$') => {
-                expansions += 1;
+                let Some(close) = plain_expansion_close(chars, at) else {
+                    return false;
+                };
+                closes = Some(close);
             }
-            '}' if !single && expansions > 0 => expansions -= 1,
+            '}' if !single && closes == Some(at) => closes = None,
             '{' | '}' | '<' | '>' if !single && !double => return false,
             ';' | '&' | '|' | '\n' | '(' | ')' if !single && !double => begins = at + 1,
             _ => {}
@@ -132,6 +136,17 @@ fn printed(chars: &[char], spans: &[ShellCommandSubstitution], open: usize) -> b
     let mut words = segment.split_ascii_whitespace();
     let program = words.find(|word| !matches!(*word, "do" | "then" | "else" | "!"));
     !single && program.is_some_and(|program| RECEIVERS.contains(&program))
+}
+
+/// Where the `}` of `${name}` opened at `brace` sits, when only a name is
+/// between the braces.
+fn plain_expansion_close(chars: &[char], brace: usize) -> Option<usize> {
+    let length = chars[brace + 1..]
+        .iter()
+        .take_while(|c| **c == '_' || c.is_ascii_alphanumeric())
+        .count();
+    let close = brace + 1 + length;
+    (length > 0 && chars.get(close) == Some(&'}')).then_some(close)
 }
 
 /// Where the word that assigns the arithmetic at `open` starts, as `PP=` in

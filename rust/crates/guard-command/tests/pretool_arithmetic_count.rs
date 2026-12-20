@@ -103,6 +103,9 @@ fn arithmetic_over_other_output_is_not_allowed() {
         // A braced use is still judged by the program that receives it.
         "n=$(( $(nproc) )); cat ${n}",
         "n=$(( $(nproc) )); echo ${n} | sh",
+        // An expansion with an operator holds a word, not only a name.
+        "cat ${x:-; echo } $(( $(nproc) ))",
+        "n=$(( $(nproc) )); cat ${x:-; echo $n}",
         // A name in the arithmetic holds text Bash evaluates, subscripts
         // and the substitutions in them included.
         "echo $(( $(nproc) + x ))",
