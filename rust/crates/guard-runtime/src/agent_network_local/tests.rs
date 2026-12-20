@@ -11,6 +11,37 @@ use tempfile::tempdir;
 
 #[cfg(feature = "agent_network_mls")]
 #[test]
+fn adding_a_local_app_is_idempotent_and_never_grants_a_sender_key() {
+    use super::agents::{register_enabled, review_enabled};
+    let dir = tempdir().unwrap();
+    let home = dir.path();
+    let (_, created) = create_enabled(home, &json!({"display_name":"Lab"}));
+    let id = created["network_id"].as_str().unwrap();
+    let reference = network_status::device_reference(&load(home), id).unwrap();
+    let mut input = json!({"device_ref":reference, "network_id":id, "local_app":"claude-code"});
+    let (status, added) = register_enabled(home, &input);
+    assert_eq!(status, 201);
+    let agent = added["agent_id"].as_str().unwrap();
+    input["local_app"] = json!("claude");
+    assert_eq!(register_enabled(home, &input).1["agent_id"], agent);
+    let state = load(home);
+    assert_eq!(state.agents.len(), 1);
+    assert_eq!(state.agents[0].state, "local");
+    assert!(state.agents[0].public_key.is_none());
+    assert!(state.enrollments.is_empty());
+    for action in ["approve", "pause"] {
+        assert_eq!(review_enabled(home, agent, action, &json!({})).0, 409);
+    }
+    input["device_ref"] = json!("device:stale");
+    assert_eq!(register_enabled(home, &input).0, 409);
+    input["local_app"] = json!("../unknown");
+    assert_eq!(register_enabled(home, &input).0, 400);
+    assert_eq!(review_enabled(home, agent, "revoke", &json!({})).0, 200);
+    assert!(load(home).agents.is_empty());
+}
+
+#[cfg(feature = "agent_network_mls")]
+#[test]
 fn pairing_retry_requires_the_original_identity_and_a_live_registration() {
     use super::agents::{register_enabled, review_enabled};
     let dir = tempdir().unwrap();

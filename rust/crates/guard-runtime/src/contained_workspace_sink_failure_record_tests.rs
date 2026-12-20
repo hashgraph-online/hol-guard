@@ -147,6 +147,50 @@ fn a_failure_after_the_request_is_read_carries_the_call() {
 /// S7: with contained entry on, a raw command the sink cannot authorize ends
 /// as a tool error and a record. It never runs on the host instead.
 #[test]
+fn a_finished_run_is_saved_with_the_stage_timers_its_sink_read() {
+    use crate::hook_evidence_writer_op::contained_failure::run::ContainedRun;
+    use guard_command::contained_stage_clock::{self as stage_clock, Stage};
+
+    let guard_home = tempfile::tempdir().unwrap();
+    let args = arguments(
+        guard_home.path(),
+        guard_home.path(),
+        Path::new("unused"),
+        "unused",
+    );
+    let parsed = super::Arguments::parse(&args).unwrap();
+    let seen = super::Seen {
+        run: Some(ContainedRun::started(
+            "0123456789abcdef0123456789abcdef".to_owned(),
+            guard_command::local_supply_chain::Timestamp::now_utc().isoformat(),
+            "omp",
+            "unknown",
+            crate::contained_denial_collector::now_ms(),
+        )),
+        ..super::Seen::default()
+    };
+    stage_clock::reset();
+    stage_clock::time(Stage::Decision, || ());
+    stage_clock::time(Stage::Spawn, || ());
+    super::finished(&parsed, &seen, 0, std::time::Instant::now(), true);
+    let mut saved = Vec::new();
+    spool::claim_with_of::<ContainedRun>(
+        guard_home.path(),
+        |_| spool::Handling::Submit,
+        |run| {
+            saved.push(run.clone());
+            true
+        },
+    );
+    assert_eq!(saved.len(), 1);
+    let stages = saved[0].stages;
+    assert_eq!(stages.get(Stage::Decision).count, 1);
+    assert_eq!(stages.get(Stage::Spawn).count, 1);
+    assert_eq!(stages.get(Stage::Teardown).count, 0);
+    assert_eq!(saved[0].exit_code, Some(0));
+}
+
+#[test]
 fn an_entry_command_the_sink_cannot_authorize_never_runs_on_the_host() {
     let guard_home = tempfile::tempdir().unwrap();
     let gate = guard_command::contained_entry::Gate::new(["omp".to_owned()].into_iter().collect())
