@@ -112,7 +112,7 @@ fn route_takes_observe_forward_only_without_a_pending_approval() {
     );
     assert_eq!(
         route(&payload, &pending(GuardAction::Review), None),
-        Err(ROUTE_UNSUPPORTED)
+        Err(super::super::queue::ROUTE_PENDING_UNSUPPORTED)
     );
     // An override left in the payload is never routed past.
     let overridden = proxy(
