@@ -1560,9 +1560,18 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ripgrep
-          npm install --global pnpm@9.15.9
+          sudo npm install --global pnpm@9.15.9
           rg --version | head -n 1
           pnpm --version
+      # The runner image leaves the global program and package folders open for
+      # writing to everyone. A normal Linux install keeps them root-owned with
+      # mode 755, and the box trusts a program folder only in that state, so
+      # this restores the normal state. It is a fixture fix for this job only.
+      - name: Seal the global program folders as a normal Linux install has them
+        run: |
+          set -euo pipefail
+          sudo chmod -R go-w /usr/local/bin /usr/local/lib/node_modules
+          stat -c '%U:%G %a %n' /usr/local/bin /usr/local/lib/node_modules
       - name: Scripted Gauntlet gate and box compatibility corpus
         env:
           SHARD: ${{ matrix.shard-index }}/6

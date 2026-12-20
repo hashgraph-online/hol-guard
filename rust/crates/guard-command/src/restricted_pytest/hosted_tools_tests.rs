@@ -62,10 +62,6 @@ mod open_directories {
     use super::*;
     use std::os::unix::fs::{symlink, PermissionsExt};
 
-    fn caller() -> u32 {
-        nix::unistd::geteuid().as_raw()
-    }
-
     fn file(directory: &Path, name: &str, mode: u32) {
         let path = directory.join(name);
         std::fs::write(&path, b"x").unwrap();
@@ -73,40 +69,18 @@ mod open_directories {
     }
 
     #[test]
-    fn a_directory_holding_only_trusted_files_is_sealed() {
-        let directory = tempfile::tempdir().unwrap();
-        file(directory.path(), "tool", 0o755);
-        symlink("tool", directory.path().join("alias")).unwrap();
-        assert!(contents_sealed(directory.path(), caller()));
-    }
-
-    #[test]
-    fn a_file_another_account_could_have_written_refuses_the_directory() {
-        let directory = tempfile::tempdir().unwrap();
-        file(directory.path(), "tool", 0o755);
-        file(directory.path(), "planted", 0o777);
-        assert!(!contents_sealed(directory.path(), caller()));
-        let directory = tempfile::tempdir().unwrap();
-        file(directory.path(), "grouped", 0o775);
-        assert!(!contents_sealed(directory.path(), caller()));
-    }
-
-    #[test]
-    fn an_entry_owned_by_someone_else_refuses_the_directory() {
-        if caller() == 0 {
-            return;
-        }
-        let directory = tempfile::tempdir().unwrap();
-        file(directory.path(), "tool", 0o755);
-        assert!(!contents_sealed(directory.path(), caller() + 1));
-    }
-
-    #[test]
-    fn an_unreadable_directory_is_refused() {
-        assert!(!contents_sealed(
-            Path::new("/nonexistent-open-directory"),
-            caller()
-        ));
+    fn a_link_into_an_unsealed_install_grants_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = root.path().join("cache");
+        let bin = cache.join("go/1.2.3/x64/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        file(&bin, "go", 0o755);
+        let system = root.path().join("usr-bin");
+        std::fs::create_dir_all(&system).unwrap();
+        symlink(bin.join("go"), system.join("go")).unwrap();
+        let cache = cache.canonicalize().unwrap();
+        let install = cache.join("go/1.2.3/x64");
+        assert!(linked_installs(&system, &cache, |directory| directory != install).is_empty());
     }
 
     #[test]

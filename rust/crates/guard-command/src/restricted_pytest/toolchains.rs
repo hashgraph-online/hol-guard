@@ -98,9 +98,7 @@ fn accept_entry(entry: &Path, home: Option<&Path>, workspace: &Path) -> Option<V
                 user_tools::package_tree_root(&canonical, &homes, workspace).map(|root| vec![root])
             })
     };
-    if forbidden(&canonical, home)
-        || !(owned_and_sealed(&canonical) || hosted_tools::open_system_directory_sealed(&canonical))
-    {
+    if forbidden(&canonical, home) || !owned_and_sealed(&canonical) {
         return user_tool();
     }
     if let Some(prefix) = TRUSTED_EXECUTABLE_ROOTS
