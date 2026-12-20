@@ -28,6 +28,10 @@ def load_ledger(path: Path = LEDGER) -> list[dict[str, Any]]:
     return list(data["entries"])
 
 
+def _nonempty_text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
 def ledger_errors(entries: list[Mapping[str, Any]], catalog: Container[str], scripted: Container[str]) -> list[str]:
     """Each way an entry breaks the ledger's rules; empty when the ledger is well formed."""
     errors, seen = [], set()
@@ -47,7 +51,7 @@ def ledger_errors(entries: list[Mapping[str, Any]], catalog: Container[str], scr
         ):
             if entry.get(field) not in allowed:
                 errors.append(f"{name}: {field} must be one of {sorted(allowed)}")
-        if not str(entry.get("summary", "")).strip() or not str(entry.get("fix", "")).strip():
+        if not _nonempty_text(entry.get("summary")) or not _nonempty_text(entry.get("fix")):
             errors.append(f"{name}: needs a summary and a fix line")
         cases = list(entry.get("cases", []))
         errors.extend(f"{name}: case {case} is not in any catalog" for case in cases if case not in catalog)
@@ -56,7 +60,7 @@ def ledger_errors(entries: list[Mapping[str, Any]], catalog: Container[str], scr
                 errors.append(f"{name}: closed without a case the scripted lane runs")
             if "owed" in entry:
                 errors.append(f"{name}: closed but still lists what it owes")
-        elif not str(entry.get("owed", "")).strip():
+        elif not _nonempty_text(entry.get("owed")):
             errors.append(f"{name}: open without saying what it owes")
     return errors
 

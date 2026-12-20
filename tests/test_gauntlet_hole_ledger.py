@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from ci.gauntlet.hole_ledger import ledger_errors, load_ledger, open_entries
 from ci.gauntlet.scripted import scripted_catalog
 
@@ -44,3 +46,29 @@ def test_a_closed_entry_without_a_scripted_case_fails_the_check():
     reopened = {**entry, "status": "open"}
     assert ledger_errors([reopened], catalog, set()) == ["example-hole: open without saying what it owes"]
     assert open_entries([reopened, entry]) == ["example-hole"]
+
+
+@pytest.mark.parametrize("field", ["summary", "fix", "owed"])
+@pytest.mark.parametrize("value", [None, 0, False, [], {}, "   "])
+def test_required_ledger_text_rejects_non_strings_and_blank_values(field, value):
+    entry = {
+        "id": "example",
+        "kind": "boundary-hole",
+        "invariant": "S1",
+        "found_by": "review",
+        "summary": "summary",
+        "fix": "fix",
+        "box_held": "no",
+        "cases": ["case"],
+        "status": "closed",
+    }
+    if field == "owed":
+        entry.update(status="open", owed="work")
+    assert ledger_errors([entry], {"case"}, {"case"}) == []
+    entry[field] = value
+    expected = (
+        "example: open without saying what it owes"
+        if field == "owed"
+        else "example: needs a summary and a fix line"
+    )
+    assert ledger_errors([entry], {"case"}, {"case"}) == [expected]
