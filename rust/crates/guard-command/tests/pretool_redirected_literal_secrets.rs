@@ -91,10 +91,14 @@ fn the_same_heredoc_write_without_a_key_is_not_held_for_a_secret() {
             "{command}: {}",
             result.reason
         );
-        assert_eq!(
-            result.minimum_action, "allow",
-            "{command}: {}",
+        // A plain write proceeds: on the host where its target is proven, or
+        // in the workspace sandbox where the platform routes such writes.
+        assert!(
+            matches!(result.minimum_action.as_str(), "allow" | "sandbox-required"),
+            "{command}: {} {}",
+            result.minimum_action,
             result.reason
         );
+        assert_ne!(result.reason_code, REVIEW, "{command}");
     }
 }
