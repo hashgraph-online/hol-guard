@@ -38,6 +38,27 @@ def test_detects_portable_plugins_without_claiming_unrelated_plugin_json(tmp_pat
     ]
 
 
+@pytest.mark.parametrize("source", ["./", "./nested"])
+def test_marketplace_counts_only_portable_sources_in_the_same_scan(tmp_path: Path, source: str) -> None:
+    _write_plugin(tmp_path / source)
+    marketplace = tmp_path / ".agents/plugins/marketplace.json"
+    marketplace.parent.mkdir(parents=True)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "plugin.json").write_text('{"name":"other"}', encoding="utf-8")
+    entries = [
+        {"name": name, "source": {"source": "local", "path": path}}
+        for name, path in (("trail-guide", source), ("other", "./other"))
+    ]
+    marketplace.write_text(json.dumps({"name": "maps", "plugins": entries}), encoding="utf-8")
+
+    result = scan_plugin(tmp_path, OPTIONS)
+    assert [target.name for target in result.skipped_targets] == ["other"]
+    assert sum(package.ecosystem == "agent-plugins" for package in result.packages) == 1
+    restricted = scan_plugin(tmp_path, ScanOptions(ecosystem="codex"))
+    assert [target.name for target in restricted.skipped_targets] == ["trail-guide", "other"]
+
+
 def test_portable_manifest_and_codex_compatibility_manifest_are_detected(tmp_path):
     _write_plugin(tmp_path)
     compatibility = tmp_path / ".codex-plugin"
