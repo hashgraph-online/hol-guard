@@ -110,6 +110,8 @@ pub mod contained_runner;
 #[cfg(unix)]
 #[path = "../../guard-command/src/contained_session_tmp.rs"]
 pub mod contained_session_tmp;
+#[path = "../../guard-command/src/contained_stage_clock.rs"]
+pub mod contained_stage_clock;
 #[path = "../../guard-command/src/containment_compatibility.rs"]
 mod containment_compatibility;
 #[path = "../../guard-command/src/contributed_mcp_decision.rs"]

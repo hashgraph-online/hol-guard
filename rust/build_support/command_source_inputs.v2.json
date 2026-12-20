@@ -130,6 +130,7 @@
       "src/contained_git.rs",
       "src/contained_inline_target.rs",
       "src/contained_node_tool.rs",
+      "src/contained_stage_clock.rs",
       "src/contained_package_test.rs",
       "src/contained_path_classes.rs",
       "src/contained_prompt_reads.rs",
