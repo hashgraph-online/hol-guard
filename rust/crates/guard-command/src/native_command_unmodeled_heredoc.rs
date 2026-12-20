@@ -58,7 +58,7 @@ fn delimiter_word(after: &str) -> Option<(&str, bool, &str)> {
 
 /// Whether the word ends here: at the end of the line, at whitespace, or at an
 /// operator that starts the next piece of the command.
-fn ends_the_word(trailing: &str) -> bool {
+pub(super) fn ends_the_word(trailing: &str) -> bool {
     trailing.chars().next().is_none_or(|current| {
         current.is_whitespace() || matches!(current, ';' | '|' | '&' | '<' | '>' | '(' | ')')
     })
@@ -68,7 +68,7 @@ fn ends_the_word(trailing: &str) -> bool {
 /// leaves such a word exactly as written, so the characters on the line are
 /// the delimiter. A quote, a backslash or an expansion makes it something
 /// else, so none of them belongs here.
-fn plain_delimiter_char(current: char) -> bool {
+pub(super) fn plain_delimiter_char(current: char) -> bool {
     current.is_ascii_alphanumeric()
         || matches!(current, '_' | '-' | '.' | '+' | ':' | '@' | '%' | ',' | '/')
 }
@@ -94,74 +94,6 @@ pub(super) fn input_heredoc(text: &str) -> bool {
         return false;
     }
     heredoc.quoted || lines.iter().all(|body| !body.contains(['$', '`', '\\']))
-}
-
-/// One here-string whose word is literal, so what it feeds the command is the
-/// text written here: `git status <<< x`, or `ssh web-1 'bash -s' <<<
-/// 'uptime'`. It is the one-line spelling of a heredoc that expands nothing,
-/// which this reader already lets reach the owners' floor (see
-/// [`input_heredoc`]). Without this the same input spelled `<<<` reached an
-/// evaluation failure for every program an extension owns and blocked
-/// outright, with no approval left to give it, while `cat <<< x` reviewed.
-///
-/// A word that expands, a second heredoc, and a `<<<` the text cannot place
-/// outside its quotes all keep the refusal. What follows the word is the rest
-/// of the command and answers for its own data movement.
-pub(super) fn input_here_string(text: &str) -> bool {
-    let Some(at) = unquoted_here_string(text) else {
-        return false;
-    };
-    let after = text[at + 3..].trim_start_matches([' ', '\t']);
-    let Some(length) = literal_word_length(after) else {
-        return false;
-    };
-    let trailing = &after[length..];
-    ends_the_word(trailing)
-        && !trailing.contains("<<")
-        && super::plain_after_heredocs(&format!("{} {trailing}", &text[..at]))
-}
-
-/// Where the only `<<<` in `text` starts, when it sits outside every quote and
-/// no heredoc opens before it.
-fn unquoted_here_string(text: &str) -> Option<usize> {
-    let mut quote = None;
-    let mut escaped = false;
-    for (index, current) in text.char_indices() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match (quote, current) {
-            (None | Some('"'), '\\') => escaped = true,
-            (None, '\'' | '"') => quote = Some(current),
-            (Some(open), _) if current == open => quote = None,
-            (None, '<') if text[index..].starts_with("<<<") => return Some(index),
-            (None, '<') if text[index..].starts_with("<<") => return None,
-            _ => {}
-        }
-    }
-    None
-}
-
-/// The length of the literal word a here-string starts with: a single-quoted
-/// word, a double-quoted one that expands nothing, or a bare word of plain
-/// characters. A word on more than one line is refused with the rest.
-fn literal_word_length(after: &str) -> Option<usize> {
-    let mut characters = after.chars();
-    match characters.next()? {
-        quote @ ('\'' | '"') => {
-            let close = after[1..].find(quote)? + 1;
-            let body = &after[1..close];
-            let expands = quote == '"' && body.contains(['$', '`', '\\']);
-            (!expands && !body.contains(['\n', '\r'])).then_some(close + 1)
-        }
-        _ => {
-            let length = after
-                .find(|current: char| !(plain_delimiter_char(current) || current == '='))
-                .unwrap_or(after.len());
-            (length > 0).then_some(length)
-        }
-    }
 }
 
 /// The substitution read of a command whose heredocs only feed data, taken

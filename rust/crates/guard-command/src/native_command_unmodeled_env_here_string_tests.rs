@@ -1,7 +1,7 @@
 //! A bare `env` launch and a literal here-string feed a program this text
 //! already names, so they reach the owners' floor instead of an evaluation
 //! failure that leaves no approval to give.
-use super::heredoc::input_here_string;
+use super::here_string::input_here_string;
 use super::tests::{controls, decision, github};
 
 const FAILED: &str = "native_command_extension_evaluation_failed";
@@ -125,5 +125,20 @@ fn only_a_single_unquoted_literal_here_string_is_read() {
         "git status <<<",
     ] {
         assert!(!input_here_string(text), "{text}");
+    }
+}
+
+/// Only the command the here-string belongs to is read, so a later line keeps
+/// the failure instead of reaching a floor that never saw it.
+#[test]
+fn a_here_string_followed_by_another_line_keeps_the_failure() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        "git status <<< x\nbash /tmp/task.sh",
+        "git status <<< x\r\nbash /tmp/task.sh",
+        "ssh web-1 uptime <<< 'x'\nsh ./run.sh",
+    ] {
+        assert!(!input_here_string(command), "{command:?}");
+        assert_eq!(decision(&controls, command).1, FAILED, "{command:?}");
     }
 }

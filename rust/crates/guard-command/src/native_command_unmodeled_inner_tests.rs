@@ -239,3 +239,73 @@ fn a_heredoc_body_is_not_a_command() {
         "{rules:?}"
     );
 }
+
+#[test]
+fn rules_for_the_program_behind_env_or_a_here_string_apply() {
+    let controls = controls(serde_json::json!([]), false);
+    for (command, rule) in [
+        ("env -i ssh web-1 uptime", "command.remote.ssh.execution"),
+        (
+            "env -u HOME ssh web-1 uptime",
+            "command.remote.ssh.execution",
+        ),
+        (
+            "env --unset=HOME -i ssh web-1 uptime",
+            "command.remote.ssh.execution",
+        ),
+        (
+            "nohup env -i ssh web-1 uptime",
+            "command.remote.ssh.execution",
+        ),
+        ("ssh web-1 uptime <<< x", "command.remote.ssh.execution"),
+        (
+            "ssh web-1 'bash -s' <<< 'uptime'",
+            "command.remote.ssh.execution",
+        ),
+        (
+            "env -i git push --force origin main",
+            "command.git.force-push",
+        ),
+        (
+            "git push --force origin main <<< yes",
+            "command.git.force-push",
+        ),
+        (
+            "env -i ssh web-1 uptime <<< x",
+            "command.remote.ssh.execution",
+        ),
+    ] {
+        let (action, rules) = rule_ids(&controls, command);
+        assert_ne!(action, "allow", "{command}");
+        assert!(rules.iter().any(|id| id == rule), "{command}: {rules:?}");
+    }
+}
+
+#[test]
+fn only_an_env_that_clears_or_unsets_is_read_through() {
+    for (text, program) in [
+        ("env git status", "git status"),
+        ("env -i git status", "git status"),
+        ("env -iv git status", "git status"),
+        ("env -u HOME git status", "git status"),
+        ("env -uHOME git status", "git status"),
+        ("env --unset HOME -- git status", "git status"),
+        ("env -i whoami", "whoami"),
+        ("/usr/bin/env -i git status", "git status"),
+    ] {
+        assert_eq!(program_text(text), Some(program), "{text}");
+    }
+    for text in [
+        "env",
+        "env -i",
+        "env -i LD_PRELOAD=./x.so git status",
+        "env FOO=1 git status",
+        "env -S 'git status'",
+        "env -C /tmp git status",
+        "env -u 'A B' git status",
+        "env -- -i git status",
+        "'env' -i git status",
+    ] {
+        assert_eq!(program_text(text), None, "{text}");
+    }
+}

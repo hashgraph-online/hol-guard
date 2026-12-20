@@ -464,6 +464,14 @@ fn reads_a_program_file(words: &[&str], index: usize, handover: Handover) -> boo
     !python_module_launch(&words[index + 1..])
 }
 
+/// Whether `words` are an `env` that runs no program and only writes the
+/// environment out.
+fn env_dump(words: &[&str]) -> bool {
+    words
+        .split_first()
+        .is_some_and(|(first, rest)| command_basename(first) == "env" && !env_runs_a_program(rest))
+}
+
 /// Whether this `env` hands its environment to a program, or only prints it.
 ///
 /// `env` is an interpreter when a program follows it: `env sh -c …` runs
@@ -485,14 +493,6 @@ fn reads_a_program_file(words: &[&str], index: usize, handover: Handover) -> boo
 /// dash-prefixed word, and a scan that skipped unrecognised options would read
 /// them as harmless dumps and offer them an approval. `-C`/`--chdir` and `-P`
 /// locate a program rather than describe one, so they are read the same way.
-/// Whether `words` are an `env` that runs no program and only writes the
-/// environment out.
-fn env_dump(words: &[&str]) -> bool {
-    words
-        .split_first()
-        .is_some_and(|(first, rest)| command_basename(first) == "env" && !env_runs_a_program(rest))
-}
-
 fn env_runs_a_program(words: &[&str]) -> bool {
     let mut index = 0;
     while let Some(word) = words.get(index) {

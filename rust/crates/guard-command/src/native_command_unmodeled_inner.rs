@@ -1,5 +1,5 @@
-//! The rules that own the program behind a leading `nohup` or around a
-//! heredoc.
+//! The rules that own the program behind a leading `nohup` or `env`, or
+//! around a heredoc or a literal here-string.
 //!
 //! The parser leaves `nohup` unmodelled on purpose: when its standard output is
 //! a terminal it appends the program's output to `nohup.out`, a file the text
@@ -62,10 +62,12 @@ impl CompiledNativeCommandControls {
     }
 }
 
-/// The exact model of the program a leading `nohup` runs, read from the
-/// command without its heredocs, or of that command when no `nohup` leads it.
+/// The exact model of the program a leading `nohup` or `env` runs, read from
+/// the command without its heredocs or literal here-string, or of that
+/// command when no prefix leads it.
 pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
-    let without = super::heredoc::without_heredoc_bodies(&command.normalized_text);
+    let without = super::heredoc::without_heredoc_bodies(&command.normalized_text)
+        .or_else(|| super::here_string::without_here_string(&command.normalized_text));
     let text = without.as_deref().unwrap_or(&command.normalized_text);
     let text = program_text(text).or(without.as_deref())?;
     let program = parse_command(&CommandModelRequestV1 {
@@ -78,7 +80,8 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
     (program.confidence == "exact" && !program.segments.is_empty()).then_some(program)
 }
 
-/// The text after one or more leading `nohup` words and an optional `--`.
+/// The text after one or more leading `nohup` words and an optional `--`, or
+/// `env` prefixes that only clear or unset names.
 ///
 /// GNU `nohup` takes only `--help` and `--version`, which run no program, so a
 /// word starting with `-` after the prefix leaves nothing to read. The prefix
@@ -87,18 +90,67 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
 fn program_text(text: &str) -> Option<&str> {
     let mut rest = text.trim_start();
     let mut levels = 0;
-    while let Some(after) = strip_word(rest, is_nohup) {
+    loop {
+        let next = match strip_word(rest, is_nohup) {
+            Some(after) => Some(strip_word(after, |word| word == "--").unwrap_or(after)),
+            None => env_program(rest),
+        };
+        let Some(after) = next else { break };
         levels += 1;
         if levels > MAX_LEVELS {
             return None;
         }
-        rest = strip_word(after, |word| word == "--").unwrap_or(after);
+        rest = after;
     }
     (levels > 0 && !rest.is_empty() && !rest.starts_with('-')).then_some(rest)
 }
 
+/// The text after an `env` that only clears the environment or unsets names:
+/// `-i`, `-v`, `-u NAME`, `--ignore-environment`, `--unset NAME`, `--debug`
+/// and a closing `--`. An assignment, any other option, or a program spelled
+/// like an option leaves the prefix to the floor, which keeps its failure for
+/// them.
+fn env_program(text: &str) -> Option<&str> {
+    let mut rest = strip_word(text, |word| is_plain_command(word, "env"))?;
+    loop {
+        let end = rest.find([' ', '\t']).unwrap_or(rest.len());
+        let word = &rest[..end];
+        let after = rest[end..].trim_start_matches([' ', '\t']);
+        rest = match word {
+            "--" => return plain_program(after),
+            "-u" | "--unset" => strip_word(after, is_name)?,
+            "--ignore-environment" | "--debug" => after,
+            _ if word.starts_with("--unset=") && is_name(&word[8..]) => after,
+            _ if word.starts_with("-u") && is_name(&word[2..]) => after,
+            _ if word.len() > 1
+                && word.starts_with('-')
+                && word[1..].chars().all(|flag| matches!(flag, 'i' | 'v')) =>
+            {
+                after
+            }
+            _ => return plain_program(rest),
+        };
+    }
+}
+
+fn plain_program(rest: &str) -> Option<&str> {
+    let word = rest.split([' ', '\t']).next()?;
+    (!word.is_empty() && !word.starts_with('-') && !super::is_assignment(word)).then_some(rest)
+}
+
+fn is_name(word: &str) -> bool {
+    !word.is_empty()
+        && word
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
 fn is_nohup(word: &str) -> bool {
-    word.rsplit('/').next() == Some("nohup")
+    is_plain_command(word, "nohup")
+}
+
+fn is_plain_command(word: &str, name: &str) -> bool {
+    word.rsplit('/').next() == Some(name)
         && word
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'.' | b'_' | b'-'))
