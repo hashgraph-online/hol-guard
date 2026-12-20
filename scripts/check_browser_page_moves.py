@@ -389,6 +389,27 @@ def check_move(browser: Browser, sites: Sites, reviews: Reviews, move: Move) -> 
 _REUSE_FIELD = re.compile(r'"([a-z_]*reason[a-z_]*|changed_fields|validation_[a-z_]+)":\s*("[^"]*"|null|\[[^\]]*\])')
 
 
+_SAVED_COLUMNS = {"decision_id", "artifact_hash", "source", "expires_at", "updated_at"}
+_INTEGRITY_FIELD = re.compile(
+    r'"(integrity_status|message|generation|mode|enforcement|degraded_reasons)":\s*("[^"]*"|-?\d+|\[[^\]]*\])'
+)
+
+
+def _integrity_notes(connection: sqlite3.Connection, tables: list[str]) -> list[str]:
+    """The store's policy integrity state and every integrity event, without key material."""
+
+    notes: list[str] = []
+    for table in tables:
+        for row in connection.execute(f'SELECT * FROM "{table}"'):
+            text = " ".join(str(value) for value in row)
+            if "integrity" not in text:
+                continue
+            fields = sorted(set(_INTEGRITY_FIELD.findall(text.replace('\\"', '"'))))
+            kind = re.search(r"\b(policy_integrity[a-z_]*|rule\.ignored\.[a-z_]+)\b", text)
+            notes.append(f"integrity {table}: {kind.group(1) if kind else '?'} {fields}"[:300])
+    return notes[:12]
+
+
 def _navigate_receipts(guard_home: Path) -> list[str]:
     """What each stored navigate decision said about reusing an approval, for a report.
 
@@ -414,14 +435,16 @@ def _navigate_receipts(guard_home: Path) -> list[str]:
                                 column[0] for column in connection.execute(f'SELECT * FROM "{table}"').description
                             ]
                             saved = {
-                                key: _context(str(value)) if key == "artifact_hash" else str(value)[:60]
+                                key: _context(str(value))[:120] if key == "artifact_hash" else str(value)[:40]
                                 for key, value in zip(columns, row, strict=False)
-                                if key not in {"signature", "integrity_signature", "reason"}
+                                if key in _SAVED_COLUMNS or (key.startswith("integrity_") and "signature" not in key)
                             }
-                            found.append(f"saved row {saved}"[:900])
+                            found.append(f"saved row {saved}"[:600])
+                for text in _integrity_notes(connection, tables):
+                    found.append(text)
         except sqlite3.Error:
             continue
-    return found[:30]
+    return found[:45]
 
 
 @contextlib.contextmanager
