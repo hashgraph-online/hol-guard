@@ -121,7 +121,7 @@ fn route_takes_observe_forward_only_without_a_pending_approval() {
     );
     assert_eq!(
         route(&overridden, &decision(GuardAction::Review), None),
-        Err(ROUTE_UNSUPPORTED)
+        Err(super::super::queue::ROUTE_OVERRIDE_UNSUPPORTED)
     );
 }
 
