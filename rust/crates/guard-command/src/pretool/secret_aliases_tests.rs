@@ -272,10 +272,10 @@ fn hard_link_reads_match_the_direct_read(fixture: &Fixture) {
         .unwrap();
         assert_ne!(decision.minimum_action, "allow", "{command}");
         for harness in HARNESSES {
-            let result = shell(harness, command, &fixture);
+            let result = shell(harness, command, fixture);
             assert_ne!(result.minimum_action, "allow", "{harness} {command}");
             assert_ne!(result.reason_code, CONTAINED, "{harness} {command}");
-            let result = hook(harness, command, &fixture);
+            let result = hook(harness, command, fixture);
             assert_ne!(result.minimum_action, "allow", "hook {harness} {command}");
         }
     }
