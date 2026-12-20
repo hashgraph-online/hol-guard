@@ -134,3 +134,108 @@ fn a_timed_out_inner_check_settles_on_top_of_the_floor() {
     assert!(!failure(&mut clean));
     assert_eq!(clean.evaluation_error, None);
 }
+
+#[test]
+fn a_heredoc_leaves_the_command_around_it() {
+    use super::super::heredoc::without_heredoc_bodies;
+    for (text, expected) in [
+        (
+            "ssh deploy@web-1 'bash -s' <<'REMOTE'\nuptime\nREMOTE",
+            "ssh deploy@web-1 'bash -s'",
+        ),
+        ("cat <<'E' | ssh web-1\nuptime\nE", "cat | ssh web-1"),
+        (
+            "cat <<-EOF > notes.md\n\trm -rf /\n\tEOF\nls",
+            "cat > notes.md\nls",
+        ),
+        (
+            "git push --force origin main <<'E'\nyes\nE",
+            "git push --force origin main",
+        ),
+        (
+            "git 0<<'E' push --force origin main\nyes\nE",
+            "git push --force origin main",
+        ),
+        ("echo a0<<'E'\nyes\nE", "echo a0"),
+        ("true;0<<'E' cat\nyes\nE", "true; cat"),
+        ("cmd 2>&1<<'E'\nyes\nE", "cmd 2>&1"),
+        ("cat >&2<<'E'\nyes\nE", "cat >&2"),
+        ("cmd >|2<<'E'\nyes\nE", "cmd >|2"),
+        (
+            "ssh web-1 uptime # note\ncat <<'E'\nignored\nE",
+            "ssh web-1 uptime # note\ncat",
+        ),
+    ] {
+        assert_eq!(
+            without_heredoc_bodies(text).as_deref(),
+            Some(expected),
+            "{text}"
+        );
+    }
+    for text in [
+        "ssh web-1 uptime",
+        "cat <<< x",
+        "echo 'a << b'",
+        "cat <<'EOF'x\nEOF\nEOFx",
+        "cat <<'A' <<'B'\nA\nB",
+        "cat <<'EOF'\nnever closed",
+        "echo \"<<E \"\ncat </dev/null\nE",
+        "echo \"x\n<<EOF\n\"\nrm -rf ~\nEOF",
+        "nohup ssh web-1 \"a\n<<EOF\nb\"\nEOF\nls",
+        "printf '%s' x\\ <<'E' y\nignored\nE",
+        "ls # cat <<'E'\nignored\nE",
+        "printf '%s' x\\ 0<<'E' y\nignored\nE",
+        "cmd \\;2<<'E'\nyes\nE",
+        "cmd \\\\ 2<<'E'\nyes\nE",
+        ": \\>&0<<'E' printf '%s\\n' kept\nbody\nE",
+        "echo x\\ #\"\n<<E\n\"; rm -rf ~; \"\nE\necho ok\"",
+        "cat <<\"E\\\" \"\nx\nE\" \nprintf \"%s\\n\" ran\nE\\",
+        "cat <<'E\\'\nx\nE\\",
+        "cat <<E | sed 's/\\./x/'\nx\nE",
+        "cat <<\u{a0}E\nE\nssh web-1 uptime\n\u{a0}E",
+        "echo a\u{a0}2<<E\nbody\nE",
+    ] {
+        assert_eq!(without_heredoc_bodies(text), None, "{text}");
+    }
+}
+
+#[test]
+fn rules_for_the_command_around_a_heredoc_apply() {
+    let controls = controls(serde_json::json!([]), false);
+    for (command, rule) in [
+        (
+            "ssh deploy@web-1 'bash -s' <<'REMOTE'\nuptime\nREMOTE",
+            "command.remote.ssh.execution",
+        ),
+        (
+            "cat <<'E' | ssh web-1\nuptime\nE",
+            "command.remote.ssh.stdin-execution",
+        ),
+        (
+            "git push --force origin main <<'E'\nyes\nE",
+            "command.git.force-push",
+        ),
+        (
+            "git 0<<'E' push --force origin main\nyes\nE",
+            "command.git.force-push",
+        ),
+        (
+            "nohup ssh web-1 'bash -s' <<'E'\nuptime\nE",
+            "command.remote.ssh.execution",
+        ),
+    ] {
+        let (action, rules) = rule_ids(&controls, command);
+        assert_ne!(action, "allow", "{command}");
+        assert!(rules.iter().any(|id| id == rule), "{command}: {rules:?}");
+    }
+}
+
+#[test]
+fn a_heredoc_body_is_not_a_command() {
+    let controls = controls(serde_json::json!([]), false);
+    let (_, rules) = rule_ids(&controls, "cat > notes.md <<'EOF'\nssh web-1 uptime\nEOF");
+    assert!(
+        !rules.iter().any(|id| id.starts_with("command.remote.ssh.")),
+        "{rules:?}"
+    );
+}

@@ -1,5 +1,6 @@
 //! Rename notes for names a line builds on.
 use super::project_tests::{app_map, app_map_in, project, ON};
+use super::rename_long_tests::sed;
 use std::path::Path;
 
 /// A harness that runs the rename command; Codex gets a patch instead.
@@ -49,7 +50,7 @@ apply_patch as it stands instead of searching or opening the files, then run \
 *** End Patch",
         "{text}"
     );
-    assert!(!text.contains("perl -pi"), "{text}");
+    assert!(!text.contains("sed -i"), "{text}");
     assert!(text.contains("Every line naming `_evict`; no other project file holds it:"));
 }
 
@@ -287,9 +288,9 @@ fn a_whole_rename_opens_with_the_command_making_it() {
             "One command makes this whole rename: it writes `_evict_all` in place of every \
 `_evict` written as a whole word, in each file holding it, then runs the tests named in it. Run \
 it instead of opening and editing each file, then check its output:\n\
-cd '{}' && perl -pi -e 's/(?<![\\w-])_evict(?![\\w-])/_evict_all/g' src/pkg/cache.py \
-tests/test_cache.py && python -m pytest -q tests/test_cache.py",
-            root.display()
+cd '{}' && {} src/pkg/cache.py tests/test_cache.py && python -m pytest -q tests/test_cache.py",
+            root.display(),
+            sed("_evict", "_evict_all")
         ),
         "{text}"
     );
@@ -320,10 +321,10 @@ def dot(a, b):
 project, including tests.";
     let text = prompt_map(home.path(), &root, prompt).unwrap();
     assert!(
-        text.contains(
-            "perl -pi -e 's/(?<![\\w-])_sumprod(?![\\w-])/_sumprod_impl/g' src/pkg/maths.py \
-&& python -m pytest -q tests/test_maths.py\n"
-        ),
+        text.contains(&format!(
+            "{} src/pkg/maths.py && python -m pytest -q tests/test_maths.py\n",
+            sed("_sumprod", "_sumprod_impl")
+        )),
         "{text}"
     );
 }
@@ -357,13 +358,13 @@ everywhere in the project, including tests.";
     assert!(!text.contains("One command makes"), "{text}");
 }
 
-/// No command where `perl` would change a line the list does not name, or
+/// No command where `sed` would change a line the list does not name, or
 /// one it should not: a changelog's released entry, a name touching a letter
-/// past ASCII, which `perl` reads as a break, or a name a string part before
+/// past ASCII, which `sed` reads as a break, or a name a string part before
 /// it builds into a longer one.
 #[cfg(not(windows))]
 #[test]
-fn a_rename_gives_no_command_where_perl_reads_the_name_apart() {
+fn a_rename_gives_no_command_where_sed_reads_the_name_apart() {
     let cache = "class Cache:\n    def _evict(self):\n        pass\n\n    def put(self):\n        self._evict()\n";
     let prompt = "Rename the private method `_evict` to `_evict_all` everywhere in the project.";
     for (path, text) in [
@@ -449,7 +450,7 @@ fn a_rename_list_is_whole_when_only_longer_names_are_left_unread() {
         ),
         "{text}"
     );
-    assert!(text.contains("perl -pi -e"), "{text}");
+    assert!(text.contains("sed -i"), "{text}");
 }
 
 /// In reStructuredText `.. _cache algorithm:` opens a link labelled
@@ -475,7 +476,7 @@ fn a_rename_leaves_a_link_label_alone() {
     );
     assert!(!text.contains("README.rst:6"), "{text}");
     assert!(
-        text.contains("perl -pi -e") && !text.contains("README.rst "),
+        text.contains("sed -i") && !text.contains("README.rst "),
         "{text}"
     );
     // Renaming `cache`, the label's `_cache` is a longer word, not the name.
