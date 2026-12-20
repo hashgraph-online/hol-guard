@@ -317,9 +317,13 @@ def _build_repository_categories(
 
 
 def _scan_repository(
-    repo_root: Path, options: ScanOptions, *, excluded_mcp_credential_paths: frozenset[Path] = frozenset()
+    repo_root: Path,
+    options: ScanOptions,
+    *,
+    excluded_mcp_credential_paths: frozenset[Path] = frozenset(),
+    portable_scan_roots: frozenset[Path] = frozenset(),
 ) -> ScanResult:
-    discovery = discover_scan_targets(repo_root)
+    discovery = discover_scan_targets(repo_root, portable_scan_roots=portable_scan_roots)
     plugin_results = tuple(
         _rebase_plugin_result(
             _scan_single_plugin(
@@ -390,6 +394,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         package.root_path.resolve() for package in packages if package.ecosystem is Ecosystem.SKILL
     }
     scanned_mcp_configs = {path.resolve() for path in standalone_mcp_configs}
+    portable_scan_roots = frozenset(
+        package.root_path.resolve() for package in packages if package.ecosystem is Ecosystem.AGENT_PLUGINS
+    )
     host_security_checks = partial(run_security_checks, excluded_mcp_credential_paths=standalone_mcp_configs)
     for package in packages:
         if package.ecosystem == Ecosystem.CLAUDE and package.package_kind == "single-plugin":
@@ -413,7 +420,10 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         if package.ecosystem == Ecosystem.CODEX:
             if package.package_kind == "marketplace":
                 codex_repo_result = _scan_repository(
-                    package_root, options, excluded_mcp_credential_paths=standalone_mcp_configs
+                    package_root,
+                    options,
+                    excluded_mcp_credential_paths=standalone_mcp_configs,
+                    portable_scan_roots=portable_scan_roots,
                 )
                 codex_categories = list(codex_repo_result.categories)
                 codex_integrations = list(codex_repo_result.integrations)
