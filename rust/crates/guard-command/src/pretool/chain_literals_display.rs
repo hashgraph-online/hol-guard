@@ -334,30 +334,15 @@ fn loop_name(name: &str) -> bool {
 
 /// Whether `word`, an assignment head such as `n=`, sets a plain scalar that
 /// neither the shell nor a program reads for itself: a lowercase name a loop
-/// may bind, none of the lowercase parameters zsh or bash treat as their own
-/// state, no proxy setting a child reads once the name is exported, and no
-/// array. `next` is the character after the `=`. The substitution body never
+/// may bind that [`super::super::ordinary_shell_variable`] accepts, and no array.
+/// `next` is the character after the `=`. The substitution body never
 /// expands a name (`body::expands`), so such a value cannot reach it.
 fn unread_scalar(word: &str, next: Option<char>) -> bool {
     let Some(name) = word.strip_suffix('=') else {
         return false;
     };
-    loop_name(name)
-        && next != Some('(')
-        && !name.ends_with("_proxy")
-        && !SPECIAL_NAMES
-            .split_ascii_whitespace()
-            .any(|special| special == name)
+    loop_name(name) && next != Some('(') && super::super::ordinary_shell_variable(name)
 }
-
-/// Lowercase parameters zsh or bash read as their own state, or that define
-/// functions, aliases, options, files or positional parameters when set.
-const SPECIAL_NAMES: &str = "aliases argv auto_resume builtins commands dis_aliases \
-    dis_builtins dis_functions dis_galiases dis_patchars dis_reswords dis_saliases \
-    funcfiletrace funcsourcetrace funcstack functions functrace galiases histchars history \
-    historywords jobdirs jobstates jobtexts keymaps mapfile modules nameddirs options parameters \
-    patchars pipestatus prompt reswords saliases signals status sysparams userdirs watch \
-    widgets zle_bracketed_paste zle_highlight zsh_eval_context zsh_scheduled_events";
 
 /// zsh's lowercase arrays tied to the variables it reads for itself.
 const TIED_NAMES: &str = "cdpath fignore fpath mailpath manpath module_path path psvar";
