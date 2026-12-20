@@ -11,7 +11,7 @@ from codex_plugin_scanner.guard.hook_review.hook_workspace_driver import FEATURE
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
 
 
-@pytest.mark.parametrize("outcome", ["ready", "unavailable", "unsupported"])
+@pytest.mark.parametrize("outcome", ["acknowledged", "unavailable", "unsupported"])
 def test_cold_timed_hook_starts_publication_before_probing_driver(tmp_path: Path, monkeypatch, outcome: str) -> None:
     binding = {"generation": 42}
     publisher = NativePolicySnapshotPublisher(store=SimpleNamespace(guard_home=tmp_path / "guard-home"))
@@ -30,7 +30,7 @@ def test_cold_timed_hook_starts_publication_before_probing_driver(tmp_path: Path
     def observe(_worker, _workspace, step, **options):
         assert options["deadline"] == deadline
         steps.append(step)
-        if step["action"] == "wait" and outcome == "ready":
+        if step["action"] == "wait" and outcome == "acknowledged":
             read_binding.return_value = binding
         return {"publisher_observed": True}
 
@@ -44,9 +44,11 @@ def test_cold_timed_hook_starts_publication_before_probing_driver(tmp_path: Path
             capabilities=SimpleNamespace(features=() if outcome == "unsupported" else (FEATURE,)),
         )
 
-    def drive(executable, expires, observe, _binding_ready, initial):
+    def drive(executable, expires, observe, binding_ready, initial):
         assert (executable, expires, initial) == (runtime, deadline, {"publisher_observed": True})
         observe({"action": "wait", "wait_ms": 10})
+        if outcome == "acknowledged":
+            assert binding_ready()
         return outcome
 
     driver = Mock(side_effect=drive)

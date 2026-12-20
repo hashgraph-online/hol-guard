@@ -17,6 +17,14 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
         }
     }
     if let [command, flag, timeout_millis] = args {
+        #[cfg(windows)]
+        if command == crate::windows_hook_readiness_lease::COMMAND && flag == "--guard-home" {
+            return Some(crate::windows_hook_readiness_lease::run(
+                std::path::Path::new(timeout_millis),
+                io::stdin().lock(),
+                io::stdout().lock(),
+            ));
+        }
         if command == hook_cli_input::STDIN_ADMISSION_COMMAND && flag == "--stdin" {
             return Some(
                 hook_cli_input::run_stdin_admission(timeout_millis)

@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 const NUDGE_INTERVAL: Duration = Duration::from_millis(500);
 pub(crate) const MAX_PUBLICATION_WAIT: Duration = Duration::from_secs(25);
-pub(crate) const DRIVER_FEATURE: &str = "native-hook-workspace-convergence-driver-v1";
+pub(crate) const DRIVER_FEATURE: &str = "native-hook-workspace-convergence-driver-v2";
 pub(crate) const DRIVER_COMMAND: &str = "hook-workspace-convergence";
 const DRIVER_INVALID: &str = "hook_workspace_convergence_driver_invalid";
 const MAX_FRAME: u64 = 4096;
@@ -17,15 +17,21 @@ const MAX_FRAME: u64 = 4096;
 #[serde(deny_unknown_fields)]
 struct DriverRequest {
     remaining_ms: u64,
+    binding_required: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Observation {
-    acknowledged: bool,
     workspace_preparation: Option<Preparation>,
     workspace_convergence: Option<Convergence>,
     workspace_registration: Option<Registration>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BindingConfirmation {
+    acknowledged: bool,
 }
 
 /// Binds a convergence step to the publisher that registered its workspace.
@@ -68,15 +74,25 @@ pub(crate) fn run_driver(mut input: impl BufRead, mut output: impl Write) -> Res
     let outcome = loop {
         write_frame(&mut output, &step)?;
         let observation: Observation = read_frame(&mut input)?;
-        if observation.acknowledged {
-            break "acknowledged";
-        }
-        let Some((preparation, convergence)) = observation
+        let Some((mut preparation, convergence)) = observation
             .workspace_preparation
             .zip(observation.workspace_convergence)
         else {
             break "unavailable";
         };
+        if request.binding_required && preparation.ready() && !convergence.closed {
+            if Instant::now() >= deadline {
+                break "refused";
+            }
+            write_frame(&mut output, &json!({"action": "confirm"}))?;
+            let confirmation: BindingConfirmation = read_frame(&mut input)?;
+            if confirmation.acknowledged && Instant::now() < deadline {
+                break "acknowledged";
+            }
+            // Another publication withdrew the first ACK. Continue under the
+            // original budget, using the existing registration.
+            preparation.acknowledged = false;
+        }
         let remaining = deadline
             .saturating_duration_since(Instant::now())
             .as_millis();
@@ -246,12 +262,16 @@ mod tests {
     #[test]
     fn driver_slices_waits_and_recovers_a_stale_workspace_registration() {
         let mut input = Vec::new();
-        writeln!(input, "{}", json!({"remaining_ms": 25000})).unwrap();
+        writeln!(
+            input,
+            "{}",
+            json!({"remaining_ms": 25000, "binding_required": true})
+        )
+        .unwrap();
         let registration = |publisher: &str| json!({"receipt": {"publisher": publisher.repeat(32), "workspace": "/workspace"}});
         let first = registration("a");
         let second = registration("b");
         let mut observation = json!({
-            "acknowledged": false,
             "workspace_preparation": {
                 "acknowledged": false, "covered_by_ack": false, "overlay_pending": true
             },
@@ -266,7 +286,10 @@ mod tests {
         writeln!(input, "{observation}").unwrap();
         observation["workspace_registration"] = second.clone();
         writeln!(input, "{observation}\n{observation}").unwrap();
-        writeln!(input, "{}", json!({"acknowledged": true})).unwrap();
+        observation["workspace_preparation"]["acknowledged"] = json!(true);
+        observation["workspace_preparation"]["overlay_pending"] = json!(false);
+        writeln!(input, "{observation}\n{}", json!({"acknowledged": false})).unwrap();
+        writeln!(input, "{observation}\n{}", json!({"acknowledged": true})).unwrap();
 
         let mut output = Vec::new();
         run_driver(input.as_slice(), &mut output).unwrap();
@@ -283,6 +306,9 @@ mod tests {
                 json!({"action": "begin"}),
                 json!({"action": "wait", "wait_ms": 500, "workspace_registration": second}),
                 json!({"action": "retry", "wait_ms": 500, "workspace_registration": second}),
+                json!({"action": "confirm"}),
+                json!({"action": "retry", "wait_ms": 500, "workspace_registration": second}),
+                json!({"action": "confirm"}),
                 json!({"outcome": "acknowledged"}),
             ]
         );

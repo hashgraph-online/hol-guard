@@ -12,7 +12,7 @@ from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePo
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 
 
-def test_native_driver_observes_an_ack_after_one_wait() -> None:
+def test_native_driver_rechecks_binding_when_a_publication_is_withdrawn() -> None:
     status = native_runtime_status()
     if status.capabilities is None or FEATURE not in status.capabilities.features:
         pytest.skip("runtime lacks the workspace convergence driver")
@@ -30,7 +30,11 @@ def test_native_driver_observes_an_ack_after_one_wait() -> None:
         },
         "workspace_registration": registration,
     }
-    observe = Mock(return_value=pending)
+    ready = {
+        **pending,
+        "workspace_preparation": {"acknowledged": True, "covered_by_ack": True, "overlay_pending": False},
+    }
+    observe = Mock(side_effect=[pending, ready, ready])
     binding = Mock(side_effect=[False, True])
     outcome = convergence.converge_direct_workspace(
         time.monotonic() + 2,
@@ -42,6 +46,7 @@ def test_native_driver_observes_an_ack_after_one_wait() -> None:
     assert [call.args[0] for call in observe.call_args_list] == [
         {"action": "begin"},
         {"action": "wait", "wait_ms": 500, "workspace_registration": registration},
+        {"action": "retry", "wait_ms": 500, "workspace_registration": registration},
     ]
 
 
@@ -58,7 +63,7 @@ def test_lost_driver_reply_does_not_restart_publication(tmp_path: Path, monkeypa
     outcome = convergence.converge_direct_workspace(
         time.monotonic() + 1,
         observation,
-        binding_ready=lambda: acknowledged,
+        binding_after_loss=lambda: acknowledged,
         runtime_status=status,
     )
     assert outcome == ("acknowledged" if acknowledged else "refused")
@@ -157,7 +162,8 @@ def test_timed_hook_uses_verified_driver_for_existing_publisher(tmp_path: Path, 
         assert (executable, expires, initial) == (runtime, deadline, None)
         observe({"action": "begin"})
         assert binding_ready() is False
-        return "ready"
+        assert binding_ready()
+        return "acknowledged"
 
     monkeypatch.setattr(convergence, "run_workspace_driver", drive)
     assert readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=deadline) == binding
@@ -171,15 +177,23 @@ def test_direct_workspace_binding_after_the_driver_finishes(tmp_path: Path, monk
     current_binding = Mock(side_effect=[None, binding])
     publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_covered_workspace_binding=current_binding)
     worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
-    monkeypatch.setattr(readiness, "converge_direct_workspace", lambda *_args, **_kwargs: outcome)
+
+    def converge(_deadline, _observe, *, binding_ready, **_kwargs):
+        if outcome == "acknowledged":
+            assert binding_ready()
+        return outcome
+
+    monkeypatch.setattr(readiness, "converge_direct_workspace", converge)
     monkeypatch.setattr(readiness, "_wait_for_workspace_publication", Mock(side_effect=AssertionError))
 
-    result = readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic(), for_readiness=True)
+    now = readiness.time.monotonic()
+    deadline = now + 1
+    result = readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=deadline, for_readiness=True)
     if outcome == "acknowledged":
         assert result == binding
         assert [call.kwargs for call in current_binding.call_args_list] == [
             {"include_proof": True, "established_only": True},
-            {"include_proof": True, "established_only": True},
+            {"include_proof": True, "probe_deadline": deadline},
         ]
     else:
         assert result is None

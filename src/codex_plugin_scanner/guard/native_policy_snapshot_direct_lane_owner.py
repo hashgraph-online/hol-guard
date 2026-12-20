@@ -23,7 +23,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import secrets
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -89,8 +88,6 @@ def names_target(ack_path: Path, target: AckTarget) -> bool:
     return (generation, ack.get("policy_digest")) == target
 
 
-_LIVENESS_SUFFIX = ".live"
-_READINESS_PREFIX = ".workspace-readiness-"
 WORKSPACE_READINESS_LEASE_FEATURE = "hook-workspace-publication-lease-v1"
 WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE = "hook-workspace-publication-lease-windows-v1"
 
@@ -121,16 +118,16 @@ def stage_workspace_readiness(ack_path: Path) -> WorkspaceReadinessLease | None:
     """Hold a private lease while the resident considers the publication."""
 
     if os.name == "nt":
-        from .native_policy_snapshot_windows_io import open_windows_workspace_readiness
+        from .native_windows_hook_readiness import open_windows_hook_readiness
 
-        publication = secrets.token_hex(16)
         try:
-            file_id, close = open_windows_workspace_readiness(
-                ack_path.parent, _READINESS_PREFIX + publication + _LIVENESS_SUFFIX
-            )
+            native = open_windows_hook_readiness(ack_path.parent.parent.parent, deadline=time.monotonic() + 2)
         except (OSError, RuntimeError):
             return None
-        return WorkspaceReadinessLease(publication, {"publication": publication, "file_id": file_id}, close)
+        if native is None:
+            return None
+        binding, close = native
+        return WorkspaceReadinessLease(str(binding["publication"]), binding, close)
     if os.name != "posix":
         return None
     try:

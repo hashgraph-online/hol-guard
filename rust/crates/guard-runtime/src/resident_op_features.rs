@@ -370,6 +370,8 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::windows_private_state::DIRECT_LANE_ACK_OWNER_FEATURE,
     #[cfg(windows)]
     crate::windows_private_state::STOPPED_ACK_PRUNE_FEATURE,
+    #[cfg(windows)]
+    crate::windows_hook_readiness_lease::FEATURE,
     "native-windows-private-directory-v1",
     crate::windows_private_state::resident::FEATURE,
     "native-device-key-metadata-v1",

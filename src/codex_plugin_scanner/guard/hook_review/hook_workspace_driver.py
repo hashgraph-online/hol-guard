@@ -15,7 +15,7 @@ from ..native_process_stop_scope import scoped_native_stop_event
 from ..native_runtime import _isolated_environment_with, native_bundled_helper_status
 from ..native_runtime_values import NativeRuntimeStatus
 
-FEATURE = "native-hook-workspace-convergence-driver-v1"
+FEATURE = "native-hook-workspace-convergence-driver-v2"
 _MAX_FRAME = 4096
 
 
@@ -80,7 +80,12 @@ def run_workspace_driver(
 
     try:
         threading.Thread(target=stop_at_deadline, name="hol-guard-workspace-driver", daemon=True).start()
-        send({"remaining_ms": max(0, int((deadline - time.monotonic()) * 1000))})
+        send(
+            {
+                "remaining_ms": max(0, int((deadline - time.monotonic()) * 1000)),
+                "binding_required": binding_ready is not None,
+            }
+        )
         while time.monotonic() < deadline:
             line = process.stdout.readline(_MAX_FRAME + 1)
             if len(line) > _MAX_FRAME or not line.endswith(b"\n"):
@@ -95,11 +100,15 @@ def run_workspace_driver(
                 return "unavailable"
             if time.monotonic() >= deadline or (stop is not None and stop.is_set()):
                 return "unavailable"
+            if message == {"action": "confirm"}:
+                if binding_ready is None:
+                    return "unavailable"
+                send({"acknowledged": binding_ready()})
+                continue
             observation = observe(message) if initial is None else initial
             initial = None
             send(
                 {
-                    "acknowledged": binding_ready is not None and binding_ready(),
                     "workspace_preparation": observation.get("workspace_preparation"),
                     "workspace_convergence": observation.get("workspace_convergence"),
                     "workspace_registration": observation.get("workspace_registration"),

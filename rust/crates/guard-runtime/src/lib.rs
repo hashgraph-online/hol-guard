@@ -1332,6 +1332,8 @@ mod scanner_release_diff;
 mod scanner_sarif_projection;
 mod update_release_candidate_plan;
 mod upgrade_nudge_state;
+#[cfg(windows)]
+mod windows_hook_readiness_lease;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
 use guard_policy_bundle::{

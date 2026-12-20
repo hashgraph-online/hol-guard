@@ -287,27 +287,39 @@ def prepare_workspace_policy(
         readiness_deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
         if deadline is not None:
             readiness_deadline = min(readiness_deadline, deadline)
+        confirmed_binding: dict[str, object] | None = None
+
+        def confirm_binding() -> bool:
+            nonlocal confirmed_binding
+            confirmed_binding = observed_workspace_policy_binding(
+                publisher,
+                workspace,
+                include_proof=for_readiness,
+                probe_deadline=readiness_deadline,
+            )
+            return confirmed_binding is not None
+
+        def recover_observed_binding() -> bool:
+            nonlocal confirmed_binding
+            if time.monotonic() >= readiness_deadline:
+                return False
+            confirmed_binding = acknowledged_binding(include_proof=for_readiness)
+            return confirmed_binding is not None
+
         outcome = converge_direct_workspace(
             readiness_deadline,
             lambda step: observe_direct_workspace(
                 worker, workspace, step, deadline=readiness_deadline, for_readiness=for_readiness
             ),
-            binding_ready=lambda: acknowledged_binding() is not None,
+            binding_ready=confirm_binding,
+            binding_after_loss=recover_observed_binding,
             runtime_status=runtime_status,
             cold_start=cold_start,
         )
         if outcome == "refused":
             return None
         if outcome == "acknowledged":
-            return acknowledged_binding(include_proof=for_readiness)
-        if outcome == "ready":
-            return observed_workspace_policy_binding(
-                publisher,
-                workspace,
-                include_proof=for_readiness,
-                probe_deadline=readiness_deadline,
-            )
-
+            return confirmed_binding
     covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
     if not covered and _overlay_pending(worker, workspace):
         return None

@@ -18,14 +18,15 @@ def converge_direct_workspace(
     observe: Callable[[dict[str, object]], dict[str, object]],
     *,
     binding_ready: Callable[[], bool] | None = None,
+    binding_after_loss: Callable[[], bool] | None = None,
     runtime_status: NativeRuntimeStatus | None = None,
     cold_start: bool = False,
-) -> Literal["unsupported", "refused", "ready", "acknowledged"]:
+) -> Literal["unsupported", "refused", "acknowledged"]:
     """Carry the driver's outcome back to the publisher."""
 
     # On a cold hook, publication can progress while the runtime is probed.
     initial = observe({"action": "begin"}) if cold_start else None
-    if initial is not None and binding_ready is not None and binding_ready():
+    if initial is not None and binding_after_loss is not None and binding_after_loss():
         return "acknowledged"
     status = runtime_status or native_runtime_status(
         deadline_monotonic=min(deadline, time.monotonic() + _PROBE_BUDGET), backoff_on_probe_failure=False
@@ -34,8 +35,8 @@ def converge_direct_workspace(
     if executable is None:
         return "unsupported"
     outcome = run_workspace_driver(executable, deadline, observe, binding_ready, initial)
-    if outcome != "unavailable":
+    if outcome in ("acknowledged", "refused"):
         return outcome
     # The driver may already have registered the workspace or waited on
     # the publisher. Only reuse an observed ACK after losing its reply.
-    return "acknowledged" if binding_ready is not None and binding_ready() else "refused"
+    return "acknowledged" if binding_after_loss is not None and binding_after_loss() else "refused"
