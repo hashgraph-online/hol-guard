@@ -354,6 +354,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::policy_snapshot_publish::renewal::RESIDENT_RECOVERY_FEATURE,
     crate::policy_snapshot_publish::renewal::RETRY_COMMAND_FEATURE,
     crate::policy_snapshot_publish::renewal::RENEWAL_COMMAND_FEATURE,
+    crate::policy_snapshot_publish::transitions::FEATURE,
     crate::policy_snapshot_publish::POSTURE_RETIREMENT_FEATURE,
     crate::hook_watch_posture::ACKED_BINDING_FEATURE,
     crate::hook_watch_posture::VAULT_ACKED_BINDING_FEATURE,

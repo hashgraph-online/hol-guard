@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from .catalog_delivery import lifecycle
 from .native_command_control_authority_io import hold_command_control_authority_lock
+from .native_policy_publisher_transitions import publisher_transitions
 from .native_policy_snapshot_codec import _strict_json_loads_v3
 from .native_policy_snapshot_constants import (
     _REQUIRED_PUBLISH_FEATURES,
@@ -98,21 +99,33 @@ class NativePolicySnapshotPublicationMixin:
             # against invalidation, so hooks waiting on the barrier lock do
             # not wait for the file write too.
             publisher._renew_direct_lane_ack()
+            # Resolve the immutable plan before sampling timers. Loading it
+            # can take longer than the remaining time until a renewal.
+            plan = publisher_transitions()
             with publisher._condition:
                 if publisher._closed:
                     return
-                now = publisher._monotonic_clock()
                 wait_seconds = publisher._poll_interval_seconds
-                if publisher._retry_not_before_monotonic is not None:
-                    wait_seconds = min(
-                        wait_seconds,
-                        max(0.0, publisher._retry_not_before_monotonic - now),
-                    )
-                if publisher._acked and publisher._renewal_due_monotonic is not None:
-                    wait_seconds = min(
-                        wait_seconds,
-                        max(0.0, publisher._renewal_due_monotonic - now),
-                    )
+                if plan is None:
+                    if not publisher._acked and publisher._last_error is None:
+                        publisher._last_error = "native_policy_publisher_transitions_unavailable"
+                        publisher._condition.notify_all()
+                else:
+                    now = publisher._monotonic_clock()
+                    retry = publisher._retry_not_before_monotonic
+                    renewal = publisher._renewal_due_monotonic
+                    timers = {
+                        "poll": wait_seconds,
+                        "retry": retry - now if retry is not None else float("inf"),
+                        "renewal": renewal - now if renewal is not None else float("inf"),
+                    }
+                    timer = plan.wake[
+                        publisher._acked,
+                        timers["retry"] < wait_seconds,
+                        timers["renewal"] < wait_seconds,
+                        timers["renewal"] < timers["retry"],
+                    ]
+                    wait_seconds = max(0.0, timers[timer])
             publisher._publish_event.wait(timeout=wait_seconds)
             publisher._publish_event.clear()
             with publisher._condition:
@@ -124,11 +137,15 @@ class NativePolicySnapshotPublicationMixin:
                 if publisher._closed:
                     return
                 now = publisher._monotonic_clock()
-                if (
-                    publisher._acked
-                    and publisher._renewal_due_monotonic is not None
-                    and now >= publisher._renewal_due_monotonic
-                ):
+                if plan is None:
+                    continue
+                action = plan.tick[
+                    publisher._acked,
+                    publisher._renewal_due_monotonic is not None and now >= publisher._renewal_due_monotonic,
+                    publisher._renewal_after_generation is not None,
+                    publisher._retry_not_before_monotonic is None or now >= publisher._retry_not_before_monotonic,
+                ]
+                if action == "renew":
                     snapshot = publisher._snapshot
                     generation = snapshot.get("generation") if snapshot is not None else None
                     publisher._renewal_due_monotonic = None
@@ -137,13 +154,8 @@ class NativePolicySnapshotPublicationMixin:
                     )
                     publisher._retry_not_before_monotonic = now
                     publisher._failure_count = 0
-                should_publish = (
-                    not publisher._closed
-                    and (not publisher._acked or publisher._renewal_after_generation is not None)
-                    and (publisher._retry_not_before_monotonic is None or now >= publisher._retry_not_before_monotonic)
-                )
                 renewal_after_generation = publisher._renewal_after_generation
-            if should_publish:
+            if action == "publish" or (action == "renew" and renewal_after_generation is not None):
                 publisher._note_publish_attempt()
                 publisher._publish_once(renew_after_generation=renewal_after_generation)
 

@@ -90,6 +90,8 @@ Bind overlay reuse to the exact workspace and probe. Rust supplies eligible ance
 
 Rust decides whether registration triggers publication, defers until the publisher probes the workspace, or retains a publisher observation for timeouts. A registration hint cannot seed the timeout cache. Translating an older binding must preserve the exact snapshot eligibility, ancestor keys and watched paths. Keep native calls outside the publication lock.
 
+Rust selects the earliest eligible wake timer and compiles the publisher transitions for renewal, retry, registration and deferred coverage. Only the verified, immutable transitions may be shared across publishers. Sample the live ACK, pending workspaces and watcher under the barrier on each use. Never cache a path, generation, deadline or observation in the shared plan. If the selected runtime lacks this operation, load it from the verified package. A missing or altered plan grants no coverage and must be retried outside the lock.
+
 The Rust review planner selects the replacement mode when admission rejects a stale binding. A verified bundled planner can supply the mode for an earlier resident within the original review deadline. The worker refreshes only when it receives an explicit, recognized mode.
 
 For older residents that report only overlay readiness, Rust translates the request-bound observation into the current ACK reuse conditions. An explicit malformed plan or a translation that misses the original probe deadline cannot establish reuse.

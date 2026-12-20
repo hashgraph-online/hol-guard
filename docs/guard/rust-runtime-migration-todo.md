@@ -13,7 +13,7 @@ Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/ho
 - [x] Move POSIX generation and readiness leases, ACK issuance, renewal, and retirement to Rust. Verify descriptor lifetime after the issuer exits, stale retirement against a replacement, and use of the manifest-verified helper while the previous runtime remains selected.
 - [x] Verify the packaged Windows direct-lane leases and ACK retirement. Rust holds the readiness lease, checks whether an ACK was superseded, prepares the exact bytes for the resident to commit, and settles evidence ACK withdrawal using the recorded receipts. The bundled driver sequences withdrawal through an earlier resident. An unanswered mutation ends the sequence.
 - [x] Verify that Rust binds the observed policy inputs before publishing a direct lane. Cover invalid or repeated paths, the snapshot-only fallback, and evidence-consumer ownership when the publisher omits an invalid or oversized binding.
-- [ ] Finish moving live ACK matching, deferred cache invalidation and publication scheduling out of the Python publisher. Rust sequences registration, ACK waits and retries.
+- [ ] Finish moving live ACK matching out of the Python publisher. Rust selects the wake timer and compiles the transitions for ACK reuse, deferred cache invalidation, renewal and retry. Verify the installed helper under an earlier runtime and retire the remaining path matching.
 - [x] Choose publication, deferral or retention in the Rust overlay plan. Reject attempts to retain a registration hint. Require the bundled planner to preserve an earlier resident's binding within the original deadline.
 - [x] Remove the Python readers for persisted hook ACKs, retained snapshot authority, and signed posture overrides. Use the selected Rust reader or the manifest-verified bundled reader within the original deadline. Retain independent fixture decoders under `tests/python_oracles`.
 - [x] Retire the Python posture sidecar reader and writer. Rust plans retirement and commits postures for earlier selected runtimes. The installed bundled writer reproduced the sidecar for an ACK from the previous stable runtime, including its Watch deadline.
@@ -68,8 +68,8 @@ The remaining production paths to verify and retire in this pull request are:
   carries a transition observation through an older worker without repeating
   the review or changing its decision.
 - `workers/host.py` owns publisher and evidence-drain lifetime.
-  `native_policy_snapshot_workspace_readiness.py` applies overlay reuse to
-  the live ACK and invalidates cached readiness when the input files change.
+  `native_policy_snapshot_workspace_readiness.py` still matches exact ancestor
+  keys against the live pending set and applies the Rust transitions.
 - `cli/commands_hook_native_authority.py` handles deferred CLI reviews.
   `hook_review/hook_worker_unavailable.py` and
   `hook_review/hook_fail_closed.py` still assemble replies when both native

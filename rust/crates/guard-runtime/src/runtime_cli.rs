@@ -209,6 +209,9 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if command == policy_snapshot_publish::renewal::RETRY_COMMAND && flag == "--stdin" => {
             write_json(&policy_snapshot_publish::renewal::plan_retry(io::stdin().lock())?)
         }
+        [command, flag] if command == policy_snapshot_publish::transitions::COMMAND && flag == "--stdin" => {
+            write_json(&policy_snapshot_publish::transitions::compile(&read_stdin_bounded()?)?)
+        }
         [command, flag] if command == policy_snapshot_publish::renewal::RENEWAL_COMMAND && flag == "--stdin" => {
             write_json(&policy_snapshot_publish::renewal::plan_renewal(io::stdin().lock())?)
         }

@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from codex_plugin_scanner.guard.native_policy_publisher_transitions import publisher_transitions
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.routes import hook_calls
 from codex_plugin_scanner.guard.store import GuardStore
@@ -209,6 +210,8 @@ def test_versioned_hook_prepare_observes_the_home_and_records_only_the_final_ref
 
 
 def test_hook_prepare_reads_existing_workspace_coverage_in_grace(monkeypatch, tmp_path: Path) -> None:
+    # This fixture seeds an already deferred workspace without running registration.
+    assert publisher_transitions() is not None
     store = GuardStore(tmp_path / "guard-home")
     publisher = NativePolicySnapshotPublisher(store=store)
     worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)

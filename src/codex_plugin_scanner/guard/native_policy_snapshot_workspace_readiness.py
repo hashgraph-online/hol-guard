@@ -14,6 +14,7 @@ from .mdm.runtime_request import runtime_answer
 from .native_context import ensure_resident_prerequisite
 from .native_execution import _resident_request
 from .native_guard_config import WORKSPACE_CONFIG_FILENAMES
+from .native_policy_publisher_transitions import loaded_transitions, publisher_transitions
 from .native_runtime import native_runtime_status
 
 if TYPE_CHECKING:
@@ -201,13 +202,16 @@ def _readiness_or_last_proven(publisher: NativePolicySnapshotPublisher, candidat
     if readiness is not None or candidate not in publisher._deferred_workspace_paths:
         return readiness
     cached = publisher._deferred_workspace_readiness.get(candidate)
-    if isinstance(cached, _MonitoredReadiness):
-        fingerprint = publisher._input_fingerprint
-        if fingerprint is not None and _input_stats_show_no_overlay(cached.binding, fingerprint[0]):
-            return cached.binding
+    plan = loaded_transitions()
+    if plan is None:
+        return None
+    monitored = isinstance(cached, _MonitoredReadiness)
+    fingerprint = publisher._input_fingerprint
+    absent = monitored and fingerprint is not None and _input_stats_show_no_overlay(cached.binding, fingerprint[0])
+    if plan.cache[monitored, fingerprint is not None, absent] == "invalidate":
         publisher._deferred_workspace_readiness.pop(candidate, None)
         return None
-    return cached
+    return cached.binding if monitored else cached
 
 
 def _drop_deferred_locked(publisher: NativePolicySnapshotPublisher, candidate: Path) -> None:
@@ -275,7 +279,7 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
                 publisher._workspace_paths - publisher._pending_workspace_paths
             )
         readiness: object = None
-        if can_reuse_snapshot:
+        if can_reuse_snapshot and publisher_transitions(deadline=deadline) is not None:
             if deadline is None or time.monotonic() < deadline:
                 readiness = _registration_readiness(candidate, registration_probe)
             if readiness is None:
@@ -403,15 +407,16 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
                 cached = publisher._deferred_workspace_readiness.get(candidate)
                 # A hinted registration can establish no timeout fallback until
                 # the watcher has sampled both absent overlay paths.
-                if (
-                    isinstance(observed, _OverlayBinding)
-                    and observed.registration == "defer_and_retain"
-                    and (cached is None or isinstance(cached, _MonitoredReadiness))
-                    and fingerprint is not None
-                    and fingerprint is publisher._input_fingerprint
-                    and _input_stats_show_no_overlay(observed, fingerprint[0])
-                ):
-                    publisher._deferred_workspace_readiness[candidate] = _MonitoredReadiness(observed)
+                plan = loaded_transitions()
+                if isinstance(observed, _OverlayBinding) and plan is not None:
+                    action = plan.monitor[
+                        observed.registration == "defer_and_retain",
+                        cached is None or isinstance(cached, _MonitoredReadiness),
+                        fingerprint is not None and fingerprint is publisher._input_fingerprint,
+                        fingerprint is not None and _input_stats_show_no_overlay(observed, fingerprint[0]),
+                    ]
+                    if action == "monitor":
+                        publisher._deferred_workspace_readiness[candidate] = _MonitoredReadiness(observed)
                 return True
         # The hook now waits for an ACK that compiles this workspace. A
         # deferred workspace queues no publish of its own, so without this the
@@ -435,11 +440,13 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         """Apply the native instruction only while its ACK key remains live."""
 
         publisher = cast("NativePolicySnapshotPublisher", self)
-        if not isinstance(readiness, _OverlayBinding):
+        plan = loaded_transitions()
+        if not isinstance(readiness, _OverlayBinding) or plan is None:
             return "publish"
-        if readiness.snapshot and publisher._acked and publisher._snapshot is not None:
+        acknowledged = publisher._acked and publisher._snapshot is not None
+        if plan.registration[readiness.snapshot, acknowledged, False] == "reuse":
             return readiness.registration
-        if not readiness.ancestor_prefix_bytes:
+        if not readiness.ancestor_prefix_bytes or plan.registration[readiness.snapshot, acknowledged, True] != "reuse":
             return "publish"
         # Only compare the exact keys Rust supplied. Expand a prefix lazily
         # so deeply nested candidates never materialize a quadratic path list.

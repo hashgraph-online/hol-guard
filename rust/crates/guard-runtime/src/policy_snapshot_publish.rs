@@ -38,6 +38,8 @@ use zeroize::Zeroizing;
 
 #[path = "policy_snapshot_publish_renewal.rs"]
 pub(crate) mod renewal;
+#[path = "policy_snapshot_publisher_transitions.rs"]
+pub(crate) mod transitions;
 
 const SCHEMA: &str = "guard-native-policy-publish.v1";
 const ERROR: &str = "native_policy_snapshot_build_invalid";
