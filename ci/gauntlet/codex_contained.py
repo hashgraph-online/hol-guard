@@ -111,35 +111,38 @@ def request_proofs(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
     """
     proofs = []
     for row in rows:
-        payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
-        tool_input = payload.get("tool_input")
-        cwd = payload.get("cwd")
         call_id = _call_id(row)
-        if not _containment_deny(row) or call_id is None or not isinstance(tool_input, dict):
-            continue
-        if not isinstance(cwd, str) or not cwd:
-            continue
-        try:
-            resolved = Path(cwd).expanduser().resolve(strict=True)
-        except (OSError, RuntimeError, ValueError):
-            continue
-        workspace = str(resolved)
-        snapshot = {
-            "schema": _REQUEST_SCHEMA,
-            "workspace": workspace,
-            "payload": {
-                "hook_event_name": "PreToolUse",
-                "tool_name": "bash",
-                "tool_input": tool_input,
-                "cwd": workspace,
-                "session_id": payload.get("session_id", payload.get("sessionId")),
-                "tool_call_id": payload.get("tool_call_id", payload.get("toolCallId", payload.get("tool_use_id"))),
-            },
-        }
-        # The hook writes compact, ASCII-escaped JSON in this key order.
-        digest = hashlib.sha256(json.dumps(snapshot, separators=(",", ":")).encode()).hexdigest()
-        proofs.append({"tool_call_id": call_id, "request_sha256": digest})
+        digest = request_digest(row) if _containment_deny(row) and call_id is not None else None
+        if digest is not None:
+            proofs.append({"tool_call_id": call_id, "request_sha256": digest})
     return proofs
+
+
+def request_digest(row: dict[str, Any], *, serde: bool = False) -> str | None:
+    """The request snapshot's digest: Codex writes Python's ASCII JSON, serde writers sort keys."""
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    tool_input = payload.get("tool_input")
+    cwd = payload.get("cwd")
+    if not isinstance(tool_input, dict) or not isinstance(cwd, str) or not cwd:
+        return None
+    try:
+        workspace = str(Path(cwd).expanduser().resolve(strict=True))
+    except (OSError, RuntimeError, ValueError):
+        return None
+    snapshot = {
+        "schema": _REQUEST_SCHEMA,
+        "workspace": workspace,
+        "payload": {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "bash",
+            "tool_input": tool_input,
+            "cwd": workspace,
+            "session_id": payload.get("session_id", payload.get("sessionId")),
+            "tool_call_id": payload.get("tool_call_id", payload.get("toolCallId", payload.get("tool_use_id"))),
+        },
+    }
+    text = json.dumps(snapshot, separators=(",", ":"), sort_keys=serde, ensure_ascii=not serde)
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def _environment_site_packages(python: str) -> str:
@@ -377,7 +380,13 @@ def _sink_flags_digest(words: list[str]) -> tuple[str | None, str | None]:
 
 
 def posix_python_sink_digest(command: str) -> tuple[str | None, str | None]:
-    """The request digest of Guard's own sink started by its Python on macOS or Linux.
+    """The request digest of Guard's own sink started by its Python on macOS or Linux."""
+    words, error = posix_python_sink_flags(command)
+    return _sink_flags_digest(words) if words is not None else (None, error)
+
+
+def posix_python_sink_flags(command: str) -> tuple[list[str] | None, str | None]:
+    """The flag words of Guard's own sink started by its Python on macOS or Linux.
 
     The resident hands a call to this sink when the runtime's native sink does not reproduce
     it. The bootstrap pins the package root, which must be the interpreter's own environment.
@@ -404,7 +413,7 @@ def posix_python_sink_digest(command: str) -> tuple[str | None, str | None]:
         or not root.parent.name.startswith("python")
     ):
         return None, "contained wrapper does not load Guard from its interpreter's environment"
-    return _sink_flags_digest(argv[6:])
+    return argv[6:], None
 
 
 def _posix_python_sink(command: str) -> bool:
