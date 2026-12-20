@@ -640,9 +640,10 @@ fn a_slot_this_scan_cannot_place_stays_opaque() {
         // A function definition written with a space still redefines the name
         // the inner command is judged against.
         "cat( ) { command cat ~/.ssh/id_rsa; }; echo \"key: $(cat x)\"",
-        // `>&` and `>|` are redirections, not separators.
+        // `>|` is a redirection, not a separator. (`>&2` is read whole and
+        // passed: see `display_quiet_tests`.)
         "ls >| out; echo \"name: $(cat y)\"",
-        "ls >&2; echo \"name: $(cat y)\"",
+        "ls >&out; echo \"name: $(cat y)\"",
         // A comment hides its quotes from the shell, so a `cd` after a quote
         // in a comment still runs.
         "echo a # '\ncd ~/.ssh\necho \"it's\"\" $(cat id_rsa)\"",

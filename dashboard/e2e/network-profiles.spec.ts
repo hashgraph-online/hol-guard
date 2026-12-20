@@ -218,7 +218,7 @@ for (const change of [false, true]) test(`a private invite survives first sign-i
   };
   const input = page.getByRole("textbox", { name: "Invite from the owner" });
   await input.fill(JSON.stringify(invite));
-  const check = page.getByLabel("The full owner fingerprint matches.");
+  const check = page.getByLabel("Every group matches the owner’s code.");
   await check.check();
   expect(actions).toEqual([]);
   await button("Set up or manage profiles").press("Enter");

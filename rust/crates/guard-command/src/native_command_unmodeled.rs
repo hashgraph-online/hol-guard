@@ -70,6 +70,8 @@ mod kubernetes;
 mod link_makers;
 #[path = "native_command_unmodeled_literal_redirects.rs"]
 mod literal_redirects;
+#[path = "native_command_unmodeled_nohup.rs"]
+mod nohup;
 #[path = "native_command_unmodeled_operands.rs"]
 mod operands;
 #[path = "native_command_unmodeled_parameter_input.rs"]
@@ -231,7 +233,20 @@ impl CompiledNativeCommandControls {
             // read from that spelling (see `shell_plain_ansi_c`).
             Err(error) if UNMODELED_ERRORS.contains(&error) => with_plain_ansi_c_words(command)
                 .and_then(|plain| self.unmodeled_floor(&plain, context))
-                .map(|floor| (NativeCommandObservationBatchV1::default(), Some(floor)))
+                .map(|floor| {
+                    // The rules that own the program behind a leading
+                    // `nohup` still apply on top of the floor. A check of
+                    // that program that fails or runs out of time keeps the
+                    // floor and records why, so the caller settles the
+                    // failure on top of it (see `inner_failure`).
+                    let batch = self
+                        .nohup_program_observations(command, deadline, context, environment)
+                        .unwrap_or_else(|error| NativeCommandObservationBatchV1 {
+                            evaluation_error: Some(error.to_owned()),
+                            ..NativeCommandObservationBatchV1::default()
+                        });
+                    (batch, Some(floor))
+                })
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
         }

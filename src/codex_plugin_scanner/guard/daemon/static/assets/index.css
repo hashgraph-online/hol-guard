@@ -1707,6 +1707,10 @@
     max-width: 17ch;
   }
 
+  .max-w-\[20ch\] {
+    max-width: 20ch;
+  }
+
   .max-w-\[25rem\] {
     max-width: 25rem;
   }
