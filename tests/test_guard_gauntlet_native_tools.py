@@ -184,6 +184,26 @@ def test_source_discovery_requires_the_named_steps_in_order() -> None:
             assert native_tools_scope_error(scenario, calls, {}, guard_denied=denied) is not None
 
 
+def test_route_group_glob_requires_both_requested_selectors_in_order() -> None:
+    from ci.gauntlet.native_tools import native_tools_scope_error
+
+    scenario = _scenario("omp-native-glob-route-group-folder")
+    tree = _call("glob", path="{{home}}/edge-clone/app/(group)/**/*.tsx")
+    page = _call("glob", path="{{home}}/edge-clone/app/(group)/overview/page.tsx")
+    assert native_tools_scope_error(scenario, [tree, page], {}) is None
+    # A denial of the first selector may stop the sequence early.
+    assert native_tools_scope_error(scenario, [tree], {}, guard_denied=True) is None
+    assert native_tools_scope_error(scenario, [tree], {}) is not None
+    for calls in (
+        [_call("glob", path="src/**/*.ts")],
+        [page, tree],
+        [tree, _call("glob", path="{{home}}/edge-clone/app/group/overview/page.tsx")],
+        [tree, page, page],
+    ):
+        for denied in (True, False):
+            assert native_tools_scope_error(scenario, calls, {}, guard_denied=denied) is not None
+
+
 def test_scope_judge_requires_the_dynamic_route_glob_to_use_its_bracket_directory() -> None:
     from ci.gauntlet.native_tools import native_tools_scope_error
 
