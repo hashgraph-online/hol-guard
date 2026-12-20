@@ -577,6 +577,7 @@ BATCH_RENAME_CASES = frozenset(
         "omp-native-xargs-sed-listed-rename",
         "omp-native-find-sed-name-choice-rename",
         "omp-native-for-loop-grep-filtered-find-sed-rename",
+        "omp-native-sed-whole-word-rename-listed-files",
     }
 )
 
