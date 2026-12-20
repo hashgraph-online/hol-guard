@@ -109,3 +109,28 @@ fn an_unmodelled_program_behind_nohup_keeps_a_reviewable_floor() {
         assert_eq!(rule_ids(&controls, command).0, "review", "{command}");
     }
 }
+
+#[test]
+fn a_timed_out_inner_check_settles_on_top_of_the_floor() {
+    use guard_contracts::NativeCommandObservationBatchV1;
+
+    let failure = super::super::super::inner_failure;
+    let with = |error: &str| NativeCommandObservationBatchV1 {
+        evaluation_error: Some(error.to_owned()),
+        ..NativeCommandObservationBatchV1::default()
+    };
+    let mut timed_out = with(crate::native_command_program::NATIVE_COMMAND_DEADLINE_EXCEEDED);
+    assert!(failure(&mut timed_out));
+    let mut failed = with("native_command_unknown_failure");
+    assert!(!failure(&mut failed));
+    for batch in [&timed_out, &failed] {
+        // Consumers pin one value for every evaluation failure.
+        assert_eq!(
+            batch.evaluation_error.as_deref(),
+            Some("native_command_evaluation_failed")
+        );
+    }
+    let mut clean = NativeCommandObservationBatchV1::default();
+    assert!(!failure(&mut clean));
+    assert_eq!(clean.evaluation_error, None);
+}

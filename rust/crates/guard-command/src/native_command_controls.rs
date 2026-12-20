@@ -243,7 +243,10 @@ impl CompiledNativeCommandControls {
         // the timeout reviewable.
         let admin_disabled = || self.disabled_owner_in_reach(command, tool, packages);
         let (mut batch, unmodeled) = match observed {
-            Ok(observed) => observed,
+            Ok((mut batch, unmodeled)) => {
+                deadline_expired = inner_failure(&mut batch);
+                (batch, unmodeled)
+            }
             Err(error) => {
                 deadline_expired = is_deadline_error(error);
                 (
@@ -757,6 +760,18 @@ mod full_allow;
 mod precedence;
 #[path = "native_command_unmodeled.rs"]
 mod unmodeled;
+/// Whether an unmodelled command's inner check, which keeps the floor and
+/// records its own error, stopped because its deadline passed. The recorded
+/// error becomes the one value consumers pin.
+fn inner_failure(batch: &mut NativeCommandObservationBatchV1) -> bool {
+    let Some(error) = batch.evaluation_error.as_mut() else {
+        return false;
+    };
+    let expired = is_deadline_error(error);
+    "native_command_evaluation_failed".clone_into(error);
+    expired
+}
+
 use floor::{add_authority_repair_hint, evaluation_error_reason, rank, rule_floor, strengthen};
 pub(crate) use floor::{explain_expired_proof, TIMED_OUT_REVIEW_REASON};
 pub(crate) use precedence::settle_with_explicit_allow;
