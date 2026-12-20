@@ -9,6 +9,7 @@ use crate::policy_store::PolicySnapshotStore;
 pub(crate) const CLI_FEATURE: &str = "native-hook-unavailable-event-v1";
 pub(crate) const CLI_STRUCTURED_OUTAGE_FEATURE: &str =
     "native-hook-unavailable-structured-outage-v1";
+pub(crate) const CLI_QUEUE_FAILURE_FEATURE: &str = "native-hook-review-queue-failure-v1";
 pub(crate) const CLI_VERDICT_FEATURE: &str = "native-hook-unavailable-verdict-v1";
 pub(crate) const CLI_AVAILABILITY_FEATURE: &str = "native-hook-availability-response-v1";
 pub(crate) const FAILURE_REASON_FEATURE: &str = "hook-unavailable-failure-reason-v1";
@@ -28,6 +29,13 @@ enum Request {
     Event(CliRequest),
     Verdict(VerdictRequest),
     Availability(AvailabilityRequest),
+    QueueFailure(QueueFailureRequest),
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum QueueFailureRequest {
+    ReviewQueueFailed { harness: String },
 }
 
 #[derive(Deserialize)]
@@ -77,6 +85,11 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
         .map_err(|_| "hook_unavailable_event_request_invalid")?
     {
         Request::Event(event) => event,
+        Request::QueueFailure(QueueFailureRequest::ReviewQueueFailed { harness }) => {
+            return guard_command::hook_responses::fail_closed::review_queue_failed(&harness)
+                .map(Value::Object)
+                .map_err(str::to_owned);
+        }
         Request::Verdict(request) => {
             return verdict_response(
                 &request.harness,

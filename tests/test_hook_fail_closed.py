@@ -75,13 +75,13 @@ def test_review_queue_failure_stays_blocked_if_resident_cannot_render(
 ) -> None:
     def unavailable(kind: str, harness: str, params: dict[str, object], **kwargs: object) -> None:
         assert (kind, harness) == ("review_queue_failed", "codex")
-        assert params == {"verdict": {"decision": "allow", "minimum_action": "warn"}}
+        assert params == {"verdict": {}}
         assert kwargs["guard_home"] == tmp_path
 
     monkeypatch.setattr(hook_fail_closed, "native_render_cli", unavailable)
+    monkeypatch.setattr(hook_fail_closed, "standalone_queue_failure", lambda *_a, **_k: None)
     response = hook_fail_closed.render_review_queue_failure(
         "codex",
-        {"decision": "allow", "minimum_action": "warn"},
         guard_home=tmp_path,
         deadline=None,
     )
@@ -93,6 +93,15 @@ def test_review_queue_failure_stays_blocked_if_resident_cannot_render(
     hook_output = response["hookSpecificOutput"]
     assert isinstance(hook_output, dict)
     assert hook_output["permissionDecision"] == "deny"
+    assert "approval_url" not in response
+
+
+def test_standalone_queue_failure_never_needs_the_original_verdict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(hook_fail_closed, "native_render_cli", lambda *_a, **_k: None)
+    monkeypatch.setattr(hook_fail_closed, "_envelope", lambda *_a, **_k: pytest.fail("unexpected fallback"))
+    response = hook_fail_closed.render_review_queue_failure("pi", guard_home=tmp_path, deadline=None)
+    assert response["decision"] == "deny"
+    assert response["reason_code"] == "native_review_queue_failed"
     assert "approval_url" not in response
 
 

@@ -211,6 +211,14 @@ def standalone_unavailable_event(
     )
 
 
+def standalone_queue_failure(harness: str, *, deadline: float | None) -> dict[str, object] | None:
+    return _standalone_unavailable_response(
+        "native-hook-review-queue-failure-v1",
+        {"kind": "review_queue_failed", "harness": harness},
+        deadline=deadline,
+    )
+
+
 def standalone_fail_closed_verdict(
     harness: str,
     verdict: Mapping[str, object],

@@ -12,7 +12,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Final
 
-from ..native_hook_availability import standalone_fail_closed_verdict
+from ..native_hook_availability import standalone_fail_closed_verdict, standalone_queue_failure
 from ..native_hook_decision import NativeHookDecisionError, native_review_response
 from ..native_hook_render import (
     native_render_cli,
@@ -128,25 +128,20 @@ def fail_closed_pre_tool(
     return _envelope("pre_tool", harness, reason=reason, reason_code=reason_code)
 
 
-def render_review_queue_failure(
-    harness: str, verdict: Mapping[str, object], *, guard_home: Path, deadline: float | None
-) -> dict[str, object]:
+def render_review_queue_failure(harness: str, *, guard_home: Path, deadline: float | None) -> dict[str, object]:
     """Ask Rust for the queue-write denial, or emit only the fixed outage envelope."""
 
     rendered = native_render_cli(
         "review_queue_failed",
         harness,
-        {"verdict": dict(verdict)},
+        {"verdict": {}},  # Earlier residents require the field.
         guard_home=guard_home,
         deadline=deadline,
     )
     if rendered is not None and rendered[0] == "document" and rendered[1] is not None:
         return rendered[1]
-    return fail_closed_pre_tool(
-        harness,
-        reason_code="native_review_queue_failed",
-        reason="HOL Guard could not record this review for approval.",
-    )
+    response = standalone_queue_failure(harness, deadline=deadline)
+    return response if response is not None else _envelope("pre_tool", harness, **_CONTRACT["review_queue_failed"])
 
 
 def render_pre_tool_review(

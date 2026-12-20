@@ -246,7 +246,7 @@ def pause_native_pre_tool_for_approval(
         respond={"native_review": {}},
     )
     if queued is None:
-        return render_review_queue_failure(harness, native_result, guard_home=guard_home, deadline=deadline)
+        return render_review_queue_failure(harness, guard_home=guard_home, deadline=deadline)
     # The queue call renders the paused review with the row it stored; a row
     # read back separately carries none.
     response = queued.pop("hook_response", None)

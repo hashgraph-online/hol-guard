@@ -184,24 +184,11 @@ fn render(
     }
     if request.kind == "review_queue_failed" {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
-        let mut verdict = object_of(params.get("verdict"))
-            .ok_or("native_hook_render_invalid")?
-            .clone();
-        for (key, value) in [
-            ("decision", "deny"),
-            ("minimum_action", "block"),
-            ("policy_action", "block"),
-            ("reason_code", "native_review_queue_failed"),
-            (
-                "reason",
-                "HOL Guard could not record this review for approval.",
-            ),
-        ] {
-            verdict.insert(key.to_owned(), Value::String(value.to_owned()));
-        }
-        return Ok(cli_payload(CliOutcome::Document(pre_tool(
-            harness, &verdict,
-        ))));
+        // The original protocol requires an object even when the caller
+        // sends no verdict fields. Never forward its contents to the denial.
+        object_of(params.get("verdict")).ok_or("native_hook_render_invalid")?;
+        let response = guard_command::hook_responses::fail_closed::review_queue_failed(harness)?;
+        return Ok(cli_payload(CliOutcome::Document(response)));
     }
     if matches!(
         request.kind.as_str(),
