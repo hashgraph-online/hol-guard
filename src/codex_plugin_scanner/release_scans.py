@@ -38,22 +38,36 @@ def _scan(tree: Path, commit: Path, revision: str) -> tuple[ScanResult, dict[str
         path = Path(value)
         return str(path.relative_to(root) if path.is_absolute() else path)
 
-    packages = sorted(
-        (p.ecosystem, p.package_kind, relative(p.root_path), relative(p.manifest_path), p.name or "")
-        for p in result.packages
-    )
+    packages: dict[tuple[str, ...], bool] = {}
+    pending = [result]
+    skipped = 0
+    while pending:
+        scan = pending.pop()
+        pending.extend(scan.plugin_results)
+        skipped += len(scan.skipped_targets)
+        for package in scan.packages:
+            key = (
+                package.ecosystem,
+                package.package_kind,
+                relative(package.root_path),
+                relative(package.manifest_path),
+                package.name or "",
+                relative(package.marketplace_manifest_path),
+                package.marketplace_entry_name or "",
+            )
+            packages[key] = packages.get(key, False) or package.dependencies_incomplete
     row: dict[str, object] = {
         "revision": revision,
         "snapshot": measurement.binding()["measuredSha256"],
         "coverage": coverage["coverageFingerprint"],
-        "packages": json_hash([result.scope, packages]),
+        "packages": json_hash([result.scope, sorted(packages)]),
         "targets": len(packages),
         "applicable": coverage["applicableCheckCount"],
         "completed": coverage["completedCheckCount"],
         "points": coverage["pointsAvailable"],
         "gaps": coverage["analyzerGapCount"],
-        "incomplete": coverage["incompleteIntegrationCount"] + sum(p.dependencies_incomplete for p in result.packages),
-        "skipped": len(result.skipped_targets),
+        "incomplete": coverage["incompleteIntegrationCount"] + sum(packages.values()),
+        "skipped": skipped,
         "findings": [
             (json_hash([f.source, f.rule_id, f.category, relative(f.file_path)]), f.severity.value)
             for f in result.findings
@@ -135,7 +149,7 @@ def _assessment(
         "decision": {
             **meta.decision,
             "profile": "static",
-            "eligibility": "eligible" if result.packages else "unassessed",
+            "eligibility": "eligible",
         },
         "coverage": meta.coverage,
         "drift": {"status": "unknown", "changedCapabilities": []},

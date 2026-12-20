@@ -122,6 +122,32 @@ def test_compares_verified_exports_and_rejects_mutation(pair, tmp_path, monkeypa
         path.write_bytes(original)
 
 
+def test_nested_package_scope_and_incomplete_dependencies(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    from codex_plugin_scanner import release_scans
+    from codex_plugin_scanner.models import PackageSummary, ScanResult
+
+    package = PackageSummary("plugin", "plugin", "first", name="same")
+    child = ScanResult(100, "A", (), "", "first", packages=(package,))
+    parent = replace(child, plugin_results=(child,))
+    measurement = Mock()
+    measurement.binding.return_value = {"measuredSha256": "a" * 64}
+
+    def inspect(nested):
+        result = replace(parent, plugin_results=(replace(child, packages=(nested,)),))
+        monkeypatch.setattr(release_scans, "measured_scan", lambda *a, **kw: (result, measurement, str(tmp_path)))
+        return release_scans._scan(tmp_path, tmp_path, "1" * 40)[1]
+
+    original = inspect(package)
+    assert original["targets"] == 1
+    assert inspect(replace(package, dependencies_incomplete=True))["incomplete"] == 1
+    moved = inspect(replace(package, root_path="second"))
+    assert moved["targets"] == 2
+    assert original["packages"] != moved["packages"]
+
+
 def _api(gh, path, select):
     assert gh == "gh"
     assert path.split("/")[:2] == ["repositories", "12"]
