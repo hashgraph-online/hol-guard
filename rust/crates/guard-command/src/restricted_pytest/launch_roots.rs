@@ -88,6 +88,25 @@ fn is_guard_package_shim(entry: &Path, workspace: &Path) -> bool {
     is_package_shim_dir(entry) && !path_is_within(entry, workspace)
 }
 
+/// Whether `entry` is the directory Claude Code puts first on its shells'
+/// `PATH` to hold its `rm` stand-in: a hex-named folder below `rm-guard` in
+/// its configuration directory. The stand-in is a shell script that runs the
+/// next `rm` on `PATH`. It lives under the home folder, which the sandbox does
+/// not execute from and which `workspace_exec_roots` keeps off the sandbox
+/// `PATH`, so inside the sandbox a bare `rm` already reaches that next `rm`.
+/// Reading the stand-in as the program would send every contained `rm` in a
+/// Claude Code session to review. One inside the workspace is a project path.
+fn is_harness_rm_guard(entry: &Path, workspace: &Path) -> bool {
+    let name = entry
+        .file_name()
+        .and_then(OsStr::to_str)
+        .unwrap_or_default();
+    (16..=128).contains(&name.len())
+        && name.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && entry.parent().and_then(Path::file_name) == Some(OsStr::new("rm-guard"))
+        && !path_is_within(entry, workspace)
+}
+
 /// `search_path` without Guard's package-shim directories. Guard's own shims
 /// sit first on the PATH of every session it supervises, so a bare `npm`
 /// resolves to a shim rather than to the Node install behind it. The sandbox
@@ -102,7 +121,10 @@ fn is_guard_package_shim(entry: &Path, workspace: &Path) -> bool {
 fn without_package_shims(search_path: &str, workspace: &Path) -> String {
     search_path
         .split(':')
-        .filter(|entry| !is_guard_package_shim(Path::new(entry), workspace))
+        .filter(|entry| {
+            let entry = Path::new(entry);
+            !is_guard_package_shim(entry, workspace) && !is_harness_rm_guard(entry, workspace)
+        })
         .collect::<Vec<_>>()
         .join(":")
 }
@@ -120,9 +142,10 @@ fn unreachable_from(
     let (search_path, shimless_path, sandbox_path) = paths;
     let found = match locate(program, search_path, place) {
         Lookup::Found(path)
-            if path
-                .parent()
-                .is_some_and(|dir| is_guard_package_shim(dir, workspace)) =>
+            if path.parent().is_some_and(|dir| {
+                is_guard_package_shim(dir, workspace)
+                    || (program == "rm" && is_harness_rm_guard(dir, workspace))
+            }) =>
         {
             match locate(program, shimless_path, place) {
                 Lookup::Found(path) => path,
