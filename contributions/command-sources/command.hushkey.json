@@ -1,0 +1,133 @@
+{
+  "schema": "guard.command-extension-source.v1",
+  "extension": {
+    "extension_id": "command.hushkey",
+    "name": "Hushkey",
+    "version": "1.0.0",
+    "license": "MIT",
+    "source": "built-in",
+    "required": false,
+    "risk_classes": [
+      "high"
+    ],
+    "description": "Review key use and changes to the vault. Skip list, log, prove, and help.",
+    "homepage": "https://github.com/LgcY-v2/hushkey",
+    "executables": [
+      "hushkey",
+      "hushkey.exe"
+    ],
+    "action_classes": [
+      "vault_access"
+    ],
+    "aliases": [],
+    "conflicts": [],
+    "dependencies": [],
+    "ecosystem_ids": [],
+    "delegated_protection": null,
+    "icon": {
+      "kind": "none"
+    },
+    "publisher": {
+      "display_name": "Community",
+      "id": "community.hushkey",
+      "url": "https://github.com/LgcY-v2/hushkey"
+    },
+    "permissions": [
+      {
+        "permission_id": "command.hushkey.permission.manage",
+        "implementation_version": "1.0.0",
+        "label": "Use or change Hushkey keys",
+        "description": "Review key use and changes to the vault. Skip list, log, prove, and help.",
+        "default_enabled": true,
+        "configurable": true,
+        "typed_capabilities": [],
+        "action_classes": [
+          "vault_access"
+        ],
+        "dependencies": [],
+        "conflicts": [],
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "deprecated": false,
+        "safer_guidance": [
+          "Check key names with hushkey list, read hushkey log, or try hushkey prove with fake keys."
+        ],
+        "risk_tier": "high",
+        "baseline_floor": "review",
+        "example_command": "hushkey forget sample"
+      }
+    ],
+    "rules": [
+      {
+        "rule_id": "command.hushkey.manage",
+        "rule_version": "1.0.0",
+        "permission_id": "command.hushkey.permission.manage",
+        "title": "Hushkey key access",
+        "description": "Check the key, program, and destination before granting access or changing the vault.",
+        "severity": "high",
+        "risk_classes": [
+          "high"
+        ],
+        "action_classes": [
+          "vault_access"
+        ],
+        "safer_alternatives": [
+          "Check key names with hushkey list, read hushkey log, or try hushkey prove with fake keys."
+        ],
+        "default_mode": "review",
+        "safe_variants": [
+          {
+            "variant_id": "command.hushkey.manage.readonly",
+            "title": "List keys, read the log, run the local proof, or see help",
+            "matcher": {
+              "op": "executable-path-set.v1",
+              "config": {
+                "executables": [
+                  "hushkey",
+                  "hushkey.exe"
+                ],
+                "paths": [
+                  [
+                    "list"
+                  ],
+                  [
+                    "log"
+                  ],
+                  [
+                    "prove"
+                  ],
+                  [
+                    "help"
+                  ],
+                  [
+                    "-h"
+                  ],
+                  [
+                    "--help"
+                  ]
+                ]
+              }
+            }
+          }
+        ],
+        "native_capability": null,
+        "matcher": {
+          "op": "executable.v1",
+          "config": {
+            "executables": [
+              "hushkey",
+              "hushkey.exe"
+            ]
+          }
+        }
+      }
+    ],
+    "project_markers": [],
+    "safer_alternatives": [
+      "Check key names with hushkey list, read hushkey log, or try hushkey prove with fake keys."
+    ],
+    "reference_urls": [
+      "https://github.com/LgcY-v2/hushkey"
+    ]
+  }
+}
