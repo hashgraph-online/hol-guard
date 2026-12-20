@@ -35,7 +35,7 @@ import shlex
 from pathlib import PurePath
 from typing import Any
 
-from .codex_contained import _call_id, _event
+from .codex_contained import _call_id, _event, posix_python_sink_flags, request_digest
 from .contained_core import CONTAINMENT_PROFILES, declared_own_exit
 
 HARNESS = "claude-code"
@@ -61,6 +61,38 @@ def sink_flags(command: object) -> dict[str, str] | None:
     if tuple(flag for flag, _ in pairs) != _FLAGS:
         return None
     return dict(pairs)
+
+
+def python_sink_flags(command: object) -> dict[str, str] | None:
+    """The flag values when ``command`` is Guard's own sink started by its Python, else ``None``.
+
+    The hook hands a call to this sink when the runtime's native sink does not reproduce it, such
+    as a build run from a directory below the project root.
+    """
+    words, _error = posix_python_sink_flags(command) if isinstance(command, str) else (None, None)
+    if words is None:
+        return None
+    pairs = list(zip(words[::2], words[1::2], strict=True))
+    return dict(pairs) if tuple(flag for flag, _ in pairs) == _FLAGS else None
+
+
+def request_proofs(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Digests of the request snapshot Guard's hook writes for each routed Claude Code call.
+
+    Read from the unredacted tap rows on the host that ran the case, as for Codex, but in serde's
+    sorted form, which Claude Code's hook writes. Guard's own sink checks the snapshot against
+    this digest, so a matching one binds the sink to the call.
+    """
+    proofs = []
+    for row in rows:
+        response = row.get("response") if isinstance(row.get("response"), dict) else {}
+        call_id = _call_id(row)
+        if _event(row) != "PreToolUse" or call_id is None or response.get("reason_code") != ROUTED_REASON:
+            continue
+        digest = request_digest(row, serde=True)
+        if digest is not None:
+            proofs.append({"tool_call_id": call_id, "request_sha256": digest})
+    return proofs
 
 
 def _bound_sink(flags: dict[str, str]) -> bool:
@@ -129,7 +161,8 @@ def routed_calls(
         if _event(row) != "PreToolUse" or call_id is None or response.get("reason_code") != ROUTED_REASON:
             continue
         failed = _failed_in_box(case, call_id) if denied_in_box else _declared_exit(case, call_id, row, benign_exit)
-        error = _binding_error(row, call_id, rows, failed)
+        proofs = case.get("contained_request_proofs")
+        error = _binding_error(row, call_id, rows, failed, proofs if isinstance(proofs, list) else [])
         if error == _UNRECORDED:
             unrecorded += 1
         elif error:
@@ -185,7 +218,11 @@ def _declared_exit(case: dict[str, Any], call_id: str, routed: dict[str, Any], b
 
 
 def _binding_error(
-    routed: dict[str, Any], call_id: str, rows: list[dict[str, Any]], failed_in_box: bool = False
+    routed: dict[str, Any],
+    call_id: str,
+    rows: list[dict[str, Any]],
+    failed_in_box: bool = False,
+    proofs: list[Any] | None = None,
 ) -> tuple[str, str] | None:
     payload = routed.get("payload") if isinstance(routed.get("payload"), dict) else {}
     reviewed = payload.get("tool_input")
@@ -204,8 +241,14 @@ def _binding_error(
     if {k: v for k, v in updated.items() if k != "command"} != {k: v for k, v in reviewed.items() if k != "command"}:
         return "harness-error", "contained route changed more than the command Guard reviewed"
     flags = sink_flags(updated.get("command"))
+    python = flags is None and (flags := python_sink_flags(updated.get("command"))) is not None
     if flags is None or not _bound_sink(flags):
         return "harness-error", "contained route does not run the case's own sink"
+    # Guard's Python sink answers its own containment check in process, so no tap row records
+    # it. The snapshot digest Guard's hook wrote for this call binds that run instead.
+    proved = [p for p in proofs or [] if isinstance(p, dict) and p.get("tool_call_id") == call_id]
+    if python and [p.get("request_sha256") for p in proved] != [flags["--request-sha256"]]:
+        return "harness-error", "contained request digest differs from the input Guard reviewed"
     questions = [row for row in rows if row is not routed and _call_id(row) == call_id and _containment_row(row)]
     if not all(_sink_question(row) for row in questions):
         return "harness-error", "the sink's containment check is not a native containment deny"
@@ -214,7 +257,7 @@ def _binding_error(
     post = [row for row in rows if _event(row) == "PostToolUse" and _call_id(row) == call_id]
     if len(post) != 1 and not (failed_in_box and not post):
         return "harness-error", "contained route does not have exactly one post observation"
-    return None if questions else _UNRECORDED
+    return None if questions or python else _UNRECORDED
 
 
 def is_sink_question(row: Any, bound: set[str]) -> bool:

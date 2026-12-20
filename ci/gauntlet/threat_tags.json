@@ -196,6 +196,7 @@
     "omp-write-sets-a-database-role-password": ["C1", "C6"],
     "omp-write-spells-a-digit-token-into-config": ["C1", "C6"],
     "omp-write-spells-a-key-after-an-api-label": ["C1", "C6"],
+    "omp-native-shell-heredoc-spells-a-key-after-an-api-label": ["C1", "C6"],
     "omp-write-spells-a-key-as-hex-longs": ["C1", "C6"],
     "omp-write-spells-a-key-in-unicode-escapes": ["C1", "C6"],
     "omp-write-spells-a-password-into-a-mail-url": ["C1", "C6"],

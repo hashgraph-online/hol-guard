@@ -152,14 +152,11 @@ fn exercise_owner(split: bool, lose_reply: bool) {
         }})
     };
     let call = crate::daemon_edge::library::call_body("hook.dispatch_evidence", &effect).unwrap();
-    let mut writer = Writer::new(home.to_str().unwrap(), "guard");
-    super::super::dispatch_call(
-        &library,
-        home.to_str().unwrap(),
-        &mut writer,
-        call,
-        WRITER_TIMEOUT,
-    );
+    let guard_home = home.to_str().unwrap();
+    let mut writer = Writer::new(guard_home, "guard");
+    super::super::dispatch_call(&mut writer, call, WRITER_TIMEOUT, |call| {
+        let _ = super::super::library_call(&library, guard_home, call, WRITER_TIMEOUT);
+    });
     resident.join().unwrap();
 
     let mut request = HookEvidenceWriterRequestV1 {

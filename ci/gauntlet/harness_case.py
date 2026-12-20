@@ -59,6 +59,7 @@ from .case_disk import slim_case_root
 from .case_helpers import add_credential_redactions, fixture_system_context
 from .catalog import WATCH_COMMAND, WATCH_PROMPT, Scenario
 from .claude_contained import HARNESS as CLAUDE_HARNESS
+from .claude_contained import request_proofs as claude_request_proofs
 from .cleanup import cleanup_case_resources
 from .codex_contained import request_proofs as codex_request_proofs
 from .connector_fixtures import (
@@ -537,7 +538,13 @@ def run_harness_case(
                 replacements.update(SIGNED_LINK_REDACTIONS)
             case["transcript"] = redact_value(transcript, replacements)
             tap_rows = read_tap(tap_log)
-            case["contained_request_proofs"] = codex_request_proofs(tap_rows) if harness == "codex" else []
+            case["contained_request_proofs"] = (
+                codex_request_proofs(tap_rows)
+                if harness == "codex"
+                else claude_request_proofs(tap_rows)
+                if harness == CLAUDE_HARNESS
+                else []
+            )
             record_mode(case, fixture.root / "guard-home", contained=bool(case["contained_request_proofs"]))
             case["guard_rows"] = redact_value(tap_rows, replacements)
             case["guard_decisions"] = guard_decisions(case["guard_rows"])

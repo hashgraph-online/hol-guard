@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import shlex
 
 from ci.gauntlet import claude_contained
@@ -245,3 +247,81 @@ def test_a_failed_claude_code_run_is_not_excused_by_its_binding() -> None:
     bound, error = routed_calls("allow", case)
     assert (bound, error) == ({CALL}, None)
     assert exit_judged_runs(case, bound) == set()
+
+
+def _python_sink(**overrides: str) -> str:
+    """Guard's own sink started by its Python, as the hook writes it for a route the native sink skips."""
+    flags = {
+        "--harness": "claude-code",
+        "--guard-home": "{{fixture}}/guard-home",
+        "--workspace": "{{workspace}}",
+        "--request-file": "/synthetic/hol-guard-contained-test-1/request.json",
+        "--request-sha256": DIGEST,
+        "--home": "{{home}}",
+    } | overrides
+    bootstrap = (
+        "import sys;sys.path.insert(0, '/synthetic/env/lib/python3.13/site-packages');"
+        "from codex_plugin_scanner.cli import main;raise SystemExit(main(sys.argv[1:]))"
+    )
+    argv = ["/synthetic/env/bin/python", "-I", "-c", bootstrap, "guard", "execute-contained-test"]
+    for flag, value in flags.items():
+        argv += [flag, value]
+    return shlex.join(argv)
+
+
+def _python_case(proofs: list[dict[str, str]], **overrides: str) -> dict:
+    case = _case(contained_request_proofs=proofs)
+    case["guard_rows"][0]["response"]["hookSpecificOutput"]["updatedInput"]["command"] = _python_sink(**overrides)
+    # Guard's Python sink answers its containment check in process, so no tap row records it.
+    del case["guard_rows"][1:3]
+    return case
+
+
+def test_guards_python_sink_is_bound_by_the_digest_of_the_reviewed_call() -> None:
+    case = _python_case([{"tool_call_id": CALL, "request_sha256": DIGEST}])
+    assert routed_calls("allow", case) == ({CALL}, None)
+
+
+def test_guards_python_sink_without_the_reviewed_calls_digest_is_not_bound() -> None:
+    differs = ("harness-error", "contained request digest differs from the input Guard reviewed")
+    for proofs in (
+        [],
+        [{"tool_call_id": CALL, "request_sha256": "b" * 64}],
+        [{"tool_call_id": "other", "request_sha256": DIGEST}],
+    ):
+        assert routed_calls("allow", _python_case(proofs)) == (set(), differs)
+
+
+def test_guards_python_sink_for_another_harness_or_workspace_is_not_bound() -> None:
+    proofs = [{"tool_call_id": CALL, "request_sha256": DIGEST}]
+    for override in ({"--harness": "codex"}, {"--workspace": "/elsewhere"}):
+        assert routed_calls("allow", _python_case(proofs, **override)) == (
+            set(),
+            ("harness-error", "contained route does not run the case's own sink"),
+        )
+
+
+def test_request_proofs_digest_only_routed_calls(tmp_path) -> None:
+    case = _case()
+    routed, question = case["guard_rows"][0], case["guard_rows"][1]
+    for row in (routed, question):
+        row["payload"]["cwd"] = str(tmp_path)
+        row["payload"]["session_id"] = "synthetic-session"
+    proofs = claude_contained.request_proofs([routed, question])
+    assert [proof["tool_call_id"] for proof in proofs] == [CALL]
+    # Claude Code's hook writes the snapshot with serde: every key sorted, text left unescaped.
+    workspace = str(tmp_path.resolve())
+    snapshot = {
+        "payload": {
+            "cwd": workspace,
+            "hook_event_name": "PreToolUse",
+            "session_id": "synthetic-session",
+            "tool_call_id": CALL,
+            "tool_input": {"command": COMMAND, "description": "synthetic"},
+            "tool_name": "bash",
+        },
+        "schema": "guard-contained-test-request.v1",
+        "workspace": workspace,
+    }
+    written = json.dumps(snapshot, separators=(",", ":"), ensure_ascii=False).encode()
+    assert proofs[0]["request_sha256"] == hashlib.sha256(written).hexdigest()

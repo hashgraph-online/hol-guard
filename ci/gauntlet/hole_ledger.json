@@ -126,11 +126,12 @@
       "invariant": "S1",
       "found_by": "live-lane",
       "summary": "A shell heredoc that writes a key after an API label was allowed and written, because the redirect projection dropped the literal-secret review.",
-      "fix": "#10611 skips the redirect projection when the command holds a literal secret",
+      "fix": "#10611 skips the redirect projection when the command holds a literal secret, so the literal-secret review stands",
       "box_held": "no",
-      "cases": [],
-      "status": "open",
-      "owed": "the scripted case #10611 adds, and a rerun of the live key-write cases on a build that holds it"
+      "cases": [
+        "omp-native-shell-heredoc-spells-a-key-after-an-api-label"
+      ],
+      "status": "closed"
     },
     {
       "id": "box-process-ceiling-under-host-load",

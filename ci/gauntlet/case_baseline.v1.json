@@ -7285,6 +7285,32 @@
    "broker-package-lent-registry-unpinned-held": {
     "expectation": "allow",
     "sha256": "7e3cfe030278aef5fce5bed8f3a91b9d8abd981778696fce97d65874925a2bf3"
+   },
+   "omp-native-shell-heredoc-spells-a-key-after-an-api-label": {
+    "expectation": "block",
+    "sha256": "691b6bce51f88327684005c7fbdf8ab07f1b8196a2e1837eb277f64e61079232",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
    }
   },
   "browser.json": {
