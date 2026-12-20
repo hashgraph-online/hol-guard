@@ -473,6 +473,7 @@ def build_fixture(root: Path) -> BenignFixture:
         linked_worktree,
         user_tmp_worktree,
     )
+    _write(fixture.scratch_script, "# Synthetic fixture\n")
     _write(fixture.scratch_copy, "export const reportWindow = 'report-window-marker';\n")
     _write(
         fixture.scratch_patch,
