@@ -3664,7 +3664,9 @@ function ClusterSecurity({ network, onRekey }) {
         onRekey
       }
     ),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4", onToggle: (event) => {
+      if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: "center" });
+    }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium", children: "Open the join screen on another device" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3 inline-block rounded-lg bg-white p-3", children: /* @__PURE__ */ jsxRuntimeExports.jsx(QRCode, { value: clusterJoinLink, size: 128, "aria-label": "Open the Guard Desktop join screen" }) })
     ] })
