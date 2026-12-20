@@ -14,12 +14,9 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>, harnes
                     | "AskUserQuestion"
                     | "ReadNotifications"
                     | "ListAgents"
-                    | "TaskCreate"
-                    | "TaskUpdate"
-                    | "TaskList"
-                    | "TaskGet"
             )
         )
+        && !task_tools::session_tool_name(tool_name)
     {
         return false;
     }
