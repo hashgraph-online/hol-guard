@@ -6,9 +6,31 @@ import threading
 from types import SimpleNamespace
 
 from codex_plugin_scanner.guard.resident_evidence_dispatch import (
+    HOOK_EVIDENCE_EFFECTS,
     ResidentEvidenceDispatch,
+    dispatch_hook_evidence,
     run_resident_evidence,
 )
+
+
+def test_framed_evidence_leaves_the_compatibility_worker_stopped() -> None:
+    dispatch = ResidentEvidenceDispatch()
+    host = SimpleNamespace(evidence_dispatch=dispatch)
+    effects: list[dict[str, object]] = []
+    recorded: list[str] = []
+
+    def record(*, event: str) -> None:
+        recorded.append(event)
+
+    effect_context = HOOK_EVIDENCE_EFFECTS.set((effects, True))
+    try:
+        dispatch_hook_evidence(host, "submit_post_tool_activity", {"event": "PostToolUse"}, record)
+        assert effects == [{"method": "submit_post_tool_activity", "fields": {"event": "PostToolUse"}}]
+        assert dispatch._thread.ident is None
+        assert recorded == []
+    finally:
+        HOOK_EVIDENCE_EFFECTS.reset(effect_context)
+        assert dispatch.stop(timeout_seconds=5.0)
 
 
 def test_evidence_is_submitted_in_the_order_the_hooks_left_it() -> None:
