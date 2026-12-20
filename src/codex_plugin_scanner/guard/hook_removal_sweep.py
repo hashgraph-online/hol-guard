@@ -26,6 +26,7 @@ _PREFLIGHT_FEATURE = "native-hook-removal-preflight-v1"
 _PROGRESS_RECEIPT_FEATURE = "native-hook-removal-progress-receipt-v1"
 _CONTROLLER_FEATURE = "native-hook-removal-controller-v1"
 _RENDERED_CONTROLLER_FEATURE = "native-hook-removal-recovery-report-v1"
+_LOCAL_TARGETS_FEATURE = "native-hook-removal-local-targets-v1"
 _COMMAND = "hook-removal-sweep"
 _SCHEMA = "hook-removal-sweep.v1"
 _OUTPUT_LIMIT = 4 * 1024 * 1024
@@ -47,6 +48,7 @@ def _runtime(
         {"schema": _SCHEMA, **request},
         output_limit=_OUTPUT_LIMIT,
         timeout_seconds=timeout_seconds,
+        allow_bundled_helper=True,
     )
     if answer is None:
         raise SweepUnavailableError("native hook sweep unavailable")
@@ -105,7 +107,7 @@ def removal_scan(
 
 
 def supports_removal_preflight() -> bool:
-    return runtime_offers(_PREFLIGHT_FEATURE)
+    return runtime_offers(_PREFLIGHT_FEATURE, allow_bundled_helper=True)
 
 
 def removal_preflight(
@@ -117,15 +119,25 @@ def removal_preflight(
     )
 
 
-def supports_removal_controller() -> bool:
+def _resident_supports_removal_receipts() -> bool:
     from .native_harness_client import describe
 
+    supported = describe().get("hook_removal_workflow_receipts", False)
+    if not isinstance(supported, bool):
+        raise SweepUnavailableError("native hook removal receipt capability malformed")
+    return supported
+
+
+def _controller_feature() -> str:
     # The launcher and resident can be from different installs during an update.
+    if _resident_supports_removal_receipts():
+        return _RENDERED_CONTROLLER_FEATURE
+    return _LOCAL_TARGETS_FEATURE
+
+
+def supports_removal_controller() -> bool:
     try:
-        return (
-            runtime_offers(_RENDERED_CONTROLLER_FEATURE, allow_bundled_helper=True)
-            and describe().get("hook_removal_workflow_receipts") is True
-        )
+        return runtime_offers(_controller_feature(), allow_bundled_helper=True)
     except (OSError, RuntimeError, ValueError):
         return False
 
@@ -150,8 +162,13 @@ def encode_removal_controller(controller: Mapping[str, object], transport: Mappi
 
 
 def run_removal_controller(request: str, *, target_count: int, on_dispatch: Callable[[], None]) -> dict[str, object]:
+    feature = _controller_feature()
+    if feature == _LOCAL_TARGETS_FEATURE:
+        wire = json.loads(request)
+        wire["op"] = "run-workflow-local"
+        request = json.dumps(wire, ensure_ascii=True, separators=(",", ":"))
     answer = runtime_answer(
-        _RENDERED_CONTROLLER_FEATURE,
+        feature,
         _COMMAND,
         request,
         output_limit=_OUTPUT_LIMIT,
@@ -203,4 +220,5 @@ def retire_removal_workflow(context: HarnessContext, workflow: Mapping[str, obje
         },
         output_limit=_OUTPUT_LIMIT,
         deadline=time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS,
+        allow_bundled_helper=True,
     )

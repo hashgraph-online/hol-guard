@@ -12,20 +12,26 @@ from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.store import GuardStore
 
 
-def test_removal_launch_requires_runtime_that_renders_reports(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("resident_receipts", [True, False])
+def test_removal_launch_requires_runtime_that_renders_reports(
+    monkeypatch: pytest.MonkeyPatch, resident_receipts: bool
+) -> None:
     request = '{"op":"run-workflow"}'
 
     def on_dispatch() -> None:
         pass
 
     def answer(feature: str, command: str, payload: str, **options: object) -> dict[str, object]:
-        assert feature == "native-hook-removal-recovery-report-v1"
+        assert feature == (
+            "native-hook-removal-recovery-report-v1" if resident_receipts else "native-hook-removal-local-targets-v1"
+        )
         assert command == "hook-removal-sweep"
-        assert payload == request
+        assert payload == (request if resident_receipts else '{"op":"run-workflow-local"}')
         assert options["allow_bundled_helper"] is True
         assert options["on_dispatch"] is on_dispatch
         return {"report": {"status": "removed"}}
 
+    monkeypatch.setattr(hook_removal_sweep, "_resident_supports_removal_receipts", lambda: resident_receipts)
     monkeypatch.setattr(hook_removal_sweep, "runtime_answer", answer)
     assert hook_removal_sweep.run_removal_controller(request, target_count=1, on_dispatch=on_dispatch) == {
         "report": {"status": "removed"}

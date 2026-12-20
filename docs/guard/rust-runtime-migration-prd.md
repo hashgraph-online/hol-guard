@@ -76,6 +76,8 @@ The selected runtime or the manifest-verified bundled helper creates, opens, and
 
 When an earlier resident remains selected, the installed Rust helper owns local convergence, POSIX leases, Windows readiness leases and ACK preparation, and read-only hook removal recovery. Verify the helper against the installed package manifest and keep the selected resident unchanged. During a driver outage the worker can reuse an independently verified ACK within the original review budget. On Windows, send the exact prepared ACK bytes through the selected resident and retain the comparison receipts across an unanswered write. The helper compares and deletes an older ACK that has no owner receipt or evidence binding. For an active evidence binding, the helper sequences withdrawal requests and the selected resident settles them. An unanswered mutation ends the sequence.
 
+If the selected resident predates removal receipts, the verified Rust helper runs removal against the same adapter and receipt store using its own installation locks. It rejects requests that carry a resident-owned transaction or configuration lease. A lost reply permits read-only receipt recovery. Verify this path through the installed entry point with the earlier resident still selected.
+
 ## Non-goals
 
 Do not rewrite the dashboard, cloud plane, MDM, approvals, durable receipts, containment providers, or third-party scanners merely to increase Rust percentage. Do delete Python runtime implementations once they are replaced, unreachable, and no longer part of a named supported compatibility path.

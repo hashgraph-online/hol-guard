@@ -183,7 +183,10 @@ fn answer(request: &Request) -> Result<Value, String> {
         || request.summary.is_some() != (request.op == "render-summary")
         || request.control.is_some() != (request.op == "control")
         || request.controller.is_some()
-            != matches!(request.op.as_str(), "run-workflow" | "recover-workflow")
+            != matches!(
+                request.op.as_str(),
+                "run-workflow" | "run-workflow-local" | "recover-workflow"
+            )
         || (request.scope.is_some()
             && (!matches!(
                 request.op.as_str(),
@@ -206,17 +209,17 @@ fn answer(request: &Request) -> Result<Value, String> {
         _ if request.has_backup_fields() => Err(invalid()),
         "render-summary" => summary::answer(request),
         "control" => control::answer(request),
-        "run-workflow" | "recover-workflow"
+        "run-workflow" | "run-workflow-local" | "recover-workflow"
             if request.path.is_none()
                 && request.candidates.is_empty()
                 && request.roots.is_empty()
                 && !request.dry_run =>
         {
             let controller = request.controller.as_ref().ok_or_else(invalid)?;
-            if request.op == "run-workflow" {
-                controller.run()
-            } else {
-                controller.recover()
+            match request.op.as_str() {
+                "run-workflow" => controller.run(false),
+                "run-workflow-local" => controller.run(true),
+                _ => controller.recover(),
             }
         }
         "next-target"
