@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from .hook_worker import HookWorker
 
 MEDIATION_FIELD = "structured_content_mediation"
+_LEGACY_ACTIVITY_PROBE_SECONDS = 0.05
 
 
 def withholds_structured_destination(*, harness: str, event_name: str) -> bool:
@@ -98,6 +99,13 @@ def current_outage_response(
     return response if isinstance(response, dict) else None
 
 
+def _standalone_outage(payload: dict[str, object], harness: str, deadline: float | None) -> dict[str, object] | None:
+    try:
+        return standalone_unavailable_event(payload, harness, deadline=deadline, include_structured_outage=True)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
 def unavailable_event_response(
     worker: HookWorker,
     *,
@@ -123,24 +131,29 @@ def unavailable_event_response(
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         native = None
+    resident_replied = native is not None
     if native is None:
-        try:
-            native = standalone_unavailable_event(payload, harness, deadline=deadline, include_structured_outage=True)
-        except (OSError, RuntimeError, TypeError, ValueError):
-            native = None
+        native = _standalone_outage(payload, harness, deadline)
     if native is not None:
         native_event = native.get("event_name")
         native_response = native.get("response")
         if isinstance(native_event, str) and isinstance(native_response, dict):
-            pending = native.get("post_tool_activity_pending")
-            if not isinstance(pending, bool):
-                pending = native_event in offline_availability()["activity"]
-            if pending and native.get("activity_recorded") is not True:
-                worker._record_post_tool_activity(
-                    harness=harness,
-                    payload=payload,
-                    event=native_event,
-                )
+            if native.get("activity_recorded") is not True:
+                pending = native.get("post_tool_activity_pending")
+                if resident_replied and not isinstance(pending, bool):
+                    # Keep the resident's policy-bound response. The bundled
+                    # renderer only supplies the missing activity flag.
+                    now = monotonic()
+                    probe_deadline = now + _LEGACY_ACTIVITY_PROBE_SECONDS
+                    if deadline is not None:
+                        probe_deadline = min(probe_deadline, deadline)
+                    standalone = _standalone_outage(payload, harness, probe_deadline) if now < probe_deadline else None
+                    if standalone is not None and standalone.get("event_name") == native_event:
+                        pending = standalone.get("post_tool_activity_pending")
+                if not isinstance(pending, bool):
+                    pending = native_event in offline_availability()["activity"]
+                if pending:
+                    worker._record_post_tool_activity(harness=harness, payload=payload, event=native_event)
             delivery = current_outage_response(native, event_name=native_event, deadline=deadline)
             if delivery is not None:
                 return delivery

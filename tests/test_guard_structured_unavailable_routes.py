@@ -154,6 +154,50 @@ def test_unavailable_event_uses_standalone_rust_without_sending_tool_contents(
 
 
 @pytest.mark.parametrize(
+    ("standalone_event", "pending", "already_recorded", "expected_handoffs"),
+    [
+        ("PostToolUse", True, False, 1),
+        ("PostToolUse", False, False, 0),
+        ("PreToolUse", False, False, 1),
+        ("PostToolUse", True, True, 0),
+    ],
+)
+def test_earlier_resident_uses_bundled_activity_flag_without_replacing_its_response(
+    monkeypatch, tmp_path, standalone_event, pending, already_recorded, expected_handoffs
+):
+    recorded = []
+
+    class Worker:
+        def _record_post_tool_activity(self, **kwargs):
+            recorded.append(kwargs)
+
+        def _apply_structured_unavailable_overlay(self, response, **_kwargs):
+            return response
+
+    resident = {"decision": "allow", "structured_content_mediation": "resident"}
+    monkeypatch.setattr(hook_worker_unavailable, "monotonic", lambda: 11.98)
+    monkeypatch.setattr(
+        hook_worker_unavailable,
+        "native_unavailable_event_response",
+        lambda *_a, **_k: {"event_name": "PostToolUse", "response": resident, "activity_recorded": already_recorded},
+    )
+
+    def bundled(_payload, _harness, *, deadline, include_structured_outage):
+        assert not already_recorded
+        assert deadline == 12.0
+        assert include_structured_outage
+        return {"event_name": standalone_event, "post_tool_activity_pending": pending, "response": {}}
+
+    monkeypatch.setattr(hook_worker_unavailable, "standalone_unavailable_event", bundled)
+    payload = {"event": "PostToolUse"}
+    response = hook_worker_unavailable.unavailable_event_response(
+        Worker(), payload=payload, harness="pi", guard_home=tmp_path, workspace=None, deadline=12.0
+    )
+    assert response == resident
+    assert recorded == [{"harness": "pi", "payload": payload, "event": "PostToolUse"}] * expected_handoffs
+
+
+@pytest.mark.parametrize(
     ("harness", "event"),
     [(" Claude_Code ", "PermissionRequest"), ("copilot", "copilotPermissionRequest"), ("codex", "PermissionRequest")],
 )
