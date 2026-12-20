@@ -219,8 +219,6 @@ fn a_file_beside_the_matched_directories_does_not_stop_the_listing() {
         "ls -d ~/code/*/rust",
         "ls ~/code/repo-*/rust",
         "ls -d ~/code/*/rust 2>/dev/null | head -3",
-        // A listed regular file lists as the same `ls` of each typed path.
-        "ls ~/code/*/rust/Cargo.toml",
     ] {
         assert_allowed(&home, &home, command);
     }
@@ -232,6 +230,8 @@ fn a_crowded_glob_still_refuses_links_hidden_directories_and_shared_roots() {
     for command in [
         // Forty listed directories exceed the bound on what is listed.
         "ls -d ~/code/*/src",
+        // The listed word is a file, not a directory.
+        "ls ~/code/*/rust/Cargo.toml",
         // A pattern as the last word lists the key file itself.
         "ls ~/code/*",
         "ls ~/.volta/tools/image/node/*/config",

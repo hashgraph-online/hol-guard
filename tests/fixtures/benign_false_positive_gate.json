@@ -58380,6 +58380,25 @@
       "requires_direct": true
     },
     {
+      "id": "shell-list-sibling-notes-past-hidden-config-unpiped",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/acme-plain && ls -d */summary* */*/summary*"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_direct": true
+    },
+    {
       "id": "shell-read-sibling-notes-past-hidden-config",
       "fix_area": "read",
       "harnesses": [
@@ -58453,44 +58472,6 @@
       },
       "cwd": "worktree",
       "expect": "not_allow"
-    },
-    {
-      "id": "shell-list-sibling-notes-by-folder-pattern-from-home",
-      "fix_area": "read",
-      "harnesses": [
-        "codex",
-        "zcode",
-        "claude-code",
-        "omp",
-        "cursor",
-        "qoder"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "ls -d ${HOME}/acme-plain/*/summary* 2>/dev/null"
-      },
-      "cwd": "worktree",
-      "expect": "allow",
-      "requires_direct": true
-    },
-    {
-      "id": "shell-list-sibling-note-file-by-folder-pattern-from-home",
-      "fix_area": "read",
-      "harnesses": [
-        "codex",
-        "zcode",
-        "claude-code",
-        "omp",
-        "cursor",
-        "qoder"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "ls -la ${HOME}/acme-plain/*/summary.md"
-      },
-      "cwd": "worktree",
-      "expect": "allow",
-      "requires_direct": true
     },
     {
       "id": "neg-loop-pipes-each-file-into-a-shell",

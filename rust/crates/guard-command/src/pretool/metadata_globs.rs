@@ -110,11 +110,7 @@ fn listed_glob(operand: &str, context: super::PathContext<'_>, sums: bool) -> bo
     (!operand.starts_with('~') || context.shell_home_matches)
         && (listing_reads::matched_leaf_glob_operand(operand, context)
             || (!(sums && hidden_component(operand))
-                && listing_reads::lists_like_its_present_matches(
-                    operand,
-                    &["-d".to_owned()],
-                    context,
-                )))
+                && listing_reads::lists_like_its_matches(operand, &["-d".to_owned()], context)))
 }
 
 /// Whether a component of `operand` names a hidden entry, or could match one.

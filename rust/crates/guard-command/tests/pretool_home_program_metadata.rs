@@ -231,9 +231,6 @@ fn program_listings_and_version_globs_proceed() {
         "ls -d ~/.rustup/toolchains/*".to_owned(),
         "ls ~/.nvm/versions/node/*/bin/node".to_owned(),
         format!("ls -l {}/.rustup/toolchains/*/bin/rustfmt", home.display()),
-        // A pattern below the version pattern lists as the same pattern typed
-        // below each install folder does.
-        "ls ~/.rustup/toolchains/*/bin/*".to_owned(),
     ] {
         assert_allowed(&home, &home, &command);
     }
@@ -249,6 +246,7 @@ fn program_globs_reaching_a_store_still_ask() {
         "ls -l ~/.cargo/bin/sneaky",
         "ls ~/.ssh/*",
         "ls ~/.ssh/id_ed25519",
+        "ls ~/.rustup/toolchains/*/bin/*",
         "ls ~/.rustup/toolchains/*/bin/missing",
         "ls -R ~/.rustup/toolchains/*",
         "cat ~/.rustup/toolchains/*/bin/rustfmt",
