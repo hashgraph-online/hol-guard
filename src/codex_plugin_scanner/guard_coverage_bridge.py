@@ -413,8 +413,7 @@ def build_guard_coverage_presentation(result: ScanResult) -> CoveragePresentatio
     selections = [
         (harness, surfaces)
         for ecosystem in result.ecosystems
-        if (harness := _ECOSYSTEM_HARNESSES.get(ecosystem)) is not None
-        and (surfaces := ecosystems.get(ecosystem))
+        if (harness := _ECOSYSTEM_HARNESSES.get(ecosystem)) is not None and (surfaces := ecosystems.get(ecosystem))
     ]
     hostless = any(ecosystems.get(name) for name in _HOST_AGNOSTIC_ECOSYSTEMS)
     if not selections and not hostless:
@@ -484,7 +483,11 @@ def build_guard_coverage_presentation(result: ScanResult) -> CoveragePresentatio
     remaining = iter(selections)
     for row in rows:
         if not isinstance(row, dict) or set(row) != {
-            "harness", "displayName", "coverage", "coverageUrl", "installUrl",
+            "harness",
+            "displayName",
+            "coverage",
+            "coverageUrl",
+            "installUrl",
         }:
             return None
         match = next(((name, surfaces) for name, surfaces in remaining if name == row["harness"]), None)
@@ -512,6 +515,7 @@ def build_guard_coverage_presentation(result: ScanResult) -> CoveragePresentatio
 def build_guard_coverage_bridge(result: ScanResult) -> dict[str, object] | None:
     presentation = build_guard_coverage_presentation(result)
     return presentation.bridge if presentation is not None else None
+
 
 __all__ = [
     "GUARD_CLAIMS_URL",

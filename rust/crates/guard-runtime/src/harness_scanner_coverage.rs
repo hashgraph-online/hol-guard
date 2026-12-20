@@ -199,7 +199,13 @@ const MATRIX: &str =
     "https://github.com/hashgraph-online/hol-guard/blob/main/docs/guard/harness-claims.md";
 const INSTALL: &str =
     "https://github.com/hashgraph-online/hol-guard/blob/main/docs/guard/get-started.md";
-const DISPLAY: [&str; 5] = ["Claude Code", "Codex", "Gemini CLI", "Kimi Code", "OpenCode"];
+const DISPLAY: [&str; 5] = [
+    "Claude Code",
+    "Codex",
+    "Gemini CLI",
+    "Kimi Code",
+    "OpenCode",
+];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -219,7 +225,10 @@ pub(crate) fn project_report(request: &[u8]) -> Result<Value, String> {
     if query.schema != REPORT_SCHEMA
         || query.harnesses.len() > 64
         || (query.detected >> SURFACES.len()) != 0
-        || query.harnesses.iter().any(|h| h.mask & !query.detected != 0)
+        || query
+            .harnesses
+            .iter()
+            .any(|h| h.mask & !query.detected != 0)
     {
         return Err("invalid scanner Guard coverage report request".into());
     }
@@ -310,7 +319,9 @@ pub(crate) fn project_report(request: &[u8]) -> Result<Value, String> {
         "harnesses": bridge_harnesses, "boundary": boundary,
         "coverageUrl": MATRIX, "installUrl": INSTALL,
     });
-    Ok(json!({"schema": REPORT_SCHEMA, "report": {"bridge": bridge, "markdown": markdown, "text": text}}))
+    Ok(
+        json!({"schema": REPORT_SCHEMA, "report": {"bridge": bridge, "markdown": markdown, "text": text}}),
+    )
 }
 
 #[cfg(test)]
@@ -327,7 +338,10 @@ mod tests {
             .as_str()
             .unwrap()
             .ends_with("check the coverage matrix for the host that loads it."));
-        assert_eq!(report["markdown"][2], "Detected runtime surfaces: **mcp_tool**");
+        assert_eq!(
+            report["markdown"][2],
+            "Detected runtime surfaces: **mcp_tool**"
+        );
         assert_eq!(report["text"][1], "  Detected runtime surfaces: mcp_tool");
         assert!(project_report(br#"{"schema":"guard.scanner-guard-coverage-report.v2","harnesses":[{"harness":1,"mask":2}],"detected":1,"hostless":false}"#).is_err());
     }
