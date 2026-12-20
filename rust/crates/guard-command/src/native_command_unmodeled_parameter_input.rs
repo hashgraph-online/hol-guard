@@ -27,15 +27,22 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
+#[path = "native_command_unmodeled_parameter_scope.rs"]
+mod scope;
+
 /// `text` without each input redirect from a parameter it binds itself, or
 /// `None` when it has none.
 pub(super) fn without_bound_parameter_input(text: &str) -> Option<String> {
-    if !text.is_ascii() || text.contains("<<") || !text.contains('<') || compares(text) {
+    if !text.is_ascii() || text.contains("<<") || !text.contains('<') {
         return None;
     }
     let (binding, syntax) = syntax_only(text)?;
+    // Quoted text and comments compare nothing: `grep -F '$['` is data.
+    if compares(&syntax) {
+        return None;
+    }
     let syntax: Vec<char> = syntax.chars().collect();
-    let bound = bound_names(&binding);
+    let bound = bound_names(&binding, &scope::scopes(&binding)?);
     if bound.is_empty() {
         return None;
     }
@@ -153,7 +160,8 @@ fn plain_input_operator(chars: &[char], start: usize) -> bool {
 
 /// Whether `<` may be a comparison rather than a redirect: inside `(( … ))`,
 /// `$(( … ))`, `$[ … ]` or `[[ … ]]` it compares two values. Any such span
-/// holding a `<` keeps the evaluation failure.
+/// holding a `<` keeps the evaluation failure. `text` has quoted spans and
+/// comments masked, except a `$[` inside double quotes, which still expands.
 fn compares(text: &str) -> bool {
     if text.contains("$[") {
         return true;
@@ -244,6 +252,8 @@ fn syntax_only(text: &str) -> Option<(String, String)> {
                 stack.push(Context::Code(0));
                 width = 2;
             }
+            // `"$[1<2]"` still compares inside double quotes.
+            (Context::Double, '$') if next == Some('[') => width = 2,
             (Context::Double, _) => masked = true,
             (Context::Code(_), '\'') => {
                 stack.push(Context::Single);
@@ -285,7 +295,7 @@ fn syntax_only(text: &str) -> Option<(String, String)> {
 /// and a `NAME=` that is the whole simple command, each where a command
 /// starts. `echo f=1`, `echo read f` and `f=1 true` bind nothing for a later
 /// command. `text` is ASCII, so a byte offset is a character index.
-fn bound_names(text: &str) -> BTreeMap<String, Vec<(usize, usize)>> {
+fn bound_names(text: &str, scopes: &scope::Scopes) -> BTreeMap<String, Vec<(usize, usize)>> {
     static PATTERNS: OnceLock<[Regex; 3]> = OnceLock::new();
     let [for_header, read, assignment] = PATTERNS.get_or_init(|| {
         [
@@ -304,7 +314,7 @@ fn bound_names(text: &str) -> BTreeMap<String, Vec<(usize, usize)>> {
         names
             .entry(name.to_owned())
             .or_default()
-            .push((at, group_end(text, at)));
+            .push((at, scopes.end(at)));
     };
     for capture in for_header.captures_iter(text) {
         let (Some(command), Some(name)) = (capture.get(1), capture.get(2)) else {
@@ -329,36 +339,36 @@ fn bound_names(text: &str) -> BTreeMap<String, Vec<(usize, usize)>> {
         if !command_position(text, command.start()) {
             continue;
         }
-        // `-a`, `-d`, `-i`, `-n`, `-N`, `-p`, `-t` and `-u` take the next word
-        // as their value, which names no variable read sets.
-        let mut takes_value = false;
+        // `-d`, `-i`, `-n`, `-N`, `-p`, `-t` and `-u` take a value, which
+        // names no variable read sets. `-a` takes the name of the one array
+        // it sets. The value is the rest of the cluster or the next word.
+        let mut takes_value = None;
         for word in words.as_str().split_whitespace() {
-            if std::mem::take(&mut takes_value) {
+            if let Some(array) = takes_value.take() {
+                if array {
+                    bind(word, words.start());
+                    break;
+                }
                 continue;
             }
-            if let Some(flags) = word.strip_prefix('-') {
-                takes_value = flags.ends_with(['a', 'd', 'i', 'n', 'N', 'p', 't', 'u']);
-            } else {
+            let Some(flags) = word.strip_prefix('-') else {
                 bind(word, words.start());
+                continue;
+            };
+            let Some(option) = flags.find(['a', 'd', 'i', 'n', 'N', 'p', 't', 'u']) else {
+                continue;
+            };
+            let value = &flags[option + 1..];
+            let array = flags.as_bytes()[option] == b'a';
+            if value.is_empty() {
+                takes_value = Some(array);
+            } else if array {
+                bind(value, words.start());
+                break;
             }
         }
     }
     names
-}
-
-/// Where the `( … )` or `$( … )` group holding `at` closes, or the end of
-/// the text when `at` is at top level.
-fn group_end(text: &str, at: usize) -> usize {
-    let mut depth = 0usize;
-    for (offset, value) in text[at..].bytes().enumerate() {
-        match value {
-            b'(' => depth += 1,
-            b')' if depth == 0 => return at + offset,
-            b')' => depth -= 1,
-            _ => {}
-        }
-    }
-    usize::MAX
 }
 
 /// Whether the simple command holding the assignment whose value starts at

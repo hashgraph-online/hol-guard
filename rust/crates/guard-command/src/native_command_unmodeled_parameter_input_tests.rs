@@ -165,3 +165,58 @@ fn a_binding_the_redirect_cannot_see_or_a_comparison_keeps_the_text() {
         assert_eq!(unread(text).as_deref(), Some(kept), "{text}");
     }
 }
+
+#[test]
+fn a_pipeline_part_or_background_binding_ends_with_its_part() {
+    for text in [
+        // Bash runs each pipeline part, and a background command, in a subshell.
+        r#"printf 'README.md\n' | read f; wc -l < "$f""#,
+        r#"read f | true; wc -l < "$f""#,
+        r#"f=a & wc -l < "$f""#,
+        // `read -ar f` sets the array `r`; `f` is left unset.
+        r#"read -ar f; wc -l < "$f""#,
+        // `$[` still compares inside double quotes.
+        r#"f=0; echo "$[1<$f]""#,
+    ] {
+        assert_eq!(unread(text), None, "{text}");
+    }
+    for (text, kept) in [
+        // A loop inside a pipeline part reads its own binding.
+        (
+            r#"cat list | while read f; do wc -l < "$f"; done"#,
+            r#"cat list | while read f; do wc -l ; done"#,
+        ),
+        // A case pattern's `)` closes no group.
+        (
+            r#"f=README.md; case x in x) wc -l < "$f";; esac"#,
+            r#"f=README.md; case x in x) wc -l ;; esac"#,
+        ),
+        (
+            r#"f=a; case x in (x|y) wc -l < "$f";; *) true;; esac"#,
+            r#"f=a; case x in (x|y) wc -l ;; *) true;; esac"#,
+        ),
+        (
+            r#"if read f; then wc -l < "$f"; fi"#,
+            r#"if read f; then wc -l ; fi"#,
+        ),
+        (r#"{ read f; }; wc -l < "$f""#, r#"{ read f; }; wc -l "#),
+        // `-a` names the array read sets.
+        (r#"read -a f; wc -l < "$f""#, r#"read -a f; wc -l "#),
+        (r#"read -ra f; wc -l < "$f""#, r#"read -ra f; wc -l "#),
+        // Quoted text compares nothing.
+        (
+            r#"for f in a; do grep -F '$[' < "$f"; done"#,
+            r#"for f in a; do grep -F '$[' ; done"#,
+        ),
+        (
+            r#"for f in a; do grep '[[ x' < "$f"; done"#,
+            r#"for f in a; do grep '[[ x' ; done"#,
+        ),
+        (
+            r#"f=a; wc -l < "$f" # (( 1 < 2 ))"#,
+            r#"f=a; wc -l  # (( 1 < 2 ))"#,
+        ),
+    ] {
+        assert_eq!(unread(text).as_deref(), Some(kept), "{text}");
+    }
+}
