@@ -213,6 +213,41 @@ This proves ordering for the selected builds. It does not establish
 that they were consecutive, that a finding was fixed or that the code
 was tested. No maintenance points are awarded from publication alone.
 
+### Compare static findings for the two releases
+
+Add these four inputs to the two-build command on a POSIX host.
+Use complete source trees with ordinary UTF-8 files and the raw commit
+bodies from `git cat-file commit` for each pinned revision. Keep the
+commit bodies outside both trees.
+
+```text
+--previous-source-tree ./earlier --previous-commit-object ./earlier.commit \
+  --source-tree ./current --commit-object ./current.commit
+```
+
+After verifying the releases, the scanner reconstructs each Git tree,
+checks the commit ID and scans a separate copy. The reader supports
+up to 2,048 files and a 4 MiB encoded request. Executable files, symlinks,
+binary content or changed files can prevent verification. The source
+snapshot digest and the downloaded archive digest cover different bytes.
+
+Read `history.sourceComparison` for counts of new, retained and previously
+observed findings, including the number of new high or critical findings.
+The scanner compares rule, source, category, path and severity, counting
+duplicates. A move or a severity change can make a finding appear new.
+Investigate the two reports before describing a fix. An incomplete scan,
+a package scope change or different checks return exit code 1 and no
+comparison.
+
+Only a verified pair produces a separate `history.sourceComparison.universal`
+assessment under `security-score.v5`. A changed snapshot earns 25 of 100
+maintenance points when it adds no findings, preserves or improves covered
+points, passes the default policy and has no high or critical findings.
+That contributes 2.5 points before rounding the weighted total. Otherwise
+the comparison earns zero. The static security score stays unchanged.
+This assessment expires within 24 hours. It cannot establish runtime
+behavior or clear a review. Ordinary scans continue to use v4.
+
 ### Track scanner appeal outcomes
 
 During triage, apply `scanner-appeal` to reports about the scanner CLI, GitHub Action, or a marketplace scanner result. Record the public revision or package digest and the disputed rule or score dimension where available. Apply one outcome label after review.

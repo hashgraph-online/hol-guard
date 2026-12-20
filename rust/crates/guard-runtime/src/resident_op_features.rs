@@ -501,6 +501,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::scanner_analyzer_availability::FEATURE,
     crate::scanner_release_binding::FEATURE,
     crate::scanner_release_history::FEATURE,
+    crate::scanner_release_scans::FEATURE,
     crate::scanner_runtime_comparison::FEATURE,
     crate::scanner_score_dimensions::FEATURE,
     crate::policy_examples_op::FEATURE,
