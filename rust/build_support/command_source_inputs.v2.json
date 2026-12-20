@@ -433,6 +433,7 @@
       "src/pretool/chain_literals_display_body.rs",
       "src/pretool/chain_literals_display_entered.rs",
       "src/pretool/chain_literals_display_label.rs",
+      "src/pretool/chain_literals_display_quiet.rs",
       "src/pretool/chain_literals_exit_status.rs",
       "src/pretool/chain_literals_expand.rs",
       "src/pretool/chain_literals_gh_endpoint.rs",

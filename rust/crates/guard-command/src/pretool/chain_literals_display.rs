@@ -22,8 +22,9 @@
 //! - a redirection operator stands ahead of it in the same command, so the
 //!   value could name the file a redirection opens;
 //! - anything earlier in the chain could change what the inner command
-//!   reads (`cd`, an assignment, `alias`, a function definition), since the
-//!   inner command is judged where the chain starts;
+//!   reads (`cd`, an assignment the shell or a program reads, `alias`, a
+//!   function definition), since the inner command is judged where the chain
+//!   starts. A lowercase shell variable reaches neither (`quiet`);
 //! - the inner command expands a variable or a substitution of its own,
 //!   which judging it alone would not resolve as the shell does. A `$`
 //!   inside single quotes is a plain character the program reads, as in
@@ -33,7 +34,9 @@
 //!   cannot be trusted;
 //! - grouping, a subshell, a process substitution or a redirection stands
 //!   ahead of the slot (`(`, `)`, `{`, `}`, `<`, `>`), where the word
-//!   boundaries are not the ones this scan reads;
+//!   boundaries are not the ones this scan reads. An earlier command's
+//!   stream sent to the null device or copied to another descriptor is read
+//!   whole and passed (`quiet`);
 //! - a loop keyword opens a body that runs again, in which case steering
 //!   written after the slot still runs before it on the next pass, so the
 //!   whole command is read for steering rather than the text ahead;
@@ -88,13 +91,20 @@ pub(super) fn display_slot(
     }
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut begins = 0usize;
+    let mut discarded = 0usize;
     for (at, &character) in chars.iter().enumerate().take(substitution.start) {
-        if spans.iter().any(|span| span.start <= at && at < span.end) {
+        if at < discarded || spans.iter().any(|span| span.start <= at && at < span.end) {
             continue;
         }
         if escaped {
             escaped = false;
             continue;
+        }
+        if !single && !double {
+            if let Some(end) = quiet::discarded_end(chars, at) {
+                discarded = end;
+                continue;
+            }
         }
         match character {
             '\\' if !single => escaped = true,
@@ -260,7 +270,8 @@ fn steered(chars: &[char], spans: &[ShellCommandSubstitution], end: usize) -> bo
             }
             c => word.push(c),
         }
-        if !quoted && character == '=' && assignment_head(&word) {
+        if !quoted && character == '=' && assignment_head(&word) && !quiet::inert_assignment(&word)
+        {
             return true;
         }
         if !character.is_ascii_whitespace() {
@@ -415,6 +426,13 @@ fn looped(chars: &[char], spans: &[ShellCommandSubstitution]) -> bool {
             .any(|entry| entry == word)
     })
 }
+
+#[path = "chain_literals_display_quiet.rs"]
+mod quiet;
+
+#[cfg(test)]
+#[path = "chain_literals_display_quiet_tests.rs"]
+mod quiet_tests;
 
 #[path = "chain_literals_display_label.rs"]
 mod label;
