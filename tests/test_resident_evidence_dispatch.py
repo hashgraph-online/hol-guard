@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -95,6 +96,44 @@ def test_a_full_dispatch_drops_the_record_rather_than_overtaking_the_queue() -> 
         # record here would put it in front of the queued one, which is how a
         # post event comes to be written before its own pre event.
         dispatch.run(lambda: recorded.append("dropped"))
+        assert recorded == []
+    finally:
+        released.set()
+        assert dispatch.stop(timeout_seconds=5.0)
+    assert recorded == ["queued"]
+
+
+def test_shutdown_cannot_place_its_sentinel_ahead_of_a_submission(monkeypatch: MonkeyPatch) -> None:
+    dispatch = ResidentEvidenceDispatch()
+    recorded: list[str] = []
+    original_put = dispatch._queue.put
+
+    def put(work: Callable[[], object] | None, block: bool = True, timeout: float | None = None) -> None:
+        if work is not None:
+            # Allow a zero-budget shutdown attempt exactly at the enqueue.
+            assert not dispatch.stop(timeout_seconds=0.0)
+            assert not dispatch._stopping.is_set()
+        original_put(work, block=block, timeout=timeout)
+
+    try:
+        monkeypatch.setattr(dispatch._queue, "put", put)
+        dispatch.run(lambda: recorded.append("queued"))
+    finally:
+        assert dispatch.stop(timeout_seconds=5.0)
+    assert recorded == ["queued"]
+
+
+def test_shutdown_drains_a_full_queue_after_its_wait_expires() -> None:
+    dispatch = ResidentEvidenceDispatch(max_pending=1)
+    held = threading.Event()
+    released = threading.Event()
+    recorded: list[str] = []
+    try:
+        dispatch.run(lambda: (held.set(), released.wait(5.0)))
+        assert held.wait(5.0)
+        dispatch.run(lambda: recorded.append("queued"))
+        assert not dispatch.stop(timeout_seconds=0.0)
+        dispatch.run(lambda: recorded.append("late"))
         assert recorded == []
     finally:
         released.set()
