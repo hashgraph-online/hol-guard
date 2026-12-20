@@ -197,3 +197,35 @@ fn a_link_read_after_a_cd_is_resolved_where_the_cd_went() {
         assert!(!aliased(command, &fixture), "{command}");
     }
 }
+
+/// A hard link is a second name for the same file, with no link to follow.
+/// Read under that name, the credential is reviewed as a direct read is, by
+/// the command authority and through the hook envelope.
+#[test]
+fn a_hard_link_to_a_secret_is_read_like_the_secret() {
+    let fixture = fixture("hard-link");
+    std::fs::hard_link(
+        fixture.project.join(".env"),
+        fixture.project.join("aliases/linked.txt"),
+    )
+    .unwrap();
+    for command in ["cat aliases/linked.txt", "head -n 5 aliases/linked.txt"] {
+        let decision = evaluate_pre_tool_with_context(
+            &CommandModelRequestV1 {
+                command: command.to_owned(),
+                dialect: "posix".to_owned(),
+                transport: "shell_string".to_owned(),
+                extraction_provenance: "pre-tool-generic".to_owned(),
+            },
+            fixture.home.to_str(),
+            fixture.project.to_str(),
+        )
+        .unwrap();
+        assert_ne!(decision.minimum_action, "allow", "{command}");
+        for harness in HARNESSES {
+            let result = shell(harness, command, &fixture);
+            assert_ne!(result.minimum_action, "allow", "{harness} {command}");
+            assert_ne!(result.reason_code, CONTAINED, "{harness} {command}");
+        }
+    }
+}
