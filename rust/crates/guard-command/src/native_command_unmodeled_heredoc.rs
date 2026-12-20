@@ -477,11 +477,13 @@ pub(super) fn standard_input_redirects(text: &str) -> Option<Vec<(usize, usize)>
                 // `<` with no descriptor reads descriptor 0; `>` with none
                 // writes standard output, and only an explicit `0>`, as in
                 // `0>&-`, takes descriptor 0 from the heredoc.
-                if (names_descriptor && !zero) || (current == b'>' && !names_descriptor) {
-                    continue;
-                }
+                // The `&` of `2>&1` or `|` of `>|` is part of the operator, not
+                // a command separator.
                 if matches!(bytes.get(index), Some(b'>' | b'&' | b'|')) {
                     index += 1;
+                }
+                if (names_descriptor && !zero) || (current == b'>' && !names_descriptor) {
+                    continue;
                 }
                 while matches!(bytes.get(index), Some(b' ' | b'\t')) {
                     index += 1;
@@ -501,6 +503,10 @@ pub(super) fn standard_input_redirects(text: &str) -> Option<Vec<(usize, usize)>
                 }
                 spans.push((if names_descriptor { word_start } else { at }, index));
             }
+            // A separator ends the simple command. Redirects after it, as in
+            // `ssh web-1 <<'E'; cat </dev/null`, belong to the next command
+            // and leave the heredoc on the remote login's standard input.
+            (None, b';' | b'&' | b'|' | b'\n' | b'(' | b')') => break,
             _ => {}
         }
     }

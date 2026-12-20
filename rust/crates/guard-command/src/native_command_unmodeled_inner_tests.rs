@@ -430,7 +430,30 @@ fn only_a_real_input_redirect_after_the_input_replaces_it() {
         " ;#x </dev/null",
         " |#x 0<&-",
         "#x <in",
+        // A redirect after a separator belongs to the next command.
+        "; cat </dev/null",
+        " && cat <in.txt",
+        " | cat 0<&-",
+        " & cat </dev/null",
+        "\ncat </dev/null",
     ] {
         assert!(!redirects_standard_input(tail), "{tail:?}");
     }
+}
+
+#[test]
+fn the_operator_characters_of_a_redirect_do_not_end_the_command() {
+    use super::super::heredoc::redirects_standard_input;
+    for tail in [" 2>&1 </dev/null", " >|out </dev/null", " 2>&1 0<&-"] {
+        assert!(redirects_standard_input(tail), "{tail:?}");
+    }
+}
+
+#[test]
+fn a_later_command_redirecting_its_own_input_leaves_the_heredoc_on_the_login() {
+    let (_, feeds) = super::super::heredoc::heredocs_removed(
+        "ssh web-1 <<'EOF' ; cat </dev/null\nuptime\nEOF",
+    )
+    .expect("plain heredoc");
+    assert!(feeds);
 }
