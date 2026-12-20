@@ -6,6 +6,17 @@ pub(crate) const COMMAND: &str = "scanner-score-dimensions";
 pub(crate) const FEATURE: &str = "native-scanner-score-dimensions-v1";
 const SCHEMA: &str = "guard.scanner-score-dimensions.v1";
 const SCORE_VERSION: &str = "security-score.v4";
+const RELEASE_VERSION: &str = "security-score.v5";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Release {
+    new_findings: u32,
+    previous_points: u32,
+    current_points: u32,
+    available: u32,
+    changed: bool,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -21,6 +32,12 @@ struct Facts {
     critical: bool,
     high: bool,
     policy_pass: bool,
+    #[serde(default, deserialize_with = "present_release")]
+    release: Option<Release>,
+}
+
+fn present_release<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Release>, D::Error> {
+    Release::deserialize(d).map(Some)
 }
 
 pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
@@ -30,12 +47,45 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
     let facts: Facts =
         serde_json::from_slice(bytes).map_err(|_| "invalid scanner score request")?;
     if facts.schema != SCHEMA
-        || facts.score_version != SCORE_VERSION
+        || facts.score_version
+            != if facts.release.is_some() {
+                RELEASE_VERSION
+            } else {
+                SCORE_VERSION
+            }
         || facts.effective_score > 100
         || facts.coverage > 100
     {
         return Err("invalid scanner score request".into());
     }
+    let maintenance = match &facts.release {
+        None => (0, "no-maintenance-evidence"),
+        Some(pair) => {
+            if !facts.revision
+                || !facts.digest
+                || facts.runtime_verified
+                || pair.available == 0
+                || pair.previous_points > pair.available
+                || pair.current_points > pair.available
+                || (100.0 * f64::from(pair.current_points) / f64::from(pair.available))
+                    .round_ties_even()
+                    != f64::from(facts.coverage)
+            {
+                return Err("invalid scanner release facts".into());
+            }
+            if pair.changed
+                && pair.new_findings == 0
+                && pair.current_points >= pair.previous_points
+                && !facts.critical
+                && !facts.high
+                && facts.policy_pass
+            {
+                (25, "release-static-nonregression")
+            } else {
+                (0, "release-static-comparison")
+            }
+        }
+    };
     let provenance: Vec<&str> = [
         (facts.revision, "source-revision-asserted"),
         (facts.digest, "package-digest-asserted"),
@@ -73,7 +123,7 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
                 "no-behavior-receipt"
             },
         ),
-        ("maintenanceReliability", 0, 10, "no-maintenance-evidence"),
+        ("maintenanceReliability", maintenance.0, 10, maintenance.1),
         (
             "transparency",
             if facts.revision || facts.digest {
@@ -110,7 +160,7 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
         .collect();
     Ok(json!({
         "schema": SCHEMA,
-        "scoreVersion": SCORE_VERSION,
+        "scoreVersion": facts.score_version,
         "scoreDimensions": breakdown,
         "weightedScore": weighted,
         "reasonCodes": reason.into_iter().collect::<Vec<_>>(),
@@ -153,6 +203,45 @@ mod tests {
         assert_eq!(score(&input)["weightedScore"], 0);
         input["surprise"] = json!(true);
         assert!(project(&serde_json::to_vec(&input).unwrap()).is_err());
+    }
+
+    #[test]
+    fn release_requires_two_comparable_scans_and_preserves_caps() {
+        let mut input = facts();
+        let score = |value: &Value| project(&serde_json::to_vec(value).unwrap());
+        input["release"] = Value::Null;
+        assert!(score(&input).is_err());
+        input["release"] = json!({"new_findings":0,"previous_points":90,"current_points":100,
+            "available":100,"changed":true});
+        assert!(score(&input).is_err());
+        input["score_version"] = json!(RELEASE_VERSION);
+        assert!(score(&input).is_err());
+        input["runtime_verified"] = json!(false);
+        let result = score(&input).unwrap();
+        assert_eq!(result["weightedScore"], 70);
+        assert_eq!(
+            result["scoreDimensions"]["maintenanceReliability"]["score"],
+            25
+        );
+        for (key, value) in [("new_findings", json!(1)), ("changed", json!(false))] {
+            let mut sample = input.clone();
+            sample["release"][key] = value;
+            assert_eq!(
+                score(&sample).unwrap()["scoreDimensions"]["maintenanceReliability"]["score"],
+                0
+            );
+        }
+        input["release"]["current_points"] = json!(80);
+        assert!(score(&input).is_err());
+        input["coverage"] = json!(80);
+        assert_eq!(
+            score(&input).unwrap()["scoreDimensions"]["maintenanceReliability"]["score"],
+            0
+        );
+        input["critical"] = json!(true);
+        assert_eq!(score(&input).unwrap()["weightedScore"], 0);
+        input.as_object_mut().unwrap().remove("release");
+        assert!(score(&input).is_err());
     }
 
     #[test]
