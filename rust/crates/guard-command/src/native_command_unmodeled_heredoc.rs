@@ -356,9 +356,17 @@ fn reads_as_substitution(prefix: &str) -> bool {
 /// so a character such as a no-break space stays inside a word or delimiter
 /// where Rust's notion of whitespace would end it.
 pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
+    heredocs_removed(text).map(|(shell, _)| shell)
+}
+
+/// [`without_heredoc_bodies`], plus whether every heredoc it removed wrote to
+/// standard input: its `<<` names no descriptor, or descriptor 0 in any
+/// spelling such as `00`. `cmd 3<<'EOF'` feeds descriptor 3 instead.
+pub(super) fn heredocs_removed(text: &str) -> Option<(String, bool)> {
     if !text.contains("<<") || text.chars().any(unusual_whitespace) {
         return None;
     }
+    let mut all_standard_input = true;
     let mut out = Vec::new();
     let mut lines = text.split('\n');
     while let Some(line) = lines.next() {
@@ -390,12 +398,11 @@ pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
                 break;
             }
         }
-        out.push(format!(
-            "{}{trailing}",
-            without_descriptor(before).trim_end()
-        ));
+        let kept = without_descriptor(before);
+        all_standard_input &= before[kept.len()..].bytes().all(|digit| digit == b'0');
+        out.push(format!("{}{trailing}", kept.trim_end()));
     }
-    Some(out.join("\n"))
+    Some((out.join("\n"), all_standard_input))
 }
 
 /// `before` without the file descriptor a heredoc names right before its
