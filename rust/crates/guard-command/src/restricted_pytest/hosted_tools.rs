@@ -51,10 +51,8 @@ pub(super) fn install_root(
     let tool_directory = cache.join(tool);
     let version_directory = tool_directory.join(version);
     let install = version_directory.join(arch);
-    [&tool_directory, &version_directory, &install]
-        .into_iter()
-        .all(|directory| sealed(directory))
-        .then_some(install)
+    let sealed_all = sealed(&tool_directory) && sealed(&version_directory) && sealed(&install);
+    sealed_all.then_some(install)
 }
 
 #[cfg(test)]
