@@ -59,8 +59,10 @@ the change is done: a full test run, or a diff of your own edits, that nobody as
 another turn.";
 /// The rename exception alone, for a later note in a session that already
 /// has an ending, whose "make edits with apply_patch" the conversation keeps.
+/// It repeats the test ask: an earlier documents-only ending said no test runs.
 const RENAME_EXCEPTION: &str = "Make this rename with the one command this note gives, not by \
-editing the lines it lists; it is the one edit not to make with apply_patch.";
+editing the lines it lists; it is the one edit not to make with apply_patch. Run the test that \
+covers the change before you finish, unless the command already ran it.";
 
 /// A note that shows only documents and data (copy, notes, price lists,
 /// exports) has no test to run; Codex models otherwise go looking for one.
