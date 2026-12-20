@@ -1,4 +1,5 @@
-//! The rules that own the program a leading `nohup` runs.
+//! The rules that own the program behind a leading `nohup` or around a
+//! heredoc.
 //!
 //! The parser leaves `nohup` unmodelled on purpose: when its standard output is
 //! a terminal it appends the program's output to `nohup.out`, a file the text
@@ -9,9 +10,14 @@
 //! program behind the prefix did not block it, and a rule whose floor is
 //! stricter than review did not apply.
 //!
+//! A heredoc leaves the command unmodelled the same way, so
+//! `ssh deploy@web-1 'bash -s' <<'EOF'` and `git push --force <<'EOF'` reached
+//! that floor with no rule matched either. The body is data on standard input;
+//! the command the shell runs is the text around it.
+//!
 //! An extension rule can only tighten a decision, so this module evaluates the
-//! program behind the prefix on its own and hands its observations to the
-//! floor that is already in place. The command stays unmodelled: its floor
+//! program behind the prefix, or the command without its heredocs, on its own
+//! and hands its observations to the floor that is already in place. The command stays unmodelled: its floor
 //! is never lowered, and no allow proof reads the inner command.
 
 use guard_contracts::NativeCommandObservationBatchV1;
@@ -24,18 +30,18 @@ const MAX_LEVELS: usize = 4;
 
 impl CompiledNativeCommandControls {
     /// The observations the extension rules record for the program a leading
-    /// `nohup` runs, or none when the text does not start with one or the
-    /// program behind it does not parse exactly. A failed or timed-out
+    /// `nohup` runs or the command around its heredocs, or none when the text
+    /// has neither or what is left does not parse exactly. A failed or timed-out
     /// evaluation is returned, not dropped, so the card reports a check that
     /// did not finish instead of one that found nothing.
-    pub(super) fn nohup_program_observations(
+    pub(super) fn inner_program_observations(
         &self,
         command: &CanonicalCommandV1,
         deadline: Option<std::time::Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> Result<NativeCommandObservationBatchV1, &'static str> {
-        let Some(program) = nohup_program(command) else {
+        let Some(program) = inner_program(command) else {
             return Ok(NativeCommandObservationBatchV1::default());
         };
         match self.program.observe_in_with_dispatch(
@@ -56,9 +62,12 @@ impl CompiledNativeCommandControls {
     }
 }
 
-/// The exact model of the program a leading `nohup` runs.
-pub(super) fn nohup_program(command: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
-    let text = program_text(&command.normalized_text)?;
+/// The exact model of the program a leading `nohup` runs, read from the
+/// command without its heredocs, or of that command when no `nohup` leads it.
+pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
+    let without = super::heredoc::without_heredoc_bodies(&command.normalized_text);
+    let text = without.as_deref().unwrap_or(&command.normalized_text);
+    let text = program_text(text).or(without.as_deref())?;
     let program = parse_command(&CommandModelRequestV1 {
         command: text.to_owned(),
         dialect: command.dialect.clone(),
@@ -103,5 +112,5 @@ fn strip_word(text: &str, accept: impl Fn(&str) -> bool) -> Option<&str> {
 }
 
 #[cfg(test)]
-#[path = "native_command_unmodeled_nohup_tests.rs"]
+#[path = "native_command_unmodeled_inner_tests.rs"]
 mod tests;

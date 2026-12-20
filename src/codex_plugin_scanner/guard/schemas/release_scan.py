@@ -7,8 +7,8 @@ import stat
 import tempfile
 from pathlib import Path
 
-from ...models import ScanOptions
-from ...release_measurement import ReleaseSource, _measure
+from ...models import ScanOptions, ScanResult
+from ...release_measurement import PackageMeasurement, ReleaseSource, _measure
 from ...scanner import scan_plugin
 from .consumer_mode import _contract_for_scan
 
@@ -67,7 +67,9 @@ def _files(root: Path) -> tuple[tuple[str, str], ...]:
     return tuple(files)
 
 
-def scan_release(target: Path, revision: str, commit: Path, mode: str) -> dict[str, object]:
+def measured_scan(
+    target: Path, revision: str, commit: Path, options: ScanOptions, *, stable_name: bool = False
+) -> tuple[ScanResult, PackageMeasurement, str]:
     """Scan the verified copy, never the mutable working tree or its Git metadata."""
     if os.name != "posix" or len(revision) not in (40, 64):
         raise ValueError
@@ -75,9 +77,8 @@ def scan_release(target: Path, revision: str, commit: Path, mode: str) -> dict[s
     measurement = _measure(source, revision)
     if measurement is None:
         raise ValueError
-    options = ScanOptions(cisco_skill_scan=mode, cisco_mcp_scan=mode)
     with tempfile.TemporaryDirectory(prefix="guard-scan-") as temporary:
-        display = target.absolute()
+        display = Path("source") if stable_name else target.absolute()
         root = Path(temporary) / (display.name if display.name not in ("", ".", "..") else "source")
         root.mkdir()
         for name, content in source.files:
@@ -91,7 +92,13 @@ def scan_release(target: Path, revision: str, commit: Path, mode: str) -> dict[s
         scanned = str(root.resolve())
         if sorted(_files(root)) != sorted(source.files):
             raise ValueError
-    result = _contract_for_scan(display, scan, None, options, scanned_root=scanned)
+    return scan, measurement, scanned
+
+
+def scan_release(target: Path, revision: str, commit: Path, mode: str) -> dict[str, object]:
+    options = ScanOptions(cisco_skill_scan=mode, cisco_mcp_scan=mode)
+    scan, measurement, scanned = measured_scan(target, revision, commit, options)
+    result = _contract_for_scan(target.absolute(), scan, None, options, scanned_root=scanned)
     context = result.get("scanner_context")
     if not isinstance(context, dict) or context.get("schema_version") != "guard.local-scan-context.v1":
         raise ValueError
