@@ -177,3 +177,32 @@ fn a_tilde_predicate_keeps_its_review_when_the_shell_home_differs() {
     let result = decide_with_shell_home(&cwd, home, "test -d .venv", false);
     assert_eq!(result.decision, "allow", "{}", result.reason_code);
 }
+
+/// `~other/.cargo` is another account's home, and `'.git '` is a different
+/// entry from `.git`. Neither is the directory the hidden-directory proof
+/// resolves, even when a same-named directory sits in the working directory.
+#[cfg(unix)]
+#[test]
+fn a_predicate_operand_the_proof_does_not_resolve_keeps_its_review() {
+    let layout = layout("predicate-hidden-other-spelling");
+    let (home, org) = (&layout.home, &layout.org);
+    let cwd = org.join("app-portal");
+    std::fs::create_dir_all(cwd.join("~other/.cargo")).unwrap();
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    std::fs::write(home.join(".ssh/id_sample"), "sample\n").unwrap();
+    std::os::unix::fs::symlink(home.join(".ssh/id_sample"), cwd.join(".git ")).unwrap();
+    for command in [
+        "test -s ~other/.cargo",
+        "test -s '.git '",
+        "[ -e \".git \" ]",
+    ] {
+        let result = decide_with_shell_home(&cwd, home, command, true);
+        assert_ne!(
+            result.decision, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+    let result = decide_with_shell_home(&cwd, home, "test -d .git", true);
+    assert_eq!(result.decision, "allow", "{}", result.reason_code);
+}

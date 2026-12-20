@@ -100,9 +100,14 @@ pub(super) fn safe_file_predicate_arguments(
 ///
 /// The shell expands `~` with its own `HOME`, so a `~` spelling takes the
 /// hidden-directory proof only when that is the home this context resolves.
+/// `~name` is another account's home, which the proof never resolves, and an
+/// operand with surrounding blanks names a different entry than the trimmed
+/// one the proof would check.
 fn metadata_only_target(target: &str, context: super::PathContext<'_>) -> bool {
-    let hidden_home_known = !target.starts_with('~') || context.shell_home_matches;
+    let hidden_home_known = !target.starts_with('~')
+        || (context.shell_home_matches && (target == "~" || target.starts_with("~/")));
     (hidden_home_known
+        && target == target.trim()
         && (super::read_paths::repository_hidden_directory(target, context.home_dir, context.cwd)
             || super::read_paths::home_hidden_directory(target, context.home_dir, context.cwd)))
         || super::tool_bin_listing::credential_file_metadata_operand(target, context)
