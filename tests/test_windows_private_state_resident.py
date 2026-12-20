@@ -27,6 +27,41 @@ EXECUTABLE = Path("/runtime/hol-guard-runtime.exe")
 _REAL_REQUEST = native_resident_client.native_resident_client_request
 
 
+def test_native_ack_preparation_commits_the_exact_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    body = b'{"windows_publication":"80e5887ac09442e79b96445480290bf6"}'
+    expiry = time.time_ns() // 1_000_000 + 30_000
+    publication = WindowsAckPublication()
+    path = tmp_path / "native-runtime" / "direct-lane" / "ack.json"
+    writes: list[tuple[bytes, str | None, bool]] = []
+
+    def prepare(feature: str, command: str, request: dict[str, object], **options: object) -> dict[str, object]:
+        assert feature == "native-windows-prepare-direct-lane-ack-v1"
+        assert command == "windows-prepare-direct-lane-ack"
+        assert request["evidence_consumer"] == "a" * 32
+        assert request["publisher_pid"] == os.getpid()
+        assert options["allow_bundled_helper"] is True
+        return {
+            "outcome": "prepared",
+            "content_b64": base64.b64encode(body).decode("ascii"),
+            "lease_expires_at_ms": expiry,
+        }
+
+    def commit(_home: Path, _path: Path, content: bytes, consumer: str | None, *, compare_delete: bool) -> None:
+        writes.append((content, consumer, compare_delete))
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", prepare)
+    monkeypatch.setattr(publication, "commit", commit)
+    result = publication.issue_natively(
+        tmp_path,
+        path,
+        (3, "b" * 64, "a" * 32),
+        renew=True,
+        runtime_features=(private_state.PRIVATE_STATE_COMPARE_DELETE_FEATURE,),
+    )
+    assert result == expiry
+    assert writes == [(body, "a" * 32, True)]
+
+
 class _WindowsOSProxy:
     """Expose Windows branching without mutating process-wide ``os.name``."""
 

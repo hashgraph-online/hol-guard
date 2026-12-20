@@ -50,6 +50,14 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
     if flag != "--stdin" {
         return None;
     }
+    #[cfg(windows)]
+    if command == "windows-prepare-direct-lane-ack" {
+        return Some(read_stdin_bounded().and_then(|bytes| {
+            write_json(&crate::windows_private_state::prepare_direct_lane_ack(
+                &bytes,
+            )?)
+        }));
+    }
     if command == hook_cli_input::COMMAND {
         return Some(
             hook_cli_input::run(io::stdin().lock()).and_then(|answer| write_json(&answer)),

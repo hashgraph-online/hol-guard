@@ -35,9 +35,9 @@ use crate::policy_store::policy_store_direct_lane::{
 #[path = "windows_private_state_ack.rs"]
 mod ack;
 
-#[cfg(windows)]
-pub(crate) use ack::prune_stopped_ack_for_home;
 pub(crate) use ack::windows_owner_is_gone;
+#[cfg(windows)]
+pub(crate) use ack::{prepare_direct_lane_ack, prune_stopped_ack_for_home, PREPARE_ACK_FEATURE};
 use ack::{prune_direct_lane_ack, wait_for_windows_owner_exit};
 
 const SCHEMA: &str = "windows-private-state.v1";

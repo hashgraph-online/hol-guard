@@ -721,6 +721,16 @@ class NativePolicySnapshotDirectLaneAck:
         path = self._direct_lane_ack_path()
         try:
             if os.name == "nt":
+                if self._windows_ack is None:
+                    self._windows_ack = WindowsAckPublication()
+                expiry = self._windows_ack.issue_natively(
+                    self.guard_home, path, target, renew=unless_superseded, runtime_features=self._windows_ack_features
+                )
+                if expiry is not None:
+                    if expiry:
+                        self._direct_lane_written_target = target
+                        self._direct_lane_lease_expires_at_ms = expiry
+                    return
                 if unless_superseded and not renewable(path, target):
                     return
                 lease_expires_at_ms = _now_ms() + DIRECT_LANE_ACK_LEASE_MS
@@ -732,8 +742,6 @@ class NativePolicySnapshotDirectLaneAck:
                 }
                 if len(target) == 3:
                     ack["evidence_consumer"] = target[2]
-                if self._windows_ack is None:
-                    self._windows_ack = WindowsAckPublication()
                 self._windows_ack.write(self.guard_home, path, ack, runtime_features=self._windows_ack_features)
                 self._direct_lane_written_target = target
                 self._direct_lane_lease_expires_at_ms = lease_expires_at_ms

@@ -24,7 +24,7 @@ from .approval_retry_persistent import case_environment as approval_persistent_e
 from .approval_retry_relay import RELAY_ORACLE, record_daemon_origin
 from .approval_rows import approval_rows
 from .broker_cases import stage_broker_case
-from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, bind_business_snapshot, install_business_policy
+from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, install_business_policy, prepare_business_workspace
 from .case_disk import slim_case_root
 from .case_helpers import (
     _fixture_replacements,
@@ -344,14 +344,13 @@ def run_case(
                 case["extension_control"] = configure_kubernetes_allow_controls(daemon, fixture.root / "guard-home")
             if scenario.id in BUSINESS_CASES:
                 case["business_policy"] = install_business_policy(daemon, fixture.root / "guard-home")
-            # Benign first-contact scenarios run with no pre-bound workspace policy, like a fresh install.
-            policy_snapshot = (
-                None if first_contact else probe._prepare_installed_daemon_workspace(daemon, fixture.workspace)
-            )
-            if scenario.id in BUSINESS_CASES:
-                publisher = daemon._server.hook_worker.policy_snapshot_publisher
-                case["business_policy"] = bind_business_snapshot(
-                    case["business_policy"], publisher.current_snapshot(), policy_snapshot
+                policy_snapshot, case["business_policy"] = prepare_business_workspace(
+                    daemon, fixture.workspace, case["business_policy"]
+                )
+            else:
+                # First-contact cases run with no pre-bound workspace policy.
+                policy_snapshot = (
+                    None if first_contact else probe._prepare_installed_daemon_workspace(daemon, fixture.workspace)
                 )
             worker = daemon._server.hook_worker
             lap("daemon")
