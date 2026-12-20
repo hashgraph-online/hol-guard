@@ -1,0 +1,105 @@
+use super::evaluated_bodies;
+
+fn bodies(rest: &str, words: &[&str]) -> Option<Option<Vec<String>>> {
+    let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+    evaluated_bodies(rest, "f", &words)
+}
+
+fn one(rest: &str, word: &str) -> Option<String> {
+    bodies(rest, &[word])
+        .flatten()
+        .map(|mut bodies| bodies.remove(0))
+}
+
+#[test]
+fn each_pass_writes_out_the_trimmed_value() {
+    assert_eq!(
+        bodies(
+            r#" head -3 "$f" > "${f%.csv}.txt"; done"#,
+            &["report.csv", "notes.csv"]
+        ),
+        Some(Some(vec![
+            r#" head -3 "$f" > "report.txt"; done"#.to_string(),
+            r#" head -3 "$f" > "notes.txt"; done"#.to_string(),
+        ]))
+    );
+    for (rest, word, expected) in [
+        (
+            " echo ${f#src/}; done",
+            "src/app/main.rs",
+            " echo app/main.rs; done",
+        ),
+        (
+            " echo ${f##*/}; done",
+            "src/app/main.rs",
+            " echo main.rs; done",
+        ),
+        (
+            " echo ${f#*/}; done",
+            "src/app/main.rs",
+            " echo app/main.rs; done",
+        ),
+        (
+            " echo ${f%/*}; done",
+            "src/app/main.rs",
+            " echo src/app; done",
+        ),
+        (" echo ${f%%/*}; done", "src/app/main.rs", " echo src; done"),
+        (" echo ${f%.?s}; done", "main.rs", " echo main; done"),
+        (
+            " echo \"${f:--}\"; done",
+            "main.rs",
+            " echo \"main.rs\"; done",
+        ),
+        (" echo ${f-none}; done", "main.rs", " echo main.rs; done"),
+        (" echo ${f:+set}; done", "main.rs", " echo set; done"),
+        (
+            " echo ${f/main/lib}; done",
+            "main.main.rs",
+            " echo lib.main.rs; done",
+        ),
+        (
+            " echo ${f//main/lib}; done",
+            "main.main.rs",
+            " echo lib.lib.rs; done",
+        ),
+        (" echo ${f#main.rs}; done", "main.rs", " echo ; done"),
+        (" echo ${f%.md}; done", "main.rs", " echo main.rs; done"),
+    ] {
+        assert_eq!(one(rest, word).as_deref(), Some(expected), "{rest} {word}");
+    }
+}
+
+#[test]
+fn a_body_without_an_operator_is_left_to_the_reference_reader() {
+    assert_eq!(bodies(" echo ${f} $f ${file}; done", &["a"]), Some(None));
+    assert_eq!(bodies(" echo '${f#a}'; done", &["ab"]), Some(None));
+}
+
+#[test]
+fn an_expansion_this_does_not_evaluate_keeps_its_review() {
+    for (rest, word) in [
+        (" echo ${f:1:2}; done", "abcd"),
+        (" echo ${f^^}; done", "abcd"),
+        (" echo ${f:=x}; done", "abcd"),
+        (" echo ${f:?gone}; done", "abcd"),
+        (" echo ${f#$HOME}; done", "abcd"),
+        (" echo ${f#[ab]}; done", "abcd"),
+        (" echo ${f%\"x\"}; done", "abcd"),
+        (" echo ${f:-$(id)}; done", "abcd"),
+        (" echo ${f:-~}; done", "abcd"),
+        (" echo ${f/a/=}; done", "abcd"),
+        (" cat <<EOF\n${f#a}\nEOF\n done", "abcd"),
+        (" echo ${f#a} $((1+2)); done", "abcd"),
+    ] {
+        assert_eq!(bodies(rest, &[word]), None, "{rest}");
+    }
+}
+
+/// A value a shell would expand once written out bare keeps the review:
+/// `~1` names a directory-stack entry and zsh reads `=name` as a command path.
+#[test]
+fn a_value_that_would_expand_when_written_out_keeps_its_review() {
+    assert_eq!(bodies(" echo ${f#HEAD}; done", &["HEAD~1"]), None);
+    assert_eq!(bodies(" echo ${f#a}; done", &["a=ls"]), None);
+}

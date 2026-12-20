@@ -19,6 +19,8 @@ mod conditional;
 pub(super) mod counted;
 #[path = "for_loop_unroll_home.rs"]
 mod home;
+#[path = "for_loop_unroll_parameter.rs"]
+mod parameter;
 #[path = "for_loop_unroll_seq.rs"]
 mod seq;
 #[path = "for_loop_unroll_words.rs"]
@@ -130,7 +132,7 @@ fn unrolled<'a>(
     let rest = keyword(rest, "do")?;
     // A body with `$((n+6))` is read once per word, with the value of that
     // pass written in, so each pass's items are the work that pass runs.
-    let (items, after, passes) = match arithmetic::evaluated_bodies(rest, name, &words)? {
+    let (items, after, passes) = match parameter::evaluated_bodies(rest, name, &words)? {
         None => {
             let (items, _, after) = body_items(rest, name, &["done"])?;
             (items, after, None)
