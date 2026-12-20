@@ -19,6 +19,7 @@ use serde_json::Value;
 
 use super::agent_metadata;
 use super::extract::GenericSignals;
+use super::regular_file::read_regular_to_string;
 use super::result::{generic_action, generic_result};
 
 pub(super) const REASON_CODE: &str = "native_enter_existing_worktree";
@@ -105,11 +106,13 @@ fn existing_worktree(path: &str, home_dir: Option<&str>, cwd: Option<&str>) -> b
         && !in_hidden_home_folder(&target, home_dir)
         && guard_secure_fs::sensitive_path_family(&target).is_none()
         && !guard_secure_fs::credential_named_path(&target)
+        && !guard_secure_fs::credential_directory_path(&target)
 }
 
 /// A main checkout holds a `.git` folder with a `HEAD`; a linked worktree
 /// holds a short `.git` file that points at its folder in the main
-/// repository. A link in either place is not followed.
+/// repository. A link in either place is not followed, and the pointer is
+/// read without blocking, so a named pipe put there cannot hold the worker.
 fn has_git_marker(target: &Path) -> bool {
     let marker = target.join(".git");
     let Ok(metadata) = std::fs::symlink_metadata(&marker) else {
@@ -120,8 +123,12 @@ fn has_git_marker(target: &Path) -> bool {
     }
     metadata.is_file()
         && metadata.len() <= MAX_GIT_FILE_BYTES
-        && std::fs::read_to_string(&marker)
-            .is_ok_and(|text| text.starts_with("gitdir: ") && text.lines().count() == 1)
+        && read_regular_to_string(&marker).is_ok_and(|text| {
+            text.lines().count() == 1
+                && text
+                    .strip_prefix("gitdir: ")
+                    .is_some_and(|target| !target.trim().is_empty())
+        })
 }
 
 /// The home folder itself, or anything below a hidden folder of it.

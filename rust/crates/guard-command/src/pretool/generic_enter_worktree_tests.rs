@@ -36,6 +36,9 @@ fn home(name: &str) -> Home {
         ("projects/notes/readme.md", "notes\n"),
         (".secrets/vault/.git/HEAD", "ref: refs/heads/main\n"),
         ("projects/not-a-tree/.git", "not a pointer\n"),
+        ("projects/empty-pointer/.git", "gitdir: \n"),
+        ("secrets/service.py/.git/HEAD", "ref: refs/heads/main\n"),
+        ("secrets/service.py/src/main.py", "print()\n"),
     ] {
         let file = home.join(path);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -103,6 +106,15 @@ fn creating_or_entering_anything_else_keeps_the_review() {
     std::fs::create_dir_all(&link).unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink(fixture.project.join(".git"), link.join(".git")).unwrap();
+    // A named pipe in place of the `.git` pointer must not hold the worker.
+    let pipe_tree = fixture.home.join("projects/pipe-tree");
+    std::fs::create_dir_all(&pipe_tree).unwrap();
+    #[cfg(unix)]
+    assert!(std::process::Command::new("mkfifo")
+        .arg(pipe_tree.join(".git"))
+        .status()
+        .unwrap()
+        .success());
     let inputs = [
         json!({"name": "checkout-flow"}),
         json!({}),
@@ -112,6 +124,9 @@ fn creating_or_entering_anything_else_keeps_the_review() {
         json!({"path": path_of(&fixture, "projects/missing")}),
         json!({"path": path_of(&fixture, ".secrets/vault")}),
         json!({"path": path_of(&fixture, "projects/linked-tree")}),
+        json!({"path": path_of(&fixture, "projects/empty-pointer")}),
+        json!({"path": path_of(&fixture, "secrets/service.py")}),
+        json!({"path": path_of(&fixture, "projects/pipe-tree")}),
         json!({"path": "~/projects/storefront"}),
         json!({"path": ""}),
         json!({"path": ["projects/storefront"]}),

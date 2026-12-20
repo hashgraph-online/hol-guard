@@ -56296,7 +56296,7 @@
         "name": "checkout-flow"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "review"
     },
     {
       "id": "neg-enter-worktree-plain-folder",
