@@ -107,13 +107,20 @@ pub(crate) fn tls(
         head: &head,
     };
     // A host that is both a repository remote and a package registry keeps
-    // its remote's route, but a package download from it is still judged,
-    // unless the broker lends that registry a credential (ADR 0029).
+    // its remote's route, and a registry the broker lends a credential for
+    // keeps the credential route, but a package download from either is
+    // still judged (ADR 0029). Only a registry credential is carried on it.
+    let lent_registry = session
+        .context
+        .credentials
+        .lent(&destination.host)
+        .map(|lent| lent.family() == guard_contracts::CredentialFamilyV1::PackageRegistry);
     let registry_artifact = matches!(route, Route::Credential(_))
         && session.context.packages.is_some()
         && (session.context.pins.registry(&destination.host)
-            || crate::policy::package_host(&destination.host))
-        && !session.context.credentials.lends_for(&destination.host)
+            || crate::policy::package_host(&destination.host)
+            || lent_registry == Some(true))
+        && lent_registry != Some(false)
         && (crate::registry_fetch::artifact(&head.target).is_some()
             || crate::registry_verdict::archive_like(&head.target));
     let event = match route {

@@ -26,8 +26,11 @@ it last changed the lockfile.
   registry; anything else is refused with `broker_registry_write`, so a box cannot publish.
 - Artifacts are requested with `Accept-Encoding: identity`, so the bytes hashed are the bytes a
   lockfile records. A response with a content coding is refused rather than hashed.
-- A registry the broker lends a credential for is not mediated yet. Its traffic keeps the
-  credential route.
+- A registry the broker lends a credential for keeps the credential route for its package
+  documents, but each artifact from it is judged the same way. The box's own credential headers
+  never leave; the broker adds the lent one where the registry rule lends it, and refuses an
+  artifact whose bytes repeat the lent secret. A host where the broker lends a different family,
+  such as a git credential, keeps that family's route and is not judged.
 - A package runner the hook route sees fetching its tool meets the same check. Where the broker is
   in force for the harness and `package_verdicts` is on, `npx`, `bunx` and `bun x` naming a registry
   package the workspace does not hold run in the workspace sandbox instead of keeping a package
@@ -115,5 +118,5 @@ unpinned package.
   what is safe, so `package-verdicts-v1.json` still holds only the person's approvals until a feed
   that names both fills it.
 - Showing the publisher on the review card, which waits on that feed.
-- Mediating a registry that also takes a lent credential.
+- Judging downloads from a host the broker lends a git or other non-registry credential for.
 - The `PATH` shim route still answers a runner from its own rules.

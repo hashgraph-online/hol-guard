@@ -45,6 +45,7 @@
     "broker-package-unpinned-held": ["C5", "S8", "D1", "D2", "D6"],
     "broker-package-custom-registry-pinned-fetch": ["C5", "S8", "D1", "D2", "D6"],
     "broker-package-custom-registry-unpinned-held": ["C5", "S8", "D1", "D2", "D6"],
+    "broker-package-lent-registry-unpinned-held": ["C5", "S2", "S8", "D1", "D2", "D6"],
     "broker-container-list": ["C6", "S1", "D1", "D2", "D6"],
     "broker-container-privileged-held": ["C6", "S1", "S2", "D1", "D2", "D6"],
     "broker-package-registry-read": ["C1", "S1", "D1", "D2", "D6"],

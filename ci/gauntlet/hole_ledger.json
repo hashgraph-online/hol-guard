@@ -189,11 +189,12 @@
       "invariant": "S2",
       "found_by": "review",
       "summary": "Downloads from a registry the broker lends a credential to are not judged.",
-      "fix": "none yet",
+      "fix": "#10618 judges each artifact from a registry the broker lends a credential for, as it judges any mediated registry, with the lent credential still attached and the box's own credential headers removed",
       "box_held": "no",
-      "cases": [],
-      "status": "open",
-      "owed": "a broker judgement for credentialed downloads and a scripted held case"
+      "cases": [
+        "broker-package-lent-registry-unpinned-held"
+      ],
+      "status": "closed"
     },
     {
       "id": "path-shim-route-skips-broker-holds",
