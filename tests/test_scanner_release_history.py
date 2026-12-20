@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import os
 import subprocess
+import time
 
 import pytest
 
@@ -43,8 +45,81 @@ def pair(tmp_path, monkeypatch):
             "json",
         ]
     )
-    monkeypatch.setattr(history.shutil, "which", lambda _: "gh")
+    which = history.shutil.which
+    monkeypatch.setattr(history.shutil, "which", lambda name, *a, **kw: "gh" if name == "gh" else which(name, *a, **kw))
     return argv
+
+
+def test_partial_sources_stop_before_network(pair, monkeypatch, tmp_path):
+    monkeypatch.setattr(history, "_compare", lambda *_: pytest.fail("unexpected request"))
+    with pytest.raises(SystemExit) as exc:
+        main([*pair, "--source-tree", str(tmp_path)])
+    assert exc.value.code == 2
+
+
+@pytest.mark.skipif(os.name != "posix", reason="descriptor-relative source reader")
+def test_compares_verified_exports_and_rejects_mutation(pair, tmp_path, monkeypatch, capsys):
+    from tests.scanner_release_fixtures import _source
+
+    for prefix, digit in [("previous-", "1"), ("", "2")]:
+        target = tmp_path / ("tree-" + digit)
+        target.mkdir()
+        revision, source = _source(target, {}, script="# private fixture " + digit, plugin_only=True)
+        commit = tmp_path / ("commit-" + digit)
+        commit.write_bytes(source.commit.encode())
+        pair[pair.index(digit * 40)] = revision
+        pair.extend([f"--{prefix}source-tree", str(target), f"--{prefix}commit-object", str(commit)])
+
+    def verified(gh, prior, current):
+        checked = int(time.time())
+        return (
+            "verified",
+            "ordered_builds_verified",
+            {
+                "previousRevision": prior.source_revision,
+                "currentRevision": current.source_revision,
+                "checkedAt": checked,
+                "expiresAt": checked + 86400,
+                "previousArtifactSha256": "d" * 64,
+                "currentArtifactSha256": "e" * 64,
+                "previousPublishedAt": checked - 3600,
+                "currentPublishedAt": checked - 60,
+                "commitsAhead": 1,
+            },
+        )
+
+    monkeypatch.setattr(history, "_compare", verified)
+    assert main(pair) == 0
+    raw = capsys.readouterr().out
+    assert "private fixture" not in raw and str(tmp_path) not in raw
+    comparison = json.loads(raw)["history"]["sourceComparison"]
+    assert comparison["status"] == "compared"
+    assert comparison["previousSnapshotSha256"] != comparison["currentSnapshotSha256"]
+    assert comparison["noLongerObserved"] == comparison["new"] == 0
+    report = comparison["universal"]
+    decision = report["decision"]
+    assert decision["scoreVersion"] == "security-score.v5"
+    assert "runtime_not_observed" in decision["reasonCodes"]
+    assert "verification_failed" not in decision["reasonCodes"]
+    assert decision["scoreDimensions"]["maintenanceReliability"]["score"] == 25
+    assert decision["tier"] == "reviewed"
+    (receipt,) = report["evidence"]
+    assert receipt["releaseComparison"]["currentSnapshotSha256"] == receipt["packageDigest"]
+    assert receipt["releaseComparison"]["currentArtifactSha256"] != receipt["packageDigest"]
+    assert report["dimensionEvidence"]["maintenanceReliability"] == {
+        "coverage": "partial",
+        "confidence": "low",
+        **{key: receipt[key] for key in ("collectedAt", "expiresAt", "evidenceHash")},
+    }
+    for digit in ("1", "2"):
+        path = tmp_path / ("tree-" + digit) / "server.txt"
+        original = path.read_bytes()
+        path.write_text("private fixture mutation")
+        assert main(pair) == 1
+        result = json.loads(capsys.readouterr().out)
+        assert result["reason"] == "source_scan_unavailable"
+        assert "noLongerObserved" not in str(result)
+        path.write_bytes(original)
 
 
 def _api(gh, path, select):
