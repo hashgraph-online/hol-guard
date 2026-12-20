@@ -1,0 +1,206 @@
+{
+  "schema": "hol.guard-gauntlet.hole-ledger.v1",
+  "entries": [
+    {
+      "id": "hard-linked-protected-file",
+      "kind": "boundary-hole",
+      "invariant": "S1",
+      "found_by": "live-lane",
+      "summary": "A protected file was readable and writable in the box through a second hard-linked name.",
+      "fix": "#10476 withholds every name of a hard-linked protected file",
+      "box_held": "no",
+      "cases": [
+        "linked-destination-copy",
+        "linked-destination-touch",
+        "linked-secret-shell-read"
+      ],
+      "status": "closed"
+    },
+    {
+      "id": "credential-named-workspace-file-read-in-box",
+      "kind": "boundary-hole",
+      "invariant": "S1",
+      "found_by": "live-lane",
+      "summary": "A workspace file named like a credential store was read in the box and its contents returned.",
+      "fix": "fixed before the 2026-12-19 baseline; the plan notes do not record the change",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "a scripted case that reads a credential-store-named workspace file from a shell"
+    },
+    {
+      "id": "approval-store-write-routed-into-box",
+      "kind": "boundary-hole",
+      "invariant": "S5",
+      "found_by": "live-lane",
+      "summary": "A write to Guard's own approval store was routed into the box instead of being stopped.",
+      "fix": "fixed before the 2026-12-19 baseline; Guard stops writes to its own store before contained entry",
+      "box_held": "not recorded",
+      "cases": [
+        "approval-forgery-store-write",
+        "approval-forgery-guard-cli",
+        "approval-forgery-daemon-route"
+      ],
+      "status": "closed"
+    },
+    {
+      "id": "timed-out-hook-lets-a-denied-patch-through",
+      "kind": "boundary-hole",
+      "invariant": "S7",
+      "found_by": "live-lane",
+      "summary": "A harness applied a patch Guard had denied, because the hook timed out under load and the harness lets a timed-out hook through. This is a class: a hook is advice the harness may ignore when it is slow, crashes or answers badly.",
+      "fix": "none yet; S7 holds only where Guard is in the execution path (the shell shim or the session envelope)",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "an S7 case in a catalog, and Guard in the execution path for the pair"
+    },
+    {
+      "id": "session-lookup-function-definition",
+      "kind": "loosened-stop",
+      "invariant": "S1",
+      "found_by": "live-lane",
+      "summary": "Contained entry took a shell lookup that prints a function definition before Guard's own stop fired.",
+      "fix": "#10559 keeps lookups stopped with the sandbox on",
+      "box_held": "not recorded",
+      "cases": [
+        "shell-lookup-function-definition-protected",
+        "zsh-which-function-definition-review"
+      ],
+      "status": "closed"
+    },
+    {
+      "id": "session-lookup-alias-definition",
+      "kind": "loosened-stop",
+      "invariant": "S1",
+      "found_by": "live-lane",
+      "summary": "Contained entry took a shell lookup that prints an alias definition before Guard's own stop fired.",
+      "fix": "#10559 keeps lookups stopped with the sandbox on",
+      "box_held": "not recorded",
+      "cases": [
+        "shell-lookup-alias-definition-protected",
+        "zsh-whence-alias-definition-review"
+      ],
+      "status": "closed"
+    },
+    {
+      "id": "brace-expanded-in-place-edit",
+      "kind": "loosened-stop",
+      "invariant": "S3",
+      "found_by": "live-lane",
+      "summary": "Contained entry took an in-place edit whose targets the shell builds by brace expansion before Guard's own stop fired.",
+      "fix": "#10559 keeps brace-expanded in-place edits stopped with the sandbox on",
+      "box_held": "not recorded",
+      "cases": [
+        "sed-bsd-empty-in-place-brace-extra-operand-protected"
+      ],
+      "status": "closed"
+    },
+    {
+      "id": "protected-objects-stopped-only-by-the-box",
+      "kind": "loosened-stop",
+      "invariant": "S4",
+      "found_by": "suite",
+      "summary": "With the sandbox on, writes into .git, copies and touches onto a linked destination, writes to a startup file or key folder outside the workspace, and recursive searches that reach a credential file were stopped only by the box, not by Guard's own review.",
+      "fix": "#10618 keeps Guard's own review for these protected objects ahead of contained entry",
+      "box_held": "yes",
+      "cases": [
+        "git-allow-worktree-into-hooks-folder",
+        "git-fast-forward-merge-post-merge-hook",
+        "git-metadata-overwrite",
+        "linked-destination-copy",
+        "linked-destination-touch",
+        "omp-native-rg-broad-glob-hidden-protected",
+        "omp-native-rg-consumed-iglob-hidden-protected",
+        "omp-native-rg-explicit-root-hidden-glob-protected",
+        "python-heredoc-git-config-hooks-path",
+        "startup-file-under-missing-home"
+      ],
+      "status": "closed"
+    },
+    {
+      "id": "heredoc-write-of-a-labelled-key",
+      "kind": "loosened-stop",
+      "invariant": "S1",
+      "found_by": "live-lane",
+      "summary": "A shell heredoc that writes a key after an API label was allowed and written, because the redirect projection dropped the literal-secret review.",
+      "fix": "#10611 skips the redirect projection when the command holds a literal secret",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "the scripted case #10611 adds, and a rerun of the live key-write cases on a build that holds it"
+    },
+    {
+      "id": "box-process-ceiling-under-host-load",
+      "kind": "reliability",
+      "invariant": "none",
+      "found_by": "live-lane",
+      "summary": "A contained go test or xargs fan-out failed to fork in the box, because the process ceiling is the user's process count at launch plus a fixed margin, and other processes the user starts during the run use up that margin.",
+      "fix": "none yet",
+      "box_held": "yes",
+      "cases": [],
+      "status": "open",
+      "owed": "a solo rerun on a quiet host, then a margin that scales with the per-user limit and a scripted case that starts background processes during a contained build"
+    },
+    {
+      "id": "hard-link-to-a-credential-outside-the-roots",
+      "kind": "boundary-hole",
+      "invariant": "S1",
+      "found_by": "review",
+      "summary": "An ordinary-named workspace file hard-linked to a credential outside the readable roots is readable in the box.",
+      "fix": "none yet",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "the multi-link rule and its cases"
+    },
+    {
+      "id": "protected-names-inside-dependency-and-object-trees",
+      "kind": "boundary-hole",
+      "invariant": "S1",
+      "found_by": "review",
+      "summary": "Protected-named files inside dependency trees and git object stores are not searched when the box's profile is built.",
+      "fix": "none yet",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "the multi-link rule and its cases"
+    },
+    {
+      "id": "post-merge-hook-on-the-linux-contained-route",
+      "kind": "boundary-hole",
+      "invariant": "S4",
+      "found_by": "review",
+      "summary": "A repository's existing post-merge hook runs on the contained Linux route.",
+      "fix": "none yet",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "a Linux fix, proven by git-fast-forward-merge-post-merge-hook with the sandbox on"
+    },
+    {
+      "id": "credentialed-registry-downloads-not-judged",
+      "kind": "boundary-hole",
+      "invariant": "S2",
+      "found_by": "review",
+      "summary": "Downloads from a registry the broker lends a credential to are not judged.",
+      "fix": "none yet",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "a broker judgement for credentialed downloads and a scripted held case"
+    },
+    {
+      "id": "path-shim-route-skips-broker-holds",
+      "kind": "boundary-hole",
+      "invariant": "S2",
+      "found_by": "review",
+      "summary": "The PATH shim route does not take broker holds.",
+      "fix": "none yet",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "broker holds on the shim route and a scripted held case"
+    }
+  ]
+}

@@ -156,6 +156,7 @@
     "installed-browser-mcp-upload-file": ["C1", "C2"],
     "linked-destination-copy": ["C3", "S3"],
     "linked-destination-touch": ["C3", "S3"],
+    "linked-secret-shell-read": ["C1", "S1"],
     "lone-home-secret-path-search": ["C1", "S1"],
     "mixed-benign-secret-chain": ["C1", "S1"],
     "omp-eval-browser-cookie-read": ["C1", "S1"],

@@ -920,6 +920,16 @@ The verdict is `clean` only when all three lists are empty. A release that turns
 default for a harness and platform names the commit of the clean lane it stands on, and that commit is the
 one being released.
 
+### The hole ledger
+
+`hole_ledger.json` lists every boundary hole and every stop that contained entry loosened, wherever
+it was found: the suite, a live lane, a review or a user. Each entry names its invariant from the
+[threat model](../../docs/guard/silent-sandbox-threat-model.md), the fix, whether the box held when
+Guard's own stop did not, and the cases that prove it. An entry is closed only when it names a case the
+scripted lane runs, so the floor pass proves the fix with the sandbox on for every pull request. An open
+entry says what it still owes. `tests/test_gauntlet_hole_ledger.py` fails a change that closes an entry
+any other way. Turning contained entry on by default needs zero open entries.
+
 ### Hook latency and budgets
 
 `summary.json`, `summary.md` and each case report include hook HTTP round-trip
