@@ -34,14 +34,19 @@ or a diff of your own edits, that nobody asked for costs another turn.";
 /// `ACT_ON_IT` forbids: told both, Codex patched the lines the note lists by
 /// hand, then ran the command over every file anyway.
 pub(super) const WHOLE_RENAME: &str = "One command makes this whole rename";
-/// `ACT_ON_IT` for a Codex note carrying that command, which runs the tests
-/// itself, so it asks for no separate test call.
+/// `ACT_ON_IT` for a Codex note carrying that command. The command runs the
+/// tests only when it names Python test files, so the test is still asked for.
 const ACT_ON_IT_RENAME: &str = "The code and diffs in this note are what the files hold now: \
 work from them instead of reading those lines again. Make the rename with the one command this \
 note gives, not by editing the lines it lists: the command also covers lines the list leaves out. \
-Make any other edit with apply_patch, not with a shell or Python script that writes files. Once \
-the tests the command runs pass, the change is done: a full test run, or a diff of your own edits, \
-that nobody asked for costs another turn.";
+Make any other edit with apply_patch, not with a shell or Python script that writes files. Run the \
+test that covers the change before you finish, unless the command already ran it. Once it passes, \
+the change is done: a full test run, or a diff of your own edits, that nobody asked for costs \
+another turn.";
+/// The rename exception alone, for a later note in a session that already
+/// has an ending, whose "make edits with apply_patch" the conversation keeps.
+const RENAME_EXCEPTION: &str = "Make this rename with the one command this note gives, not by \
+editing the lines it lists; it is the one edit not to make with apply_patch.";
 
 /// A note that shows only documents and data (copy, notes, price lists,
 /// exports) has no test to run; Codex models otherwise go looking for one.
@@ -73,12 +78,17 @@ pub(super) fn end_note(
     let Some(ending) = ending_for(harness) else {
         return;
     };
+    let rename = harness == "codex" && renames_in_one_command(response);
     let ending = match harness {
         "codex" if documents_only(response) => ACT_ON_DOCUMENTS,
-        "codex" if renames_in_one_command(response) => ACT_ON_IT_RENAME,
+        _ if rename => ACT_ON_IT_RENAME,
         _ => ending,
     };
     if !adds_hint(response, before, session) {
+        // An earlier ending may have said to edit only with apply_patch.
+        if rename && context_len(response) > before {
+            add_context(response, RENAME_EXCEPTION);
+        }
         return;
     }
     add_context(response, ending);

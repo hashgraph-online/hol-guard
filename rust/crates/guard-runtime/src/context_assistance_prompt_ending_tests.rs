@@ -227,7 +227,30 @@ fn a_codex_note_with_the_rename_command_asks_to_run_it() {
     assert!(!ACT_ON_IT_RENAME.contains("Make edits with apply_patch"));
     assert!(ACT_ON_IT_RENAME.contains("Make the rename with the one command this note gives"));
     assert!(ending(&note, "claude-code").ends_with(BATCHING));
+    // A command naming no Python tests runs none, so the test is still asked for.
+    assert!(ACT_ON_IT_RENAME.contains("Run the test that covers the change before you finish"));
     // Only a line opening with the title counts, not one quoting it.
     let quoted = format!("notice\na.py:3: # {WHOLE_RENAME}");
     assert!(ending(&quoted, "codex").ends_with(ACT_ON_IT));
+}
+
+/// A later note keeps the conversation's first ending, which says to edit
+/// only with apply_patch; one carrying the rename command still says to run it.
+#[test]
+fn a_later_rename_note_in_a_session_still_asks_to_run_the_command() {
+    let session = session("codex", "rename-later");
+    let note = |added: &str| {
+        let mut response = json!({"hookSpecificOutput": {"additionalContext": "notice"}});
+        let before = context_len(&response);
+        add_context(&mut response, added);
+        end_note(&mut response, "codex", before, Some(&session));
+        response["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert!(note("map").ends_with(ACT_ON_IT));
+    let rename = format!("{WHOLE_RENAME}: it writes `b`.\ncd '/p' && sed -i x a.py");
+    assert!(note(&rename).ends_with(RENAME_EXCEPTION));
+    assert_eq!(note("map"), "notice\n\nmap");
 }
