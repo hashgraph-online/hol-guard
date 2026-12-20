@@ -59,6 +59,10 @@ fn evaluating_forms_are_not_inert() {
         "echo ${NAME//$(id)/b}",
         "echo ${NAME/#a/`id`}",
         "echo ${NAME/%a/${X@P}}",
+        "echo ${NAME/a/<(printf probe)}",
+        "echo ${NAME//<(printf probe)/b}",
+        "echo ${NAME/a/>(cat)}",
+        "echo ${NAME:-<(printf probe)}",
         // A word that still holds an expansion runs it there.
         "echo ${NAME:-$(id)}",
         "echo ${NAME:-`id`}",
@@ -154,6 +158,8 @@ fn a_replacement_that_runs_a_command_keeps_its_block() {
         "echo ${HOME//a/$(id)}",
         "echo ${HOME//`id`/b}",
         "echo ${HOME/a/${X@P}}",
+        "echo ${HOME/a/<(printf probe)}",
+        "echo ${HOME//<(printf probe)/b}",
     ] {
         let (action, code) = decision(&controls, command);
         assert_eq!(action, "block", "{command}: {code}");

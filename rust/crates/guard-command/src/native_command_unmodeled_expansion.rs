@@ -72,8 +72,10 @@ fn inert_body(body: &str, replacement: bool) -> bool {
         // replacement all evaluate their contents or change shell state.
         return false;
     };
-    // The word is substituted, so an expansion inside it runs there instead.
-    !word.contains(['$', '`'])
+    // The word is substituted, so an expansion inside it runs there instead,
+    // and so does a process substitution: Bash runs `<(…)` and `>(…)` in a
+    // replacement's pattern and word.
+    !word.contains(['$', '`']) && !word.contains("<(") && !word.contains(">(")
 }
 
 /// The text with each inert expansion read as the plain `${NAME}` it takes
