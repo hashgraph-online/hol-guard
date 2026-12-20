@@ -382,12 +382,10 @@ pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
                 break;
             }
         }
-        let head = without_descriptor(before);
-        let kept = head.trim_end();
-        if kept.len() < head.len() && kept.ends_with('\\') {
-            return None;
-        }
-        out.push(format!("{kept}{trailing}"));
+        out.push(format!(
+            "{}{trailing}",
+            without_descriptor(before).trim_end()
+        ));
     }
     Some(out.join("\n"))
 }
@@ -395,7 +393,12 @@ pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
 /// `before` without the file descriptor a heredoc names right before its
 /// `<<`, as in `git 0<<E push`. The shell reads a whole word of digits there
 /// as part of the redirect, so it is not an argument of the command; digits
-/// that end a longer word, as in `echo a0<<E`, stay an argument.
+/// that end a longer word, as in `echo a0<<E`, stay an argument, and so do
+/// digits that name the target of `>&`, `<&` or `>|`, as in `cmd 2>&1<<E`.
+///
+/// `before` never holds a backslash outside single quotes here, because
+/// [`plainly_unquoted`] refuses one, so every character this reads is
+/// unescaped.
 fn without_descriptor(before: &str) -> &str {
     let kept = before.trim_end_matches(|ch: char| ch.is_ascii_digit());
     if kept.len() == before.len() {
@@ -404,30 +407,32 @@ fn without_descriptor(before: &str) -> &str {
     let mut rest = kept.chars().rev();
     match (rest.next(), rest.next()) {
         (None, _) => kept,
-        (Some(ch), escape) if ch.is_whitespace() && escape != Some('\\') => kept,
+        (Some(ch), _) if ch.is_whitespace() => kept,
         (Some(';' | '('), _) => kept,
         (Some('|' | '&'), before_it) if !matches!(before_it, Some('>' | '<')) => kept,
         _ => before,
     }
 }
 
-/// Whether `prefix` ends outside every quote, escape and comment, read across
-/// all of its lines; a comment ends at its newline. A heredoc marker there is a redirect; anywhere else, such
-/// as inside a double quote opened on an earlier line, it is literal text this
-/// reader leaves alone.
+/// Whether `prefix` ends outside every quote and comment, read across all of
+/// its lines; a comment ends at its newline. A heredoc marker there is a
+/// redirect; anywhere else, such as inside a double quote opened on an
+/// earlier line, it is literal text this reader leaves alone.
+///
+/// A backslash outside single quotes refuses the prefix. An escape can join
+/// words, hide an operator or a comment, or continue a line, and each changes
+/// what the marker means; text this reader refuses keeps its floor.
 fn plainly_unquoted(prefix: &str) -> bool {
-    let (mut single, mut double, mut escaped, mut comment) = (false, false, false, false);
+    let (mut single, mut double, mut comment) = (false, false, false);
     let mut previous = '\n';
     for character in prefix.chars() {
         if comment {
             comment = character != '\n';
         } else if single {
             single = character != '\'';
-        } else if escaped {
-            escaped = false;
         } else {
             match character {
-                '\\' => escaped = true,
+                '\\' => return false,
                 '\'' if !double && previous == '$' => return false,
                 '\'' if !double => single = true,
                 '"' => double = !double,
@@ -441,7 +446,7 @@ fn plainly_unquoted(prefix: &str) -> bool {
         }
         previous = character;
     }
-    !single && !double && !escaped && !comment
+    !single && !double && !comment
 }
 
 #[cfg(test)]
