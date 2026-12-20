@@ -3,12 +3,22 @@
 use serde_json::{Map, Value};
 
 use crate::claude_hook_bridge_render::py_strip;
-use crate::hook_direct::lifecycle::is_passthrough_permission;
+use crate::hook_direct::lifecycle::passthrough_permission_response;
 
 pub(crate) const FEATURE: &str = "hook-worker-route-v1";
 pub(crate) const DEFAULT: &str = "hook_review";
 
 pub(crate) fn select(harness: &str, event: &str, payload: &Map<String, Value>) -> &'static str {
+    project(harness, event, payload).0
+}
+
+/// Only a stateless permission prompt can settle from routing metadata.
+/// Questions and notices still need the resident's transaction.
+pub(crate) fn project(
+    harness: &str,
+    event: &str,
+    payload: &Map<String, Value>,
+) -> (&'static str, Option<Value>) {
     let harness = py_strip(harness).to_lowercase().replace('_', "-");
     if harness == "claude-code"
         && py_strip(event).to_lowercase().replace('_', "") == "posttooluse"
@@ -17,15 +27,15 @@ pub(crate) fn select(harness: &str, event: &str, payload: &Map<String, Value>) -
             .and_then(Value::as_str)
             .is_some_and(|tool| py_strip(tool).to_lowercase() == "askuserquestion")
     {
-        return "claude_question";
+        return ("claude_question", None);
     }
-    if is_passthrough_permission(&harness, event) {
-        return "permission_passthrough";
+    if let Some(response) = passthrough_permission_response(&harness, event) {
+        return ("permission_passthrough", Some(response));
     }
     if harness == "cursor" && event == "PreToolUse" {
-        return "cursor_pretool";
+        return ("cursor_pretool", None);
     }
-    DEFAULT
+    (DEFAULT, None)
 }
 
 #[cfg(test)]

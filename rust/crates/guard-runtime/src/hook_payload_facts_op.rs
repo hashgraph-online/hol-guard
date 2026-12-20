@@ -180,8 +180,11 @@ pub(crate) fn availability_query(payload: &Map<String, Value>) -> Value {
                 .and_then(Value::as_str)
                 .or_else(|| response["worker_event_name"].as_str())
                 .unwrap_or("PreToolUse");
-            response["worker_route"] =
-                json!(crate::hook_worker_route::select(harness, event, route));
+            let (selected, reply) = crate::hook_worker_route::project(harness, event, route);
+            response["worker_route"] = json!(selected);
+            if let Some(reply) = reply {
+                response["worker_response"] = reply;
+            }
         }
     }
     response

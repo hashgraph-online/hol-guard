@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from copy import deepcopy
 from pathlib import Path
 from threading import Lock
 from time import monotonic
@@ -262,6 +263,15 @@ def canonical_hook_event_name(
     return event if isinstance(event, str) and event else _wire_event_name(fields)
 
 
+def permission_prompt_reply(harness: str, event: str) -> dict[str, object] | None:
+    """The fixed wire contract for a stateless native permission route."""
+    host = harness.strip().lower().replace("_", "-")
+    reply = offline_availability()["permission"].get(event, {}).get(host)
+    if not isinstance(reply, dict) or set(reply) != {"hookSpecificOutput"}:
+        return None
+    return deepcopy(reply)
+
+
 def native_worker_event_route(
     payload: Mapping[str, object],
     *,
@@ -269,8 +279,8 @@ def native_worker_event_route(
     event_name: str | None,
     guard_home: Path,
     deadline: float | None,
-) -> tuple[str | None, str | None]:
-    """Read the event and worker route together, without tool arguments or results."""
+) -> tuple[str | None, str | None, dict[str, object] | None]:
+    """Read the route and any settled prompt without tool arguments or results."""
 
     fields = {key: payload[key] for key in _EVENT_FIELDS if key in payload}
     route_request: dict[str, str] = {"harness": harness}
@@ -285,12 +295,19 @@ def native_worker_event_route(
     request = {**fields, _WORKER_ROUTE_REQUEST: route_request}
     native = _native_availability(request, guard_home=guard_home, deadline=deadline)
     if native is None:
-        return None, None
+        return None, None, None
     event = event_name or native.get("worker_event_name")
     route = native.get("worker_route")
     if not isinstance(event, str) or not event or not isinstance(route, str) or route not in _WORKER_ROUTES:
-        return None, None
-    return event, route
+        return None, None, None
+    reply = native.get("worker_response")
+    if (
+        route == "permission_passthrough"
+        and isinstance(reply, dict)
+        and reply == permission_prompt_reply(harness, event)
+    ):
+        return event, route, reply
+    return event, route, None
 
 
 def hook_event_pauses_when_unavailable(

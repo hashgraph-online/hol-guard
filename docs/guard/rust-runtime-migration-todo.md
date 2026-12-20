@@ -60,6 +60,13 @@ The semantic call-graph gate follows explicit imports into repository hook
 helpers, including compatibility modules. Verify worker mixins, callback
 dispatch, and package entry points separately through source and installed tests.
 
+The Apple Silicon wheel at `303e89827a` passed 208 installed tests.
+The previous daemon persisted two separate activities across a library
+restart. With the earlier runtime selected, the bundled planner rendered
+the expected pending denial for five harnesses. Posture retirement,
+both policy refresh modes, the contained Bash envelope and removal
+receipt cleanup also passed. Repeat these checks after the final changes.
+
 The Apple Silicon wheel at `fa57d33ab8` matched all 1,292 Python files in
 the source Guard package byte for byte. This includes the control paths
 listed above. This comparison checks package contents only. All 27 contract

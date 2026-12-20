@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Protocol, cast, final
 from ..codex_hook_launch_runtime import hook_processes_contained
 from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from ..native_hook_adapter import hook_adapter_memo
-from ..native_hook_availability import native_runtime_harness_values, native_worker_event_route
+from ..native_hook_availability import native_runtime_harness_values, native_worker_event_route, permission_prompt_reply
 from ..native_hook_edge import review_raw_hook_native
 from ..native_policy_snapshot import get_native_policy_snapshot_publisher
 from ..native_policy_snapshot_acked import acked_snapshot_binding_for_store as acked_snapshot_binding_for_store
@@ -363,9 +363,11 @@ class HookWorker(HookWorkerNativeMixin):
         # Direct library callers may omit the daemon's Rust route. Project it
         # alongside the event so that they use the same routing rules.
         if worker_route is None or not event_name:
-            event_name, worker_route = native_worker_event_route(
+            event_name, worker_route, reply = native_worker_event_route(
                 payload, harness=harness, event_name=event_name, guard_home=guard_home, deadline=deadline
             )
+            if reply is not None:
+                return reply
         if worker_route is None or not event_name:
             return unavailable_event_response(
                 self,
@@ -376,10 +378,9 @@ class HookWorker(HookWorkerNativeMixin):
                 deadline=deadline,
             )
         lifecycle_settlement_attempted = False
-        if worker_route == "claude_question":
-            # The Rust resident owns the settlement transaction. Ask it before
-            # the normal review fence so a question can settle even when no
-            # direct policy snapshot is currently leased.
+        if worker_route in ("claude_question", "permission_passthrough"):
+            # Earlier callers send only a route. Ask the resident before the
+            # review fence, even when no policy snapshot is leased.
             from ..native_hook_direct import native_hook_direct
 
             settled = native_hook_direct(
@@ -391,34 +392,15 @@ class HookWorker(HookWorkerNativeMixin):
                 deadline=deadline,
                 lifecycle_only=True,
             )
-            if isinstance(settled, Mapping) and settled.get("harness_response") == {}:
+            if worker_route == "permission_passthrough":
+                expected = permission_prompt_reply(harness, event_name)
+                if expected is not None:
+                    rendered = settled.get("harness_response") if isinstance(settled, Mapping) else None
+                    return rendered if isinstance(rendered, dict) and rendered == expected else expected
+            elif isinstance(settled, Mapping) and settled.get("harness_response") == {}:
                 return {}
-            if isinstance(settled, Mapping) and settled.get("outcome") == "defer":
+            elif isinstance(settled, Mapping) and settled.get("outcome") == "defer":
                 lifecycle_settlement_attempted = True
-        if worker_route == "permission_passthrough":
-            # Rust owns the permission passthrough when its direct lane is
-            # available. The fixed response below remains only as the
-            # bounded outage adapter when the resident cannot answer.
-            from ..native_hook_direct import native_hook_direct
-
-            settled = native_hook_direct(
-                harness=harness,
-                guard_home=guard_home,
-                payload=payload,
-                workspace=workspace,
-                home_dir=home_dir,
-                deadline=deadline,
-                lifecycle_only=True,
-            )
-            if isinstance(settled, Mapping):
-                rendered = settled.get("harness_response")
-                if isinstance(rendered, Mapping):
-                    return {str(key): value for key, value in rendered.items()}
-            # These harnesses ask this only for a call their PreToolUse hook
-            # already sent to Guard. A deny here would refuse every approval
-            # the harness asks for, so the decision stays with the harness's
-            # own approval prompt.
-            return {"hookSpecificOutput": {"hookEventName": event_name}}
         if worker_route == "cursor_pretool":
             from ..native_hook_render import native_cursor_shell_route
 
