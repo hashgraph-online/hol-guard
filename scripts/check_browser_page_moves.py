@@ -20,7 +20,6 @@ import base64
 import contextlib
 import http.server
 import json
-import os
 import re
 import socket
 import sqlite3
@@ -473,7 +472,16 @@ def serving() -> Iterator[Sites]:
 def run(python: Path) -> dict[str, object]:
     with (
         serving() as sites,
-        guarded_session(python, "npx", PLAYWRIGHT, watch=False, guard_config=REVIEW, server="playwright") as (
+        guarded_session(
+            python,
+            "npx",
+            PLAYWRIGHT,
+            watch=False,
+            guard_config=REVIEW,
+            server="playwright",
+            # Diagnostic: Playwright's own account of each action and protocol message.
+            server_env={"DEBUG": "pw:api,pw:protocol"},
+        ) as (
             session,
             stderr,
         ),
@@ -562,9 +570,8 @@ def main() -> int:
     if missing := unresolved():
         print(f"add these names to the hosts file first (--hosts prints the lines): {missing}", file=sys.stderr)
         return 2
-    # Diagnostic: Playwright's own account of each action, carried by a failed request.
-    os.environ.setdefault("DEBUG", "pw:api,pw:browser")
-    warm_path_probes.STDERR_TAIL = 12000
+    # Diagnostic: a failed request carries the end of Playwright's protocol log.
+    warm_path_probes.STDERR_TAIL = 24000
     document = run(args.python)
     args.json.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     args.markdown.write_text(markdown(document), encoding="utf-8")

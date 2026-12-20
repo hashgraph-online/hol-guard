@@ -85,6 +85,7 @@ def guarded_session(
     watch: bool,
     guard_config: str = "",
     server: str = "canary",
+    server_env: dict[str, str] | None = None,
 ) -> Iterator[tuple[_ProxySession, Path]]:
     """A Guard-wrapped session of ``<command> -y <package> --isolated`` in a throwaway home.
 
@@ -102,7 +103,9 @@ def guarded_session(
             (guard_home / "config.toml").write_text(WATCH if watch else guard_config, encoding="utf-8")
         (workspace / ".codex" / "config.toml").write_text(
             f"[mcp_servers.{server}]\ncommand = {json.dumps(command)}\n"
-            f'args = ["-y", {json.dumps(package)}, "--isolated"]\n',
+            f'args = ["-y", {json.dumps(package)}, "--isolated"]\n'
+            + (f"[mcp_servers.{server}.env]\n" if server_env else "")
+            + "".join(f"{key} = {json.dumps(value)}\n" for key, value in (server_env or {}).items()),
             encoding="utf-8",
         )
         env = clean_env(python, home)
