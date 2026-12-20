@@ -28,6 +28,7 @@ def test_removal_launch_requires_runtime_that_renders_reports(
         assert command == "hook-removal-sweep"
         assert payload == (request if resident_receipts else '{"op":"run-workflow-local"}')
         assert options["allow_bundled_helper"] is True
+        assert options["extra_features"] == ("native-hook-removal-receipt-ack-v1",)
         assert options["on_dispatch"] is on_dispatch
         return {"report": {"status": "removed"}}
 
@@ -75,7 +76,7 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
                     "status": "removed",
                     "harnesses": [{"harness": "codex", "adapter_failure": {"kind": "runtime", "message": "fixture"}}],
                 },
-                "completed_workflow": {},
+                "acknowledgement": "a" * 64,
             }
         raise TimeoutError("controller reply lost")
 

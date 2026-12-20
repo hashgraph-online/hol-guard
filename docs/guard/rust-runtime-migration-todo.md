@@ -24,7 +24,7 @@ Deliver the remaining work in one pull request. Group local commits into tested 
 - [x] Make pre-tool and post-tool outage rendering read-only for older and current runtimes. Hand off activity through the native writer once, even when the renderer's reply is lost.
 - [x] Request the missing outage activity flag from the verified bundled renderer when an earlier resident answers. Keep the resident's response and skip the handoff if activity was already recorded. The fixed outage fallback remains for cases where Rust cannot classify the event.
 - [ ] Verify evidence ordering and persistence across restart and shutdown using the default runtime selection on the installed upgrade path.
-- [ ] Audit generated hook launchers, installation, repair, and removal against the Rust paths. Removal receipt recovery uses the selected native runtime or the manifest-verified bundled helper. Exercise installed hooks from each supported harness.
+- [ ] Audit generated hook launchers, installation, repair, and removal against the Rust paths. Verify the installed removal controller can reconstruct a complete receipt chain from the initial request and a compact acknowledgement. Preserve recovery data after a lost reply. Exercise installed hooks from each supported harness.
 - [x] Require Rust-rendered removal reports at dispatch. Use the verified bundled controller if the selected executable lacks the rendered-report contract. A malformed reply may trigger read-only receipt recovery and cannot trigger another removal.
 - [x] Exercise bundled removal against the previous installed macOS resident, which predates removal receipts. The Rust controller obtained its own locks, preserved the user hook and original backup, and left the resident selected. The installed CLI preview preserved input and an unattended removal was refused. A separate terminal test exercised the verified Rust prompt.
 - [ ] Verify the full interactive removal CLI through the configured approval gate on the final packaged upgrade.
@@ -49,8 +49,8 @@ The remaining production paths to verify and retire in this pull request are:
   renderers are unavailable. `runtime/bound_bash_sink.py` prepares the
   acknowledged policy binding for contained shell execution.
 - `codex_hook_repair.py` sequences repair authorization, publication,
-  verification, and rollback. `hook_removal_workflow.py` retires recovered
-  receipts after confirming the native removal reply. Verify both through the
+  verification, and rollback. `hook_removal_workflow.py` acknowledges a valid
+  report. Rust verifies each receipt before retiring the result data. Verify both through the
   installed CLI with the previous resident still selected.
 
 The semantic call-graph gate follows explicit imports into repository hook

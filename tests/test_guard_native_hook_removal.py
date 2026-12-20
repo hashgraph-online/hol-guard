@@ -29,6 +29,8 @@ def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(tmp_
     report = remove_all_guard_hooks(context=context, store=store)
 
     assert report["status"] == "removed"
+    receipt_dir = context.guard_home / "hook-removal-receipts"
+    assert {path.suffix for path in receipt_dir.iterdir()} == {".attempt", ".retired"}
     assert report["remaining"] == []
     assert store.managed_install_revision() == revision + 1
     assert store.list_managed_installs()[0]["active"] is False

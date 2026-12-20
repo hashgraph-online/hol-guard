@@ -73,10 +73,10 @@ def _run_controller(
                 reason="native_hook_removal_not_dispatched",
             )
         return _recover_unconfirmed(controller, plans)
-    completed = answer.get("completed_workflow")
-    if isinstance(completed, dict):
+    acknowledgement = answer.get("acknowledgement")
+    if isinstance(acknowledgement, str):
         with suppress(OSError, RuntimeError, ValueError):
-            retire_removal_workflow(context, completed, receipt_id)
+            retire_removal_workflow(controller, acknowledgement)
     return report
 
 

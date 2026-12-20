@@ -77,6 +77,8 @@ def test_remove_all_sweeps_unrecorded_hooks_with_backup(
     report = remove_all_guard_hooks(context=context, store=store)
     assert report["status"] == ("removed" if reply_available else "partial")
     assert report["removed_hook_count"] == (2 if reply_available else None)
+    receipts = {path.suffix for path in (context.guard_home / "hook-removal-receipts").iterdir()}
+    assert receipts == ({".attempt", ".retired"} if reply_available else {".attempt", ".complete", ".data"})
     if not reply_available:
         assert report["outcome_unconfirmed"] is True
         assert report["remaining"] is None

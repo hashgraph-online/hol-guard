@@ -36,6 +36,8 @@ pub(super) struct Controller {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Transport {
+    #[serde(default)]
+    compact_receipt: bool,
     resident_home: String,
     context: Map<String, Value>,
     facts: BTreeMap<String, Map<String, Value>>,
@@ -157,6 +159,12 @@ impl Controller {
             verify_report: false,
         };
         match finish(&finished) {
+            Ok(report) if self.transport.as_ref().is_some_and(|t| t.compact_receipt) => {
+                // A missing cleanup binding must not hide a completed removal.
+                let acknowledgement =
+                    receipt::completion_binding(&self.receipt_request(&workflow)).ok();
+                Ok(json!({"report": display_report(report), "acknowledgement": acknowledgement}))
+            }
             Ok(report) => {
                 Ok(json!({"report": display_report(report), "completed_workflow": workflow}))
             }

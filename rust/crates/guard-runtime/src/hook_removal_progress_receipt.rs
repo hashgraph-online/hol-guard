@@ -19,12 +19,13 @@ pub(crate) use interruption::interrupted;
 pub(in super::super) use interruption::{observe_interrupted, InterruptedReport};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-progress-receipt-v1";
+pub(crate) const ACK_FEATURE: &str = "native-hook-removal-receipt-ack-v1";
 pub(crate) const INTERRUPTED_FEATURE: &str = "native-hook-removal-interrupted-report-v1";
 const SCHEMA: &str = "hol-guard.hook-removal-progress-receipt.v1";
 const MAX_BYTES: u64 = 1024 * 1024;
 pub(crate) const UNAVAILABLE: &str = "hook_removal_progress_receipt_unavailable";
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RecoverWorkflow {
     pub(in super::super) receipt_workflow: Progress,
@@ -259,6 +260,56 @@ fn bounded_content(file: File) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Bind the final state to the same roots and receipt ID as its individual steps.
+pub(in super::super) fn completion_binding(work: &RecoverWorkflow) -> Result<String, String> {
+    let state = &work.receipt_workflow;
+    state.validate()?;
+    if state.next_harness().is_some() || state.results.is_empty() {
+        return Err(invalid());
+    }
+    Receipt::new(
+        &work.receipt_id,
+        state,
+        &absolute(&work.guard_home)?,
+        &absolute(&work.home)?,
+        work.workspace
+            .as_deref()
+            .map(absolute)
+            .transpose()?
+            .as_deref(),
+    )
+    .map(|receipt| receipt.binding)
+    .map_err(str::to_owned)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConfirmedWorkflow {
+    initial: RecoverWorkflow,
+    acknowledgement: String,
+}
+
+/// Reconstruct the exact result from the original request and durable receipts.
+/// Never redispatch a target or rerun finalization during acknowledgement.
+pub(crate) fn confirm(work: &ConfirmedWorkflow) -> Result<Value, String> {
+    let initial = &work.initial;
+    let steps = initial.receipt_workflow.initial_harnesses()?.len();
+    let mut cursor = initial.clone();
+    for _ in 0..steps {
+        cursor.receipt_workflow = acknowledged_successor(&cursor)?;
+    }
+    if completion_binding(&cursor)? != work.acknowledgement {
+        return Err(invalid());
+    }
+    retire(&RetireWorkflow {
+        retired_workflow: cursor.receipt_workflow,
+        receipt_id: cursor.receipt_id,
+        guard_home: cursor.guard_home,
+        home: cursor.home,
+        workspace: cursor.workspace,
+    })
+}
+
 /// An acknowledged finish may retire result data. The no-replay tombstones
 /// stay for the lifetime of this Guard home, including when cleanup stops.
 pub(crate) fn retire(work: &RetireWorkflow) -> Result<Value, String> {
@@ -314,6 +365,11 @@ mod tests {
 
     #[test]
     fn occupied_backup_root_skips_and_acknowledged_finish_retires_only_receipt_data() {
+        check_retirement(false);
+        check_retirement(true);
+    }
+
+    fn check_retirement(compact: bool) {
         let temp = tempfile::tempdir().unwrap();
         let guard = temp.path().join("guard");
         let home = temp.path().join("home");
@@ -359,13 +415,35 @@ mod tests {
             },
         });
         assert!(run_command(recover.to_string().as_bytes()).is_ok());
-        let retired = json!({
+        let mut completed: RecoverWorkflow =
+            serde_json::from_value(recover["finish_report"].clone()).unwrap();
+        assert!(completion_binding(&completed).is_err());
+        completed.receipt_workflow = Progress::decode(answer["workflow"].clone()).unwrap();
+        let mut confirmed = json!({
             "schema": WIRE_SCHEMA, "op": "finish-report",
             "finish_report": {
-                "retired_workflow": answer["workflow"], "receipt_id": id, "guard_home": guard, "home": home,
+                "initial": recover["finish_report"], "acknowledgement": "0".repeat(64),
             },
         });
-        assert!(run_command(retired.to_string().as_bytes()).is_ok());
+        assert!(run_command(confirmed.to_string().as_bytes()).is_err());
+        assert!(run_command(recover.to_string().as_bytes()).is_ok());
+        confirmed["finish_report"]["acknowledgement"] =
+            json!(completion_binding(&completed).unwrap());
+        let mut wrong_home = confirmed.clone();
+        wrong_home["finish_report"]["initial"]["home"] = json!(home.join("other"));
+        assert!(run_command(wrong_home.to_string().as_bytes()).is_err());
+        if compact {
+            assert!(run_command(confirmed.to_string().as_bytes()).is_ok());
+        } else {
+            let retired = json!({
+                "schema": WIRE_SCHEMA, "op": "finish-report",
+                "finish_report": {
+                    "retired_workflow": answer["workflow"], "receipt_id": id, "guard_home": guard, "home": home,
+                },
+            });
+            assert!(run_command(retired.to_string().as_bytes()).is_ok());
+        }
+        assert!(run_command(confirmed.to_string().as_bytes()).is_err());
         let paths = fs::read_dir(guard.join("hook-removal-receipts"))
             .unwrap()
             .map(|file| {

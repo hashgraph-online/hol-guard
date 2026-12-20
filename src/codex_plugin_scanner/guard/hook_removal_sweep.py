@@ -23,7 +23,7 @@ from .mdm.runtime_request import runtime_answer, runtime_offers
 
 _PLAN_FEATURE = "native-hook-removal-plan-v1"
 _PREFLIGHT_FEATURE = "native-hook-removal-preflight-v1"
-_PROGRESS_RECEIPT_FEATURE = "native-hook-removal-progress-receipt-v1"
+_ACK_FEATURE = "native-hook-removal-receipt-ack-v1"
 _CONTROLLER_FEATURE = "native-hook-removal-controller-v1"
 _RENDERED_CONTROLLER_FEATURE = "native-hook-removal-recovery-report-v1"
 _LOCAL_TARGETS_FEATURE = "native-hook-removal-local-targets-v1"
@@ -137,7 +137,9 @@ def _controller_feature() -> str:
 
 def supports_removal_controller() -> bool:
     try:
-        return runtime_offers(_controller_feature(), allow_bundled_helper=True)
+        return runtime_offers(_controller_feature(), allow_bundled_helper=True) and runtime_offers(
+            _ACK_FEATURE, allow_bundled_helper=True
+        )
     except (OSError, RuntimeError, ValueError):
         return False
 
@@ -155,7 +157,11 @@ def removal_controller_request(
 
 def encode_removal_controller(controller: Mapping[str, object], transport: Mapping[str, object]) -> str | None:
     request = json.dumps(
-        {"schema": _SCHEMA, "op": "run-workflow", "controller": {**controller, "transport": transport}}
+        {
+            "schema": _SCHEMA,
+            "op": "run-workflow",
+            "controller": {**controller, "transport": {**transport, "compact_receipt": True}},
+        }
     )
     # Refuse a request that exceeds the launcher's input limit before dispatch.
     return request if len(request) <= _CONTROLLER_INPUT_LIMIT else None
@@ -173,6 +179,7 @@ def run_removal_controller(request: str, *, target_count: int, on_dispatch: Call
         request,
         output_limit=_OUTPUT_LIMIT,
         timeout_seconds=(target_count + 1) * _TIMEOUT_SECONDS,
+        extra_features=(_ACK_FEATURE,),
         bounded_input=True,
         on_dispatch=on_dispatch,
         allow_windows_breakaway=True,
@@ -203,19 +210,19 @@ def recover_removal_controller(controller: Mapping[str, object]) -> dict[str, ob
     return answer
 
 
-def retire_removal_workflow(context: HarnessContext, workflow: Mapping[str, object], receipt_id: str) -> None:
-    """Retire completed receipt data after the finish report arrived."""
+def retire_removal_workflow(controller: Mapping[str, object], acknowledgement: str) -> None:
+    """Return the controller's completion binding only after receiving the report."""
+    initial = dict(controller)
+    initial["receipt_workflow"] = initial.pop("workflow")
     _ = runtime_answer(
-        _PROGRESS_RECEIPT_FEATURE,
+        _ACK_FEATURE,
         _COMMAND,
         {
             "schema": _SCHEMA,
             "op": "finish-report",
             "finish_report": {
-                **_roots(context),
-                "guard_home": str(context.guard_home),
-                "retired_workflow": workflow,
-                "receipt_id": receipt_id,
+                "initial": initial,
+                "acknowledgement": acknowledgement,
             },
         },
         output_limit=_OUTPUT_LIMIT,
