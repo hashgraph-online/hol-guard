@@ -136,6 +136,7 @@ class NativePolicySnapshotPublisher(
         self._publish_event = threading.Event()
         # Set once on close; also cancels the publisher thread's native helpers.
         self._close_event = threading.Event()
+        self._close_complete = threading.Event()
         self._started = False
         self._thread: threading.Thread | None = None
         self._snapshot: dict[str, object] | None = None
@@ -223,6 +224,8 @@ class NativePolicySnapshotPublisher(
 
     def close_contained(self, *, timeout_seconds: float = 1.0, deadline_monotonic: float | None = None) -> bool:
         """Retain publication ownership until the publisher thread exits."""
+        if self._close_complete.is_set():
+            return True
         deadline = self._monotonic_clock() + max(0.0, timeout_seconds)
         if deadline_monotonic is not None:
             deadline = min(deadline, deadline_monotonic)
@@ -260,6 +263,7 @@ class NativePolicySnapshotPublisher(
                 if not publishers:
                     api._PUBLISHERS.pop(api._publisher_key(self.guard_home), None)
             self._thread = None
+            self._close_complete.set()
             return True
         finally:
             api._PUBLISHER_LOCK.release()

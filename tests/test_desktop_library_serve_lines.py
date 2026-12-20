@@ -184,6 +184,74 @@ def test_edge_facts_require_negotiation_and_are_scoped_to_the_call(monkeypatch, 
     assert not host.mock_calls
 
 
+def test_failed_single_reply_still_delivers_pending_work(monkeypatch, tmp_path: Path) -> None:
+    import io
+    from types import SimpleNamespace
+
+    import pytest
+
+    from codex_plugin_scanner.guard import library_calls
+    from codex_plugin_scanner.guard.library_call_deadline import AFTER_LIBRARY_REPLY
+
+    order = []
+
+    def run(_home, _request):
+        actions = AFTER_LIBRARY_REPLY.get()
+        assert actions is not None
+        actions.append(lambda: order.append("delivered"))
+        return {"ok": None}
+
+    def broken(_line):
+        order.append("write")
+        raise BrokenPipeError
+
+    monkeypatch.setattr(library_calls, "run_library_call", run)
+    streams = SimpleNamespace(
+        stdin=SimpleNamespace(buffer=io.BytesIO(_line(1))),
+        stdout=SimpleNamespace(buffer=SimpleNamespace(write=broken)),
+    )
+    monkeypatch.setattr(desktop_library_call, "sys", streams)
+    with pytest.raises(BrokenPipeError):
+        desktop_library_call.run_library_call(tmp_path)
+    assert order == ["write", "delivered"]
+
+
+def test_delayed_pre_submission_cannot_be_overtaken_by_post(monkeypatch, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.library_call_deadline import AFTER_LIBRARY_REPLY
+
+    pre_written = threading.Event()
+    post_written = threading.Event()
+    order = []
+
+    def answer(_home, request):
+        number = json.loads(request)["id"]
+        actions = AFTER_LIBRARY_REPLY.get()
+        assert actions is not None
+
+        def submit():
+            if number == 1:
+                post_written.wait(timeout=2)
+            order.append(number)
+
+        actions.append(submit)
+        return request
+
+    def read():
+        yield _line(1)
+        assert pre_written.wait(timeout=2)
+        yield _line(2)
+        yield b""
+
+    def write(line):
+        (pre_written if json.loads(line)["id"] == 1 else post_written).set()
+
+    monkeypatch.setattr(desktop_library_call, "answer_line", answer)
+    lines = read()
+    assert desktop_library_call.serve_lines(tmp_path, lambda: next(lines), write) == 0
+    assert post_written.is_set()
+    assert order == [1, 2]
+
+
 def test_older_daemon_receives_reply_before_linked_evidence(monkeypatch, tmp_path: Path) -> None:
     from codex_plugin_scanner.guard import library_calls
     from codex_plugin_scanner.guard.resident_evidence_dispatch import dispatch_hook_evidence

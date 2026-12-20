@@ -32,6 +32,12 @@ def test_close_shares_one_deadline_across_native_cleanup(tmp_path: Path, monkeyp
     monkeypatch.setattr(lane, "retire_posix_ack_natively", retire)
     deadline = time.monotonic() + 0.5
     assert publisher.close_contained(deadline_monotonic=deadline)
+
+    def unexpected(_self, _deadline):
+        pytest.fail("a completed close must not retire the same publication again")
+
+    monkeypatch.setattr(lane.NativePolicySnapshotDirectLaneAck, "_retire_publisher_ack", unexpected)
+    assert publisher.close_contained(timeout_seconds=0)
     assert len(limits) == 2
     assert limits[0] == limits[1]
     assert limits[0] is not None and limits[0] <= deadline + 0.01

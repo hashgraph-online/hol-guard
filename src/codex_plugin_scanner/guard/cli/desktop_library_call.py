@@ -70,15 +70,18 @@ def run_library_call(guard_home: Path) -> int:
         result = run(guard_home, request)
     finally:
         AFTER_LIBRARY_REPLY.reset(reply_context)
-    out = sys.stdout.buffer
-    out.write(json.dumps(result, separators=(",", ":"), default=str).encode("utf-8"))
-    out.flush()
-    # The daemon reads the answer to end of file; close it before letting
-    # work the call started after answering (evidence, audit) finish.
-    devnull = os.open(os.devnull, os.O_WRONLY)
-    os.dup2(devnull, sys.stdout.fileno())
-    os.close(devnull)
-    _deliver_pending(pending)
+    try:
+        out = sys.stdout.buffer
+        out.write(json.dumps(result, separators=(",", ":"), default=str).encode("utf-8"))
+        out.flush()
+        # The daemon reads to EOF before it accepts the answer.
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, sys.stdout.fileno())
+        finally:
+            os.close(devnull)
+    finally:
+        _deliver_pending(pending)
     from ..routes.request_host import wait_for_background_work
 
     wait_for_background_work()
@@ -185,6 +188,29 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
     calls: queue.SimpleQueue[tuple[bytes, float | None] | None] = queue.SimpleQueue()
     workers: list[threading.Thread] = []
 
+    deliveries: queue.Queue[tuple[threading.Event, list[Callable[[], None]]] | None] = queue.Queue(maxsize=1024)
+
+    def _drain() -> None:
+        while (batch := deliveries.get()) is not None:
+            ready, actions = batch
+            ready.wait()
+            _deliver_pending(actions)
+
+    drain: threading.Thread | None = None
+
+    def _reserve(actions: list[Callable[[], None]], ready: threading.Event) -> None:
+        nonlocal drain
+        if actions:
+            try:
+                if drain is None:
+                    worker = threading.Thread(target=_drain, daemon=True)
+                    worker.start()
+                    drain = worker
+                deliveries.put((ready, actions), timeout=0.05)
+            except (queue.Full, RuntimeError):
+                # Drop a whole batch. Inline submission could overtake its predecessor.
+                actions.clear()
+
     def _work() -> None:
         while True:
             item = calls.get()
@@ -195,11 +221,15 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
             if expires_at is not None and time.monotonic() >= expires_at:
                 continue
             pending: list[Callable[[], None]] = []
+            ready = threading.Event()
+            reserved = False
             reply_context = AFTER_LIBRARY_REPLY.set(pending)
             token = LIBRARY_CALL_DEADLINE.set(expires_at)
             try:
                 line = answer_line(guard_home, request)
                 with write_lock:
+                    _reserve(pending, ready)
+                    reserved = True
                     write(line)
             except OSError:
                 pass
@@ -218,7 +248,10 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
             finally:
                 LIBRARY_CALL_DEADLINE.reset(token)
                 AFTER_LIBRARY_REPLY.reset(reply_context)
-                _deliver_pending(pending)
+                if not reserved and pending:
+                    with write_lock:
+                        _reserve(pending, ready)
+                ready.set()
 
     def _taken(size: int) -> None:
         nonlocal queued_bytes
@@ -251,6 +284,9 @@ def serve_lines(guard_home: Path, read_line: Callable[[], bytes], write: Callabl
         calls.put(None)
     for worker in workers:
         worker.join()
+    if drain is not None:
+        deliveries.put(None)
+        drain.join()
     return status
 
 
