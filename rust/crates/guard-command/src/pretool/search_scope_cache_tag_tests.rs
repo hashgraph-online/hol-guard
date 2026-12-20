@@ -282,3 +282,79 @@ fn a_tag_past_the_bounded_listing_still_marks_the_cache() {
     fs::write(target.join("CACHEDIR.TAG"), spec_tag()).unwrap();
     assert!(tagged(&target));
 }
+
+/// npm, pnpm and Yarn tag nothing, so a project's installed dependencies
+/// held the walk past its budget and a `Glob` of the project's own sources
+/// went to review. A `node_modules` folder beside a `package.json` is passed
+/// over like a tagged cache.
+#[test]
+fn a_glob_over_an_installed_project_passes_over_its_dependencies() {
+    let fixture = Fixture::new("installed");
+    fs::write(fixture.service.join("package.json"), "{}\n").unwrap();
+    let modules = fixture.build_directory("node_modules", None);
+    assert!(tagged(&modules));
+    for harness in ["claude-code", "qoder"] {
+        for pattern in ["**/README.md", "**/*.rs", "src/*.rs", "**/*readme*"] {
+            assert_eq!(
+                fixture.glob(harness, pattern, &fixture.service),
+                "allow",
+                "{harness} {pattern}"
+            );
+        }
+    }
+}
+
+/// Only the folder a package manager fills counts: the exact name, a real
+/// folder, and a regular `package.json` beside it.
+#[test]
+fn only_a_node_modules_folder_beside_a_package_manifest_is_passed_over() {
+    let fixture = Fixture::new("dependencies");
+    let modules = fixture.service.join("node_modules");
+    fs::create_dir_all(&modules).unwrap();
+    assert!(!tagged(&modules));
+    fs::create_dir_all(fixture.service.join("package.json")).unwrap();
+    assert!(!tagged(&modules));
+    fs::remove_dir_all(fixture.service.join("package.json")).unwrap();
+    fs::write(fixture.root.join("package.json"), "{}\n").unwrap();
+    symlink(
+        fixture.root.join("package.json"),
+        fixture.service.join("package.json"),
+    )
+    .unwrap();
+    assert!(!tagged(&modules));
+    fs::remove_file(fixture.service.join("package.json")).unwrap();
+    fs::write(fixture.service.join("package.json"), "{}\n").unwrap();
+    assert!(tagged(&modules));
+    let renamed = fixture.service.join("Node_Modules");
+    fs::create_dir_all(&renamed).unwrap();
+    assert!(!tagged(&renamed));
+}
+
+/// Without a manifest beside it, or with a link below it that leaves the
+/// project for a folder, the dependency folder is walked like any other and
+/// the listing keeps its review.
+#[test]
+fn dependencies_without_a_manifest_or_with_a_link_out_are_walked() {
+    let fixture = Fixture::new("unproven");
+    let modules = fixture.build_directory("node_modules", None);
+    for harness in ["claude-code", "qoder"] {
+        assert_ne!(
+            fixture.glob(harness, "**/README.md", &fixture.service),
+            "allow",
+            "{harness} no manifest"
+        );
+    }
+    fs::write(fixture.service.join("package.json"), "{}\n").unwrap();
+    let keys = fixture.home.join(".ssh");
+    fs::create_dir_all(&keys).unwrap();
+    fs::write(keys.join("id_ed25519"), "not a key\n").unwrap();
+    symlink(&keys, modules.join("debug").join("keys")).unwrap();
+    assert!(!tagged(&modules));
+    for harness in ["claude-code", "qoder"] {
+        assert_ne!(
+            fixture.glob(harness, "**/README.md", &fixture.service),
+            "allow",
+            "{harness} link out"
+        );
+    }
+}

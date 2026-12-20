@@ -509,6 +509,7 @@ fn rg_arguments_pass(
                 &unscreened_globs,
                 context.home_dir,
                 context.cwd,
+                paths_only,
             ))
 }
 
@@ -545,6 +546,7 @@ fn names_only_globs_proven(arguments: &[String], roots: &[&str], context: ReadCo
         &globs,
         context.home_dir,
         context.cwd,
+        true,
     )
 }
 

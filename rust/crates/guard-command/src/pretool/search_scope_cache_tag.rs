@@ -8,6 +8,13 @@
 //! than the entry budget of a walk, so a names-only listing of the project's
 //! root went to review in any checkout that had been built once.
 //!
+//! A package manager's `node_modules` is regenerated the same way, from the
+//! `package.json` beside it, but npm, pnpm and Yarn write no tag. A web
+//! project's dependencies alone hold more than one hundred thousand entries,
+//! so a `Glob` of the project's own sources went to review in any project
+//! that had been installed once. A `node_modules` folder whose parent holds a
+//! `package.json` is passed over on the same terms as a tagged directory.
+//!
 //! Only a walk that proves a listing passes over such a directory. A listing
 //! prints names and opens nothing, so a file inside the cache can at most be
 //! named; reading it stays behind the file-read proof. A content walk never
@@ -38,11 +45,34 @@ const SCAN_DEPTH: usize = 48;
 /// The scan reads the whole directory rather than the walk's bounded listing,
 /// so a cache too large for that listing to reach its tag is still recognized,
 /// and the name must match exactly even on a case-insensitive volume.
+///
+/// A `node_modules` folder beside a `package.json` passes on the same link
+/// scan without a tag.
 pub(super) fn tagged_cache_directory(directory: &Path, root: &Path, home: Option<&str>) -> bool {
     let Ok(root) = std::fs::canonicalize(root) else {
         return false;
     };
-    scan(directory, &root, home) == Some(true) && starts_with_signature(&directory.join(TAG_NAME))
+    match scan(directory, &root, home) {
+        Some(tagged) => {
+            (tagged && starts_with_signature(&directory.join(TAG_NAME)))
+                || dependency_directory(directory)
+        }
+        None => false,
+    }
+}
+
+/// Whether `directory` is where a package manager installs a project's
+/// dependencies: a real folder named exactly `node_modules` whose parent
+/// holds a regular `package.json`.
+fn dependency_directory(directory: &Path) -> bool {
+    directory
+        .file_name()
+        .is_some_and(|name| name == "node_modules")
+        && std::fs::symlink_metadata(directory).is_ok_and(|metadata| metadata.is_dir())
+        && directory.parent().is_some_and(|parent| {
+            std::fs::symlink_metadata(parent.join("package.json"))
+                .is_ok_and(|metadata| metadata.is_file())
+        })
 }
 
 /// Scans below `directory` and answers whether its own entries include a
@@ -91,6 +121,26 @@ fn link_stays_inside(link: &Path, root: &Path, home: Option<&str>) -> bool {
     std::fs::metadata(&target).is_ok_and(|metadata| metadata.is_file())
         && !super::search_scope_walk::sensitive_scope_file(&target, home)
         && !super::search_scope_walk::sensitive_scope_file(link, home)
+}
+
+/// Whether a link out of the walked root can only ever contribute its own
+/// name to a names-only listing.
+///
+/// A listing names paths it reaches, so a link to a directory is what lets one
+/// out: walking it would spell out entries that live outside the root. A link
+/// whose target is a regular file reaches no entries at all, so the only name
+/// it can produce is the link's own, which is inside the root already. Every
+/// Python project has one: `.venv/bin/python` points at the base interpreter,
+/// and refusing it would review a recursive listing in any such checkout.
+///
+/// The target's own name is still held to the sensitive screens, so a link
+/// that stands in for a credential file keeps the review.
+pub(super) fn single_outside_name(path: &Path, target: Option<&Path>, home: Option<&str>) -> bool {
+    target.is_some_and(|target| {
+        target.is_file()
+            && !super::search_scope_walk::sensitive_scope_file(path, home)
+            && !super::search_scope_walk::sensitive_scope_file(target, home)
+    })
 }
 
 fn starts_with_signature(path: &Path) -> bool {
