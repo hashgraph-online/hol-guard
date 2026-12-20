@@ -96,3 +96,16 @@ fn nohup_alone_keeps_its_floor() {
     // program's quiet decision does not stand for the command.
     assert_ne!(rule_ids(&controls, "nohup ls").0, "allow");
 }
+
+#[test]
+fn an_unmodelled_program_behind_nohup_keeps_a_reviewable_floor() {
+    let controls = controls(serde_json::json!([]), false);
+    // The program behind the prefix reads as unmodelled too; that must leave
+    // the floor in place, not turn into a failed check that blocks.
+    for command in [
+        "nohup ssh -N -L 8080:db.example:5432 web-1 > tunnel.log 2>&1 &",
+        "nohup ssh web-1 uptime > uptime.log",
+    ] {
+        assert_eq!(rule_ids(&controls, command).0, "review", "{command}");
+    }
+}

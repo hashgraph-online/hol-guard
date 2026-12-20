@@ -24,17 +24,19 @@ const MAX_LEVELS: usize = 4;
 
 impl CompiledNativeCommandControls {
     /// The observations the extension rules record for the program a leading
-    /// `nohup` runs, or none when the text does not start with one, the
-    /// program behind it does not parse exactly, or its evaluation fails.
+    /// `nohup` runs, or none when the text does not start with one or the
+    /// program behind it does not parse exactly. A failed or timed-out
+    /// evaluation is returned, not dropped, so the card reports a check that
+    /// did not finish instead of one that found nothing.
     pub(super) fn nohup_program_observations(
         &self,
         command: &CanonicalCommandV1,
         deadline: Option<std::time::Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
-    ) -> NativeCommandObservationBatchV1 {
+    ) -> Result<NativeCommandObservationBatchV1, &'static str> {
         let Some(program) = nohup_program(command) else {
-            return NativeCommandObservationBatchV1::default();
+            return Ok(NativeCommandObservationBatchV1::default());
         };
         match self.program.observe_in_with_dispatch(
             &program,
@@ -44,8 +46,12 @@ impl CompiledNativeCommandControls {
             environment,
             Some(&self.candidate_index),
         ) {
-            Ok(batch) if batch.evaluation_error.is_none() => batch,
-            _ => NativeCommandObservationBatchV1::default(),
+            // A program this evaluator does not model leaves the floor
+            // already in place to decide, as it did before.
+            Err(error) if super::UNMODELED_ERRORS.contains(&error) => {
+                Ok(NativeCommandObservationBatchV1::default())
+            }
+            observed => observed,
         }
     }
 }
