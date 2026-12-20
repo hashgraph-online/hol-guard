@@ -255,6 +255,8 @@ fn a_reader_with_an_output_operand_is_not_a_reader() {
         "xxd -r data .git/config",
         "tree -o .git/config",
         "file -C -m .git/config",
+        "python3 - <<'PY'\nopen('.git/config', 'w')\nPY",
+        "cat <<'EOF'\n.git/config\nEOF",
     ] {
         assert!(!only_reads(&model(text)), "{text}");
     }

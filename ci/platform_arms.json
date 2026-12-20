@@ -1003,6 +1003,14 @@
    "body": "d7404218d3a2"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Windows reads no link count here, so a hard link to a credential is judged by its own name, as it was before this check. Conservative only against that baseline: the read keeps the review its name earns and the output redaction still applies.",
+   "file": "rust/crates/guard-command/src/shell_secret_read_links.rs",
+   "item": "pub(crate) fn linked_secret_name( _resolved: &Path, _cwd: Option<&Path>, _home_dir: Option<&Path>, ) -> Option<String>",
+   "cfg": "not(unix)",
+   "body": "d35c69b811b6"
+  },
+  {
    "verdict": "other-platform",
    "note": "Windows reads the reparse attribute in its own arm; elsewhere a symlink is the only reparse point there is, so `is_symlink` is the whole answer.",
    "file": "rust/crates/guard-command/src/shims/audit.rs",

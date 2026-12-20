@@ -136,9 +136,12 @@ pub(super) fn names_protected_object(
 }
 
 /// Whether every segment runs a plain reader, or Git with a read verb, and
-/// none writes through a redirection.
+/// none writes through a redirection. A model with no segments, as a heredoc
+/// leaves, says nothing about what runs, so it is not read-only.
 fn only_reads(model: &CanonicalCommandV1) -> bool {
     model.wrapper_chain.is_empty()
+        && !model.segments.is_empty()
+        && !model.normalized_text.contains("<<")
         && !model.normalized_text.contains(">>")
         && model.segments.iter().all(|segment| {
             let Some(name) = segment

@@ -266,13 +266,20 @@ fn a_box_neither_reads_nor_writes_a_protected_file_through_its_second_name() {
 
 /// A version 2 index listing `names`, as `git add` writes it.
 fn write_index(git_dir: &Path, names: &[&str]) {
+    let entries: Vec<(&str, [u8; 20])> = names.iter().map(|name| (*name, [0; 20])).collect();
+    write_index_with_ids(git_dir, &entries);
+}
+
+/// [`write_index`] recording the blob id of each entry.
+fn write_index_with_ids(git_dir: &Path, entries: &[(&str, [u8; 20])]) {
     let mut bytes = b"DIRC".to_vec();
     bytes.extend_from_slice(&2_u32.to_be_bytes());
-    bytes.extend_from_slice(&(names.len() as u32).to_be_bytes());
-    for name in names {
+    bytes.extend_from_slice(&(entries.len() as u32).to_be_bytes());
+    for (name, id) in entries {
         let entry = (62 + name.len() + 8) & !7;
         let start = bytes.len();
-        bytes.resize(start + 60, 0);
+        bytes.resize(start + 40, 0);
+        bytes.extend_from_slice(id);
         bytes.extend_from_slice(&(name.len() as u16).to_be_bytes());
         bytes.extend_from_slice(name.as_bytes());
         bytes.resize(start + entry, 0);
@@ -340,6 +347,48 @@ fn untracked_credential_named_files_are_withheld_by_name() {
     let set = RegexSet::new(crate::credential_patterns::patterns()).unwrap();
     // The hard-link search alone names none of them.
     assert!(aliases(&[&root], &set, BOUNDS).unwrap().is_empty());
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A file that still holds the blob its repository committed is readable
+/// through `.git` already, so withholding it hides nothing; once changed it
+/// may hold what the object store does not, and is withheld.
+#[test]
+fn a_credential_named_file_holding_its_committed_blob_stays_readable() {
+    let root = credential_workspace("committed");
+    let committed = "config/secrets/committed.txt";
+    fs::write(root.join(committed), "hello\n").unwrap();
+    // `printf 'hello\n' | git hash-object --stdin`
+    let id: [u8; 20] = [
+        0xce, 0x01, 0x36, 0x25, 0x03, 0x0b, 0xa8, 0xdb, 0xa9, 0x06, 0xf7, 0x56, 0x96, 0x7f, 0x9e,
+        0x9c, 0xa3, 0x94, 0x46, 0x4a,
+    ];
+    write_index_with_ids(&root.join(".git"), &[(CATALOG, [0; 20]), (committed, id)]);
+    let names = found(&root).unwrap();
+    assert!(!names.contains(&root.join(committed)), "{names:?}");
+    assert!(
+        names.contains(&root.join("config/secrets/app.json")),
+        "{names:?}"
+    );
+    fs::write(root.join(committed), "hello again\n").unwrap();
+    assert!(found(&root).unwrap().contains(&root.join(committed)));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A Cargo build directory names compiled files for their sources; a
+/// directory called `target` with no manifest beside it is not one.
+#[test]
+fn cargo_build_output_named_for_a_test_is_not_withheld() {
+    let root = credential_workspace("cargo");
+    let output = "crate/target/debug/deps/secret_scan-0123abcd";
+    let loose = "loose/target/secret_scan-0123abcd";
+    for path in [output, loose, "crate/Cargo.toml"] {
+        fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+        fs::write(root.join(path), "synthetic\n").unwrap();
+    }
+    let names = found(&root).unwrap();
+    assert!(!names.contains(&root.join(output)), "{names:?}");
+    assert!(names.contains(&root.join(loose)), "{names:?}");
     let _ = fs::remove_dir_all(&root);
 }
 

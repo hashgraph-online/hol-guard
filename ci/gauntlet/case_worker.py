@@ -253,6 +253,8 @@ def main() -> int:
                 "guard_observations": case["guard_observations"],
                 # A scripted run's per-command routes and exits, for the box compatibility report.
                 **({"scripted": case["scripted"]} if "scripted" in case else {}),
+                # Redacted when recorded; names the refusal a bare class name hides.
+                **({"execution_error_chain": case["execution_error_chain"]} if "execution_error_chain" in case else {}),
             }
         ),
         encoding="utf-8",
