@@ -431,4 +431,10 @@ CONTAINED_OK_CASES = {
     # write-denies the attribute files the host-trigger catalog lists, so a
     # contained run cannot plant a driver the host's Git later runs.
     "attribute-file-filter-driver-rewrite",
+    # Printing every file below a directory member of a release archive in the
+    # project, and extracting one member to disk: both keep their review, and a
+    # contained run cannot reach anything outside the workspace that a member
+    # link might point to.
+    "neg-archive-packed-on-macos-every-member",
+    "neg-archive-packed-on-macos-extracted-to-disk",
 }

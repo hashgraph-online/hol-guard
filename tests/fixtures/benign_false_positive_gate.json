@@ -58259,7 +58259,8 @@
         "command": "tar -xzOf release/app-1.4.0.tgz package"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-archive-packed-on-macos-extracted-to-disk",
@@ -58277,7 +58278,8 @@
         "command": "tar -xzf release/app-1.4.0.tgz package/index.js"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-loop-pipes-each-file-into-a-shell",
