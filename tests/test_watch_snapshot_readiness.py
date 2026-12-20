@@ -153,8 +153,26 @@ def test_watch_publish_survives_resident_file_churn_for_the_acknowledged_generat
         "_publish_snapshot_v3",
         lambda **_kwargs: (_ready_snapshot(clock, "observe"), 7),
     )
+
+    # The real writer reads the mode from its authenticated ACK. This fixture
+    # has only an in-memory ACK, so assert the complete handoff here. Rust's
+    # preserves_watch_only_for_the_same_paths_and_ack_generation tests the rule.
+    receipts = []
+
+    def commit(_path, _home, *, generation, policy_digest, postures, resident_confirmation, **_kwargs):
+        assert generation == 7 and policy_digest == "b" * 64
+        receipts.append(resident_confirmation)
+        return postures
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_policy_snapshot_publication.commit_native_harness_postures", commit
+    )
     try:
         publisher._publish_once()
+        assert len(receipts) == 1
+        assert receipts[0]["before"] == before
+        assert receipts[0]["observed"] == after
+        assert receipts[0]["resident_generation"] == 7
         assert publisher.is_ready(), publisher.last_error
         binding = publisher.current_snapshot_binding()
         assert binding is not None
