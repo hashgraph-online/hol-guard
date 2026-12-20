@@ -2119,7 +2119,7 @@ def test_approval_gate_background_sync_applies_signed_remote_policy(
 
     stub_authenticated_urlopen(monkeypatch, _urlopen)
 
-    auth_context = {
+    auth_context: dict[str, object] = {
         "sync_url": "https://hol.org/api/guard/receipts/sync",
         "access_token": "demo-token",
         "dpop_key_material": None,
@@ -2149,12 +2149,19 @@ def test_approval_gate_background_sync_applies_signed_remote_policy(
     assert not store.get_sync_payload("policy_bundle_last_error")
 
     if contended:
+        # Falling back to a verified copy does not settle a fresh rejection.
+        with monkeypatch.context() as attempt:
+            attempt.setattr(
+                guard_runner_module,
+                "_policy_bundle_admission_rejection",
+                lambda *args, **kwargs: guard_runner_module.NATIVE_UNAVAILABLE_REJECTION,
+            )
+            fallback = guard_runner_module.sync_receipts(store, auth_context=auth_context, persist_sync_summary=False)
+        assert fallback["remote_policies_stored"] == 1
+        assert fallback["remote_policy_sync_retryable"] is True
+
         del response["policyBundle"]
-        store.set_sync_payload(
-            "policy_bundle_last_error",
-            {"reason": "policy_bundle_activation_contended"},
-            "2026-04-19T00:00:11+00:00",
-        )
+        assert store.get_sync_payload("policy_bundle_last_error")
         cached = guard_runner_module.sync_receipts(store, auth_context=auth_context, persist_sync_summary=False)
         assert cached["remote_policies_stored"] == 1
         assert "remote_policy_sync_retryable" not in cached
