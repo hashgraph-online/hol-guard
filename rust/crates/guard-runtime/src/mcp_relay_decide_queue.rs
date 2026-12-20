@@ -40,6 +40,16 @@ pub(super) const ROUTE_REDACTION_UNBOUND: &str = "mcp_relay_route_redaction_unbo
 /// The route names a fact other than the inline prompt, which only the
 /// Python proxy can gather.
 pub(super) const ROUTE_NEED_UNSUPPORTED: &str = "mcp_relay_route_need_unsupported";
+/// The saved-allow gate replaced the decision, which only the Python proxy
+/// routes.
+pub(super) const ROUTE_GATE_DISABLED: &str = "mcp_relay_route_gate_disabled";
+/// The route overrides the decision outside the observe-mode downgrade.
+pub(super) const ROUTE_OVERRIDE_UNSUPPORTED: &str = "mcp_relay_route_override_unsupported";
+/// A route that answers only a call with no pending approval, for a call
+/// that has one.
+pub(super) const ROUTE_PENDING_UNSUPPORTED: &str = "mcp_relay_route_pending_unsupported";
+/// A route kind the resident does not answer.
+pub(super) const ROUTE_KIND_UNSUPPORTED: &str = "mcp_relay_route_kind_unsupported";
 /// The one fact the relay gathers itself, by raising the client's prompt.
 const INLINE_NEED: &str = "inline_approval";
 /// The one forward that also saves the allow it was granted.
@@ -55,11 +65,11 @@ pub(super) fn route(
     inline_answer: Option<inline::Reply>,
 ) -> Result<Routed, &'static str> {
     if proxy["gate"].get("disable") == Some(&Value::Bool(true)) {
-        return Err(ROUTE_UNSUPPORTED);
+        return Err(ROUTE_GATE_DISABLED);
     }
     let routed = &proxy["route"];
     if !routed["decision_override"].is_null() {
-        return Err(ROUTE_UNSUPPORTED);
+        return Err(ROUTE_OVERRIDE_UNSUPPORTED);
     }
     if let Some(need) = routed["need"].as_str() {
         // The inline prompt is the one fact the relay gathers; every other
@@ -122,7 +132,10 @@ pub(super) fn route(
                 _ => Err(ROUTE_UNSUPPORTED),
             }
         }
-        _ => Err(ROUTE_UNSUPPORTED),
+        Some("stored_block" | "terminal" | "queue" | "observe_forward" | "inline_denied") => {
+            Err(ROUTE_PENDING_UNSUPPORTED)
+        }
+        _ => Err(ROUTE_KIND_UNSUPPORTED),
     }
 }
 

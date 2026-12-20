@@ -42,7 +42,10 @@ fn route_queues_a_decided_call_with_its_policy_action() {
     assert_eq!(route(&unnamed, &review, None), Err(ROUTE_UNSUPPORTED));
     let mut pending = decision(GuardAction::Review);
     pending.pending = Some(Map::new());
-    assert_eq!(route(&queued, &pending, None), Err(ROUTE_UNSUPPORTED));
+    assert_eq!(
+        route(&queued, &pending, None),
+        Err(ROUTE_PENDING_UNSUPPORTED)
+    );
     // The `ask` mode names a prompt need, which the resident cannot answer.
     let mut prompted = queued;
     prompted["route"]["need"] = json!({"kind": "native_prompt"});
@@ -145,7 +148,7 @@ fn a_refused_prompt_blocks_with_its_own_reason() {
     pending.pending = Some(Map::new());
     assert_eq!(
         route(&denied, &pending, Some(inline::Reply::Denied)),
-        Err(ROUTE_UNSUPPORTED)
+        Err(ROUTE_PENDING_UNSUPPORTED)
     );
 }
 
