@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable
+from contextvars import copy_context
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -18,6 +20,7 @@ _RESULT_SCHEMA = "guard-hook-policy-admission-result.v1"
 _PROBE_BUDGET = 0.15
 _RESIDENT_PROBE_BUDGET = 0.05
 _PLANNER_RETRY_PAUSE = 0.05
+_COLD_PLAN_SLOT = threading.Lock()
 
 
 def converge_direct_workspace(
@@ -147,13 +150,13 @@ def _plan_step(
             step_facts["remaining_ms"] = max(0, int((deadline - started) * 1_000))
         # Publication may be waiting for a busy resident. This pure planning
         # command runs independently of the resident stream and its backoff.
-        response = runtime_answer(
-            _FEATURE,
-            "hook-policy-admission",
-            request,
-            output_limit=64 * 1024,
-            deadline=min(deadline, started + _PROBE_BUDGET),
-        )
+        probe_deadline = min(deadline, started + _PROBE_BUDGET)
+        if cold_start:
+            response = _cold_workspace_plan(request, probe_deadline)
+        else:
+            response = runtime_answer(
+                _FEATURE, "hook-policy-admission", request, output_limit=64 * 1024, deadline=probe_deadline
+            )
         if response is not None:
             return response, request_id
         # Publication can finish while an unanswered plan uses its budget.
@@ -168,3 +171,41 @@ def _plan_step(
         if remaining <= _PLANNER_RETRY_PAUSE:
             return None, request_id
         time.sleep(_PLANNER_RETRY_PAUSE)
+
+
+def _cold_workspace_plan(request: dict[str, object], deadline: float) -> dict[str, object] | None:
+    if time.monotonic() >= deadline or not _COLD_PLAN_SLOT.acquire(blocking=False):
+        return None
+    answer: list[dict[str, object] | None] = []
+    context = copy_context()
+
+    def plan() -> None:
+        try:
+            answer.append(
+                context.run(
+                    runtime_answer,
+                    _FEATURE,
+                    "hook-policy-admission",
+                    request,
+                    output_limit=64 * 1024,
+                    deadline=deadline,
+                    bounded_input=True,
+                )
+            )
+        except (OSError, RuntimeError, ValueError):
+            pass
+        finally:
+            _COLD_PLAN_SLOT.release()
+
+    # Keep launcher containment cleanup outside the hook's wait budget. Only
+    # one cold standalone plan may occupy the launcher at a time.
+    probe = threading.Thread(target=plan, name="hol-guard-cold-workspace-plan", daemon=True)
+    try:
+        probe.start()
+    except RuntimeError:
+        _COLD_PLAN_SLOT.release()
+        return None
+    probe.join(max(0.0, deadline - time.monotonic()))
+    if time.monotonic() < deadline and not probe.is_alive() and answer:
+        return answer[0]
+    return None

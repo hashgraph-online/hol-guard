@@ -1,3 +1,5 @@
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -55,6 +57,7 @@ def test_cold_timed_hook_starts_publication_before_planning(
 
     def standalone_plan(_feature, _command, request, **options):
         assert options["deadline"] <= deadline
+        assert options["bounded_input"] is True
         return plan(request) if answer_from in {"standalone", "standalone_then_busy"} else None
 
     resident = Mock(side_effect=resident_plan)
@@ -75,3 +78,35 @@ def test_cold_timed_hook_starts_publication_before_planning(
         legacy_wait.assert_not_called()
     else:
         legacy_wait.assert_called_once_with(worker, tmp_path, now=now, deadline=deadline)
+
+
+def test_cold_planner_cleanup_does_not_extend_hook_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = threading.Event()
+    release = threading.Event()
+    returned = threading.Event()
+    answers: list[dict[str, object] | None] = []
+
+    def launch(*_args, **_options) -> dict[str, object]:
+        started.set()
+        assert release.wait(5.0)
+        return {"result": "late"}
+
+    def plan() -> None:
+        answers.append(convergence._cold_workspace_plan({}, time.monotonic() + 0.25))
+        returned.set()
+
+    runtime = Mock(side_effect=launch)
+    monkeypatch.setattr(convergence, "runtime_answer", runtime)
+    caller = threading.Thread(target=plan)
+    caller.start()
+    try:
+        assert started.wait(2.0)
+        assert returned.wait(2.0)
+        assert answers == [None]
+        assert convergence._cold_workspace_plan({}, time.monotonic() + 1.0) is None
+        runtime.assert_called_once()
+    finally:
+        release.set()
+        caller.join(5.0)
+        assert convergence._COLD_PLAN_SLOT.acquire(timeout=2.0)
+        convergence._COLD_PLAN_SLOT.release()
