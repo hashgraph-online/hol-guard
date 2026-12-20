@@ -5,20 +5,23 @@
 //! request head, marked when the broker is ready to reach the destination,
 //! and read once when the connection's outcome is recorded. It measures the
 //! broker's own work (sign-in, the lent-value scan, the route decision, the
-//! opening audit record and, on a terminated route, the handshake with the
-//! box). Connecting to the destination and carrying bytes are the network's
-//! time, not the broker's, and are not counted.
+//! opening audit record and, on a terminated route, the cryptography of the
+//! handshake with the box). Time spent waiting for the box to send bytes
+//! ([`waiting`]), connecting to the destination and carrying bytes are the
+//! network's or the client's time, not the broker's, and are not counted.
 //!
 //! Measurement only: nothing here is read by a decision. A clock holds
-//! instants, never a host, path, name or payload.
+//! instants and a duration, never a host, path, name or payload.
 
 use std::cell::Cell;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy)]
 struct Clock {
     started: Instant,
     ready: Option<Instant>,
+    /// Time spent waiting on the box before the broker was ready.
+    waited: Duration,
 }
 
 thread_local! {
@@ -32,6 +35,7 @@ pub(crate) fn start() {
         clock.set(Some(Clock {
             started: Instant::now(),
             ready: None,
+            waited: Duration::ZERO,
         }));
     });
 }
@@ -48,6 +52,28 @@ pub(crate) fn ready() {
     });
 }
 
+/// Run `wait`, a read of bytes the box has yet to send, and keep its time
+/// out of the broker's own. Free when no clock runs or the broker is already
+/// ready.
+pub(crate) fn waiting<T>(wait: impl FnOnce() -> T) -> T {
+    let counting = CLOCK.with(|clock| clock.get().is_some_and(|running| running.ready.is_none()));
+    if !counting {
+        return wait();
+    }
+    let began = Instant::now();
+    let result = wait();
+    let spent = began.elapsed();
+    CLOCK.with(|clock| {
+        if let Some(mut running) = clock.get() {
+            if running.ready.is_none() {
+                running.waited += spent;
+                clock.set(Some(running));
+            }
+        }
+    });
+    result
+}
+
 /// Stop the clock and say how many microseconds the broker spent. A request
 /// that reached its destination is timed up to the moment it was ready to; one
 /// that was refused is timed to its refusal. Any other outcome, which has no
@@ -59,14 +85,15 @@ pub(crate) fn finish(refused: bool) -> Option<u64> {
         None if refused => Instant::now(),
         None => return None,
     };
-    let micros = end.saturating_duration_since(running.started).as_micros();
-    Some(u64::try_from(micros).unwrap_or(u64::MAX))
+    let own = end
+        .saturating_duration_since(running.started)
+        .saturating_sub(running.waited);
+    Some(u64::try_from(own.as_micros()).unwrap_or(u64::MAX))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     #[test]
     fn a_request_that_reached_its_destination_is_timed_to_the_ready_mark() {
@@ -102,5 +129,28 @@ mod tests {
         assert_eq!(finish(true), None);
         ready();
         assert_eq!(finish(false), None);
+        assert_eq!(waiting(|| 7), 7);
+    }
+
+    #[test]
+    fn time_spent_waiting_for_the_box_is_left_out() {
+        start();
+        waiting(|| std::thread::sleep(Duration::from_millis(200)));
+        ready();
+        let micros = finish(false).expect("timed");
+        assert!(micros < 150_000, "{micros}");
+        start();
+        waiting(|| std::thread::sleep(Duration::from_millis(200)));
+        let refused = finish(true).expect("timed");
+        assert!(refused < 150_000, "{refused}");
+    }
+
+    #[test]
+    fn a_wait_after_the_ready_mark_changes_nothing() {
+        start();
+        ready();
+        let result = waiting(|| 3);
+        assert_eq!(result, 3);
+        assert!(finish(false).is_some());
     }
 }

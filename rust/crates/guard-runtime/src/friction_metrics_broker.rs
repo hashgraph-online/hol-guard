@@ -13,8 +13,8 @@
 use std::path::Path;
 
 use chrono::DateTime;
-use guard_egress_broker::audit_log::{AUDIT_FILE, PREVIOUS_FILE};
-use guard_egress_broker::custody::custody_directory;
+use guard_egress_broker::audit_chain;
+use guard_egress_broker::audit_log::MAX_AUDIT_BYTES;
 use serde_json::{json, Value};
 
 use super::query::percentile;
@@ -52,38 +52,33 @@ fn summarize(mut micros: Vec<u64>) -> Summary {
 }
 
 /// The timed requests in `[since_ms, until_ms)`, as one duration list per
-/// route in [`ROUTES`] order, read from the broker's two audit logs.
+/// route in [`ROUTES`] order, read from the broker's two audit logs through
+/// the broker's own bounded reader: a log that is missing, linked, not a
+/// regular file, shared or over `cap` bytes reads as no records, and a read
+/// that straddles a rotation is repeated so no batch is missed.
 pub(in crate::friction_metrics_cli) fn durations(
     guard_home: &Path,
     since_ms: u64,
     until_ms: u64,
+    cap: u64,
 ) -> Vec<Vec<u64>> {
-    let directory = custody_directory(guard_home);
     let mut by_route: Vec<Vec<u64>> = vec![Vec::new(); ROUTES.len()];
-    for file in [PREVIOUS_FILE, AUDIT_FILE] {
-        let Ok(text) = std::fs::read_to_string(directory.join(file)) else {
+    for row in audit_chain::records_across_rotation(guard_home, cap) {
+        let (Some(at), Some(micros)) = (
+            row.get("at_ms").and_then(Value::as_u64),
+            row.get("setup_us").and_then(Value::as_u64),
+        ) else {
             continue;
         };
-        for line in text.lines() {
-            let Ok(Value::Object(row)) = serde_json::from_str::<Value>(line) else {
-                continue;
-            };
-            let (Some(at), Some(micros)) = (
-                row.get("at_ms").and_then(Value::as_u64),
-                row.get("setup_us").and_then(Value::as_u64),
-            ) else {
-                continue;
-            };
-            let Some(index) = row
-                .get("route")
-                .and_then(Value::as_str)
-                .and_then(|route| ROUTES.iter().position(|known| *known == route))
-            else {
-                continue;
-            };
-            if at >= since_ms && at < until_ms {
-                by_route[index].push(micros);
-            }
+        let Some(index) = row
+            .get("route")
+            .and_then(Value::as_str)
+            .and_then(|route| ROUTES.iter().position(|known| *known == route))
+        else {
+            continue;
+        };
+        if at >= since_ms && at < until_ms {
+            by_route[index].push(micros);
         }
     }
     by_route
@@ -107,7 +102,9 @@ pub(in crate::friction_metrics_cli) fn to_json(
     until: &str,
 ) -> Value {
     let by_route = match (guard_home, bounds(since, until)) {
-        (Some(home), Some((since_ms, until_ms))) => durations(home, since_ms, until_ms),
+        (Some(home), Some((since_ms, until_ms))) => {
+            durations(home, since_ms, until_ms, MAX_AUDIT_BYTES)
+        }
         _ => vec![Vec::new(); ROUTES.len()],
     };
     report(by_route)

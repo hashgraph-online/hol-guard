@@ -134,6 +134,39 @@ pub fn records(guard_home: &Path, cap: u64) -> Vec<Map<String, Value>> {
         .collect()
 }
 
+/// [`records`], read again when the current log was rotated away while the
+/// logs were being read, so a batch that moved from the current log to the
+/// previous one between the two reads is not missed. After a few tries the
+/// last read stands.
+pub fn records_across_rotation(guard_home: &Path, cap: u64) -> Vec<Map<String, Value>> {
+    let current = custody_directory(guard_home).join(crate::audit_log::AUDIT_FILE);
+    let mut read = Vec::new();
+    for _ in 0..3 {
+        let before = identity(&current);
+        read = records(guard_home, cap);
+        if identity(&current) == before {
+            break;
+        }
+    }
+    read
+}
+
+/// Which file `path` is, so a replaced file reads as another one. Always the
+/// same where the platform cannot tell.
+fn identity(path: &Path) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = std::fs::symlink_metadata(path).ok()?;
+        Some((metadata.dev(), metadata.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// Check every record the logs under `guard_home` keep. `None` when there
 /// is no key and no log holds a chained record, so nothing was chained; a
 /// chained record, or a log that cannot be read, without its key is a break.

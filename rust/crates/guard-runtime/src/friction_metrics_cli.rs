@@ -193,11 +193,15 @@ fn execute(options: &Options, now: DateTime<Utc>, out: &mut dyn Write, err: &mut
         Ok(counts) => report(&counts, &window, &options.exclude),
         Err(code) => return unavailable(out, err, options.json, code),
     };
-    report["inWindow"]["brokerRequests"] = broker::to_json(
-        options.guard_home.as_deref().map(std::path::Path::new),
-        &window.since,
-        &window.until,
-    );
+    // `--db` names a store that may come from another install: the live
+    // broker log under `--guard-home` would then be a different install's.
+    let broker_home = options
+        .guard_home
+        .as_deref()
+        .filter(|_| options.db.is_none())
+        .map(std::path::Path::new);
+    report["inWindow"]["brokerRequests"] =
+        broker::to_json(broker_home, &window.since, &window.until);
     if options.json {
         let _ = writeln!(out, "{report}");
     } else {

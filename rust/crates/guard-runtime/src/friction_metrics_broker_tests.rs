@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use guard_egress_broker::audit_log::{AUDIT_FILE, PREVIOUS_FILE};
+use chrono::TimeZone;
+use guard_egress_broker::audit_log::{AUDIT_FILE, MAX_AUDIT_BYTES, PREVIOUS_FILE};
 use guard_egress_broker::custody::custody_directory;
 use serde_json::json;
 
@@ -96,7 +97,7 @@ fn no_log_and_no_home_report_nothing_timed() {
             "Broker time per request: none recorded yet\n"
         );
     }
-    assert!(durations(home.path(), 0, u64::MAX)
+    assert!(durations(home.path(), 0, u64::MAX, MAX_AUDIT_BYTES)
         .iter()
         .all(Vec::is_empty));
 }
@@ -130,4 +131,119 @@ fn the_metrics_text_carries_the_broker_rows_only_when_the_report_has_them() {
     assert!(with.contains("Broker time per request, microseconds: p50 900, p95 1100"));
     let without = super::super::render(&json!({"inWindow": {}}));
     assert!(!without.contains("Broker time per request"));
+}
+
+fn total(home: &Path, cap: u64) -> usize {
+    durations(home, 0, u64::MAX, cap).iter().map(Vec::len).sum()
+}
+
+#[test]
+fn a_log_over_the_cap_reads_as_no_records() {
+    let home = tempfile::tempdir().expect("home");
+    let log = row(INSIDE, "tunnel", 100);
+    write_logs(home.path(), "", &log);
+    assert_eq!(total(home.path(), MAX_AUDIT_BYTES), 1);
+    assert_eq!(total(home.path(), log.len() as u64), 1);
+    assert_eq!(total(home.path(), log.len() as u64 - 1), 0);
+}
+
+#[test]
+fn a_log_that_is_not_a_regular_file_reads_as_no_records() {
+    let home = tempfile::tempdir().expect("home");
+    write_logs(home.path(), "", "");
+    let directory = custody_directory(home.path());
+    // A directory where the current log belongs.
+    std::fs::remove_file(directory.join(AUDIT_FILE)).expect("remove");
+    std::fs::create_dir(directory.join(AUDIT_FILE)).expect("directory");
+    assert_eq!(total(home.path(), MAX_AUDIT_BYTES), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_log_reads_as_no_records() {
+    let home = tempfile::tempdir().expect("home");
+    let elsewhere = tempfile::tempdir().expect("elsewhere");
+    let target = elsewhere.path().join("log.jsonl");
+    std::fs::write(&target, row(INSIDE, "tunnel", 100)).expect("target");
+    write_logs(home.path(), "", "");
+    let directory = custody_directory(home.path());
+    std::fs::remove_file(directory.join(AUDIT_FILE)).expect("remove");
+    std::os::unix::fs::symlink(&target, directory.join(AUDIT_FILE)).expect("link");
+    assert_eq!(total(home.path(), MAX_AUDIT_BYTES), 0);
+}
+
+#[test]
+fn a_rotated_log_keeps_its_rows_in_the_previous_file() {
+    let home = tempfile::tempdir().expect("home");
+    write_logs(
+        home.path(),
+        &row(INSIDE, "tunnel", 100),
+        &row(INSIDE, "deny", 5),
+    );
+    assert_eq!(total(home.path(), MAX_AUDIT_BYTES), 2);
+    // The current log rotated away: its rows are now the previous log's and
+    // the new current log is empty.
+    write_logs(
+        home.path(),
+        &[row(INSIDE, "tunnel", 100), row(INSIDE, "deny", 5)].concat(),
+        "",
+    );
+    assert_eq!(total(home.path(), MAX_AUDIT_BYTES), 2);
+}
+
+fn run_metrics(arguments: &[&str]) -> serde_json::Value {
+    let arguments: Vec<String> = arguments.iter().map(|text| (*text).to_owned()).collect();
+    let options = super::super::parse(&arguments).expect("parse");
+    let now = chrono::Utc.with_ymd_and_hms(2026, 12, 8, 0, 0, 0).unwrap();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(super::super::execute(&options, now, &mut out, &mut err), 0);
+    serde_json::from_slice(&out).expect("json")
+}
+
+fn empty_store(path: &Path) {
+    let connection = rusqlite::Connection::open(path).expect("open");
+    connection
+        .execute_batch(
+            "create table approval_requests (
+                request_id text primary key, harness text not null, artifact_id text,
+                artifact_type text, artifact_hash text, status text not null,
+                resolution_action text, watch_only_observation integer not null default 0,
+                risk_summary text, raw_command_text text, created_at text not null);
+             create table native_hook_decision_receipts (
+                decision_id text primary key, harness text not null,
+                event_name text not null, recorded_at text not null);
+             create table command_activity (
+                activity_id text primary key, occurred_at text not null,
+                execution_status text not null, policy_action text,
+                approval_reuse_status text not null,
+                harness text not null default 'harness-a',
+                hook_phase text not null default 'pre');
+             create table guard_events (
+                event_id integer primary key autoincrement, event_name text not null,
+                payload_json text not null, occurred_at text not null);",
+        )
+        .expect("schema");
+}
+
+#[test]
+fn a_store_named_with_db_leaves_the_broker_rows_out() {
+    let home = tempfile::tempdir().expect("home");
+    let other = tempfile::tempdir().expect("other");
+    write_logs(home.path(), "", &row(INSIDE, "tunnel", 100));
+    empty_store(&home.path().join("guard.db"));
+    empty_store(&other.path().join("guard.db"));
+    let home_text = home.path().to_string_lossy().into_owned();
+    let db_text = other.path().join("guard.db").to_string_lossy().into_owned();
+    let live = run_metrics(&["--json", "--guard-home", &home_text, "--until", UNTIL]);
+    assert_eq!(live["inWindow"]["brokerRequests"]["timedRequests"], 1);
+    let named = run_metrics(&[
+        "--json",
+        "--guard-home",
+        &home_text,
+        "--db",
+        &db_text,
+        "--until",
+        UNTIL,
+    ]);
+    assert_eq!(named["inWindow"]["brokerRequests"]["timedRequests"], 0);
 }
