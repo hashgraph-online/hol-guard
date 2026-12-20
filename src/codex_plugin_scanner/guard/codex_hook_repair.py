@@ -36,7 +36,6 @@ from .runtime_transition import (
     TransitionError,
     assert_transition_mutation_allowed,
     inverse_recovery_budget,
-    merge_transition_dependency,
 )
 
 if TYPE_CHECKING:
@@ -68,32 +67,8 @@ def prepare_codex_hook_repair_verification(
     }
     with inverse_recovery_budget(deadline_monotonic), hook_validation_deadline(deadline_monotonic):
         bound = plan.bound_verification_files(native, workspace, _INVERSE_DEADLINE.get() or deadline_monotonic)
-        if bound is None:
-            prepared = _legacy_repair_verification(plan, expected_runtime, workspace, deadline_monotonic, native)
-        else:
-            prepared = replace(plan, files=bound, native_runtime=expected_runtime, verification_workspace=workspace)
+        prepared = replace(plan, files=bound, native_runtime=expected_runtime, verification_workspace=workspace)
     require_deadline(deadline_monotonic)
-    return prepared
-
-
-def _legacy_repair_verification(
-    plan: PreparedCodexHookRepair,
-    expected_runtime: NativeRuntimeIdentity,
-    workspace: Path,
-    deadline_monotonic: float,
-    native: dict[str, object],
-) -> PreparedCodexHookRepair:
-    from .runtime_transition_prepare import _pin_executable
-
-    RuntimeTransition._compare(plan.payload(), "before")
-    dependency = _pin_executable(expected_runtime.path, deadline=deadline_monotonic, expected=native)
-    files = {item.path: item for item in plan.files}
-    previous = files.get(dependency.path)
-    files[dependency.path] = merge_transition_dependency(previous, dependency) if previous is not None else dependency
-    prepared = replace(
-        plan, files=tuple(files.values()), native_runtime=expected_runtime, verification_workspace=workspace
-    )
-    RuntimeTransition._compare(prepared.payload(), "before")
     return prepared
 
 

@@ -17,6 +17,7 @@ Deliver the remaining work in one pull request. Use the draft for early hosted c
 - [x] Replace the unframed delivery queue in `resident_evidence_dispatch.py` with the Rust relay. Move pending journal recovery and replacement staging into one Rust call, with the caller retaining scratch cleanup if the helper exits early.
 - [ ] Verify evidence ordering and persistence across restart and shutdown using the default runtime selection on the installed upgrade path.
 - [ ] Audit generated hook launchers, installation, repair, and removal against the Rust paths. Removal receipt recovery uses the selected native runtime or the manifest-verified bundled helper. Exercise installed hooks from each supported harness.
+- [x] Remove Python fallbacks for creating and opening private Codex repair requests, binding verifier dependencies, and reconstructing reviewed inverse plans. An earlier selected runtime uses the manifest-verified Rust helper if it lacks an operation.
 - [ ] Retire Python hook implementations only after the native path preserves supported upgrades. Prove both new installations and mixed-version upgrades through the normal entry points.
 - [ ] Verify the combined candidate with focused parity tests, installed-runtime and platform checks, and a source and package audit for remaining Python hook implementations.
 - [ ] Complete the review loop on the combined candidate and verify the merged result.

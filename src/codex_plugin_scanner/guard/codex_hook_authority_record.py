@@ -15,7 +15,6 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Literal
 
 _FEATURE = "native-codex-hook-authority-record-v1"
-_REVIEW_REQUEST_ASSEMBLY = "codex-hook-review-request-assembly-v1"
 _REVIEW_REQUEST_FILE = "codex-hook-review-request-file-v1"
 _REVIEW_REQUEST_CREATE = "codex-hook-review-request-create-v1"
 _REVIEW_INVERSE_REBUILD = "codex-hook-inverse-request-rebuild-v1"
@@ -26,11 +25,7 @@ _TIMEOUT_SECONDS = 10.0
 _OUTPUT_LIMIT = 64 * 1024 * 1024
 RUNTIME_UNAVAILABLE = "runtime_unavailable"
 
-RecordKind = Literal["recovery", "receipt", "repair_request", "inverse_request"]
-
-
 if TYPE_CHECKING:
-    from .codex_hook_integrity import HookSecretMaterial as HookKey
     from .mdm.runtime_request import RequestWithFeatures
 
 
@@ -42,101 +37,6 @@ class AuthorityRecordRefusedError(Exception):
         self.reason = reason
 
 
-def seal_review_request(
-    kind: Literal["repair_request", "inverse_request"],
-    hook_key: HookKey,
-    *,
-    guard_home: str,
-    config_path: str,
-    operation_id: str,
-    plan: Mapping[str, object],
-    subject: object,
-) -> bytes:
-    """Have the selected runtime assemble and sign a captured review request."""
-    from .mdm.runtime_request import RequestWithFeatures
-    from .native_transition_files import request_policy
-
-    now = time.monotonic()
-
-    def build(features: tuple[str, ...]) -> dict[str, object]:
-        request = _request_fields("seal_review_request", kind, hook_key)
-        request["signed_at"] = operation_id
-        context = {"guard_home": guard_home, "config_path": config_path}
-        contents = {"plan": dict(plan), "subject": subject}
-        if _REVIEW_REQUEST_ASSEMBLY in features:
-            return {**request, **context, "now_monotonic": now, "payload": contents}
-        # An older package still accepts the original signed-record request.
-        stamp = request_policy("stamp", now=now)
-        schema = "hol-guard.codex-authority-repair-request.v1"
-        if kind == "inverse_request":
-            schema = "hol-guard.codex-publication-inverse-request.v1"
-        return {
-            **request,
-            "op": "seal",
-            "payload": {
-                "schema": schema,
-                **context,
-                **contents,
-                "installation_id": hook_key.installation_id,
-                "created_monotonic": stamp["created"],
-                "expires_monotonic": stamp["expires"],
-            },
-        }
-
-    return _sealed_bytes(_call(RequestWithFeatures(build)))
-
-
-def _sealed_bytes(answer: Mapping[str, object]) -> bytes:
-    text = answer.get("text")
-    if not isinstance(text, str):
-        raise AuthorityRecordRefusedError(RUNTIME_UNAVAILABLE)
-    return text.encode("ascii")
-
-
-def open_authority_record(
-    kind: RecordKind,
-    raw: bytes | str,
-    hook_key: HookKey,
-    *,
-    guard_home: str,
-    config_path: str | None = None,
-    live_config_conflict: bool = False,
-) -> tuple[dict[str, object], str]:
-    """Authenticate a record; return its payload without authentication and its signed_at."""
-
-    try:
-        text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
-    except UnicodeDecodeError as exc:
-        raise AuthorityRecordRefusedError("undecodable") from exc
-    request: dict[str, object] = {"text": text, "guard_home": guard_home}
-    if config_path is not None:
-        request["config_path"] = config_path
-    if live_config_conflict:
-        request["live_config_conflict"] = True
-    if kind in ("repair_request", "inverse_request"):
-        request["now_monotonic"] = time.monotonic()
-    answer = _ask("open", kind, hook_key, request)
-    payload, signed_at = answer.get("payload"), answer.get("signed_at")
-    if not isinstance(payload, dict) or not isinstance(signed_at, str):
-        raise AuthorityRecordRefusedError(RUNTIME_UNAVAILABLE)
-    return payload, signed_at
-
-
-def _request_fields(op: str, kind: RecordKind, hook_key: HookKey) -> dict[str, object]:
-    return {
-        "schema": _SCHEMA,
-        "op": op,
-        "kind": kind,
-        "key_home": str(hook_key.guard_home),
-        "key_id": hook_key.key_id,
-        "installation_id": hook_key.installation_id,
-    }
-
-
-def _ask(op: str, kind: RecordKind, hook_key: HookKey, request: dict[str, object]) -> dict[str, object]:
-    return _call({**_request_fields(op, kind, hook_key), **request})
-
-
 def hook_key_answer(
     op: Literal["key_identity", "key_ensure", "key_remove_if_unused"], guard_home: str
 ) -> dict[str, object]:
@@ -145,7 +45,12 @@ def hook_key_answer(
     return _call({"op": op, "guard_home": guard_home})
 
 
-def _call(request: dict[str, object] | RequestWithFeatures, *, deadline: float | None = None) -> dict[str, object]:
+def _call(
+    request: dict[str, object] | RequestWithFeatures,
+    *,
+    deadline: float | None = None,
+    helper_feature: str | None = None,
+) -> dict[str, object]:
     from .codex_hook_file_integrity import active_hook_validation_deadline
     from .mdm.runtime_request import runtime_answer
 
@@ -158,6 +63,8 @@ def _call(request: dict[str, object] | RequestWithFeatures, *, deadline: float |
             {"schema": _SCHEMA, **request} if isinstance(request, dict) else request,
             output_limit=_OUTPUT_LIMIT,
             deadline=min(bound for bound in bounds if bound is not None),
+            extra_features=() if helper_feature is None else (helper_feature,),
+            allow_bundled_helper=helper_feature is not None,
         )
     except (TypeError, ValueError) as exc:
         raise AuthorityRecordRefusedError("invalid") from exc
@@ -184,7 +91,7 @@ def _review_request_call(
         return {"schema": _SCHEMA, **fields()}
 
     try:
-        return _call(RequestWithFeatures(build), deadline=deadline)
+        return _call(RequestWithFeatures(build), deadline=deadline, helper_feature=feature)
     except AuthorityRecordRefusedError:
         if not sent:
             return None
@@ -271,8 +178,6 @@ __all__ = [
     "bind_repair_verification",
     "create_review_request_file",
     "hook_key_answer",
-    "open_authority_record",
     "read_review_request_file",
     "rebuild_reviewed_inverse",
-    "seal_review_request",
 ]

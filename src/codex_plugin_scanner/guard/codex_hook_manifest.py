@@ -120,7 +120,7 @@ class PreparedCodexHookRepair:
 
     def bound_verification_files(
         self, native: dict[str, object], workspace: Path, deadline: float
-    ) -> tuple[TransitionFile, ...] | None:
+    ) -> tuple[TransitionFile, ...]:
         """Have the launcher pin the verifier and compare the complete plan."""
         from .codex_hook_authority_record import AuthorityRecordRefusedError, bind_repair_verification
         from .native_transition_files import _exception, transition_context
@@ -142,7 +142,7 @@ class PreparedCodexHookRepair:
             reason = "deadline_exceeded" if time.monotonic() >= deadline else "native_transition_invalid"
             raise TransitionError(reason) from exc
         if answer is None:
-            return None
+            raise TransitionError("deadline_exceeded" if time.monotonic() >= deadline else "native_transition_invalid")
         if "artifact_error" in answer:
             raise _exception(answer["artifact_error"])
         payload = answer.get("payload")
