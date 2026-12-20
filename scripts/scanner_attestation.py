@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +26,16 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def attempt_challenge(job_id: str, started_ms: int) -> str:
+    """Derive the challenge from a scheduler-generated random job and its unique attempt start."""
+    if not isinstance(job_id, str) or len(job_id) != 36:
+        raise ValueError("invalid job")
+    parsed = uuid.UUID(job_id)
+    if str(parsed) != job_id or parsed.version != 4 or type(started_ms) is not int or not 0 < started_ms < 2**53:
+        raise ValueError("invalid attempt")
+    return _digest(_canonical(["guard.write.attempt.v1", job_id, started_ms]))
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class WriteJob:
     """Independent operator pins. Generate a new random challenge for each authorized job."""
@@ -40,7 +51,8 @@ class WriteJob:
         if not (
             re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", self.repository)
             and len(self.repository) <= 256
-            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,255}", self.slug)
+            and len(self.slug) <= 512
+            and all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,255}", part) for part in self.slug.split("/"))
             and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", self.revision)
             and len(self.manifest) <= 512
             and re.fullmatch(r"(?:[\x20-\x7e]+/)?(?:server|\.?mcp)\.json", self.manifest)
@@ -58,6 +70,48 @@ class AttestedWrite:
     report: bytes
     signature: bytes
     listing_receipt: bytes | None
+
+    def encode(self) -> bytes:
+        """Encode the exact signed bytes for private transport, without any verifier inputs."""
+        if not 1 <= len(self.report) <= 16384 or len(self.signature) != 64:
+            raise ValueError("invalid report length")
+        narrow = self.listing_receipt
+        if narrow is not None and not 1 <= len(narrow) <= 4096:
+            raise ValueError("invalid listing receipt length")
+        raw = _canonical(
+            {
+                "schema": "guard.write.bundle.v1",
+                "report": self.report.decode("ascii"),
+                "signature": self.signature.hex(),
+                "listingReceipt": None if narrow is None else narrow.decode("ascii"),
+            }
+        )
+        if len(raw) > 32768:
+            raise ValueError("oversized bundle")
+        return raw
+
+
+def verify_bundle(job: WriteJob, raw: bytes, *, public_key: Ed25519PublicKey, source: ReleaseSource) -> str | None:
+    """Read one bounded canonical bundle. Supply job, key and source separately."""
+    if type(raw) is not bytes or not 1 <= len(raw) <= 32768:
+        return None
+    try:
+        data = json.loads(raw.decode("ascii"))
+        if not isinstance(data, dict) or not isinstance(data.get("report"), str):
+            return None
+        narrow = data["listingReceipt"]
+        if narrow is not None and not isinstance(narrow, str):
+            return None
+        bundle = AttestedWrite(
+            data["report"].encode("ascii"),
+            bytes.fromhex(data["signature"]),
+            None if narrow is None else narrow.encode("ascii"),
+        )
+        if bundle.encode() != raw:
+            return None
+    except (KeyError, TypeError, ValueError, RecursionError, OverflowError):
+        return None
+    return verify(job, bundle, public_key=public_key, source=source)
 
 
 def _message(job: WriteJob, report: bytes) -> bytes:
