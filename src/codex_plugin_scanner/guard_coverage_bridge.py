@@ -480,6 +480,7 @@ def build_guard_coverage_presentation(result: ScanResult) -> CoveragePresentatio
     rows = bridge["harnesses"]
     if not isinstance(rows, list) or len(rows) > len(selections) or (not rows and not hostless):
         return None
+    ordered_rows: list[dict[str, object]] = []
     remaining = iter(selections)
     for row in rows:
         if not isinstance(row, dict) or set(row) != {
@@ -494,13 +495,23 @@ def build_guard_coverage_presentation(result: ScanResult) -> CoveragePresentatio
         if match is None:
             return None
         name, surfaces = match
+        coverage = _checked_rows(row["coverage"], surfaces)
         if (
             row["displayName"] != _DISPLAY_NAMES[name]
             or row["coverageUrl"] != GUARD_CLAIMS_URL
             or row["installUrl"] != GUARD_INSTALL_URL
-            or not _checked_rows(row["coverage"], surfaces)
+            or not coverage
         ):
             return None
+        ordered_rows.append(
+            {
+                "harness": row["harness"],
+                "displayName": row["displayName"],
+                "coverage": coverage,
+                "coverageUrl": row["coverageUrl"],
+                "installUrl": row["installUrl"],
+            }
+        )
     if any(
         not isinstance(lines, list)
         or not lines
@@ -509,7 +520,17 @@ def build_guard_coverage_presentation(result: ScanResult) -> CoveragePresentatio
         for lines in (markdown, text)
     ):
         return None
-    return CoveragePresentation(bridge, markdown, text)
+    # The public JSON CLI has a stable field order, while the native JSON map
+    # may order its keys differently. Keep the validated native values.
+    ordered_bridge = {
+        "schemaVersion": bridge["schemaVersion"],
+        "detectedSurfaces": bridge["detectedSurfaces"],
+        "harnesses": ordered_rows,
+        "boundary": bridge["boundary"],
+        "coverageUrl": bridge["coverageUrl"],
+        "installUrl": bridge["installUrl"],
+    }
+    return CoveragePresentation(ordered_bridge, markdown, text)
 
 
 def build_guard_coverage_bridge(result: ScanResult) -> dict[str, object] | None:
