@@ -46,6 +46,22 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
   proxy for the common clients, so a client here is one that bypassed those settings. Clients come
   from a fixed list (`curl`, `git`, `node`, `python` and other common tools); every other program
   is `other`, so the report never names the user's own programs.
+- **Broker time per request** (`brokerRequests`): the time the egress broker itself spends on a
+  request, in microseconds, from the moment it holds the request head to the moment it is ready to
+  reach the destination. It covers sign-in, the lent-value scan, the route decision, the opening
+  audit record and, on a terminated route, the handshake with the box. Looking up and connecting to
+  the destination, and carrying bytes, are the network's time and are not counted. A refused
+  request is timed to its refusal; a connection that never named its session, and a push the git
+  outbox runs locally, are not timed. The broker writes the duration on the connection's audit
+  record as `setup_us`; the report reads only that duration, the record's time and its route class,
+  never a host, session or payload, and drops a row that is not a JSON object, has no duration or
+  names a route it does not know. It gives `timedRequests`, the nearest-rank `p50Us` and `p95Us`
+  overall and per route, and `p95WithinTarget` against the parent plan's 5,000 microsecond (5 ms) p95
+  target (`targetP95Us`). Whether a real install meets the target is answered by this row over real
+  use, which needs the broker's audit log from that machine; a build's tests prove the recording,
+  not the number. The report reads the broker's two retained audit logs, which hold the most recent
+  records, so a long window can reach past what they keep. Measurement only: no request's decision
+  depends on its timing.
 - **Ask families:** unproven command, package policy, secret-name screen, file tool review,
   persistence, Git context, sandbox cannot run, unreviewed MCP tool, other. Families are matched on
   Guard's own review summary text, so they are good for proportions, not exact counts.

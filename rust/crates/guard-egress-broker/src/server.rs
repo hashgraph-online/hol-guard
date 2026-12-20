@@ -23,6 +23,7 @@ use crate::limits::{Deadline, Slot};
 pub use crate::policy::refusal_text;
 use crate::policy::{self, Refusal, Route};
 use crate::request::{read_head, Head};
+use crate::request_clock;
 use crate::resolve::Resolve;
 use crate::session::{presented_key, Session};
 use crate::splice::splice;
@@ -324,6 +325,7 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
             return;
         }
     };
+    request_clock::start();
     let Some(session) = identify(shared, &head) else {
         let _ = respond(&mut stream, 407, Refusal::ProxyIdentity);
         anonymous(Refusal::ProxyIdentity);
@@ -344,7 +346,7 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
         )));
         return;
     }
-    let outcome = if head.method == "CONNECT" {
+    let mut outcome = if head.method == "CONNECT" {
         connect(stream, shared, &session, &head, rest)
     } else if head.target.starts_with('/') {
         // Origin form: the box's container client, sent here as its engine.
@@ -352,6 +354,7 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     } else {
         terminate::plain(stream, shared, &session, &head, rest)
     };
+    outcome.setup_us = request_clock::finish(outcome.refusal.is_some());
     shared.audit.record(&session.stamped(outcome));
 }
 
@@ -468,6 +471,9 @@ pub(crate) fn open_upstream(
     // unreachable addresses holds its places for one connect timeout, not
     // one per address.
     audit::admit(shared.audit.as_ref(), &session.id, route, destination)?;
+    // The broker's own work is done: what follows is the lookup and the
+    // connection, which are the network's time (GSR-T059).
+    request_clock::ready();
     let deadline = std::time::Instant::now() + shared.config.connect_timeout;
     let addresses: Vec<SocketAddr> = if destination.host.is_local() {
         destination

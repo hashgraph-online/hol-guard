@@ -15,6 +15,8 @@ use chrono::{DateTime, Duration, NaiveDate, SecondsFormat, Utc};
 use guard_command::harness_delivery as delivery;
 use serde_json::{json, Value};
 
+#[path = "friction_metrics_broker.rs"]
+mod broker;
 #[path = "friction_metrics_health.rs"]
 mod health;
 #[path = "friction_metrics_query.rs"]
@@ -187,10 +189,15 @@ fn execute(options: &Options, now: DateTime<Utc>, out: &mut dyn Write, err: &mut
     let Some(path) = store_path(options) else {
         return unavailable(out, err, options.json, "guard_store_unavailable");
     };
-    let report = match query::collect(&path, &window) {
+    let mut report = match query::collect(&path, &window) {
         Ok(counts) => report(&counts, &window, &options.exclude),
         Err(code) => return unavailable(out, err, options.json, code),
     };
+    report["inWindow"]["brokerRequests"] = broker::to_json(
+        options.guard_home.as_deref().map(std::path::Path::new),
+        &window.since,
+        &window.until,
+    );
     if options.json {
         let _ = writeln!(out, "{report}");
     } else {
@@ -465,6 +472,9 @@ Box-induced failures: {} of {} runs with captured denials (rate {})\n",
         text.push_str(&format!(
             "Network denials in box-induced failures, by client: {clients}\n"
         ));
+    }
+    if !win["brokerRequests"].is_null() {
+        text.push_str(&broker::render(&win["brokerRequests"]));
     }
     text.push_str("\nAsk families:\n");
     for row in win["askFamilies"].as_array().into_iter().flatten() {

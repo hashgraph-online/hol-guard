@@ -71,6 +71,7 @@ mod registry_lend;
 pub mod registry_pins;
 mod registry_python_version;
 pub mod registry_verdict;
+mod request_clock;
 pub mod request;
 pub mod resolve;
 mod response_frame;
