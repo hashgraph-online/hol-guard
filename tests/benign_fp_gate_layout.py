@@ -89,6 +89,11 @@ class BenignFixture:
         shutil.rmtree(self.stage, ignore_errors=True)
         self.scratch_copy.unlink(missing_ok=True)
         self.scratch_patch.unlink(missing_ok=True)
+        self.scratch_script.unlink(missing_ok=True)
+
+    @property
+    def scratch_script(self) -> Path:
+        return Path(f"{self.scratch}-listing.sh")
 
     @property
     def scratch_patch(self) -> Path:
