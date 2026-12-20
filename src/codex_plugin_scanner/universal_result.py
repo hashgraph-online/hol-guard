@@ -15,7 +15,7 @@ from .dependency_declarations import dependency_source_counts
 from .evidence_lifetime import evidence_expiry, evidence_freshness, parse_timestamp, resolve_evidence_max_age_hours
 from .models import ScanResult
 from .scanner_analyzer_availability import analyzer_availability
-from .score_registry import ScoreCoverage, evaluate_security_score
+from .score_registry import RELEASE_SCORE_VERSION, ReleaseFacts, ScoreCoverage, evaluate_security_score
 from .verification_case import AuthorizationMetadata
 from .verification_evidence import failed_stdio_case, redacted_verification_traces, successful_stdio_trace
 from .version import __version__
@@ -108,6 +108,7 @@ def build_scan_decision_metadata(
     verification: Mapping[str, object] | None = None,
     now: datetime | None = None,
     evidence_max_age_hours: Mapping[str, int] | None = None,
+    release: ReleaseFacts | None = None,
 ) -> ScanDecisionMetadata:
     """Compute coverage and decision metadata without projecting an artifact graph."""
     decision_result = security_result or result
@@ -161,6 +162,7 @@ def build_scan_decision_metadata(
         verify_pass=verify_pass and not behavior_incomplete,
         runtime_verified=runtime_verified,
         freshness=freshness,
+        release=release,
     )
     return ScanDecisionMetadata(
         coverage,
@@ -233,7 +235,7 @@ def _dimension_evidence(
             static if dimensions["sourceDependencyProvenance"]["score"] or _checked_dependencies(result) else None
         ),
         "runtimeBehavior": support(behavior, discovery_complete),
-        "maintenanceReliability": support(None),
+        "maintenanceReliability": support(static if decision["scoreVersion"] == RELEASE_SCORE_VERSION else None),
         "transparency": support(static, dimensions["transparency"]["score"] == 100),
     }
 

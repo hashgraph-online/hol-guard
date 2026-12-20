@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
 import { NetworkProfiles } from "./network-profiles";
-import { InviteCheck, RequestCheck } from "./network-request-check";
+import { InviteCheck, OwnerCheck, OwnerCode, RequestCheck } from "./network-request-check";
 import { joinAgentNetwork, maxInviteLength, NetworkInviteProfileMismatch, NetworkInviteRejected, previewClusterInvite, readInvite } from "./network-enrollment-api";
 import type { GuardCloudUserProfile } from "./guard-types";
 
@@ -221,30 +221,14 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
       {(request || hasInvite) && <section className="border-t border-brand-dark/15 pt-5" aria-label="Check the owner’s invite">
         {request && relayAddress && !inviteText && <InviteCheck checking={pending === "check"}
           waiting={waiting} disabled={busy} onCheck={() => void checkInvite()} />}
-        {received ? <p role="status" className={labelClass}>Invite received. Verify the owner before joining.</p>
-          : pending !== "check" && <TransferInput id="network-invite" label="Invite from the owner" limit={maxInviteLength}
+        {!received && pending !== "check" && <TransferInput id="network-invite" label="Invite from the owner" limit={maxInviteLength}
           value={inviteText} disabled={busy}
           onChange={text => { setInviteText(text); setConfirmed(false); setWaiting(false); setError(""); }} />}
         {inviteText && !invite ? <p className="mt-2 text-sm text-brand-dark/80" role="status">Paste the complete invite from the owner.</p> : null}
         {invite && expired ? <p className="mt-2 text-sm text-brand-dark/80" role="status">This invite has expired. Ask the owner for a fresh one.</p> : null}
-        {invite && profiles && !pending && <div className="mt-4">
-          <NetworkProfiles cloudProfile={profiles.cloudProfile} inviteExpired={expired} onInviteSetup={onInviteSetup} />
-        </div>}
-        {invite && !expired ? (
-          <div className="my-3 rounded-lg bg-surface-2 p-3">
-            <p className={labelClass}>Unverified Cluster · <bdi className="break-all">{invite.display_name}</bdi></p>
-            <p className="text-sm text-slate-700">Expires {new Date(expiresAt).toLocaleString()}</p>
-            <p className="mt-2 text-sm text-slate-700">Call the owner using a number you already trust. Compare every group of this fingerprint. If any differ, stop and discard the invite.</p>
-            <code className="mt-2 block break-words text-xs">
-              {invite.owner_fingerprint_sha256.match(/.{4}/g)?.join(" ")}
-            </code>
-            <label className="mt-3 flex items-start gap-2 text-sm text-brand-dark">
-              <input type="checkbox" className="mt-1" checked={confirmed} disabled={busy}
-                onChange={(event) => setConfirmed(event.target.checked)} />
-              The full owner fingerprint matches.
-            </label>
-          </div>
-        ) : null}
+        {invite && !expired && <OwnerCheck received={received} name={invite.display_name}
+          expiresAt={expiresAt} fingerprint={invite.owner_fingerprint_sha256}
+          confirmed={confirmed} disabled={busy} onConfirm={setConfirmed} />}
         <div className="mt-3">
           <ActionButton variant="outline" disabled={!invite || !confirmed || expired || busy} onClick={() => void join()}>
             {pending === "join" ? "Verifying invite…" : "Join verified Cluster"}
@@ -254,6 +238,9 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
             setReceived(false); setWaiting(false);
           }}>Stop and discard</ActionButton>
         </div>
+        {invite && profiles && !pending && <div className="mt-4">
+          <NetworkProfiles cloudProfile={profiles.cloudProfile} inviteExpired={expired} onInviteSetup={onInviteSetup} />
+        </div>}
       </section>}
       {error ? <p className="text-sm text-brand-dark" role="alert">{error}</p> : null}
     </div>
@@ -340,8 +327,8 @@ export function NetworkInvitePanel({ networkId, name }: { networkId: string; nam
             <summary className="cursor-pointer font-medium">Share the invite manually</summary>
             <CopyValue id="network-signed-invite" label="Signed invite" value={JSON.stringify(prepared.invite)} />
           </details>}
-          <p className="mt-4 text-sm text-slate-700">Compare every group with the member over a trusted call.</p>
-          <code className="block text-sm">{prepared.invite.owner_fingerprint_sha256.match(/.{4}/g)?.join(" ")}</code>
+          <p className="mt-4 text-sm text-slate-700">On a trusted call, read this code to the member. Ask them to check every group before joining.</p>
+          <OwnerCode fingerprint={prepared.invite.owner_fingerprint_sha256} />
           <p className="mt-4 text-sm text-brand-dark/80">If the Cluster already has members, send them this membership update so they can continue receiving messages.</p>
           <CopyValue id="network-membership-update" label="Membership update" value={JSON.stringify(prepared.membershipUpdate)} />
           {!prepared.relayQueued ? (

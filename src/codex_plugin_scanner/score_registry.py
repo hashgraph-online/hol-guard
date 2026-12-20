@@ -10,12 +10,27 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Mapping
+from dataclasses import asdict, dataclass
 from typing import Final, TypedDict, cast
 
 from .checks.operational_security import DEPENDENCY_LOCKFILE_CHECK
 from .models import ScanResult, Severity
 
 SECURITY_SCORE_VERSION: Final = "security-score.v4"
+RELEASE_SCORE_VERSION: Final = "security-score.v5"
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseFacts:
+    """Derived from two complete scans in the release verifier, never a submitted score."""
+
+    new_findings: int
+    previous_points: int
+    current_points: int
+    available: int
+    changed: bool
+
+
 SCORE_DIMENSION_WEIGHTS: Final[dict[str, int]] = {
     "securityBehavior": 30,
     "packageProtocolConformance": 20,
@@ -156,17 +171,40 @@ def _score_dimensions(
     critical_findings: int,
     high_findings: int,
     policy_pass: bool,
+    release: ReleaseFacts | None = None,
 ) -> tuple[dict[str, dict[str, int | str]], int, list[str]]:
     from .guard.mdm.runtime_request import runtime_answer
 
     selected = False
+    version = RELEASE_SCORE_VERSION if release is not None else SECURITY_SCORE_VERSION
+    error = "native_scanner_score_dimensions_unavailable"
+    if release is not None and (
+        type(release) is not ReleaseFacts
+        or type(release.changed) is not bool
+        or any(
+            type(v) is not int or not 0 <= v <= 0xFFFFFFFF
+            for v in (release.available, release.current_points, release.previous_points, release.new_findings)
+        )
+        or not 0 < release.available == coverage["pointsAvailable"]
+        or release.current_points != coverage["pointsCovered"]
+        or max(release.current_points, release.previous_points) > release.available
+        or round(100 * release.current_points / release.available) != coverage["coveragePercent"]
+        or not 0 < coverage["completedCheckCount"] == coverage["applicableCheckCount"]
+        or coverage["incompleteIntegrationCount"]
+        or coverage["analyzerGapCount"]
+        or SOURCE_REVISION_ASSERTED not in provenance_signals
+        or PACKAGE_DIGEST_ASSERTED not in provenance_signals
+        or runtime_verified
+    ):
+        raise NativeScoreDimensionsUnavailableError(error)
 
     def request() -> dict[str, object]:
         nonlocal selected
         selected = True
         return {
             "schema": "guard.scanner-score-dimensions.v1",
-            "score_version": SECURITY_SCORE_VERSION,
+            "score_version": version,
+            **({"release": asdict(release)} if release is not None else {}),
             "effective_score": max(0, min(100, effective_score)),
             "coverage": coverage["coveragePercent"],
             "revision": SOURCE_REVISION_ASSERTED in provenance_signals,
@@ -178,7 +216,6 @@ def _score_dimensions(
             "policy_pass": policy_pass,
         }
 
-    error = "native_scanner_score_dimensions_unavailable"
     try:
         reply = runtime_answer(
             "native-scanner-score-dimensions-v1",
@@ -189,7 +226,7 @@ def _score_dimensions(
         )
     except (OSError, ValueError, RuntimeError, TypeError):
         raise NativeScoreDimensionsUnavailableError(error) from None
-    if reply is None and not selected:
+    if reply is None and not selected and release is None:
         # The standalone scanner wheel and older peers still publish reports.
         return _legacy_score_dimensions(
             effective_score=effective_score,
@@ -205,7 +242,7 @@ def _score_dimensions(
         reply is None
         or set(reply) != {"schema", "scoreVersion", "scoreDimensions", "weightedScore", "reasonCodes"}
         or reply["schema"] != "guard.scanner-score-dimensions.v1"
-        or reply["scoreVersion"] != SECURITY_SCORE_VERSION
+        or reply["scoreVersion"] != version
     ):
         raise NativeScoreDimensionsUnavailableError(error)
     weighted = reply["weightedScore"]
@@ -227,13 +264,28 @@ def _score_dimensions(
     if validated is None or any(typed_dimensions[key] != row for key, row in validated.items()):
         raise NativeScoreDimensionsUnavailableError(error)
     # Reject conflicting native replies. Never substitute a locally repaired score.
-    if validated != _v4_dimension_rows(
+    expected = _v4_dimension_rows(
         effective_score=effective_score,
         coverage=coverage,
         has_identity=has_identity,
         provenance_signals=provenance_signals,
         runtime_verified=runtime_verified,
-    ):
+    )
+    if release is not None:
+        stable = (
+            release.changed
+            and release.new_findings == 0
+            and release.current_points >= release.previous_points
+            and not critical_findings
+            and not high_findings
+            and policy_pass
+        )
+        expected["maintenanceReliability"] = {
+            "score": 25 if stable else 0,
+            "weight": SCORE_DIMENSION_WEIGHTS["maintenanceReliability"],
+            "evidence": "release-static-nonregression" if stable else "release-static-comparison",
+        }
+    if validated != expected:
         raise NativeScoreDimensionsUnavailableError(error)
     total, expected_reasons = _v4_total(validated, critical_findings > 0 or not policy_pass, high_findings > 0)
     if weighted != total or reasons != expected_reasons:
@@ -254,6 +306,7 @@ def evaluate_security_score(
     verify_pass: bool,
     runtime_verified: bool,
     freshness: str,
+    release: ReleaseFacts | None = None,
 ) -> dict[str, object]:
     """Apply the versioned scoring rules to collected evidence, independent of eligibility."""
     decision_result = security_result or result
@@ -282,6 +335,7 @@ def evaluate_security_score(
         critical_findings=critical_findings,
         high_findings=high_findings,
         policy_pass=policy_pass,
+        release=release,
     )
 
     if critical_findings > 0 or not policy_pass:
@@ -315,7 +369,7 @@ def evaluate_security_score(
     elif not incomplete_integrations:
         reason_codes.append("source_identity_asserted")
     if not verify_pass:
-        reason_codes.append("verification_failed")
+        reason_codes.append("runtime_not_observed" if release is not None else "verification_failed")
     if runtime_verified:
         reason_codes.append("behavior_evidence_verified")
     if freshness == "stale":
@@ -333,7 +387,7 @@ def evaluate_security_score(
         "securityScore": effective_score,
         "weightedScore": security_score,
         "rawSecurityScore": raw_score,
-        "scoreVersion": SECURITY_SCORE_VERSION,
+        "scoreVersion": RELEASE_SCORE_VERSION if release is not None else SECURITY_SCORE_VERSION,
         "scoreDimensions": score_dimensions,
         "confidence": confidence,
         "freshness": freshness,
