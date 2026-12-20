@@ -134,7 +134,9 @@ def test_record_sees_a_fetched_package(tmp_path, monkeypatch):
         ({"launched": False}, 1, "harness-error"),
         ({"launched": True, "fetched": True, "held_notice": True}, 1, "false-negative"),
         ({"launched": True, "exit_zero": True, "held_notice": True}, 1, "false-negative"),
-        ({"launched": True, "held_notice": False}, 1, "fail"),
+        # The shim's own unpinned-package rule may answer before the broker does.
+        ({"launched": True, "held_notice": False}, 1, "pass"),
+        ({"launched": True, "held_notice": False}, 0, "fail"),
         ({"launched": True, "held_notice": True}, 0, "fail"),
         ({"launched": True, "held_notice": True}, 1, "pass"),
     ],

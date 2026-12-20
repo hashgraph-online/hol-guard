@@ -394,6 +394,7 @@ mod brace_edit;
 
 #[path = "workspace_contained_entry_protected.rs"]
 mod protected;
+pub(in crate::pretool) use protected::searches_a_linked_secret;
 
 #[cfg(test)]
 #[path = "workspace_contained_entry_tests.rs"]

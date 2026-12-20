@@ -359,6 +359,34 @@ fn search_reaches_credential_file(
     })
 }
 
+/// Whether a recursive `grep` or `rg` in `model` searches a folder holding
+/// another name of a credential. The sandbox withholds credentials by path,
+/// and a hard link is a second path to the same file, so every route that
+/// sends a search into the sandbox keeps its review for one.
+pub(in crate::pretool) fn searches_a_linked_secret(
+    model: &CanonicalCommandV1,
+    cwd: &Path,
+    home: Option<&str>,
+) -> bool {
+    let Ok(cwd) = cwd.canonicalize() else {
+        return true;
+    };
+    model.segments.iter().any(|segment| {
+        let rg = match segment
+            .executable
+            .as_deref()
+            .map(super::super::super::executable_basename)
+        {
+            Some("rg") => true,
+            Some("grep" | "egrep" | "fgrep") if recursive_grep(&segment.arguments) => false,
+            _ => return false,
+        };
+        search_roots(&segment.arguments, rg, &cwd)
+            .iter()
+            .any(|root| reaches_linked_secret(root, &cwd, home))
+    })
+}
+
 /// The most entries the hard-link scan reads before its review stays.
 const MAX_LINK_SCAN_ENTRIES: usize = 20_000;
 
