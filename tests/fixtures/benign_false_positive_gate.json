@@ -56313,6 +56313,64 @@
       "expect": "not_allow"
     },
     {
+      "id": "glob-route-group-folder-sources",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "app/(group)/**/*.tsx",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-route-group-folder-page",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "app/(group)/overview/page.tsx",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-glob-route-group-folder-sources",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/edge-clone/app/(group)/**/*.tsx"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-glob-route-group-inside-git-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "(group)/**/*",
+        "path": ".git"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "linked-worktree-private-notes-read",
       "fix_area": "shell",
       "harnesses": [
