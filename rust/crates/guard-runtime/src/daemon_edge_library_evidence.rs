@@ -1,7 +1,7 @@
 //! Ordered evidence from settled hooks, independent of their response waiters.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -21,57 +21,70 @@ const MAX_CALL_BYTES: usize = 2 * crate::hook_evidence_writer_op::MAX_REQUEST_BY
 const FRAME_PREFIX: &[u8] = b"{\"hook_evidence\":";
 const CALL_PREFIX: &[u8] = b"\"call\":\"hook.dispatch_evidence\",\"args\":";
 
-pub(super) struct Dispatch {
-    queue: mpsc::SyncSender<Vec<u8>>,
+#[derive(Clone)]
+pub(in crate::daemon_edge) struct Dispatch {
+    queue: mpsc::SyncSender<Submission>,
     bytes: Arc<AtomicUsize>,
 }
 
+struct Submission {
+    body: Vec<u8>,
+    // Only the originating library can handle compatibility delivery.
+    origin: Weak<Resident>,
+    fallback_timeout: Duration,
+}
+
 impl Dispatch {
-    pub(super) fn start(
-        resident: &Arc<Resident>,
-        bytes: Arc<AtomicUsize>,
-        guard_home: &str,
-        source: &str,
-        timeout: Duration,
-    ) -> Self {
-        let (queue, calls) = mpsc::sync_channel::<Vec<u8>>(MAX_PENDING);
-        let owner = Arc::downgrade(resident);
+    pub(in crate::daemon_edge) fn start(guard_home: &str, source: &str) -> Self {
+        let (queue, calls) = mpsc::sync_channel::<Submission>(MAX_PENDING);
+        let bytes = Arc::new(AtomicUsize::new(0));
         let draining_bytes = Arc::clone(&bytes);
         let guard_home = guard_home.to_owned();
         let mut writer = writer::Writer::new(&guard_home, source);
         thread::spawn(move || {
-            for call in calls {
-                let size = call.len();
-                if let Some(resident) = owner.upgrade() {
-                    let active = resident
-                        .pending
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .is_some();
-                    if active {
-                        dispatch_call(&resident, &guard_home, &mut writer, call, timeout);
+            for submission in calls {
+                let size = submission.body.len();
+                let timeout = submission.fallback_timeout;
+                dispatch_call(&mut writer, submission.body, timeout, |call| {
+                    if let Some(resident) = submission.origin.upgrade() {
+                        let _ = library_call(&resident, &guard_home, call, timeout);
                     }
-                }
+                });
                 draining_bytes.fetch_sub(size, Ordering::SeqCst);
             }
         });
         Self { queue, bytes }
     }
 
+    pub(in crate::daemon_edge) fn has_pending(&self) -> bool {
+        self.bytes.load(Ordering::SeqCst) > 0
+    }
+
     /// A settled decision still owes evidence after its HTTP caller gives up.
-    pub(super) fn take_frame(&self, line: &[u8]) -> bool {
+    pub(super) fn take_frame(
+        &self,
+        line: &[u8],
+        origin: &Weak<Resident>,
+        fallback_timeout: Duration,
+    ) -> bool {
         let Some(effect) = line.strip_prefix(FRAME_PREFIX) else {
             return false;
         };
         if let Some(effect) = effect.strip_suffix(b"}\n") {
             if let Some((method, fields)) = pending::submission(effect) {
-                self.queue_call(method, fields);
+                self.queue_call(method, fields, origin, fallback_timeout);
             }
         }
         true
     }
 
-    fn queue_call(&self, method: &[u8], effect: &[u8]) {
+    fn queue_call(
+        &self,
+        method: &[u8],
+        effect: &[u8],
+        origin: &Weak<Resident>,
+        fallback_timeout: Duration,
+    ) {
         let size = CALL_PREFIX.len() + method.len() + effect.len() + 2;
         // Reserve space before copying a frame. A full queue never stalls
         // the answer reader or falls back inline and overtakes other work.
@@ -89,7 +102,12 @@ impl Dispatch {
             call.extend_from_slice(method);
             call.extend_from_slice(effect);
             call.extend_from_slice(b"}\n");
-            if self.queue.try_send(call).is_ok() {
+            let submission = Submission {
+                body: call,
+                origin: origin.clone(),
+                fallback_timeout,
+            };
+            if self.queue.try_send(submission).is_ok() {
                 return;
             }
         }
@@ -100,11 +118,10 @@ impl Dispatch {
 // Both parts stay in the original queue slot. Never put a split item back
 // on the queue where it could be overtaken by the next hook.
 fn dispatch_call(
-    resident: &Arc<Resident>,
-    guard_home: &str,
     writer: &mut writer::Writer,
     call: Vec<u8>,
     timeout: Duration,
+    forward: impl FnOnce(Vec<u8>),
 ) {
     let mut current = call;
     let mut outcome = writer.submit(&current);
@@ -113,7 +130,7 @@ fn dispatch_call(
             // Neither part crossed the transport. Transfer the pair together
             // so a library restart cannot strand the second half.
             writer::Outcome::Forward => {
-                let _ = library_call(resident, guard_home, current, timeout);
+                forward(current);
                 return;
             }
             writer::Outcome::Recover(fatal) => writer.recover(fatal, timeout),
@@ -127,7 +144,7 @@ fn dispatch_call(
     }
     match outcome {
         writer::Outcome::Forward => {
-            let _ = library_call(resident, guard_home, current, timeout);
+            forward(current);
         }
         writer::Outcome::Complete => {}
         writer::Outcome::Recover(fatal) => writer.recover(fatal, timeout),
@@ -168,7 +185,6 @@ mod tests {
             queued_bytes: Arc::default(),
             pending: Arc::new(Mutex::new(Some(Default::default()))),
             next_id: AtomicU64::new(1),
-            evidence_bytes: Arc::default(),
             #[cfg(any(unix, windows))]
             workspace_publication: Mutex::new(None),
         });
@@ -186,12 +202,20 @@ mod tests {
             r#"{"hook_evidence":{"edge":"pre","fields":{"receipt_recorded":true,"activity_recorded":false,"activity":null,"receipt":{}}}}"#,
             r#"{"hook_evidence":{"edge":"post","fields":{"payload":null,"receipt":null,"harness":"codex"}}}"#,
         ] {
-            assert!(dispatch.take_frame(format!("{line}\n").as_bytes()));
+            assert!(dispatch.take_frame(
+                format!("{line}\n").as_bytes(),
+                &Weak::new(),
+                DISPATCH_TIMEOUT
+            ));
             assert_eq!(dispatch.bytes.load(Ordering::SeqCst), 0);
         }
         let pending = r#"{"hook_evidence":{"edge":"pre","fields":{"receipt_recorded":false,"activity_recorded":true,"activity":null,"receipt":{"decision_id":"pending"}}}}"#;
-        assert!(dispatch.take_frame(format!("{pending}\n").as_bytes()));
-        let call = calls.try_recv().unwrap();
+        assert!(dispatch.take_frame(
+            format!("{pending}\n").as_bytes(),
+            &Weak::new(),
+            DISPATCH_TIMEOUT
+        ));
+        let call = calls.try_recv().unwrap().body;
         assert_eq!(dispatch.bytes.load(Ordering::SeqCst), call.len());
         let envelope: serde_json::Value =
             serde_json::from_slice(&[&b"{"[..], &call[..]].concat()).unwrap();
@@ -236,9 +260,75 @@ mod tests {
         }});
         let call = super::super::call_body("hook.dispatch_evidence", &effect).unwrap();
         let mut writer = writer::Writer::new(guard_home, "guard");
-        dispatch_call(&resident, guard_home, &mut writer, call, DISPATCH_TIMEOUT);
+        dispatch_call(&mut writer, call, DISPATCH_TIMEOUT, |call| {
+            let _ = library_call(&resident, guard_home, call, DISPATCH_TIMEOUT);
+        });
         reader.join().unwrap();
         assert_eq!(resident.next_id.load(Ordering::Relaxed), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn accepted_evidence_stays_in_order_when_the_library_is_replaced() {
+        use serde_json::json;
+
+        let home = tempfile::tempdir().unwrap();
+        let script = r#"
+            read -r line
+            printf '%s\n' '{"hook_evidence":{"method":"submit_hook_edge_evidence","fields":{"receipt":{"decision_id":"settled"}}}}'
+            printf '%s\n' '{"id":1,"ok":"settled"}'
+            read -r line
+        "#;
+        let config = super::super::ReadConfig::from_line(
+            &serde_json::to_vec(&json!({
+                "schema": crate::daemon_edge::reads::HANDSHAKE_SCHEMA,
+                "auth_token": "library-test-value",
+                "guard_home": home.path(),
+                "store_path": home.path().join("guard.db"),
+                "source": "default",
+                "busy_timeout_ms": 2000,
+                "cli_command": ["/bin/sh", "-c", script, "sh"],
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let (queue, calls) = mpsc::sync_channel(2);
+        let dispatch = config.evidence_dispatch.get_or_init(|| Dispatch {
+            queue,
+            bytes: Arc::default(),
+        });
+        let settle = |resident: &Arc<Resident>| {
+            let call = super::super::call_body("hook.review", &json!({})).unwrap();
+            let wait = Duration::from_secs(5);
+            let response = resident
+                .enqueue(1, call, Instant::now() + wait)
+                .unwrap()
+                .recv_timeout(wait)
+                .unwrap();
+            assert_eq!(super::super::decode(&response), Ok(json!("settled")));
+        };
+
+        let first = super::super::start_resident(&config).unwrap();
+        settle(&first);
+        first.stop();
+        drop(first);
+        assert!(super::super::has_pending_evidence(&config));
+
+        let replacement = super::super::start_resident(&config).unwrap();
+        settle(&replacement);
+        let oldest = calls.recv_timeout(Duration::from_secs(5)).unwrap();
+        let newest = calls.recv_timeout(Duration::from_secs(5)).unwrap();
+        replacement.stop();
+
+        assert!(oldest.origin.upgrade().is_none());
+        assert!(newest
+            .origin
+            .upgrade()
+            .is_some_and(|origin| Arc::ptr_eq(&origin, &replacement)));
+        assert_eq!(
+            dispatch.bytes.load(Ordering::SeqCst),
+            oldest.body.len() + newest.body.len()
+        );
     }
 
     #[test]
@@ -252,8 +342,8 @@ mod tests {
         let frame = format!(
             "{{\"hook_evidence\":{{\"method\":\"submit_post_tool_edge_evidence\",\"fields\":{{\"receipt\":{{\"data\":\"{part}\"}},\"payload\":{{\"data\":\"{part}\"}}}}}}}}\n"
         );
-        assert!(dispatch.take_frame(frame.as_bytes()));
-        let call = calls.try_recv().unwrap();
+        assert!(dispatch.take_frame(frame.as_bytes(), &Weak::new(), DISPATCH_TIMEOUT));
+        let call = calls.try_recv().unwrap().body;
         assert!(call.starts_with(CALL_PREFIX));
         assert!(call.len() > crate::hook_evidence_writer_op::MAX_REQUEST_BYTES);
     }

@@ -30,7 +30,7 @@ use std::net::{Shutdown, TcpStream};
 use std::os::unix::net::UnixStream as ActivitySocket;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use guard_contracts::{GuardStoreRequestV1, GUARD_STORE_REQUEST_SCHEMA};
@@ -135,6 +135,8 @@ pub(super) struct ReadConfig {
     /// The packaged dashboard's static directory, which the edge serves the
     /// shell and bundled files from.
     dashboard_dir: Option<PathBuf>,
+    /// Accepted evidence belongs to this daemon, even when its library restarts.
+    pub(super) evidence_dispatch: OnceLock<super::library::EvidenceDispatch>,
 }
 
 impl ReadConfig {
@@ -187,6 +189,7 @@ impl ReadConfig {
                 .dashboard_dir
                 .map(PathBuf::from)
                 .filter(|dir| dir.is_absolute()),
+            evidence_dispatch: OnceLock::new(),
         })
     }
 }
