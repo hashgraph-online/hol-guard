@@ -106,6 +106,7 @@ def test_publish_command_control_race_follows_posture(
     # the resident check counts.
     monkeypatch.setattr(publisher.store, "read_local_cli_revision", lambda: 0)
     monkeypatch.setattr(publisher.store, "has_local_cli_block_rules", lambda: False)
+    publisher._compiled_watch_ends = (None, {})
     monkeypatch.setattr(
         publisher,
         "_publication_context",
@@ -142,6 +143,7 @@ def test_watch_publish_survives_resident_file_churn_for_the_acknowledged_generat
     after = (("resident-v3-a/generation-00000000000000000007.json", 2, 1),)
     samples = iter((before, after))
     monkeypatch.setattr(publisher, "_current_input_fingerprint", lambda: ((), next(samples)))
+    publisher._compiled_watch_ends = (None, {})
     monkeypatch.setattr(
         publisher,
         "_publication_context",
@@ -194,6 +196,7 @@ def test_protected_publish_still_rejects_resident_file_churn(
     after = (("resident-v3-a/generation-00000000000000000007.json", 2, 1),)
     samples = iter((before, after))
     monkeypatch.setattr(publisher, "_current_input_fingerprint", lambda: ((), next(samples)))
+    publisher._compiled_watch_ends = (None, {})
     monkeypatch.setattr(
         publisher,
         "_publication_context",

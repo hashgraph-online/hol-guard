@@ -73,21 +73,6 @@ WatchEnds = tuple[int | None, dict[str, int]]
 """When the machine-wide Watch and each harness Watch override revert, in epoch microseconds."""
 
 
-def signed_watch_ends(postures: Mapping[str, str], deadlines: WatchEnds | None) -> WatchEnds:
-    """The Watch deadlines to sign beside ``postures``.
-
-    Only Watch overrides keep a harness deadline. Unknown deadlines (``None``)
-    sign every Watch as already over, so a bridge whose daemon is down never
-    continues a call on a Watch whose end it cannot prove is still ahead.
-    """
-
-    watched = sorted(harness for harness, posture in valid_harness_postures(postures).items() if posture == "watch")
-    if deadlines is None:
-        return 0, dict.fromkeys(watched, 0)
-    posture_at, harness_at = deadlines
-    return posture_at, {harness: harness_at[harness] for harness in watched if harness in harness_at}
-
-
 def sidecar_generation_to_retire(guard_home: Path, *, postures: Mapping[str, str], watch_ends: WatchEnds) -> int | None:
     """Ask Rust whether the older publisher must renew before rewriting postures."""
     deadline = time.monotonic() + _PUBLISH_TIMEOUT_SECONDS

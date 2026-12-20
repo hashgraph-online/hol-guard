@@ -13,11 +13,19 @@ from codex_plugin_scanner.guard.native_policy_snapshot_codec import derive_nativ
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.native_policy_snapshot_harness_postures import (
     WatchEnds,
-    signed_watch_ends,
     valid_harness_postures,
 )
 from codex_plugin_scanner.guard.native_policy_snapshot_windows_support import _runtime_state_directory
 from codex_plugin_scanner.guard.store import GuardStore
+
+
+def signed_watch_ends(postures: Mapping[str, str], deadlines: WatchEnds | None) -> WatchEnds:
+    """Reproduce the earlier publisher's sidecar for compatibility fixtures."""
+    watched = sorted(name for name, posture in valid_harness_postures(postures).items() if posture == "watch")
+    if deadlines is None:
+        return 0, dict.fromkeys(watched, 0)
+    machine, ends = deadlines
+    return machine, {name: ends[name] for name in watched if name in ends}
 
 
 def _write_private_file(path: Path, payload: bytes) -> None:

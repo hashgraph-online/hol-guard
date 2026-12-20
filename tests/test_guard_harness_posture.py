@@ -32,10 +32,9 @@ from codex_plugin_scanner.guard.native_policy_snapshot_codec import derive_nativ
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.native_policy_snapshot_harness_postures import (
     sidecar_generation_to_retire,
-    signed_watch_ends,
 )
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.python_oracles.native_harness_postures import write_harness_postures_sidecar
+from tests.python_oracles.native_harness_postures import signed_watch_ends, write_harness_postures_sidecar
 
 
 def test_native_posture_commit_requires_the_persisted_override_receipt(tmp_path, monkeypatch):

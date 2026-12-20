@@ -38,7 +38,6 @@ from .native_policy_snapshot_harness_postures import (
     commit_native_harness_postures,
     posture_commit_runtime,
     sidecar_generation_to_retire,
-    signed_watch_ends,
     valid_harness_postures,
 )
 from .native_policy_snapshot_publisher_transport import (
@@ -275,7 +274,9 @@ class NativePolicySnapshotPublicationMixin:
             )
             evidence_owned = publisher.direct_evidence_bound() and EVIDENCE_BATCH_FEATURE in features
             bound_postures = valid_harness_postures(config.get(HARNESS_POSTURES_BINDING_KEY))
-            bound_watch_ends = signed_watch_ends(bound_postures, publisher._compiled_watch_ends)
+            bound_watch_ends = publisher._compiled_watch_ends
+            if bound_watch_ends is None:
+                raise NativePolicySnapshotError("native_policy_snapshot_policy_invalid")
             posture_runtime = posture_commit_runtime(identity.path, features)
             # A posture-only change keeps the materialized generation. Move
             # past the sidecar's, so a publish that stops before the new

@@ -30,8 +30,8 @@ if TYPE_CHECKING:
 POLICY_EFFECTIVE_COMMAND = "policy-effective"
 POLICY_EFFECTIVE_FEATURE = "native-policy-effective-v1"
 POLICY_PUBLISH_FEATURE = "native-policy-effective-publish-v1"
-POLICY_WORKSPACE_PUBLICATION_FEATURE = "native-policy-workspace-publication-v1"
-POLICY_WORKSPACE_MCP_PUBLICATION_FEATURE = "native-policy-workspace-mcp-publication-v1"
+POLICY_WORKSPACE_PUBLICATION_FEATURE = "native-policy-workspace-publication-v2"
+POLICY_WORKSPACE_MCP_PUBLICATION_FEATURE = "native-policy-workspace-mcp-publication-v2"
 POLICY_EFFECTIVE_RESIDENT_FEATURE = "policy-effective-resident-v1"
 POLICY_WORKSPACE_PUBLICATION_RESIDENT_FEATURE = "policy-workspace-publication-resident-v1"
 POLICY_EFFECTIVE_SCHEMA = "guard-effective-policy.v1"
@@ -351,7 +351,7 @@ def compose_native_workspace_publication(
             return None
         raise
     policy, blocked_mode, harnesses, settings = _decode_publication(response)
-    if settings is None:
+    if settings is None or settings.watch_ends is None:
         raise NativePolicySnapshotError(_INVALID)
     return policy, blocked_mode, harnesses, settings
 

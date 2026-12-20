@@ -381,7 +381,13 @@ def test_workspace_publication_reads_each_time_and_uses_the_idle_resident(monkey
     spawned = _install(monkeypatch, None, status=_status(features=features))
     reply = {
         **_PUBLISHED,
-        "views": {**_PUBLISHED["views"], "publication_settings": {"structured_output": None, "watch_ends": None}},
+        "views": {
+            **_PUBLISHED["views"],
+            "publication_settings": {
+                "structured_output": None,
+                "watch_ends": {"protection_posture": None, "harnesses": {}},
+            },
+        },
     }
     home = tmp_path / "guard-home"
     workspace = tmp_path / "workspace"
@@ -391,7 +397,7 @@ def test_workspace_publication_reads_each_time_and_uses_the_idle_resident(monkey
             {"default_action": "warn"},
             None,
             {},
-            client.PublicationSettings(None, None),
+            client.PublicationSettings(None, (None, {})),
         )
 
     assert spawned == []

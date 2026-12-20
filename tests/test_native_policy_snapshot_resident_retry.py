@@ -40,6 +40,7 @@ def test_resident_fingerprint_mismatch_enters_bounded_retry_backoff(
     )
     fingerprints = iter((stale_fingerprint, stale_fingerprint))
     monkeypatch.setattr(publisher, "_current_input_fingerprint", lambda: next(fingerprints))
+    publisher._compiled_watch_ends = (None, {})
     monkeypatch.setattr(
         publisher,
         "_publication_context",
@@ -84,6 +85,7 @@ def test_run_loop_backs_off_after_resident_mismatch_at_expired_deadline(
     publisher._renewal_after_generation = 1
     publisher._retry_not_before_monotonic = clock.monotonic - 1.0
     monkeypatch.setattr(publisher, "_current_input_fingerprint", lambda: resident_fingerprint)
+    publisher._compiled_watch_ends = (None, {})
     monkeypatch.setattr(
         publisher,
         "_publication_context",

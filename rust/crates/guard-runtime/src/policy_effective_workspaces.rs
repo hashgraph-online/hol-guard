@@ -134,12 +134,39 @@ fn publish_with_authority(
         configs.push(std::mem::take(config));
     }
     let mut result = publication(&configs, observed)?;
+    let ends = signed_watch_ends(&result["policy"], views::merged_watch_deadlines(watches));
     // The views are bounded separately so they cannot crowd out policy inputs.
     result.get_mut("views").ok_or(POLICY_INVALID)?["publication_settings"] = json!({
         "structured_output": structured,
-        "watch_ends": views::merged_watch_deadlines(watches),
+        "watch_ends": ends,
     });
     Ok(result)
+}
+
+// Compose first. A managed rule can remove an override whose home
+// deadline would otherwise survive in the signed sidecar. Missing input
+// expires all Watch scopes, unlike a verified Watch with no time limit.
+fn signed_watch_ends(policy: &Value, deadlines: Option<Value>) -> Value {
+    let mut harnesses = Map::new();
+    if let Some(postures) = policy["harness_postures"].as_object() {
+        for (name, posture) in postures {
+            if posture != "watch" {
+                continue;
+            }
+            match &deadlines {
+                None => {
+                    harnesses.insert(name.clone(), json!(0));
+                }
+                Some(ends) => {
+                    if let Some(end) = ends["harnesses"].get(name) {
+                        harnesses.insert(name.clone(), end.clone());
+                    }
+                }
+            }
+        }
+    }
+    let machine = deadlines.map_or(json!(0), |ends| ends["protection_posture"].clone());
+    json!({"protection_posture": machine, "harnesses": harnesses})
 }
 
 #[cfg(test)]
@@ -147,6 +174,20 @@ mod tests {
     use super::*;
     use crate::managed_policy_load::MachineSystem;
     use crate::package_authority_config::{HOME_CONFIG_FILENAME, WORKSPACE_CONFIG_FILENAMES};
+
+    #[test]
+    fn signed_ends_follow_composed_postures_and_expire_unknown_inputs() {
+        let policy = json!({"harness_postures": {"pi":"watch","cursor":"protected","omp":"watch"}});
+        let input = json!({"protection_posture":null,"harnesses":{"pi":150,"cursor":350}});
+        assert_eq!(
+            signed_watch_ends(&policy, Some(input)),
+            json!({"protection_posture":null,"harnesses":{"pi":150}})
+        );
+        assert_eq!(
+            signed_watch_ends(&policy, None),
+            json!({"protection_posture":0,"harnesses":{"pi":0,"omp":0}})
+        );
+    }
 
     #[test]
     fn publication_combines_workspace_policy_with_home_watch_deadlines() {

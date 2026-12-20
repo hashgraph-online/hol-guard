@@ -80,6 +80,8 @@ The Rust review planner selects the replacement mode when admission rejects a st
 
 For older residents that report only overlay readiness, Rust translates the request-bound observation into the current ACK reuse conditions. An explicit malformed plan or a translation that misses the original probe deadline cannot establish reuse.
 
+Bind signed Watch deadlines to the final composed postures. Discard deadlines for harnesses outside Watch and preserve the prohibition on workspace posture overrides. Unknown inputs expire Watch immediately, while a verified override with auto-revert disabled remains unbounded.
+
 Read persisted hook bindings and posture overrides through Rust. When the selected runtime lacks the ACK reader, use the manifest-verified bundled reader with the same deadline and leave resident selection intact. A missing reader or unverifiable ACK cannot establish a binding.
 
 Use the same Rust retirement rule and sidecar writer for current and earlier publishers. If a posture or its Watch deadline changes, renew beyond the old sidecar generation before committing the new sidecar. Resolve the writer and confirm any required retirement plan before requesting an ACK. Require the selected or verified bundled writer to authenticate the retained ACK and confirm the resident identity under the commit lock. A read-only probe can reconcile a lost consumer reply but cannot authorize publication. Rust must read workspace files and compose Watch deadlines and managed output settings even when an older store supplies observations. A failed writer leaves the publisher unacknowledged.

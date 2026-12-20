@@ -102,6 +102,7 @@ def test_a_key_the_context_mints_reaches_the_first_binding(tmp_path: Path, monke
             bindings.append(kwargs["direct_lane"])
         raise NativePolicySnapshotError("captured")
 
+    publisher._compiled_watch_ends = (None, {})
     monkeypatch.setattr(publisher, "_publication_context", context)
     monkeypatch.setattr(publisher_api, "_publish_snapshot_v3", publish)
     try:
