@@ -285,13 +285,16 @@ fn matches_list_safely(
 /// Whether `pattern` can match a key or certificate name such as `server.pem`.
 /// A fixed suffix that is not one of those extensions cannot.
 fn pattern_may_name_key_file(pattern: &str) -> bool {
-    let prefix: String = pattern
-        .chars()
-        .take_while(|character| !matches!(character, '*' | '?'))
-        .collect();
+    // The literal tail is guaranteed for every match. Only allow it past
+    // this screen when that tail rules out every protected extension.
+    let tail = pattern
+        .rsplit(['*', '?'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     super::search::SECRET_EXTENSIONS.iter().any(|extension| {
-        let candidate = format!("{prefix}key.{extension}");
-        super::safe_reads::wildcard_may_match(pattern, &candidate)
+        let suffix = format!(".{extension}");
+        tail.ends_with(&suffix) || suffix.ends_with(&tail)
     })
 }
 

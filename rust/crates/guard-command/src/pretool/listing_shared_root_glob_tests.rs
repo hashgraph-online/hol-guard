@@ -205,3 +205,19 @@ fn the_fixed_end_screen_refuses_only_names_the_full_match_refuses() {
         }
     }
 }
+
+#[test]
+fn a_pattern_must_rule_out_protected_suffixes() {
+    let cases = [
+        ("artifact-*-preview.pem", true),
+        ("artifact-*-preview.PEM", true),
+        ("artifact-*.p?m", true),
+        ("artifact-*", true),
+        ("artifact-*.log", false),
+        ("artifact-*.sh", false),
+        ("artifact-?-run", false),
+    ];
+    for (pattern, expected) in cases {
+        assert_eq!(super::pattern_may_name_key_file(pattern), expected);
+    }
+}
