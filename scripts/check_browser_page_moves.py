@@ -198,8 +198,8 @@ class Reviews:
             or "empty"
         )
 
-    def approve(self, review: dict[str, object]) -> None:
-        self._run("approve", str(review["request_id"]))
+    def approve(self, review: dict[str, object]) -> dict[str, object]:
+        return self._run("approve", str(review["request_id"]))
 
     def approve_named(self, text: str) -> bool:
         """Approve the review a stopped call's answer names, if it names one."""
@@ -209,6 +209,16 @@ class Reviews:
             return False
         self._run("approve", found.group(1))
         return True
+
+
+_REVIEW_FACT_KEYS = re.compile(r"source|action|reason|reuse|status|scope|artifact|harness|server|tool")
+
+
+def _review_facts(review: dict[str, object]) -> str:
+    """The fields of a review that say why it was raised, each cut short, for a report."""
+
+    facts = {key: str(value)[:60] for key, value in review.items() if _REVIEW_FACT_KEYS.search(key)}
+    return f"{facts} keys={sorted(review)}"[:900]
 
 
 # A stopped call's answer names the review it queued: "(request <id>)" and a link to it.
@@ -297,9 +307,11 @@ class Browser:
             if not reviews:
                 held = self.reviews.summary()
                 raise RuntimeError(f"{tool} was stopped with no review to approve: {text[:300]} (queue: {held})")
-            seen.append(f"{text[:160]!r} -> approved {[str(r.get('reason', ''))[:80] for r in reviews]}")
+            seen.append(f"{text[:120]!r} -> approved {[_review_facts(r) for r in reviews]}")
             for review in reviews:
-                self.reviews.approve(review)
+                answered = self.reviews.approve(review)
+                if isinstance(answered, dict):
+                    seen.append(f"approve said {str({k: answered[k] for k in sorted(answered)[:12]})[:400]}")
         queue = f"queue: {self.reviews.summary()}; tools relisted {self.relisted}"
         raise RuntimeError(f"{tool} kept asking: {' | '.join(seen)} ({queue})")
 
