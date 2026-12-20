@@ -67,6 +67,10 @@ fn evaluated(text: &str, name: &str, word: &str) -> Option<String> {
             single = true;
         } else if character == '"' {
             double = !double;
+        } else if double && quoted_substitution(rest) {
+            // A substitution inside double quotes starts its own quoting,
+            // which this walk does not follow.
+            return None;
         } else if character == '\\' {
             let escaped = rest[1..].chars().next().map_or(0, char::len_utf8);
             out.push_str(&rest[..1 + escaped]);
@@ -87,6 +91,11 @@ fn evaluated(text: &str, name: &str, word: &str) -> Option<String> {
                 if !(value.is_empty() || (safe_value(&value) && plain_result(&value))) {
                     return None;
                 }
+                // Written bare before `<` or `>`, digits become the
+                // redirection's descriptor instead of an argument.
+                if !double && inner[end + 1..].starts_with(['<', '>']) {
+                    return None;
+                }
                 out.push_str(&value);
                 index += opening.len() + end + 1;
                 continue;
@@ -96,6 +105,21 @@ fn evaluated(text: &str, name: &str, word: &str) -> Option<String> {
         index += character.len_utf8();
     }
     Some(out)
+}
+
+/// Whether `rest` opens a `$(…)` or `` `…` `` with a quote before its
+/// first close.
+fn quoted_substitution(rest: &str) -> bool {
+    let (body, close) = if let Some(body) = rest.strip_prefix("$(") {
+        (body, ')')
+    } else if let Some(body) = rest.strip_prefix('`') {
+        (body, '`')
+    } else {
+        return false;
+    };
+    body.chars()
+        .take_while(|&c| c != close)
+        .any(|c| matches!(c, '\'' | '"' | '\\'))
 }
 
 /// A written-out value no shell reads as more than its text: no tilde, no
@@ -135,7 +159,8 @@ fn value(operation: &str, word: &str) -> Option<String> {
     }
     if let Some(replacement) = operation.strip_prefix("//") {
         let (from, to) = replacement.split_once('/')?;
-        if from.is_empty() {
+        // zsh reads a leading `#` or `%` as an anchor in this form too.
+        if from.is_empty() || from.starts_with(['#', '%']) {
             return None;
         }
         return Some(word.replace(literal(from)?, literal(to)?));
@@ -198,29 +223,7 @@ fn trim_suffix<'a>(word: &'a str, pattern_text: &str, longest: bool) -> Option<&
 fn matches(pattern: &str, text: &str) -> bool {
     let pattern: Vec<char> = pattern.chars().collect();
     let text: Vec<char> = text.chars().collect();
-    let (mut p, mut t) = (0, 0);
-    let mut star: Option<(usize, usize)> = None;
-    while t < text.len() {
-        match pattern.get(p) {
-            Some('*') => {
-                star = Some((p, t));
-                p += 1;
-            }
-            Some(&c) if c == '?' || c == text[t] => {
-                p += 1;
-                t += 1;
-            }
-            _ => match star {
-                Some((star_p, star_t)) => {
-                    p = star_p + 1;
-                    t = star_t + 1;
-                    star = Some((star_p, star_t + 1));
-                }
-                None => return false,
-            },
-        }
-    }
-    pattern[p..].iter().all(|c| *c == '*')
+    super::super::generic::chain_literals::expand::matches(&text, &pattern)
 }
 
 #[cfg(test)]

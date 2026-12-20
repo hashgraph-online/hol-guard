@@ -91,6 +91,16 @@ fn an_expansion_this_does_not_evaluate_keeps_its_review() {
         (" echo ${f/a/=}; done", "abcd"),
         (" cat <<EOF\n${f#a}\nEOF\n done", "abcd"),
         (" echo ${f#a} $((1+2)); done", "abcd"),
+        // zsh anchors a leading `%` or `#` in the replace-all form.
+        (" cat ${f//%cfg.txt/x}; done", "cfg.txt"),
+        (" cat ${f//#cfg/x}; done", "cfg.txt"),
+        // Bare before a redirection, digits would turn into a descriptor.
+        (" echo ok | cat ${f:+2}>&1; done", "2"),
+        (" echo ${f:-x}>out.txt; done", "2"),
+        (" cat 2${f:+}<in.txt; done", "2"),
+        // A substitution inside double quotes quotes on its own.
+        (" echo \"$(cat '${f:+README.md}')\"; done", "x"),
+        (" echo \"`cat '${f:+README.md}'`\"; done", "x"),
     ] {
         assert_eq!(bodies(rest, &[word]), None, "{rest}");
     }
@@ -102,4 +112,13 @@ fn an_expansion_this_does_not_evaluate_keeps_its_review() {
 fn a_value_that_would_expand_when_written_out_keeps_its_review() {
     assert_eq!(bodies(" echo ${f#HEAD}; done", &["HEAD~1"]), None);
     assert_eq!(bodies(" echo ${f#a}; done", &["a=ls"]), None);
+}
+
+/// A quoted value before a redirection stays one argument, as written.
+#[test]
+fn a_quoted_value_before_a_redirection_is_written_out() {
+    assert_eq!(
+        one(" echo \"${f:-x}\">out.txt; done", "2").as_deref(),
+        Some(" echo \"2\">out.txt; done")
+    );
 }
