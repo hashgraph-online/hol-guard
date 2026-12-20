@@ -480,7 +480,7 @@ def run(python: Path) -> dict[str, object]:
             guard_config=REVIEW,
             server="playwright",
             # Diagnostic: Playwright's own account of each action and protocol message.
-            server_env={"DEBUG": "pw:api"},
+            server_env={"DEBUG": "pw:api,pw:protocol"},
         ) as (
             session,
             stderr,
@@ -508,8 +508,8 @@ def run(python: Path) -> dict[str, object]:
         log = [
             line[:300]
             for line in stderr.read_text(encoding="utf-8", errors="replace").splitlines()
-            if "pw:api" in line or "hol-guard" in line
-        ][-400:]
+            if "pw:" in line or "hol-guard" in line
+        ][-700:]
     return {"moves": moves, "notices": said, "behind_relay": any(RELAY_ON in line for line in said), "log": log}
 
 
