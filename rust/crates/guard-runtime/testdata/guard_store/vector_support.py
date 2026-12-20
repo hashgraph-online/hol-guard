@@ -5,8 +5,10 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from codex_plugin_scanner.guard.runtime.command_shadow_evaluation import CommandShadowObservation
+if TYPE_CHECKING:
+    from scripts.ci.command_shadow_oracle import CommandShadowObservation
 
 
 def rows(path: Path, sql: str, params: tuple = ()) -> list[dict[str, object]]:

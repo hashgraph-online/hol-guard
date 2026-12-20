@@ -30,6 +30,7 @@ from pathlib import Path
 # else, so a `HOL_GUARD_NATIVE_BINARY` left in the environment is read by
 # nothing here and needs no clearing.
 os.environ["HOL_GUARD_NATIVE"] = "auto"
+sys.path.insert(0, str(Path(__file__).resolve().parents[5]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 try:
@@ -39,14 +40,13 @@ try:
 except ImportError:
     sys.exit("refusing to record: the original Python rollup implementation is gone")
 
-from command_activity_scenarios import SCENARIOS
-from vector_support import dump, schema_sql, shadow_wire, tracked_tables
-
 from codex_plugin_scanner.guard.runtime.command_activity_contract import CommandActivity
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_command_activity_maintenance import (
     CommandActivityMaintenanceResult,
 )
+from command_activity_scenarios import SCENARIOS
+from vector_support import dump, schema_sql, shadow_wire, tracked_tables
 
 ACTIVITY_COLUMNS = [
     "activity_id",
