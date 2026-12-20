@@ -276,46 +276,6 @@ def with_suppressed_unlink(path: Path) -> None:
         logger.debug("Could not remove per-harness posture sidecar", exc_info=True)
 
 
-def read_harness_postures_sidecar(
-    store: object,
-    *,
-    generation: int,
-    policy_digest: str,
-) -> dict[str, str]:
-    """Return overrides only when authenticated and bound to this exact ACK."""
-
-    guard_home = getattr(store, "guard_home", None)
-    if guard_home is None:
-        return {}
-    verifier_key = _verifier_key_for_store(store)
-    if verifier_key is None:
-        return {}
-    document = _read_sidecar_document(guard_home)
-    if document is None:
-        return {}
-    raw_postures = document.get("harness_postures")
-    postures = valid_harness_postures(raw_postures)
-    harness_ends = document.get("harness_watch_ends_at_us")
-    posture_end = document.get("watch_ends_at_us")
-    mac = document.get("mac")
-    if (
-        document.get("generation") != generation
-        or document.get("policy_digest") != policy_digest
-        or not postures
-        or not isinstance(raw_postures, dict)
-        or len(postures) != len(raw_postures)
-        or not isinstance(harness_ends, dict)
-        or not all(isinstance(key, str) and type(at) is int for key, at in harness_ends.items())
-        or not (posture_end is None or type(posture_end) is int)
-        or not isinstance(mac, str)
-    ):
-        return {}
-    fields = _sidecar_fields(generation, policy_digest, postures, (posture_end, harness_ends))
-    if not hmac.compare_digest(mac, _sidecar_mac(verifier_key, fields)):
-        return {}
-    return postures
-
-
 def binding_with_harness_postures(binding: dict[str, object], postures: Mapping[str, str]) -> dict[str, object]:
     verified = valid_harness_postures(postures)
     if verified:

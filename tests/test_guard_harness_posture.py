@@ -29,7 +29,6 @@ from codex_plugin_scanner.guard.harness_posture import (
 from codex_plugin_scanner.guard.mdm.contracts import ManagedPolicy, ManagedPolicyState
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.native_policy_snapshot_harness_postures import (
-    read_harness_postures_sidecar,
     sidecar_generation_to_retire,
     signed_watch_ends,
     write_harness_postures_sidecar,
@@ -227,20 +226,16 @@ def test_settings_set_protection_payload_for_harness_and_inherit() -> None:
     assert protection_settings_payload("watch", harness=None, inherit=False)["protection_posture"] == "watch"
 
 
-def test_sidecar_is_bound_to_generation_and_digest_and_authenticated(tmp_path: Path) -> None:
+def test_sidecar_writer_signs_the_generation_and_digest(tmp_path: Path) -> None:
     store = GuardStore(tmp_path / "guard-home")
     store._policy_integrity_secret_material(create=True)
     digest = "d" * 64
     write_harness_postures_sidecar(store, generation=3, policy_digest=digest, postures={"codex": "watch"})
-    assert read_harness_postures_sidecar(store, generation=3, policy_digest=digest) == {"codex": "watch"}
-    assert read_harness_postures_sidecar(store, generation=4, policy_digest=digest) == {}
-    assert read_harness_postures_sidecar(store, generation=3, policy_digest="e" * 64) == {}
-
     sidecar = tmp_path / "guard-home" / "native-runtime" / "harness-postures-v1.json"
     document = json.loads(sidecar.read_text(encoding="utf-8"))
-    document["harness_postures"] = {"codex": "watch", "claude-code": "watch"}
-    sidecar.write_text(json.dumps(document), encoding="utf-8")
-    assert read_harness_postures_sidecar(store, generation=3, policy_digest=digest) == {}
+    assert document["generation"] == 3
+    assert document["policy_digest"] == digest
+    assert document["harness_postures"] == {"codex": "watch"}
 
 
 def test_sidecar_without_postures_signs_an_empty_override_map(tmp_path: Path) -> None:
@@ -251,8 +246,6 @@ def test_sidecar_without_postures_signs_an_empty_override_map(tmp_path: Path) ->
     digest = "d" * 64
     write_harness_postures_sidecar(store, generation=1, policy_digest=digest, postures={"codex": "watch"})
     assert write_harness_postures_sidecar(store, generation=2, policy_digest=digest, postures={}) == {}
-    assert read_harness_postures_sidecar(store, generation=1, policy_digest=digest) == {}
-    assert read_harness_postures_sidecar(store, generation=2, policy_digest=digest) == {}
 
     document = json.loads(
         (tmp_path / "guard-home" / "native-runtime" / "harness-postures-v1.json").read_text(encoding="utf-8")
@@ -299,12 +292,7 @@ def test_sidecar_signs_when_each_watch_ends(tmp_path: Path) -> None:
     # Only a Watch override keeps a deadline.
     assert document["harness_watch_ends_at_us"] == {"codex": 1_700_000_000_000_000}
     assert document["watch_ends_at_us"] is None
-    assert read_harness_postures_sidecar(store, generation=3, policy_digest=digest) == postures
-
-    # A moved deadline breaks the MAC.
-    document["harness_watch_ends_at_us"] = {"codex": 1_800_000_000_000_000}
-    sidecar.write_text(json.dumps(document), encoding="utf-8")
-    assert read_harness_postures_sidecar(store, generation=3, policy_digest=digest) == {}
+    assert document["harness_postures"] == postures
 
     # Deadlines that could not be resolved sign every Watch as already over.
     write_harness_postures_sidecar(store, generation=4, policy_digest=digest, postures=postures)
@@ -377,7 +365,7 @@ def test_failed_sidecar_write_binds_no_overrides(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(sidecar_module, "_write_private_file", _fail)
     assert write_harness_postures_sidecar(store, generation=2, policy_digest=digest, postures={"codex": "watch"}) == {}
-    assert read_harness_postures_sidecar(store, generation=2, policy_digest=digest) == {}
+    assert not (store.guard_home / "native-runtime" / "harness-postures-v1.json").exists()
 
 
 def test_an_unoverridden_harness_does_not_ask_the_runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

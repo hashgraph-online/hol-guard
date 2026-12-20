@@ -11,7 +11,6 @@ import codex_plugin_scanner.guard.native_policy_snapshot_publication as publicat
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard.config import load_guard_config, update_guard_settings
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
-from codex_plugin_scanner.guard.native_policy_snapshot_harness_postures import read_harness_postures_sidecar
 from codex_plugin_scanner.guard.store import GuardStore
 
 from .native_policy_snapshot_test_fixtures import _ack, _DeterministicClock, _status
@@ -139,9 +138,11 @@ def test_a_posture_only_change_publishes_a_new_generation(tmp_path: Path, monkey
         publisher._publish_once()
         first = publisher.current_snapshot()
         assert first is not None, publisher._last_error
-        bound = {"generation": first["generation"], "policy_digest": first["policy_digest"]}
-        assert read_harness_postures_sidecar(store, **bound) == {"codex": "watch"}
-        sidecar = json.loads((guard_home / "native-runtime" / "harness-postures-v1.json").read_text(encoding="utf-8"))
+        sidecar_path = guard_home / "native-runtime" / "harness-postures-v1.json"
+        sidecar = json.loads(sidecar_path.read_text(encoding="utf-8"))
+        assert sidecar["generation"] == first["generation"]
+        assert sidecar["policy_digest"] == first["policy_digest"]
+        assert sidecar["harness_postures"] == {"codex": "watch"}
         assert type(sidecar["harness_watch_ends_at_us"]["codex"]) is int
 
         update_guard_settings(guard_home, {"harness_postures": {"codex": None}})
@@ -151,9 +152,6 @@ def test_a_posture_only_change_publishes_a_new_generation(tmp_path: Path, monkey
         second = publisher.current_snapshot()
         assert second is not None
         assert second["generation"] > first["generation"]
-        assert (
-            read_harness_postures_sidecar(store, generation=second["generation"], policy_digest=second["policy_digest"])
-            == {}
-        )
+        assert json.loads(sidecar_path.read_text(encoding="utf-8")) == sidecar
     finally:
         publisher.close()
