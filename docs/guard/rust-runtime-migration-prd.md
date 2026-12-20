@@ -62,6 +62,8 @@ Keep outage rendering read-only across runtime versions. Deliver activity throug
 
 Earlier readiness protocols must share the Rust workspace driver when the installed runtime provides it. The library sends current publisher observations and returns readiness facts in the caller's protocol. The driver confirms current workspace coverage before returning a binding and continues within the original deadline if the publisher withdraws an ACK while preparing its reply. If the driver reply is lost, the library can only reuse independently verified coverage within that same deadline.
 
+The Rust review planner selects the replacement mode when admission rejects a stale binding. A verified bundled planner can supply the mode for an earlier resident within the original review deadline. The worker refreshes only when it receives an explicit, recognized mode.
+
 For older residents that report only overlay readiness, Rust translates the request-bound observation into the current ACK reuse conditions. An explicit malformed plan or a translation that misses the original probe deadline cannot establish reuse.
 
 Read persisted hook bindings and posture overrides through Rust. When the selected runtime lacks the ACK reader, use the manifest-verified bundled reader with the same deadline and leave resident selection intact. A missing reader or unverifiable ACK cannot establish a binding.

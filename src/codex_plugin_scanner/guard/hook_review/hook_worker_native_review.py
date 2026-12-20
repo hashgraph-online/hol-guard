@@ -60,13 +60,10 @@ class NativePolicyBindingRefreshError(RuntimeError):
         self.recording_only = recording_only is True
 
 
-def _refresh_binding_mode(decision: Mapping[str, object] | None, failure_code: str) -> str | None:
+def _refresh_binding_mode(decision: Mapping[str, object] | None) -> str | None:
     if decision is None or decision.get("decision") != "refresh":
         return None
-    if "replacement_mode" not in decision:
-        # An older resident can still ask to refresh without a mode field.
-        return "any_acknowledged" if failure_code == SNAPSHOT_NOT_CURRENT_ERROR else "enforce"
-    mode = decision["replacement_mode"]
+    mode = decision.get("replacement_mode")
     return mode if isinstance(mode, str) and mode in ("any_acknowledged", "enforce") else None
 
 
@@ -121,7 +118,7 @@ def superseded_post_tool_snapshot(
             generation=generation,
             deadline=deadline,
         )
-        replacement_mode = _refresh_binding_mode(decision, SNAPSHOT_NOT_CURRENT_ERROR)
+        replacement_mode = _refresh_binding_mode(decision)
         if replacement_mode is None:
             return None
         if time.monotonic() >= deadline:
@@ -257,7 +254,7 @@ def review_native_edge(
                     generation=error.generation,
                     deadline=deadline,
                 )
-                replacement_mode = _refresh_binding_mode(decision, error.code)
+                replacement_mode = _refresh_binding_mode(decision)
                 if replacement_mode is not None and deadline is not None:
                     publisher = getattr(worker, "policy_snapshot_publisher", None)
                     request_refresh = getattr(publisher, "request_control_binding_refresh", None)

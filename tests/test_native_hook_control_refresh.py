@@ -100,7 +100,7 @@ def test_refresh_decision_uses_snapshot_loaded_by_attempt(
         ]
     )
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
-    decisions = Mock(return_value={"decision": "refresh", "generation": 2})
+    decisions = Mock(return_value={"decision": "refresh", "generation": 2, "replacement_mode": "enforce"})
     monkeypatch.setattr(review, "native_review_retry_decision", decisions)
     deadline = time.monotonic() + 2
     response = worker._review_native_edge(
@@ -142,7 +142,7 @@ def test_expired_refresh_decision_does_not_withdraw_acknowledged_snapshot(
 
     def late_decision(**_kwargs: object) -> dict[str, object]:
         clock.now = 11.0
-        return {"decision": "refresh", "generation": 2}
+        return {"decision": "refresh", "generation": 2, "replacement_mode": "enforce"}
 
     monkeypatch.setattr(review, "native_review_retry_decision", late_decision)
     monkeypatch.setattr(review.time, "monotonic", clock.monotonic)

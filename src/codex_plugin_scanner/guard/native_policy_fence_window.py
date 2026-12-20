@@ -81,7 +81,11 @@ def _fence_request(
     except (OSError, RuntimeError, TypeError, ValueError):
         reply = None
     result = _bound_fence_result(reply, request_id)
-    if result is not None:
+    decision = result.get("decision") if result is not None else None
+    legacy_refresh = (
+        isinstance(decision, dict) and decision.get("decision") == "refresh" and "replacement_mode" not in decision
+    )
+    if result is not None and not legacy_refresh:
         return result
     if (
         deadline is not None
@@ -90,7 +94,8 @@ def _fence_request(
     ):
         # Limit this read-only planner to one short call. The hook still
         # needs time to acquire a binding and render under its own deadline.
-        # Fence waits use the resident, which registers the resulting attempt.
+        # An earlier resident may omit the mode. Only a Rust plan can supply it.
+        # Fence waits still use the resident, which registers the resulting attempt.
         fallback = _standalone_refresh(request, deadline)
         if fallback is not None and fallback.get("schema") == _RESULT_SCHEMA:
             return _bound_fence_result(fallback, request_id)
@@ -113,6 +118,7 @@ def _standalone_refresh(request: Mapping[str, object], hook_deadline: float) -> 
                 lambda: {**request, "remaining_ms": _remaining_ms(hook_deadline, time.monotonic())},
                 deadline=deadline,
                 output_limit=4096,
+                allow_bundled_helper=True,
             )
         except (OSError, RuntimeError, TypeError, ValueError):
             pass
