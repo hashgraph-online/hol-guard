@@ -10,7 +10,7 @@ from .contributor_review import build_contributor_review, contributor_review_lin
 from .dependency_declarations import dependency_source_counts
 from .guard_coverage_bridge import (
     build_guard_coverage_bridge,
-    guard_coverage_markdown_lines,
+    build_guard_coverage_presentation,
 )
 from .host_formats import host_format_lines
 from .markdown_support import escape_markdown_text
@@ -445,9 +445,9 @@ def format_markdown(result: ScanResult) -> str:
             f"{escape_markdown_text(integration.message)}"
         )
 
-    guard_coverage = build_guard_coverage_bridge(result)
+    guard_coverage = build_guard_coverage_presentation(result)
     if guard_coverage is not None:
-        lines += ["", *guard_coverage_markdown_lines(guard_coverage)]
+        lines += ["", *guard_coverage.markdown]
 
     lines.extend(contributor_review_lines(result.findings))
     return "\n".join(lines)

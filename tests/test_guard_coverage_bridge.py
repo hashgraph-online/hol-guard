@@ -210,3 +210,72 @@ def test_package_component_names_are_not_serialized_into_public_json() -> None:
     package_payload = build_json_payload(result)["packages"][0]
 
     assert "components" not in package_payload
+
+
+def test_full_coverage_report_falls_back_only_before_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner import guard_coverage_bridge as coverage
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    result = SimpleNamespace(
+        ecosystems=("mcp",), packages=(SimpleNamespace(ecosystem="mcp", components=("mcp_files",)),)
+    )
+    expected = coverage._build_guard_coverage_bridge_compat(result)
+    assert expected is not None
+    markdown = coverage.guard_coverage_markdown_lines(expected)
+    text = coverage.guard_coverage_text_lines(expected)
+
+    def unselected(*_args, **_kwargs):
+        return None
+
+    def selected(feature, command, request, **kwargs):
+        assert feature == "native-scanner-guard-coverage-report-v2"
+        assert command == "scanner-guard-coverage-report"
+        assert kwargs["bounded_input"] and "allow_bundled_helper" not in kwargs
+        assert request() == {"schema": coverage._REPORT_SCHEMA, "harnesses": [], "detected": 1, "hostless": True}
+        return {"schema": coverage._REPORT_SCHEMA, "report": {"bridge": expected, "markdown": markdown, "text": text}}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", unselected)
+    assert coverage.build_guard_coverage_presentation(result) == (expected, markdown, text)
+    monkeypatch.setattr(runtime_request, "runtime_answer", selected)
+    assert coverage.build_guard_coverage_presentation(result) == (expected, markdown, text)
+
+    def rejected(_feature, _command, request, **_kwargs):
+        assert request() is not None
+        return {"schema": coverage._REPORT_SCHEMA, "report": {"bridge": expected}}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", rejected)
+    assert coverage.build_guard_coverage_presentation(result) is None
+
+
+def test_installed_native_coverage_report_matches_compatibility_forms(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner import guard_coverage_bridge as coverage
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    if not runtime_offers(coverage._REPORT_FEATURE):
+        pytest.skip("packaged coverage report helper unavailable")
+    monkeypatch.setattr(coverage, "_project_coverage", coverage._legacy_projection)
+    expected_fn = coverage._build_guard_coverage_bridge_compat
+    for ecosystems, packages in [
+        (("mcp",), (("mcp", ("mcp_files",)),)),
+        (("codex", "claude"), (("claude", ("mcp_files",)), ("codex", ("skills", "hooks")))),
+        (("codex",), (("unknown", ("hooks",)),)),
+        ((), ()),
+    ]:
+        result = SimpleNamespace(
+            ecosystems=ecosystems,
+            packages=tuple(SimpleNamespace(ecosystem=name, components=components) for name, components in packages),
+        )
+        expected = expected_fn(result)
+        actual = coverage.build_guard_coverage_presentation(result)
+        if expected is None:
+            assert actual is None
+        else:
+            assert actual == (
+                expected,
+                coverage.guard_coverage_markdown_lines(expected),
+                coverage.guard_coverage_text_lines(expected),
+            )

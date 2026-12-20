@@ -8,8 +8,10 @@ import sys
 import tempfile
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from codex_plugin_scanner import guard_coverage_bridge as coverage
 from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 from codex_plugin_scanner.models import ScanOptions, ScanResult
 
@@ -22,11 +24,39 @@ def _stable(result: ScanResult) -> ScanResult:
     return replace(result, timestamp="", trust_report=replace(trust, computed_at="") if trust else None)
 
 
+def _check_coverage_report() -> None:
+    """Require real standalone v2 output on the packaged current runtime."""
+    assert runtime_offers("native-scanner-guard-coverage-report-v2")
+    result = SimpleNamespace(
+        ecosystems=("codex", "claude", "mcp"),
+        packages=(
+            SimpleNamespace(ecosystem="claude", components=("mcp_files",)),
+            SimpleNamespace(ecosystem="codex", components=("skills", "hooks")),
+            SimpleNamespace(ecosystem="mcp", components=("mcp_servers",)),
+        ),
+    )
+    with patch.object(coverage, "_project_coverage", coverage._legacy_projection):
+        bridge = coverage._build_guard_coverage_bridge_compat(result)
+    assert bridge is not None
+    expected = (
+        bridge,
+        coverage.guard_coverage_markdown_lines(bridge),
+        coverage.guard_coverage_text_lines(bridge),
+    )
+    with patch.object(
+        coverage,
+        "_build_guard_coverage_bridge_compat",
+        side_effect=AssertionError("legacy coverage report used"),
+    ):
+        assert coverage.build_guard_coverage_presentation(result) == expected
+
+
 def main() -> None:
     assert sys.flags.isolated and sys.prefix != sys.base_prefix
     assert "HOL_GUARD_NATIVE_BINARY" not in os.environ
     assert Path(manifest_native.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
     assert runtime_offers("native-scanner-manifest-validation-v1")
+    _check_coverage_report()
     options = ScanOptions(ecosystem="codex", cisco_skill_scan="off", cisco_mcp_scan="off")
     observed = manifest_native.native_manifest_checks
     with tempfile.TemporaryDirectory(prefix="installed-scanner-manifest-") as directory:
