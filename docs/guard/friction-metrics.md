@@ -46,6 +46,19 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
   proxy for the common clients, so a client here is one that bypassed those settings. Clients come
   from a fixed list (`curl`, `git`, `node`, `python` and other common tools); every other program
   is `other`, so the report never names the user's own programs.
+- **Stage timings** (`containedRuns.stageTimings`): each contained run records how long the steps
+  around its command took, one row per stage in the order a run reaches them. The report gives, per
+  stage, the finished runs that timed it, the intervals timed, and the p50 and p95 of a run's total
+  for that stage in microseconds. The stages are `decision` (the sink's ask of the user's rules),
+  `profile_preparation` (the plan, the compiled profile or mount list, the scratch directory, the
+  change journal and the broker session), `protected_name_search` (the search for protected files
+  that have a second name), `root_and_grant_checks`, `cache_seeding` (linking the shared tool caches
+  into the box), `spawn` (building the child and starting it), `sink_receipt` (the second receipt
+  taken after planning) and `teardown` (the copy back, the box marks and the scratch removal). Stages
+  are exclusive: a stage nested inside another is taken out of the outer one, so a run's stages never
+  add up to more than its wall time. Counts and durations only; a record holds no command, path or
+  payload. A run recorded before stages were timed, or one that never reported an exit, counts for
+  none. Measurement only: no stage changes a decision.
 - **Ask families:** unproven command, package policy, secret-name screen, file tool review,
   persistence, Git context, sandbox cannot run, unreviewed MCP tool, other. Families are matched on
   Guard's own review summary text, so they are good for proportions, not exact counts.
