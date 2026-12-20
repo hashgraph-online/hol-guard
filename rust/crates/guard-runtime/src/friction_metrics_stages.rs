@@ -39,7 +39,8 @@ pub(in crate::friction_metrics_cli) fn summaries(
     let mut statement = connection.prepare(
         "select json_extract(payload_json, '$.stages')
          from guard_events
-         where event_name = 'contained_run_finished' and occurred_at >= ?1 and occurred_at < ?2",
+         where event_name = 'contained_run_finished' and occurred_at >= ?1 and occurred_at < ?2
+           and json_type(payload_json, '$.stages') = 'object'",
     )?;
     let mut totals: Vec<Vec<u64>> = vec![Vec::new(); STAGES.len()];
     let mut intervals = vec![0u64; STAGES.len()];

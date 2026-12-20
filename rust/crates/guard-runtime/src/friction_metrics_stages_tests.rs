@@ -117,11 +117,22 @@ fn a_run_with_malformed_or_unknown_stages_is_left_out() {
         json!({"spawn": {"count": 1, "micros": 5, "path": "x"}}),
         json!({"spawn": "slow"}),
         json!("spawn"),
+        json!(7),
+        json!(true),
+        json!(false),
     ] {
         run(&connection, json!({"stages": stages}), INSIDE);
     }
     let summaries = summaries(&connection, SINCE, UNTIL).unwrap();
     assert!(summaries.iter().all(|summary| summary.runs == 0));
+    run(
+        &connection,
+        json!({"stages": {"spawn": {"count": 2, "micros": 150}}}),
+        INSIDE,
+    );
+    let mixed = super::summaries(&connection, SINCE, UNTIL).unwrap();
+    let spawn = stage(&mixed, "spawn");
+    assert_eq!((spawn.runs, spawn.intervals, spawn.p50_us), (1, 2, Some(150)));
 }
 
 #[test]
