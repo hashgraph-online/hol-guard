@@ -33,7 +33,6 @@ from .native_policy_snapshot_windows_key import provision_native_policy_verifier
 from .native_policy_snapshot_workspace_readiness import NativePolicySnapshotWorkspaceReadinessMixin
 
 if TYPE_CHECKING:
-    from .native_runtime_values import NativeRuntimeStatus
     from .store import GuardStore
 
 
@@ -491,22 +490,6 @@ class NativePolicySnapshotPublisher(
             status = self._last_runtime_status
             identity = getattr(status, "identity", None)
             if identity is None or self._snapshot.get("runtime_identity") != getattr(identity, "sha256", None):
-                return None
-            return status
-
-    def workspace_planner_runtime_status(self) -> NativeRuntimeStatus | None:
-        """Read the verified runtime for pure planning while publication is pending."""
-
-        with self._condition:
-            status: NativeRuntimeStatus | None = self._last_runtime_status
-            if (
-                self._closed
-                or status is None
-                or not getattr(status, "available", False)
-                or not getattr(status, "compatible", False)
-                or getattr(status, "identity", None) is None
-                or getattr(status, "capabilities", None) is None
-            ):
                 return None
             return status
 
