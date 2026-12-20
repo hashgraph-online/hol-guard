@@ -182,6 +182,10 @@ def write_plain_project(plain: Path) -> None:
     # Negative control for the same directory: a registry file keeps its
     # review wherever it sits, because that is where a publish token lands.
     _write_text(plain / ".npmrc", "registry=https://registry.npmjs.org/\n")
+    # Notes kept one folder down. A pattern such as `*/summary.md` only
+    # descends through a folder, so the hidden files above never join it.
+    _write_text(plain / "notes" / "summary.md", "# Summary\nPlain notes.\n")
+    _write_text(plain / "notes" / "week-2.md", "# Week 2\nPlain notes.\n")
 
 
 def _write_text(path: Path, text: str) -> None:
