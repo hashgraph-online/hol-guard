@@ -134,3 +134,76 @@ fn a_timed_out_inner_check_settles_on_top_of_the_floor() {
     assert!(!failure(&mut clean));
     assert_eq!(clean.evaluation_error, None);
 }
+
+#[test]
+fn a_heredoc_leaves_the_command_around_it() {
+    use super::super::heredoc::without_heredoc_bodies;
+    for (text, expected) in [
+        (
+            "ssh deploy@web-1 'bash -s' <<'REMOTE'\nuptime\nREMOTE",
+            "ssh deploy@web-1 'bash -s'",
+        ),
+        ("cat <<'E' | ssh web-1\nuptime\nE", "cat | ssh web-1"),
+        (
+            "cat <<-EOF > notes.md\n\trm -rf /\n\tEOF\nls",
+            "cat > notes.md\nls",
+        ),
+        (
+            "git push --force origin main <<'E'\nyes\nE",
+            "git push --force origin main",
+        ),
+    ] {
+        assert_eq!(
+            without_heredoc_bodies(text).as_deref(),
+            Some(expected),
+            "{text}"
+        );
+    }
+    for text in [
+        "ssh web-1 uptime",
+        "cat <<< x",
+        "echo 'a << b'",
+        "cat <<'EOF'x\nEOF\nEOFx",
+        "cat <<'A' <<'B'\nA\nB",
+        "cat <<'EOF'\nnever closed",
+    ] {
+        assert_eq!(without_heredoc_bodies(text), None, "{text}");
+    }
+}
+
+#[test]
+fn rules_for_the_command_around_a_heredoc_apply() {
+    let controls = controls(serde_json::json!([]), false);
+    for (command, rule) in [
+        (
+            "ssh deploy@web-1 'bash -s' <<'REMOTE'\nuptime\nREMOTE",
+            "command.remote.ssh.execution",
+        ),
+        (
+            "cat <<'E' | ssh web-1\nuptime\nE",
+            "command.remote.ssh.stdin-execution",
+        ),
+        (
+            "git push --force origin main <<'E'\nyes\nE",
+            "command.git.force-push",
+        ),
+        (
+            "nohup ssh web-1 'bash -s' <<'E'\nuptime\nE",
+            "command.remote.ssh.execution",
+        ),
+    ] {
+        let (action, rules) = rule_ids(&controls, command);
+        assert_ne!(action, "allow", "{command}");
+        assert!(rules.iter().any(|id| id == rule), "{command}: {rules:?}");
+    }
+}
+
+#[test]
+fn a_heredoc_body_is_not_a_command() {
+    let controls = controls(serde_json::json!([]), false);
+    let (_, rules) = rule_ids(&controls, "cat > notes.md <<'EOF'\nssh web-1 uptime\nEOF");
+    assert!(
+        !rules.iter().any(|id| id.starts_with("command.remote.ssh.")),
+        "{rules:?}"
+    );
+}

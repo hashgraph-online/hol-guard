@@ -339,6 +339,51 @@ fn reads_as_substitution(prefix: &str) -> bool {
     !single && !escaped
 }
 
+/// The command text with every heredoc taken out: each `<<DELIM` leaves its
+/// line, and its body leaves the text up to and including the closing
+/// delimiter. What is left is the command the shell runs, fed from somewhere
+/// this text no longer shows.
+///
+/// `None` when the text opens no heredoc, or opens one this module cannot read
+/// plainly: a here-string, a `<<` inside quotes or after a comment, a
+/// delimiter spelled any way [`delimiter_word`] refuses, a second heredoc on
+/// one line, or a body that never closes.
+pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
+    if !text.contains("<<") {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut lines = text.split('\n');
+    while let Some(line) = lines.next() {
+        let Some((before, after)) = line.split_once("<<") else {
+            out.push(line.to_owned());
+            continue;
+        };
+        if after.starts_with('<') || line.ends_with('\r') || !reads_as_substitution(before) {
+            return None;
+        }
+        let strip_tabs = after.starts_with('-');
+        let after = after.strip_prefix('-').unwrap_or(after).trim_start();
+        let (delimiter, _, trailing) = delimiter_word(after)?;
+        if trailing.contains("<<") {
+            return None;
+        }
+        loop {
+            let next = lines.next()?;
+            let candidate = if strip_tabs {
+                next.trim_start_matches('\t')
+            } else {
+                next
+            };
+            if candidate == delimiter {
+                break;
+            }
+        }
+        out.push(format!("{}{trailing}", before.trim_end()));
+    }
+    Some(out.join("\n"))
+}
+
 #[cfg(test)]
 #[path = "native_command_unmodeled_heredoc_tests.rs"]
 mod tests;
