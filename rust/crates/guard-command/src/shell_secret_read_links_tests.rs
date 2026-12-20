@@ -21,7 +21,7 @@ fn a_hard_link_to_the_workspace_env_is_a_secret_read() {
     let link = workspace.path().join("notes/linked.txt");
     fs::hard_link(workspace.path().join(".env"), &link).unwrap();
     let found = linked_secret_name(&resolved(&link), Some(workspace.path()), Some(home.path()));
-    assert!(found.is_some_and(|path| path.ends_with(".env")));
+    assert!(found.unwrap().is_some_and(|path| path.ends_with(".env")));
     assert!(sensitive_path(
         "notes/linked.txt",
         Some(workspace.path()),
@@ -50,7 +50,9 @@ fn an_ordinary_file_stays_an_ordinary_read() {
     let twin = workspace.path().join("notes/twin.txt");
     fs::hard_link(&single, &twin).unwrap();
     assert!(
-        linked_secret_name(&resolved(&twin), Some(workspace.path()), Some(home.path())).is_none()
+        linked_secret_name(&resolved(&twin), Some(workspace.path()), Some(home.path()))
+            .unwrap()
+            .is_none()
     );
 }
 
@@ -65,7 +67,9 @@ fn package_trees_are_not_searched() {
     // A credential name inside the skipped tree is not looked at.
     fs::write(modules.join(".env"), "API_KEY=synthetic\n").unwrap();
     assert!(
-        linked_secret_name(&resolved(&link), Some(workspace.path()), Some(home.path())).is_none()
+        linked_secret_name(&resolved(&link), Some(workspace.path()), Some(home.path()))
+            .unwrap()
+            .is_none()
     );
 }
 
@@ -82,7 +86,9 @@ fn a_large_folder_does_not_hide_a_credential_at_the_root() {
     let link = workspace.path().join("notes/linked.txt");
     fs::hard_link(workspace.path().join(".env"), &link).unwrap();
     assert!(
-        linked_secret_name(&resolved(&link), Some(workspace.path()), Some(home.path())).is_some()
+        linked_secret_name(&resolved(&link), Some(workspace.path()), Some(home.path()))
+            .unwrap()
+            .is_some()
     );
     // A search that cannot finish proves no file ordinary.
     let single = workspace.path().join("notes/plain.txt");

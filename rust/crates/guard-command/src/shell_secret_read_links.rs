@@ -55,19 +55,22 @@ const HOME_FILES: [&str; 6] = [
 ];
 
 /// The credential `resolved` is another name of, when the search finds one.
+/// Exhaustion is not proof that no protected name exists.
 #[cfg(unix)]
 pub(crate) fn linked_secret_name(
     resolved: &Path,
     cwd: Option<&Path>,
     home_dir: Option<&Path>,
-) -> Option<String> {
+) -> Result<Option<String>, Spent> {
     use std::os::unix::fs::MetadataExt;
-    let metadata = std::fs::metadata(resolved).ok()?;
+    let Ok(metadata) = std::fs::metadata(resolved) else {
+        return Ok(None);
+    };
     if !metadata.is_file() || metadata.nlink() < 2 {
-        return None;
+        return Ok(None);
     }
     let files = std::collections::HashSet::from([(metadata.dev(), metadata.ino())]);
-    search(&files, cwd, home_dir).ok().flatten()
+    search(&files, cwd, home_dir)
 }
 
 /// Whether any of `files`, given by device and inode, is another name of a
@@ -113,16 +116,16 @@ fn search(
 }
 
 /// The search ran out of budget before it finished.
-#[cfg(unix)]
-struct Spent;
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Spent;
 
 #[cfg(not(unix))]
 pub(crate) fn linked_secret_name(
     _resolved: &Path,
     _cwd: Option<&Path>,
     _home_dir: Option<&Path>,
-) -> Option<String> {
-    None
+) -> Result<Option<String>, Spent> {
+    Ok(None)
 }
 
 #[cfg(unix)]

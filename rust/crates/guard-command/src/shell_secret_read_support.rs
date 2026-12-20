@@ -1581,10 +1581,41 @@ pub(crate) fn sensitive_path(
         Ok(r) => r,
         Err(_) => return None,
     };
-    classify_secret_path(&resolved.to_string_lossy(), cwd, home_dir)
-        .map(|m| m.path)
-        // A hard link is a second name the lexical match cannot see.
-        .or_else(|| crate::shell_secret_read_links::linked_secret_name(&resolved, cwd, home_dir))
+    if let Some(m) = classify_secret_path(&resolved.to_string_lossy(), cwd, home_dir) {
+        return Some(m.path);
+    }
+    // A hard link is a second name the lexical match cannot see.
+    linked_path_for_review(
+        &resolved,
+        crate::shell_secret_read_links::linked_secret_name(&resolved, cwd, home_dir),
+    )
+}
+
+fn linked_path_for_review(
+    resolved: &Path,
+    outcome: Result<Option<String>, crate::shell_secret_read_links::Spent>,
+) -> Option<String> {
+    match outcome {
+        Ok(path) => path,
+        // Incomplete search does not establish a credential name. Keep the
+        // inspected candidate under the existing defensive review.
+        Err(_) => Some(resolved.to_string_lossy().into_owned()),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn unfinished_link_search_keeps_candidate_under_review() {
+    let candidate = Path::new("synthetic.txt");
+    assert_eq!(
+        linked_path_for_review(candidate, Err(crate::shell_secret_read_links::Spent)),
+        Some("synthetic.txt".into())
+    );
+    assert_eq!(linked_path_for_review(candidate, Ok(None)), None);
+    assert_eq!(
+        linked_path_for_review(candidate, Ok(Some("synthetic-protected.txt".into()))),
+        Some("synthetic-protected.txt".into())
+    );
 }
 
 /// `_unwrap_execution_builtin` (:148-198). `(argv0, args, ambiguous)`.
