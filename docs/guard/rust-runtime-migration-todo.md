@@ -7,7 +7,7 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 Deliver the remaining work in one pull request. Use the draft for early hosted checks, then verify the final candidate before merging.
 
 - Validate all remaining changes on one branch and run the required hosted checks on the combined candidate. Keep remediation on that same branch through review and merge.
-- [ ] Inventory every reachable Python hook implementation, including compatibility paths selected by an older runtime.
+- [ ] Finish the source and installed-package inventory, including paths selected by an older runtime. Keep the list below current as code is retired.
 - [x] Move POSIX generation and readiness leases, ACK issuance, renewal, and retirement to Rust. Verify descriptor lifetime after the issuer exits, stale retirement against a replacement, and use of the manifest-verified helper while the previous runtime remains selected.
 - [ ] Verify the packaged Windows direct-lane leases and ACK retirement. Rust holds the readiness lease, checks whether an ACK was superseded, prepares the exact bytes for the resident to commit, and settles evidence ACK withdrawal using the recorded receipts. The bundled driver sequences withdrawal through an earlier resident. An unanswered mutation ends the sequence.
 - [x] Verify that Rust binds the observed policy inputs before publishing a direct lane. Cover invalid or repeated paths, the snapshot-only fallback, and evidence-consumer ownership when the publisher omits an invalid or oversized binding.
@@ -24,13 +24,29 @@ Deliver the remaining work in one pull request. Use the draft for early hosted c
 - [ ] Verify the combined candidate with focused parity tests, installed-runtime and platform checks, and a source and package audit for remaining Python hook implementations.
 - [ ] Complete the review loop on the combined candidate and verify the merged result.
 
-Audit the production callers of `HookWorker` through the same pull request.
-`routes/request_host.py` handles daemon requests, `workers/host.py` owns
-policy publication and evidence drain lifetime, and
-`cli/commands_hook_native_authority.py` handles deferred CLI reviews.
-`runtime/bound_bash_sink.py` prepares the acknowledged policy binding for
-contained shell execution. Verify these paths through the installed wheel
-before retiring the worker.
+The remaining production paths to verify and retire in this pull request are:
+
+- `routes/request_host.py` reaches `hook_review/hook_worker_native_review.py`
+  for policy binding refresh and approval claim settlement.
+  `hook_review/hook_worker_native.py` and
+  `hook_review/hook_native_review_approval.py` still sequence deferred
+  rendering, approval delivery, and evidence handoff.
+- `workers/host.py` owns publisher and evidence-drain lifetime.
+  `native_policy_snapshot_workspace_readiness.py` applies overlay reuse to
+  the live ACK and invalidates cached readiness when the input files change.
+- `cli/commands_hook_native_authority.py` handles deferred CLI reviews.
+  `hook_review/hook_worker_unavailable.py` and
+  `hook_review/hook_fail_closed.py` still assemble replies when both native
+  renderers are unavailable. `runtime/bound_bash_sink.py` prepares the
+  acknowledged policy binding for contained shell execution.
+- `codex_hook_repair.py` sequences repair authorization, publication,
+  verification, and rollback. `hook_removal_workflow.py` retires recovered
+  receipts after confirming the native removal reply. Verify both through the
+  installed CLI with the previous resident still selected.
+
+The semantic call-graph gate follows explicit imports into repository hook
+helpers, including compatibility modules. Verify worker mixins, callback
+dispatch, and package entry points separately through source and installed tests.
 
 An Apple Silicon draft wheel exercised all 27 contract routes through
 the Rust resident, with no fail-safe responses or Python decisions. It also
@@ -66,6 +82,11 @@ Earlier trials that advanced while the previous library was still exiting
 encountered a policy-source mutation refusal or timed out waiting for readiness.
 Crash recovery, evidence ordering at shutdown, and approval compatibility
 remain acceptance gates for the final build.
+
+The focused repair tests passed against an optimized Apple Silicon runtime.
+They exercised a configured hook repair through commit and a reviewed inverse
+publication through receipt retirement. Repeat both with the installed
+candidate and the previous resident selected.
 
 An earlier store's confirmed pending approval goes to the read-only Rust
 planner without another store call. If the planner cannot answer, the
