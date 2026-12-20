@@ -14,9 +14,17 @@ HANDOFF_FEATURE = "native-hook-edge-handoff-v1"
 HANDOFF_ROUTES = ("custom_block", "approval", "exact", "exact_then_outage", "outage", "rendered")
 
 
-def pre_tool_handoff(edge: Mapping[str, object], *, recording: bool, workspace: Path | None) -> str | None:
+def pre_tool_handoff(
+    edge: Mapping[str, object], *, recording: bool, workspace: Path | None, deadline: float | None = None
+) -> str | None:
     """Use the bundled projector for an older launcher without replaying the review."""
     route = edge.get("worker_handoff")
+    if route is None and deadline is not None and time.monotonic() >= deadline:
+        # Only an explicit older native recording-only stamp authorizes the
+        # already-rendered Watch response. Do not re-run the review on expiry.
+        if recording and edge.get("recording_only_response") is True and edge.get("local_cli_rule_blocked") is not True:
+            return "rendered"
+        return None
     if route is None:
         from .mdm.runtime_request import runtime_answer
 

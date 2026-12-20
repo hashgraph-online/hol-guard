@@ -935,3 +935,23 @@ def test_post_tool_review_only_trusts_a_resident_that_checks_its_own_answer(
 
     assert result is None
     assert bool(calls) is resident_called
+
+
+def test_expired_old_edge_handoff_preserves_only_stamped_watch_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import pre_tool_handoff
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("an expired edge must not be dispatched again")
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", unexpected)
+    deadline = time.monotonic() - 1
+    stamped = {"recording_only_response": True}
+    assert pre_tool_handoff(stamped, recording=True, workspace=None, deadline=deadline) == "rendered"
+    for edge in ({}, {"recording_only_response": False}, {**stamped, "local_cli_rule_blocked": True}):
+        assert pre_tool_handoff(edge, recording=True, workspace=None, deadline=deadline) is None
+    assert pre_tool_handoff(stamped, recording=False, workspace=None, deadline=deadline) is None
+    assert (
+        pre_tool_handoff({"worker_handoff": "approval"}, recording=True, workspace=None, deadline=deadline)
+        == "approval"
+    )

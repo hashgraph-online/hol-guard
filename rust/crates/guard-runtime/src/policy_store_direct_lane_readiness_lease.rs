@@ -221,11 +221,10 @@ mod windows_tests {
 
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().canonicalize().unwrap();
-        let base =
-            ensure_private_directory_under(&root.join("native-runtime"), &root, true).unwrap();
-        let directory =
-            ensure_private_directory_under(&base.join(DIRECT_LANE_ACK_DIRECTORY), &root, true)
-                .unwrap();
+        let base = root.join("native-runtime");
+        let directory = base.join(DIRECT_LANE_ACK_DIRECTORY);
+        assert!(!base.exists());
+        assert!(!directory.exists());
         let mut output = Observe {
             state: &base,
             response: Vec::new(),
