@@ -80,12 +80,15 @@ def pause_native_pre_tool_for_approval(
     launch = relay_launch(workspace, home_dir, final=claim_saved_approval or claimed_saved_allow_hash is not None)
 
     def deliver(response: dict[str, object], *, pause_action: str) -> dict[str, object]:
-        if harness == "codex" and (not claim_saved_approval or claimed_saved_allow_hash is not None):
-            # A live recheck only borrows the claim. The caller records
-            # admission after the approval and continuation commit together.
-            return response
         return admit_accepted_call(
-            store, harness=harness, payload=payload, response=response, pause_action=pause_action, relay_launch=launch
+            store,
+            harness=harness,
+            payload=payload,
+            response=response,
+            pause_action=pause_action,
+            relay_launch=launch,
+            claim_saved_approval=claim_saved_approval,
+            claimed=claimed_saved_allow_hash is not None,
         )
 
     custom_value = None if local_cli_rule is None else local_cli_rule.get("harness_response")
@@ -165,12 +168,6 @@ def pause_native_pre_tool_for_approval(
     if response is not None:
         return response
     if disposition == "saved_decision" and saved is not None:
-        # A claimed saved approval must be spent before its witness is
-        # admitted. The worker settles that claim after this function returns.
-        # Recording here would let an ungranted retry publish an accepted
-        # admission before the resident rejects the claim.
-        if claimed_saved_allow_hash is not None:
-            return saved
         return deliver(saved, pause_action="saved_decision")
     if disposition == "saved_decision":
         return _policy_binding_failed(harness, guard_home)

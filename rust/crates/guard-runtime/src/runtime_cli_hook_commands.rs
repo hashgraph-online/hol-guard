@@ -109,6 +109,12 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
                 .and_then(|bytes| write_json(&resident_confirmation::probe(&bytes)?)),
         );
     }
+    if command == crate::hook_review_admission_plan::COMMAND {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| write_json(&crate::hook_review_admission_plan::plan(&bytes)?)),
+        );
+    }
     if command == crate::resident_hook_handoff::COMMAND {
         return Some(
             read_stdin_bounded()

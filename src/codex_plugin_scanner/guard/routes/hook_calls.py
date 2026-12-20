@@ -451,14 +451,7 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
             fresh_review=reviewed_response,
             original_review_input=original_review_input,
         )
-    admission_handled = result.pop("review_admission_handled", False)
-    if (
-        admission_handled is not True
-        and result.get("completed") is True
-        and result.get("action") == "allow"
-        and reviewed_payload is not None
-        and reviewed_response is not None
-    ):
+    if reviewed_payload is not None and reviewed_response is not None:
         from ..native_hook_review_binding import admit_accepted_call
 
         admit_accepted_call(
@@ -467,7 +460,9 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
             payload=reviewed_payload,
             response=reviewed_response,
             relay_launch=relay_launch,
+            live_result=result,
         )
+    result.pop("review_admission_handled", None)
     return {"status": 200 if result.get("completed") is True else 409, "body": dict(result), "no_store": False}
 
 

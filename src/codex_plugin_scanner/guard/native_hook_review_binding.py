@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import sqlite3
 import time
 import uuid
@@ -364,6 +363,9 @@ def admit_accepted_call(
     response: dict[str, object],
     relay_launch: Mapping[str, object] | None = None,
     pause_action: str | None = None,
+    claim_saved_approval: bool = True,
+    claimed: bool = False,
+    live_result: Mapping[str, object] | None = None,
 ) -> dict[str, object]: ...
 
 
@@ -376,6 +378,9 @@ def admit_accepted_call(
     response: dict[str, object] | None,
     relay_launch: Mapping[str, object] | None = None,
     pause_action: str | None = None,
+    claim_saved_approval: bool = True,
+    claimed: bool = False,
+    live_result: Mapping[str, object] | None = None,
 ) -> dict[str, object] | None: ...
 
 
@@ -387,6 +392,9 @@ def admit_accepted_call(
     response: dict[str, object] | None,
     relay_launch: Mapping[str, object] | None = None,
     pause_action: str | None = None,
+    claim_saved_approval: bool = True,
+    claimed: bool = False,
+    live_result: Mapping[str, object] | None = None,
 ) -> dict[str, object] | None:
     """Give the resident the final review evidence before the hook returns.
 
@@ -395,55 +403,71 @@ def admit_accepted_call(
     relayed. The resident owns that decision.
     """
 
-    if response is None or response.get("approval_reuse_status") != "accepted":
+    from .native_hook_review_admission import admission_plan
+
+    if response is None or "approval_reuse_status" not in response:
         return response
-    record = getattr(store, "record_native_review_admission", None)
-    record_call = record if callable(record) else None
-    pause_record = getattr(store, "native_review_pause_effect", None)
-    pause_record_call = pause_record if callable(pause_record) else None
-    use_pause_bridge = pause_action is not None and pause_record_call is not None
-    if record_call is not None or use_pause_bridge:
-        relay_call = {} if relay_launch is None else {"relay_call": {**relay_launch, "payload": dict(payload)}}
-        record_args = {
-            "harness": harness,
-            "payload": admitted_call_payload(payload),
-            "now": datetime.now(tz=timezone.utc).isoformat(),
-            "approval_reuse_status": response["approval_reuse_status"],
-            **relay_call,
+    direct = getattr(store, "record_native_review_admission", None)
+    bridge = getattr(store, "native_review_pause_effect", None)
+    legacy = getattr(store, "record_native_admitted_call", None)
+    stage: dict[str, object]
+    if live_result is not None:
+        stage = {
+            "stage": "live",
+            "completed": live_result.get("completed"),
+            "action": live_result.get("action"),
+            "handled": live_result.get("review_admission_handled", False),
         }
+    elif pause_action is not None:
+        stage = {
+            "stage": "pause",
+            "action": pause_action,
+            "claim_saved_approval": claim_saved_approval,
+            "claimed": claimed,
+        }
+    else:
+        stage = {"stage": "worker", "claim_saved_approval": claim_saved_approval}
+
+    # No payload, approval secret or continuation enters the read-only planner.
+    status = response["approval_reuse_status"]
+    try:
+        plan = admission_plan(
+            store,
+            {
+                "harness": harness,
+                "approval_reuse_status": status if isinstance(status, str) else None,
+                "stage": stage,
+                "bridge": callable(bridge),
+                "direct": callable(direct),
+                "legacy": callable(legacy),
+            },
+        )
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return response
+    routes = plan.get("routes") if plan and plan.get("ok") is True else None
+    if not isinstance(routes, list) or not routes or routes[0] not in ("pause", "direct"):
+        return response
+    witness = {
+        "harness": harness,
+        "payload": admitted_call_payload(payload),
+        "now": datetime.now(tz=timezone.utc).isoformat(),
+    }
+    record_args = {**witness, "approval_reuse_status": status}
+    if relay_launch is not None:
+        record_args["relay_call"] = {**relay_launch, "payload": dict(payload)}
+    for route in routes:
         try:
-            if use_pause_bridge and pause_record_call is not None:
-                pause_record_call(
-                    action=pause_action,
-                    method="record_native_review_admission",
-                    args=record_args,
-                )
-            elif record_call is not None:
-                record_call(**record_args)
+            if route == "pause" and callable(bridge):
+                bridge(action=pause_action, method="record_native_review_admission", args=record_args)
+            elif route == "direct" and callable(direct):
+                direct(**record_args)
+            elif route == "legacy" and callable(legacy):
+                legacy(**witness)
+            break
         except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
-            # Older residents expose only the accepted-call witness operation.
-            # Retry the direct admission only when the new bridge explicitly
-            # reports that it is unknown. An uncertain bridge failure must not
-            # be replayed, and a successful direct admission must not be
-            # followed by the witness-only legacy operation.
+            # Only a definitive unsupported operation can advance the plan.
             if getattr(error, "reason", None) != "native_guard_store_method_unknown":
-                return response
-            if use_pause_bridge and record_call is not None:
-                try:
-                    record_call(**record_args)
-                except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as direct_error:
-                    if getattr(direct_error, "reason", None) != "native_guard_store_method_unknown":
-                        return response
-                else:
-                    return response
-            legacy_record = getattr(store, "record_native_admitted_call", None)
-            if callable(legacy_record):
-                with contextlib.suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
-                    legacy_record(
-                        harness=harness,
-                        payload=admitted_call_payload(payload),
-                        now=datetime.now(tz=timezone.utc).isoformat(),
-                    )
+                break
     return response
 
 

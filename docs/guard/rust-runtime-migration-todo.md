@@ -20,6 +20,7 @@ Deliver the remaining work in one pull request. Group local commits into tested 
 - [x] Move publication retry and resident revival planning into Rust. The installed Rust helper handles recovery and renewal when an earlier runtime is selected. The publisher releases the failed attempt's readiness lease before requesting a plan and discards results invalidated by a newer attempt. Without a plan it schedules a short poll and leaves the resident alone.
 - [x] Require a Rust plan to provide the mode for a replacement policy binding. If an earlier resident omits the mode, the verified Rust planner can answer within the original deadline. A missing or unknown mode cannot authorize a refresh.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
+- [x] Select admission evidence routes in Rust for worker, pause, and live reviews. Hold borrowed claims until final settlement and stop after any uncertain store write.
 - [x] Settle stateless permission prompts in the Rust worker route. Keep question settlement on the store path and validate the returned prompt against the requested event and harness.
 - [x] Render unencodable and oversized CLI answers as delivery failures in Rust. Exercise circular input, escaped JSON over the wire limit, and rejection of a failure marker paired with an allow.
 - [x] Remove the unused Python wrapper for rendering settled pre-tool verdicts. The rendering contract tests call the Rust protocol directly.
@@ -46,7 +47,8 @@ The remaining production paths to verify and retire in this pull request are:
   Rust selects custom blocks, Watch responses, approval, exact-command
   review and containment outages in `resident_hook_handoff.rs`. For older
   launchers the bundled helper reads only the decision stamps. The worker
-  still invokes the selected operation and delivers evidence, and
+  still invokes the selected operation and delivers evidence through
+  the routes Rust selects in `hook_review_admission_plan.rs`, and
   `hook_review/hook_native_review_approval.py` still sequences approval delivery.
 - `workers/host.py` owns publisher and evidence-drain lifetime.
   `native_policy_snapshot_workspace_readiness.py` applies overlay reuse to
@@ -75,7 +77,8 @@ lease while the evidence ACK was live. After shutdown the ACK was gone
 and any remaining lease file was unlocked. Repeat both checks on the
 combined candidate.
 
-The Apple Silicon wheel at `2894d8c85a` passed all 361 installed tests.
+The Apple Silicon wheel at `c731bc17cb` passed 571 installed tests with
+one skip. All 66 additional authority tests passed.
 With the earlier runtime selected, the bundled Rust helper projected all
 six deferred handoffs without changing runtime selection.
 All 1,292 Guard Python modules matched the source tree. All 27 contract

@@ -438,10 +438,11 @@ def _review_native_edge_once(
                 )
         if native_used:
             worker.metrics.record_route("native_resident")
-        if delivery.reviewed_harness is not None and claim_saved_approval:
+        if delivery.reviewed_harness is not None:
             return admit_accepted_call(
                 worker.store,
                 harness=delivery.reviewed_harness,
+                claim_saved_approval=claim_saved_approval,
                 payload=payload,
                 response=response,
                 relay_launch={

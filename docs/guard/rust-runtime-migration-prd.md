@@ -60,6 +60,8 @@ Rust may settle a stateless permission prompt while classifying its event. A pro
 
 When the CLI cannot encode a completed answer or fit it within the transport limit, send the renderer a delivery failure marker without the answer. Rust must preserve each harness's failure status and never treat the missing answer as an empty success.
 
+Rust must defer admission evidence for a borrowed claim until settlement completes and allows the call. Use the same plan over the resident and bundled command. Retry a write through an older interface only when the store explicitly rejects the method as unknown. A lost reply must never trigger a second write.
+
 For deferred approvals, a retry that misses its deadline must leave the approval unused. Rust returns the fixed deny when a pending approval is found and when a late spend rolls back. A rollback must also discard any staged admission evidence. Preserve the earlier client's null response until the client requests the rendered deny.
 
 Exercise mixed-version installations through the supported entry points. Cover the previous supported daemon calling the new library, the current matched pair, and runtime loss after dispatch. The upgrade must preserve readiness, decision floors, approval links, and ordered evidence without replaying a write whose outcome is uncertain. Bind every publication wait to its current publisher and workspace, and let native evidence recovery resume a verified store journal within the caller's original budget.

@@ -1073,6 +1073,7 @@ mod hook_process_spawn;
 mod hook_protection_admission_op;
 mod hook_render_op;
 mod hook_render_posture;
+mod hook_review_admission_plan;
 mod hook_review_binding_op;
 mod hook_review_pause_effect_op;
 mod hook_review_pause_op;

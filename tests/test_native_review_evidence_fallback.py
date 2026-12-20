@@ -70,9 +70,10 @@ def _pause(
     guard_home: Path | None = None,
     *,
     claim_saved_approval: bool = True,
+    store: object | None = None,
 ) -> dict[str, object]:
     return review.pause_native_pre_tool_for_approval(
-        object(),
+        object() if store is None else store,
         harness="codex",
         payload={"tool_name": "Bash", "tool_input": {"command": "make build"}, "cwd": str(tmp_path)},
         native_result=native_result,
@@ -187,9 +188,17 @@ def test_codex_non_spending_retry_leaves_admission_to_the_caller(
     verdict = {"decision": "allow", "approval_reuse_status": "accepted"}
     monkeypatch.setattr(review, "native_hook_review_pause", lambda *_a, **_k: PausePlan("reuse"))
     monkeypatch.setattr(review, "native_render_cli", lambda *_a, **_k: ("document", verdict))
-    monkeypatch.setattr(review, "admit_accepted_call", lambda *_a, **_k: pytest.fail("admission before settlement"))
 
-    response = _pause(review, tmp_path, _REVIEW, review_evidence=_evidence(), claim_saved_approval=False)
+    class Store:
+        def record_native_review_admission(self, **_kwargs):
+            pytest.fail("admission before settlement")
+
+        def native_review_pause_effect(self, *, method, args, **_kwargs):
+            assert method == "settle_native_review_reuse"
+            assert args["spend"] is False
+            return "allowed"
+
+    response = _pause(review, tmp_path, _REVIEW, review_evidence=_evidence(), claim_saved_approval=False, store=Store())
     assert response is verdict
 
 
