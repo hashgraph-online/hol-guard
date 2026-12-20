@@ -114,7 +114,9 @@ x-_reset _reset_all a_reset\n"
 /// called from more test files than that, the note read some, said the rest
 /// also need the rename and gave no command, and Codex renamed the files it
 /// was shown and left the others calling the old name. Every file holding
-/// the name is read for a rename, so the command covers them all.
+/// the name is read for a rename, so the command covers them all. The 55
+/// lines do not all fit the list, and its title says so: told the files held
+/// no others, Codex edited only the lines listed and left tests failing.
 #[cfg(not(windows))]
 #[test]
 fn a_rename_called_from_many_test_files_gets_one_command_over_all_of_them() {
@@ -141,7 +143,10 @@ fn a_rename_called_from_many_test_files_gets_one_command_over_all_of_them() {
             .find(|line| line.starts_with("cd ") && line.contains("sed -i"))
             .unwrap_or_else(|| panic!("{harness}: no rename command in {text}"));
         assert!(
-            text.contains("\n\nLines naming `_reset`; no other project file holds it:\n"),
+            text.contains(
+                "\n\nSome lines naming `_reset`; these files name it on more lines, \
+and no other project file holds it:\n"
+            ),
             "{harness}: {text}"
         );
         // Only the `sed` operands: the test paths after `pytest` do not count.

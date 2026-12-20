@@ -21,11 +21,12 @@ if TYPE_CHECKING:
 
 _LOCK = threading.Lock()
 _LAST_REVISION: dict[str, str | None] = {}
+_UNLEASED_HANDOFF: set[str] = set()
 _WAKE_LISTENERS: dict[str, list[Callable[[], None]]] = {}
 _MAX_REVISION_LENGTH = 128
 
 
-def sync_policy_receipts(store: GuardStore) -> None:
+def sync_policy_receipts(store: GuardStore) -> dict[str, object]:
     """Fetch signed policy without waiting for a session and catalog exchange.
 
     Periodic sync still publishes the full runtime proof. Preserve that summary
@@ -35,7 +36,7 @@ def sync_policy_receipts(store: GuardStore) -> None:
 
     with store.hold_cloud_sync_lock():
         runner.reconcile_connect_state_with_oauth_entitlement(store, now=runner._now())
-        runner.sync_receipts(store, persist_sync_summary=False)
+        return runner.sync_receipts(store, persist_sync_summary=False)
 
 
 def start_policy_watcher(
@@ -92,15 +93,23 @@ def register_cloud_policy_wake(store_key: str, listener: Callable[[], None]) -> 
                 listeners.remove(listener)
             if not listeners:
                 _WAKE_LISTENERS.pop(store_key, None)
+                _UNLEASED_HANDOFF.discard(store_key)
 
     return unregister
+
+
+def note_unleased_policy_handoff(store_key: str) -> None:
+    """Require a fresh signed sync on the next valid lease hint."""
+    with _LOCK:
+        _UNLEASED_HANDOFF.add(store_key)
 
 
 def observe_cloud_policy_revision(store_key: str, response: object) -> bool:
     """Record the revision a lease response named; wake the sync loop if it moved.
 
     The first revision seen in a process only sets the baseline, because the
-    sync loop already syncs when the daemon starts. A response from a Guard
+    sync loop already syncs when the daemon starts, unless an unleased watcher
+    needs a fresh signed sync at handoff. A response from a Guard
     Cloud that does not send the field changes nothing.
     """
 
@@ -113,7 +122,9 @@ def observe_cloud_policy_revision(store_key: str, response: object) -> bool:
         seen = store_key in _LAST_REVISION
         previous = _LAST_REVISION.get(store_key)
         _LAST_REVISION[store_key] = raw
-        moved = seen and previous != raw
+        handoff = store_key in _UNLEASED_HANDOFF
+        _UNLEASED_HANDOFF.discard(store_key)
+        moved = handoff or (seen and previous != raw)
         listeners = list(_WAKE_LISTENERS.get(store_key, ())) if moved else []
     for listener in listeners:
         listener()
@@ -125,3 +136,4 @@ def reset_cloud_policy_revisions() -> None:
 
     with _LOCK:
         _LAST_REVISION.clear()
+        _UNLEASED_HANDOFF.clear()

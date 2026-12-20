@@ -249,6 +249,14 @@ pub(crate) fn launch_reviewed(
     if !actor.is_active() || !local.fence.is_current() || !current() {
         return refused_before_start(home, id, &key);
     }
+    #[cfg(unix)]
+    let outcome = service.launch_bounded_with_fallback(
+        launch,
+        limits,
+        planning,
+        crate::swarm_op::desktop_launcher,
+    );
+    #[cfg(not(unix))]
     let outcome = if planning {
         service.launch_bounded_plan(launch, limits)
     } else {

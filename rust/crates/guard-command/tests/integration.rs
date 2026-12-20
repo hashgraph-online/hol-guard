@@ -258,6 +258,7 @@ pub mod pretool_github_quoted_body_literals;
 pub mod pretool_github_reads;
 pub mod pretool_github_temporary_body_files;
 pub mod pretool_glob_file_predicates;
+pub mod pretool_glob_past_hidden_files;
 pub mod pretool_glob_reads_unusual_names;
 pub mod pretool_glob_word_listings;
 pub mod pretool_go_cache_removal;

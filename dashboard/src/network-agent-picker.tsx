@@ -26,11 +26,15 @@ export async function managedAgents(signal?: AbortSignal) {
   const sessions = agents.map(({ ref, provider, label, id, harness }) => ({
     ref, provider, harness, label: ambiguous(label) ? label + " · " + id : label,
   }));
-  const tools = snapshot.adapters.filter(a => a.installed && a.launch_supported).map(a => a.label);
+  const launchers = snapshot.adapters.filter(a => a.installed && a.launch_supported);
+  const tools = launchers.map(a => a.label);
   const guidance = tools.length
     ? "Start a local task with " + new Intl.ListFormat("en", { type: "disjunction" }).format(tools) + "."
-    : "Swarm couldn’t find an app it can start. Check available tools in Swarm or link an app later.";
-  return { sessions, guidance, canStart: tools.length > 0 };
+    : "Set up a device profile below while your apps are closed. To connect this device directly, update Guard and reopen the Cluster.";
+  // An observed app is a suggestion only. Never turn a process into a managed session.
+  const localApps = [...snapshot.adapters.filter(a => a.installed).map(a => a.id),
+    ...snapshot.agents.map(a => a.harness)];
+  return { sessions, guidance, localApps, canStart: tools.length > 0 };
 }
 
 export function useAgentPicker(active: boolean, refresh: number, setName: (value: string) => void,
