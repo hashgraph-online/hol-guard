@@ -29,9 +29,10 @@ use crate::CommandSegmentV1;
 /// `ls` follows a command-line link unless `-d` is given or the listing ends
 /// in the long format, and `-H` or `-L` make it follow one anyway. The last
 /// format option decides, so `-l` counts only when no column, across, comma
-/// or one-per-line format (`-C`, `-x`, `-m`, `-1`) sits beside it. `stat` follows one only with `-L` (or
-/// GNU `--dereference`). Long options and anything else this does not read
-/// keep the `-type f` bound.
+/// or one-per-line format (`-C`, `-x`, `-m`, `-1`) sits beside it, and no
+/// `-f`, which GNU `ls` reads as turning the long format off. `stat` follows
+/// one only with `-L` (or GNU `--dereference`). Long options and anything
+/// else this does not read keep the `-type f` bound.
 pub(super) fn lists_entries_in_place(child: &[String]) -> bool {
     let Some((name, options)) = child.split_first() else {
         return false;
@@ -56,7 +57,7 @@ pub(super) fn lists_entries_in_place(child: &[String]) -> bool {
             };
             !letters.contains(['H', 'L'])
                 && (letters.contains('d')
-                    || (letters.contains('l') && !letters.contains(['C', 'x', 'm', '1'])))
+                    || (letters.contains('l') && !letters.contains(['C', 'x', 'm', '1', 'f'])))
         }
         "stat" => !options.iter().any(|option| {
             option.starts_with("--") || (option.starts_with('-') && option.contains('L'))

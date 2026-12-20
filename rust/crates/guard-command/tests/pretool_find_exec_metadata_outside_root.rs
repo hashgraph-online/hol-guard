@@ -260,6 +260,10 @@ fn a_child_that_keeps_links_in_place_needs_no_regular_file_bound() {
             format!("find {sib} -name '*.md' -exec ls -l1 {{}} +"),
             false,
         ),
+        (
+            format!("find {sib} -name '*.md' -exec ls -lf {{}} +"),
+            false,
+        ),
         (format!("find {sib} -name '*.md' -exec ls -dC {{}} +"), true),
         (
             format!("find {sib} -name '*.md' -exec ls -l -H {{}} +"),
