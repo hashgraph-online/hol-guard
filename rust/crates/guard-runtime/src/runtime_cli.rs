@@ -206,6 +206,9 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if policy_snapshot_publish::is_command(command) && flag == "--stdin" => {
             policy_snapshot_publish::run(io::stdin().lock(), io::stdout().lock())
         }
+        [command, flag] if command == policy_snapshot_publish::renewal::RETRY_COMMAND && flag == "--stdin" => {
+            write_json(&policy_snapshot_publish::renewal::plan_retry(io::stdin().lock())?)
+        }
         [command, flag] if command == crate::hook_watch_posture::ACKED_BINDING_COMMAND && flag == "--stdin" => {
             write_json(&crate::hook_watch_posture::acked_binding_command(read_stdin_bounded()?)?)
         }

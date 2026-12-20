@@ -45,5 +45,11 @@ type Destination = { network_id: string; display_name: string };
 
 export function networkLabels(networks: Destination[]) {
   const ambiguous = ambiguousLabels(networks.map(n => n.display_name));
-  return (n: Destination) => ambiguous(n.display_name) ? n.display_name + " · " + n.network_id : n.display_name;
+  const code = (id: string) => /^network-[a-f0-9]{32}$/.test(id) ? id.slice(-6) : id;
+  const sharedCode = ambiguousLabels(networks.map(n => code(n.network_id)));
+  return ({ display_name, network_id }: Destination) => {
+    if (!ambiguous(display_name)) return display_name;
+    const short = code(network_id);
+    return display_name + " · " + (sharedCode(short) ? network_id : short);
+  };
 }

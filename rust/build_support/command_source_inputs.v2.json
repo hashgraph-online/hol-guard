@@ -248,6 +248,7 @@
       "src/launch_identity_windows.rs",
       "src/lifecycle_scripts_flag.rs",
       "src/listing_metadata.rs",
+      "src/listing_schemas/listing-metadata.v1.json",
       "src/listing_schemas/v1.json",
       "src/listing_schemas/v2.json",
       "src/listing_schemas/v3.json",

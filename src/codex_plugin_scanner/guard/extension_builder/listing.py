@@ -7,7 +7,8 @@ import json
 import re
 from functools import lru_cache
 from importlib.resources import files
-from typing import cast
+from pathlib import Path
+from typing import TypedDict, cast
 from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -22,22 +23,47 @@ LISTING_SCHEMA_V2 = "guard.extension-listing.v2"
 LISTING_SCHEMA_V3 = "guard.extension-listing.v3"
 LISTING_SCHEMA = LISTING_SCHEMA_V3
 MAX_LISTING_BYTES = 16_384
-MAX_TAGLINE_LENGTH = 140
-CATEGORY_LABELS = {
-    "core-safety": "Core safety",
-    "browser-web": "Browser and web automation",
-    "cloud-infrastructure": "Cloud and infrastructure",
-    "data-resilience": "Data and resilience",
-    "delivery-remote": "Delivery and remote operations",
-    "managed-services": "Managed services",
-    "package-supply-chain": "Package supply chain",
-    "specialized-tools": "Specialized tools",
-    "other": "Other extensions",
-}
-DEFAULT_LIMITATIONS = (
-    "Coverage is limited to the reviewed operations and the surrounding Guard policy.",
-    "A maintainer profile is not a security certification or an official upstream endorsement.",
-)
+
+
+class _CategoryRule(TypedDict):
+    category: str
+    exact: list[str]
+    prefix: list[str]
+
+
+class _Template(TypedDict):
+    mcp_category: str
+    default_category: str
+    tagline_limit: int
+    icon_url: str
+    limitations: list[str]
+
+
+class _ListingMetadata(TypedDict):
+    category_labels: dict[str, str]
+    category_rules: list[_CategoryRule]
+    default_category: str
+    template: _Template
+
+
+def _load_listing_metadata() -> _ListingMetadata:
+    name = "listing-metadata.v1.json"
+    packaged = files("codex_plugin_scanner.guard.extension_builder").joinpath(name)
+    try:
+        source = packaged.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        # Uninstalled checkout and editable source install.
+        source = (
+            Path(__file__).resolve().parents[4] / "rust/crates/guard-command/src/listing_schemas" / name
+        ).read_text(encoding="utf-8")
+    return cast(_ListingMetadata, json.loads(source))
+
+
+_LISTING_METADATA = _load_listing_metadata()
+_TEMPLATE = _LISTING_METADATA["template"]
+MAX_TAGLINE_LENGTH = _TEMPLATE["tagline_limit"]
+CATEGORY_LABELS = _LISTING_METADATA["category_labels"]
+DEFAULT_LIMITATIONS = tuple(_TEMPLATE["limitations"])
 LINKEDIN_RE = re.compile(r"^https://(?:www\.)?linkedin\.com/(?:in|company)/[A-Za-z0-9][A-Za-z0-9-]{1,99}/?$")
 X_RE = re.compile(r"^https://(?:www\.)?(?:x\.com|twitter\.com)/[A-Za-z0-9_]{1,15}/?$")
 
@@ -180,10 +206,10 @@ def listing_template(metadata: Metadata) -> str:
         "schemaVersion": LISTING_SCHEMA,
         "extensionId": metadata.contribution_id,
         "tagline": f"Reviewed operation coverage for {metadata.name}."[:MAX_TAGLINE_LENGTH].rstrip(),
-        "category": "specialized-tools" if metadata.kind == "mcp" else "other",
+        "category": _TEMPLATE["mcp_category"] if metadata.kind == "mcp" else _TEMPLATE["default_category"],
         "limitations": list(DEFAULT_LIMITATIONS),
         "summary": f"Reviewed operation coverage for {metadata.name} through the native Guard contract.",
-        "icon": {"url": "https://example.com/icon.svg", "alt": f"{metadata.name} icon"},
+        "icon": {"url": _TEMPLATE["icon_url"], "alt": f"{metadata.name} icon"},
         "contributors": [],
         "originalContributions": [],
         "upstream": None,
@@ -198,44 +224,7 @@ def listing_template(metadata: Metadata) -> str:
 
 
 def category_for_extension(extension_id: str) -> str:
-    if extension_id in {
-        "command.container-runtime",
-        "command.data-protection",
-        "command.encoded-execution",
-        "command.filesystem",
-        "command.git",
-        "command.guard-self-protection",
-        "command.kubernetes-secrets",
-        "command.shell-mutations",
-        "command.system",
-        "command.windows",
-    }:
-        return "core-safety"
-    if extension_id in {
-        "command.api-gateway",
-        "command.cdn",
-        "command.infrastructure-as-code",
-        "command.kubernetes-operations",
-        "command.load-balancer",
-    } or extension_id.startswith(("command.cloud.", "command.dns.")):
-        return "cloud-infrastructure"
-    if extension_id.startswith(("command.backup.", "command.database.", "command.storage.")):
-        return "data-resilience"
-    if extension_id == "command.github" or extension_id.startswith(
-        ("command.cicd.", "command.platform.", "command.remote.")
-    ):
-        return "delivery-remote"
-    if extension_id in {
-        "command.email",
-        "command.feature-flags",
-        "command.monitoring",
-        "command.payment",
-    } or extension_id.startswith(("command.messaging.", "command.search.")):
-        return "managed-services"
-    if extension_id.startswith("command.package."):
-        return "package-supply-chain"
-    if extension_id in {"command.skill-sunset", "command.tui-runner"} or extension_id.startswith(
-        ("command.mcp-", "mcp.")
-    ):
-        return "specialized-tools"
-    return "other"
+    for rule in _LISTING_METADATA["category_rules"]:
+        if extension_id in rule["exact"] or extension_id.startswith(tuple(rule["prefix"])):
+            return rule["category"]
+    return _LISTING_METADATA["default_category"]
