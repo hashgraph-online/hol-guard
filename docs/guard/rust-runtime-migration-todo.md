@@ -80,10 +80,13 @@ lease while the evidence ACK was live. After shutdown the ACK was gone
 and any remaining lease file was unlocked. Repeat both checks on the
 combined candidate.
 
-The Apple Silicon wheel at `b3160acf12` passed 691 installed tests with
+The Apple Silicon wheel at `909733b8e1` passed 801 installed tests with
 one skip. All 66 additional authority tests passed.
 With the earlier runtime selected, the bundled Rust helper projected all
 six deferred handoffs without changing runtime selection.
+The bundled helper also denied a missing required command and rendered
+the same five queue failure responses as the current Rust executable.
+The Pi response included its warning and model output block.
 All 1,293 Guard Python modules matched the source tree. All 27 contract
 routes used the resident with zero Python decisions or fail-safe answers.
 With the resident renderer unavailable, the installed Rust command denied
