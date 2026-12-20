@@ -16781,7 +16781,7 @@
       "tool_input": {
         "command": "perl -pi -e 's/(?<![\\w-])ordinary-batch-(alpha|beta)(?![\\w-])/renamed-batch-$1/g' src/batch-alpha.ts src/batch-beta.ts"
       },
-      "cwd": "org_app",
+      "cwd": "batch_rename",
       "expect": "allow",
       "requires_sandbox": true
     },
