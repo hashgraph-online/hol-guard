@@ -117,11 +117,30 @@ fn open_no_follow(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
-/// Windows has no `O_NOFOLLOW`; a link there is refused before the open.
-#[cfg(not(unix))]
+/// Windows has no `O_NOFOLLOW`. `FILE_FLAG_OPEN_REPARSE_POINT` opens a final
+/// link or junction itself instead of its target, and the opened handle's
+/// attributes then say it is one, so a link put in place after any earlier
+/// check is refused rather than followed.
+#[cfg(windows)]
 fn open_no_follow(path: &Path) -> io::Result<File> {
-    if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "a link"));
     }
-    File::open(path)
+    Ok(file)
+}
+
+/// No way to open without following a link elsewhere: nothing is read.
+#[cfg(not(any(unix, windows)))]
+fn open_no_follow(_path: &Path) -> io::Result<File> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "no no-follow open on this platform",
+    ))
 }
