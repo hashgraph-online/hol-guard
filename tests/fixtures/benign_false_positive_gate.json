@@ -58187,6 +58187,74 @@
       "contained_ok": true
     },
     {
+      "id": "home-sibling-find-docs-exec-ls-long",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "find ${HOME}/other-project -maxdepth 3 -name '*.md' -exec ls -la {} + 2>/dev/null | head -40"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "home-sibling-find-docs-exec-stat",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "find ${HOME}/other-project -name '*.md' -exec stat {} \\;"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "home-sibling-find-docs-ls-action",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "find ${HOME}/other-project -maxdepth 2 -name '*.md' -ls"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "home-sibling-find-docs-exec-ls-dir-after-status",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git status --short && find ${HOME}/other-project -name '*.md' -exec ls -ld {} +"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "neg-loop-pipes-each-file-into-a-shell",
       "fix_area": "shell",
       "harnesses": [
