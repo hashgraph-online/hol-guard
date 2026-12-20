@@ -85,6 +85,38 @@ def test_confirmed_pending_retry_uses_the_local_planner_if_the_resident_is_unava
     ) == pause.PausePlan("saved_decision")
 
 
+@pytest.mark.parametrize("answer", ["valid", "missing", "other_harness", "altered"])
+def test_pending_retry_requires_the_exact_harness_deny(monkeypatch, tmp_path, answer):
+    from codex_plugin_scanner.guard.hook_review.hook_fail_closed import kept_for_retry
+
+    deny = kept_for_retry("pi")
+
+    def local_plan(feature, command, request, **options):
+        assert feature == pause._PENDING_FEATURE
+        assert command == "hook-review-pause" and options["allow_bundled_helper"]
+        result = {"request_id": request["request_id"], "action": "reuse"}
+        if answer != "missing":
+            result["response"] = {
+                "valid": deny,
+                "other_harness": kept_for_retry("codex"),
+                "altered": {**deny, "decision": "allow"},
+            }[answer]
+        return {"schema": pause.RESULT_SCHEMA, "result": result}
+
+    monkeypatch.setattr(pause, "runtime_answer", local_plan)
+
+    def plan():
+        return pause.native_hook_review_pause(
+            {"reuse": "pending", "pending_harness": "pi"}, guard_home=tmp_path, confirmed_pending=True
+        )
+
+    if answer == "valid":
+        assert plan().pending_response == deny
+    else:
+        with pytest.raises(pause.NativeHookReviewPauseError):
+            plan()
+
+
 def test_malformed_plan_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     failures: list[tuple[object, ...]] = []
     monkeypatch.setattr(

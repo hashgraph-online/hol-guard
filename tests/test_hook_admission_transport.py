@@ -11,6 +11,8 @@ from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePo
 from codex_plugin_scanner.guard.routes import hook_calls
 from codex_plugin_scanner.guard.store import GuardStore
 
+from .test_native_policy_workspace_pending_readiness import _covered
+
 
 def test_hook_readiness_returns_publisher_facts_to_the_native_edge(monkeypatch, tmp_path: Path) -> None:
     facts = {"workspace_preparation": {"acknowledged": True, "covered_by_ack": False, "overlay_pending": True}}
@@ -227,7 +229,7 @@ def test_hook_prepare_reads_existing_workspace_coverage_in_grace(monkeypatch, tm
         publisher._workspace_paths.update({settled, deferred, pending})
         publisher._pending_workspace_paths.update({deferred, pending})
         publisher._deferred_workspace_paths.add(deferred)
-        publisher._deferred_workspace_readiness[deferred] = frozenset({"acknowledged_snapshot"})
+        publisher._deferred_workspace_readiness[deferred] = _covered(deferred)
     args = {"remaining_seconds": 0, "workspace_preparation_version": 2, "workspace_convergence": {"action": "begin"}}
     cases = ((None, True), (settled, True), (deferred, True), (pending, False), (unknown, False))
     try:

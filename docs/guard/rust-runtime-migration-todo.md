@@ -60,10 +60,19 @@ The semantic call-graph gate follows explicit imports into repository hook
 helpers, including compatibility modules. Verify worker mixins, callback
 dispatch, and package entry points separately through source and installed tests.
 
-An Apple Silicon draft wheel exercised all 27 contract routes through
-the Rust resident, with no fail-safe responses or Python decisions. It also
+The Apple Silicon wheel at `fa57d33ab8` matched all 1,292 Python files in
+the source Guard package byte for byte. This includes the control paths
+listed above. This comparison checks package contents only. All 27 contract
+routes ran through the Rust resident, with no fail-safe responses or Python
+decisions. The installed package passed 147 checks covering contained Bash,
+stable launchers, removal, deferred approvals, and deadline handling. It also
 verified the legacy `off` and `shadow` settings resolve to `auto`. Other
 platforms still require packaged verification.
+
+With the previous runtime selected, the bundled helper built the Bash hook
+envelope from the observed environment, removed the already applied tool
+working directory and kept the selected runtime unchanged. The same upgrade
+passed posture retirement, both refresh modes and removal receipt cleanup.
 
 The previous stable daemon used the draft Rust relay and persisted two
 distinct activities across a library restart after re-establishing readiness.
@@ -115,7 +124,9 @@ spend. Check the exact harness envelope before forwarding it. Earlier clients
 still receive a null response. Verify this negotiation on the installed upgrade.
 
 An earlier store's confirmed pending approval goes to the read-only Rust
-planner without another store call. If the planner cannot answer, the
+planner without another store call. When reuse wins, the planner returns the
+harness-specific denial in that same reply. The client rejects an altered
+denial or one intended for another harness. If the planner cannot answer, the
 attempt stays denied and its once approval remains unused. Reachable Python
 code still includes final approval and receipt delivery ordering. Verify
 those paths against the previous supported package before removing them.

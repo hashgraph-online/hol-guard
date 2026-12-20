@@ -18,6 +18,7 @@ fn base_request() -> Request {
         package_response: false,
         retry_peek: false,
         include_reuse_fallback: false,
+        pending_harness: None,
     }
 }
 
@@ -47,6 +48,24 @@ fn standalone_pending_plan_preserves_saved_and_custom_precedence() {
             let output: Value =
                 serde_json::from_slice(&cli(request.to_string().as_bytes()).unwrap()).unwrap();
             assert_eq!(output["result"]["request_id"], "pending-retry");
+            assert!(output["result"].get("response").is_none());
+            let mut rendered = request;
+            rendered["pending_harness"] = json!("pi");
+            let with_deny: Value =
+                serde_json::from_slice(&cli(rendered.to_string().as_bytes()).unwrap()).unwrap();
+            assert_eq!(with_deny["result"]["action"], output["result"]["action"]);
+            if saved || custom {
+                assert!(with_deny["result"].get("response").is_none());
+            } else {
+                assert_eq!(
+                    with_deny["result"]["response"],
+                    json!(
+                        guard_command::hook_responses::fail_closed::kept_for_retry("pi").unwrap()
+                    )
+                );
+            }
+            rendered["reuse"] = json!("allowed");
+            assert!(cli(rendered.to_string().as_bytes()).is_err());
             actions.push(output["result"]["action"].clone());
         }
     }

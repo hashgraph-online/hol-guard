@@ -22,6 +22,7 @@ from .sqlite_tuning import sqlite_operation_deadline
 FEATURE = "hook-review-pause-v1"
 _REUSE_FALLBACK_FEATURE = "hook-review-pause-reuse-fallback-v1"
 _CLI_FEATURE = "native-hook-review-pause-standalone-v1"
+_PENDING_FEATURE = "native-hook-review-pause-pending-v1"
 REQUEST_SCHEMA = "guard-hook-review-pause-request.v1"
 RESULT_SCHEMA = "guard-hook-review-pause-result.v1"
 _ACTIONS = frozenset(
@@ -50,6 +51,7 @@ class NativeHookReviewReuseCompletionError(RuntimeError):
 class PausePlan(NamedTuple):
     action: str
     without_reuse: str | None = None
+    pending_response: dict[str, object] | None = None
 
 
 class PausePreview(NamedTuple):
@@ -309,13 +311,14 @@ def native_hook_review_pause(
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
     resident_sha = None
     supports_fallback = False
+    pending_harness = request.get("pending_harness") if confirmed_pending else None
     if confirmed_pending:
         if request.get("reuse") != "pending":
             raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
         # The earlier store already confirmed the pending retry. Select a
         # disposition without another store call or dependence on its resident.
         response = runtime_answer(
-            _CLI_FEATURE,
+            _PENDING_FEATURE if pending_harness is not None else _CLI_FEATURE,
             "hook-review-pause",
             request,
             deadline=deadline,
@@ -352,6 +355,16 @@ def native_hook_review_pause(
     action = result.get("action") if isinstance(result, Mapping) else None
     fallback = result.get("without_reuse") if isinstance(result, Mapping) else None
     expected_keys = {"request_id", "action"}
+    pending_response = None
+    if pending_harness is not None and action == "reuse":
+        expected_keys.add("response")
+        pending_response = result.get("response") if isinstance(result, Mapping) else None
+        if (
+            not isinstance(pending_harness, str)
+            or not isinstance(pending_response, dict)
+            or _reuse_completion(pending_harness, "pending", pending_response) is None
+        ):
+            raise NativeHookReviewPauseError("native_hook_review_pause_malformed")
     if supports_fallback and action == "reuse":
         expected_keys.add("without_reuse")
     if (
@@ -373,7 +386,7 @@ def native_hook_review_pause(
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
     if resident_sha is not None:
         native_record_resident_success(resident_sha, guard_home)
-    return PausePlan(action, fallback if isinstance(fallback, str) else None)
+    return PausePlan(action, fallback if isinstance(fallback, str) else None, pending_response)
 
 
 __all__ = [

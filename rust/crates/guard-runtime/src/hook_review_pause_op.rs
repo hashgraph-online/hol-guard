@@ -19,6 +19,7 @@ pub(crate) const FEATURE: &str = "hook-review-pause-v1";
 pub(crate) const REUSE_FALLBACK_FEATURE: &str = "hook-review-pause-reuse-fallback-v1";
 pub(crate) const CLI_COMMAND: &str = "hook-review-pause";
 pub(crate) const CLI_FEATURE: &str = "native-hook-review-pause-standalone-v1";
+pub(crate) const PENDING_FEATURE: &str = "native-hook-review-pause-pending-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-review-pause-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-review-pause-result.v1";
 
@@ -38,6 +39,7 @@ pub(crate) struct Request {
     pub(crate) retry_peek: bool,
     #[serde(default)]
     pub(crate) include_reuse_fallback: bool,
+    pub(crate) pending_harness: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -157,6 +159,16 @@ pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {
     }
     let action = disposition(request, request.retry_peek || request.reuse.is_some());
     let mut result = json!({"request_id": request.request_id, "action": action});
+    if let Some(harness) = request.pending_harness.as_deref() {
+        if request.reuse.as_deref() != Some("pending") || harness.is_empty() {
+            return Err("hook_review_pause_payload_invalid".into());
+        }
+        if action == "reuse" {
+            result["response"] = Value::Object(
+                guard_command::hook_responses::fail_closed::kept_for_retry(harness)?,
+            );
+        }
+    }
     if request.include_reuse_fallback && action == "reuse" {
         result["without_reuse"] = json!(disposition(request, false));
     }

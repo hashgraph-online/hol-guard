@@ -90,6 +90,9 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
             return PausePlan("saved_decision")
         if inputs["custom_response"]:
             return PausePlan("custom_response")
+        if expired:
+            assert inputs["pending_harness"] == "codex"
+            return PausePlan("reuse", pending_response={"decision": "deny", "status": "pending", "rendered": True})
         return PausePlan("reuse") if inputs["reuse"] else PausePlan("containment")
 
     monkeypatch.setattr(review, "native_hook_review_pause", plan)
@@ -129,6 +132,8 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
         assert verdict["status"] == "saved"
     elif expired:
         assert verdict["status"] == ("custom" if custom else "pending")
+        if not projected and not custom:
+            assert verdict["rendered"] is True
     assert lookups[0]["peek"] is True and lookups[0]["spend"] is False
     assert "pause_plan" in lookups[0]
     if expired:

@@ -137,14 +137,14 @@ def select_review_pause(
         # exists. The planner is read-only and this path never settles again.
         if plan is None:
             plan = standalone_plan(
-                plan_inputs,
+                {**plan_inputs, "pending_harness": harness},
                 guard_home=guard_home,
                 deadline=time.monotonic() + _PENDING_RETRY_PLAN_SECONDS,
                 confirmed_pending=True,
             )
         if plan.action not in {"saved_decision", "custom_response", "reuse"}:
             raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
-        return PauseSelection(plan.action, "pending" if plan.action == "reuse" else None)
+        return PauseSelection(plan.action, "pending" if plan.action == "reuse" else None, plan.pending_response)
 
     if plan is None:
         plan = standalone_plan(plan_inputs, guard_home=guard_home, deadline=deadline)
