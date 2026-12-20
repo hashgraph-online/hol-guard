@@ -451,9 +451,8 @@ fn the_operator_characters_of_a_redirect_do_not_end_the_command() {
 
 #[test]
 fn a_later_command_redirecting_its_own_input_leaves_the_heredoc_on_the_login() {
-    let (_, feeds) = super::super::heredoc::heredocs_removed(
-        "ssh web-1 <<'EOF' ; cat </dev/null\nuptime\nEOF",
-    )
-    .expect("plain heredoc");
+    let (_, feeds) =
+        super::super::heredoc::heredocs_removed("ssh web-1 <<'EOF' ; cat </dev/null\nuptime\nEOF")
+            .expect("plain heredoc");
     assert!(feeds);
 }

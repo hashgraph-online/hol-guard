@@ -80,8 +80,8 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
         Some((text, feeds)) => (Some(text), feeds),
         None => match super::here_string::without_here_string(source) {
             Some(text) => {
-                let feeds = super::here_string::here_string_span(source)
-                    .is_some_and(|(at, end)| {
+                let feeds =
+                    super::here_string::here_string_span(source).is_some_and(|(at, end)| {
                         feeds_standard_input(&source[..at])
                             && !super::heredoc::redirects_standard_input(&source[end..])
                     });
