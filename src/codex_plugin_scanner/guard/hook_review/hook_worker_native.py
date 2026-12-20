@@ -422,10 +422,8 @@ class HookWorkerNativeMixin:
                         False,
                     )
 
-                if not command_check.facts_available:
-                    return unavailable("native_payload_facts_unavailable")
-                if edge_hint is True and not command_check.command_available:
-                    return unavailable("native_command_facts_unavailable")
+                if command_check.failure_code is not None:
+                    return unavailable(command_check.failure_code)
                 if command_check.response is not None:
                     command_block = _attach_transition_observation(dict(command_check.response), edge)
                     return finish(command_block)

@@ -371,6 +371,7 @@
     "src/codex_plugin_scanner/guard/native_signal_projection.py",
     "src/codex_plugin_scanner/guard/runtime/runner_native_authority.py",
     "src/codex_plugin_scanner/guard/native_approval_proof.py",
+    "src/codex_plugin_scanner/guard/native_hook_review_admission.py",
     "src/codex_plugin_scanner/guard/native_hook_review_binding.py",
     "src/codex_plugin_scanner/guard/native_hook_review_lease.py",
     "src/codex_plugin_scanner/guard/native_hook_review_pause.py",

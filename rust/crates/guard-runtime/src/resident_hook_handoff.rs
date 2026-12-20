@@ -4,6 +4,7 @@
 use serde_json::{json, Value};
 
 pub(crate) const FEATURE: &str = "native-hook-edge-handoff-v1";
+pub(crate) const EXACT_FEATURE: &str = "native-hook-exact-completion-v1";
 pub(crate) const COMMAND: &str = "hook-edge-handoff";
 const INVALID: &str = "native_hook_edge_invalid_response";
 const PREFIX: &[u8] = br#"{"schema":"guard-hook-edge-client.v1","#;
@@ -60,9 +61,41 @@ impl Plan {
 /// helper needs only the decision stamps, never the tool payload or store.
 pub(crate) fn legacy(bytes: &[u8]) -> Result<Value, String> {
     let input = crate::strict_json_value(bytes)?;
+    if let Some(exact) = input.get("exact_completion") {
+        let route = exact_completion(
+            exact["edge_hint"] == true,
+            exact["facts_available"].as_bool().ok_or(INVALID)?,
+            exact["command_available"].as_bool().ok_or(INVALID)?,
+            exact["needs_lookup"].as_bool().ok_or(INVALID)?,
+            exact["has_response"].as_bool().ok_or(INVALID)?,
+        );
+        return Ok(json!({"completion": route}));
+    }
     let recording = input["recording"].as_bool().ok_or(INVALID)?;
     let workspace = input["workspace"].as_bool().ok_or(INVALID)?;
     Ok(json!({"worker_handoff": route(&input, recording, workspace)}))
+}
+
+/// Only a completed lookup can release the original edge. A positive block
+/// hint requires a command even if the payload itself decoded correctly.
+pub(crate) fn exact_completion(
+    required: bool,
+    facts: bool,
+    command: bool,
+    lookup: bool,
+    response: bool,
+) -> &'static str {
+    if !facts {
+        return "native_payload_facts_unavailable";
+    }
+    if required && !command {
+        return "native_command_facts_unavailable";
+    }
+    match (lookup, response) {
+        (true, _) => "lookup",
+        (false, true) => "block",
+        (false, false) => "continue",
+    }
 }
 
 fn route(edge: &Value, recording: bool, workspace: bool) -> &'static str {

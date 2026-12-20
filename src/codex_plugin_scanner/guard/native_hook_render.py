@@ -24,6 +24,7 @@ from .native_context import _canonical_request_sha256, _resolve_digest_home, ens
 from .native_execution import _resident_request
 from .native_hook_exact_command import (
     NativeExactCommandBlockResult,
+    exact_completion,
     native_allowed_exact_command_block_response,
     native_exact_command_block_response,
 )
@@ -371,7 +372,7 @@ def _saved_approval_response(
 
     answer = request()
     if include_exact_command_facts and answer is None:
-        return NativeExactCommandBlockResult(None, False, False)
+        return NativeExactCommandBlockResult(None, False, False, "native_payload_facts_unavailable")
     preflight_facts_available = (
         include_exact_command_facts and isinstance(answer, dict) and answer.get("facts_available") is True
     )
@@ -397,17 +398,11 @@ def _saved_approval_response(
             }
         answer = request()
     if include_exact_command_facts:
-        if answer is None:
-            fallback = fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
-            return NativeExactCommandBlockResult(fallback, preflight_facts_available, preflight_command_available)
-        facts_available = answer.get("facts_available")
-        command_available = answer.get("command_available")
-        if not isinstance(facts_available, bool) or not isinstance(command_available, bool):
-            fallback = fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
-            return NativeExactCommandBlockResult(fallback, preflight_facts_available, preflight_command_available)
-        value = answer.get("value")
-        response = dict(value) if isinstance(value, dict) else None
-        return NativeExactCommandBlockResult(response, facts_available, command_available)
+        result = exact_completion(answer, selector.get("edge_hint"), deadline) if answer is not None else None
+        if result is not None:
+            return result
+        fallback = fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
+        return NativeExactCommandBlockResult(fallback, preflight_facts_available, preflight_command_available)
     if answer is None:
         return fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
     value = answer.get("value")

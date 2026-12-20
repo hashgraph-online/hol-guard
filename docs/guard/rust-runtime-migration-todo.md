@@ -22,6 +22,7 @@ Deliver the remaining work in one pull request. Group local commits into tested 
 - [x] Require a Rust plan to provide the mode for a replacement policy binding. If an earlier resident omits the mode, the verified Rust planner can answer within the original deadline. A missing or unknown mode cannot authorize a refresh.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [x] Render failed queue writes from the fixed Rust denial contract. Give older resident renderers an empty verdict object and use the bundled renderer without submitting another write.
+- [x] Complete exact-command checks in Rust. Deny missing required commands, contradictory replies and unfinished lookups.
 - [x] Select admission evidence routes in Rust for worker, pause, and live reviews. Hold borrowed claims until final settlement and stop after any uncertain store write.
 - [x] Settle stateless permission prompts in the Rust worker route. Keep question settlement on the store path and validate the returned prompt against the requested event and harness.
 - [x] Render unencodable and oversized CLI answers as delivery failures in Rust. Exercise circular input, escaped JSON over the wire limit, and rejection of a failure marker paired with an allow.
@@ -79,11 +80,11 @@ lease while the evidence ACK was live. After shutdown the ACK was gone
 and any remaining lease file was unlocked. Repeat both checks on the
 combined candidate.
 
-The Apple Silicon wheel at `c731bc17cb` passed 571 installed tests with
+The Apple Silicon wheel at `b3160acf12` passed 691 installed tests with
 one skip. All 66 additional authority tests passed.
 With the earlier runtime selected, the bundled Rust helper projected all
 six deferred handoffs without changing runtime selection.
-All 1,292 Guard Python modules matched the source tree. All 27 contract
+All 1,293 Guard Python modules matched the source tree. All 27 contract
 routes used the resident with zero Python decisions or fail-safe answers.
 With the resident renderer unavailable, the installed Rust command denied
 six undeliverable CLI answers with the expected harness exit codes.
