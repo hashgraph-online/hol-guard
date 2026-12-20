@@ -248,12 +248,13 @@ def prepare_workspace_policy(
     guard_home = getattr(publisher, "guard_home", None)
     resident = None
     if worker._publish_native_policy and isinstance(guard_home, Path) and not for_readiness:
-        status_reader = getattr(publisher, "current_runtime_status", None)
+        status_reader = getattr(publisher, "workspace_planner_runtime_status", None)
         status = cast(NativeRuntimeStatus | None, status_reader() if callable(status_reader) else None)
         if status is not None:
             resident = guard_home, status
 
-    # A timed direct hook can use Rust only through an existing client.
+    # The pure planner can help a pending publisher through an existing
+    # client. Only the publisher can acknowledge a policy binding.
     # Explicit readiness can also prepare policy before the resident starts.
     if worker._publish_native_policy and isinstance(guard_home, Path) and (for_readiness or resident is not None):
         from . import hook_worker as owner
