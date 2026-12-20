@@ -6,7 +6,7 @@
 
 mod rig;
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::net::UnixListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -25,9 +25,13 @@ fn counting_engine() -> (Engine, Arc<AtomicUsize>, tempfile::TempDir) {
     let reached = Arc::new(AtomicUsize::new(0));
     let count = reached.clone();
     thread::spawn(move || {
-        for connection in listener.incoming() {
+        for mut connection in listener.incoming().flatten() {
             count.fetch_add(1, Ordering::SeqCst);
-            drop(connection);
+            // Read the request and answer it before closing, so the broker's
+            // write never meets a closed peer.
+            let mut buffer = [0u8; 4096];
+            let _ = connection.read(&mut buffer);
+            let _ = connection.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
         }
     });
     (Engine::new(socket, &[]).expect("engine"), reached, dir)

@@ -126,13 +126,11 @@ pub(crate) fn serve(
     };
     // The whole body shares one deadline, so a box that trickles it in
     // cannot hold the session's place past it.
-    let read = crate::request_clock::waiting(|| {
-        read_body(
-            &mut Deadline::new(&stream, shared.config.head_deadline, shared.config.idle),
-            head,
-            rest,
-        )
-    });
+    let read = read_body(
+        &mut Deadline::new(&stream, shared.config.head_deadline, shared.config.idle),
+        head,
+        rest,
+    );
     let body = match read {
         Ok(body) => body,
         Err(refusal) => return deny(&mut stream, 413, refusal),

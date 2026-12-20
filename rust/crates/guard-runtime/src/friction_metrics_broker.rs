@@ -51,15 +51,15 @@ fn summarize(mut micros: Vec<u64>) -> Summary {
     }
 }
 
-/// The timed requests in `[since_ms, until_ms)`, as one duration list per
+/// The timed requests in `[since_us, until_us)`, as one duration list per
 /// route in [`ROUTES`] order, read from the broker's two audit logs through
 /// the broker's own bounded reader: a log that is missing, linked, not a
 /// regular file, shared or over `cap` bytes reads as no records, and a read
 /// that straddles a rotation is repeated so no batch is missed.
 pub(in crate::friction_metrics_cli) fn durations(
     guard_home: &Path,
-    since_ms: u64,
-    until_ms: u64,
+    since_us: u64,
+    until_us: u64,
     cap: u64,
 ) -> Vec<Vec<u64>> {
     let mut by_route: Vec<Vec<u64>> = vec![Vec::new(); ROUTES.len()];
@@ -77,21 +77,24 @@ pub(in crate::friction_metrics_cli) fn durations(
         else {
             continue;
         };
-        if at >= since_ms && at < until_ms {
+        // The log keeps whole milliseconds; the window keeps microseconds.
+        let at_us = at.saturating_mul(1_000);
+        if at_us >= since_us && at_us < until_us {
             by_route[index].push(micros);
         }
     }
     by_route
 }
 
-/// The window's bounds in milliseconds, from the report's RFC 3339 strings.
+/// The window's bounds in microseconds, from the report's RFC 3339 strings,
+/// so a bound with a fraction of a millisecond is not rounded off.
 fn bounds(since: &str, until: &str) -> Option<(u64, u64)> {
-    let millis = |text: &str| {
+    let micros = |text: &str| {
         DateTime::parse_from_rfc3339(text)
             .ok()
-            .and_then(|time| u64::try_from(time.timestamp_millis()).ok())
+            .and_then(|time| u64::try_from(time.timestamp_micros()).ok())
     };
-    Some((millis(since)?, millis(until)?))
+    Some((micros(since)?, micros(until)?))
 }
 
 /// The report's `brokerRequests` object. Without a Guard home, or when the
@@ -102,8 +105,8 @@ pub(in crate::friction_metrics_cli) fn to_json(
     until: &str,
 ) -> Value {
     let by_route = match (guard_home, bounds(since, until)) {
-        (Some(home), Some((since_ms, until_ms))) => {
-            durations(home, since_ms, until_ms, MAX_AUDIT_BYTES)
+        (Some(home), Some((since_us, until_us))) => {
+            durations(home, since_us, until_us, MAX_AUDIT_BYTES)
         }
         _ => vec![Vec::new(); ROUTES.len()],
     };

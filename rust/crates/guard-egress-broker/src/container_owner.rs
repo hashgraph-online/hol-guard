@@ -129,6 +129,11 @@ pub(crate) fn ask(
     path: &str,
     body: &[u8],
 ) -> Option<(u16, Vec<u8>)> {
+    // The engine's answer is the engine's time, not the broker's.
+    crate::request_clock::waiting(|| ask_engine(engine, method, path, body))
+}
+
+fn ask_engine(engine: &Engine, method: &str, path: &str, body: &[u8]) -> Option<(u16, Vec<u8>)> {
     let mut upstream = connect(engine).ok()?;
     upstream.set_read_timeout(Some(CHECK_DEADLINE)).ok()?;
     upstream.set_write_timeout(Some(CHECK_DEADLINE)).ok()?;

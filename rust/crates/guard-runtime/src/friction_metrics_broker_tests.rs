@@ -14,8 +14,17 @@ const INSIDE: u64 = 1_796_300_000_000;
 fn write_logs(home: &Path, previous: &str, current: &str) {
     let directory = custody_directory(home);
     std::fs::create_dir_all(&directory).expect("directory");
-    std::fs::write(directory.join(PREVIOUS_FILE), previous).expect("previous");
-    std::fs::write(directory.join(AUDIT_FILE), current).expect("current");
+    for (name, text) in [(PREVIOUS_FILE, previous), (AUDIT_FILE, current)] {
+        let path = directory.join(name);
+        std::fs::write(&path, text).expect("log");
+        // Owner-only, whatever the process umask: the reader refuses a log
+        // another user could write.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("mode");
+        }
+    }
 }
 
 fn row(at: u64, route: &str, micros: u64) -> String {
@@ -131,6 +140,27 @@ fn the_metrics_text_carries_the_broker_rows_only_when_the_report_has_them() {
     assert!(with.contains("Broker time per request, microseconds: p50 900, p95 1100"));
     let without = super::super::render(&json!({"inWindow": {}}));
     assert!(!without.contains("Broker time per request"));
+}
+
+#[test]
+fn a_window_bound_with_a_fraction_of_a_millisecond_is_kept() {
+    let home = tempfile::tempdir().expect("home");
+    // 2026-12-01T00:00:00.000Z and 2026-12-08T00:00:00.000Z, in milliseconds.
+    let current = [
+        row(1_796_083_200_000, "tunnel", 10),
+        row(1_796_688_000_000, "tunnel", 20),
+    ]
+    .concat();
+    write_logs(home.path(), "", &current);
+    // 500 microseconds past each midnight: the first row precedes the start
+    // and the second precedes the end.
+    let rows = to_json(
+        Some(home.path()),
+        "2026-12-01T00:00:00.000500+00:00",
+        "2026-12-08T00:00:00.000500+00:00",
+    );
+    assert_eq!(rows["timedRequests"], 1);
+    assert_eq!(rows["p95Us"], 20);
 }
 
 fn total(home: &Path, cap: u64) -> usize {

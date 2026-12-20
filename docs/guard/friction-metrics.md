@@ -58,8 +58,10 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
   connection's audit record as `setup_us`; the report reads only that duration, the record's time
   and its route class, never a host, session or payload, and drops a row that is not a JSON object,
   has no duration or names a route it does not know. It reads each log the way the broker's own
-  audit reader does: a log that is missing, linked, not a regular file, shared or over the broker's
-  size cap reads as no records, and a read that straddles a log rotation is repeated. With `--db`
+  audit reader does. On Unix, a log that is missing, linked, not a regular file, shared or over the
+  broker's size cap reads as no records; on Windows, only a missing, non-regular or oversized log
+  does. A read that straddles a log rotation is repeated. The window's bounds keep their
+  microseconds. With `--db`
   the report names a store that may come from another install, so the broker rows are left out
   (`timedRequests` is 0) rather than read from the live install's log. It gives `timedRequests`, the nearest-rank `p50Us` and `p95Us`
   overall and per route, and `p95WithinTarget` against the parent plan's 5,000 microsecond (5 ms) p95

@@ -52,7 +52,8 @@ pub(crate) fn ready() {
     });
 }
 
-/// Run `wait`, a read of bytes the box has yet to send, and keep its time
+/// Run `wait`, a read of bytes the box has yet to send or a question put to
+/// the container engine, and keep its time
 /// out of the broker's own. Free when no clock runs or the broker is already
 /// ready.
 pub(crate) fn waiting<T>(wait: impl FnOnce() -> T) -> T {

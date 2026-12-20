@@ -166,9 +166,7 @@ pub(crate) fn serve(
     // box that trickles bytes cannot hold an unidentified slot past it, and
     // each read waits no longer than the idle limit any other read has.
     let idle = shared.config.idle;
-    let token = match crate::request_clock::waiting(|| {
-        sign_in(&mut Deadline::new(&stream, within, idle))
-    }) {
+    let token = match sign_in(&mut Deadline::new(&stream, within, idle)) {
         Ok(Some(token)) => token,
         _ => return anonymous(Refusal::BadRequest),
     };
