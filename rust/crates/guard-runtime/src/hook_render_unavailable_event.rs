@@ -199,6 +199,7 @@ pub(super) fn render(
     let event = availability["event_name"].as_str().ok_or(INVALID)?;
     let permission = availability["permission_request"] == Value::Bool(true);
     let response = response(harness, event, permission, params)?;
+    let post_tool_activity = POST_ACTIVITY.contains(&event);
     let activity_recorded = if params.get("record_pre_tool_activity") == Some(&Value::Bool(true))
         && event == "PreToolUse"
     {
@@ -218,7 +219,7 @@ pub(super) fn render(
             })
             .unwrap_or(false)
     } else if params.get("record_post_tool_activity") == Some(&Value::Bool(true))
-        && POST_ACTIVITY.contains(&event)
+        && post_tool_activity
     {
         store
             .and_then(|store| {
@@ -242,6 +243,10 @@ pub(super) fn render(
         (
             "activity_recorded".to_owned(),
             Value::Bool(activity_recorded),
+        ),
+        (
+            "post_tool_activity_pending".to_owned(),
+            Value::Bool(post_tool_activity && !activity_recorded),
         ),
     ]))
 }
