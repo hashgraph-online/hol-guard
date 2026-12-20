@@ -347,6 +347,8 @@ fn a_heredoc_or_here_string_into_a_remote_login_is_stdin_execution() {
         "nohup ssh web-1 <<'EOF'\nuptime\nEOF",
         "ssh web-1 <<< uptime",
         "ssh web-1 0<<< 'sudo reboot'",
+        "ssh web-1 00<<'EOF'\nuptime\nEOF",
+        "ssh web-1 00<<< uptime",
         "env -i ssh web-1 <<< uptime",
     ] {
         let (action, rules) = rule_ids(&controls, command);
@@ -366,6 +368,7 @@ fn input_on_another_descriptor_or_a_closed_stdin_is_not_stdin_execution() {
     for command in [
         "ssh web-1 3<<'EOF'\nuptime\nEOF",
         "ssh web-1 3<<< uptime",
+        "ssh web-1 03<<< uptime",
         "ssh -n web-1 <<< uptime",
         "cat > notes.md <<'EOF'\nssh web-1\nEOF",
     ] {

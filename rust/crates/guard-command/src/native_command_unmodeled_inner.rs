@@ -112,11 +112,12 @@ fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalComm
 }
 
 /// Whether a redirect written right after `before` writes to standard input:
-/// it names no descriptor, or names descriptor 0. `cmd 3<<'EOF'` feeds
+/// it names no descriptor, or names descriptor 0 in any spelling, since the
+/// shell reads `00` as 0 too. `cmd 3<<'EOF'` and `cmd 03<<'EOF'` feed
 /// descriptor 3, which the command never reads as its input.
 fn feeds_standard_input(before: &str) -> bool {
     let kept = super::heredoc::without_descriptor(before);
-    matches!(&before[kept.len()..], "" | "0")
+    before[kept.len()..].bytes().all(|digit| digit == b'0')
 }
 
 /// The text after one or more leading `nohup` words and an optional `--`, or
