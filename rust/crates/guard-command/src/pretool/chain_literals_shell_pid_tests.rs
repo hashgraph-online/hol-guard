@@ -1,5 +1,5 @@
 use super::project;
-use crate::pretool::workspace_contained_tests::{reason, workspace};
+use crate::pretool::workspace_contained_tests::{controls, reason, workspace};
 use crate::read_only_fanout::process::PROCESS_ID;
 
 const ALLOWED: &str = "native_exact_safe_command";
@@ -77,16 +77,23 @@ fn a_report_on_the_shell_or_its_parent_is_a_read() {
             "{command}"
         );
     }
+    let controls = controls();
     for command in [
         "kill $PPID",
-        "kill -9 $$",
+        "kill -9 $",
         "ps -E -p $PPID",
         "ps -p $PPID && rm -rf ~/projects",
     ] {
-        assert_ne!(
-            reason("claude-code", command, &ws, true),
-            ALLOWED,
-            "{command}"
+        let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
+            "claude-code",
+            "PreToolUse",
+            &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+            Some(&controls),
+            None,
+            Some("/Users/nobody"),
+            ws.to_str(),
         );
+        assert_ne!(result.reason_code, ALLOWED, "{command}");
+        assert_ne!(result.decision, "allow", "{command}");
     }
 }

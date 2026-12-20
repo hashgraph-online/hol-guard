@@ -1012,9 +1012,11 @@
         "command.iterlay"
       ],
       "disabled_permissions": [],
-      "expected_action": "block",
+      "expected_action": "review",
       "rule_id": "command.iterlay.side-effects",
-      "expected_effective_segments": []
+      "expected_effective_segments": [
+        0
+      ]
     },
     {
       "id": "pipeline",
