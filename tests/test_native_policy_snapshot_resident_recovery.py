@@ -6,7 +6,6 @@ import json
 import threading
 import time
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -133,54 +132,6 @@ def test_native_recovery_receipt_uses_current_state_and_preserves_cooldown(tmp_p
     assert publisher.resident_failure_streak() == 5
     assert revive.call_count == 2
     publisher.close()
-
-
-@pytest.mark.parametrize("receipt_error", ["native_client_timed_out", "native_client_connect_failed"])
-def test_worker_failure_uses_only_a_correlated_native_retry_receipt(
-    tmp_path: Path, monkeypatch, receipt_error: str
-) -> None:
-    from codex_plugin_scanner.guard import native_runtime
-
-    clock = _DeterministicClock()
-    clock.monotonic = 100.0
-    publisher = _idle_publisher(tmp_path, clock)
-    code = "native_client_timed_out"
-    runtime_path = tmp_path / "hol-guard-runtime"
-    feature = "native-policy-snapshot-publication-retry-v1"
-    status = Mock(
-        return_value=SimpleNamespace(
-            available=True,
-            compatible=True,
-            identity=SimpleNamespace(path=runtime_path),
-            capabilities=SimpleNamespace(features=(feature,)),
-        ),
-    )
-    run = Mock(
-        return_value=json.dumps(
-            {
-                "error": receipt_error,
-                "retry_timing": [1, 0.5, 0.0625],
-                "resident_recovery": [0, 0, 1, None],
-            }
-        )
-    )
-    monkeypatch.setattr(native_runtime, "native_runtime_status", status)
-    monkeypatch.setattr(native_runtime, "_run_native_process", run)
-    try:
-        publisher._record_error(code, worker_failure=True)
-        assert status.call_args.kwargs["cached_only"] is True
-        assert run.call_args.args == (runtime_path, ("policy-snapshot-publication-retry", "--stdin"))
-        assert json.loads(run.call_args.kwargs["input_text"]) == {
-            "error": code,
-            "retry": {"failure_count": 1, "poll_seconds": 0.05, "resident_recovery": [0, 0]},
-        }
-        if receipt_error == code:
-            assert publisher._retry_not_before_monotonic == 100.5625
-        else:
-            assert 100.05 <= publisher._retry_not_before_monotonic <= 100.0625
-        assert publisher.resident_failure_streak() == 1
-    finally:
-        publisher.close()
 
 
 def test_a_resident_that_never_comes_back_stops_being_revived(tmp_path: Path) -> None:

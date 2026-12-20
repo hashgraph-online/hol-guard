@@ -78,6 +78,8 @@ def _publication_retry_receipt(
     poll_seconds: float,
     resident_recovery: tuple[int, int],
     stop_event: threading.Event,
+    *,
+    deadline: float,
 ) -> NativePolicySnapshotRetryError | None:
     """Ask a cached, verified runtime without starting or probing a resident."""
     from .native_policy_snapshot_publisher_transport import NativePolicySnapshotRetryError
@@ -85,7 +87,6 @@ def _publication_retry_receipt(
 
     if stop_event.is_set():
         return None
-    deadline = time.monotonic() + _RETRY_PLAN_TIMEOUT_SECONDS
     try:
         status = native_runtime_status(cached_only=True, deadline_monotonic=deadline)
         if (
@@ -152,6 +153,7 @@ class NativePolicySnapshotResidentRecoveryMixin:
         self._last_revive_monotonic = None
         self._resident_revive_attempts = 0
         self._resident_reviver = reviver
+        self._retry_probe: threading.Thread | None = None
 
     def resident_failure_streak(self) -> int:
         """Consecutive resident failures since the last acknowledgement."""
@@ -193,6 +195,37 @@ class NativePolicySnapshotResidentRecoveryMixin:
         with publisher._condition:
             publisher._last_attempt_monotonic = publisher._monotonic_clock()
 
+    def _plan_worker_retry(self, code: str) -> NativePolicySnapshotRetryError | None:
+        publisher = cast("NativePolicySnapshotPublisher", self)
+        deadline = time.monotonic() + _RETRY_PLAN_TIMEOUT_SECONDS
+        answer: list[NativePolicySnapshotRetryError | None] = []
+        stop_event = publisher._close_event
+        with publisher._condition:
+            if stop_event.is_set() or (self._retry_probe is not None and self._retry_probe.is_alive()):
+                return None
+            failure_count = publisher._failure_count + 1
+            poll_seconds = publisher._poll_interval_seconds
+            recovery_state = publisher._resident_failure_streak, publisher._resident_revive_attempts
+
+            def plan() -> None:
+                answer.append(
+                    _publication_retry_receipt(
+                        code, failure_count, poll_seconds, recovery_state, stop_event, deadline=deadline
+                    )
+                )
+
+            # The launcher owns cleanup, which can outlast the publisher's wait.
+            probe = threading.Thread(target=plan, name="hol-guard-publication-retry", daemon=True)
+            try:
+                probe.start()
+            except RuntimeError:
+                return None
+            self._retry_probe = probe
+        probe.join(max(0.0, deadline - time.monotonic()))
+        if time.monotonic() < deadline and not probe.is_alive() and answer:
+            return answer[0]
+        return None
+
     def _record_error(
         self,
         error: str,
@@ -210,14 +243,7 @@ class NativePolicySnapshotResidentRecoveryMixin:
             or not all(character.isalnum() or character in "_-=,:?" for character in safe)
         ):
             safe = "native_policy_snapshot_publish_failed"
-        receipt = None
-        if worker_failure and retry_timing is None:
-            with publisher._condition:
-                failure_count = publisher._failure_count + 1
-                recovery_state = publisher._resident_failure_streak, publisher._resident_revive_attempts
-            receipt = _publication_retry_receipt(
-                safe, failure_count, publisher._poll_interval_seconds, recovery_state, publisher._close_event
-            )
+        receipt = self._plan_worker_retry(safe) if worker_failure and retry_timing is None else None
         with publisher._condition:
             publisher._last_error = safe
             expires = publisher._snapshot.get("expires_at_ms") if publisher._snapshot else None
