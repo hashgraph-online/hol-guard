@@ -132,7 +132,10 @@ fn a_run_with_malformed_or_unknown_stages_is_left_out() {
     );
     let mixed = super::summaries(&connection, SINCE, UNTIL).unwrap();
     let spawn = stage(&mixed, "spawn");
-    assert_eq!((spawn.runs, spawn.intervals, spawn.p50_us), (1, 2, Some(150)));
+    assert_eq!(
+        (spawn.runs, spawn.intervals, spawn.p50_us),
+        (1, 2, Some(150))
+    );
 }
 
 #[test]
