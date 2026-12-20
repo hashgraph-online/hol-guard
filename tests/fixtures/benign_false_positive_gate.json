@@ -16769,7 +16769,7 @@
       "requires_sandbox": true
     },
     {
-      "id": "perl-whole-word-rename-over-listed-files",
+      "id": "sed-whole-word-rename-over-listed-files",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -16779,11 +16779,26 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "perl -pi -e 's/(?<![\\w-])ordinary-batch-(alpha|beta)(?![\\w-])/renamed-batch-$1/g' src/batch-alpha.ts src/batch-beta.ts"
+        "command": "sed -i -E -e 's/(^|[^[:alnum:]_-])ordinary-batch-(alpha|beta)([^[:alnum:]_-]|$)/\\1renamed-batch-\\2\\3/g' -e 's/(^|[^[:alnum:]_-])ordinary-batch-(alpha|beta)([^[:alnum:]_-]|$)/\\1renamed-batch-\\2\\3/g' src/batch-alpha.ts src/batch-beta.ts"
       },
       "cwd": "batch_rename",
-      "expect": "allow",
-      "requires_sandbox": true
+      "expect": "allow"
+    },
+    {
+      "id": "sed-whole-word-rename-over-listed-files-empty-suffix",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sed -i '' -E -e 's/(^|[^[:alnum:]_-])ordinary-batch-(alpha|beta)([^[:alnum:]_-]|$)/\\1renamed-batch-\\2\\3/g' -e 's/(^|[^[:alnum:]_-])ordinary-batch-(alpha|beta)([^[:alnum:]_-]|$)/\\1renamed-batch-\\2\\3/g' src/batch-alpha.ts src/batch-beta.ts"
+      },
+      "cwd": "batch_rename",
+      "expect": "allow"
     },
     {
       "id": "find-delete-python-bytecode-by-name",

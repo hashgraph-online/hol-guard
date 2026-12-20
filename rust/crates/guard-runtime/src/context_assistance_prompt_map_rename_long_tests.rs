@@ -2,6 +2,18 @@
 //! making it, when every file holding the old name was read.
 use super::project_tests::{app_map, project, ON};
 
+/// The `sed` edit a rename command opens with, spelled out apart from the
+/// code making it: macOS `sed` needs an empty backup suffix.
+pub(super) fn sed(old: &str, new: &str) -> String {
+    let in_place = if cfg!(target_os = "macos") {
+        "sed -i ''"
+    } else {
+        "sed -i"
+    };
+    let edit = format!("'s/(^|[^[:alnum:]_-]){old}([^[:alnum:]_-]|$)/\\1{new}\\2/g'");
+    format!("{in_place} -E -e {edit} -e {edit}")
+}
+
 /// A source file and a test file calling `_reset` more often than a rename
 /// list shows lines.
 fn long_rename() -> (String, String) {
@@ -37,9 +49,9 @@ fn a_rename_too_long_to_list_opens_with_the_command_making_it() {
                 "One command makes this whole rename: it writes `_reset_impl` in place of every \
 `_reset` written as a whole word, in each file holding it, then runs the tests named in it. Run \
 it instead of opening and editing each file, then check its output:\n\
-cd '{}' && perl -pi -e 's/(?<![\\w-])_reset(?![\\w-])/_reset_impl/g' src/pkg/box.py \
-tests/test_box.py && python -m pytest -q tests/test_box.py",
-                root.display()
+cd '{}' && {} src/pkg/box.py tests/test_box.py && python -m pytest -q tests/test_box.py",
+                root.display(),
+                sed("_reset", "_reset_impl")
             ),
             "{harness}: {text}"
         );
@@ -70,4 +82,29 @@ fn a_rename_too_long_to_list_gives_no_command_where_one_replacement_is_wrong() {
         assert!(!text.contains("One command makes"), "{harness}: {text}");
         assert!(!text.contains("*** Begin Patch"), "{harness}: {text}");
     }
+}
+
+/// The command's edit renames exactly the whole-word names, including two
+/// sharing the character between them, and leaves longer names alone.
+#[cfg(unix)]
+#[test]
+fn the_rename_edit_renames_each_whole_word_and_nothing_longer() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("box.py");
+    let text = "_reset(_reset(x))\n_reset,_reset,_reset\nx-_reset _reset_all a_reset\n";
+    std::fs::write(&file, text).unwrap();
+    // The notes above match this spelling, so it is the edit they give.
+    let edit = sed("_reset", "_reset_impl");
+    let status = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("{edit} box.py"))
+        .current_dir(dir.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "_reset_impl(_reset_impl(x))\n_reset_impl,_reset_impl,_reset_impl\n\
+x-_reset _reset_all a_reset\n"
+    );
 }
