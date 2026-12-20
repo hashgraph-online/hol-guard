@@ -158,6 +158,10 @@ fn a_heredoc_leaves_the_command_around_it() {
         ),
         ("echo a0<<'E'\nyes\nE", "echo a0"),
         ("true;0<<'E' cat\nyes\nE", "true; cat"),
+        (
+            "printf '%s' x\\ 0<<'E' y\nignored\nE",
+            "printf '%s' x\\ 0 y",
+        ),
     ] {
         assert_eq!(
             without_heredoc_bodies(text).as_deref(),
@@ -172,6 +176,10 @@ fn a_heredoc_leaves_the_command_around_it() {
         "cat <<'EOF'x\nEOF\nEOFx",
         "cat <<'A' <<'B'\nA\nB",
         "cat <<'EOF'\nnever closed",
+        "echo \"<<E \"\ncat </dev/null\nE",
+        "echo \"x\n<<EOF\n\"\nrm -rf ~\nEOF",
+        "nohup ssh web-1 \"a\n<<EOF\nb\"\nEOF\nls",
+        "printf '%s' x\\ <<'E' y\nignored\nE",
     ] {
         assert_eq!(without_heredoc_bodies(text), None, "{text}");
     }

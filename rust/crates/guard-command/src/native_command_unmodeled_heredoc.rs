@@ -359,7 +359,10 @@ pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
             out.push(line.to_owned());
             continue;
         };
-        if after.starts_with('<') || line.ends_with('\r') || !reads_as_substitution(before) {
+        if after.starts_with('<')
+            || line.ends_with('\r')
+            || !plainly_unquoted(&format!("{}\n{before}", out.join("\n")))
+        {
             return None;
         }
         let strip_tabs = after.starts_with('-');
@@ -379,10 +382,12 @@ pub(super) fn without_heredoc_bodies(text: &str) -> Option<String> {
                 break;
             }
         }
-        out.push(format!(
-            "{}{trailing}",
-            without_descriptor(before).trim_end()
-        ));
+        let head = without_descriptor(before);
+        let kept = head.trim_end();
+        if kept.len() < head.len() && kept.ends_with('\\') {
+            return None;
+        }
+        out.push(format!("{kept}{trailing}"));
     }
     Some(out.join("\n"))
 }
@@ -396,11 +401,44 @@ fn without_descriptor(before: &str) -> &str {
     if kept.len() == before.len() {
         return before;
     }
-    match kept.chars().next_back() {
-        None => kept,
-        Some(ch) if ch.is_whitespace() || matches!(ch, ';' | '|' | '&' | '(') => kept,
-        Some(_) => before,
+    let mut rest = kept.chars().rev();
+    match (rest.next(), rest.next()) {
+        (None, _) => kept,
+        (Some(ch), escape) if ch.is_whitespace() && escape != Some('\\') => kept,
+        (Some(';' | '|' | '&' | '('), _) => kept,
+        _ => before,
     }
+}
+
+/// Whether `prefix` ends outside every quote, escape and comment, read across
+/// all of its lines. A heredoc marker there is a redirect; anywhere else, such
+/// as inside a double quote opened on an earlier line, it is literal text this
+/// reader leaves alone.
+fn plainly_unquoted(prefix: &str) -> bool {
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut previous = '\n';
+    for character in prefix.chars() {
+        if single {
+            single = character != '\'';
+        } else if escaped {
+            escaped = false;
+        } else {
+            match character {
+                '\\' => escaped = true,
+                '\'' if !double && previous == '$' => return false,
+                '\'' if !double => single = true,
+                '"' => double = !double,
+                '#' if !double
+                    && (previous.is_whitespace() || matches!(previous, ';' | '&' | '|' | '(')) =>
+                {
+                    return false;
+                }
+                _ => {}
+            }
+        }
+        previous = character;
+    }
+    !single && !double && !escaped
 }
 
 #[cfg(test)]
