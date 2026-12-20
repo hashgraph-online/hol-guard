@@ -83,7 +83,11 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_proceeds() {
     let scratch = scratch();
     let p = &scratch.0;
     for harness in HARNESSES {
-        for command in [format!("ls -la {p}*.sh"), format!("ls -d {p}-r*.sh")] {
+        for command in [
+            format!("ls -la {p}*.sh"),
+            format!("ls -d {p}-r?n"),
+            format!("ls --numeric-uid-gid {p}*.sh"),
+        ] {
             let decided = action(&home, harness, &command);
             assert!(
                 decided.starts_with("allow"),
@@ -111,6 +115,9 @@ fn a_listing_that_follows_links_keeps_its_review() {
             format!("ls -Il {p}*"),
             "ls -l /tmp/.guard-shared-*".to_owned(),
             "ls -l /tmp/id_*".to_owned(),
+            format!("ls -d {p}-*-release.pem"),
+            format!("ls -ld {p}*-prod.P12"),
+            format!("ls -l {p}-?.p[e]m"),
         ] {
             let decided = action(&home, harness, &command);
             assert!(

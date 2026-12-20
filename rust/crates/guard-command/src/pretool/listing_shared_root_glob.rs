@@ -22,7 +22,7 @@ const SHORT_OPTIONS: &str = "aAlndtrhSsiogGFpUuckCxm1f";
 
 /// Long options of GNU `ls` this proof reads, spelled in full. GNU `ls` also
 /// accepts an unambiguous prefix, and a prefix keeps the review.
-const LONG_OPTIONS: [&str; 12] = [
+const LONG_OPTIONS: [&str; 11] = [
     "--all",
     "--almost-all",
     "--human-readable",
@@ -30,7 +30,6 @@ const LONG_OPTIONS: [&str; 12] = [
     "--reverse",
     "--size",
     "--inode",
-    "--numeric-uid-gid",
     "--no-group",
     "--group-directories-first",
     "--directory",
@@ -189,7 +188,7 @@ fn link_free_options(arguments: &[String]) -> Option<bool> {
         if let Some(option) = argument.strip_prefix("--") {
             match option {
                 "directory" => directory = true,
-                "format=long" | "format=verbose" => long = true,
+                "format=long" | "format=verbose" | "numeric-uid-gid" => long = true,
                 "format=across"
                 | "format=commas"
                 | "format=horizontal"
@@ -283,16 +282,66 @@ fn matches_list_safely(
 }
 
 /// Whether `pattern` can match a key or certificate name such as `server.pem`.
-/// A fixed suffix that is not one of those extensions cannot.
+///
+/// Only the end of a name carries its extension, so this asks whether the
+/// pattern's last run after its final `*` can end in `.pem` and the like,
+/// whatever stem comes before: `build-*-release.pem` can name
+/// `build-prod-release.pem`. A `?` or a bracket class may stand for any
+/// letter, and a pattern ending in `*` may end in anything.
 fn pattern_may_name_key_file(pattern: &str) -> bool {
-    let prefix: String = pattern
-        .chars()
-        .take_while(|character| !matches!(character, '*' | '?'))
+    let tokens = glob_tokens(pattern);
+    let starred = tokens.iter().any(Option::is_none);
+    let tail: Vec<Option<char>> = tokens
+        .iter()
+        .rev()
+        .take_while(|token| token.is_some())
+        .flatten()
+        .copied()
         .collect();
     super::search::SECRET_EXTENSIONS.iter().any(|extension| {
-        let candidate = format!("{prefix}key.{extension}");
-        super::safe_reads::wildcard_may_match(pattern, &candidate)
+        let suffix: Vec<char> = format!(".{extension}").chars().rev().collect();
+        if tail.len() < suffix.len() && !starred {
+            return false;
+        }
+        tail.iter()
+            .zip(&suffix)
+            .all(|(token, wanted)| token.is_none_or(|letter| letter.eq_ignore_ascii_case(wanted)))
     })
+}
+
+/// A glob as tokens: `None` for `*`, `Some(None)` for a letter `?` or a
+/// bracket class may stand for, `Some(Some(c))` for a literal letter.
+fn glob_tokens(pattern: &str) -> Vec<Option<Option<char>>> {
+    let characters: Vec<char> = pattern.chars().collect();
+    let mut tokens = Vec::new();
+    let mut index = 0;
+    while index < characters.len() {
+        let token = match characters[index] {
+            '*' => None,
+            '?' => Some(None),
+            '[' => {
+                let from = index + 2;
+                match characters
+                    .get(from..)
+                    .and_then(|rest| rest.iter().position(|&character| character == ']'))
+                {
+                    Some(offset) => {
+                        index = from + offset;
+                        Some(None)
+                    }
+                    None => Some(Some('[')),
+                }
+            }
+            '\\' if index + 1 < characters.len() => {
+                index += 1;
+                Some(Some(characters[index]))
+            }
+            letter => Some(Some(letter)),
+        };
+        tokens.push(token);
+        index += 1;
+    }
+    tokens
 }
 
 /// A quick refusal for a name whose characters at the pattern's fixed start
