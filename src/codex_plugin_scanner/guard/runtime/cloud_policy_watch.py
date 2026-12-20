@@ -17,9 +17,7 @@ if TYPE_CHECKING:
     from ..store import GuardStore
 
 
-def watch_unleased_policy(
-    store: GuardStore, stop: threading.Event, record: Callable[[str], None]
-) -> None:
+def watch_unleased_policy(store: GuardStore, stop: threading.Event, record: Callable[[str], None]) -> None:
     """The native transport only reads a hint. Signed sync owns all policy changes."""
     target = None
     cursor: dict[str, object] = {}
@@ -68,8 +66,11 @@ def watch_unleased_policy(
                     cursor.clear()
                     delay = 3
                     continue
-                if summary.get("remote_policy_sync_blocked") is True:
-                    raise RuntimeError("Signed policy sync was blocked")
+                if (
+                    summary.get("remote_policy_sync_blocked") is True
+                    or summary.get("remote_policy_sync_retryable") is True
+                ):
+                    raise RuntimeError("Signed policy sync needs another attempt")
                 cursor["previous"] = revision
             reported = False
             delay = 2

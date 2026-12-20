@@ -886,6 +886,8 @@ def sync_receipts(
         _LOGGER.warning("Guard sync skipped %d receipt(s) too large to upload.", upload_answer.receipts_skipped)
     if remote_policy_sync_blocked:
         summary["remote_policy_sync_blocked"] = True
+    if activation_last_error.get("reason") in ("policy_bundle_activation_contended", NATIVE_UNAVAILABLE_REJECTION):
+        summary["remote_policy_sync_retryable"] = True
     if review_verification_keys_rejection is not None:
         summary["review_verification_keys_rejected"] = review_verification_keys_rejection
     summary["guard_events_v1"] = sync_guard_events(store, auth_context=resolved_auth_context)

@@ -1,7 +1,8 @@
 """A policy hint can wake signed sync without granting remote operations."""
 
 from pathlib import Path
-from types import SimpleNamespace
+from threading import Event
+from unittest.mock import Mock
 
 import pytest
 
@@ -12,11 +13,12 @@ from codex_plugin_scanner.guard.runtime.cloud_policy_revision import (
     register_cloud_policy_wake,
     reset_cloud_policy_revisions,
 )
+from codex_plugin_scanner.guard.store import GuardStore
 
 
 @pytest.fixture
 def run(monkeypatch, tmp_path: Path):
-    store = SimpleNamespace(guard_home=tmp_path)
+    store = Mock(spec=GuardStore, guard_home=tmp_path)
     reset_cloud_policy_revisions()
     monkeypatch.setattr(watch, "command_queue_should_poll", lambda _: False)
     monkeypatch.setattr(watch, "command_queue_oauth_target", lambda _: ("device", "workspace"))
@@ -51,7 +53,9 @@ def run(monkeypatch, tmp_path: Path):
             return len(delays) > len(responses)
 
         monkeypatch.setattr(watch, "request_json", request)
-        stop = SimpleNamespace(wait=wait, is_set=lambda: False)
+        stop = Mock(spec=Event)
+        stop.wait.side_effect = wait
+        stop.is_set.return_value = False
         watch.watch_unleased_policy(store, stop, record or pytest.fail)
         return delays, requests, syncs
 
@@ -92,7 +96,8 @@ def test_unleased_hint_does_not_consume_next_lease_revision(run, tmp_path):
     # A failed signed refresh in the unleased lane must not consume the
     # resumed lease channel's hint.
     _, _, syncs = run(
-        {"policyRevision": "v2"}, {"policyRevision": "v2"},
+        {"policyRevision": "v2"},
+        {"policyRevision": "v2"},
         sync_results=[OSError("synthetic failure"), OSError("synthetic failure")],
         record=lambda _: None,
     )
@@ -156,7 +161,10 @@ def test_changed_pairing_discards_response_and_cursor(run, monkeypatch):
     assert wakes == [1, 3]
 
 
-@pytest.mark.parametrize("failure", [OSError("synthetic failure"), {"remote_policy_sync_blocked": True}])
+@pytest.mark.parametrize(
+    "failure",
+    [OSError("synthetic failure"), {"remote_policy_sync_blocked": True}, {"remote_policy_sync_retryable": True}],
+)
 def test_equal_hint_retries_until_signed_refresh_succeeds(run, failure):
     errors = []
     _, requests, syncs = run(
@@ -194,7 +202,8 @@ def test_pairing_changed_during_refresh_does_not_advance_cursor(run, monkeypatch
         return {}
 
     _, requests, syncs = run(
-        {"policyRevision": "v1"}, {"policyRevision": "v2"},
+        {"policyRevision": "v1"},
+        {"policyRevision": "v2"},
         sync_results=[change_binding, {}],
     )
     assert syncs == [1, 2]

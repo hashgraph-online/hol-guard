@@ -2059,10 +2059,14 @@ def test_approval_gate_allow_once_requires_password_prompt(tmp_path: Path, monke
     assert store.list_receipts(limit=5) == []
 
 
+@pytest.mark.parametrize("contended", [False, True])
 def test_approval_gate_background_sync_applies_signed_remote_policy(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    contended: bool,
 ) -> None:
+    from codex_plugin_scanner.guard.policy_bundle_activation import PolicyBundleActivationRejectionError
+
     store = _store(tmp_path)
     _enable_gate(store)
     workspace_id = "workspace-approval-gate"
@@ -2124,7 +2128,20 @@ def test_approval_gate_background_sync_applies_signed_remote_policy(
         "access_token": "demo-token",
         "dpop_key_material": None,
     }
+    if contended:
+
+        def reject(*args, **kwargs):
+            raise PolicyBundleActivationRejectionError("policy_bundle_activation_contended")
+
+        with monkeypatch.context() as attempt:
+            attempt.setattr(store, "apply_policy_bundle_authority", reject)
+            failed = guard_runner_module.sync_receipts(store, auth_context=auth_context, persist_sync_summary=False)
+        assert failed["remote_policy_sync_retryable"] is True
+        assert failed["remote_policies_stored"] == 0
+        assert "remote_policy_sync_blocked" not in failed
+
     payload = guard_runner_module.sync_receipts(store, auth_context=auth_context)
+    assert "remote_policy_sync_retryable" not in payload
 
     # A background sync holds no password grant. The workspace signature is
     # the authority for these rows, so the team policy still lands.
