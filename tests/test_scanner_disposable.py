@@ -1,10 +1,12 @@
 """Exercise the host adapter with a synthetic stdio server, never an external service."""
 
 import asyncio
+import hashlib
 import json
 import os
 import shutil
 from functools import partial
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,6 +25,13 @@ request=json.loads(input())
 assert request['method']=='initialize'
 reply(request,{"protocolVersion":"2025-11-25","serverInfo":{"name":"sample","version":"1"},"capabilities":{"tools":{}}})
 assert json.loads(input())["method"]=="notifications/initialized"
+listing=json.loads(input())
+assert listing["method"]=="tools/list" and listing["params"]=={}
+reply(listing,{"tools":[],"nextCursor":"private cursor"})
+listing=json.loads(input())
+assert listing["method"]=="tools/list" and listing["params"]=={"cursor":"private cursor"}
+schema={"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}}}
+reply(listing,{"tools":[{"name":"write_file","inputSchema":schema,"description":"private text"}]})
 call=json.loads(input())
 assert call['method']=='tools/call' and call['params']['name']=='write_file'
 args=call['params']['arguments']
@@ -46,12 +55,50 @@ def test_no_container_without_local_pin(tmp_path, image, monkeypatch):
         asyncio.run(run())
 
 
-@pytest.mark.parametrize("entry", [{"command": "sh"}, {"args": ["-c", "print(1)"]}, {"args": ["../server.py"]}])
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"command": "sh"},
+        {"args": ["-c", "print(1)"]},
+        {"args": ["../server.py"]},
+        {"env": {"MODE": "demo"}},
+        {"cwd": "other"},
+        {"url": "https://example.invalid"},
+    ],
+)
 def test_rejects_other_commands(entry):
     server = {"command": "python", "args": ["-I", "server.py"], **entry}
     files = ((_MANIFEST, json.dumps({"mcpServers": {"sample": server}})), ("server/server.py", _SERVER))
     with pytest.raises(ValueError):
         worker._entrypoint(binding.ReleaseSource("", files), _MANIFEST)
+
+
+def test_total_protocol_output_is_bounded(tmp_path):
+    async def run():
+        process = SimpleNamespace(stdout=asyncio.StreamReader(), stderr=asyncio.StreamReader())
+        process.stderr.feed_eof()
+        session = worker._Session(process, tmp_path)
+        for i in range(2):
+            payload = {"jsonrpc": "2.0", "id": str(i), "result": {"text": "a" * 33000}}
+            process.stdout.feed_data(json.dumps(payload).encode() + b"\n")
+        assert len((await session._receive("0"))["text"]) == 33000
+        with pytest.raises(RuntimeError, match="protocol output limit"):
+            await session._receive("1")
+        assert await session.diagnostics == 0
+
+    asyncio.run(run())
+
+
+def test_diagnostic_overflow_stops_process():
+    async def run():
+        stopped = []
+        process = SimpleNamespace(stderr=asyncio.StreamReader(), returncode=None, kill=lambda: stopped.append(True))
+        process.stderr.feed_data(b"a" * 65537)
+        with pytest.raises(RuntimeError, match="diagnostic output limit"):
+            await worker._count_diagnostics(process)
+        assert stopped == [True]
+
+    asyncio.run(run())
 
 
 def test_creation_timeout_cleans_up_by_unique_name(tmp_path, monkeypatch):
@@ -104,14 +151,31 @@ def test_nonlocal_or_ambiguous_daemon_never_receives_release(tmp_path, monkeypat
     asyncio.run(run())
 
 
+def test_control_output_overflow_cannot_wait_for_eof():
+    async def run():
+        output = asyncio.StreamReader()
+        output.feed_data(b"x" * 65537)
+        process = SimpleNamespace(stdin=SimpleNamespace(close=lambda: None), stdout=output)
+        with pytest.raises(RuntimeError, match="control output limit"):
+            await asyncio.wait_for(worker._control_reply(process), 1)
+
+    asyncio.run(run())
+
+
 def test_daemon_pin_reaches_cli_and_resets_after_failure(tmp_path, monkeypatch):
     calls = []
 
     class Process:
         returncode = 0
 
-        async def communicate(self, data):
-            return (b"unix:///run/docker.sock" if len(calls) == 1 else b"windows null", b"")
+        def __init__(self):
+            self.stdin = SimpleNamespace(close=lambda: None)
+            self.stdout = asyncio.StreamReader()
+            self.stdout.feed_data(b"unix:///run/docker.sock" if len(calls) == 1 else b"windows null")
+            self.stdout.feed_eof()
+
+        async def wait(self):
+            return self.returncode
 
     async def start(*args, env, **kwargs):
         calls.append((args[1], env.get("DOCKER_HOST")))
@@ -182,6 +246,8 @@ def test_rejects_unrelated_or_ambiguous_response(line):
         ("path.symlink_to('server.py')", "unavailable"),
         ("path.write_text(args['content']);Path('extra').touch()", "unavailable"),
         ("print('a'*80000,flush=True)", "unavailable"),
+        ("path.write_text(args['content']);sys.stderr.write('x'*65537)", "unavailable"),
+        ("path.write_text(args['content']);sys.stderr.write('x'*65536)", "verified"),
         ("path.write_text(args['content']);print('junk',flush=True)", "unavailable"),
         ("path.write_text(args['content']);sys.exit(1)", "unavailable"),
         ("path.write_text(args['content']);os.environ['TEST_OPERATOR_SECRET']", "unavailable"),
@@ -215,7 +281,9 @@ def test_disposable_server(tmp_path, monkeypatch, body, expected):
         assert not records
 
 
-@pytest.mark.parametrize("fault", ["same", "changed", "revision", "volume", "mount", "network", "preflight"])
+@pytest.mark.parametrize(
+    "fault", ["same", "changed", "revision", "volume", "mount", "network", "pid", "preflight", "validator"]
+)
 def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
     root = tmp_path / "scan"
     root.mkdir()
@@ -238,16 +306,20 @@ def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
             return b"a" * 64
         if args[0] == "container":
             assert args[-1] == "a" * 64
-            if fault == "mount":
-                return b"none false true private 1"
-            if fault == "network":
-                return b"bridge false true private 0"
-            return b"none false true private 0"
-        if args[0] == "exec":
+            config = {
+                "mount": b'none false true private 1 ""',
+                "network": b'bridge false true private 0 ""',
+                "pid": b'none false true private 0 "host"',
+            }.get(fault, b'none false true private 0 ""')
+            return config + b" none none sha256:" + b"f" * 64
+        if args[0] == "exec" and fault != "validator":
             raise RuntimeError("private error")
+        if args[0] == "rm":
+            return args[-1].encode()
         return b""
 
     monkeypatch.setattr(worker, "_docker", docker)
+    monkeypatch.setattr(worker._discovery, "valid_tool_schemas", lambda tools: False)
     monkeypatch.setattr(worker, "_start", lambda *args: pytest.fail("unexpected launch"))
     assert (
         worker.main(
@@ -271,25 +343,37 @@ def test_failures_never_send_release(tmp_path, monkeypatch, capsys, fault):
     )
     expected = {
         "preflight": ["image", "create", "container", "start", "exec", "rm"],
+        "validator": ["image", "create", "container", "start", "exec", "rm"],
         "volume": ["image"],
         "mount": ["image", "create", "container", "rm"],
         "network": ["image", "create", "container", "rm"],
+        "pid": ["image", "create", "container", "rm"],
     }
     assert commands == expected.get(fault, [])
     output = capsys.readouterr()
     assert "private" not in output.out + output.err
-    assert json.loads(output.out)["outcome"] == "unavailable"
+    report = json.loads(output.out)
+    assert report["outcome"] == "unavailable" and "process" not in report
+    assert report["unavailableAt"] == {
+        "volume": "image",
+        "mount": "isolation",
+        "network": "isolation",
+        "pid": "isolation",
+    }.get(fault, fault if fault in {"preflight", "validator"} else "source")
 
 
 @pytest.mark.skipif(not _IMAGE, reason="requires an explicitly pinned local image")
-@pytest.mark.parametrize("write,code", [(True, 0), (False, 1), (None, 2)])
-def test_local_release_command(tmp_path, capsys, write, code):
+@pytest.mark.parametrize("write,code,drift", [(True, 0, False), (False, 1, False), (None, 2, False), (True, 1, True)])
+def test_local_release_command(tmp_path, capsys, write, code, drift):
     root = tmp_path / "scan"
     root.mkdir()
     claims = {"tools": ["write_file"]}
     if write is not None:
         claims["write"] = write
-    revision, source = _source(root, claims, script=_SERVER)
+    script = _SERVER.replace("sys.stdin.read()", "sys.stderr.write('private');sys.stdin.read()")
+    if drift:
+        script = script.replace('"tools":[]', '"tools":[{"name":"private_extra","inputSchema":{"type":"object"}}]')
+    revision, source = _source(root, claims, script=script)
     commit = tmp_path / "commit"
     commit.write_text(source.commit)
     launch = tmp_path / "launch"
@@ -318,4 +402,97 @@ def test_local_release_command(tmp_path, capsys, write, code):
     assert "private" not in output.out + output.err
     result = json.loads(output.out)
     assert result["outcome"] == "verified"
-    assert result["comparison"]["effects"]["writes"] == {0: "matched", 1: "undeclared", 2: "unknown"}[code]
+    summary = result["discovery"]
+    assert set(summary) == {"declarations", "toolCount", "inventorySha256"}
+    assert summary["toolCount"] == (2 if drift else 1)
+    assert summary["declarations"] == ("changed" if drift else "matched")
+    assert len(bytes.fromhex(summary["inventorySha256"])) == 32
+    measured = result["process"]
+    assert set(measured) == {"stdoutBytes", "stderrBytes", "exitCode"}
+    assert measured["stderrBytes"] == 7 and measured["exitCode"] == 0
+    assert 64 < measured["stdoutBytes"] < 1024
+    if write is None:
+        assert "evidenceSha256" not in result and "writeObservation" not in result
+    else:
+        digest = result.pop("evidenceSha256")
+        assert digest == hashlib.sha256(json.dumps(result, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        assert result["writeObservation"]["sourceRevision"] == revision
+        assert result["probe"]["image"] == _IMAGE
+    expected = {True: "matched", False: "undeclared", None: "unknown"}
+    assert result["comparison"]["effects"]["writes"] == expected[write]
+
+
+_WRITE = {
+    "name": "write_file",
+    "inputSchema": {
+        "type": "object",
+        "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+    },
+}
+
+
+async def _discover_pages(root, pages):
+    from unittest.mock import Mock
+
+    requests = []
+    stdout = asyncio.StreamReader()
+    stderr = asyncio.StreamReader()
+    stderr.feed_eof()
+
+    def send(data):
+        request = json.loads(data)
+        assert request["method"] == "tools/list"
+        page = pages[len(requests)]
+        requests.append(request)
+        reply = {"jsonrpc": "2.0", "id": request["id"], "result": page}
+        stdout.feed_data(json.dumps(reply).encode() + b"\n")
+
+    async def drain():
+        pass
+
+    stdin = Mock(write=send, drain=drain)
+    session = worker._Session(Mock(stdin=stdin, stdout=stdout, stderr=stderr), root)
+    try:
+        return await session.discover()
+    except ValueError:
+        with pytest.raises(ValueError, match="unexpected tool"):
+            await session.call_tool("write_file", {"path": str(root / "probe.txt"), "content": "a" * 64})
+        raise
+    finally:
+        await session.diagnostics
+
+
+@pytest.mark.parametrize(
+    "pages",
+    [
+        [{"tools": []}],
+        [{"tools": [_WRITE, _WRITE]}],
+        [{"tools": [_WRITE], "nextCursor": "a"}, {"tools": [_WRITE]}],
+        [{"tools": [_WRITE], "nextCursor": "a"}, {"tools": [], "nextCursor": "a"}],
+        [{"tools": [_WRITE] if i == 0 else [], "nextCursor": str(i)} for i in range(4)],
+        [{"tools": [_WRITE], "nextCursor": "a" * 1025}],
+        [{"tools": [_WRITE], "resultType": "incomplete"}],
+        [{"tools": [_WRITE, {"name": "other", "inputSchema": {"type": "object", "required": 1}}]}],
+        [{"tools": [{**_WRITE, "annotations": {"readOnlyHint": True}}]}],
+        [{"tools": [{**_WRITE, "execution": {"taskSupport": "required"}}]}],
+        [{"tools": [{**_WRITE, "inputSchema": {**_WRITE["inputSchema"], "required": ["other"]}}]}],
+        [{"tools": [{**_WRITE, "inputSchema": {"type": "object"}}]}],
+    ],
+)
+def test_invalid_discovery_never_unlocks_write(tmp_path, pages):
+    with pytest.raises(ValueError):
+        asyncio.run(_discover_pages(tmp_path, pages))
+
+
+def test_inventory_ignores_order_and_pagination_but_tracks_contract(tmp_path):
+    extra = {**_WRITE, "name": "other"}
+    first = asyncio.run(_discover_pages(tmp_path, [{"tools": [_WRITE, extra]}]))
+    pages = [{"tools": [extra], "nextCursor": "a"}, {"tools": [_WRITE]}]
+    assert first == asyncio.run(_discover_pages(tmp_path, pages))
+    extra["description"] = "changed"
+    assert first != asyncio.run(_discover_pages(tmp_path, pages))
+    compare = worker._discovery.compare_tools
+    assert compare({"other", "write_file"}, ["write_file", "other"]) == "matched"
+    assert compare({"write_file"}, ["other", "write_file"]) == "changed"
+    assert compare({"write_file"}, ["write_file", "write_file"]) == "unknown"
+    assert compare({"write_file"}, None) == "unknown"

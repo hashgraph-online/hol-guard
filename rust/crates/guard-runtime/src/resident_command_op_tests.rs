@@ -87,6 +87,7 @@ fn resident_command_features_are_advertised() {
     for feature in [
         crate::policy_effective::RESIDENT_FEATURE,
         crate::policy_effective::WORKSPACE_PUBLICATION_FEATURE,
+        crate::policy_effective::WORKSPACE_MCP_PUBLICATION_FEATURE,
         crate::policy_effective::WORKSPACE_PUBLICATION_RESIDENT_FEATURE,
         crate::guard_config_load::RESIDENT_FEATURE,
     ] {

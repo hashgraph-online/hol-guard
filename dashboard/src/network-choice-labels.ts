@@ -1,11 +1,11 @@
 export function sectionCopy(tab: string, inNetwork: boolean) {
   if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
-  if (tab === "agents") return ["Members and trust", "Verify fingerprints and capabilities before an agent can share context."];
-  if (tab === "context") return ["Quarantined context proposals", "Review packages from verified Cluster members before keeping them in CIGAR."];
+  if (tab === "agents") return ["Your agents", "Choose an app or manage the agents you’ve added."];
+  if (tab === "context") return ["Shared context", "Review what others shared before saving it on this device."];
   if (tab === "work") {
     let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
-    if (inNetwork) detail = "Requests admitted from this Cluster. Each run needs local approval.";
-    return ["Bounded delegation", detail];
+    if (inNetwork) detail = "You decide which requests can run on this device.";
+    return ["Work requests", detail];
   }
   if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
   return ["Local audit", "Receipts contain decisions and digests without conversation content."];
@@ -45,5 +45,11 @@ type Destination = { network_id: string; display_name: string };
 
 export function networkLabels(networks: Destination[]) {
   const ambiguous = ambiguousLabels(networks.map(n => n.display_name));
-  return (n: Destination) => ambiguous(n.display_name) ? n.display_name + " · " + n.network_id : n.display_name;
+  const code = (id: string) => /^network-[a-f0-9]{32}$/.test(id) ? id.slice(-6) : id;
+  const sharedCode = ambiguousLabels(networks.map(n => code(n.network_id)));
+  return ({ display_name, network_id }: Destination) => {
+    if (!ambiguous(display_name)) return display_name;
+    const short = code(network_id);
+    return display_name + " · " + (sharedCode(short) ? network_id : short);
+  };
 }

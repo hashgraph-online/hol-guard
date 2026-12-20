@@ -274,7 +274,7 @@ for (const change of [false, true]) test(`a private invite survives first sign-i
   await check.press("Space");
   await button("Join verified Cluster").press("Enter");
   await expect.poll(() => joins).toEqual([{ ...invite, confirmed_owner_fingerprint_sha256: invite.owner_fingerprint_sha256 }]);
-  await expect(button("Swarm · Team")).toBeFocused();
+  await expect(button("Overview · Team")).toBeFocused();
   expect(calls).toEqual([]);
 });
 
@@ -329,8 +329,8 @@ for (const outcome of ["unchanged", "changed", "created"]) test(`${retry} rechec
   }
   await panel.getByRole("button", { name: retry }).click();
   if (hideDuringRetry) {
-    hideDuringRetry = false;
     await expect(panel.getByRole("alert")).toContainText("when you return");
+    hideDuringRetry = false;
     await page.evaluate(switchTabs);
     await panel.getByRole("button", { name: "Refresh profiles" }).click({ timeout: 3000 });
   }

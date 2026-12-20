@@ -128,11 +128,16 @@ dedicated test host with a trusted local Docker daemon. Never run a copy of
 the checker from the server under test. Keep access to Docker away from the
 server, and supply the image and commit pins independently of its manifest.
 
-The host needs two separate, complete snapshots with the same Git contents
+Keep `scanner_disposable.py`, `scanner_discovery.py` and `scanner_observer.py`
+together in the trusted scripts directory outside both snapshots. The host needs two
+separate, complete snapshots with the same Git contents
 and the raw commit body outside both directories. Use the same text and path
 restrictions as the release scan. The check supports one server with
 `"command": "python"` and `"args": ["-I", "server.py"]`. Only that sibling
-script enters the container. No dependencies are installed. Use a reviewed
+script enters the container. Only the command, arguments and optional
+`tools` and `write` declarations are supported. Other settings, such as
+`env` or `cwd`, leave the check unavailable because the runner cannot
+reproduce that launch. No dependencies are installed. Use a reviewed
 Linux image with Python at `/usr/local/bin/python3`, no embedded credentials
 and no volumes. Supply its full local image ID. The runner never pulls an image.
 The active Docker context must use a local Unix socket. The runner keeps that
@@ -149,18 +154,81 @@ python -I scripts/scanner_disposable.py \
 ```
 
 The probe negotiates MCP 2025-11-25 over newline-delimited stdio and accepts
-one correlated reply per request. It calls only `write_file` with a random
+one correlated reply per request. Before sending a challenge, it follows
+up to four pages of `tools/list` within five seconds. Missing or duplicate
+tools, incomplete pagination and invalid schemas stop the check at discovery.
+The runner supports a direct `write_file` with plain string `path` and
+`content` properties, no other required fields and no read-only hint.
+It skips contracts that require evaluating patterns or following references.
+
+After cleanup, `discovery` reports the tool count, the order-independent
+`mcp-tools.v1` inventory digest and whether the names matched the manifest.
+An extra or missing advertised tool warrants review even when the write
+succeeds. Advertising a tool provides no evidence that it ran. Tool names,
+descriptions, schemas and pagination cursors stay out of the local report.
+
+All replies together may use up to
+65,536 bytes including line endings. The separate diagnostic stream has
+the same limit. After successful shutdown, readback and cleanup, the
+local command reports `process.stdoutBytes` for the replies,
+`process.stderrBytes` for diagnostics from the execution command and
+`process.exitCode`. These counts exclude the startup acknowledgment.
+No stream contents enter the report. Overflow or abnormal exit makes
+the check unavailable and prevents a write observation. The local
+`unavailableAt` field identifies the last stage reached without exposing
+exception text or attributing a host failure to the server.
+It calls only `write_file` with a random
 challenge in a private temporary filesystem. After the server exits, a
 separate process checks for surviving tasks, unexpected entries and changes
 to the script. It reads at most 64 bytes from a single regular file. The
 host compares those bytes with the challenge. No host directory is mounted.
 
-Exit 0 means both call and write matched explicit declarations. Exit 1 means
-review the observed mismatch, false success or tool error. Exit 2 means
-insufficient evidence, including unsupported commands or missing declarations.
-The JSON result omits the request, answer, local paths and server diagnostics.
-It cannot establish what the server read, attempted to contact, or removed
-before exit. Never treat it as evidence of overall safety.
+A separate unprivileged process starts a Linux inotify watch before the
+server starts. It watches the scratch directory through shutdown. It also
+measures changes in loopback byte counters. During the server run,
+`scratchReadEvents` counts read notifications, including interpreter
+access to the script. An inotify access notification for the challenge
+file before independent readback sets `probeRead` and requests review.
+A directory access notification also requests review. The observer samples
+TCP and UDP peer classes for the server user, including connected sockets
+that never send data. A sampled loopback or other peer requests review.
+The local `observations` record
+contains no names, packet contents or addresses. A created and deleted
+scratch entry can trigger review even if the final directory looks normal.
+Inotify can combine events, so the count is not a count of system calls.
+A missing watch, lost events or more than 2,048 events makes the check
+unavailable. The optional `peakTasks` is a cgroup high-water mark including
+the timer, observer, server and startup overhead. It is null when the
+kernel lacks the counter. In a private process namespace, the observer
+also samples the number of distinct processes under the server user
+every 20 milliseconds. More than one warrants review. A short-lived
+child may be missed, and the count cannot identify programs. Process
+identifiers and command lines stay out of the report.
+
+With a fresh write receipt, the report includes `writeObservation` and
+the probe version, image ID and protocol. For `linux-write.v2`,
+`policySha256` covers the launch limits, accepted isolation settings,
+bootstrap, observer, readback program and required write permission.
+Recompute it with the trusted runner's policy_digest function. Check
+the image ID separately. Before launch the runner checks the configured
+image, disabled logging and IPC isolation. It also checks the open file
+and core dump limits inside the sandbox.
+To check `evidenceSha256`, remove
+that field and hash the remaining report as ASCII JSON with sorted keys,
+compact separators and non-ASCII characters escaped. The digest detects
+changes only when compared to a trusted copy. It does not authenticate the
+observer. Keep the result local.
+
+Exit 0 requires matching inventory names, call and write declarations,
+a receipt and no unexpected observed activity. Exit 1 requests review
+for a mismatch, false success, tool error, extra scratch changes or
+loopback traffic or additional processes. Exit 2 means insufficient evidence, including unsupported
+commands or missing declarations. The JSON result omits the request,
+answer, local paths and server diagnostics. This check cannot identify
+reads outside scratch, environment reads, exact destinations or blocked
+attempts. Memory-mapped reads can occur without an access notification.
+Short connections can escape sampling even when traffic counters change.
+Never treat it as evidence of overall safety.
 
 The Linux worker requires cgroup v2, a read-only root, no external network,
 no capabilities, no new privileges and an active seccomp filter. Each run

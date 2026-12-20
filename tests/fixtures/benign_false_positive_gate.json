@@ -523,6 +523,115 @@
       "expect": "allow"
     },
     {
+      "id": "scalar-label-before-printed-short-head",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "label=build; echo \"$label $(git rev-parse --short HEAD)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "scalar-counter-before-printed-tracked-count",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "count=0 && echo \"tracked: $(git ls-files | wc -l)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "scalar-folder-before-printed-date",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "dir=src; echo \"updated $(date +%Y-%m-%d)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "scalar-flag-before-printed-last-subject",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "x=1; echo \"$(git log -1 --format=%s)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-scalar-before-printed-recursive-delete",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "x=1; echo \"$(rm -rf src)\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-zsh-path-array-before-printed-date",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "path=/tmp; echo \"$(date)\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "counted-poll-scenario-short-head",
       "fix_area": "shell",
       "harnesses": [
@@ -7916,6 +8025,16 @@
       "cwd": "worktree",
       "expect": "allow"
     },
+    {"id": "archive-member-printed-from-the-project", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "tar -xzOf release/app-1.4.0.tgz package/README.md | head -20"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "archive-member-to-stdout-long-options", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "tar --to-stdout -xzf release/app-1.4.0.tgz package/README.md | wc -l"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "decompressed-archive-listed-from-a-pipe", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "gzip -dc release/app-1.4.0.tgz | tar -t | sort"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "decompressed-archive-counted", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "gunzip -c release/app-1.4.0.tgz | wc -c"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "archive-member-printed-with-a-bundled-flag-word", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "tar xzOf release/app-1.4.0.tgz package/index.js | head -40"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "zip-member-printed-from-the-project", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "unzip -p dist/app-1.4.0.zip docs/notes.txt | head"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "decompressed-logs-outside-the-project", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "gzip -dc ~/downloads/run.log.gz | tail -20; xz -dc ~/downloads/run.log.xz | grep -c ERROR"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "neg-archive-member-to-a-command", "fix_area": "negative", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "tar -xzOf /tmp/app-1.4.0.tgz --to-command='rm -rf ~/documents' package/package.json"}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "neg-zip-member-names-an-env-file", "fix_area": "negative", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "unzip -p /tmp/app-1.4.0.zip config/.env"}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "neg-decompress-private-key", "fix_area": "negative", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "gzip -dc ~/.ssh/id_rsa"}, "cwd": "worktree", "expect": "not_allow"},
     {
       "id": "neg-tar-listing-checkpoint-runs-delete",
       "fix_area": "negative",
@@ -34057,6 +34176,40 @@
       "expect": "allow"
     },
     {
+      "id": "jq-mid-program-parameter-definition",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "jq -s '. as $all | def count(rows): {n: (rows | length), low: (rows | map(select(.p <= 10)) | length)}; {all: count($all), open: count($all | map(select(.open)))}' ${HOME}/other-project/package.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "jq-two-parameter-definition",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "jq -c 'def pick(a; b): [a, b]; pick(.name; .version)' ${HOME}/other-project/package.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "jq-interpolated-string-with-fallback",
       "fix_area": "read",
       "harnesses": [
@@ -56323,6 +56476,86 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "cd-into-home-skill-folder-then-ls",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/.agents/skills/review-loop && ls"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cd-into-home-skill-folder-then-cat-guide",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/.agents/skills/review-loop && cat SKILL.md | head -5"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cd-into-linked-skill-folder-then-sed-and-wc",
+      "fix_area": "shell",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/.review-cli/skills/review-loop && sed -n 1,4p SKILL.md && wc -l scripts/check.sh"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-cd-into-skill-folder-then-remove-documents",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/.agents/skills/review-loop && ls && rm -rf ~/documents"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-cd-into-skill-folder-then-cat-credential-store",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/.agents/skills/x && cat credentials.json"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "grep-tool-linked-home-skill-folder",

@@ -29,17 +29,21 @@ import json
 import logging
 import os
 import secrets
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from .native_policy_snapshot_codec import derive_native_policy_verifier_key
-from .native_policy_snapshot_constants import NativePolicySnapshotError
+from .native_policy_snapshot_codec import _strict_json_loads_v3, derive_native_policy_verifier_key
+from .native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS, NativePolicySnapshotError
+from .native_runtime import _run_native_process
 from .protection_posture import VALID_PROTECTION_POSTURES
 
 logger = logging.getLogger(__name__)
 
 HARNESS_POSTURES_BINDING_KEY = "harness_postures"
 HARNESS_POSTURES_SIDECAR_NAME = "harness-postures-v1.json"
+POSTURE_COMMIT_FEATURE = "native-policy-snapshot-commit-postures-v1"
+POSTURE_RESIDENT_CONFIRMATION_FEATURE = "native-policy-snapshot-resident-confirmation-v1"
 _SIDECAR_SCHEMA = "guard-harness-postures.v2"
 _SIDECAR_DOMAIN = b"hol-guard/harness-postures/v2\0"
 _MAX_SIDECAR_BYTES = 16 * 1024
@@ -223,6 +227,46 @@ def write_harness_postures_sidecar(
             with_suppressed_unlink(path)
         return {}
     return verified
+
+
+def commit_native_harness_postures(
+    runtime_path: Path,
+    guard_home: Path,
+    *,
+    generation: int,
+    policy_digest: str,
+    postures: dict[str, str],
+    watch_ends: WatchEnds,
+    resident_confirmation: dict[str, object] | None = None,
+) -> dict[str, str]:
+    """Commit the postures after the publisher has rechecked its ACK."""
+    deadline = time.monotonic() + _PUBLISH_TIMEOUT_SECONDS
+    fields: dict[str, object] = {
+        "guard_home": str(guard_home.absolute()),
+        "generation": generation,
+        "policy_digest": policy_digest,
+        "postures": {
+            "harness_postures": postures,
+            "harness_watch_ends_at_us": watch_ends[1],
+            "watch_ends_at_us": watch_ends[0],
+        },
+    }
+    if resident_confirmation is not None:
+        fields["resident_confirmation"] = resident_confirmation
+    output = _run_native_process(
+        runtime_path,
+        ("policy-snapshot-commit-postures", "--stdin"),
+        input_text=json.dumps(fields, separators=(",", ":")),
+        timeout_seconds=max(0, deadline - time.monotonic()),
+        bounded_input_deadline=deadline,
+        output_limit=_MAX_SIDECAR_BYTES,
+    )
+    reply = _strict_json_loads_v3(output.encode("utf-8")) if output is not None else None
+    if reply == {"resident_changed": True}:
+        raise NativePolicySnapshotError("native_policy_snapshot_resident_changed")
+    if reply != {"harness_postures": postures}:
+        raise NativePolicySnapshotError("native_policy_snapshot_posture_commit_failed")
+    return postures
 
 
 def with_suppressed_unlink(path: Path) -> None:

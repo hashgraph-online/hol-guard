@@ -1891,12 +1891,12 @@
     flex-basis: calc(var(--spacing) * 64);
   }
 
-  .basis-\[23\%\] {
-    flex-basis: 23%;
-  }
-
   .basis-\[30\%\] {
     flex-basis: 30%;
+  }
+
+  .basis-\[46\%\] {
+    flex-basis: 46%;
   }
 
   .basis-full {
@@ -4736,6 +4736,11 @@
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
+  .from-blue-50 {
+    --tw-gradient-from: var(--color-blue-50);
+    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+  }
+
   .from-brand-blue {
     --tw-gradient-from: var(--brand-blue);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
@@ -5574,12 +5579,12 @@
     overflow-wrap: break-word;
   }
 
-  .wrap-anywhere {
-    overflow-wrap: anywhere;
-  }
-
   .break-all {
     word-break: break-all;
+  }
+
+  .whitespace-normal {
+    white-space: normal;
   }
 
   .whitespace-nowrap {
@@ -8419,6 +8424,10 @@
 
     .sm\:shrink-0 {
       flex-shrink: 0;
+    }
+
+    .sm\:basis-auto {
+      flex-basis: auto;
     }
 
     .sm\:scroll-mt-4 {

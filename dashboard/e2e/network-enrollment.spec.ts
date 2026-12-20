@@ -47,7 +47,11 @@ test("opening Agents from a Cluster keeps both registration paths scoped without
   await expect(destination).toHaveValue("alpha");
   await expect(destination).toBeDisabled();
   await expect(page.getByLabel("Public key", { exact: true })).toHaveCount(0);
+  const help = page.getByText(/Keep private keys with the agent/);
+  await expect(help).toBeHidden();
   await page.getByRole("button", { name: "Pair manually" }).click();
+  await expect(help).toBeVisible();
+  await expect(page.getByLabel("Destination Cluster").locator("option:checked")).toHaveText("Labs");
   const manual = page.getByLabel("Destination Cluster");
   await expect(manual).toHaveValue("alpha");
   await expect(manual).toBeDisabled();

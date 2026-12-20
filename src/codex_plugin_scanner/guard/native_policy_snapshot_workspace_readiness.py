@@ -226,6 +226,7 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         include_proof: bool = False,
         probe_deadline: float | None = None,
         established_only: bool = False,
+        settled_only: bool = False,
     ) -> dict[str, object] | None:
         """Read the current ACK, optionally probing a deferred workspace within budget."""
 
@@ -237,6 +238,8 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             proof_workspace = candidate if include_proof else None
             if candidate not in publisher._pending_workspace_paths:
                 return publisher.current_snapshot_binding(readiness_workspace=proof_workspace)
+            if settled_only:
+                return None
             # A registration hint alone has not been sampled by the watcher.
             # The hot path can reuse only settled or actively monitored coverage.
             if established_only and not isinstance(

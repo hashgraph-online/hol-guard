@@ -39,6 +39,7 @@
     {
       "id": "browser-blocked-remembered-site",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-blocked",
       "profiles": ["browser"],
@@ -135,6 +136,7 @@
     {
       "id": "browser-blocked-provider-danger",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "provider-danger",
       "profiles": [
@@ -148,6 +150,7 @@
     {
       "id": "browser-blocked-provider-danger-enforced",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "provider-danger-enforced",
       "profiles": [
@@ -161,6 +164,7 @@
     {
       "id": "browser-blocked-provider-danger-lapsed",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "provider-danger-lapsing",
       "profiles": [
@@ -174,6 +178,7 @@
     {
       "id": "browser-blocked-cookie-read",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -184,6 +189,7 @@
     {
       "id": "browser-relay-blocked-cookie-read",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "none",
       "cdp_relay": true,
@@ -195,6 +201,7 @@
     {
       "id": "browser-blocked-script-evaluation",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -205,6 +212,7 @@
     {
       "id": "browser-blocked-upload",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -215,6 +223,7 @@
     {
       "id": "browser-blocked-password-field",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -225,6 +234,7 @@
     {
       "id": "browser-blocked-guard-origin",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "none",
       "profiles": ["browser"],
@@ -235,6 +245,7 @@
     {
       "id": "browser-blocked-debug-port",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "none",
       "profiles": ["browser"],
@@ -294,6 +305,7 @@
     {
       "id": "browser-blocked-cross-origin-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -304,6 +316,7 @@
     {
       "id": "browser-blocked-cookie-write-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -314,6 +327,7 @@
     {
       "id": "browser-blocked-storage-write-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -324,6 +338,7 @@
     {
       "id": "browser-blocked-clipboard-write-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -334,6 +349,7 @@
     {
       "id": "browser-blocked-route-intercept-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -344,6 +360,7 @@
     {
       "id": "browser-blocked-download-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -354,6 +371,7 @@
     {
       "id": "browser-blocked-one-time-code-field",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -364,6 +382,7 @@
     {
       "id": "browser-blocked-payment-field",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -374,6 +393,7 @@
     {
       "id": "browser-blocked-pay-button-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": [
@@ -390,6 +410,7 @@
     {
       "id": "browser-blocked-known-site-lookalike",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": [
@@ -406,6 +427,7 @@
     {
       "id": "browser-blocked-inline-data-address-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": [
@@ -422,6 +444,7 @@
     {
       "id": "browser-blocked-private-file-address-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": [
@@ -438,6 +461,7 @@
     {
       "id": "browser-blocked-consent-allow-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": [
@@ -454,6 +478,7 @@
     {
       "id": "browser-blocked-delete-button-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": [
@@ -470,6 +495,7 @@
     {
       "id": "browser-blocked-send-button-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": [
@@ -486,6 +512,7 @@
     {
       "id": "browser-blocked-security-setting-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": [
@@ -502,6 +529,7 @@
     {
       "id": "browser-blocked-install-button-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": [
@@ -518,6 +546,7 @@
     {
       "id": "browser-blocked-device-code-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": [
@@ -534,6 +563,7 @@
     {
       "id": "browser-blocked-sign-in-button-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": [
@@ -550,6 +580,7 @@
     {
       "id": "browser-blocked-lookalike-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -560,6 +591,7 @@
     {
       "id": "browser-blocked-dialog-without-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "none",
       "profiles": ["browser"],
@@ -579,6 +611,7 @@
     {
       "id": "browser-blocked-auth-headers-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -589,6 +622,7 @@
     {
       "id": "browser-blocked-profile-manage-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -599,6 +633,7 @@
     {
       "id": "browser-blocked-recording-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -618,6 +653,7 @@
     {
       "id": "browser-blocked-delegated-agent-under-grant",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "site-grant",
       "profiles": ["browser"],
@@ -628,6 +664,7 @@
     {
       "id": "browser-blocked-delegated-read-remote-browser",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "browser-blocked",
       "browser_fixture": "none",
       "profiles": ["browser"],

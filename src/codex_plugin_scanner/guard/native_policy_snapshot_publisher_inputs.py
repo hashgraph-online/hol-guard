@@ -26,6 +26,7 @@ RESIDENT_SCOPE_PREFIX = "resident-v3-"
 FOREIGN_SCOPE_METADATA = -1
 
 if TYPE_CHECKING:
+    from .native_policy_effective import PublicationSettings
     from .runtime.extension_control_runtime import ExtensionControlRuntime
     from .store import GuardStore
 
@@ -288,15 +289,13 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
 
     def _compiled_effective_policy(
         self, *, settled_only: bool = False, workspaces: frozenset[Path] | None = None
-    ) -> dict[str, object]:
+    ) -> tuple[dict[str, object], str | None]:
         """Build the native snapshot input off the synchronous hook path.
 
         ``settled_only`` omits workspaces still awaiting their first ACK so
         observation compares like with the published snapshot. ``workspaces``
         pins publication to the set its ACK will release.
         """
-
-        from .config import load_guard_config
 
         with self._condition:
             selected = self._workspace_paths if workspaces is None else self._workspace_paths & workspaces
@@ -307,8 +306,23 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         self._compiled_structured_output_view = None
         self._compiled_mcp_relay_harnesses = None
         self._compiled_watch_ends = None
-        # The composer lays the operator's MCP choices over the configured
-        # policy; this side only reads them from the store.
+        publication = None
+        if getattr(self.store, "path", None) == self.guard_home / "guard.db":
+            publication = compose_native_workspace_publication(self.guard_home, selected_workspaces, observed=None)
+        if publication is None:
+            publication = self._compile_workspace_policy_with_legacy_store(selected_workspaces)
+        policy, blocked_request_mode, harnesses, settings = publication
+        self._compiled_blocked_request_mode = blocked_request_mode
+        self._compiled_mcp_relay_harnesses = harnesses
+        self._compiled_structured_output_view = settings.structured_output
+        self._compiled_watch_ends = settings.watch_ends
+        return policy, settings.config_digest
+
+    def _compile_workspace_policy_with_legacy_store(
+        self, selected_workspaces: tuple[Path, ...]
+    ) -> tuple[dict[str, object], str | None, dict[str, object], PublicationSettings]:
+        from .config import load_guard_config
+
         try:
             observed: dict[str, object] = {"mcp_tool_actions": self.store.read_observed_mcp_tool_actions()}
             provider_reader = getattr(self.store, "read_mcp_provider_choices", None)
@@ -328,12 +342,7 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
             publication = compose_native_publication_with_settings(
                 tuple(configs), observed=observed, guard_home=self.guard_home
             )
-        policy, blocked_request_mode, harnesses, settings = publication
-        self._compiled_blocked_request_mode = blocked_request_mode
-        self._compiled_mcp_relay_harnesses = harnesses
-        self._compiled_structured_output_view = settings.structured_output
-        self._compiled_watch_ends = settings.watch_ends
-        return policy
+        return publication
 
     def warm_first_publication(self) -> None:
         """Run the first publication's policy compiles before it is allowed to publish.
@@ -351,9 +360,8 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
                 return
             workspaces = frozenset(self._workspace_paths)
         try:
-            effective_native_policy_v3(
-                self._compiled_effective_policy(workspaces=workspaces), guard_home=self.guard_home
-            )
+            policy, _ = self._compiled_effective_policy(workspaces=workspaces)
+            effective_native_policy_v3(policy, guard_home=self.guard_home)
         except Exception:
             return
 
@@ -446,20 +454,17 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
                     self._condition.notify_all()
         source = None
         try:
-            effective_policy = self._compiled_effective_policy(settled_only=True)
-            # ``_compiled_effective_policy`` carries the raw mode beside the
-            # bounded policy so snapshot generation can derive enforce versus
-            # observe. ``config_digest`` deliberately covers only the
-            # bounded policy fields, however; comparing the whole mapping
-            # would make every database heartbeat look like a policy change
-            # and continuously revoke the ACKed snapshot.
-            policy_for_digest = dict(effective_policy)
-            policy_for_digest.pop("mode", None)
-            # Per-harness postures ride the ACK side channel, not the digest.
-            policy_for_digest.pop("harness_postures", None)
+            effective_policy, config_digest = self._compiled_effective_policy(settled_only=True)
+            if config_digest is None:
+                # Older native compilers omit the digest. Mode and harness
+                # postures travel separately from the bounded policy.
+                policy_for_digest = dict(effective_policy)
+                policy_for_digest.pop("mode", None)
+                policy_for_digest.pop("harness_postures", None)
+                config_digest = _digest_v3(policy_for_digest)
             source = self._compiled_business_source()
             current_fingerprint = (
-                cast(str, _digest_v3(policy_for_digest)),
+                config_digest,
                 cast(str, effective_policy["mode"]),
                 self._source_control_fingerprint(self._compiled_command_extensions(), source),
             )

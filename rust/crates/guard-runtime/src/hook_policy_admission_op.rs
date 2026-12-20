@@ -26,7 +26,7 @@ const PREFIX: &str = "HOL Guard could not prepare the native policy safely.";
 
 // Keep the publication retry posture beside the daemon's policy-admission
 // explanation. The Python worker only transports the publisher state here.
-const TRANSIENT_PUBLICATION_ERRORS: [&str; 11] = [
+pub(crate) const TRANSIENT_PUBLICATION_ERRORS: [&str; 11] = [
     "native_policy_snapshot_resident_changed",
     "native_approval_authority_busy",
     "native_resident_restart_budget_busy",

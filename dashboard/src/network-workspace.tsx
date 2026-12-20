@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import QRCode from "react-qr-code";
 import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniBeaker } from "react-icons/hi2";
 import { NetworkStart } from "./network-start";
@@ -12,9 +11,9 @@ import { NetworkWorkPanel } from "./network-work-panel";
 import { NetworkContextPanel } from "./network-context-panel";
 import { DesktopAppHints, type LocalApps } from "./network-app-checks";
 import { NetworkEnrollmentPanel } from "./network-enrollment";
-import { clusterJoinLink, InviteShortcut, NetworkInvitePanel, NetworkJoinPanel, NetworkMembershipUpdateHistory, NetworkMembershipUpdatePanel } from "./network-pairing";
+import { InviteShortcut, NetworkInvitePanel, NetworkJoinPanel, NetworkMembershipUpdatePanel } from "./network-pairing";
 import { WorkspacePageHeader } from "./workspace-page-header";
-import { keyStatus, NetworkDiagnostics } from "./network-diagnostics";
+import { ClusterSecurity, keyStatus, NetworkDiagnostics } from "./network-diagnostics";
 import { NetworkSwarm } from "./network-swarm";
 import { NetworkProfiles, useEnrollmentScope } from "./network-profiles";
 
@@ -95,6 +94,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
   const sendEpoch = selectedNetwork?.mls_epoch;
+  const canAdd = status?.enrollment_auth === "cloud_dpop_v1" && !!selectedNetwork && !selectedNetwork.mls_epoch_update_required;
   // Keep the draft mounted through a failed refresh. Only live status supplies
   // recipients and the epoch, so a stale review cannot start delivery.
   const contextNetwork = activeTab === "context" ? savedNetwork : undefined;
@@ -302,7 +302,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     }
   };
   if (!props.alphaEligible || !props.enabled || status?.enabled === false) return <NetworkUnavailable alphaEligible={props.alphaEligible} onNavigate={props.onNavigate} />;
-  const tabs = routeNetworkId ? [['swarm', 'Swarm'], ['agents', 'Agents'], ['context', 'Context'], ['work', 'Work']] as const : [
+  const tabs = routeNetworkId ? [['swarm', 'Overview'], ['agents', 'Agents'], ['context', 'Shared context'], ['work', 'Work']] as const : [
     ['activity', 'Activity'], ['agents', 'Agents'], ['context', 'Context'],
     ['work', 'Work'], ['policies', 'Policies'], ['audit', 'Audit'],
   ] as const;
@@ -317,12 +317,12 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
         <div>
           {setup ? <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-brand-dark">
             {setupTitle}
-          </h1> : <h2 className="break-all text-xl font-semibold text-brand-dark">{selectedNetwork ? networkLabel(selectedNetwork) : "Your Clusters"}</h2>}
+          </h1> : <h2 className="break-all text-xl font-semibold text-brand-dark">{selectedNetwork ? "Manage access" : "Your Clusters"}</h2>}
           {route === "/clusters" ? (
             <p className="mt-2 text-sm text-brand-dark/80">Create a private space or connect to one you’ve been invited to.</p>
           ) : null}
         </div>
-        {(routeNetworkId || (setup && !showCreation)) && (
+        {(setup && !showCreation) && (
           <ActionButton variant="quiet" onClick={openAllNetworks}>All Clusters</ActionButton>
         )}
         {status?.enabled && !statusUnavailable && !status.recovery_required && route === "/clusters" && (
@@ -350,11 +350,13 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
           {localNetworks.map((network) => (
             <li key={network.network_id} className="flex flex-wrap items-center justify-between gap-x-4 py-3">
               <div className="min-w-0">
-                <ActionButton variant="quiet" aria-label={networkLabel(network)} onClick={() => openNetwork(network.network_id)}>{network.display_name}</ActionButton>
-                <span className="block break-all px-3 text-xs text-slate-600">{network.network_id}</span>
+                <ActionButton variant="quiet" onClick={() => openNetwork(network.network_id)}>
+                  <bdi className="break-all whitespace-normal text-left">{networkLabel(network)}</bdi>
+                </ActionButton>
               </div>
               <span className="px-3 py-1 text-sm text-slate-700">
-                {network.can_invite ? "Owner" : "Member"} · {keyStatus(network)}
+                {network.can_invite ? "Owner" : "Member"}
+                <span className="block font-medium text-amber-800">{keyStatus(network)}</span>
               </span>
             </li>
           ))}
@@ -362,23 +364,14 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       ) : null}
       {savedNetwork?.can_invite && (
         <div hidden={statusUnavailable} inert={statusUnavailable}>
-          <NetworkInvitePanel key={savedNetwork.network_id} networkId={savedNetwork.network_id} name={networkLabel(savedNetwork)} />
+          <details key={savedNetwork.network_id} id="cluster-requests" className="mt-4 text-sm text-brand-dark">
+            <summary className="cursor-pointer font-medium">Join requests</summary>
+            <NetworkInvitePanel networkId={savedNetwork.network_id} name={networkLabel(savedNetwork)} />
+          </details>
         </div>
       )}
-      {selectedNetwork?.can_invite ? (
-        <>
-          <NetworkMembershipUpdateHistory key={`updates-${selectedNetwork.network_id}`} networkId={selectedNetwork.network_id}
-            rekeyEpoch={selectedNetwork.mls_epoch} rekeyRequired={selectedNetwork.mls_epoch_update_required}
-            onRekey={refreshNetworkStatus} />
-          <details className="mt-4 text-sm text-brand-dark">
-            <summary className="cursor-pointer font-medium">Open the join screen on another device</summary>
-            <div className="mt-3 inline-block rounded-lg bg-white p-3">
-              <QRCode value={clusterJoinLink} size={128}
-                aria-label="Open the Guard Desktop join screen" />
-            </div>
-          </details>
-        </>
-      ) : null}
+      {selectedNetwork?.can_invite && <ClusterSecurity key={selectedNetwork.network_id}
+        network={selectedNetwork} onRekey={refreshNetworkStatus} />}
       {selectedNetwork && !selectedNetwork.can_invite ? (
         <>
           {selectedNetwork.mls_epoch_update_required && <p className="mt-4 text-sm text-slate-700" role="status">
@@ -436,35 +429,31 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       <NetworkStart navigate={props.onNavigate} />
       {message && <p role="status">{message}</p>}
     </> : <WorkspacePageHeader title={selectedNetwork ? networkLabel(selectedNetwork) : (routeNetworkId ? "Cluster workspace" : "Clusters")}
-      description={routeNetworkId ? `Cluster ${routeNetworkId} · local membership record` : "Manage your private spaces and the agents that use them."}
-      actions={<Badge tone="warning"><HiMiniBeaker aria-hidden="true" />Alpha</Badge>} />}
+      description={routeNetworkId ? undefined : "Manage your private spaces and the agents that use them."}
+      actions={<>{routeNetworkId && <ActionButton variant="quiet" onClick={openAllNetworks}>All Clusters</ActionButton>}
+        <Badge tone="warning"><HiMiniBeaker aria-hidden="true" />Alpha</Badge></>} />}
     {!routeNetworkId && profiles}
     <nav className="flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200" aria-label="Cluster sections">{tabs.map(([value, label]) => <button key={value} type="button"
       ref={tabRef(value)}
-      aria-label={value === "swarm" && selectedNetwork ? `Swarm · ${networkLabel(selectedNetwork)}` : undefined} onClick={value === "context" ? openContext : () => setSection({ route, tab: value })} className={`min-h-11 grow ${routeNetworkId ? "basis-[23%]" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? 'border-brand-blue text-blue-700' : 'border-transparent text-slate-600'}`} aria-current={activeTab === value ? 'page' : undefined}>{label}</button>)}</nav>
+      aria-label={value === "swarm" && selectedNetwork ? `Overview · ${networkLabel(selectedNetwork)}` : undefined} onClick={value === "context" ? openContext : () => setSection({ route, tab: value })} className={`min-h-11 grow ${routeNetworkId ? "basis-[46%] sm:basis-auto" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? 'border-brand-blue text-blue-700' : 'border-transparent text-slate-600'}`} aria-current={activeTab === value ? 'page' : undefined}>{label}</button>)}</nav>
     {showMembershipFirst && membership}
     {savedNetwork && activeTab === "agents" && profiles}
     {routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && <p role="status">
       {status ? "This Cluster is no longer on this device." : "Checking membership…"}
     </p>}
     {activeTab === 'swarm' && selectedNetwork && (
-      <section className="space-y-4" aria-label="Cluster Swarm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-xl font-semibold text-brand-dark">Cluster agents</h2>
-          {status?.enrollment_auth === "cloud_dpop_v1" && !status.recovery_required && !statusUnavailable &&
-            !selectedNetwork.mls_epoch_update_required && <ActionButton type="button" onClick={() => {
+      <section className="space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-5 sm:p-8" aria-label="Cluster overview">
+        <NetworkSwarm key={selectedNetwork.network_id} agents={roster}
+          canAdd={canAdd}
+          loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />
+        <div className="flex flex-wrap items-center gap-3">
+          {canAdd && <ActionButton type="button" onClick={() => {
             setSection({ route, tab: 'agents' });
             requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-enrollment-title]")?.focus());
-          }}>Add an agent</ActionButton>}
+          }} className="bg-blue-700! hover:bg-blue-800!">Add an agent</ActionButton>}
           {selectedNetwork.can_invite && <InviteShortcut key={selectedNetwork.network_id} />}
-          <Badge tone="info">{selectedNetwork.can_invite ? "Owner" : "Member"}</Badge>
         </div>
-        <p className="text-sm text-slate-600">
-          {keyStatus(selectedNetwork)}
-          {" "}Pairing records are stored on this device. Online status is unknown.
-        </p>
-        <NetworkSwarm key={selectedNetwork.network_id} networkName={networkLabel(selectedNetwork)} agents={roster}
-          loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />
+        {selectedNetwork.mls_epoch_update_required && <p role="status">{keyStatus(selectedNetwork)}</p>}
       </section>
     )}
     {!firstUse && activeTab !== 'swarm' && (!routeNetworkId || selectedNetwork || contextUnavailable) && (
@@ -483,17 +472,24 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
             checks={props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp }} onNavigate={props.onNavigate} />
         </div> : null}
     {activeTab === 'agents' && rosterState === 'failed' && <p role="status">Guard could not read the live agent roster.</p>}
-    {activeTab === 'agents' && (!routeNetworkId || selectedNetwork) ? <section className="rounded-2xl border border-brand-dark/10 bg-white p-6" aria-live="polite"><div className="rounded-xl border border-dashed border-slate-300 p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0 flex-1 basis-64"><p className="font-medium text-brand-dark">Advanced · Pair by public key</p><p className="mt-1 text-xs text-slate-500">Use this for an external agent with its own keys. This only adds a local identity record. Keep private keys with the agent.</p></div><ActionButton variant="quiet" disabled={pairing} onClick={() => setRegistering((value) => !value)}>{registering ? 'Close' : 'Pair manually'}</ActionButton></div>{registering ? <fieldset disabled={pairing} className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">
+    {activeTab === 'agents' && (!routeNetworkId || selectedNetwork) ? <section className="rounded-2xl border border-brand-dark/10 bg-white p-6" aria-live="polite">
+      <div>
+        <ActionButton variant="quiet" aria-expanded={registering} disabled={pairing} onClick={() => setRegistering(value => !value)}>
+          {registering ? 'Close manual pairing' : 'Pair manually'}
+        </ActionButton>
+        {registering ? <fieldset disabled={pairing} className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">
+          <legend className="font-medium text-brand-dark">Pair an external agent by public key</legend>
+          <p className="text-sm text-slate-600 sm:col-span-2">This saves the agent’s identity on this device only. Keep private keys with the agent.</p>
       <label className="grid gap-2 text-sm sm:col-span-2">Destination Cluster
         <select disabled={!!routeNetworkId} className="min-h-11 min-w-0 rounded-lg border px-3" value={registrationNetwork?.network_id ?? ""}
           onChange={event => setDestination(event.target.value)}>
           <option value="">Choose a Cluster</option>
           {localNetworks.map(network => <option key={network.network_id} value={network.network_id}>
-            {network.display_name} · {network.network_id}
+            {networkLabel(network)}
           </option>)}
         </select>
       </label>
-      <input aria-label="Agent id" placeholder="Agent id" value={agentForm.agent_id} onChange={(event) => setAgentForm((form) => ({ ...form, agent_id: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Display name" placeholder="Display name" value={agentForm.display_name} onChange={(event) => setAgentForm((form) => ({ ...form, display_name: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Provider" placeholder="Provider" value={agentForm.provider} onChange={(event) => setAgentForm((form) => ({ ...form, provider: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Fingerprint sha256" placeholder="Fingerprint SHA-256" value={agentForm.fingerprint_sha256} onChange={(event) => setAgentForm((form) => ({ ...form, fingerprint_sha256: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Capability digest" placeholder="Capability digest" value={agentForm.capability_digest} onChange={(event) => setAgentForm((form) => ({ ...form, capability_digest: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Public key" placeholder="Public key, base64url" value={agentForm.public_key} onChange={(event) => setAgentForm((form) => ({ ...form, public_key: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><div className="sm:col-span-2 flex justify-end"><ActionButton disabled={!canRegister || Object.values(agentForm).some((value) => !value.trim())} onClick={pairAgent}>{pairing ? "Registering…" : "Register securely"}</ActionButton></div></fieldset> : null}</div><div className="mt-4 space-y-3">{rosterState === 'loading' ? <p role="status">Loading registered runtimes…</p> : rosterState !== 'ready' ? null : roster.length === 0 ? <p className="text-sm text-slate-500">{routeNetworkId ? "No registered agents in this Cluster." : "No runtimes are registered on this device."}</p> : roster.map(agent => (
+      <input aria-label="Agent id" placeholder="Agent id" value={agentForm.agent_id} onChange={(event) => setAgentForm((form) => ({ ...form, agent_id: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Display name" placeholder="Display name" value={agentForm.display_name} onChange={(event) => setAgentForm((form) => ({ ...form, display_name: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Provider" placeholder="Provider" value={agentForm.provider} onChange={(event) => setAgentForm((form) => ({ ...form, provider: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Fingerprint sha256" placeholder="Fingerprint SHA-256" value={agentForm.fingerprint_sha256} onChange={(event) => setAgentForm((form) => ({ ...form, fingerprint_sha256: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Capability digest" placeholder="Capability digest" value={agentForm.capability_digest} onChange={(event) => setAgentForm((form) => ({ ...form, capability_digest: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Public key" placeholder="Public key, base64url" value={agentForm.public_key} onChange={(event) => setAgentForm((form) => ({ ...form, public_key: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><div className="sm:col-span-2 flex justify-end"><ActionButton disabled={!canRegister || Object.values(agentForm).some((value) => !value.trim())} onClick={pairAgent}>{pairing ? "Registering…" : "Register securely"}</ActionButton></div></fieldset> : null}</div><div className="mt-4 space-y-3">{rosterState === 'loading' ? <p role="status">Loading agents…</p> : rosterState !== 'ready' ? null : roster.length === 0 ? <p className="text-sm text-slate-500">{routeNetworkId ? "No agents in this Cluster yet." : "No agents on this device yet."}</p> : roster.map(agent => (
         <NetworkAgentRecord key={JSON.stringify([agent.network_id, agent.agent_id, agent.fingerprint_prefix, agent.state])}
           agent={agent} change={changeAgent} />
       ))}</div></section> : null}

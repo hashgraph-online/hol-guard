@@ -30,8 +30,8 @@ mod sibling;
 mod tree;
 mod walk_memo;
 pub(super) use agent_root::{
-    agent_root_listing, skill_link_resolves_over_home, skill_listing_root, skill_tree_search_root,
-    unadmitted_link,
+    agent_root_listing, linked_home_skill_folder, owner_only_home_folder,
+    skill_link_resolves_over_home, skill_listing_root, skill_tree_search_root, unadmitted_link,
 };
 
 /// A hidden folder in the agent's home that a content search may still start

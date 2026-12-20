@@ -121,19 +121,20 @@
               "default_enabled": true,
               "dependencies": [],
               "deprecated": false,
-              "description": "Identifies SSH commands that forward the local SSH agent or X11 display to the remote host.",
+              "description": "Identifies SSH commands that forward the local SSH agent, X11 display or environment variables to the remote host.",
               "example_command": "ssh -A web-1",
               "family": null,
               "fixed_reason": null,
-              "implementation_version": "1.0.0",
+              "implementation_version": "1.1.0",
               "implied_permissions": [],
               "introduced_version": "3.63.0",
-              "label": "SSH agent and X11 forwarding",
+              "label": "SSH agent, X11 and environment forwarding",
               "permission_id": "command.remote.ssh.permission.credential-forwarding",
               "replacement_permission_id": null,
               "risk_tier": "high",
               "safer_guidance": [
-                "Use ProxyJump (-J) instead of agent forwarding to reach hosts behind a bastion."
+                "Use ProxyJump (-J) instead of agent forwarding to reach hosts behind a bastion.",
+                "Pass the values a remote command needs as explicit arguments instead of sending local environment variables."
               ],
               "typed_capabilities": []
             },
@@ -251,11 +252,11 @@
               "default_enabled": true,
               "dependencies": [],
               "deprecated": false,
-              "description": "Identifies autossh sessions and mosh commands that keep a remote session or tunnel running.",
+              "description": "Identifies autossh sessions and OpenSSH multiplexing masters that keep a remote session or tunnel running.",
               "example_command": "autossh -M 0 -f -N -L 5432:localhost:5432 db-1",
               "family": null,
               "fixed_reason": null,
-              "implementation_version": "1.0.0",
+              "implementation_version": "1.1.0",
               "implied_permissions": [],
               "introduced_version": "3.63.0",
               "label": "Persistent SSH sessions",
@@ -1305,7 +1306,7 @@
                 "SSH credential forwarding command"
               ],
               "default_mode": "review",
-              "description": "Identifies SSH commands that forward the local SSH agent (-A) or X11 display (-X, -Y) to the remote host.",
+              "description": "Identifies SSH commands that forward the local SSH agent (-A), X11 display (-X, -Y), or local environment variables (SendEnv, SetEnv) to the remote host.",
               "family": null,
               "matcher": {
                 "config": {},
@@ -1491,6 +1492,55 @@
                       ]
                     },
                     "op": "option-value-key.v1"
+                  },
+                  {
+                    "config": {
+                      "cluster_options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ],
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-G",
+                        "-O",
+                        "-Q",
+                        "-V"
+                      ],
+                      "ignored_values": [],
+                      "option_names": [
+                        "-o"
+                      ],
+                      "required_key_values": [],
+                      "value_keys": [
+                        "sendenv",
+                        "setenv"
+                      ]
+                    },
+                    "op": "option-value-key.v1"
                   }
                 ],
                 "op": "any.v1"
@@ -1502,13 +1552,13 @@
                 "network_egress"
               ],
               "rule_id": "command.remote.ssh.credential-forwarding",
-              "rule_version": "1.0.0",
+              "rule_version": "1.1.0",
               "safe_variants": [],
               "safer_alternatives": [
                 "Use ProxyJump (-J) instead of agent forwarding to reach hosts behind a bastion."
               ],
               "severity": "high",
-              "title": "SSH agent and X11 forwarding"
+              "title": "SSH agent, X11 and environment forwarding"
             },
             {
               "action_classes": [
@@ -2045,44 +2095,197 @@
                 "Persistent SSH session command"
               ],
               "default_mode": "review",
-              "description": "Identifies autossh commands that keep an SSH session or tunnel running and restart it when it drops.",
+              "description": "Identifies autossh commands and OpenSSH multiplexing masters (-M, ControlMaster, ControlPersist) that keep an SSH session or tunnel running after the command returns.",
               "family": null,
               "matcher": {
-                "config": {
-                  "executables": [
-                    "autossh"
-                  ],
-                  "forbidden_flags": [
-                    "-V"
-                  ],
-                  "minimum_operands": 1,
-                  "options_with_values": [
-                    "-B",
-                    "-D",
-                    "-E",
-                    "-F",
-                    "-I",
-                    "-J",
-                    "-L",
-                    "-M",
-                    "-O",
-                    "-P",
-                    "-Q",
-                    "-R",
-                    "-S",
-                    "-W",
-                    "-b",
-                    "-c",
-                    "-e",
-                    "-i",
-                    "-l",
-                    "-m",
-                    "-o",
-                    "-p",
-                    "-w"
-                  ]
-                },
-                "op": "leading-operand-count.v1"
+                "config": {},
+                "matchers": [
+                  {
+                    "config": {
+                      "executables": [
+                        "autossh"
+                      ],
+                      "forbidden_flags": [
+                        "-V"
+                      ],
+                      "minimum_operands": 1,
+                      "options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-M",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ]
+                    },
+                    "op": "leading-operand-count.v1"
+                  },
+                  {
+                    "config": {
+                      "excluded_first_arguments": [],
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-G",
+                        "-O",
+                        "-Q",
+                        "-V"
+                      ],
+                      "minimum_operands": 1,
+                      "options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ],
+                      "required_flags": [
+                        "-M"
+                      ]
+                    },
+                    "op": "operand-gated-flags.v1"
+                  },
+                  {
+                    "config": {
+                      "cluster_options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ],
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-G",
+                        "-O",
+                        "-Q",
+                        "-V"
+                      ],
+                      "ignored_values": [
+                        "auto",
+                        "autoask",
+                        "no"
+                      ],
+                      "option_names": [
+                        "-o"
+                      ],
+                      "required_key_values": [],
+                      "value_keys": [
+                        "controlmaster"
+                      ]
+                    },
+                    "op": "option-value-key.v1"
+                  },
+                  {
+                    "config": {
+                      "cluster_options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ],
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-G",
+                        "-O",
+                        "-Q",
+                        "-V"
+                      ],
+                      "ignored_values": [
+                        "no"
+                      ],
+                      "option_names": [
+                        "-o"
+                      ],
+                      "required_key_values": [],
+                      "value_keys": [
+                        "controlpersist"
+                      ]
+                    },
+                    "op": "option-value-key.v1"
+                  }
+                ],
+                "op": "any.v1"
               },
               "native_capability": null,
               "permission_id": "command.remote.ssh.permission.persistent-session",
@@ -2092,7 +2295,7 @@
                 "network_egress"
               ],
               "rule_id": "command.remote.ssh.persistent-session",
-              "rule_version": "1.0.0",
+              "rule_version": "1.1.0",
               "safe_variants": [],
               "safer_alternatives": [
                 "Run a single ssh session you can see and stop, and close it when the task is done."
@@ -2156,7 +2359,7 @@
             "Connect interactively or inspect resolved connection settings with ssh -G first."
           ],
           "source": "built-in",
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         "schema": "guard.command-extension-source.v1"
       }
@@ -3175,6 +3378,201 @@
       "rule_id": "command.remote.ssh.sftp-batch"
     },
     {
+      "command": "ssh -M -S /tmp/example-ctl -fN web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_persistent_master_flag",
+      "rule_id": "command.remote.ssh.persistent-session"
+    },
+    {
+      "command": "ssh -o ControlMaster=yes -o ControlPath=/tmp/example-ctl -fN web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_persistent_control_master_option",
+      "rule_id": "command.remote.ssh.persistent-session"
+    },
+    {
+      "command": "ssh -o ControlMaster=auto -o ControlPersist=10m web-1 uptime",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_persistent_control_persist",
+      "rule_id": "command.remote.ssh.persistent-session"
+    },
+    {
+      "command": "ssh -oControlPersist=yes web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_persistent_control_persist_attached",
+      "rule_id": "command.remote.ssh.persistent-session"
+    },
+    {
+      "command": "ssh -o 'ControlPersist = 10m' web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_persistent_control_persist_spaced",
+      "rule_id": "command.remote.ssh.persistent-session"
+    },
+    {
+      "command": "ssh -o SendEnv='*' web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_credential_send_all_environment",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh -o 'SendEnv EXAMPLE_TOKEN' web-1 ./deploy.sh",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_credential_send_named_environment",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh -o SetEnv=EXAMPLE_TOKEN=example-value web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_credential_set_environment",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh -o SendEnv=none -o SendEnv='*' web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_credential_send_environment_after_none",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh -o 'SetEnv EXAMPLE_TOKEN=example-value' web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_credential_set_environment_spaced",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh -o SendEnv='*' web-1 true -O",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_credential_send_environment_trailing_control_word",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh -o SendEnv='*' -vl -G web-1 true",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_credential_send_environment_clustered_login_value",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh -o ControlPersist=10m -vS -O web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_persistent_control_persist_clustered_socket_value",
+      "rule_id": "command.remote.ssh.persistent-session"
+    },
+    {
+      "command": "ssh web-1 true -O",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_execution_trailing_control_word",
+      "rule_id": "command.remote.ssh.execution"
+    },
+    {
+      "command": "ssh -M -S /tmp/example-ctl web-1 sleep 60 -O",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_execution_master_trailing_control_word",
+      "rule_id": "command.remote.ssh.execution"
+    },
+    {
       "command": "ssh -G web-1",
       "disabled_permissions": [],
       "enabled_extensions": [
@@ -3426,6 +3824,94 @@
       "expected_effective_segments": [],
       "id": "ssh_safe_pipe_no_stdin_then_login",
       "rule_id": "command.remote.ssh.stdin-execution"
+    },
+    {
+      "command": "ssh -o ControlMaster=auto -o ControlPath=/tmp/example-ctl web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_control_master_auto",
+      "rule_id": "command.remote.ssh.persistent-session"
+    },
+    {
+      "command": "ssh -o ControlPersist=no web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_control_persist_off",
+      "rule_id": "command.remote.ssh.persistent-session"
+    },
+    {
+      "command": "ssh -o 'ControlPersist = \"no\"' web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_control_persist_quoted_off",
+      "rule_id": "command.remote.ssh.persistent-session"
+    },
+    {
+      "command": "ssh -O exit -S /tmp/example-ctl web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_control_exit",
+      "rule_id": "command.remote.ssh.persistent-session"
+    },
+    {
+      "command": "ssh -O exit -o SendEnv=EXAMPLE_TOKEN -S /tmp/example-ctl web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_control_exit_with_environment",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh -S /tmp/example-ctl -o SendEnv=EXAMPLE_TOKEN web-1 -O exit",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_control_exit_after_destination",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh web-1 printf -o SendEnv='*'",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_environment_option_in_remote_command",
+      "rule_id": "command.remote.ssh.credential-forwarding"
+    },
+    {
+      "command": "ssh -G -M web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_master_resolved_config",
+      "rule_id": "command.remote.ssh.persistent-session"
     }
   ],
   "schema": "guard.command-extension-fixtures.v1"

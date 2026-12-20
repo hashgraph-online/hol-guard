@@ -4,7 +4,7 @@ use super::membership::{poll, InboxLane};
 use super::*;
 use crate::agent_network_local::core::{load, save};
 
-const ACTIVE_RUNTIME_LIMIT: usize = 64;
+pub(super) const ACTIVE_RUNTIME_LIMIT: usize = 64;
 static IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static NEXT_RUNTIME: AtomicUsize = AtomicUsize::new(0);
 

@@ -406,7 +406,7 @@ fn compose(
     configs: &[Map<String, Value>],
     guard_config: bool,
     observed: Option<observed::Observed>,
-) -> Result<Value, Fail> {
+) -> Result<(EffectiveNativePolicyV3, StringMap), Fail> {
     let policies = configs
         .iter()
         .map(|config| effective(config, guard_config))
@@ -415,7 +415,7 @@ fn compose(
     if let Some(choices) = observed {
         observed::overlay(&mut merged, choices)?;
     }
-    render(&merged, Some(&postures))
+    Ok((merged, postures))
 }
 
 /// The response fields beside `ok`.
@@ -424,10 +424,13 @@ fn publication(
     observed: Option<observed::Observed>,
 ) -> Result<Map<String, Value>, Fail> {
     let views = views::views(configs);
-    let policy = compose(configs, true, observed)?;
+    let (policy, postures) = compose(configs, true, observed)?;
+    let config_digest =
+        guard_policy_snapshot::config_digest(&policy).map_err(|_| POLICY_INVALID)?;
     Ok(Map::from_iter([
-        ("policy".into(), policy),
+        ("policy".into(), render(&policy, Some(&postures))?),
         ("views".into(), views),
+        ("config_digest".into(), config_digest.into()),
     ]))
 }
 
@@ -454,8 +457,9 @@ fn run(request: Request) -> Result<Map<String, Value>, Fail> {
             body.insert("policy".into(), policy);
         }
         "compose" => {
-            let policy = compose(&request.configs, request.guard_config, request.observed)?;
-            body.insert("policy".into(), policy);
+            let (policy, postures) =
+                compose(&request.configs, request.guard_config, request.observed)?;
+            body.insert("policy".into(), render(&policy, Some(&postures))?);
         }
         // The composed policy plus the direct-lane views its binding carries.
         "publish" => {
@@ -488,6 +492,8 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
 /// The resident `policy_effective` operation advertises this feature.
 pub(crate) const RESIDENT_FEATURE: &str = "policy-effective-resident-v1";
 pub(crate) const WORKSPACE_PUBLICATION_FEATURE: &str = "native-policy-workspace-publication-v1";
+pub(crate) const WORKSPACE_MCP_PUBLICATION_FEATURE: &str =
+    "native-policy-workspace-mcp-publication-v1";
 pub(crate) const WORKSPACE_PUBLICATION_RESIDENT_FEATURE: &str =
     "policy-workspace-publication-resident-v1";
 

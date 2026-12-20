@@ -32,6 +32,7 @@ POLICY_EFFECTIVE_COMMAND = "policy-effective"
 POLICY_EFFECTIVE_FEATURE = "native-policy-effective-v1"
 POLICY_PUBLISH_FEATURE = "native-policy-effective-publish-v1"
 POLICY_WORKSPACE_PUBLICATION_FEATURE = "native-policy-workspace-publication-v1"
+POLICY_WORKSPACE_MCP_PUBLICATION_FEATURE = "native-policy-workspace-mcp-publication-v1"
 POLICY_EFFECTIVE_RESIDENT_FEATURE = "policy-effective-resident-v1"
 POLICY_WORKSPACE_PUBLICATION_RESIDENT_FEATURE = "policy-workspace-publication-resident-v1"
 POLICY_EFFECTIVE_SCHEMA = "guard-effective-policy.v1"
@@ -331,32 +332,41 @@ def compose_native_publication(
 class PublicationSettings:
     structured_output: dict[str, object] | None
     watch_ends: tuple[int | None, dict[str, int]] | None
+    config_digest: str | None = None
 
 
 def compose_native_workspace_publication(
     guard_home: Path,
     workspaces: tuple[Path, ...],
     *,
-    observed: Mapping[str, object],
+    observed: Mapping[str, object] | None,
 ) -> tuple[dict[str, object], str | None, dict[str, object], PublicationSettings] | None:
     deadline = time.monotonic() + POLICY_EFFECTIVE_TIMEOUT_SECONDS
+    feature = POLICY_WORKSPACE_MCP_PUBLICATION_FEATURE if observed is None else POLICY_WORKSPACE_PUBLICATION_FEATURE
     try:
-        identity = _runtime_identity(deadline, POLICY_WORKSPACE_PUBLICATION_FEATURE)
+        identity = _runtime_identity(deadline, feature)
     except NativePolicySnapshotError:
         return None
-    response = _call(
-        "publish",
-        (),
-        guard_config=True,
-        observed=observed,
-        deadline_monotonic=deadline,
-        guard_home=guard_home.absolute(),
-        workspace_publication={
-            "guard_home": str(guard_home.absolute()),
-            "workspaces": [str(path) for path in workspaces],
-        },
-        identity=identity,
-    )
+    home = guard_home.absolute()
+    source: dict[str, object] = {"guard_home": str(home), "workspaces": [str(path) for path in workspaces]}
+    if observed is None:
+        source["read_mcp_store"] = True
+    try:
+        response = _call(
+            "publish",
+            (),
+            guard_config=True,
+            observed=observed,
+            deadline_monotonic=deadline,
+            guard_home=home,
+            workspace_publication=source,
+            identity=identity,
+        )
+    except NativePolicySnapshotError as error:
+        # Let the store's usual owner create or migrate an older schema.
+        if observed is None and str(error) == "native_policy_snapshot_mcp_store_schema_required":
+            return None
+        raise
     policy, blocked_mode, harnesses, settings = _decode_publication(response)
     if settings is None:
         raise NativePolicySnapshotError(_INVALID)
@@ -416,15 +426,20 @@ def _decode_publication(
     response: Mapping[str, Any],
 ) -> tuple[dict[str, object], str | None, dict[str, object], PublicationSettings | None]:
     views = response["views"]
+    digest = response.get("config_digest")
+    if digest is not None and (
+        not isinstance(digest, str) or len(digest) != 64 or not all(digit in "0123456789abcdef" for digit in digest)
+    ):
+        raise NativePolicySnapshotError(_INVALID)
     return (
         cast("dict[str, object]", response["policy"]),
         cast("str | None", views.get("blocked_request_mode")),
         cast("dict[str, object]", views["mcp_relay_harnesses"]),
-        _publication_settings(views["publication_settings"]) if "publication_settings" in views else None,
+        _publication_settings(views["publication_settings"], digest) if "publication_settings" in views else None,
     )
 
 
-def _publication_settings(value: object) -> PublicationSettings:
+def _publication_settings(value: object, config_digest: str | None) -> PublicationSettings:
     if not isinstance(value, dict) or set(value) != {"structured_output", "watch_ends"}:
         raise NativePolicySnapshotError(_INVALID)
     structured = value["structured_output"]
@@ -432,7 +447,7 @@ def _publication_settings(value: object) -> PublicationSettings:
         raise NativePolicySnapshotError(_INVALID)
     watch = value["watch_ends"]
     if watch is None:
-        return PublicationSettings(structured, None)
+        return PublicationSettings(structured, None, config_digest)
     if not isinstance(watch, dict) or set(watch) != {"protection_posture", "harnesses"}:
         raise NativePolicySnapshotError(_INVALID)
     posture = watch["protection_posture"]
@@ -441,4 +456,4 @@ def _publication_settings(value: object) -> PublicationSettings:
         raise NativePolicySnapshotError(_INVALID)
     if not all(isinstance(harness, str) and type(end) is int for harness, end in harnesses.items()):
         raise NativePolicySnapshotError(_INVALID)
-    return PublicationSettings(structured, (posture, harnesses))
+    return PublicationSettings(structured, (posture, harnesses), config_digest)

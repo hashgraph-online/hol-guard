@@ -95,6 +95,7 @@ def _resident_request(
     record_resilience: bool = True,
     status: NativeRuntimeStatus | None = None,
     diagnostic: bool = False,
+    idle_only: bool = False,
     deadline_monotonic: float | None = None,
     on_send: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
@@ -145,6 +146,8 @@ def _resident_request(
         send = partial(send, deadline_monotonic=restart_deadline, native_restart_wait=True)
     elif operation == "hook_review_pause" and deadline_monotonic is not None:
         send = partial(send, deadline_monotonic=deadline_monotonic)
+    if idle_only:
+        send = partial(send, idle_only=True, deadline_monotonic=deadline_monotonic)
     if on_send is not None:
         on_send()
     response = send(

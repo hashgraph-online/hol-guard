@@ -269,7 +269,20 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
         upper = name.upper()
         if (
             upper.startswith(("GIT_", "LD_", "DYLD_", "NPM_CONFIG_", "NODE_", "PIP_", "CARGO_", "OPENSSL_"))
-            or upper == "RIPGREP_CONFIG_PATH"
+            or upper
+            in {
+                "RIPGREP_CONFIG_PATH",
+                "TAR_OPTIONS",
+                "TAR_READER_OPTIONS",
+                "TAPE",
+                "GZIP",
+                "BZIP",
+                "BZIP2",
+                "XZ_OPT",
+                "XZ_DEFAULTS",
+                "UNZIP",
+                "UNZIPOPT",
+            }
         ):
             patch.delenv(name)
     patch.setenv("XDG_CONFIG_HOME", str(fixture.home / ".config"))

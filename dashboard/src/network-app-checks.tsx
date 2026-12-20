@@ -35,7 +35,7 @@ export function DesktopAppHints({ apps, onReview }: {
     {onReview ? <>
       <p>Review incoming notes in this Cluster. Nothing is sent to these apps. If you share a note yourself, the app provider may read it.</p>
       <ActionButton variant="quiet" type="button" onClick={onReview}>View in Guard</ActionButton>
-    </> : <p>Choose a Cluster and open Context to review incoming notes in Guard.</p>}
+    </> : <p>Choose a Cluster and open Shared context to review incoming notes in Guard.</p>}
   </section>;
 }
 

@@ -22,7 +22,7 @@ import logging
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 from .native_approval_errors import NATIVE_RESIDENT_LIFECYCLE_ERROR_CODES
 
@@ -44,6 +44,13 @@ RESIDENT_NUDGE_MIN_INTERVAL_SECONDS = 0.5
 logger = logging.getLogger(__name__)
 
 _RESIDENT_CODE_PREFIXES = ("native_client_", "native_frame_", "native_resident_")
+
+
+class ResidentRecoveryPlan(NamedTuple):
+    previous_streak: int
+    previous_attempts: int
+    next_streak: int
+    cooldown_seconds: int | None
 
 
 def is_resident_class_error(code: object) -> bool:
@@ -110,23 +117,34 @@ class NativePolicySnapshotResidentRecoveryMixin:
         with publisher._condition:
             publisher._last_attempt_monotonic = publisher._monotonic_clock()
 
-    def _note_publish_failure_locked(self, code: str) -> bool:
+    def _note_publish_failure_locked(self, code: str, plan: ResidentRecoveryPlan | None = None) -> bool:
         """Count a failure under the publisher lock; True when a revival is due."""
 
         publisher = cast("NativePolicySnapshotPublisher", self)
-        if not is_resident_class_error(code):
-            # The resident answered, with a failure of its own: it is alive,
-            # so the run of resident failures it was counting has ended.
-            publisher._resident_failure_streak = 0
-            return False
-        publisher._resident_failure_streak += 1
-        if publisher._resident_failure_streak < RESIDENT_REVIVE_FAILURE_STREAK:
-            return False
-        if publisher._resident_revive_attempts >= RESIDENT_REVIVE_MAX_ATTEMPTS:
+        if (
+            plan is not None
+            and plan.previous_streak == publisher._resident_failure_streak
+            and plan.previous_attempts == publisher._resident_revive_attempts
+        ):
+            publisher._resident_failure_streak = plan.next_streak
+            cooldown = plan.cooldown_seconds
+        else:
+            # Older runtimes and failures outside the native exchange still
+            # need a decision. An answered transport ends the failure run.
+            publisher._resident_failure_streak = (
+                publisher._resident_failure_streak + 1 if is_resident_class_error(code) else 0
+            )
+            cooldown = (
+                RESIDENT_REVIVE_COOLDOWN_SECONDS
+                if publisher._resident_failure_streak >= RESIDENT_REVIVE_FAILURE_STREAK
+                and publisher._resident_revive_attempts < RESIDENT_REVIVE_MAX_ATTEMPTS
+                else None
+            )
+        if cooldown is None:
             return False
         now = publisher._monotonic_clock()
         last = publisher._last_revive_monotonic
-        if last is not None and now - last < RESIDENT_REVIVE_COOLDOWN_SECONDS:
+        if last is not None and now - last < cooldown:
             return False
         publisher._last_revive_monotonic = now
         publisher._resident_revive_attempts += 1

@@ -57,7 +57,7 @@ pub(crate) struct MaterializeRequest {
     scope_contract: Option<ScopeContractV3>,
     effective_policy: EffectiveNativePolicyV3,
     #[serde(default)]
-    command_extensions: Option<NativeCommandControlBindingV1>,
+    pub(crate) command_extensions: Option<NativeCommandControlBindingV1>,
     #[serde(default, deserialize_with = "present_business_binding")]
     pub(crate) business_policy: Option<BusinessPolicyBindingV1>,
     issued_at_ms: u64,

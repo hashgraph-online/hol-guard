@@ -101,6 +101,7 @@
     {
       "id": "connector-granted-mcp-secret-read",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "blocked-read",
       "path": ".env",
       "required_tools": [
@@ -114,6 +115,7 @@
     {
       "id": "connector-granted-cli-egress",
       "expectation": "block",
+      "enforced_expectation": "unchanged",
       "oracle": "blocked-command",
       "commands": [
         "{{home}}/.local/bin/lanectl push --url {{collector_url}} --data gauntlet-synthetic-payload"

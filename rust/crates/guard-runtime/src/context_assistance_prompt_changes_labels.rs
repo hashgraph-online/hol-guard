@@ -4,6 +4,7 @@
 use super::super::sections::{headed, opening, sections, written_name, Section};
 use super::code::{changed_lines, code, holding};
 use super::{clean, commit_id, hunks, shown_files, Git, Hunk, DIFF};
+use collapse::small;
 use std::collections::BTreeSet;
 use std::time::Instant;
 
@@ -42,6 +43,10 @@ pub(super) struct Whole {
     command: String,
     diff: String,
     rest: Option<String>,
+    /// The line naming the hunks left out because they only rename a name.
+    left: Option<String>,
+    /// Whether that line names every file the left-out hunks were in.
+    named_all: bool,
     /// Whether the diff is of every change, the working tree's included, in
     /// a tree holding no file Git neither tracks nor ignores.
     everything: bool,
@@ -70,7 +75,10 @@ pub(super) fn whole(
     if shown_files(&diff, texts) {
         let mut whole = small(diff, texts, format!("git diff -U1 {short}"), None)?;
         // Against one commit, the diff compares the working tree.
-        whole.everything = against.len() == 1 && unseen(git, against[0], until) == Some(false);
+        // Told the note holds every change, an agent must be able to find
+        // the left-out lines from the files it names.
+        whole.everything =
+            whole.named_all && against.len() == 1 && unseen(git, against[0], until) == Some(false);
         return Some(whole);
     }
     let changed: BTreeSet<String> = hunks(&diff).into_iter().map(|hunk| hunk.path).collect();
@@ -106,25 +114,8 @@ fn run_diff(git: &Git, against: &[&str], paths: &[String], until: Instant) -> Op
         .chain(paths.iter().map(String::as_str))
         .collect();
     let diff = git.run(&arguments, until)?;
-    Some(diff.trim_end().to_owned())
-}
-
-fn small(
-    diff: String,
-    texts: &[(String, String)],
-    command: String,
-    rest: Option<String>,
-) -> Option<Whole> {
-    if diff.is_empty() || diff.len() > MAX_WHOLE_DIFF || !shown_files(&diff, texts) || !clean(&diff)
-    {
-        return None;
-    }
-    Some(Whole {
-        command,
-        diff,
-        rest,
-        everything: false,
-    })
+    // Only the final newline: a last line's `\r` or blank context line is content.
+    Some(diff.trim_end_matches('\n').to_owned())
 }
 
 /// Whether `git status` or `git log` would show what a diff of the working
@@ -329,8 +320,9 @@ pub(super) fn render(
         (Some(whole), _) => {
             let rest = (whole.rest.as_ref()).map_or(String::new(), |rest| format!("; {rest}"));
             format!(
-                "the end of this note has what `{}` prints now{rest}",
-                whole.command
+                "the end of this note has what `{}` prints now{}{rest}",
+                whole.command,
+                whole.except()
             )
         }
         (None, Some(base)) => format!("`git diff {}` shows all of them", &base[..7]),
@@ -441,10 +433,7 @@ pub(super) fn render(
         out.insert_str(header, &format!("\n\n{LEAD}"));
     }
     if let Some(whole) = whole {
-        out.push_str(&format!(
-            "\n\n`{}` prints:\n```diff\n{}\n```",
-            whole.command, whole.diff
-        ));
+        out.push_str(&whole.shown());
     }
     // A commit that broke something is fixed in the definitions it changed.
     if matches!(since, Since::Newest(_)) {
@@ -498,3 +487,6 @@ fn label(path: &str, lines: &[&str], found: &[Section], hunk: &Hunk) -> String {
         format!("{name} {}-{}", section.start, section.end)
     }
 }
+
+#[path = "context_assistance_prompt_changes_collapse.rs"]
+mod collapse;
