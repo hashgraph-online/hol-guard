@@ -57,7 +57,7 @@ def test_worker_failure_uses_only_a_correlated_native_retry_receipt(
     monkeypatch.setattr(native_runtime, "native_bundled_helper_status", bundled)
     monkeypatch.setattr(native_runtime, "_run_native_process", run)
     try:
-        publisher._record_error(code, worker_failure=True)
+        publisher._record_error(code)
         assert status.call_args.kwargs["cached_only"] is True
         if use_bundled:
             bundled.assert_called_once_with(deadline_monotonic=status.call_args.kwargs["deadline_monotonic"])
@@ -70,9 +70,10 @@ def test_worker_failure_uses_only_a_correlated_native_retry_receipt(
         }
         if receipt_error == code:
             assert publisher._retry_not_before_monotonic == 100.5625
+            assert publisher.resident_failure_streak() == 1
         else:
-            assert 100.05 <= publisher._retry_not_before_monotonic <= 100.0625
-        assert publisher.resident_failure_streak() == 1
+            assert publisher._retry_not_before_monotonic == 100.5
+            assert publisher.resident_failure_streak() == 0
     finally:
         publisher.close()
 
@@ -92,7 +93,7 @@ def test_worker_schedules_fallback_while_launcher_cleans_up(tmp_path: Path, monk
         return json.dumps({"error": code, "retry_timing": [1, 0.5, 0.0625], "resident_recovery": [0, 0, 1, None]})
 
     def record_failure() -> None:
-        publisher._record_error(code, worker_failure=True)
+        publisher._record_error(code)
         recorded.set()
 
     monkeypatch.setattr(
@@ -114,10 +115,10 @@ def test_worker_schedules_fallback_while_launcher_cleans_up(tmp_path: Path, monk
     try:
         assert started.wait(2.0)
         assert recorded.wait(2.0)
-        assert 100.05 <= publisher._retry_not_before_monotonic <= 100.0625
-        publisher._record_error(code, worker_failure=True)
+        assert publisher._retry_not_before_monotonic == 100.5
+        publisher._record_error(code)
         launcher.assert_called_once()
-        assert publisher.resident_failure_streak() == 2
+        assert publisher.resident_failure_streak() == 0
         retry_at = publisher._retry_not_before_monotonic
         probe = publisher._retry_probe
         assert probe is not None and probe.is_alive()
@@ -141,7 +142,7 @@ def test_failed_attempt_cannot_replace_a_publication_requested_during_retry_plan
 
     monkeypatch.setattr(publisher, "_plan_worker_retry", request_new_attempt)
     try:
-        publisher._record_error("native_policy_snapshot_integrity_key_unavailable", worker_failure=True)
+        publisher._record_error("native_policy_snapshot_integrity_key_unavailable")
         assert publisher._publish_event.is_set()
         assert publisher._last_error is None
         assert publisher._retry_not_before_monotonic is None

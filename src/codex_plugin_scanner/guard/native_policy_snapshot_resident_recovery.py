@@ -18,7 +18,6 @@ fails closed; this only shortens how long that takes to end.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import threading
 import time
@@ -26,34 +25,18 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
-from .native_approval_errors import NATIVE_RESIDENT_LIFECYCLE_ERROR_CODES
 from .native_policy_snapshot_codec import _canonical_json_bytes_v3, _strict_json_loads_v3
-from .native_policy_snapshot_constants import (
-    _PUBLISH_RETRY_MAX_SECONDS,
-    _TRANSIENT_PUBLISH_RETRY_MAX_SECONDS,
-    TRANSIENT_PUBLICATION_ERRORS,
-)
 
 if TYPE_CHECKING:
     from .native_policy_snapshot_publisher import NativePolicySnapshotPublisher
     from .native_policy_snapshot_publisher_transport import NativePolicySnapshotRetryError
     from .native_runtime import NativeRuntimeStatus
 
-# Consecutive resident failures before the publisher asks for a revival.
-RESIDENT_REVIVE_FAILURE_STREAK = 3
-# A revival that did not help is not repeated inside this window.
-RESIDENT_REVIVE_COOLDOWN_SECONDS = 30.0
-# Revivals attempted without a single acknowledgement in between. A resident
-# that keeps crash-looping through this many revivals has a cause a restart
-# cannot clear (a broken binary, a bad state directory), so the crash-loop
-# backoff is left in place and `hol-guard repair` is the way forward.
-RESIDENT_REVIVE_MAX_ATTEMPTS = 3
 # Waiting hooks cannot start publish attempts faster than this.
 RESIDENT_NUDGE_MIN_INTERVAL_SECONDS = 0.5
 
 logger = logging.getLogger(__name__)
 
-_RESIDENT_CODE_PREFIXES = ("native_client_", "native_frame_", "native_resident_")
 _RETRY_COMMAND_FEATURE = "native-policy-snapshot-publication-retry-v1"
 _RETRY_PLAN_TIMEOUT_SECONDS = 0.15
 
@@ -63,14 +46,6 @@ class ResidentRecoveryPlan(NamedTuple):
     previous_attempts: int
     next_streak: int
     cooldown_seconds: int | None
-
-
-def is_resident_class_error(code: object) -> bool:
-    """True for a failure of the resident transport rather than of the policy."""
-
-    return isinstance(code, str) and (
-        code in NATIVE_RESIDENT_LIFECYCLE_ERROR_CODES or code.startswith(_RESIDENT_CODE_PREFIXES)
-    )
 
 
 def _retry_runtime_path(status: NativeRuntimeStatus) -> Path | None:
@@ -242,7 +217,6 @@ class NativePolicySnapshotResidentRecoveryMixin:
         *,
         retry_timing: tuple[int, float, float] | None = None,
         resident_recovery: ResidentRecoveryPlan | None = None,
-        worker_failure: bool = False,
         publish_epoch: int | None = None,
     ) -> None:
         publisher = cast("NativePolicySnapshotPublisher", self)
@@ -254,68 +228,55 @@ class NativePolicySnapshotResidentRecoveryMixin:
             or not all(character.isalnum() or character in "_-=,:?" for character in safe)
         ):
             safe = "native_policy_snapshot_publish_failed"
-        receipt = None
-        if worker_failure and (retry_timing is None or resident_recovery is None or safe != error):
-            with publisher._condition:
-                if publish_epoch is None:
-                    publish_epoch = publisher._epoch
-                if publisher._closed or publisher._epoch != publish_epoch:
-                    return
-            receipt = self._plan_worker_retry(safe)
         with publisher._condition:
-            if publish_epoch is not None and (publisher._closed or publisher._epoch != publish_epoch):
+            if publish_epoch is None:
+                publish_epoch = publisher._epoch
+            if publisher._closed or publisher._epoch != publish_epoch:
+                return
+            current_state = publisher._resident_failure_streak, publisher._resident_revive_attempts
+            expected_failure = publisher._failure_count + 1
+        timing = retry_timing if safe == error and retry_timing and retry_timing[0] == expected_failure else None
+        recovery = resident_recovery if safe == error else None
+        if recovery is not None and (recovery.previous_streak, recovery.previous_attempts) != current_state:
+            recovery = None
+        if timing is None or recovery is None:
+            receipt = self._plan_worker_retry(safe)
+            if receipt is not None and receipt.timing[0] == expected_failure:
+                timing = timing or receipt.timing
+                recovery = recovery or receipt.recovery
+        with publisher._condition:
+            if publisher._closed or publisher._epoch != publish_epoch:
                 return
             publisher._last_error = safe
             expires = publisher._snapshot.get("expires_at_ms") if publisher._snapshot else None
             if not (publisher._acked and isinstance(expires, int) and expires > int(publisher._wall_clock() * 1_000)):
                 publisher._acked = False
             publisher._failure_count += 1
-            timing = retry_timing if safe == error else None
-            recovery = resident_recovery if safe == error else None
-            if receipt is not None and receipt.timing[0] == publisher._failure_count:
-                timing = timing or receipt.timing
-                recovery = recovery or receipt.recovery
-            revive_due = publisher._note_publish_failure_locked(safe, recovery)
             if timing is not None and timing[0] == publisher._failure_count:
                 _, delay, jitter = timing
+                revive_due = publisher._note_publish_failure_locked(recovery)
             else:
-                delay = min(
-                    _TRANSIENT_PUBLISH_RETRY_MAX_SECONDS
-                    if safe in TRANSIENT_PUBLICATION_ERRORS
-                    else _PUBLISH_RETRY_MAX_SECONDS,
-                    publisher._poll_interval_seconds * (2 ** min(publisher._failure_count - 1, 5)),
-                )
-                retry_seed = hashlib.sha256(f"{publisher._failure_count}:{safe}".encode("ascii")).digest()
-                retry_fraction = int.from_bytes(retry_seed[:2], "big") / float(1 << 16)
-                jitter = min(0.1, publisher._poll_interval_seconds * 0.25) * retry_fraction
+                # A lost plan cannot authorize a restart or an immediate retry.
+                delay = max(RESIDENT_NUDGE_MIN_INTERVAL_SECONDS, publisher._poll_interval_seconds)
+                jitter = 0.0
+                revive_due = False
             publisher._retry_not_before_monotonic = publisher._monotonic_clock() + delay + jitter
             publisher._condition.notify_all()
         if revive_due:
             publisher._start_resident_revival()
 
-    def _note_publish_failure_locked(self, code: str, plan: ResidentRecoveryPlan | None = None) -> bool:
-        """Count a failure under the publisher lock; True when a revival is due."""
+    def _note_publish_failure_locked(self, plan: ResidentRecoveryPlan | None) -> bool:
+        """Apply only a matching native recovery receipt under the publisher lock."""
 
         publisher = cast("NativePolicySnapshotPublisher", self)
         if (
-            plan is not None
-            and plan.previous_streak == publisher._resident_failure_streak
-            and plan.previous_attempts == publisher._resident_revive_attempts
+            plan is None
+            or plan.previous_streak != publisher._resident_failure_streak
+            or plan.previous_attempts != publisher._resident_revive_attempts
         ):
-            publisher._resident_failure_streak = plan.next_streak
-            cooldown = plan.cooldown_seconds
-        else:
-            # Older runtimes and failures outside the native exchange still
-            # need a decision. An answered transport ends the failure run.
-            publisher._resident_failure_streak = (
-                publisher._resident_failure_streak + 1 if is_resident_class_error(code) else 0
-            )
-            cooldown = (
-                RESIDENT_REVIVE_COOLDOWN_SECONDS
-                if publisher._resident_failure_streak >= RESIDENT_REVIVE_FAILURE_STREAK
-                and publisher._resident_revive_attempts < RESIDENT_REVIVE_MAX_ATTEMPTS
-                else None
-            )
+            return False
+        publisher._resident_failure_streak = plan.next_streak
+        cooldown = plan.cooldown_seconds
         if cooldown is None:
             return False
         now = publisher._monotonic_clock()
@@ -359,9 +320,5 @@ class NativePolicySnapshotResidentRecoveryMixin:
 
 __all__ = [
     "RESIDENT_NUDGE_MIN_INTERVAL_SECONDS",
-    "RESIDENT_REVIVE_COOLDOWN_SECONDS",
-    "RESIDENT_REVIVE_FAILURE_STREAK",
-    "RESIDENT_REVIVE_MAX_ATTEMPTS",
     "NativePolicySnapshotResidentRecoveryMixin",
-    "is_resident_class_error",
 ]

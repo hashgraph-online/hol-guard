@@ -206,6 +206,37 @@ mod tests {
     }
 
     #[test]
+    fn retry_caps_transient_changes_but_backs_off_when_the_runtime_is_unavailable() {
+        let delay = |error, failure_count| {
+            let timing = RetryTiming {
+                failure_count,
+                poll_seconds: 0.25,
+                resident_recovery: None,
+            }
+            .delay(error)
+            .unwrap();
+            (timing[1].as_f64().unwrap(), timing[2].as_f64().unwrap())
+        };
+        for code in [
+            "native_policy_snapshot_resident_changed",
+            "native_command_control_binding_changed",
+            "native_command_pack_projection_changed",
+            "native_business_source_binding_changed",
+            "native_local_cli_revision_changed",
+            "native_provider_catalog_changed",
+        ] {
+            for failure_count in 1..=8 {
+                let (backoff, jitter) = delay(code, failure_count);
+                assert!(backoff + jitter <= 0.6, "{code}");
+            }
+        }
+        let code = "native_policy_snapshot_runtime_unavailable";
+        assert_eq!(delay(code, 1).0, 0.25);
+        assert_eq!(delay(code, 2).0, 0.5);
+        assert!(delay(code, 8).0 >= 4.0);
+    }
+
+    #[test]
     fn recovery_receipt_counts_transport_failures_and_limits_revivals() {
         for (code, state, expected) in [
             ("native_client_timed_out", [1, 0], json!([1, 0, 2, null])),

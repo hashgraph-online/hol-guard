@@ -584,7 +584,6 @@ class NativePolicySnapshotPublicationMixin:
             failure,
             retry_timing=failure_timing,
             resident_recovery=failure_recovery,
-            worker_failure=True,
             publish_epoch=publish_epoch,
         )
 
@@ -619,7 +618,7 @@ class NativePolicySnapshotPublicationMixin:
             return None
         material_getter = getattr(publisher.store, "_policy_integrity_secret_material", None)
         if not callable(material_getter):
-            publisher._record_error("native_policy_snapshot_integrity_key_unavailable", worker_failure=True)
+            publisher._record_error("native_policy_snapshot_integrity_key_unavailable")
             return None
         material: object = None
         try:
@@ -630,7 +629,7 @@ class NativePolicySnapshotPublicationMixin:
                 or not isinstance(material[0], bytes)
                 or not isinstance(material[1], str)
             ):
-                publisher._record_error("native_policy_snapshot_integrity_key_unavailable", worker_failure=True)
+                publisher._record_error("native_policy_snapshot_integrity_key_unavailable")
                 return None
             config, _ = publisher._compiled_effective_policy(workspaces=workspaces)
             command_extensions = publisher._compiled_command_extensions()
