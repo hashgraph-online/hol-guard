@@ -306,10 +306,12 @@ fn every_line(
     let name = written?;
     // `spelled` also counts the files holding a longer name, as `lru_cache`
     // holds `cache`, which no list of `_cache` reads all of.
-    whole &= match counted {
+    // Every file holding it was read, whether or not each line fit.
+    let complete = match counted {
         Some(count) => count == holders.len(),
         None => longer_fit && item.spelled == Some(holding),
     };
+    whole &= complete;
     // Told only that other files "may" hold the name, an agent renamed the
     // listed lines and left the tests calling the old name as an alias.
     let title = match counted.filter(|count| *count > listed) {
@@ -317,8 +319,9 @@ fn every_line(
         Some(count) => share::unread::partial_title(&name, listed, count, new.is_some()),
         None => format!("Lines naming `{name}` in the files read; other files may hold it too:"),
     };
-    // Only for a whole list building no longer name, which one rewrite breaks.
-    let rewrite = if whole && building.is_empty() {
+    // Every holder read and no longer name built, which one rewrite breaks;
+    // lines need not fit, as a list cut short left 200 calls unrenamed.
+    let rewrite = if complete && building.is_empty() {
         exact.zip(new)
     } else {
         None

@@ -110,7 +110,11 @@ impl Rewrite {
             return None;
         }
         let run = !tests.is_empty() && tests.iter().all(|path| path.ends_with(".py"));
-        if let Some(within) = &asked.patches {
+        // A patch too long to show still leaves the command: Codex, given
+        // neither, edited the lines it was shown by hand and stopped early.
+        if let Some((within, patch)) =
+            (asked.patches.as_ref()).and_then(|within| Some((within, self.patch(within)?)))
+        {
             // Tests run from the root, where their imports resolve as at the root.
             let cd = if within.as_os_str().is_empty() {
                 String::new()
@@ -133,7 +137,7 @@ every file holding it, with `{}` in its place; paths are from {from}. Pass it to
 apply_patch as it stands instead of searching or opening the files{then}:",
                 self.old, self.new
             );
-            return Some((title, self.patch(within)?));
+            return Some((title, patch));
         }
         // A word as the lists read one: `-` and `_` join, so `x-old` is not `old`.
         let (old, new) = (&self.old, &self.new);
