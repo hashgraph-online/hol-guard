@@ -139,8 +139,14 @@ def run_verify_release(namespace: object, parser: argparse.ArgumentParser) -> in
     _validate_expectations(args, parser)
     if isinstance(namespace, argparse.Namespace):
         previous: dict[str, object] = {key: getattr(namespace, "previous_" + key, None) for key in _PAIR_FIELDS}
-        if any(value is not None for value in previous.values()):
-            return _run_history(args, previous, parser)
+        paths = [
+            getattr(namespace, key, None)
+            for key in ("previous_source_tree", "previous_commit_object", "source_tree", "commit_object")
+        ]
+        if any(path is not None for path in paths) and not all(paths):
+            parser.error("source comparison requires both exports and both commit objects")
+        if any(value is not None for value in previous.values()) or all(paths):
+            return _run_history(args, previous, parser, [Path(path) for path in paths if path])
     digest = None
     bundle_digest = None
     gh = shutil.which("gh")
@@ -301,7 +307,9 @@ def _compare(
     return "verified", "ordered_builds_verified", result
 
 
-def _run_history(current: _ReleaseArguments, previous: dict[str, object], parser: argparse.ArgumentParser) -> int:
+def _run_history(
+    current: _ReleaseArguments, previous: dict[str, object], parser: argparse.ArgumentParser, paths: list[Path]
+) -> int:
     if not all(previous.values()):
         parser.error("release comparison requires all four previous release arguments")
     prior = cast(_ReleaseArguments, cast(object, argparse.Namespace(**{**vars(current), **previous})))
@@ -313,8 +321,24 @@ def _run_history(current: _ReleaseArguments, previous: dict[str, object], parser
         parser.error("comparison requires a repository name")
     gh = shutil.which("gh")
     status, reason, evidence = _compare(gh, prior, current) if gh else ("unavailable", "github_cli_missing", None)
+    summary = None
+    if paths and evidence is not None and status == "verified":
+        from .release_scans import compare_sources
+
+        summary = compare_sources(evidence, paths)
+        if summary.get("status") != "compared":
+            status, reason = "unavailable", str(summary["reason"])
+            evidence = None
+        else:
+            reason = "ordered_sources_compared"
+            evidence = {**evidence, "sourceComparison": summary}
     if current.format == "json":
         print(json.dumps({"schemaVersion": _SCHEMA, "status": status, "reason": reason, "history": evidence}))
     else:
         print(f"Release history {status} ({reason})")
+        if summary is not None and status == "verified":
+            print(
+                f"Static findings: {summary['new']} new, {summary['retained']} retained, "
+                f"{summary['noLongerObserved']} no longer observed"
+            )
     return 0 if status == "verified" else 1
