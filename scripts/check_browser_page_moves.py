@@ -20,6 +20,7 @@ import base64
 import contextlib
 import http.server
 import json
+import os
 import re
 import socket
 import sqlite3
@@ -34,6 +35,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bench_browser_relay import PLAYWRIGHT, RELAY_ON, guarded_session, notices, send, start
+import warm_path_probes
 from warm_path_probes import clean_env
 
 START = "page-moves-start.test"
@@ -560,6 +562,9 @@ def main() -> int:
     if missing := unresolved():
         print(f"add these names to the hosts file first (--hosts prints the lines): {missing}", file=sys.stderr)
         return 2
+    # Diagnostic: Playwright's own account of each action, carried by a failed request.
+    os.environ.setdefault("DEBUG", "pw:api,pw:browser")
+    warm_path_probes.STDERR_TAIL = 12000
     document = run(args.python)
     args.json.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     args.markdown.write_text(markdown(document), encoding="utf-8")

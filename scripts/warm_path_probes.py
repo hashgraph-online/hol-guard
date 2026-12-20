@@ -32,6 +32,8 @@ from warm_path_services import alive_pids, ensure_daemon, role_cpu_ms_per_call, 
 from warm_path_stats import describe
 
 _CALL_TIMEOUT_SECONDS = 30
+# How much of the session stderr a failed request carries.
+STDERR_TAIL = int(os.environ.get("WARM_PATH_STDERR_TAIL", "1500"))
 _BENIGN_HOOK_PAYLOAD = {
     "session_id": "warm-path-probe",
     "hook_event_name": "PreToolUse",
@@ -377,10 +379,10 @@ class _ProxySession:
             try:
                 line = self._lines.get(timeout=_CALL_TIMEOUT_SECONDS)
             except queue.Empty as error:
-                tail = self._stderr_path.read_text(encoding="utf-8", errors="replace")[-1500:]
+                tail = self._stderr_path.read_text(encoding="utf-8", errors="replace")[-STDERR_TAIL:]
                 raise TimeoutError(f"proxy did not answer request {message.get('id')}: {tail}") from error
             if not line:
-                tail = self._stderr_path.read_text(encoding="utf-8", errors="replace")[-1500:]
+                tail = self._stderr_path.read_text(encoding="utf-8", errors="replace")[-STDERR_TAIL:]
                 raise RuntimeError(f"proxy closed stdout before answering request {message.get('id')}: {tail}")
             elapsed = (time.perf_counter_ns() - started) / 1e6
             try:
