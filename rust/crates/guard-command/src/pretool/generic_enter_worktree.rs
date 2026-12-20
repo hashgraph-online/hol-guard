@@ -19,8 +19,8 @@ use serde_json::Value;
 
 use super::agent_metadata;
 use super::extract::GenericSignals;
-use super::regular_file::read_regular_to_string;
 use super::result::{generic_action, generic_result};
+use crate::pretool::regular_file::read_small_regular_no_follow;
 
 pub(super) const REASON_CODE: &str = "native_enter_existing_worktree";
 
@@ -111,8 +111,9 @@ fn existing_worktree(path: &str, home_dir: Option<&str>, cwd: Option<&str>) -> b
 
 /// A main checkout holds a `.git` folder with a `HEAD`; a linked worktree
 /// holds a short `.git` file that points at its folder in the main
-/// repository. A link in either place is not followed, and the pointer is
-/// read without blocking, so a named pipe put there cannot hold the worker.
+/// repository. A link in either place is not followed. The pointer is opened
+/// without following a link or waiting on a pipe, and its size is checked on
+/// the opened file, so a swap after the metadata check reads nothing else.
 fn has_git_marker(target: &Path) -> bool {
     let marker = target.join(".git");
     let Ok(metadata) = std::fs::symlink_metadata(&marker) else {
@@ -122,8 +123,7 @@ fn has_git_marker(target: &Path) -> bool {
         return std::fs::symlink_metadata(marker.join("HEAD")).is_ok_and(|head| head.is_file());
     }
     metadata.is_file()
-        && metadata.len() <= MAX_GIT_FILE_BYTES
-        && read_regular_to_string(&marker).is_ok_and(|text| {
+        && read_small_regular_no_follow(&marker, MAX_GIT_FILE_BYTES).is_ok_and(|text| {
             text.lines().count() == 1
                 && text
                     .strip_prefix("gitdir: ")

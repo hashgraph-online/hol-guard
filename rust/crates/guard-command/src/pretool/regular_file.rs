@@ -81,3 +81,47 @@ fn open_nonblocking(path: &Path) -> io::Result<File> {
     }
     File::open(path)
 }
+
+/// Reads `path` as UTF-8 text of at most `max_bytes`, opening it without
+/// following a final symlink and without waiting on a named pipe, and
+/// checking the opened handle. A file the caller checked first and someone
+/// then replaced with a link, a pipe or a larger file fails here instead of
+/// being read in its place. Text over `max_bytes` fails rather than being cut
+/// to a prefix.
+pub(crate) fn read_small_regular_no_follow(path: &Path, max_bytes: u64) -> io::Result<String> {
+    let file = open_no_follow(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.len() > max_bytes {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a small regular file",
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(max_bytes + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "file grew past its limit",
+        ));
+    }
+    String::from_utf8(bytes).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "not UTF-8"))
+}
+
+#[cfg(unix)]
+fn open_no_follow(path: &Path) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+}
+
+/// Windows has no `O_NOFOLLOW`; a link there is refused before the open.
+#[cfg(not(unix))]
+fn open_no_follow(path: &Path) -> io::Result<File> {
+    if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "a link"));
+    }
+    File::open(path)
+}

@@ -6,7 +6,8 @@
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-use super::REASON_CODE;
+use super::{MAX_GIT_FILE_BYTES, REASON_CODE};
+use crate::pretool::regular_file::read_small_regular_no_follow;
 
 const HARNESSES: [&str; 2] = ["qoder", "claude-code"];
 
@@ -158,5 +159,21 @@ fn the_home_folder_and_other_harnesses_keep_the_review() {
     for harness in ["codex", "cursor", "omp"] {
         let (_, code) = evaluate(&fixture, harness, project.clone());
         assert_ne!(code, REASON_CODE, "{harness}");
+    }
+}
+
+#[test]
+fn the_pointer_reader_refuses_links_and_oversized_files() {
+    let fixture = home("pointer-reader");
+    let pointer = fixture.home.join("projects/storefront-review/.git");
+    assert!(read_small_regular_no_follow(&pointer, MAX_GIT_FILE_BYTES).is_ok());
+    let large = fixture.home.join("projects/large-pointer");
+    std::fs::write(&large, "x".repeat(MAX_GIT_FILE_BYTES as usize + 1)).unwrap();
+    assert!(read_small_regular_no_follow(&large, MAX_GIT_FILE_BYTES).is_err());
+    #[cfg(unix)]
+    {
+        let link = fixture.home.join("projects/pointer-link");
+        std::os::unix::fs::symlink(&pointer, &link).unwrap();
+        assert!(read_small_regular_no_follow(&link, MAX_GIT_FILE_BYTES).is_err());
     }
 }
