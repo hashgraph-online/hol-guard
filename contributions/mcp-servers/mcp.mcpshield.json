@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.mcpshield",
+  "version": "1.1.0",
+  "name": "MCPShield",
+  "description": "MCPShield stdio MCP server for policy validation, pre-call authorization checks, configuration scanning, and gateway administration. Requires review for scans, requests to the configured service, policy and server changes, and unlisted tools. Blocks server removal. External and off until locally enabled.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "github.musi22",
+    "displayName": "Rashmi (musi22)",
+    "url": "https://github.com/musi22"
+  },
+  "icon": {
+    "kind": "none"
+  },
+  "homepage": "https://github.com/musi22/mcpshield",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "@rashmi2206/mcpshield"
+  },
+  "riskClasses": [
+    "local-file-read",
+    "network-egress",
+    "policy-mutation"
+  ],
+  "tools": [
+    {
+      "name": "mcpshield_scan",
+      "state": "review"
+    },
+    {
+      "name": "mcpshield_authorize",
+      "state": "review"
+    },
+    {
+      "name": "mcpshield_validate_policy",
+      "state": "inherit"
+    },
+    {
+      "name": "mcpshield_gateway_status",
+      "state": "review"
+    },
+    {
+      "name": "mcpshield_audit_tail",
+      "state": "review"
+    },
+    {
+      "name": "mcpshield_push_policy",
+      "state": "review"
+    },
+    {
+      "name": "mcpshield_register_server",
+      "state": "review"
+    },
+    {
+      "name": "mcpshield_remove_server",
+      "state": "block"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/musi22/mcpshield",
+    "https://www.npmjs.com/package/@rashmi2206/mcpshield"
+  ],
+  "saferAlternatives": [
+    "Use mcpshield_validate_policy and mcpshield_authorize to verify policy rules before deploying changes with mcpshield_push_policy.",
+    "Review server registrations carefully and avoid removing active MCP servers via mcpshield_remove_server during automated agent sessions."
+  ]
+}
