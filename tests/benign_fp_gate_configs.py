@@ -186,6 +186,8 @@ def write_plain_project(plain: Path) -> None:
     # descends through a folder, so the hidden files above never join it.
     _write_text(plain / "notes" / "summary.md", "# Summary\nPlain notes.\n")
     _write_text(plain / "notes" / "week-2.md", "# Week 2\nPlain notes.\n")
+    # A second level, so `*/*/summary*` matches a file and `ls` exits zero.
+    _write_text(plain / "notes" / "archive" / "summary-q1.md", "# Q1\nPlain notes.\n")
 
 
 def _write_text(path: Path, text: str) -> None:

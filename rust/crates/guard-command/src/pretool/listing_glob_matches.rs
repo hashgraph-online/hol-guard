@@ -52,7 +52,27 @@ pub(in crate::pretool) fn lists_like_its_matches(
     arguments: &[String],
     context: PathContext<'_>,
 ) -> bool {
-    if let Some(listed) = leaf_patterns_list_like_their_folders(value, context) {
+    lists_like_matches(value, arguments, context, false)
+}
+
+/// As [`lists_like_its_matches`], and the pattern matches at least one name
+/// now. Under `nullglob` a pattern that matches nothing vanishes, and a
+/// command such as `du` then reads its working directory instead.
+pub(in crate::pretool) fn lists_like_its_present_matches(
+    value: &str,
+    arguments: &[String],
+    context: PathContext<'_>,
+) -> bool {
+    lists_like_matches(value, arguments, context, true)
+}
+
+fn lists_like_matches(
+    value: &str,
+    arguments: &[String],
+    context: PathContext<'_>,
+    require_match: bool,
+) -> bool {
+    if let Some(listed) = leaf_patterns_list_like_their_folders(value, context, require_match) {
         return listed;
     }
     let Some(matches) = expand(value, context, false) else {
@@ -79,9 +99,15 @@ pub(in crate::pretool) fn lists_like_its_matches(
 /// A pattern for a folder followed by a pattern for the listed name, as in
 /// `ls -d ~/work/*/notes*`. The folder pattern expands, as above, to the real
 /// directories it names, and each `directory/pattern` then takes the proof
-/// the same leaf pattern typed below that directory takes. `None` when the
-/// value is not of this shape.
-fn leaf_patterns_list_like_their_folders(value: &str, context: PathContext<'_>) -> Option<bool> {
+/// the same leaf pattern typed below that directory takes. A link among the
+/// names the leaf matches keeps its review, as a link the folder pattern
+/// matches does. With `require_match`, some folder must hold a match now.
+/// `None` when the value is not of this shape.
+fn leaf_patterns_list_like_their_folders(
+    value: &str,
+    context: PathContext<'_>,
+    require_match: bool,
+) -> Option<bool> {
     let trimmed = value.trim_end_matches('/');
     let (folders, leaf) = trimmed.rsplit_once('/')?;
     if !leaf.contains(['*', '?']) || !folders.contains(['*', '?']) {
@@ -96,10 +122,41 @@ fn leaf_patterns_list_like_their_folders(value: &str, context: PathContext<'_>) 
     let Some(directories) = expand(folders, context, true) else {
         return Some(false);
     };
-    Some(directories.iter().all(|directory| {
-        std::fs::symlink_metadata(directory).is_ok_and(|metadata| metadata.is_dir())
-            && super::listable_glob(&format!("{directory}/{leaf}{slash}"), context)
-    }))
+    let mut matched = 0_usize;
+    Some(
+        directories.iter().all(|directory| {
+            std::fs::symlink_metadata(directory).is_ok_and(|metadata| metadata.is_dir())
+                && leaf_matches_hold_no_link(Path::new(directory), leaf).is_some_and(|count| {
+                    matched += count;
+                    true
+                })
+                && super::listable_glob(&format!("{directory}/{leaf}{slash}"), context)
+        }) && (!require_match || matched > 0),
+    )
+}
+
+/// How many entries of `directory` the leaf pattern matches, matched without
+/// case as `nocaseglob` would, or `None` when one of them is a link or the
+/// directory cannot be read within the entry budget.
+fn leaf_matches_hold_no_link(directory: &Path, leaf: &str) -> Option<usize> {
+    let pattern = leaf.to_ascii_lowercase();
+    let mut count = 0_usize;
+    for (inspected, entry) in std::fs::read_dir(directory).ok()?.enumerate() {
+        if inspected >= MAX_ENTRIES {
+            return None;
+        }
+        let entry = entry.ok()?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy().to_ascii_lowercase();
+        if !matches(pattern.as_bytes(), name.as_bytes()) {
+            continue;
+        }
+        if entry.file_type().ok()?.is_symlink() {
+            return None;
+        }
+        count += 1;
+    }
+    Some(count)
 }
 
 /// The absolute paths `value` expands to, or `None` when the expansion is

@@ -42,6 +42,13 @@ fn home() -> (tempfile::TempDir, PathBuf) {
     write(home.join("leaky/reports/notes.md"), "fixture\n");
     std::fs::create_dir_all(home.join("leaky/keys")).unwrap();
     std::os::unix::fs::symlink(home.join(".ssh/id_rsa"), home.join("leaky/keys/notes.md")).unwrap();
+    // A leaf name that is a link to a file a listing may name.
+    std::fs::create_dir_all(home.join("pointed/reports")).unwrap();
+    std::os::unix::fs::symlink(
+        home.join("lab/reports/notes.md"),
+        home.join("pointed/reports/notes-link"),
+    )
+    .unwrap();
     let home = std::fs::canonicalize(home).unwrap();
     (root, home)
 }
@@ -127,6 +134,8 @@ fn a_wildcard_folder_pattern_spelled_from_the_home_keeps_hidden_and_linked_revie
     let vaulted = home.join("vaulted").display().to_string();
     let linked = home.join("linked").display().to_string();
     let leaky = home.join("leaky").display().to_string();
+    let pointed = home.join("pointed").display().to_string();
+    let lab = home.join("lab").display().to_string();
     for command in [
         format!("ls -d {vaulted}/*/notes*"),
         format!("ls {vaulted}/*/notes.md"),
@@ -135,6 +144,9 @@ fn a_wildcard_folder_pattern_spelled_from_the_home_keeps_hidden_and_linked_revie
         format!("ls -la {leaky}/*/notes.md"),
         format!("cat {leaky}/*/notes.md"),
         format!("ls -la {leaky}/*/*.md"),
+        format!("ls -d {pointed}/*/notes*"),
+        format!("du -sh {lab}/*/missing*"),
+        "du -sh ~/lab/*/missing*".to_owned(),
         "ls -d ~/*/.ssh*".to_owned(),
         "ls -la ~/*/*/id_rsa".to_owned(),
     ] {

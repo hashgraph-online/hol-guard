@@ -15,7 +15,7 @@ pub(super) mod du_quiet;
 mod glob_matches;
 #[path = "listing_leaf_glob.rs"]
 mod leaf_glob;
-pub(super) use glob_matches::lists_like_its_matches;
+pub(super) use glob_matches::lists_like_its_present_matches;
 pub(super) use leaf_glob::{leaf_glob_operand, matched_leaf_glob_operand};
 #[path = "listing_words.rs"]
 mod words;
