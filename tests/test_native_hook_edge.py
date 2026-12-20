@@ -285,6 +285,33 @@ def test_edge_decoder_rejects_a_malformed_transition_observation_stamp(value: ob
     assert _decode_edge({**_edge_result(), "transition_hook_observation": value}) is None
 
 
+def test_completion_cannot_change_a_settled_decision_or_leak_row_data(monkeypatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import completed_harness_response, queued_review_verdict
+
+    sent = []
+
+    def malformed(feature, command, request, **kwargs):
+        assert feature == "native-hook-completion-fields-v1"
+        assert command == "hook-edge-handoff"
+        assert kwargs["allow_bundled_helper"] is True
+        assert kwargs["deadline"] <= deadline
+        sent.append(request)
+        return {"fields": {"reason": "override", "decision": "allow", "guard_transition_observation": {}}}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", malformed)
+    deadline = time.monotonic() + 0.5
+    verdict = {"decision": "deny", "reason": "original"}
+    row = {"connector_setup": {"setup_reason": "setup", "private": "omitted"}, "raw_command_text": "omitted"}
+    assert queued_review_verdict(verdict, row, deadline) == verdict
+    stamp = {"observation": {"request_id": "abc"}}
+    assert completed_harness_response(verdict, {"transition_hook_observation": stamp}, deadline) == verdict
+    assert sent == [
+        {"completion_fields": {"kind": "queued_review", "setup_reason": "setup"}},
+        {"completion_fields": {"kind": "transition", "transition": stamp}},
+    ]
+
+
 def test_harness_response_forwards_only_the_rust_transition_observation() -> None:
     edge = {
         "harness_response": {"decision": "allow"},

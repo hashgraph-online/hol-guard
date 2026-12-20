@@ -48,6 +48,12 @@ Deliver the remaining work in [PR #10628](https://github.com/hashgraph-online/ho
 - [ ] Verify the combined candidate with focused parity tests, installed-runtime and platform checks, and a source and package audit for remaining Python hook implementations.
 - [ ] Complete the review loop on the combined candidate and verify the merged result.
 
+At `9f00b47f9f`, 1,017 installed tests passed with 13 skips and 66 additional
+publisher and authority tests passed. All 27 contract routes used the
+resident. The previous daemon persisted both activities across a library
+restart. The hosted run passed 242 checks and skipped 40. Repeat the
+package checks after the remaining Python paths are removed.
+
 The remaining production paths to verify and retire in this pull request are:
 
 - `routes/request_host.py` reaches `hook_review/hook_worker_native_review.py`
@@ -58,6 +64,9 @@ The remaining production paths to verify and retire in this pull request are:
   still invokes the selected operation and delivers evidence through
   the routes Rust selects in `hook_review_admission_plan.rs`, and
   `hook_review/hook_native_review_approval.py` still sequences approval delivery.
+  Verify that the bundled Rust helper completes a connector readback and
+  carries a transition observation through an older worker without repeating
+  the review or changing its decision.
 - `workers/host.py` owns publisher and evidence-drain lifetime.
   `native_policy_snapshot_workspace_readiness.py` applies overlay reuse to
   the live ACK and invalidates cached readiness when the input files change.

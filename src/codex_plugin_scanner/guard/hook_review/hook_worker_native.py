@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 from ..native_hook_decision import NativeHookDecisionError
 from ..native_hook_direct_route import native_or_daemon_edge
-from ..native_hook_edge_envelope import pre_tool_handoff
+from ..native_hook_edge_envelope import completed_harness_response, pre_tool_handoff
 from ..native_hook_render import (
     native_allowed_exact_command_block_response,
     native_recording_only_for_binding,
@@ -40,24 +40,13 @@ from .hook_worker_native_review import (
 from .hook_worker_unavailable import structured_outage_overlay, unavailable_event_code
 
 
-def _attach_transition_observation(response: dict[str, object], edge: Mapping[str, object]) -> dict[str, object]:
-    """Carry the Rust edge's validated transition observation to the harness."""
-
-    transition = edge.get("transition_hook_observation")
-    if isinstance(transition, Mapping):
-        observation = transition.get("observation")
-        if isinstance(observation, Mapping):
-            response["guard_transition_observation"] = dict(observation)
-    return response
-
-
 def _edge_harness_response(edge: Mapping[str, object]) -> dict[str, object]:
     """The harness response Rust rendered for the edge decision."""
 
     rendered = edge["harness_response"]
     if not isinstance(rendered, dict):
         raise ValueError("native_hook_edge_invalid_response")
-    return _attach_transition_observation({str(key): value for key, value in rendered.items()}, edge)
+    return completed_harness_response(rendered, edge)
 
 
 _EDGE_REWRITE_UNAVAILABLE = "native_containment_rewrite_unavailable"
@@ -371,7 +360,7 @@ class HookWorkerNativeMixin:
                 # The decoder binds this stamp to the Rust rule. Older residents
                 # could decorate only the outer response with a staged note.
                 rule = cast("Mapping[str, dict[str, object]]", edge["local_cli_rule"])
-                block = _attach_transition_observation(dict(rule["harness_response"]), edge)
+                block = completed_harness_response(rule["harness_response"], edge, deadline)
                 return finish(block, activity_recorded=recorded)
             if route == "approval":
                 response = pause_native_pre_tool_for_approval(
@@ -393,7 +382,7 @@ class HookWorkerNativeMixin:
                 )
                 if delivery is not None:
                     delivery.reviewed_harness = native_harness
-                return finish(_attach_transition_observation(dict(response), edge))
+                return finish(completed_harness_response(response, edge, deadline))
             if route in ("exact", "exact_then_outage"):
                 edge_hint = edge.get("exact_command_block")
                 command_check = native_allowed_exact_command_block_response(
@@ -425,7 +414,7 @@ class HookWorkerNativeMixin:
                 if command_check.failure_code is not None:
                     return unavailable(command_check.failure_code)
                 if command_check.response is not None:
-                    command_block = _attach_transition_observation(dict(command_check.response), edge)
+                    command_block = completed_harness_response(command_check.response, edge, deadline)
                     return finish(command_block)
             rendered = _edge_harness_response(edge)
             if route in ("outage", "exact_then_outage"):

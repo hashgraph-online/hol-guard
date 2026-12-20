@@ -22,6 +22,7 @@ from ..native_hook_availability import (
     hook_event_pauses_when_unavailable,
 )
 from ..native_hook_direct import native_hook_direct
+from ..native_hook_edge_envelope import completed_harness_response
 from ..native_hook_render import (
     native_cli_hook_emit,
 )
@@ -214,12 +215,7 @@ def try_native_hook_authority(
         if isinstance(direct, dict) and direct.get("outcome") != "defer":
             rendered = direct.get("harness_response")
             if isinstance(rendered, dict):
-                response = {str(key): value for key, value in rendered.items()}
-                transition = direct.get("transition_hook_observation")
-                observation = transition.get("observation") if isinstance(transition, dict) else None
-                if isinstance(observation, dict) and response.get("guard_transition_observation") != observation:
-                    response["guard_transition_observation"] = dict(observation)
-                return response
+                return completed_harness_response(rendered, direct, deadline)
         if trace is not None and isinstance(direct, dict) and isinstance(direct.get("reason"), str):
             trace["direct_defer"] = direct["reason"]
         # Short-lived CLI hooks publish and await the resident-ACKed policy

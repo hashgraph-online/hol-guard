@@ -14,6 +14,54 @@ HANDOFF_FEATURE = "native-hook-edge-handoff-v1"
 HANDOFF_ROUTES = ("custom_block", "approval", "exact", "exact_then_outage", "outage", "rendered")
 
 
+def _completion_fields(stamp: Mapping[str, object], deadline: float | None) -> dict[str, object]:
+    """Project a stored stamp without replaying the operation or sending its payload."""
+    from .mdm.runtime_request import runtime_answer
+
+    limit = time.monotonic() + 1.0
+    try:
+        answer = runtime_answer(
+            "native-hook-completion-fields-v1",
+            "hook-edge-handoff",
+            {"completion_fields": stamp},
+            deadline=limit if deadline is None else min(limit, deadline),
+            bounded_input=True,
+            output_limit=_MAX_REQUEST_BYTES,
+            allow_bundled_helper=True,
+        )
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return {}
+    fields = answer.get("fields") if answer else None
+    return fields if isinstance(fields, dict) else {}
+
+
+def queued_review_verdict(
+    verdict: Mapping[str, object], queued: Mapping[str, object], deadline: float | None
+) -> Mapping[str, object]:
+    setup = queued.get("connector_setup")
+    if not isinstance(setup, dict):
+        return verdict
+    fields = _completion_fields({"kind": "queued_review", "setup_reason": setup.get("setup_reason")}, deadline)
+    if isinstance(fields.get("reason"), str) and fields == {"reason": setup.get("setup_reason")}:
+        return {**verdict, **fields}
+    return verdict
+
+
+def completed_harness_response(
+    rendered: Mapping[str, object], edge: Mapping[str, object], deadline: float | None = None
+) -> dict[str, object]:
+    response = dict(rendered)
+    transition = edge.get("transition_hook_observation")
+    if isinstance(transition, dict) and response.get("guard_transition_observation") != transition.get("observation"):
+        response.pop("guard_transition_observation", None)
+        fields = _completion_fields({"kind": "transition", "transition": transition}, deadline)
+        if isinstance(fields.get("guard_transition_observation"), dict) and fields == {
+            "guard_transition_observation": transition.get("observation")
+        }:
+            response.update(fields)
+    return response
+
+
 def pre_tool_handoff(
     edge: Mapping[str, object], *, recording: bool, workspace: Path | None, deadline: float | None = None
 ) -> str | None:

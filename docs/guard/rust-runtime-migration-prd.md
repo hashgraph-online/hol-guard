@@ -58,6 +58,8 @@ Deliver the remaining hook cutover in [PR #10628](https://github.com/hashgraph-o
 
 The Rust failure renderer selects prompt guidance separately from tool refusal text. A previous resident may reject the extended request. Only a bound invalid-request response permits a legacy retry within the original deadline. An unavailable renderer must still leave a fixed refusal.
 
+When an approval is already queued, completing its reply must never enqueue it again. Rust selects the connector wording on readback and attaches transition observations to settled replies. The compatibility helper receives only the relevant stamp. Its reply cannot change the decision or approval link. A missing helper leaves the original verdict in force.
+
 Treat the combined branch as the release candidate. Keep review fixes with the migration they cover. A newer candidate supersedes earlier installation results. Verify cold Windows readiness, long UTF-8 workspace receipts, cancellation during descriptor transfer, and ordered evidence delivery to older daemons. Publisher shutdown must share one deadline across readiness release, ACK retirement and thread exit. Retain ownership for a retry when retirement is unconfirmed.
 
 Rust may settle a stateless permission prompt while classifying its event. A prompt that can settle an outstanding question still goes through the store. Verify both paths on the combined candidate.

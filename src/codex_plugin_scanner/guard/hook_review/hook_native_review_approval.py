@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, cast
 from ..native_guard_store import NativeGuardStoreUnavailable
 from ..native_hook_adapter import NativeHookAdapterError
 from ..native_hook_edge import review_evidence_parts, review_payload_facts
+from ..native_hook_edge_envelope import queued_review_verdict
 from ..native_hook_render import (
     native_exact_command_block_response,
     native_render_cli,
@@ -251,10 +252,9 @@ def pause_native_pre_tool_for_approval(
     # read back separately carries none.
     response = queued.pop("hook_response", None)
     if not isinstance(response, dict):
-        setup_reason = _connector_setup(queued).get("setup_reason")
         response = render_pre_tool_review(
             harness,
-            native_result if not isinstance(setup_reason, str) else {**native_result, "reason": setup_reason},
+            queued_review_verdict(native_result, queued, deadline),
             approval=queued,
             guard_home=guard_home,
             deadline=deadline,
@@ -367,12 +367,6 @@ def queue_native_pre_tool_review(
         _LOGGER.warning("Native review queue failed for native review (%s)", reason)
         return None
     return stored if isinstance(stored, dict) else None
-
-
-def _connector_setup(queued: object) -> Mapping[str, object]:
-    """The connector the queue call found for the review, or nothing."""
-    setup = queued.get("connector_setup") if isinstance(queued, dict) else None
-    return cast(Mapping[str, object], setup) if isinstance(setup, dict) else {}
 
 
 def _claude_notice_key(store: object, deadline: float | None) -> dict[str, str] | None:

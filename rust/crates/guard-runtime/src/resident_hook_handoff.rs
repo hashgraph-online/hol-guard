@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 pub(crate) const FEATURE: &str = "native-hook-edge-handoff-v1";
 pub(crate) const EXACT_FEATURE: &str = "native-hook-exact-completion-v1";
+pub(crate) const COMPLETION_FEATURE: &str = "native-hook-completion-fields-v1";
 pub(crate) const COMMAND: &str = "hook-edge-handoff";
 const INVALID: &str = "native_hook_edge_invalid_response";
 const PREFIX: &[u8] = br#"{"schema":"guard-hook-edge-client.v1","#;
@@ -61,6 +62,26 @@ impl Plan {
 /// helper needs only the decision stamps, never the tool payload or store.
 pub(crate) fn legacy(bytes: &[u8]) -> Result<Value, String> {
     let input = crate::strict_json_value(bytes)?;
+    if let Some(completion) = input.get("completion_fields") {
+        // Return only fields to add to an already checked reply. Never take a
+        // decision, action or link from a connector or transition stamp.
+        let mut fields = json!({});
+        match completion["kind"].as_str() {
+            Some("queued_review") => {
+                if let Some(reason) = completion["setup_reason"].as_str() {
+                    fields["reason"] = json!(reason);
+                }
+            }
+            Some("transition") => {
+                crate::transition_hook_observation::attach(
+                    &mut fields,
+                    completion.get("transition"),
+                );
+            }
+            _ => return Err(INVALID.into()),
+        }
+        return Ok(json!({"fields": fields}));
+    }
     if let Some(exact) = input.get("exact_completion") {
         let route = exact_completion(
             exact["edge_hint"] == true,
@@ -127,6 +148,37 @@ fn route(edge: &Value, recording: bool, workspace: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completion_fields_cannot_replace_the_decision_or_approval_link() {
+        let fields = |stamp: Value| {
+            let bytes = serde_json::to_vec(&json!({"completion_fields": stamp})).unwrap();
+            legacy(&bytes).map(|answer| answer["fields"].clone())
+        };
+        assert_eq!(
+            fields(
+                json!({"kind":"queued_review","setup_reason":"Set up the tool.",
+                "approval_url":"ignored","decision":"allow"})
+            )
+            .unwrap(),
+            json!({"reason":"Set up the tool."})
+        );
+        assert_eq!(
+            fields(json!({"kind":"queued_review","setup_reason":false})).unwrap(),
+            json!({})
+        );
+        assert_eq!(
+            fields(json!({"kind":"transition","transition":{
+                "observation":{"request_id":"request"},"decision":"allow"}}))
+            .unwrap(),
+            json!({"guard_transition_observation":{"request_id":"request"}})
+        );
+        assert_eq!(
+            fields(json!({"kind":"transition","transition":{"observation":null}})).unwrap(),
+            json!({})
+        );
+        assert!(fields(json!({"kind":"unknown"})).is_err());
+    }
 
     #[test]
     fn handoff_preserves_legacy_bytes_and_binds_the_workspace() {

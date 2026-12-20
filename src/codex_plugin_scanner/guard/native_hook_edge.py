@@ -62,18 +62,6 @@ _REQUEST_BINDING_FEATURE = "edge-request-binding-v1"
 _RUST_REQUEST_ID_PROBE_SCHEMA = "hol-guard.transition-hook-probe.v1"
 
 
-def _rust_owns_request_identity(payload: Mapping[str, object]) -> bool:
-    """Leave transition-probe identity derivation to the Rust edge.
-
-    The probe is diagnostic input. The Python adapter must not parse or mint a
-    competing request identity when the Rust edge can validate the probe and
-    stamp the receipt from it.
-    """
-
-    probe = payload.get("guard_transition_probe")
-    return isinstance(probe, Mapping) and probe.get("schema") == _RUST_REQUEST_ID_PROBE_SCHEMA
-
-
 def _rust_probe_request_id(payload: Mapping[str, object]) -> str | None:
     """Return the safe response identity named by a Rust-owned probe."""
 
@@ -333,7 +321,7 @@ def review_raw_hook_native(
     if (
         bound_request_id is None
         and _REQUEST_BINDING_FEATURE in status.capabilities.features
-        and not _rust_owns_request_identity(payload)
+        and rust_probe_request_id is None
     ):
         bound_request_id = uuid.uuid4().hex
     deadline_monotonic, deadline_budget_ms = _capture_deadline(deadline)
