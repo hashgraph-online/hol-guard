@@ -398,7 +398,12 @@ def main(argv=None) -> int:
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--allow-disposable-write", action="store_true", required=True)
-    args = parser.parse_args(argv)
+    code, report = _run_probe(parser.parse_args(argv))
+    print(json.dumps(report, sort_keys=True))
+    return code
+
+
+def _run_probe(args: argparse.Namespace) -> tuple[int, dict[str, object]]:
     diagnostics = ProbeDiagnostics()
     receipts: list[bytes] = []
     try:
@@ -434,7 +439,10 @@ def main(argv=None) -> int:
             }
             canonical = json.dumps(report, sort_keys=True, separators=(",", ":")).encode("ascii")
             report["evidenceSha256"] = hashlib.sha256(canonical).hexdigest()
-    print(json.dumps(report, sort_keys=True))
+    return _exit_code(outcome, comparison, diagnostics, receipts), report
+
+
+def _exit_code(outcome, comparison, diagnostics, receipts):
     if outcome in {"false-success", "tool-error", "unexpected-write"}:
         return 1
     if outcome != "verified" or not comparison or diagnostics.observations is None:

@@ -126,7 +126,10 @@ def unavailable_event_response(
         native_event = native.get("event_name")
         native_response = native.get("response")
         if isinstance(native_event, str) and isinstance(native_response, dict):
-            if native_event in offline_availability()["activity"] and native.get("activity_recorded") is not True:
+            pending = native.get("post_tool_activity_pending")
+            if not isinstance(pending, bool):
+                pending = native_event in offline_availability()["activity"]
+            if pending and native.get("activity_recorded") is not True:
                 worker._record_post_tool_activity(
                     harness=harness,
                     payload=payload,

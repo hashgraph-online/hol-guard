@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import secrets
 import sqlite3
@@ -13,11 +12,8 @@ from .catalog_delivery import lifecycle
 from .native_command_control_authority_io import hold_command_control_authority_lock
 from .native_policy_snapshot_codec import _strict_json_loads_v3
 from .native_policy_snapshot_constants import (
-    _PUBLISH_RETRY_MAX_SECONDS,
     _REQUIRED_PUBLISH_FEATURES,
-    _TRANSIENT_PUBLISH_RETRY_MAX_SECONDS,
     POSTURE_RETIREMENT_FEATURE,
-    TRANSIENT_PUBLICATION_ERRORS,
     NativePolicySnapshotError,
 )
 from .native_policy_snapshot_direct_lane import (
@@ -63,7 +59,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from .native_policy_snapshot_publisher import NativePolicySnapshotPublisher
-    from .native_policy_snapshot_resident_recovery import ResidentRecoveryPlan
 
 
 def _publisher_api():
@@ -208,41 +203,6 @@ class NativePolicySnapshotPublicationMixin:
             publisher._retry_not_before_monotonic = publisher._monotonic_clock()
             publisher._failure_count = 0
         publisher._publish_event.set()
-
-    def _record_error(
-        self,
-        error: str,
-        *,
-        retry_timing: tuple[int, float, float] | None = None,
-        resident_recovery: ResidentRecoveryPlan | None = None,
-    ) -> None:
-        publisher = cast("NativePolicySnapshotPublisher", self)
-        safe = error.strip().lower()
-        if not safe or len(safe) > 128 or not all(character.isalnum() or character in "_-=,:?" for character in safe):
-            safe = "native_policy_snapshot_publish_failed"
-        with publisher._condition:
-            publisher._last_error = safe
-            expires = publisher._snapshot.get("expires_at_ms") if publisher._snapshot else None
-            if not (publisher._acked and isinstance(expires, int) and expires > int(publisher._wall_clock() * 1_000)):
-                publisher._acked = False
-            publisher._failure_count += 1
-            revive_due = publisher._note_publish_failure_locked(safe, resident_recovery if safe == error else None)
-            if retry_timing is not None and retry_timing[0] == publisher._failure_count and safe == error:
-                _, delay, jitter = retry_timing
-            else:
-                delay = min(
-                    _TRANSIENT_PUBLISH_RETRY_MAX_SECONDS
-                    if safe in TRANSIENT_PUBLICATION_ERRORS
-                    else _PUBLISH_RETRY_MAX_SECONDS,
-                    publisher._poll_interval_seconds * (2 ** min(publisher._failure_count - 1, 5)),
-                )
-                retry_seed = hashlib.sha256(f"{publisher._failure_count}:{safe}".encode("ascii")).digest()
-                retry_fraction = int.from_bytes(retry_seed[:2], "big") / float(1 << 16)
-                jitter = min(0.1, publisher._poll_interval_seconds * 0.25) * retry_fraction
-            publisher._retry_not_before_monotonic = publisher._monotonic_clock() + delay + jitter
-            publisher._condition.notify_all()
-        if revive_due:
-            publisher._start_resident_revival()
 
     # Every authenticated read in one attempt shares a single verified runtime
     # instead of verifying and copying it again for each read.
@@ -596,9 +556,10 @@ class NativePolicySnapshotPublicationMixin:
         except NativePolicySnapshotRetryError as error:
             publisher._record_error(str(error), retry_timing=error.timing, resident_recovery=error.recovery)
         except NativePolicySnapshotError as error:
-            publisher._record_error(str(error))
+            # A live readiness lease must be closed without another process hop.
+            publisher._record_error(str(error), worker_failure=readiness_lease is None)
         except (OSError, RuntimeError, TypeError, ValueError, AttributeError, sqlite3.Error) as error:
-            publisher._record_error(type(error).__name__)
+            publisher._record_error(type(error).__name__, worker_failure=readiness_lease is None)
         finally:
             if readiness_lease is not None:
                 readiness_lease.close()
@@ -634,7 +595,7 @@ class NativePolicySnapshotPublicationMixin:
             return None
         material_getter = getattr(publisher.store, "_policy_integrity_secret_material", None)
         if not callable(material_getter):
-            publisher._record_error("native_policy_snapshot_integrity_key_unavailable")
+            publisher._record_error("native_policy_snapshot_integrity_key_unavailable", worker_failure=True)
             return None
         material: object = None
         try:
@@ -645,7 +606,7 @@ class NativePolicySnapshotPublicationMixin:
                 or not isinstance(material[0], bytes)
                 or not isinstance(material[1], str)
             ):
-                publisher._record_error("native_policy_snapshot_integrity_key_unavailable")
+                publisher._record_error("native_policy_snapshot_integrity_key_unavailable", worker_failure=True)
                 return None
             config, _ = publisher._compiled_effective_policy(workspaces=workspaces)
             command_extensions = publisher._compiled_command_extensions()

@@ -64,6 +64,8 @@ mod heredoc;
 mod heredoc_lead;
 #[path = "native_command_unmodeled_home.rs"]
 mod home;
+#[path = "native_command_unmodeled_inner.rs"]
+mod inner;
 #[path = "native_command_unmodeled_kubernetes.rs"]
 mod kubernetes;
 #[path = "native_command_link_makers.rs"]
@@ -229,7 +231,21 @@ impl CompiledNativeCommandControls {
             // read from that spelling (see `shell_plain_ansi_c`).
             Err(error) if UNMODELED_ERRORS.contains(&error) => with_plain_ansi_c_words(command)
                 .and_then(|plain| self.unmodeled_floor(&plain, context))
-                .map(|floor| (NativeCommandObservationBatchV1::default(), Some(floor)))
+                .map(|floor| {
+                    // The rules that own the program behind a leading
+                    // `nohup` or around a heredoc still apply on top of the
+                    // floor. A check of
+                    // that program that fails or runs out of time keeps the
+                    // floor and records why, so the caller settles the
+                    // failure on top of it (see `inner_failure`).
+                    let batch = self
+                        .inner_program_observations(command, deadline, context, environment)
+                        .unwrap_or_else(|error| NativeCommandObservationBatchV1 {
+                            evaluation_error: Some(error.to_owned()),
+                            ..NativeCommandObservationBatchV1::default()
+                        });
+                    (batch, Some(floor))
+                })
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
         }

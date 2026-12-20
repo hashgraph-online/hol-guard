@@ -1494,6 +1494,8 @@ mod runtime_upgrade_advice;
 mod scanner_analyzer_availability;
 mod scanner_manifest_validation;
 mod scanner_release_binding;
+mod scanner_release_history;
+mod scanner_release_scans;
 mod scanner_runtime_comparison;
 mod scanner_score_dimensions;
 mod secrets_cli;

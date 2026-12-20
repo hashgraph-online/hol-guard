@@ -196,7 +196,7 @@ return _detect_program_name()\n",
     assert!(!map.contains("*** Begin Patch"), "{map}");
     if !cfg!(windows) {
         let map = super::super::project_tests::app_map(home.path(), &root, prompt, "omp").unwrap();
-        let command = (map.lines()).find(|line| line.contains("perl")).unwrap();
+        let command = (map.lines()).find(|line| line.contains("sed -i")).unwrap();
         assert!(command.contains("tests/test_utils.py"), "{map}");
     }
 }
@@ -250,7 +250,7 @@ fn a_rename_cuts_long_building_lines_of_a_withheld_file() {
     let cut =
         "45: Guard keeps this file's text out of this note; edit these lines too (and more lines)";
     assert!(map.contains(cut), "{map}");
-    assert!(!map.contains("perl"), "{map}");
+    assert!(!map.contains("sed -i"), "{map}");
 }
 
 /// A prompt that names no code gets no map from one plain word its words

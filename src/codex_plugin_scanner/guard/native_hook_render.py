@@ -171,6 +171,8 @@ def native_unavailable_event_response(
         "response": {str(key): value for key, value in response.items()},
         "activity_recorded": document.get("activity_recorded") is True,
     }
+    if isinstance(pending := document.get("post_tool_activity_pending"), bool):
+        result["post_tool_activity_pending"] = pending
     if document.get("watch_continue") is True:
         result["watch_continue"] = True
     if include_structured_outage and isinstance(outage := document.get("structured_outage"), dict):

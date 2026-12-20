@@ -14,6 +14,8 @@ from typing import Any
 SEARCH_WORDS_CASE = "omp-native-shell-search-credential-word-quiet-errors"
 DIFF_EXCLUSION_CASE = "omp-native-git-diff-exclusion-pathspec-report"
 LINKED_RG_CASE = "omp-native-rg-include-globs-linked-cwd"
+# Labelled match counts over two package manifests.
+MANIFEST_COUNTS_CASE = "omp-native-shell-labelled-counts-beside-quiet-reads-and-plain-variables"
 PARENT_TESTS_CASES = (
     "omp-native-cd-folder-grep-parent-tests-env-fixture",
     "omp-native-cd-folder-then-search-only-there",
@@ -59,6 +61,11 @@ def add_search_and_diff_content(workspace: Path, scenario_id: str | None) -> Non
             target = workspace / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding="utf-8", newline="\n")
+    elif scenario_id == MANIFEST_COUNTS_CASE:
+        for name in ("web", "dashboard"):
+            (workspace / name).mkdir(exist_ok=True)
+            manifest = f'{{\n  "name": "{name}",\n  "private": true\n}}\n'
+            (workspace / name / "package.json").write_text(manifest, encoding="utf-8", newline="\n")
     elif scenario_id == DIFF_EXCLUSION_CASE:
         with (workspace / DIFF_FILE).open("a", encoding="utf-8", newline="\n") as handle:
             handle.write(DIFF_ADDED_LINE)
