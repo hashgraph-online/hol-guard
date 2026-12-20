@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any, cast
 
+from .mdm.runtime_request import runtime_answer
 from .native_policy_snapshot_codec import _canonical_json_bytes_v3, _strict_json_loads_v3, _valid_digest_v3
 from .native_policy_snapshot_constants import (
     _PUBLISH_STARTUP_TIMEOUT_SECONDS,
@@ -44,6 +45,34 @@ _STOP_POLL_SECONDS = 0.05
 # A push envelope rides inside a JSON string, where escaping can grow each
 # byte to six (`\u00XX`).
 _RELAY_LINE_LIMIT = 6 * POLICY_SNAPSHOT_MAX_BYTES + 64
+
+
+def plan_publication_renewal(
+    snapshot: Mapping[str, object], *, observed_at_ms: int, stop_event: threading.Event
+) -> int | None:
+    """Read a renewal receipt when the selected publisher omitted it."""
+    expires = snapshot.get("expires_at_ms")
+    if type(expires) is not int:
+        return None
+    try:
+        answer = runtime_answer(
+            "native-policy-snapshot-publication-renewal-v1",
+            "policy-snapshot-publication-renewal",
+            {
+                "expires_at_ms": expires,
+                "observed_at_ms": observed_at_ms,
+                "generation": snapshot.get("generation"),
+                "policy_digest": snapshot.get("policy_digest"),
+            },
+            output_limit=1_024,
+            deadline=time.monotonic() + 0.25,
+            stop_event=stop_event,
+            allow_bundled_helper=True,
+        )
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+    due = answer.get("renewal_due_at_ms") if answer is not None else None
+    return due if type(due) is int and 0 <= due <= expires else None
 
 
 def _stamp_runtime_program_digest(

@@ -50,6 +50,9 @@ readiness and continues waiting within the original deadline if publication
 withdrew the observed ACK. The verified bundled driver handles the
 earlier-runtime path. When neither runtime offers the driver, the worker can
 reuse an independently verified ACK within the original deadline.
+The bundled runtime also supplies the renewal schedule when an earlier
+publisher omits it. A failed scheduling request leaves the acknowledged
+snapshot available within its lifetime and queues a short retry.
 
 On one retained Guard home with default runtime selection, the previous stable
 pair, previous daemon with the current library, and current pair each reached

@@ -45,6 +45,7 @@ from .native_policy_snapshot_harness_postures import (
 )
 from .native_policy_snapshot_publisher_transport import (
     NativePolicySnapshotRetryError,
+    plan_publication_renewal,
     publication_resident_observation,
 )
 from .native_policy_snapshot_reconcile import reconcile_policy_inputs
@@ -418,6 +419,12 @@ class NativePolicySnapshotPublicationMixin:
                 # The master is only an ephemeral input to derivation/signing;
                 # never retain it in publisher state or an exception context.
                 master_key = None
+            if renewal_due_at_ms is None:
+                renewal_due_at_ms = plan_publication_renewal(
+                    snapshot,
+                    observed_at_ms=int(publisher._wall_clock() * 1_000),
+                    stop_event=publisher._close_event,
+                )
             resident_fingerprint, resident_directory_fingerprint = publication_resident_observation(
                 publisher, resident_observation
             )

@@ -67,8 +67,6 @@ _PUBLISH_STARTUP_TIMEOUT_SECONDS = 9.0
 # A cold native start on a slow Windows host can use most of the 5 s budget alone.
 BUSINESS_NATIVE_TIMEOUT_SECONDS = 15.0 if sys.platform == "win32" else 5.0
 _MAX_ACK_BYTES = 4 * 1024
-_RENEWAL_LEAD_SECONDS = 5 * 60
-_RENEWAL_JITTER_MAX_SECONDS = 30.0
 _PUBLISH_RETRY_MAX_SECONDS = 5.0
 # Another writer or the resident moved while a candidate was in flight, so the
 # next publish usually succeeds. A hook waits for that ACK inside a deadline of
