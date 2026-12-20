@@ -184,7 +184,8 @@ pub(crate) fn run_review_lease(
     let Some(lease) = review_lease(&request.guard_home, request.wait_ms)? else {
         return Ok(());
     };
-    verify_review_lease(&request.guard_home, &lease)?;
+    #[cfg(unix)]
+    verify_review_lease(guard_home, &lease)?;
     output
         .write_all(b"held\n")
         .and_then(|()| output.flush())
@@ -196,16 +197,20 @@ pub(crate) fn run_review_lease(
     {
         return Err(INVALID.to_owned());
     }
-    verify_review_lease(&request.guard_home, &lease)
+    #[cfg(unix)]
+    verify_review_lease(guard_home, &lease)?;
+    #[cfg(windows)]
+    crate::resident_state::verify_windows_private_file(&lease)?;
+    Ok(())
 }
 
 #[cfg(unix)]
-fn verify_review_lease(guard_home: &str, lease: &File) -> Result<(), String> {
+fn verify_review_lease(guard_home: &Path, lease: &File) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
 
     const INVALID: &str = "native_hook_review_lease_replaced";
     let held = lease.metadata().map_err(|_| INVALID.to_owned())?;
-    let path = Path::new(guard_home).join("extension-control-authority.lock");
+    let path = guard_home.join("extension-control-authority.lock");
     let reachable = std::fs::symlink_metadata(path).map_err(|_| INVALID.to_owned())?;
     if !reachable.is_file()
         || reachable.nlink() != 1
@@ -213,11 +218,6 @@ fn verify_review_lease(guard_home: &str, lease: &File) -> Result<(), String> {
     {
         return Err(INVALID.to_owned());
     }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn verify_review_lease(_guard_home: &str, _lease: &File) -> Result<(), String> {
     Ok(())
 }
 
