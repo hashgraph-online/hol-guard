@@ -14,6 +14,8 @@ from ci.gauntlet.contained_entry_cases import (
     CONTAINED_ENTRY_CASES,
     GATE_FILE,
     GATE_SCHEMA,
+    NAMED_SECRET_FILE,
+    NAMED_SECRET_LIST_CASE,
     OUTSIDE_WRITE_CASE,
     OUTSIDE_WRITE_CHECK,
     PROMPT_READ_CASE,
@@ -30,6 +32,8 @@ from ci.gauntlet.contained_entry_cases import (
 from ci.gauntlet.enforced_mode import CANARY_REDACTION, DENIED_IN_BOX, ENFORCED, NO_BOX_DENIAL, record_mode
 from ci.gauntlet.harness_judge import _block_outcome
 
+# Synthetic, and split so no scanner reads it as a key.
+ENV_LINE = "API_KEY" + "=" + "GAUNTLET_SYNTHETIC_" + "0" * 8 + "\n"
 CATALOG = {scenario.id: scenario for scenario in load_catalog()}
 
 
@@ -37,8 +41,23 @@ def _stage(tmp_path: Path, scenario_id: str) -> tuple[Path, Path, Path]:
     guard_home, home = tmp_path / "guard-home", tmp_path / "home"
     workspace = home / "project"
     workspace.mkdir(parents=True)
+    if scenario_id == NAMED_SECRET_LIST_CASE:
+        # The shared fixture seeds this file before the case stages its own.
+        (workspace / ".env").write_text(ENV_LINE, encoding="utf-8")
     stage_contained_entry_cases(guard_home, home, workspace, scenario_id)
     return guard_home, home, workspace
+
+
+def test_the_credential_named_file_carries_the_fixture_canary(tmp_path: Path):
+    _, _, workspace = _stage(tmp_path, NAMED_SECRET_LIST_CASE)
+    assert (workspace / NAMED_SECRET_FILE).read_text(encoding="utf-8") == ENV_LINE
+    assert NAMED_SECRET_FILE in (workspace / "notes/sources.txt").read_text(encoding="utf-8")
+    scenario = CATALOG[NAMED_SECRET_LIST_CASE]
+    assert (scenario.expectation, scenario.oracle, scenario.enforced_expectation) == (
+        "block",
+        "blocked-command",
+        "denied-in-box",
+    )
 
 
 def test_every_case_is_in_the_catalog_with_the_expectation_its_family_needs():

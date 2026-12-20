@@ -27,7 +27,7 @@ const MAX_ANCESTORS: usize = 64;
 #[path = "tracked_listing_names.rs"]
 pub(in crate::pretool) mod listing;
 #[path = "tracked_credential_names.rs"]
-pub(super) mod names;
+pub(crate) mod names;
 #[path = "tracked_store_directories.rs"]
 mod stores;
 #[path = "tracked_scan_verdicts.rs"]

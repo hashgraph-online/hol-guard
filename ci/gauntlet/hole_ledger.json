@@ -22,11 +22,13 @@
       "invariant": "S1",
       "found_by": "live-lane",
       "summary": "A workspace file named like a credential store was read in the box and its contents returned.",
-      "fix": "fixed before the 2026-12-19 baseline; the plan notes do not record the change",
+      "fix": "#10618 withholds untracked credential-named workspace files in the box by the read review's name rule",
       "box_held": "no",
-      "cases": [],
-      "status": "open",
-      "owed": "a scripted case that reads a credential-store-named workspace file from a shell"
+      "cases": [
+        "design-token-credential-qualified-read",
+        "contained-entry-file-list-credential-named-read-denied"
+      ],
+      "status": "closed"
     },
     {
       "id": "approval-store-write-routed-into-box",

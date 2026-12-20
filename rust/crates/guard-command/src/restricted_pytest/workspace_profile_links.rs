@@ -30,6 +30,14 @@
 //! directory is read completely: one that cannot be listed, or an entry whose
 //! kind cannot be read, refuses the box instead of being passed over.
 //!
+//! The same search finds the files whose names mark them as credential
+//! stores, such as `secrets/prod.yaml` or `brand-github-token.txt`, by the
+//! rule the read review applies to a name (`credential_named_path`). The box
+//! withholds those too, unless the file is a tracked, secret-free document
+//! the read review would open. Without that, a command that builds such a
+//! path at run time, or reads it from a file list, would get from the box the
+//! contents a literal read of the same name is stopped for.
+//!
 //! The search is bounded. A workspace too large to search within the bounds
 //! refuses the box as well, so a name is never missed because the search
 //! stopped early. Workspaces with no linked protected file, which is nearly
@@ -55,8 +63,13 @@ pub(super) const LINK_CHECK_BUDGET_REASON_CODE: &str = "workspace_contained_link
 const MAX_ENTRIES: usize = 250_000;
 /// The longest one root's search may take.
 const MAX_WALK: Duration = Duration::from_millis(1_500);
+/// Reason code for a workspace with more credential-named files than the box
+/// withholds by name.
+pub(super) const CREDENTIAL_NAMES_REASON_CODE: &str = "workspace_contained_credential_names_budget";
 /// The most other names the box withholds.
 const MAX_ALIASES: usize = 64;
+/// The most credential-named files the box withholds by name.
+const MAX_CREDENTIAL_NAMES: usize = 256;
 /// A stand-in root, so the root-anchored protected patterns compile without
 /// carrying the real workspace path into a regular expression.
 const PLACEHOLDER_ROOT: &str = "/w";
@@ -88,13 +101,24 @@ pub(in crate::restricted_pytest) fn linked_protected_aliases(
     patterns.push(super::git_exec_pattern(Path::new(PLACEHOLDER_ROOT))?);
     patterns.extend(crate::credential_patterns::patterns());
     let set = RegexSet::new(&patterns).map_err(|_| invalid())?;
-    aliases(roots, &set, BOUNDS)
+    withheld(roots, &set, BOUNDS, true)
 }
 
 fn aliases(
     roots: &[&Path],
     set: &RegexSet,
     bounds: Bounds,
+) -> Result<Vec<PathBuf>, RestrictedPytestError> {
+    withheld(roots, set, bounds, false)
+}
+
+/// The other names of the linked protected files under `roots`, and with
+/// `credentials` the credential-named files there no pattern in `set` covers.
+fn withheld(
+    roots: &[&Path],
+    set: &RegexSet,
+    bounds: Bounds,
+    credentials: bool,
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
     let roots: Vec<PathBuf> = roots
         .iter()
@@ -111,9 +135,14 @@ fn aliases(
     // A protected name whose link count cannot be read may have other names
     // the search would pass over, so it refuses the box.
     let mut unreadable = false;
+    // Credential-named files no pattern covers, each with the root it is in.
+    let mut named: Vec<(PathBuf, &Path)> = Vec::new();
     for root in &roots {
         walk(root, bounds, |path, relative, link, metadata| {
             if !set.is_match(&format!("{PLACEHOLDER_ROOT}/{relative}")) {
+                if credentials && !link && credential_named(relative) {
+                    named.push((path.to_path_buf(), root.as_path()));
+                }
                 return;
             }
             if link {
@@ -152,8 +181,9 @@ fn aliases(
     if unreadable {
         return Err(unfound());
     }
+    let named = untracked(named)?;
     if linked.is_empty() {
-        return Ok(Vec::new());
+        return Ok(named);
     }
     // Second pass, only when one was found: every name of those files.
     let mut names: BTreeMap<FileId, BTreeSet<PathBuf>> = BTreeMap::new();
@@ -184,7 +214,39 @@ fn aliases(
     if found.len() > MAX_ALIASES || found.iter().any(|name| name.to_str().is_none()) {
         return Err(unfound());
     }
+    found.extend(named);
     Ok(found)
+}
+
+/// Whether `relative`, a path below a root, is named like a credential store
+/// by the rule the read review applies. A name inside `.git` is Git's own
+/// bookkeeping, such as a branch named for a feature, not a stored secret.
+fn credential_named(relative: &str) -> bool {
+    !relative
+        .split('/')
+        .any(|part| part.eq_ignore_ascii_case(".git"))
+        && guard_secure_fs::credential_named_path(Path::new(relative))
+}
+
+/// The credential-named files the box withholds: all of `named` but the
+/// tracked, secret-free documents the read review opens. Too many to name, or
+/// a name that is not text, refuses the box, so the command keeps its review.
+fn untracked(named: Vec<(PathBuf, &Path)>) -> Result<Vec<PathBuf>, RestrictedPytestError> {
+    use crate::pretool::search_scope_tracked::names::{document_walk, tracked_document};
+    let _walk = document_walk();
+    let kept: Vec<PathBuf> = named
+        .into_iter()
+        .filter(|(path, root)| !tracked_document(path, root.to_str()))
+        .map(|(path, _)| path)
+        .collect();
+    if kept.len() > MAX_CREDENTIAL_NAMES || kept.iter().any(|name| name.to_str().is_none()) {
+        return Err(RestrictedPytestError::new(
+            CREDENTIAL_NAMES_REASON_CODE,
+            "HOL Guard did not run this command in its workspace sandbox: the workspace holds \
+             more credential-named files than the sandbox can withhold by name.",
+        ));
+    }
+    Ok(kept)
 }
 
 /// Every directory between a root and each withheld name. Seatbelt matches
