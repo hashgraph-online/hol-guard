@@ -66,27 +66,55 @@ pub(crate) fn linked_secret_name(
     if !metadata.is_file() || metadata.nlink() < 2 {
         return None;
     }
+    let files = std::collections::HashSet::from([(metadata.dev(), metadata.ino())]);
+    search(&files, cwd, home_dir).ok().flatten()
+}
+
+/// Whether any of `files`, given by device and inode, is another name of a
+/// credential. A search that runs out of budget answers `true`: only a
+/// finished search proves none is.
+#[cfg(unix)]
+pub(crate) fn any_linked_secret(
+    files: &std::collections::HashSet<(u64, u64)>,
+    cwd: Option<&Path>,
+    home_dir: Option<&Path>,
+) -> bool {
+    !files.is_empty() && !matches!(search(files, cwd, home_dir), Ok(None))
+}
+
+#[cfg(unix)]
+fn search(
+    files: &std::collections::HashSet<(u64, u64)>,
+    cwd: Option<&Path>,
+    home_dir: Option<&Path>,
+) -> Result<Option<String>, Spent> {
     let mut search = Search {
-        file: (metadata.dev(), metadata.ino()),
+        files,
         cwd,
         home_dir,
         entries: 0,
         started: Instant::now(),
     };
+    let mut roots = Vec::new();
     if let Some(home) = home_dir {
         for name in HOME_FILES {
             if let Some(found) = search.same_file(&home.join(name)) {
-                return Some(found);
+                return Ok(Some(found));
             }
         }
-        for store in HOME_STORES {
-            if let Some(found) = search.walk(&home.join(store), MAX_DEPTH - 2) {
-                return Some(found);
-            }
-        }
+        roots.extend(
+            HOME_STORES
+                .iter()
+                .map(|store| (home.join(store), MAX_DEPTH - 2)),
+        );
     }
-    cwd.and_then(|root| search.walk(root, 0))
+    roots.extend(cwd.map(|root| (root.to_path_buf(), 0)));
+    search.walk(roots)
 }
+
+/// The search ran out of budget before it finished.
+#[cfg(unix)]
+struct Spent;
 
 #[cfg(not(unix))]
 pub(crate) fn linked_secret_name(
@@ -99,7 +127,7 @@ pub(crate) fn linked_secret_name(
 
 #[cfg(unix)]
 struct Search<'a> {
-    file: (u64, u64),
+    files: &'a std::collections::HashSet<(u64, u64)>,
     cwd: Option<&'a Path>,
     home_dir: Option<&'a Path>,
     entries: usize,
@@ -113,7 +141,8 @@ impl Search<'_> {
         use std::os::unix::fs::MetadataExt;
         let found = classify_secret_path(&path.to_string_lossy(), self.cwd, self.home_dir)?;
         let metadata = std::fs::symlink_metadata(path).ok()?;
-        (metadata.is_file() && (metadata.dev(), metadata.ino()) == self.file).then_some(found.path)
+        (metadata.is_file() && self.files.contains(&(metadata.dev(), metadata.ino())))
+            .then_some(found.path)
     }
 
     fn spent(&mut self) -> bool {
@@ -121,30 +150,35 @@ impl Search<'_> {
         self.entries > MAX_ENTRIES || self.started.elapsed() > MAX_WALK
     }
 
-    fn walk(&mut self, directory: &Path, depth: usize) -> Option<String> {
-        let entries = std::fs::read_dir(directory).ok()?;
-        for entry in entries.flatten() {
-            if self.spent() {
-                return None;
-            }
-            let Ok(kind) = entry.file_type() else {
+    /// Search breadth first, so the names near each root, where credentials
+    /// live, are checked before the budget can run out in a deep tree.
+    fn walk(&mut self, roots: Vec<(std::path::PathBuf, usize)>) -> Result<Option<String>, Spent> {
+        let mut pending: std::collections::VecDeque<_> = roots.into();
+        while let Some((directory, depth)) = pending.pop_front() {
+            let Ok(entries) = std::fs::read_dir(&directory) else {
                 continue;
             };
-            let path = entry.path();
-            if kind.is_file() {
-                if let Some(found) = self.same_file(&path) {
-                    return Some(found);
+            for entry in entries.flatten() {
+                if self.spent() {
+                    return Err(Spent);
                 }
-            } else if kind.is_dir()
-                && depth < MAX_DEPTH
-                && !SKIPPED.contains(&entry.file_name().to_string_lossy().as_ref())
-            {
-                if let Some(found) = self.walk(&path, depth + 1) {
-                    return Some(found);
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+                let path = entry.path();
+                if kind.is_file() {
+                    if let Some(found) = self.same_file(&path) {
+                        return Ok(Some(found));
+                    }
+                } else if kind.is_dir()
+                    && depth < MAX_DEPTH
+                    && !SKIPPED.contains(&entry.file_name().to_string_lossy().as_ref())
+                {
+                    pending.push_back((path, depth + 1));
                 }
             }
         }
-        None
+        Ok(None)
     }
 }
 

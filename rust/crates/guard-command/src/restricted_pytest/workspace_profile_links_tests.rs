@@ -418,9 +418,9 @@ fn a_box_withholds_a_credential_named_file_a_file_list_reaches() {
 fn an_ordinary_file_linked_from_outside_the_roots_is_withheld() {
     let (_guard, root) = workspace();
     let elsewhere = tempfile::tempdir().unwrap();
-    let credential = elsewhere.path().join("credentials");
-    fs::write(&credential, "synthetic\n").unwrap();
-    fs::hard_link(&credential, root.join("notes/plain.txt")).unwrap();
+    let outside = elsewhere.path().join("outside.txt");
+    fs::write(&outside, "synthetic\n").unwrap();
+    fs::hard_link(&outside, root.join("notes/plain.txt")).unwrap();
     assert_eq!(found(&root), Ok(vec![root.join("notes/plain.txt")]));
     // Searched as a second root, every name is found and none is protected.
     let names = linked_protected_aliases(&[&root, elsewhere.path()]).unwrap();

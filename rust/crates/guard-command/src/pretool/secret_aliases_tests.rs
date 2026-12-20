@@ -226,6 +226,38 @@ fn a_hard_link_to_a_secret_is_read_like_the_secret() {
             let result = shell(harness, command, &fixture);
             assert_ne!(result.minimum_action, "allow", "{harness} {command}");
             assert_ne!(result.reason_code, CONTAINED, "{harness} {command}");
+            let result = hook(harness, command, &fixture);
+            assert_ne!(result.minimum_action, "allow", "hook {harness} {command}");
         }
     }
+}
+
+/// The call the runtime's hook edge makes: a deadline, the session's own
+/// execution environment and the roots, as a live hook reports them.
+fn hook(harness: &str, command: &str, fixture: &Fixture) -> PreToolResultV1 {
+    let controls = controls();
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned()),
+        environment_names: vec!["HOME".to_owned(), "PATH".to_owned()],
+        environment_digest: "0".repeat(64),
+        home: fixture.home.to_str().map(str::to_owned),
+        ..Default::default()
+    };
+    crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+        harness,
+        "PreToolUse",
+        &serde_json::json!({
+            "tool_name": "Bash",
+            "tool_input": {"command": command},
+            "cwd": fixture.project.to_str(),
+        }),
+        Some(&controls),
+        Some(std::time::Instant::now() + std::time::Duration::from_secs(5)),
+        PathContext {
+            home_dir: fixture.home.to_str(),
+            cwd: fixture.project.to_str(),
+            ..PathContext::default()
+        },
+        Some(&environment),
+    )
 }

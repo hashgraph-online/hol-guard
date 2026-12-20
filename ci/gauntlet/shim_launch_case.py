@@ -86,7 +86,7 @@ def stage_shim_launch(
         home_override_explicit=True,
         workspace_override_explicit=True,
     )
-    install_package_shims(context, managers=("npm",))
+    install_package_shims(context, managers=("npx",))
     shim_directory = guard_home / "package-shims" / "bin"
     if not (shim_directory / "npx").exists():
         raise RuntimeError("Guard did not install its npx shim")

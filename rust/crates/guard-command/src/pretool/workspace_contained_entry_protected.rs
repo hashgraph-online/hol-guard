@@ -331,25 +331,82 @@ fn search_reaches_credential_file(
     let Ok(cwd) = cwd.canonicalize() else {
         return false;
     };
-    search_roots(&segment.arguments, name == "rg", &cwd)
+    let roots = search_roots(&segment.arguments, name == "rg", &cwd);
+    // The sandbox withholds credentials by path, and a hard link is another
+    // path to the same file, so a search that may reach one keeps the review.
+    if roots
         .iter()
-        .any(|root| {
-            // The walk stops where the hook's own deadline would leave no time
-            // for the rest of the decision; a stopped walk names no blocker.
-            let mut blocker: Option<PathBuf> = None;
-            walk_scope_with(
-                root,
-                &filter,
-                ignores,
-                false,
-                &|_, _| false,
-                home,
-                &mut blocker,
-                crate::pretool::search_scope_budget::submission_walk_stop(),
-            )
-            .is_err()
-                && blocker.is_some()
-        })
+        .any(|root| reaches_linked_secret(root, &cwd, home))
+    {
+        return true;
+    }
+    roots.iter().any(|root| {
+        // The walk stops where the hook's own deadline would leave no time
+        // for the rest of the decision; a stopped walk names no blocker.
+        let mut blocker: Option<PathBuf> = None;
+        walk_scope_with(
+            root,
+            &filter,
+            ignores,
+            false,
+            &|_, _| false,
+            home,
+            &mut blocker,
+            crate::pretool::search_scope_budget::submission_walk_stop(),
+        )
+        .is_err()
+            && blocker.is_some()
+    })
+}
+
+/// The most entries the hard-link scan reads before its review stays.
+const MAX_LINK_SCAN_ENTRIES: usize = 20_000;
+
+/// Whether a file below `root` may be another name of a credential. Every
+/// file is counted, ignored or not, and a scan that cannot finish answers
+/// `true`, since only a finished scan proves no such name is reached.
+#[cfg(unix)]
+fn reaches_linked_secret(root: &Path, cwd: &Path, home: Option<&str>) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let stop = crate::pretool::search_scope_budget::submission_walk_stop();
+    let mut pending = vec![root.to_path_buf()];
+    let mut linked = std::collections::HashSet::new();
+    let mut entries = 0_usize;
+    while let Some(directory) = pending.pop() {
+        let Ok(listing) = std::fs::read_dir(&directory) else {
+            return true;
+        };
+        for entry in listing {
+            entries += 1;
+            if entries > MAX_LINK_SCAN_ENTRIES
+                || stop.is_some_and(|stop| std::time::Instant::now() >= stop)
+            {
+                return true;
+            }
+            let Ok(entry) = entry else {
+                return true;
+            };
+            let Ok(kind) = entry.file_type() else {
+                return true;
+            };
+            if kind.is_dir() {
+                pending.push(entry.path());
+            } else if kind.is_file() {
+                let Ok(metadata) = entry.metadata() else {
+                    return true;
+                };
+                if metadata.nlink() >= 2 {
+                    linked.insert((metadata.dev(), metadata.ino()));
+                }
+            }
+        }
+    }
+    crate::shell_secret_read_links::any_linked_secret(&linked, Some(cwd), home.map(Path::new))
+}
+
+#[cfg(not(unix))]
+fn reaches_linked_secret(_root: &Path, _cwd: &Path, _home: Option<&str>) -> bool {
+    false
 }
 
 /// The folders inside `cwd` a search names, or `cwd` itself when it names

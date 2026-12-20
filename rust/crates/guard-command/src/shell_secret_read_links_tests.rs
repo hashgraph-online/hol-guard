@@ -68,3 +68,37 @@ fn package_trees_are_not_searched() {
         linked_secret_name(&resolved(&link), Some(workspace.path()), Some(home.path())).is_none()
     );
 }
+
+/// A folder too large to search beside the credential does not hide it: the
+/// names nearest the workspace root are checked first.
+#[test]
+fn a_large_folder_does_not_hide_a_credential_at_the_root() {
+    let (workspace, home) = workspace();
+    let bulk = workspace.path().join("bulk");
+    fs::create_dir(&bulk).unwrap();
+    for index in 0..20_100 {
+        fs::write(bulk.join(format!("f{index}")), "").unwrap();
+    }
+    let link = workspace.path().join("notes/linked.txt");
+    fs::hard_link(workspace.path().join(".env"), &link).unwrap();
+    assert!(
+        linked_secret_name(&resolved(&link), Some(workspace.path()), Some(home.path())).is_some()
+    );
+    // A search that cannot finish proves no file ordinary.
+    let single = workspace.path().join("notes/plain.txt");
+    fs::write(&single, "hello\n").unwrap();
+    fs::hard_link(&single, workspace.path().join("notes/twin.txt")).unwrap();
+    let metadata = fs::metadata(&single).unwrap();
+    use std::os::unix::fs::MetadataExt;
+    let files = std::collections::HashSet::from([(metadata.dev(), metadata.ino())]);
+    assert!(super::any_linked_secret(
+        &files,
+        Some(workspace.path()),
+        Some(home.path())
+    ));
+    assert!(!super::any_linked_secret(
+        &std::collections::HashSet::new(),
+        Some(workspace.path()),
+        Some(home.path())
+    ));
+}
