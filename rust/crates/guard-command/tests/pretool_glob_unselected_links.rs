@@ -206,3 +206,26 @@ fn an_rg_listing_or_search_that_reaches_a_link_keeps_its_review() {
         }
     }
 }
+
+/// ripgrep runs the last mode option it reads, so `--files` followed by a
+/// content mode searches the dependency folder's files, and a link the
+/// screened globs pass over may still be selected by a glob they left out.
+#[test]
+fn a_listing_that_turns_into_a_search_or_selects_a_link_keeps_its_review() {
+    let home = home();
+    for command in [
+        "rg --files --json -e . -g '*.json' .",
+        "rg --files -l client_id -g '*.json'",
+        "rg --files -c client_id -g '*.json'",
+        "rg --files -g '*.json' -g '*.md'",
+        "rg --files -g '*.json' -g 'team*'",
+    ] {
+        for (harness, tool, input) in listings(command) {
+            let verdict = verdict(&home, harness, tool, input.clone());
+            assert!(
+                !verdict.starts_with("allow"),
+                "{harness} {tool} {input}: {verdict}"
+            );
+        }
+    }
+}

@@ -377,7 +377,12 @@ fn walk_scope_inner(
         // below the root adds nothing it must prove.
         if (names || listing)
             && directory.depth > 0
-            && super::search_scope_cache_tag::tagged_cache_directory(&directory.path, root, home)
+            && super::search_scope_cache_tag::tagged_cache_directory(
+                &directory.path,
+                root,
+                home,
+                budget,
+            )
         {
             continue;
         }

@@ -29,6 +29,7 @@
 
 use std::io::Read;
 use std::path::Path;
+use std::time::Instant;
 
 const TAG_NAME: &str = "CACHEDIR.TAG";
 pub(super) const SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
@@ -37,6 +38,8 @@ pub(super) const SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc5
 const SCAN_ENTRIES: usize = 200_000;
 /// Depth below the tagged directory the link scan descends to.
 const SCAN_DEPTH: usize = 48;
+/// Entries the link scan visits between two reads of the walk's clock.
+const CLOCK_STRIDE: usize = 1024;
 
 /// Whether a walk below `root` may pass over `directory`: it holds a regular
 /// `CACHEDIR.TAG` file that starts with the specification's signature, and no
@@ -47,12 +50,18 @@ const SCAN_DEPTH: usize = 48;
 /// and the name must match exactly even on a case-insensitive volume.
 ///
 /// A `node_modules` folder beside a `package.json` passes on the same link
-/// scan without a tag.
-pub(super) fn tagged_cache_directory(directory: &Path, root: &Path, home: Option<&str>) -> bool {
+/// scan without a tag. The scan stops at the walk's own `stop` time, and a
+/// directory it could not finish by then is walked like any other.
+pub(super) fn tagged_cache_directory(
+    directory: &Path,
+    root: &Path,
+    home: Option<&str>,
+    stop: Option<Instant>,
+) -> bool {
     let Ok(root) = std::fs::canonicalize(root) else {
         return false;
     };
-    match scan(directory, &root, home) {
+    match scan(directory, &root, home, stop) {
         Some(tagged) => {
             (tagged && starts_with_signature(&directory.join(TAG_NAME)))
                 || dependency_directory(directory)
@@ -79,8 +88,8 @@ fn dependency_directory(directory: &Path) -> bool {
 /// regular file named exactly `CACHEDIR.TAG`, or `None` when some link below
 /// it leaves `root` other than for a regular file that is not sensitive. A
 /// link that cannot be resolved, an unreadable directory, or a scan past its
-/// bound also give `None`.
-fn scan(directory: &Path, root: &Path, home: Option<&str>) -> Option<bool> {
+/// bound or its `stop` time also give `None`.
+fn scan(directory: &Path, root: &Path, home: Option<&str>, stop: Option<Instant>) -> Option<bool> {
     let mut tag = false;
     let mut pending = vec![(directory.to_path_buf(), 0_usize)];
     let mut visited = 0_usize;
@@ -91,7 +100,9 @@ fn scan(directory: &Path, root: &Path, home: Option<&str>) -> Option<bool> {
         let entries = std::fs::read_dir(&path).ok()?;
         for entry in entries {
             visited += 1;
-            if visited > SCAN_ENTRIES {
+            if visited > SCAN_ENTRIES
+                || (visited % CLOCK_STRIDE == 0 && stop.is_some_and(|stop| Instant::now() >= stop))
+            {
                 return None;
             }
             let entry = entry.ok()?;

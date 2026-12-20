@@ -117,7 +117,7 @@ fn spec_tag() -> Vec<u8> {
 }
 
 fn tagged(directory: &Path) -> bool {
-    tagged_cache_directory(directory, directory.parent().unwrap(), None)
+    tagged_cache_directory(directory, directory.parent().unwrap(), None, None)
 }
 
 #[test]
@@ -357,4 +357,18 @@ fn dependencies_without_a_manifest_or_with_a_link_out_are_walked() {
             "{harness} link out"
         );
     }
+}
+
+/// The link scan reads the walk's clock, so a dependency folder it cannot
+/// finish before the walk's stop time is walked like any other folder
+/// instead of holding the hook past its deadline.
+#[test]
+fn the_scan_stops_at_the_walks_deadline() {
+    let fixture = Fixture::new("deadline");
+    fs::write(fixture.service.join("package.json"), "{}\n").unwrap();
+    let modules = fixture.build_directory("node_modules", None);
+    let parent = modules.parent().unwrap();
+    assert!(tagged_cache_directory(&modules, parent, None, None));
+    let expired = Some(std::time::Instant::now());
+    assert!(!tagged_cache_directory(&modules, parent, None, expired));
 }
