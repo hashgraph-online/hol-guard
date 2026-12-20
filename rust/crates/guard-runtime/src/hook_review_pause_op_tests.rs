@@ -128,6 +128,18 @@ fn a_store_peek_can_choose_the_pause_without_spending_or_taking_the_write_lock()
                 "response": null,
             })
         );
+        args["render_expired_retry"] = json!(true);
+        let rendered = effect(&args);
+        assert_eq!(rendered["status"], "ok", "{rendered}");
+        if block || saved {
+            assert_eq!(rendered["payload"], expired["payload"]);
+        } else {
+            let deny = &rendered["payload"]["response"];
+            assert_eq!(deny["policy_action"], "block");
+            assert_eq!(deny["reason_code"], "native_review_approval_kept_for_retry");
+            assert_eq!(effect(&args)["payload"], rendered["payload"]);
+        }
+        args.as_object_mut().unwrap().remove("render_expired_retry");
         args["terminal_selection"] = json!({"terminal_review": {}});
         let invalid = effect(&args);
         assert_eq!(invalid["status"], "error", "{invalid}");

@@ -107,10 +107,15 @@ pub(crate) fn settle_reuse(connection: &Connection, args: &Args<'_>) -> StoreRes
         } else {
             "expired"
         };
+        let response = if action == "reuse" {
+            pending_response(args)?
+        } else {
+            Value::Null
+        };
         return Ok(json!({
             "action": action,
             "reuse": (action == "reuse").then_some("pending"),
-            "response": null,
+            "response": response,
         }));
     }
     if select_without_spend {
@@ -127,6 +132,16 @@ pub(crate) fn settle_reuse(connection: &Connection, args: &Args<'_>) -> StoreRes
         reply["terminal_reuse"] = json!(true);
     }
     Ok(reply)
+}
+
+pub(crate) fn pending_response(args: &Args<'_>) -> StoreResult<Value> {
+    // Earlier clients require a null response even for a pending retry.
+    if !args.flag("render_expired_retry")? {
+        return Ok(Value::Null);
+    }
+    guard_command::hook_responses::fail_closed::kept_for_retry(args.str("harness")?)
+        .map(Value::Object)
+        .map_err(StoreError::Invalid)
 }
 
 pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {

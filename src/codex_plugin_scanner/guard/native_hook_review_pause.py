@@ -115,8 +115,9 @@ def native_hook_review_pause_preview(
         args["select_without_spend"] = True
     if select_expired_retry:
         args["select_expired_retry"] = True
+        args["render_expired_retry"] = True
     if terminal is not None:
-        candidate = {**args, "terminal_selection": dict(terminal)}
+        candidate = {**args, "terminal_selection": dict(terminal), "render_expired_retry": True}
         request = {"action": "reuse", "method": method, "args": candidate}
         try:
             if _request_bytes(request) <= GUARD_STORE_MAX_REQUEST_BYTES:
@@ -147,17 +148,23 @@ def native_hook_review_pause_preview(
         raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
     if select_expired_retry and set(result) == {"action", "reuse", "response"}:
         action, reuse = result["action"], result["reuse"]
-        if result["response"] is None:
-            if action == "reuse" and reuse == "pending":
-                return PauseSelection("reuse", "pending")
-            if isinstance(action, str) and action in ("expired", "saved_decision", "custom_response") and reuse is None:
-                return PauseSelection(action)
+        if action == "reuse" and reuse == "pending":
+            completion = _reuse_completion(harness, reuse, result["response"])
+            if completion is not None:
+                return PauseSelection("reuse", "pending", completion.response)
+        if (
+            result["response"] is None
+            and isinstance(action, str)
+            and action in ("expired", "saved_decision", "custom_response")
+            and reuse is None
+        ):
+            return PauseSelection(action)
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
     if "terminal_selection" in args and set(result) == {"action", "reuse", "response"}:
         reuse, response = result["reuse"], result["response"]
         action = result["action"]
         if action == "reuse":
-            completion = _reuse_completion(reuse, response)
+            completion = _reuse_completion(harness, reuse, response)
             if completion is not None and completion.reuse is not None:
                 return PauseSelection("reuse", completion.reuse, completion.response)
         elif action in ("expired", "saved_decision", "custom_response", "containment", "package_response", "queue"):
@@ -255,7 +262,7 @@ def complete_native_hook_review_reuse(
     if not callable(effect) or identity is None or not launch_target:
         return None
     facts = _review_settle_identity(harness, artifact_id, tool_name, launch_target, workspace)
-    facts.update(artifact_hash=identity, spend=True)
+    facts.update(artifact_hash=identity, spend=True, render_expired_retry=True)
     facts.update(terminal_review_selection(verdict, payload, relay_launch, spend_before_ms))
     request = {"action": "reuse", "method": "complete_native_review_reuse", "args": facts}
     try:
@@ -268,13 +275,17 @@ def complete_native_hook_review_reuse(
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
         raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable") from None
     if isinstance(reply, Mapping) and set(reply) == {"reuse", "response"}:
-        completion = _reuse_completion(reply["reuse"], reply["response"])
+        completion = _reuse_completion(harness, reply["reuse"], reply["response"])
         if completion is not None:
             return completion
     raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
 
 
-def _reuse_completion(reuse: object, response: object) -> ReuseCompletion | None:
+def _reuse_completion(harness: str, reuse: object, response: object) -> ReuseCompletion | None:
+    if reuse == "pending" and isinstance(response, dict):
+        from .hook_review.hook_fail_closed import kept_for_retry
+
+        return ReuseCompletion("pending", response) if response == kept_for_retry(harness) else None
     if (reuse is None or reuse == "pending") and response is None:
         return ReuseCompletion(None if reuse is None else "pending", None)
     if isinstance(reuse, str) and reuse in ("allowed", "blocked") and isinstance(response, dict):

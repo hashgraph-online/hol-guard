@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard.hook_review.hook_fail_closed import kept_for_retry
 from codex_plugin_scanner.guard.hook_review.hook_native_review_pause_selection import select_review_pause
 from codex_plugin_scanner.guard.native_hook_review_pause import (
     NativeHookReviewPauseError,
@@ -24,6 +25,12 @@ from codex_plugin_scanner.guard.sqlite_tuning import sqlite_operation_deadline_m
     ("reply", "selection"),
     [
         ({"action": "reuse", "reuse": "pending", "response": None}, PauseSelection("reuse", "pending")),
+        (
+            {"action": "reuse", "reuse": "pending", "response": kept_for_retry("codex")},
+            PauseSelection("reuse", "pending", kept_for_retry("codex")),
+        ),
+        ({"action": "reuse", "reuse": "pending", "response": kept_for_retry("pi")}, None),
+        ({"action": "reuse", "reuse": "pending", "response": {**kept_for_retry("codex"), "allow": True}}, None),
         ({"action": "saved_decision", "reuse": None, "response": None}, PauseSelection("saved_decision")),
         ({"action": "custom_response", "reuse": None, "response": None}, PauseSelection("custom_response")),
         ({"action": "expired", "reuse": None, "response": None}, PauseSelection("expired")),
@@ -36,6 +43,7 @@ def test_expired_retry_selection_is_read_only(reply: dict[str, object], selectio
         def native_review_pause_effect(self, *, action: str, method: str, args: Mapping[str, object]) -> object:
             assert action == "reuse" and method == "settle_native_review_reuse"
             assert args["select_expired_retry"] is True
+            assert args["render_expired_retry"] is True
             assert args["peek"] is True and args["spend"] is False
             assert "terminal_selection" not in args
             return reply
@@ -127,7 +135,7 @@ def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> No
     assert len(fallback_calls) == int(older)
 
 
-@pytest.mark.parametrize("peer", ["current", "older", "lost_reply"])
+@pytest.mark.parametrize("peer", ["current", "older", "lost_reply", "late", "invalid_deny"])
 def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> None:
     observed: list[str] = []
     response = {"approval_reuse_status": "accepted"}
@@ -141,11 +149,15 @@ def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> Non
             assert args["peek"] is True
             assert "spend_before_ms" not in args
             assert args["terminal_selection"] == terminal
+            assert args["render_expired_retry"] is True
             assert sqlite_operation_deadline_monotonic() == deadline
             if peer == "older":
                 return {"reuse": "pending", "action": "reuse", "without_reuse": "queue"}
             if peer == "lost_reply":
                 raise RuntimeError("resident reply lost")
+            if peer in ("late", "invalid_deny"):
+                deny = kept_for_retry("codex") if peer == "late" else response
+                return {"reuse": "pending", "action": "reuse", "response": deny}
             return {"reuse": "allowed", "action": "reuse", "response": response}
 
     terminal = terminal_review_selection(
@@ -171,9 +183,11 @@ def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> Non
             deadline=deadline,
         )
 
-    if peer == "lost_reply":
+    if peer in ("lost_reply", "invalid_deny"):
         with pytest.raises(NativeHookReviewReuseCompletionError):
             preview()
+    elif peer == "late":
+        assert preview() == PauseSelection("reuse", "pending", kept_for_retry("codex"))
     elif peer == "older":
         assert preview() == PausePreview("pending", PausePlan("reuse", "queue"))
     else:

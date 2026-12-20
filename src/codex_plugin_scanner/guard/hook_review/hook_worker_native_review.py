@@ -408,10 +408,12 @@ def _review_native_edge_once(
                     if deadline is None
                     else int((time.time() + deadline - time.monotonic()) * 1000),
                 )
+                if isinstance(spent, dict):
+                    return spent
                 if spent == "pending":
-                    from .hook_native_review_approval import kept_for_retry
+                    from .hook_fail_closed import kept_for_retry
 
-                    return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
+                    return kept_for_retry(harness)
                 if spent not in ("allowed", "unchanged"):
                     if not separate_receipt:
                         submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)

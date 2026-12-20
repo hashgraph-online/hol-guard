@@ -163,7 +163,7 @@ fn settle_with_clock(
             |harness, verdict, status| Some(render_approval(harness, verdict, status)),
         )
         .ok_or(INVALID)?,
-        Some("pending") => Value::Null,
+        Some("pending") => crate::hook_review_pause_op::pending_response(args)?,
         None if reuse.is_null() => Value::Null,
         _ => return Err(INVALID),
     };
@@ -176,7 +176,8 @@ fn settle_with_clock(
             )?;
             #[cfg(unix)]
             crate::shell_receipt::discard_since(staged);
-            return Ok(json!({"reuse": "pending", "response": null}));
+            let deny = crate::hook_review_pause_op::pending_response(args)?;
+            return Ok(json!({"reuse": "pending", "response": deny}));
         }
     }
     connection.execute_batch("RELEASE review_reuse_completion")?;

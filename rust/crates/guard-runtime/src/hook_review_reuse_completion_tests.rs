@@ -127,6 +127,8 @@ fn a_late_selection_dispatch_keeps_a_pending_allow_unspent() {
         select(&args),
         json!({"action": "reuse", "reuse": "pending", "response": null})
     );
+    args["render_expired_retry"] = json!(true);
+    assert_eq!(select(&args)["response"]["policy_action"], "block");
     assert_eq!(witness_count(&home), 0);
 
     args.as_object_mut().unwrap().remove("spend_before_ms");
@@ -172,6 +174,7 @@ fn terminal_reuse_rolls_back_the_witness_and_spend_when_it_finishes_late() {
     let mut args = review_args(args);
     let deadline = unix_millis() + 60_000;
     args["spend_before_ms"] = json!(deadline);
+    args["render_expired_retry"] = json!(true);
     let connection = Connection::open(home.join("guard.db")).unwrap();
     connection.execute_batch("BEGIN IMMEDIATE").unwrap();
     let late = complete_with_clock(
@@ -183,7 +186,12 @@ fn terminal_reuse_rolls_back_the_witness_and_spend_when_it_finishes_late() {
     .unwrap();
     connection.execute_batch("COMMIT").unwrap();
     drop(connection);
-    assert_eq!(late, json!({"reuse": "pending", "response": null}));
+    assert_eq!(late["reuse"], "pending");
+    assert_eq!(late["response"]["policy_action"], "block");
+    assert_eq!(
+        late["response"]["reason_code"],
+        "native_review_approval_kept_for_retry"
+    );
     assert_eq!(witness_count(&home), 0);
     args.as_object_mut().unwrap().remove("spend_before_ms");
     assert_eq!(complete(&home, &args)["reuse"], "allowed");

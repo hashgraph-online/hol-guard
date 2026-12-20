@@ -1,5 +1,9 @@
 {
   "schema": "hol-guard.hook-fail-closed-envelopes.v1",
+  "kept_for_retry": {
+    "reason": "HOL Guard ran out of time on this attempt. Your Allow once is kept unused; retry the same action.",
+    "reason_code": "native_review_approval_kept_for_retry"
+  },
   "offline_availability": {
     "schema": "hol-guard.hook-offline-availability.v1",
     "worker_aliases": {

@@ -303,7 +303,7 @@ def native_review_settle_claimed_payload(
     spend: bool,
     spend_before_ms: int | None = None,
     final_response: Mapping[str, object] | None = None,
-) -> str | None:
+) -> str | dict[str, object] | None:
     """Transport a claimed retry to Rust, which derives its identity facts."""
 
     settle = getattr(store, "settle_claimed_native_review_payload", None)
@@ -330,6 +330,10 @@ def native_review_settle_claimed_payload(
         return None
     if final_response is not None and settled == "unchanged":
         return "unchanged"
+    if final_response is not None and isinstance(settled, dict):
+        from .hook_review.hook_fail_closed import kept_for_retry
+
+        return settled if settled == kept_for_retry(harness) else None
     return settled if settled in ("blocked", "allowed", "pending") else None
 
 

@@ -4,7 +4,7 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
-Deliver the remaining work in one pull request. Use the draft for early hosted checks, then verify the final candidate before merging.
+Deliver the remaining work in one pull request. Group local commits into tested batches on the draft branch to reduce hosted check runs, then verify the final candidate before merging.
 
 - Validate all remaining changes on one branch and run the required hosted checks on the combined candidate. Keep remediation on that same branch through review and merge. Rebuild generated coverage from the combined catalog and run `tests/test_gauntlet_threat_tags.py` before each push that changes the catalog or its coverage table.
 - [ ] Finish the source and installed-package inventory, including paths selected by an older runtime. Keep the list below current as code is retired.
@@ -106,6 +106,10 @@ publication through receipt retirement. Eight lifecycle checks on an earlier
 installed draft wheel also exercised removal backups, receipt recovery, and
 installation while a Codex session remained open. Repeat repair and removal
 with the final installed candidate and the previous resident selected.
+
+The Rust store can return a fixed deny with an expired retry or a rolled-back
+spend. Check the exact harness envelope before forwarding it. Earlier clients
+still receive a null response. Verify this negotiation on the installed upgrade.
 
 An earlier store's confirmed pending approval goes to the read-only Rust
 planner without another store call. If the planner cannot answer, the

@@ -37,6 +37,7 @@ from ..store_policy_integrity_handoff import policy_integrity_material
 from .hook_fail_closed import (
     canonical_harness,
     fail_closed_pre_tool,
+    kept_for_retry,
     render_pre_tool_review,
     render_review_queue_failure,
 )
@@ -46,22 +47,6 @@ if TYPE_CHECKING:
     from ..store import GuardStore
 
 _LOGGER = logging.getLogger(__name__)
-
-_KEPT_FOR_RETRY_REASON = (
-    "HOL Guard ran out of time on this attempt. Your Allow once is kept unused; retry the same action."
-)
-_KEPT_FOR_RETRY_REASON_CODE = "native_review_approval_kept_for_retry"
-
-
-def kept_for_retry(harness: str, *, guard_home: Path, deadline: float | None) -> dict[str, object]:
-    """Deny this attempt and say its unspent Allow once waits for the retry."""
-    return fail_closed_pre_tool(
-        harness,
-        reason=_KEPT_FOR_RETRY_REASON,
-        reason_code=_KEPT_FOR_RETRY_REASON_CODE,
-        guard_home=guard_home,
-        deadline=deadline,
-    )
 
 
 def _policy_binding_failed(harness: str, guard_home: Path) -> dict[str, object]:
@@ -194,7 +179,7 @@ def pause_native_pre_tool_for_approval(
     if disposition == "custom_response":
         return _policy_binding_failed(harness, guard_home)
     if reuse == "pending":
-        return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
+        return kept_for_retry(harness)
     if reuse is not None:
         rendered = native_render_cli(
             "review_reuse",

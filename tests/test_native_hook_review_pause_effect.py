@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -81,7 +82,7 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
             return "pending"
 
     def plan(inputs: dict[str, object], **kwargs: object) -> PausePlan:
-        assert kwargs.get("cached_runtime_only", False) == expired
+        assert kwargs.get("confirmed_pending", False) == expired
         standalone.append((inputs["reuse"], kwargs["deadline"]))
         if case.endswith("_unavailable"):
             raise pause_transport.NativeHookReviewPauseError("native_hook_review_pause_unavailable")
@@ -103,7 +104,8 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
     monkeypatch.setattr(review, "native_render_cli", lambda *_a, **_k: ("document", {"decision": "allow"}))
     monkeypatch.setattr(review, "native_render_containment_review", lambda *_a, **_k: {"decision": "deny"})
 
-    verdict = review.pause_native_pre_tool_for_approval(
+    pause = partial(
+        review.pause_native_pre_tool_for_approval,
         Store(),
         harness="codex",
         payload={"tool_name": "Bash", "tool_input": {"command": "make build"}},
@@ -115,6 +117,13 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
         local_cli_rule={"harness_response": {"decision": "deny", "status": "custom"}} if custom else None,
         review_evidence=_review_evidence(receipt_only=case == "disappeared"),
     )
+    if not projected and case.endswith("_unavailable"):
+        with pytest.raises(TimeoutError, match="Native approval review deadline expired"):
+            pause()
+        assert standalone == [("pending", 10.2)]
+        assert len(lookups) == 1 and lookups[0]["peek"] is True and lookups[0]["spend"] is False
+        return
+    verdict = pause()
     assert verdict["decision"] == ("allow" if case == "reuse" else "deny")
     if saved:
         assert verdict["status"] == "saved"
@@ -133,7 +142,7 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
     if projected:
         assert standalone == []
     elif expired:
-        assert standalone == [("pending", 10.05)]
+        assert standalone == [("pending", 10.2)]
     else:
         assert standalone == ([("pending", 11.0), (None, 11.0)] if case == "disappeared" else [("pending", 11.0)])
 

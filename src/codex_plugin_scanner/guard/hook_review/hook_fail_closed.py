@@ -95,6 +95,11 @@ def _envelope(kind: str, harness: str, **values: str) -> dict[str, object]:
     return filled
 
 
+def kept_for_retry(harness: str) -> dict[str, object]:
+    """Fixed deny for earlier residents and validation of pending replies."""
+    return _envelope("pre_tool", harness, **_CONTRACT["kept_for_retry"])
+
+
 def fail_closed_pre_tool(
     harness: str,
     *,
