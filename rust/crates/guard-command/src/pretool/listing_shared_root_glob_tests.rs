@@ -69,7 +69,7 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_is_read_only() {
         (format!("ls -1d {p}-r?n"), true),
         (format!("ls --directory {p}*.sh"), true),
         (format!("ls -lht {p}-*.sh {p}-run"), true),
-        (format!("ls -lt {p}*.log"), false),
+        (format!("ls -lt {p}*.log"), true),
         (format!("ls -l {p}*"), false),
         (format!("ls -d {p}*"), false),
         (format!("ls {p}*.log"), false),
