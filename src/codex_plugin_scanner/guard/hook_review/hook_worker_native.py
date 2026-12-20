@@ -378,6 +378,7 @@ class HookWorkerNativeMixin:
                     claimed_approval_request_id=claimed_approval_request_id,
                     local_cli_rule=cast("Mapping[str, object] | None", edge.get("local_cli_rule")),
                     exact_command_block=edge.get("exact_command_block"),
+                    queue_stamp=edge.get("queue_delivery"),
                     review_evidence=cast("Mapping[str, object] | None", edge.get("review_evidence")),
                 )
                 if delivery is not None:

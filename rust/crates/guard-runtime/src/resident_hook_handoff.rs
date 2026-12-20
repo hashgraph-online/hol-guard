@@ -4,17 +4,20 @@
 use serde_json::{json, Value};
 
 pub(crate) const FEATURE: &str = "native-hook-edge-handoff-v1";
+pub(crate) const QUEUE_FEATURE: &str = "native-hook-queue-delivery-v1";
 pub(crate) const EXACT_FEATURE: &str = "native-hook-exact-completion-v1";
 pub(crate) const COMPLETION_FEATURE: &str = "native-hook-completion-fields-v1";
 pub(crate) const COMMAND: &str = "hook-edge-handoff";
 const INVALID: &str = "native_hook_edge_invalid_response";
 const PREFIX: &[u8] = br#"{"schema":"guard-hook-edge-client.v1","#;
 const MARKER: &[u8] = br#""worker_handoff":true,"#;
+const QUEUE_MARKER: &[u8] = br#""queue_delivery":true,"#;
 
 pub(crate) struct Plan {
     pub(crate) payload: Vec<u8>,
     recording: bool,
     workspace: bool,
+    queue_delivery: bool,
 }
 
 pub(crate) fn prepare(bytes: &[u8]) -> Result<Option<Plan>, String> {
@@ -30,8 +33,10 @@ pub(crate) fn prepare(bytes: &[u8]) -> Result<Option<Plan>, String> {
     if request.get("operation").is_some() {
         return Err("native_request_schema_unsupported".into());
     }
+    let stripped = rest.strip_prefix(QUEUE_MARKER);
     Ok(Some(Plan {
-        payload: [PREFIX, rest].concat(),
+        queue_delivery: stripped.is_some(),
+        payload: [PREFIX, stripped.unwrap_or(rest)].concat(),
         recording: request["recording_only"] == true,
         workspace: !request["source"]["cwd"].is_null(),
     }))
@@ -43,13 +48,19 @@ impl Plan {
         if edge["schema"] != "guard-hook-edge-result.v2" || edge["event_name"] != "PreToolUse" {
             return Ok(reply);
         }
-        if edge.get("worker_handoff").is_some() {
+        if edge.get("worker_handoff").is_some() || edge.get("queue_delivery").is_some() {
             return Err(INVALID.into());
         }
         let route = route(&edge, self.recording, self.workspace);
         let mut answer = br#"{"worker_handoff":""#.to_vec();
         answer.extend_from_slice(route.as_bytes());
         answer.extend_from_slice(br#"","#);
+        if self.queue_delivery && route == "approval" {
+            let delivery = queue_delivery(edge["harness"].as_str().ok_or(INVALID)?);
+            answer.extend_from_slice(br#""queue_delivery":"#);
+            answer.extend_from_slice(delivery.to_string().as_bytes());
+            answer.push(b',');
+        }
         answer.extend_from_slice(reply.strip_prefix(b"{").ok_or(INVALID)?);
         if answer.len() > crate::MAX_NATIVE_RESPONSE_BYTES {
             return Err("native_response_too_large".into());
@@ -58,10 +69,27 @@ impl Plan {
     }
 }
 
+// Only the queue transaction may use a live wait payload or notice key.
+// Reserve a second for the write on both sides of the optional key read.
+fn queue_delivery(harness: &str) -> Value {
+    let channel = match harness.trim().to_lowercase().replace('_', "-").as_str() {
+        "claude-code" => "notice",
+        "codex" => "live_wait",
+        _ => "ordinary",
+    };
+    json!({"harness": harness, "channel": channel, "notice_reserve_ms": 1000})
+}
+
 /// A selected older client cannot project the route in process. The bundled
 /// helper needs only the decision stamps, never the tool payload or store.
 pub(crate) fn legacy(bytes: &[u8]) -> Result<Value, String> {
     let input = crate::strict_json_value(bytes)?;
+    if let Some(harness) = input.get("queue_harness") {
+        if input.as_object().map(|fields| fields.len()) != Some(1) {
+            return Err(INVALID.into());
+        }
+        return Ok(queue_delivery(harness.as_str().ok_or(INVALID)?));
+    }
     if let Some(completion) = input.get("completion_fields") {
         // Return only fields to add to an already checked reply. Never take a
         // decision, action or link from a connector or transition stamp.
@@ -148,6 +176,35 @@ fn route(edge: &Value, recording: bool, workspace: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queue_delivery_is_opt_in_and_bound_to_the_answering_harness() {
+        let body = br#""harness":"caller","raw_payload":{"queue_delivery":true}}"#;
+        let client = prepare(&[PREFIX, MARKER, QUEUE_MARKER, body].concat())
+            .unwrap()
+            .unwrap();
+        assert_eq!(client.payload, [PREFIX, body].concat());
+        let old = prepare(&[PREFIX, MARKER, body].concat()).unwrap().unwrap();
+        for (harness, channel) in [
+            (" Claude_Code ", "notice"),
+            ("CODEX", "live_wait"),
+            ("pi", "ordinary"),
+        ] {
+            let reply = json!({"schema":"guard-hook-edge-result.v2","event_name":"PreToolUse",
+                "requires_approval":true, "harness":harness})
+            .to_string()
+            .into_bytes();
+            let current =
+                crate::strict_json_value(&client.project(reply.clone()).unwrap()).unwrap();
+            let previous = crate::strict_json_value(&old.project(reply).unwrap()).unwrap();
+            assert!(previous.get("queue_delivery").is_none());
+            let helper = legacy(json!({"queue_harness":harness}).to_string().as_bytes()).unwrap();
+            assert_eq!(current["queue_delivery"], helper);
+            assert_eq!(helper["channel"], channel);
+            assert_eq!(helper["harness"], harness);
+        }
+        assert!(legacy(br#"{"queue_harness":"pi","channel":"live_wait"}"#).is_err());
+    }
 
     #[test]
     fn completion_fields_cannot_replace_the_decision_or_approval_link() {

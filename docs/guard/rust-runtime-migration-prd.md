@@ -58,6 +58,8 @@ Deliver the remaining hook cutover in [PR #10628](https://github.com/hashgraph-o
 
 The Rust failure renderer selects prompt guidance separately from tool refusal text. A previous resident may reject the extended request. Only a bound invalid-request response permits a legacy retry within the original deadline. An unavailable renderer must still leave a fixed refusal.
 
+Rust selects notice delivery, live waiting or ordinary queueing for the answering harness. The client strips the negotiated option before forwarding the request. For older clients, the verified helper receives only the harness. Preserve the native write reserve before and after reading notice key material.
+
 When an approval is already queued, completing its reply must never enqueue it again. Rust selects the connector wording on readback and attaches transition observations to settled replies. The compatibility helper receives only the relevant stamp. Its reply cannot change the decision or approval link. A missing helper leaves the original verdict in force.
 
 Treat the combined branch as the release candidate. Keep review fixes with the migration they cover. A newer candidate supersedes earlier installation results. Verify cold Windows readiness, long UTF-8 workspace receipts, cancellation during descriptor transfer, and ordered evidence delivery to older daemons. Publisher shutdown must share one deadline across readiness release, ACK retirement and thread exit. Retain ownership for a retry when retirement is unconfirmed.
@@ -86,7 +88,7 @@ Only Rust may select a paused review's denial reason or redact its approval link
 
 Earlier readiness protocols must share the Rust workspace driver when the installed runtime provides it. The library sends current publisher observations and returns readiness facts in the caller's protocol. The driver confirms current workspace coverage before returning a binding and continues within the original deadline if the publisher withdraws an ACK while preparing its reply. If the driver reply is lost, the library can only reuse independently verified coverage within that same deadline.
 
-Bind overlay reuse to the exact workspace and probe. Rust supplies eligible ancestor prefixes and files that must stay absent. Recheck the live publisher state after the probe. A missing answer can retain previously proven coverage while the watched inputs remain unchanged. A mismatched reply must revoke deferred coverage and queue publication.
+Bind overlay reuse to the exact workspace and probe. Rust supplies eligible ancestor prefixes and files that must stay absent. When reuse depends on an ancestor, Rust matches the eligible prefixes against settled workspace paths outside the publication lock. Under the lock, recheck that the returned key remains settled. A missing probe answer can retain previously proven coverage while the watched inputs remain unchanged. A mismatched reply must revoke deferred coverage and queue publication.
 
 Rust decides whether registration triggers publication, defers until the publisher probes the workspace, or retains a publisher observation for timeouts. Neither a registration hint nor a resident probe at registration can seed the timeout cache. Require a fresh admission probe bracketed by the same watcher sample showing all overlay paths absent. Translating an older binding must preserve the exact snapshot eligibility, ancestor keys and watched paths. Keep native calls outside the publication lock.
 

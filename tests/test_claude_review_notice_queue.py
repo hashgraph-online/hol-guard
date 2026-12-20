@@ -6,6 +6,7 @@ import json
 import logging
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -94,7 +95,7 @@ def test_other_reviews_keep_the_plain_queue_write() -> None:
 
 def test_the_notice_key_is_read_for_the_store_call() -> None:
     store = _KeyedStore((b"\x09" * 32, "bound-key"))
-    assert hook_native_review_approval._claude_notice_key(store, None) == {
+    assert hook_native_review_approval._claude_notice_key(store, None, 1.0) == {
         "integrity_key_b64": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk",
         "integrity_key_id": "bound-key",
     }
@@ -103,12 +104,22 @@ def test_the_notice_key_is_read_for_the_store_call() -> None:
 
 def test_a_review_without_an_integrity_key_queues_without_a_notice() -> None:
     for store in (_KeyedStore((None, None)), _KeyedStore(OSError("locked")), object()):
-        assert hook_native_review_approval._claude_notice_key(store, None) is None
+        assert hook_native_review_approval._claude_notice_key(store, None, 1.0) is None
+
+
+def test_notice_key_read_preserves_the_native_reserve(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = _KeyedStore((b"\x09" * 32, "bound-key"))
+    clock = SimpleNamespace(monotonic=iter([8.5, 8.75, 8.75]).__next__)
+    monkeypatch.setattr(hook_native_review_approval, "time", clock)
+    assert hook_native_review_approval._claude_notice_key(store, 10.0, 1.25) is None
+    assert store.created == [True]
+    assert hook_native_review_approval._claude_notice_key(store, 10.0, 1.25) is None
+    assert store.created == [True]
 
 
 def test_a_spent_hook_deadline_skips_the_notice_key_read() -> None:
     store = _KeyedStore((b"\x09" * 32, "bound-key"))
-    assert hook_native_review_approval._claude_notice_key(store, time.monotonic()) is None
+    assert hook_native_review_approval._claude_notice_key(store, time.monotonic(), 1.0) is None
     assert store.created == []
 
 

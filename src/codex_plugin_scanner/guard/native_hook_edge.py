@@ -12,7 +12,7 @@ from typing import Any
 
 from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from .native_approval_errors import resident_refusal_code
-from .native_hook_edge_envelope import HANDOFF_FEATURE, HANDOFF_ROUTES, _encode_hook_envelope
+from .native_hook_edge_envelope import HANDOFF_FEATURE, HANDOFF_ROUTES, QUEUE_FEATURE, _encode_hook_envelope
 from .native_payload_facts import current_hook_execution_environment
 from .native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE, PRE_SEND_REFUSALS, PostToolEvidenceAttempt
 from .native_resident_client import (
@@ -108,7 +108,9 @@ def review_evidence_parts(
     return valid, binding, token, reason
 
 
-def _decode_edge(payload: object, *, worker_handoff: bool = False) -> dict[str, Any] | None:
+def _decode_edge(
+    payload: object, *, worker_handoff: bool = False, queue_delivery: bool = False
+) -> dict[str, Any] | None:
     required = {
         "schema",
         "authority",
@@ -138,6 +140,8 @@ def _decode_edge(payload: object, *, worker_handoff: bool = False) -> dict[str, 
         if payload.get("worker_handoff") not in HANDOFF_ROUTES:
             return None
         allowed.add("worker_handoff")
+        if queue_delivery and payload["worker_handoff"] == "approval":
+            allowed.add("queue_delivery")
     if not isinstance(payload, dict) or not required <= set(payload) or set(payload) - allowed:
         return None
     event_name = payload.get("event_name")
@@ -347,8 +351,10 @@ def review_raw_hook_native(
     worker_handoff = (
         native_envelope and tool_call and containment_sink and HANDOFF_FEATURE in status.capabilities.features
     )
+    queue_delivery = bool(worker_handoff and QUEUE_FEATURE in status.capabilities.features)
     encoded = _encode_hook_envelope(
         worker_handoff=worker_handoff,
+        queue_delivery=queue_delivery,
         payload=payload,
         harness=harness,
         event=event,
@@ -413,7 +419,7 @@ def review_raw_hook_native(
             return None
         if error_code is not None:
             record_native_resident_client_failure_code(error_code)
-        decoded = _decode_edge(response_payload, worker_handoff=worker_handoff)
+        decoded = _decode_edge(response_payload, worker_handoff=worker_handoff, queue_delivery=queue_delivery)
     except (UnicodeDecodeError, json.JSONDecodeError):
         decoded = None
     expected_request_id = bound_request_id if bound_request_id is not None else rust_probe_request_id

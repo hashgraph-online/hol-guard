@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, cast
 from ..native_guard_store import NativeGuardStoreUnavailable
 from ..native_hook_adapter import NativeHookAdapterError
 from ..native_hook_edge import review_evidence_parts, review_payload_facts
-from ..native_hook_edge_envelope import queued_review_verdict
+from ..native_hook_edge_envelope import queue_delivery, queued_review_verdict
 from ..native_hook_render import (
     native_exact_command_block_response,
     native_render_cli,
@@ -36,7 +36,6 @@ from ..native_package_review_plan import native_package_review_response
 from ..store_approval_queries import hook_approval_center_url as native_review_approval_center_url
 from ..store_policy_integrity_handoff import policy_integrity_material
 from .hook_fail_closed import (
-    canonical_harness,
     fail_closed_pre_tool,
     kept_for_retry,
     render_pre_tool_review,
@@ -76,6 +75,7 @@ def pause_native_pre_tool_for_approval(
     local_cli_rule: Mapping[str, object] | None = None,
     review_evidence: Mapping[str, object] | None = None,
     exact_command_block: object = None,
+    queue_stamp: object = None,
 ) -> dict[str, object]:
     """Answer a native review from the edge's custom extension rule and review evidence."""
     launch = relay_launch(workspace, home_dir, final=claim_saved_approval or claimed_saved_allow_hash is not None)
@@ -241,8 +241,7 @@ def pause_native_pre_tool_for_approval(
         connector_candidate=facts["connector_candidate"],
         package_approval=package_approval,
         policy_binding_verified=True,
-        claude_notice=canonical_harness(harness) == "claude-code",
-        codex_live_wait_payload=payload if canonical_harness(harness) == "codex" else None,
+        queue_stamp=queue_stamp,
         silent=None,
         respond={"native_review": {}},
     )
@@ -280,9 +279,8 @@ def queue_native_pre_tool_review(
     connector_candidate: bool = False,
     bound_bash: Mapping[str, object] | None = None,
     package_approval: Mapping[str, str] | None = None,
-    claude_notice: bool = False,
+    queue_stamp: object = None,
     policy_binding_verified: bool = False,
-    codex_live_wait_payload: Mapping[str, object] | None = None,
     silent: bool | None = None,
     respond: dict[str, object] | None = None,
 ) -> dict[str, object] | None:
@@ -347,7 +345,8 @@ def queue_native_pre_tool_review(
         # in one store call. A waiting Codex hook's operation and resume
         # record, a prompted Claude review's permission notice, and a
         # connector-setup review's context are written with it.
-        claude_key = _claude_notice_key(store, deadline) if claude_notice else None
+        delivery = queue_delivery(harness, queue_stamp, deadline) if respond is not None else None
+        claude_key = _claude_notice_key(store, deadline, delivery[1]) if delivery and delivery[0] == "notice" else None
         remaining_ms = None if deadline is None else max(0, int((deadline - time.monotonic()) * 1000))
         stored = queue(
             None,
@@ -356,7 +355,7 @@ def queue_native_pre_tool_review(
             hint={"deadline_left_ms": remaining_ms},
             silent=silent,
             claude_key=claude_key,
-            codex_live_wait_payload=codex_live_wait_payload,
+            codex_live_wait_payload=payload if delivery and delivery[0] == "live_wait" else None,
             respond=respond,
             bound_bash=bound_bash is not None,
         )
@@ -369,7 +368,7 @@ def queue_native_pre_tool_review(
     return stored if isinstance(stored, dict) else None
 
 
-def _claude_notice_key(store: object, deadline: float | None) -> dict[str, str] | None:
+def _claude_notice_key(store: object, deadline: float | None, reserve: float) -> dict[str, str] | None:
     """The integrity key a prompted Claude review's notice is signed with, or ``None``.
 
     The notice is best effort, as the retired Python notice was: without an
@@ -380,21 +379,12 @@ def _claude_notice_key(store: object, deadline: float | None) -> dict[str, str] 
     digest never covers.
     """
 
-    if not _notice_time_left(deadline):
+    if deadline is not None and deadline - time.monotonic() <= reserve:
         return None
     key = policy_integrity_material(cast("GuardStore", store), create=True)
-    if key is None or not _notice_time_left(deadline):
+    if key is None or (deadline is not None and deadline - time.monotonic() <= reserve):
         return None
     return key
-
-
-# Below this much of the hook deadline the notice is dropped, so the key read
-# never costs the review its queue write.
-_NOTICE_DEADLINE_MARGIN_SECONDS = 1.0
-
-
-def _notice_time_left(deadline: float | None) -> bool:
-    return deadline is None or deadline - time.monotonic() > _NOTICE_DEADLINE_MARGIN_SECONDS
 
 
 __all__ = [

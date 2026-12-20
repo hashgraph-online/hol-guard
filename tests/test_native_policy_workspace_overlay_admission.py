@@ -94,6 +94,17 @@ def test_overlay_plan_uses_the_publisher_state_after_each_probe(
     def legacy_overlay_plan(
         feature: str, command: str, request: dict[str, object], **options: object
     ) -> dict[str, object]:
+        if feature == "native-hook-workspace-ack-match-v1":
+            assert request["settled"] == [str(ancestor)]
+            assert request["ancestor_prefix_bytes"] == [len(str(ancestor).encode())]
+            assert options["allow_bundled_helper"] is True
+            return {
+                "schema": readiness._RESULT_SCHEMA,
+                "status": "ok",
+                "request_id": request["request_id"],
+                "workspace": str(workspace),
+                "ancestor": str(ancestor),
+            }
         assert feature == "native-hook-workspace-registration-plan-v1"
         assert command == "hook-workspace-overlay-plan"
         assert request["workspace"] == str(workspace)

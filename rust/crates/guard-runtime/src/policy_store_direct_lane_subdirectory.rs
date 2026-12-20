@@ -31,6 +31,7 @@ pub(crate) const WORKSPACE_OVERLAY_READINESS_FEATURE: &str = "hook-workspace-ove
 pub(crate) const LEGACY_OVERLAY_PLAN_FEATURE: &str = "native-hook-workspace-overlay-plan-v1";
 pub(crate) const OVERLAY_BINDING_FEATURE: &str = "native-hook-workspace-overlay-binding-v1";
 pub(crate) const REGISTRATION_FEATURE: &str = "native-hook-workspace-registration-plan-v1";
+pub(crate) const ACK_MATCH_FEATURE: &str = "native-hook-workspace-ack-match-v1";
 pub(crate) const LEGACY_OVERLAY_PLAN_COMMAND: &str = "hook-workspace-overlay-plan";
 const REQUEST_SCHEMA: &str = "guard-hook-workspace-overlay-readiness-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-workspace-overlay-readiness-result.v1";
@@ -123,9 +124,48 @@ struct OverlayBindingRequest {
     readiness: Option<WorkspaceOverlayReadiness>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AckMatchRequest {
+    request_id: String,
+    workspace: String,
+    ancestor_prefix_bytes: BTreeSet<usize>,
+    settled: BTreeSet<String>,
+}
+
+fn match_ack(request: AckMatchRequest) -> Result<serde_json::Value, String> {
+    let path = Path::new(&request.workspace);
+    if !path.is_absolute() || request.request_id.is_empty() || request.request_id.len() > 128 {
+        return Err("native_workspace_overlay_readiness_invalid".to_owned());
+    }
+    // The live set can change while this runs. Return one exact key for
+    // revalidation under the publisher lock, never a reusable boolean.
+    let ancestor = path
+        .ancestors()
+        .skip(1)
+        .filter_map(Path::to_str)
+        .find(|parent| {
+            request.ancestor_prefix_bytes.contains(&parent.len())
+                && request.workspace.starts_with(parent)
+                && request.settled.contains(*parent)
+        });
+    Ok(json!({
+        "schema": RESULT_SCHEMA,
+        "status": "ok",
+        "request_id": request.request_id,
+        "workspace": request.workspace,
+        "ancestor": ancestor,
+    }))
+}
+
 /// Translate the selected resident's observation without probing the filesystem again.
 pub(crate) fn legacy_overlay_plan(input: &[u8]) -> Result<serde_json::Value, String> {
     let invalid = || "native_workspace_overlay_readiness_invalid".to_owned();
+    if input.len() <= 1024 * 1024 {
+        if let Ok(request) = serde_json::from_slice::<AckMatchRequest>(input) {
+            return match_ack(request);
+        }
+    }
     if input.len() <= 64 * 1024 {
         if let Ok(request) = serde_json::from_slice::<OverlayBindingRequest>(input) {
             if request.request_id.is_empty()

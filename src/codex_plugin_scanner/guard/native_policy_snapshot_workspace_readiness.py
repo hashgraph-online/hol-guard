@@ -6,7 +6,7 @@ import os
 import time
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -34,6 +34,7 @@ class _OverlayBinding:
     snapshot: bool
     ancestor_prefix_bytes: frozenset[int]
     watch_absent: frozenset[str]
+    ancestor: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,10 +153,53 @@ def _workspace_overlay_readiness(
             original = _decode_binding(candidate, {**previous, "registration": planned.get("registration")})
             if original is None or original != _decode_binding(candidate, planned):
                 return False
-            return original
+            return _match_ack(publisher, candidate, original, probe_deadline)
     # An answered but invalid probe must invalidate any cached coverage.
     binding = _decode_binding(candidate, result.get("binding")) if result is not None else None
-    return binding if binding is not None else False
+    return _match_ack(publisher, candidate, binding, probe_deadline) if binding is not None else False
+
+
+def _match_ack(
+    publisher: NativePolicySnapshotPublisher, candidate: Path, binding: _OverlayBinding, deadline: float
+) -> _OverlayBinding:
+    if not binding.ancestor_prefix_bytes:
+        return binding
+    with publisher._condition:
+        if binding.snapshot and publisher._acked and publisher._snapshot is not None:
+            return binding
+        settled = publisher._workspace_paths - publisher._pending_workspace_paths
+    if not settled or time.monotonic() >= deadline:
+        return binding
+    request_id = uuid.uuid4().hex
+    try:
+        result = runtime_answer(
+            "native-hook-workspace-ack-match-v1",
+            _LEGACY_OVERLAY_PLAN_COMMAND,
+            {
+                "request_id": request_id,
+                "workspace": str(candidate),
+                "ancestor_prefix_bytes": sorted(binding.ancestor_prefix_bytes),
+                "settled": [str(path) for path in settled],
+            },
+            output_limit=256 * 1024,
+            deadline=deadline,
+            allow_bundled_helper=True,
+        )
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return binding
+    if (
+        result is None
+        or result.get("schema") != _RESULT_SCHEMA
+        or result.get("status") != "ok"
+        or result.get("request_id") != request_id
+        or result.get("workspace") != str(candidate)
+        or time.monotonic() >= deadline
+    ):
+        return binding
+    key = result.get("ancestor")
+    if not isinstance(key, str) or Path(key) not in settled:
+        return binding
+    return replace(binding, ancestor=Path(key))
 
 
 def _legacy_overlay_plan(
@@ -282,7 +326,12 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         if can_reuse_snapshot and publisher_transitions(deadline=deadline) is not None:
             if deadline is None or time.monotonic() < deadline:
                 readiness = _registration_readiness(candidate, registration_probe)
-            if readiness is None:
+            if isinstance(readiness, _OverlayBinding):
+                limit = time.monotonic() + _OVERLAY_READINESS_BUDGET_SECONDS
+                readiness = _match_ack(
+                    publisher, candidate, readiness, limit if deadline is None else min(limit, deadline)
+                )
+            else:
                 readiness = _workspace_overlay_readiness(publisher, candidate, deadline)
         with publisher._condition:
             readiness = _readiness_or_last_proven(publisher, candidate, readiness)
@@ -442,19 +491,12 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         if not isinstance(readiness, _OverlayBinding) or plan is None:
             return "publish"
         acknowledged = publisher._acked and publisher._snapshot is not None
-        if plan.registration[readiness.snapshot, acknowledged, False] == "reuse":
+        key = readiness.ancestor
+        settled = (
+            key is not None and key in publisher._workspace_paths and key not in publisher._pending_workspace_paths
+        )
+        if plan.registration[readiness.snapshot, acknowledged, settled] == "reuse":
             return readiness.registration
-        if not readiness.ancestor_prefix_bytes or plan.registration[readiness.snapshot, acknowledged, True] != "reuse":
-            return "publish"
-        # Only compare the exact keys Rust supplied. Expand a prefix lazily
-        # so deeply nested candidates never materialize a quadratic path list.
-        encoded = str(candidate).encode("utf-8")
-        for path in publisher._workspace_paths:
-            if path in publisher._pending_workspace_paths:
-                continue
-            size = len(str(path).encode("utf-8"))
-            if size in readiness.ancestor_prefix_bytes and path == Path(encoded[:size].decode("utf-8")):
-                return readiness.registration
         return "publish"
 
     def _queue_pending_workspace_publish_locked(self) -> None:

@@ -14,6 +14,24 @@ use std::time::{Duration, Instant};
 const OVERLAYS: [&str; 2] = [".ai-plugin-scanner-guard.toml", ".hol-guard.toml"];
 
 #[test]
+fn ack_matching_requires_a_settled_strict_parent_with_an_eligible_byte_length() {
+    let mut request = json!({
+        "request_id": "check",
+        "workspace": "/é/project/sub",
+        "ancestor_prefix_bytes": [1, 3, 4, 11, 15],
+        "settled": ["/é/project/sub", "/é/projec", "/é/", "/é", "/"]
+    });
+    let plan = |input: &serde_json::Value| {
+        legacy_overlay_plan(&serde_json::to_vec(input).unwrap()).unwrap()
+    };
+    assert_eq!(plan(&request)["ancestor"], "/é");
+    request["ancestor_prefix_bytes"] = json!([4, 10, 11, 15]);
+    assert!(plan(&request)["ancestor"].is_null());
+    request["settled"] = json!(["/é/project"]);
+    assert_eq!(plan(&request)["ancestor"], "/é/project");
+}
+
+#[test]
 fn workspace_registration_probe_binds_the_reply_and_obeys_its_deadline() {
     let request = WorkspaceOverlayReadinessRequest {
         schema: REQUEST_SCHEMA.to_owned(),

@@ -804,16 +804,24 @@ def test_completed_watch_handoff_has_a_separate_projection_budget(monkeypatch) -
     assert pre_tool_handoff({"recording_only_response": True}, recording=True, workspace=None) == "rendered"
 
 
+@pytest.mark.parametrize("with_queue", [False, True])
 def test_worker_handoff_is_client_only_and_required_when_negotiated(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_queue: bool
 ) -> None:
-    _advertise(tmp_path, monkeypatch, "native-hook-edge-envelope-v1", "native-hook-edge-handoff-v1")
+    features = ["native-hook-edge-envelope-v1", "native-hook-edge-handoff-v1"]
     projected = {**_edge_result(), "worker_handoff": "exact_then_outage"}
+    if with_queue:
+        features.append("native-hook-queue-delivery-v1")
+        projected["worker_handoff"] = "approval"
+        projected["queue_delivery"] = {"harness": "claude-code", "channel": "notice", "notice_reserve_ms": 1000}
+        assert _decode_edge(projected, worker_handoff=True) is None
+    _advertise(tmp_path, monkeypatch, *features)
 
     def client(**kwargs: object) -> bytes:
         wire = kwargs["payload"]
         assert isinstance(wire, bytes)
         assert wire.startswith(b'{"schema":"guard-hook-edge-client.v1","worker_handoff":true,')
+        assert ("queue_delivery" in json.loads(wire)) is with_queue
         return json.dumps(projected).encode()
 
     monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_edge.native_resident_client_request", client)
@@ -836,6 +844,27 @@ def test_worker_handoff_is_client_only_and_required_when_negotiated(
     assert _decode_edge(projected) is None
     assert _decode_edge(_edge_result(), worker_handoff=True) is None
     assert _decode_edge({**projected, "worker_handoff": "unknown"}, worker_handoff=True) is None
+
+
+def test_queue_delivery_only_consults_the_helper_for_an_unstamped_live_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import queue_delivery
+
+    stamp = {"harness": "codex", "channel": "live_wait", "notice_reserve_ms": 750}
+    calls = []
+
+    def answer(feature: str, command: str, payload: object, **kwargs: object) -> object:
+        calls.append((feature, command, payload, kwargs["allow_bundled_helper"]))
+        return stamp
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    assert queue_delivery("codex", None, time.monotonic()) is None
+    assert queue_delivery("claude-code", stamp, None) is None
+    assert queue_delivery("codex", {**stamp, "notice_reserve_ms": True}, None) is None
+    assert queue_delivery("codex", stamp, None) == ("live_wait", 0.75)
+    assert not calls
+    assert queue_delivery("codex", None, None) == ("live_wait", 0.75)
+    assert calls == [("native-hook-queue-delivery-v1", "hook-edge-handoff", {"queue_harness": "codex"}, True)]
 
 
 def test_current_resident_derives_policy_generation_and_receipt_activity(

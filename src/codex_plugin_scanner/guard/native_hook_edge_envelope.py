@@ -10,6 +10,7 @@ from pathlib import Path
 from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 
 _MAX_REQUEST_BYTES = 6 * 1024 * 1024
+QUEUE_FEATURE = "native-hook-queue-delivery-v1"
 HANDOFF_FEATURE = "native-hook-edge-handoff-v1"
 HANDOFF_ROUTES = ("custom_block", "approval", "exact", "exact_then_outage", "outage", "rendered")
 
@@ -60,6 +61,34 @@ def completed_harness_response(
         }:
             response.update(fields)
     return response
+
+
+def queue_delivery(harness: str, stamp: object, deadline: float | None) -> tuple[str, float] | None:
+    """Decode the client's queue instruction, consulting the bundled client for older edges."""
+    if stamp is None:
+        from .mdm.runtime_request import runtime_answer
+
+        now = time.monotonic()
+        if deadline is not None and now >= deadline:
+            return None
+        try:
+            stamp = runtime_answer(
+                QUEUE_FEATURE,
+                "hook-edge-handoff",
+                {"queue_harness": harness},
+                output_limit=1024,
+                deadline=now + 0.25 if deadline is None else min(now + 0.25, deadline),
+                allow_bundled_helper=True,
+            )
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return None
+    if not isinstance(stamp, dict) or stamp.get("harness") != harness:
+        return None
+    channel = stamp.get("channel")
+    reserve = stamp.get("notice_reserve_ms")
+    if channel not in ("notice", "live_wait", "ordinary") or type(reserve) is not int or not 0 < reserve <= 60000:
+        return None
+    return channel, reserve / 1000
 
 
 def pre_tool_handoff(
@@ -123,6 +152,7 @@ def _encode_hook_envelope(
     native_sink: bool = False,
     native_envelope: bool = False,
     worker_handoff: bool = False,
+    queue_delivery: bool = False,
 ) -> bytes | None:
     raw_payload = dict(payload)
     caller_context = raw_payload.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
@@ -135,6 +165,7 @@ def _encode_hook_envelope(
         "schema": "guard-hook-edge-client.v1" if native_envelope else "guard-hook-envelope.v2",
         # The client removes this prefix before delivering to any resident.
         **({"worker_handoff": True} if worker_handoff else {}),
+        **({"queue_delivery": True} if worker_handoff and queue_delivery else {}),
         "request_id": request_id,
         "harness": harness,
         "event": event,
