@@ -516,6 +516,9 @@ fn run_workspace_contained(
         upstream_refused: std::cell::Cell::new(None),
         config_refused: std::cell::Cell::new(None),
     };
+    // Declared after the box's values, so on every exit it drops first and
+    // the teardown interval covers their drops, early returns included.
+    let _teardown_on_exit = teardown.begin_on_drop();
     self_check::gate(&mut launch, authority.arguments, session, &root)?;
     if let Some(prefix) = &plan.prefix {
         // `prefix && git init && rest`: a failed prefix ends the command.
@@ -552,15 +555,12 @@ fn run_workspace_contained(
     if entry && exit_code != 0 {
         roots::propose(authority.arguments, authorized, command, &granted_roots);
     }
-    let finished = match &plan.suffix {
+    match &plan.suffix {
         Some(suffix) if exit_code == 0 => {
             split::run_publish_steps(payload, suffix, workspace, authority, signals)
         }
         _ => Ok(exit_code),
-    };
-    // Only the drops of the box's values are left.
-    teardown.begin();
-    finished
+    }
 }
 
 /// Run a restricted-execution operation in process: its value, or the

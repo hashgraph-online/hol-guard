@@ -228,10 +228,11 @@ pub fn time<T>(stage: Stage, work: impl FnOnce() -> T) -> T {
 }
 
 /// A timer that starts later than it is made, for a stage that ends with a
-/// scope: declare it before the values whose drop it times, call
-/// [`Deferred::begin`] once the work that follows them is done, and it ends
-/// when the scope does. A scope left early never begins it, so that run
-/// records no interval for the stage.
+/// scope: declare it before the values whose drop it times, and it ends when
+/// the scope does. It starts at [`Deferred::begin`], or when the guard from
+/// [`Deferred::begin_on_drop`] drops: declared after those values, that guard
+/// drops first on every exit, early returns included, so their drops are
+/// timed however the scope ends.
 pub struct Deferred {
     stage: Stage,
     timer: Cell<Option<Timer>>,
@@ -249,6 +250,21 @@ impl Deferred {
     pub fn begin(&self) {
         let began = self.timer.take().unwrap_or_else(|| start(self.stage));
         self.timer.set(Some(began));
+    }
+
+    /// A guard that starts the interval when it drops.
+    #[must_use = "the interval starts when the guard drops"]
+    pub fn begin_on_drop(&self) -> BeginOnDrop<'_> {
+        BeginOnDrop(self)
+    }
+}
+
+/// Starts a [`Deferred`] interval when dropped.
+pub struct BeginOnDrop<'a>(&'a Deferred);
+
+impl Drop for BeginOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.begin();
     }
 }
 

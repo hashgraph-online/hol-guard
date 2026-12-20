@@ -54,8 +54,9 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
   change journal and the broker session), `protected_name_search` (the search for protected files
   that have a second name), `root_and_grant_checks`, `cache_seeding` (linking the shared tool caches
   into the box), `spawn` (building the child and starting it), `sink_receipt` (the second receipt
-  taken after planning) and `teardown` (the copy back, the box marks and the scratch removal). Stages
-  are exclusive: a stage nested inside another is taken out of the outer one, so a run's stages never
+  taken after planning) and `teardown` (the copy back, the box marks, settling the change journal and
+  removing the scratch directory and overlay, on every exit). Read-only runs (an evaluation, a Git
+  inspection, a test runner) time the same stages they pass through. Stages are exclusive: a stage nested inside another is taken out of the outer one, so a run's stages never
   add up to more than its wall time. Counts and durations only; a record holds no command, path or
   payload. A run recorded before stages were timed, or one that never reported an exit, counts for
   none. Measurement only: no stage changes a decision.

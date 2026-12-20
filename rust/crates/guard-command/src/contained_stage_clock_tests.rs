@@ -84,6 +84,41 @@ fn a_deferred_stage_times_only_what_follows_its_begin() {
     assert!(teardown.micros <= since_begin + 1_000, "{teardown:?}");
 }
 
+/// Drops after waiting, standing in for a box value whose removal is slow.
+struct SlowDrop;
+
+impl Drop for SlowDrop {
+    fn drop(&mut self) {
+        wait(10);
+    }
+}
+
+fn leave_early(teardown: &Deferred, fail: bool) -> Result<(), ()> {
+    let _resource = SlowDrop;
+    let _on_exit = teardown.begin_on_drop();
+    if fail {
+        return Err(());
+    }
+    wait(60);
+    Ok(())
+}
+
+#[test]
+fn a_guard_begins_the_deferred_stage_on_every_exit_before_the_values_drop() {
+    for fail in [true, false] {
+        reset();
+        {
+            let teardown = Deferred::new(Stage::Teardown);
+            let _ = leave_early(&teardown, fail);
+        }
+        let teardown = snapshot().get(Stage::Teardown);
+        assert_eq!(teardown.count, 1, "fail={fail}");
+        // The slow drop is timed; the work before the exit is not.
+        assert!(teardown.micros >= 10_000, "fail={fail}: {teardown:?}");
+        assert!(teardown.micros < 60_000, "fail={fail}: {teardown:?}");
+    }
+}
+
 #[test]
 fn a_deferred_stage_that_never_began_records_nothing() {
     reset();

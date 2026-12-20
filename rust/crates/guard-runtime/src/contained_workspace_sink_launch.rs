@@ -226,6 +226,10 @@ impl Launch<'_> {
             )
         })?;
         let linked = !self.plan.linked_git.is_null();
+        // Removing the overlay is teardown: declared before the root and
+        // begun by a guard declared after it, so it times the removal on every
+        // exit, a timeout or a refused copy back included.
+        let removing = clock::Deferred::new(Stage::Teardown);
         let overlay = OverlayRoot::create(linked).ok_or_else(|| {
             Failure::new(
                 SANDBOX_UNAVAILABLE,
@@ -236,6 +240,7 @@ impl Launch<'_> {
         // before the command starts exits without dropping it, so the handler
         // is given the same root to remove.
         self.signals.clean_up_overlay(overlay.path.clone());
+        let _removing_on_exit = removing.begin_on_drop();
         let workspace_text = path_text(&workspace)?;
         let upper = path_text(&overlay.upper())?;
         let mut request = json!({
