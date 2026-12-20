@@ -169,6 +169,8 @@ fn offline_availability_matches_native_rules() {
     // Preserve Copilot's wire label only on the offline worker route.
     let mut copilot = permission["copilot"].clone();
     copilot["hookSpecificOutput"]["hookEventName"] = json!("copilotPermissionRequest");
+    let delivery = super::cli(br#"{"kind":"structured_delivery_plan"}"#).unwrap();
+    assert!(super::cli(br#"{"kind":"structured_delivery_plan","payload":{}}"#).is_err());
     let expected = json!({
         "schema": "hol-guard.hook-offline-availability.v1",
         "worker_aliases": worker_aliases,
@@ -188,6 +190,7 @@ fn offline_availability_matches_native_rules() {
             "copilotPermissionRequest": {"copilot": copilot},
         },
         "structured": {"PostToolUse": structured},
+        "structured_delivery": delivery,
         "overlay": overlay,
     });
     assert_eq!(contract["offline_availability"], expected);

@@ -67,20 +67,16 @@ def structured_outage_overlay(
             )
         except (OSError, RuntimeError, TypeError, ValueError):
             rendered = None
-    if deadline is not None and monotonic() >= deadline:
-        native_overlay = rendered[1] if rendered is not None and rendered[0] == "document" else None
-        if native_overlay:
-            return withhold_structured_destination({})
-        return _offline_overlay(harness, event_name)
-    if rendered is not None and rendered[0] == "document":
-        overlay = rendered[1]
-        if overlay is not None and not overlay:
-            native_status = rendered[2] if len(rendered) > 2 else None
-            if native_status == "absent":
-                return _offline_overlay(harness, event_name)
-            return {}
-        if overlay is not None:
-            return withhold_structured_destination({})
+    document = rendered[1] if rendered is not None and rendered[0] == "document" else None
+    status = rendered[2] if rendered is not None and len(rendered) > 2 else None
+    observation = "missing" if document is None else "nonempty" if document else "empty"
+    expired = deadline is not None and monotonic() >= deadline
+    index = 2 * int(status == "absent") + int(expired)
+    action = offline_availability()["structured_delivery"][observation][index]
+    if action == "unchanged":
+        return {}
+    if action == "withhold":
+        return withhold_structured_destination({})
     return _offline_overlay(harness, event_name)
 
 

@@ -106,6 +106,11 @@
         "oh-my-pi"
       ]
     },
+    "structured_delivery": {
+      "missing": ["offline", "offline", "offline", "offline"],
+      "empty": ["unchanged", "offline", "offline", "offline"],
+      "nonempty": ["withhold", "withhold", "withhold", "withhold"]
+    },
     "overlay": {
       "structured_content_mediation": {
         "schema": "guard-structured-content-mediation.v1",

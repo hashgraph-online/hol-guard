@@ -298,6 +298,21 @@ def test_structured_outage_withholds_unverified_legacy_config(
     assert overlay["structured_content_mediation"]["action"] == "withhold"
 
 
+@pytest.mark.parametrize("expired", [False, True])
+def test_positive_legacy_overlay_cannot_replace_the_decision(monkeypatch, tmp_path, expired):
+    clock = iter([0.0, float(expired)])
+    monkeypatch.setattr(hook_worker_unavailable, "monotonic", lambda: next(clock))
+    result = hook_worker_unavailable.structured_outage_overlay(
+        harness="pi",
+        event_name="PostToolUse",
+        guard_home=tmp_path,
+        deadline=1.0,
+        projection={"decision": "allow", "structured_content_mediation": {"action": "pass"}},
+    )
+    assert set(result) == {"structured_content_mediation"}
+    assert result["structured_content_mediation"]["action"] == "withhold"
+
+
 def test_structured_outage_keeps_the_deadline_on_a_late_checked_reply(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

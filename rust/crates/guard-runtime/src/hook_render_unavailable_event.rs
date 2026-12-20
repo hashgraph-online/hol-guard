@@ -31,6 +31,35 @@ enum Request {
     Verdict(VerdictRequest),
     Availability(AvailabilityRequest),
     QueueFailure(QueueFailureRequest),
+    Projection(ProjectionRequest),
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum ProjectionRequest {
+    StructuredDeliveryPlan {},
+}
+
+/// Project the table packaged for a worker which cannot reach either renderer.
+fn structured_delivery_plan() -> Value {
+    // An older worker can return a separate overlay. A positive restriction
+    // survives expiry, but only a timely, checked empty document can lift
+    // the offline restriction. Never merge arbitrary fields from a peer.
+    let mut delivery = Map::new();
+    for observation in ["missing", "empty", "nonempty"] {
+        let mut actions = Vec::new();
+        for legacy_absent in [false, true] {
+            for expired in [false, true] {
+                actions.push(match observation {
+                    "nonempty" => "withhold",
+                    "empty" if !legacy_absent && !expired => "unchanged",
+                    _ => "offline",
+                });
+            }
+        }
+        delivery.insert(observation.to_owned(), json!(actions));
+    }
+    Value::Object(delivery)
 }
 
 #[derive(Deserialize)]
@@ -88,6 +117,9 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
         .map_err(|_| "hook_unavailable_event_request_invalid")?
     {
         Request::Event(event) => event,
+        Request::Projection(ProjectionRequest::StructuredDeliveryPlan {}) => {
+            return Ok(structured_delivery_plan());
+        }
         Request::QueueFailure(QueueFailureRequest::ReviewQueueFailed { harness }) => {
             return guard_command::hook_responses::fail_closed::review_queue_failed(&harness)
                 .map(Value::Object)
