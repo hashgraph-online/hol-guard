@@ -79,6 +79,9 @@ pub struct CommandFacts {
     /// The second half of an input the driver already started: a key, button or touch going up.
     /// The first half may have moved the page.
     pub input_release: bool,
+    /// The command's session shows the browser's own error page, which holds no site's content.
+    /// Always false for a URL-bearing command.
+    pub error_page: bool,
 }
 
 /// Longest destination URL carried into a decision; a longer one is decided with none.
@@ -189,6 +192,7 @@ pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
         params_digest: params_digest(&command.params),
         page_site,
         input_release: input_release(command),
+        error_page: !url_bearing && tracker.error_page(command.session_id.as_deref()),
     }
 }
 

@@ -298,6 +298,7 @@ fn a_driver_may_open_only_a_blank_tab() {
         params_digest: String::new(),
         page_site: None,
         input_release: false,
+        error_page: false,
     };
     let create = "Target.createTarget";
     assert_eq!(

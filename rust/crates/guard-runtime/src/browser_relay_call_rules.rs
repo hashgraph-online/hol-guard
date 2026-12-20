@@ -131,7 +131,9 @@ pub(crate) fn covers(scope: &CallScope, facts: &CommandFacts) -> bool {
         return true;
     }
     if PAGE_SCRIPTS.contains(&method) || (row.classified && row.verb == Verb::Read) {
-        return on_call_pages(scope, facts);
+        // A call whose page move was refused leaves the browser's own error page, which holds no
+        // site's content; the driver still reads it to report what the call did.
+        return facts.error_page || on_call_pages(scope, facts);
     }
     if method.starts_with("Input.") || method == "DOM.focus" {
         return acts(scope.verb) && on_call_site(scope, facts);

@@ -62,6 +62,7 @@ impl PageLoad {
             params_digest: params_digest(&params),
             page_site: None,
             input_release: false,
+            error_page: false,
         }
     }
 }
