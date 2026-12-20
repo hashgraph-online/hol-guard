@@ -133,7 +133,12 @@ review whether or not it is on:
 - package installs and one-shot executions, which supply-chain admission owns;
 - network clients and privilege escalation, which would only fail in the sandbox. This is a
   routing hint, not a boundary: a command that hides either one fails inside the sandbox;
-- a call whose directory is too broad or sensitive to be a sandbox root, such as the home folder.
+- a call whose directory is too broad or sensitive to be a sandbox root, such as the home folder;
+- a command aimed at something the sandbox would deny: a write into a repository's `.git` folder,
+  `cp` or `touch` onto a linked destination, a write to a shell startup file or an `.ssh` folder
+  outside the workspace, and a recursive search whose folders hold a credential file its ignore
+  rules do not hide. The sandbox stops these too, but only as a second wall behind Guard's own
+  review.
 
 Every block and every sensitive-data rule applies exactly as before.
 

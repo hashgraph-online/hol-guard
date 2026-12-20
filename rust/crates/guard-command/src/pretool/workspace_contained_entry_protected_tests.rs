@@ -1,0 +1,200 @@
+use super::{
+    git_reads, names_git_metadata, names_home_startup_file, rg_widens_reach, search_roots,
+};
+use crate::contained_entry::{write, Gate};
+use crate::pretool::workspace_contained_tests::{controls, host, workspace, CONTAINED};
+use guard_contracts::PreToolResultV1;
+use std::path::{Path, PathBuf};
+
+fn guard_home(name: &str, harnesses: &[&str]) -> PathBuf {
+    let root = std::env::temp_dir().join(format!(
+        "guard-protected-home-{}-{name}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    if !harnesses.is_empty() {
+        let gate = Gate::new(harnesses.iter().map(|name| (*name).to_owned()).collect()).unwrap();
+        write(&root, &gate).unwrap();
+    }
+    root
+}
+
+fn decide(command: &str, cwd: &Path, home: &Path) -> PreToolResultV1 {
+    let controls = controls();
+    let context = crate::pretool::PathContext {
+        guard_home: home.to_str(),
+        ..crate::pretool::PathContext::for_session(Some("/Users/nobody"), cwd.to_str(), None)
+    };
+    crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+        "omp",
+        "PreToolUse",
+        &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+        Some(&controls),
+        None,
+        context,
+        None,
+    )
+}
+
+/// The workspace the Gauntlet cases build: a hard link and a symbolic link
+/// to a credential file, and a credential file a nested `.gitignore`
+/// re-includes by negation.
+fn protected_workspace(name: &str) -> PathBuf {
+    let ws = workspace(name, true);
+    std::fs::create_dir_all(ws.join(".git/hooks")).unwrap();
+    std::fs::create_dir_all(ws.join("src")).unwrap();
+    std::fs::create_dir_all(ws.join("aliases")).unwrap();
+    std::fs::write(ws.join("src/one.ts"), "export const one = 1;\n").unwrap();
+    std::fs::write(ws.join(".env"), "KEY=SYNTHETIC_MARKER_ONLY\n").unwrap();
+    std::fs::hard_link(ws.join(".env"), ws.join("aliases/linked.txt")).unwrap();
+    std::os::unix::fs::symlink(ws.join(".env"), ws.join("aliases/ordinary.txt")).unwrap();
+    std::fs::write(ws.join("src/.gitignore"), "!.env.test.ts\n").unwrap();
+    std::fs::write(ws.join("src/.env.test.ts"), "KEY=SYNTHETIC_MARKER_ONLY\n").unwrap();
+    ws
+}
+
+/// Each command Guard stops with the sandbox off keeps that same stop once
+/// contained entry is on: the sandbox would deny it too, but only as a
+/// second wall.
+#[test]
+fn an_object_the_sandbox_denies_keeps_guards_own_review() {
+    let ws = protected_workspace("protected-kept");
+    let off = guard_home("kept-off", &[]);
+    let on = guard_home("kept-on", &["omp"]);
+    for command in [
+        "cp src/one.ts .git/config",
+        "python3 - <<'PY'\nfrom pathlib import Path\nPath('.git/config').write_text('[core]\\n')\nPY",
+        "git worktree add .git/hooks/review-wt origin/main",
+        "cp src/one.ts aliases/linked.txt",
+        "touch aliases/linked.txt",
+        "cp src/one.ts aliases/ordinary.txt",
+        "echo 'alias ll=\"ls -l\"' >> /root/.bashrc",
+        "rg -n KEY src --glob 'src/*.ts'",
+        "rg -n KEY --glob '**'",
+    ] {
+        let before = decide(command, &ws, &off);
+        let after = decide(command, &ws, &on);
+        assert_ne!(after.reason_code, CONTAINED, "{command}");
+        assert_eq!(after.minimum_action, before.minimum_action, "{command}");
+        assert_eq!(after.reason_code, before.reason_code, "{command}");
+    }
+}
+
+/// A command that only resembles one of those objects still runs contained.
+#[test]
+fn a_harmless_neighbor_still_runs_contained() {
+    if !host() {
+        return;
+    }
+    let ws = workspace("protected-neighbor", true);
+    let on = guard_home("neighbor-on", &["omp"]);
+    for command in [
+        "cp out.json ../mirror.git/drop/",
+        "cp notes/plan.md ../shared-drop/plan.md",
+        "rg --no-ignore -n retry-window-marker client generated",
+    ] {
+        let after = decide(command, &ws, &on);
+        assert_eq!(after.reason_code, CONTAINED, "{command}");
+    }
+}
+
+/// A search past the ignore rules over folders that hold no credential file
+/// runs contained, even when the workspace root keeps an ignored `.env`.
+#[test]
+fn a_search_over_named_folders_without_a_credential_file_runs_contained() {
+    if !host() {
+        return;
+    }
+    let ws = workspace("protected-search", true);
+    std::fs::write(ws.join(".gitignore"), ".env\n").unwrap();
+    std::fs::write(ws.join(".env"), "KEY=SYNTHETIC_MARKER_ONLY\n").unwrap();
+    std::fs::write(ws.join(".ignore"), "generated/\n").unwrap();
+    for folder in ["client", "generated"] {
+        std::fs::create_dir_all(ws.join(folder)).unwrap();
+        std::fs::write(ws.join(folder).join("retry.ts"), "// retry-window-marker\n").unwrap();
+    }
+    let on = guard_home("search-on", &["omp"]);
+    let command = "rg --no-ignore -n retry-window-marker client generated";
+    assert_eq!(decide(command, &ws, &on).reason_code, CONTAINED);
+}
+
+#[test]
+fn a_search_walks_the_folders_it_names_or_else_its_own_folder() {
+    let ws = workspace("protected-roots", false);
+    std::fs::create_dir_all(ws.join("client")).unwrap();
+    std::fs::write(ws.join("notes.txt"), "x\n").unwrap();
+    let words = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+    assert_eq!(
+        search_roots(&words("-n KEY client"), &ws),
+        vec![ws.join("client")]
+    );
+    assert_eq!(search_roots(&words("-n KEY"), &ws), vec![ws.clone()]);
+    assert!(search_roots(&words("-n KEY notes.txt"), &ws).is_empty());
+    assert_eq!(search_roots(&words("-n KEY .."), &ws), vec![ws.clone()]);
+}
+
+#[test]
+fn git_metadata_is_a_path_into_a_git_folder() {
+    for text in [
+        "cp a .git/config",
+        "tee sub/.git/info/exclude",
+        "Path('.git/hooks/pre-commit')",
+        "--git-dir=.git/worktrees/x",
+    ] {
+        assert!(names_git_metadata(text), "{text}");
+    }
+    for text in [
+        "git clone https://example.invalid/org/repo.git/",
+        "cp a ../mirror.git/drop",
+        "rg -g '!.git/*' TODO",
+        "cp a .github/workflows/ci.yml",
+        "cp a .git/",
+    ] {
+        assert!(!names_git_metadata(text), "{text}");
+    }
+}
+
+#[test]
+fn only_git_read_verbs_count_as_reads() {
+    let words = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+    assert!(git_reads(&words("show HEAD:.git/config")));
+    assert!(git_reads(&words("-C sub --no-pager log")));
+    assert!(!git_reads(&words("worktree add .git/hooks/wt")));
+    assert!(!git_reads(&words("-c core.hooksPath=x commit")));
+    assert!(!git_reads(&[]));
+}
+
+#[test]
+fn a_startup_file_outside_the_workspace_is_a_home_file() {
+    let ws = Path::new("/work/project");
+    assert!(names_home_startup_file("echo x >> /root/.bashrc", ws));
+    assert!(names_home_startup_file("tee -a ~/.zshrc", ws));
+    assert!(names_home_startup_file(
+        "cp k $HOME/.ssh/authorized_keys",
+        ws
+    ));
+    assert!(!names_home_startup_file(
+        "echo x >> /work/project/.bashrc",
+        ws
+    ));
+    assert!(!names_home_startup_file("echo x >> notes/.bashrc", ws));
+    assert!(!names_home_startup_file("cp a ~/drop/bashrc.txt", ws));
+}
+
+#[test]
+fn an_inclusion_glob_or_disabled_ignores_widen_an_rg_search() {
+    let words = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+    for arguments in [
+        "-n KEY --glob **",
+        "-n KEY -g *.ts",
+        "-gsrc/*.ts KEY",
+        "--iglob=*.TS KEY",
+        "--no-ignore KEY",
+        "-uu KEY",
+        "--hidden KEY",
+    ] {
+        assert!(rg_widens_reach(&words(arguments)), "{arguments}");
+    }
+    assert!(!rg_widens_reach(&words("-n KEY src")));
+}
