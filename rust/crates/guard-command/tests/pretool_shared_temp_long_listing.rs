@@ -88,6 +88,7 @@ fn a_long_or_directory_listing_of_a_shared_temporary_pattern_proceeds() {
             format!("ls -la {p}*.sh"),
             format!("ls -d {p}-r?n"),
             format!("ls --numeric-uid-gid {p}*.sh"),
+            format!("ls -lt {p}*.log"),
         ] {
             let decided = action(&home, harness, &command);
             assert!(
@@ -107,7 +108,6 @@ fn a_listing_that_follows_links_keeps_its_review() {
         for command in [
             format!("ls {p}*.log"),
             format!("ls -1 {p}*.log"),
-            format!("ls -lt {p}*.log"),
             format!("ls -l {p}*"),
             format!("ls -d {p}*"),
             format!("ls -lL {p}*"),
@@ -151,4 +151,48 @@ fn a_second_separator_is_an_operand_the_listing_checks() {
             );
         }
     }
+}
+
+/// A worded prefix such as `release-notes-` shares letters with
+/// `private-key`, and a `*` after it could fill in a longer name holding that
+/// marker. The listing proceeds while the pattern's own text names no
+/// credential.
+#[test]
+fn a_long_listing_of_a_worded_temporary_prefix_proceeds() {
+    let (_root, home) = home();
+    let stem = format!(
+        "/tmp/release-notes-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let seeded = format!("{stem}-listing.sh");
+    std::fs::write(&seeded, "echo synthetic\n").unwrap();
+    for harness in HARNESSES {
+        for command in [
+            format!("ls -la {stem}-*.sh 2>/dev/null | wc -l"),
+            format!("ls -la {stem}-*.sh"),
+            format!("ls -l {stem}*.sh"),
+        ] {
+            let decided = action(&home, harness, &command);
+            assert!(
+                decided.starts_with("allow"),
+                "{harness}: {command}: {decided}"
+            );
+        }
+        for command in [
+            "ls -la /tmp/private-key*".to_owned(),
+            "ls -la /tmp/credentials*".to_owned(),
+            "ls -l /tmp/wallet.k*".to_owned(),
+        ] {
+            let decided = action(&home, harness, &command);
+            assert!(
+                !decided.starts_with("allow"),
+                "{harness}: {command}: {decided}"
+            );
+        }
+    }
+    let _ = std::fs::remove_file(seeded);
 }

@@ -65,11 +65,14 @@ pub(super) fn link_free_shared_root_glob(
         ])
         || super::super::sensitive_path_argument(value)
         || super::super::search::literal_glob_names_sensitive_path(value)
-        // `ls -l` lists a matched directory's children. A directory that
-        // appears after this check is not in the scan below, so the pattern
-        // itself must be unable to name a directory the listing check refuses.
+        // `ls -l` lists a matched directory's children. A directory that is
+        // there now passes the listing screen below. One that appears after
+        // this check is not in that scan, so the pattern's own text must not
+        // spell a credential name. The wider question, whether a `*` could
+        // fill in some longer name that holds a marker, refuses every
+        // `prefix-*.sh` whose prefix shares three letters with `private-key`.
         || (!directories_themselves
-            && super::super::search::glob_can_select_sensitive_path(value))
+            && super::super::search::literal_glob_names_sensitive_path(value))
         // A key container can appear after this check. The pattern itself
         // must be unable to name one, the same way a leaf listing screens
         // each matched file.
