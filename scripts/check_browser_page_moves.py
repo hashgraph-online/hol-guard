@@ -391,7 +391,7 @@ def check_move(browser: Browser, sites: Sites, reviews: Reviews, move: Move) -> 
         step(browser, sites, move, site_approved=True)
         report["reached_after_approval"] = sites.waits_for(move.site, _ARRIVE_SECONDS)
     except Exception as error:
-        report["error"] = f"{type(error).__name__}: {error}"[:500]
+        report["error"] = f"{type(error).__name__}: {error}"[:2000]
     if "error" in report or not report["reached_after_approval"]:
         report["calls"] = browser.trail[-8:]
     return report

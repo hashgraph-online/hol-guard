@@ -377,7 +377,8 @@ class _ProxySession:
             try:
                 line = self._lines.get(timeout=_CALL_TIMEOUT_SECONDS)
             except queue.Empty as error:
-                raise TimeoutError(f"proxy did not answer request {message.get('id')}") from error
+                tail = self._stderr_path.read_text(encoding="utf-8", errors="replace")[-1500:]
+                raise TimeoutError(f"proxy did not answer request {message.get('id')}: {tail}") from error
             if not line:
                 tail = self._stderr_path.read_text(encoding="utf-8", errors="replace")[-1500:]
                 raise RuntimeError(f"proxy closed stdout before answering request {message.get('id')}: {tail}")

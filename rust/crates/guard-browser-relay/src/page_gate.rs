@@ -151,6 +151,11 @@ impl PageGate {
     pub(crate) fn run(mut self, decider: &mut dyn RelayDecider) {
         while let Ok(message) = self.next_message() {
             if self.handle(&message, decider).is_err() {
+                // The driver loses its browser with the gate, so say which step ended it.
+                let step = message.get("method").and_then(Value::as_str).unwrap_or("an answer");
+                let refusal = message.pointer("/error/message").and_then(Value::as_str);
+                let refusal: String = refusal.unwrap_or("").chars().take(160).collect();
+                eprintln!("hol-guard browser relay: page protection stopped at {step} {refusal}");
                 break;
             }
         }
