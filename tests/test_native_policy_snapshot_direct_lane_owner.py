@@ -667,16 +667,21 @@ def test_abandoned_ack_prune_requires_native_authority(
     assert not ack.exists()
 
 
+@pytest.mark.parametrize("with_consumer", [False, True])
 def test_unconfirmed_native_consumer_withdrawal_keeps_ownership(
-    tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch, with_consumer: bool
 ) -> None:
     publisher = _Publisher(tmp_path, 5)
     snapshot = {"generation": 5, "policy_digest": "5" * 64}
-    consumer = (17, "a" * 32)
-    publisher.enable_direct_evidence_drain(True, native_consumer=True)
-    publisher._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=consumer)
+    if with_consumer:
+        consumer = (17, "a" * 32)
+        publisher.enable_direct_evidence_drain(True, native_consumer=True)
+        publisher._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=consumer)
+        target = (5, snapshot["policy_digest"], consumer[1])
+    else:
+        target = (5, snapshot["policy_digest"])
     ack = publisher._direct_lane_ack_path()
-    target = (5, snapshot["policy_digest"], consumer[1])
+    liveness = publisher._direct_lane_liveness_fd
     calls = []
 
     def retire(guard_home, *, target, deadline):
@@ -689,8 +694,11 @@ def test_unconfirmed_native_consumer_withdrawal_keeps_ownership(
     monkeypatch.setattr(direct_lane, "retire_posix_ack_natively", retire)
     assert not publisher._unlink_direct_lane_ack()
     assert publisher._direct_lane_written_target == target
+    assert publisher._direct_lane_liveness_fd == liveness
     assert ack.exists()
     assert publisher._unlink_direct_lane_ack()
+    assert publisher._direct_lane_written_target is None
+    assert publisher._direct_lane_liveness_fd is None
     assert not ack.exists()
     assert calls == [(tmp_path, target), (tmp_path, target)]
 

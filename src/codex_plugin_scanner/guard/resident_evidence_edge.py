@@ -191,8 +191,6 @@ def submit_post_tool_edge_evidence(
     # evidence already, so it must never cause a split submission.
     if payload is None:
         return client.submit_native_decision_receipt(receipt)
-    try:
-        client.submit_native_decision_receipt(receipt)
-    finally:
-        queued = client.submit_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
-    return queued
+    if not client.submit_native_decision_receipt(receipt):
+        return False
+    return client.submit_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)

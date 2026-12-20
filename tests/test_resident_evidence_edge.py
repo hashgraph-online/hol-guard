@@ -55,13 +55,15 @@ def test_partial_post_tool_ack_submits_only_remaining_activity(
         assert submission["request"]["action"] == "submit_remaining_post_tool_activity"
 
 
-@pytest.mark.parametrize("scenario", ["combined", "older", "oversize", "lost_reply"])
+@pytest.mark.parametrize(
+    "scenario", ["combined", "older", "oversize", "lost_reply", "older_receipt_refused", "older_receipt_lost"]
+)
 def test_post_tool_edge_submits_once_or_splits_before_transport(
     writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, scenario: str
 ) -> None:
     status = _Status()
     features = ["hook-evidence-writer-v1", "hook-evidence-post-tool-v1"]
-    if scenario != "older":
+    if not scenario.startswith("older"):
         features.append("hook-post-tool-edge-evidence-v1")
     status.capabilities = SimpleNamespace(features=features)
     monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: status)
@@ -73,21 +75,29 @@ def test_post_tool_edge_submits_once_or_splits_before_transport(
 
     def respond(*, required_feature: str, request: dict[str, Any], **kwargs: Any) -> dict[str, Any] | None:
         calls.append((required_feature, request))
-        if scenario == "lost_reply":
+        if scenario in {"lost_reply", "older_receipt_lost"}:
             status.capabilities = SimpleNamespace(features=[])
             return None
+        if scenario == "older_receipt_refused" and request["action"] == "submit_native_decision_receipt":
+            return _answer({"queued": False})(request=request, **kwargs)
         return answer(request=request, **kwargs)
 
     _install(monkeypatch, respond)
     payload = {"tool_name": "Bash", "tool_input": {"command": "echo " + "x" * 430}}
     receipt = {"decision_id": "decision-1", "sample": "x" * 430}
-    if scenario == "lost_reply":
+    if scenario in {"lost_reply", "older_receipt_lost"}:
         with pytest.raises(ResidentEvidenceUnavailableError, match="client_unavailable"):
             writer.submit_post_tool_edge_evidence(harness="codex", payload=payload, receipt=receipt)
+    elif scenario == "older_receipt_refused":
+        assert not writer.submit_post_tool_edge_evidence(harness="codex", payload=payload, receipt=receipt)
     else:
         assert writer.submit_post_tool_edge_evidence(harness="codex", payload=payload, receipt=receipt)
 
-    if scenario in {"combined", "lost_reply"}:
+    if scenario in {"older_receipt_refused", "older_receipt_lost"}:
+        assert [(feature, request["action"]) for feature, request in calls] == [
+            ("hook-evidence-writer-v1", "submit_native_decision_receipt"),
+        ]
+    elif scenario in {"combined", "lost_reply"}:
         ((feature, request),) = calls
         assert feature == "hook-post-tool-edge-evidence-v1"
         assert request["action"] == "submit_post_tool_activity"

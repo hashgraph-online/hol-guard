@@ -651,7 +651,7 @@ class NativePolicySnapshotDirectLaneAck:
             # A failed Windows binding or delete raises NativePolicySnapshotError.
             # The lease still bounds how long the resident can trust it.
             self._direct_lane_lease_expires_at_ms = 0
-            if owned is not None and len(owned) == 3 and os.name != "nt":
+            if owned is not None and os.name != "nt":
                 # Keep the ownership proof until a retry can verify the file
                 # is gone or belongs to a peer.
                 self._direct_lane_written_target = owned

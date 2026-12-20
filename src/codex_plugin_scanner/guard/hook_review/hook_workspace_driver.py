@@ -15,8 +15,8 @@ from ..native_process_stop_scope import scoped_native_stop_event
 from ..native_runtime import _isolated_environment_with, native_bundled_helper_status
 from ..native_runtime_values import NativeRuntimeStatus
 
-FEATURE = "native-hook-workspace-convergence-driver-v2"
-_MAX_FRAME = 4096
+FEATURE = "native-hook-workspace-convergence-driver-v3"
+_MAX_FRAME = 32 * 1024
 
 
 def workspace_driver_path(status: NativeRuntimeStatus, *, deadline: float) -> Path | None:
@@ -34,6 +34,22 @@ def workspace_driver_path(status: NativeRuntimeStatus, *, deadline: float) -> Pa
     return offered(status) or offered(
         native_bundled_helper_status(deadline_monotonic=min(deadline, time.monotonic() + 0.05))
     )
+
+
+def _encode_frame(message: dict[str, object]) -> bytes:
+    frame = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+    if len(frame) > _MAX_FRAME:
+        raise ValueError("workspace publisher observation exceeds the wire limit")
+    return frame
+
+
+def _decode_frame(line: bytes) -> dict[str, object]:
+    if len(line) > _MAX_FRAME or not line.endswith(b"\n"):
+        raise ValueError("workspace driver frame exceeds the wire limit or lacks newline")
+    message = json.loads(line.decode("utf-8"))
+    if not isinstance(message, dict):
+        raise ValueError("workspace driver frame is not an object")
+    return message
 
 
 def run_workspace_driver(
@@ -71,9 +87,7 @@ def run_workspace_driver(
             done.wait(min(0.05, remaining))
 
     def send(message: dict[str, object]) -> None:
-        frame = json.dumps(message, separators=(",", ":")).encode() + b"\n"
-        if len(frame) > _MAX_FRAME:
-            raise ValueError("workspace publisher observation exceeds the wire limit")
+        frame = _encode_frame(message)
         assert process.stdin is not None
         process.stdin.write(frame)
         process.stdin.flush()
@@ -87,12 +101,7 @@ def run_workspace_driver(
             }
         )
         while time.monotonic() < deadline:
-            line = process.stdout.readline(_MAX_FRAME + 1)
-            if len(line) > _MAX_FRAME or not line.endswith(b"\n"):
-                return "unavailable"
-            message = json.loads(line)
-            if not isinstance(message, dict):
-                return "unavailable"
+            message = _decode_frame(process.stdout.readline(_MAX_FRAME + 1))
             outcome = message.get("outcome")
             if outcome in ("ready", "refused", "acknowledged"):
                 if process.wait(timeout=max(0.0, deadline - time.monotonic())) == 0:

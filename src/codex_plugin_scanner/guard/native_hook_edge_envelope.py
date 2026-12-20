@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -18,6 +19,16 @@ def pre_tool_handoff(
 ) -> str | None:
     """Use the bundled projector for an older launcher without replaying the review."""
     route = edge.get("worker_handoff")
+    if route is None and deadline is not None and time.monotonic() >= deadline:
+        # Only an explicit older native recording-only stamp authorizes the
+        # already-rendered Watch response. Do not re-run the review on expiry.
+        if (
+            recording
+            and edge.get("recording_only_response") is True
+            and edge.get("local_cli_rule_blocked") is not True
+        ):
+            return "rendered"
+        return None
     if route is None:
         from .mdm.runtime_request import runtime_answer
 

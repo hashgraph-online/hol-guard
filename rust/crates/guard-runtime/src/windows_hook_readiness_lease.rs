@@ -9,7 +9,7 @@ use guard_runtime_windows_process::{
 };
 
 use crate::policy_store::policy_store_direct_lane::DIRECT_LANE_ACK_DIRECTORY;
-use crate::resident_state::private_file;
+use crate::resident_state::{ensure_private_directory_under, private_file};
 
 pub(crate) const COMMAND: &str = "windows-hook-readiness-lease";
 pub(crate) const FEATURE: &str = "native-windows-hook-readiness-lease-v1";
@@ -33,10 +33,10 @@ pub(crate) fn run(home: &Path, mut input: impl Read, mut output: impl Write) -> 
     let mut nonce = [0; 16];
     getrandom::fill(&mut nonce).map_err(|_| UNAVAILABLE)?;
     let publication = hex::encode(nonce);
-    let path = home
-        .join("native-runtime")
-        .join(DIRECT_LANE_ACK_DIRECTORY)
-        .join(format!(".workspace-readiness-{publication}.live"));
+    let base = ensure_private_directory_under(&home.join("native-runtime"), home, true)?;
+    let directory =
+        ensure_private_directory_under(&base.join(DIRECT_LANE_ACK_DIRECTORY), home, true)?;
+    let path = directory.join(format!(".workspace-readiness-{publication}.live"));
     let lease = Lease(private_file(&path, true, home)?);
     if !is_single_link_handle(&lease.0).map_err(|_| UNAVAILABLE)? {
         return Err(UNAVAILABLE.into());

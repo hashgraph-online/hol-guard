@@ -8,10 +8,11 @@ use serde_json::{json, Value};
 
 const NUDGE_INTERVAL: Duration = Duration::from_millis(500);
 pub(crate) const MAX_PUBLICATION_WAIT: Duration = Duration::from_secs(25);
-pub(crate) const DRIVER_FEATURE: &str = "native-hook-workspace-convergence-driver-v2";
+pub(crate) const DRIVER_FEATURE: &str = "native-hook-workspace-convergence-driver-v3";
+pub(crate) const LEGACY_DRIVER_FEATURE: &str = "native-hook-workspace-convergence-driver-v2";
 pub(crate) const DRIVER_COMMAND: &str = "hook-workspace-convergence";
 const DRIVER_INVALID: &str = "hook_workspace_convergence_driver_invalid";
-const MAX_FRAME: u64 = 4096;
+const MAX_FRAME: u64 = 32 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -45,6 +46,8 @@ pub(crate) struct RegistrationReceipt {
 impl RegistrationReceipt {
     pub(crate) fn valid(&self) -> bool {
         !self.workspace.is_empty()
+            && self.workspace.len() <= guard_policy_snapshot::DIRECT_LANE_MAX_PATH_BYTES
+            && !self.workspace.contains('\0')
             && self.publisher.len() == 32
             && self
                 .publisher
@@ -143,7 +146,13 @@ fn read_frame<T: serde::de::DeserializeOwned>(input: &mut impl BufRead) -> Resul
 }
 
 fn write_frame(output: &mut impl Write, message: &Value) -> Result<(), String> {
-    writeln!(output, "{message}")
+    let frame = serde_json::to_vec(message).map_err(|_| DRIVER_INVALID)?;
+    if frame.len() as u64 >= MAX_FRAME {
+        return Err(DRIVER_INVALID.into());
+    }
+    output
+        .write_all(&frame)
+        .and_then(|()| output.write_all(b"\n"))
         .and_then(|()| output.flush())
         .map_err(|_| DRIVER_INVALID.into())
 }
@@ -260,6 +269,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn driver_frames_are_bounded_utf8() {
+        let too_large = json!({"workspace": "a".repeat(MAX_FRAME as usize)});
+        assert!(write_frame(&mut Vec::new(), &too_large).is_err());
+        let mut line = serde_json::to_vec(&too_large).unwrap();
+        line.push(b'\n');
+        assert!(read_frame::<Value>(&mut line.as_slice()).is_err());
+        let bad_utf8 = [b'"', 0xff, b'"', b'\n'];
+        assert!(read_frame::<Value>(&mut bad_utf8.as_slice()).is_err());
+        let too_long = RegistrationReceipt {
+            publisher: "a".repeat(32),
+            workspace: "a".repeat(guard_policy_snapshot::DIRECT_LANE_MAX_PATH_BYTES + 1),
+        };
+        assert!(!too_long.valid());
+    }
+
+    #[test]
     fn driver_slices_waits_and_recovers_a_stale_workspace_registration() {
         let mut input = Vec::new();
         writeln!(
@@ -268,9 +293,11 @@ mod tests {
             json!({"remaining_ms": 25000, "binding_required": true})
         )
         .unwrap();
-        let registration = |publisher: &str| json!({"receipt": {"publisher": publisher.repeat(32), "workspace": "/workspace"}});
-        let first = registration("a");
-        let second = registration("b");
+        let registration = |publisher: &str, component: &str| {
+            json!({"receipt": {"publisher": publisher.repeat(32), "workspace": format!("/{}", vec![component; 16].join("/"))}})
+        };
+        let first = registration("a", &"a".repeat(255));
+        let second = registration("b", &"文".repeat(84));
         let mut observation = json!({
             "workspace_preparation": {
                 "acknowledged": false, "covered_by_ack": false, "overlay_pending": true
