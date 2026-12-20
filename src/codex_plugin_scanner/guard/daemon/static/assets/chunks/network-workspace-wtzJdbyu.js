@@ -3202,7 +3202,8 @@ function NetworkRelayConnect({ onConnected, onPending }) {
     }
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4 text-sm text-brand-dark", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium", children: "Connect a relay for automatic membership updates" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium", children: "Set up automatic updates with a pairing code (optional)" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-slate-700", children: "A relay delivers encrypted membership updates when people join or leave. Without a code, you can still share updates manually." }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "mt-3", onSubmit: (event) => {
       event.preventDefault();
       void connect();
@@ -3259,6 +3260,12 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
   const expiresAt = invite ? Date.parse(invite.expires_at) : NaN;
   const expired = useExpired(expiresAt);
   const [hasInvite, setHasInvite] = reactExports.useState(false);
+  const returnToInvite = reactExports.useRef(false);
+  const focusInvite = reactExports.useCallback((node) => {
+    if (!node || !returnToInvite.current) return;
+    node.focus();
+    if (node instanceof HTMLButtonElement) returnToInvite.current = false;
+  }, []);
   const relayAddress = request?.relay_uaid ?? connectedAddress;
   const requestHint = request && relayAddress && !request.relay_uaid ? "Your join request changed. Share the updated request privately and compare the new code with the owner." : "Send your request privately to the owner. Open their reply here, on this device.";
   async function checkInvite() {
@@ -3321,8 +3328,8 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 space-y-5", children: [
     !hasInvite && !received && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": "network-request-title", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "network-request-title", className: labelClass, children: request ? "Waiting for the owner" : "Ask the owner for an invite for this device" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "my-2 text-sm text-slate-700", children: requestHint }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "network-request-title", className: labelClass, children: request ? "Waiting for the owner" : "Request access for this device" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "my-2 text-sm text-slate-700", children: request ? requestHint : "Guard creates a request you can send privately to the Cluster owner. Come back here with their invite to join." }),
       request ? /* @__PURE__ */ jsxRuntimeExports.jsx(
         CopyValue,
         {
@@ -3331,17 +3338,22 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
           value: relayAddress ? JSON.stringify({ key_package: request.key_package, relay_uaid: relayAddress }) : request.key_package
         },
         relayAddress
-      ) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy, onClick: () => void requestInvite(), children: pending === "request" ? "Creating request…" : "Create join request" }),
+      ) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex flex-wrap gap-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { className: "bg-blue-700! hover:bg-blue-800!", disabled: busy, onClick: () => void requestInvite(), children: pending === "request" ? "Creating request…" : "Create join request" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { ref: focusInvite, variant: "quiet", disabled: busy, onClick: () => {
+          returnToInvite.current = true;
+          setHasInvite(true);
+        }, children: "I already have an invite" })
+      ] }),
       request && !invite && /* @__PURE__ */ jsxRuntimeExports.jsx(RequestCheck, { request: { key_package: request.key_package, relay_uaid: relayAddress } }),
       !pending && !profilePending && !invite && !relayAddress && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkRelayConnect, { onConnected: setConnectedAddress, onPending: setConnecting }),
       request && relayAddress ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4 text-sm text-brand-dark", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium", children: "Share a manual join request" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-join-request-manual", label: "Manual join request", value: request.key_package }),
         !invite && /* @__PURE__ */ jsxRuntimeExports.jsx(RequestCheck, { request: { key_package: request.key_package } })
-      ] }) : null,
-      !request && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => setHasInvite(true), children: "I already have an invite" })
+      ] }) : null
     ] }),
-    (request || hasInvite) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "border-t border-brand-dark/15 pt-5", "aria-label": "Check the owner’s invite", children: [
+    (request || hasInvite) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { ref: focusInvite, tabIndex: -1, className: "border-t border-brand-dark/15 pt-5", "aria-label": "Check the owner’s invite", children: [
       request && relayAddress && !inviteText && /* @__PURE__ */ jsxRuntimeExports.jsx(
         InviteCheck,
         {
