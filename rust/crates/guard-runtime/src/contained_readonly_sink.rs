@@ -244,7 +244,9 @@ pub(super) fn run(
         ),
         Kind::Package => return Err(Failure::unauthorized()),
     };
-    let mut plan = clock::time(Stage::Profile, || prepare(operation, &argv, workspace, home))?;
+    let mut plan = clock::time(Stage::Profile, || {
+        prepare(operation, &argv, workspace, home)
+    })?;
     if profile.is_some_and(|profile| plan.profile_version != profile) {
         return Err(Failure::new(SANDBOX_UNAVAILABLE, INVALID_PLAN));
     }
@@ -273,10 +275,8 @@ pub(super) fn run(
         }
         _ => {}
     }
-    // Asked again after planning, so the decision follows every file the
-    // planner read; then for the argv the plan runs. Guard's own sink asks
-    // nothing more for a Git inspection, whose plan proves its executable,
-    // or for pytest, whose planner admits only a pytest executable.
+    // Asked again after planning, then for the planned argv except Git and
+    // pytest, whose plans prove their own executable.
     authorize_route(authority, payload, route, Stage::SinkReceipt)?;
     if !matches!(kind, Kind::Git | Kind::Pytest) {
         authorize_route(
