@@ -17,6 +17,7 @@ from codex_plugin_scanner.guard.native_policy_snapshot_resident_recovery import 
     RESIDENT_REVIVE_COOLDOWN_SECONDS,
     RESIDENT_REVIVE_FAILURE_STREAK,
     RESIDENT_REVIVE_MAX_ATTEMPTS,
+    ResidentRecoveryPlan,
     is_resident_class_error,
 )
 from codex_plugin_scanner.guard.store import GuardStore
@@ -103,6 +104,34 @@ def test_failures_that_are_not_the_resident_never_revive_it(tmp_path: Path) -> N
         assert publisher.resident_failure_streak() == 0
     finally:
         publisher.close()
+
+
+def test_native_recovery_receipt_uses_current_state_and_preserves_cooldown(tmp_path: Path, monkeypatch) -> None:
+    clock = _DeterministicClock()
+    clock.monotonic = 100.0
+    publisher = _idle_publisher(tmp_path, clock)
+    revive = Mock()
+    monkeypatch.setattr(publisher, "_start_resident_revival", revive)
+    code = "native_client_timed_out"
+
+    # A late receipt for an already completed attempt cannot advance the
+    # streak past the current consecutive failures.
+    publisher._record_error(code, resident_recovery=ResidentRecoveryPlan(2, 0, 3, 30))
+    assert publisher.resident_failure_streak() == 1
+    revive.assert_not_called()
+
+    publisher._record_error(code, resident_recovery=ResidentRecoveryPlan(1, 0, 2, None))
+    publisher._record_error(code, resident_recovery=ResidentRecoveryPlan(2, 0, 3, 30))
+    assert publisher.resident_failure_streak() == 3
+    revive.assert_called_once_with()
+    publisher._record_error(code, resident_recovery=ResidentRecoveryPlan(3, 1, 4, 30))
+    revive.assert_called_once_with()
+
+    clock.monotonic += RESIDENT_REVIVE_COOLDOWN_SECONDS
+    publisher._record_error(code, resident_recovery=ResidentRecoveryPlan(4, 1, 5, 30))
+    assert publisher.resident_failure_streak() == 5
+    assert revive.call_count == 2
+    publisher.close()
 
 
 def test_a_resident_that_never_comes_back_stops_being_revived(tmp_path: Path) -> None:

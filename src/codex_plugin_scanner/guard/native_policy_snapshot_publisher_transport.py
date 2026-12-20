@@ -28,11 +28,14 @@ from .native_policy_snapshot_direct_lane_owner import (
 )
 from .native_policy_snapshot_generation import _clear_request_key, native_policy_snapshot_publish_request_v3
 from .native_policy_snapshot_policy import materialize_scope_request
+from .native_policy_snapshot_resident_recovery import ResidentRecoveryPlan
 from .resident_evidence_drain import EVIDENCE_CONSUMER_FEATURE, WINDOWS_EVIDENCE_CONSUMER_FEATURE
 
 _PUBLISH_FEATURE = "native-policy-snapshot-publish-v1"
 _PACKAGED_PROGRAM_BINDING_FEATURE = "native-policy-snapshot-packaged-program-v1"
 _RESIDENT_OBSERVATION_FEATURE = "native-policy-snapshot-resident-observation-v1"
+_RETRY_TIMING_FEATURE = "native-policy-snapshot-retry-timing-v1"
+_RESIDENT_RECOVERY_FEATURE = "native-policy-snapshot-resident-recovery-v1"
 _PUBLISH_SCHEMA = "guard-native-policy-publish.v1"
 # The build, a push, a renewal build and its push, plus process start-up.
 _PUBLISH_PROCESS_MARGIN_SECONDS = 2.0
@@ -85,6 +88,8 @@ def _publish_snapshot_v3(
     consumer_attempt: Callable[[str | None, int | None], None] | None = None,
     renewal_receipt: Callable[[int], None] | None = None,
     observation_receipt: Callable[[object], None] | None = None,
+    retry_timing: tuple[int, float] | None = None,
+    resident_recovery: tuple[int, int] | None = None,
 ) -> tuple[dict[str, object], int]:
     """Have the native publisher materialize, push and authenticate a snapshot."""
 
@@ -159,6 +164,11 @@ def _publish_snapshot_v3(
             }
         if observation_receipt is not None and _RESIDENT_OBSERVATION_FEATURE in features:
             settings["observe_resident"] = True
+        if retry_timing is not None and _RETRY_TIMING_FEATURE in features:
+            retry: dict[str, object] = {"failure_count": retry_timing[0], "poll_seconds": retry_timing[1]}
+            if resident_recovery is not None and _RESIDENT_RECOVERY_FEATURE in features:
+                retry["resident_recovery"] = resident_recovery
+            settings["retry_timing"] = retry
         if posture_authority is not None:
             if POSTURE_RETIREMENT_FEATURE not in features:
                 raise NativePolicySnapshotError("native_policy_snapshot_runtime_unavailable")
@@ -219,6 +229,8 @@ def _publish_snapshot_v3(
             windows_evidence_receipt=windows_receipt,
             renewal_receipt=renewal_receipt,
             observation_receipt=observation_receipt,
+            request_retry_timing=retry_timing is not None,
+            request_resident_recovery=resident_recovery is not None,
         )
     finally:
         _clear_request_key(request)
@@ -235,6 +247,48 @@ def _publish_head(settings: Mapping[str, object], request: Mapping[str, object])
     return bytearray(encoded_settings + b"\n" + encoded_request + b"\n")
 
 
+class NativePolicySnapshotRetryError(NativePolicySnapshotError):
+    def __init__(
+        self, code: str, timing: tuple[int, float, float], recovery: ResidentRecoveryPlan | None = None
+    ) -> None:
+        super().__init__(code)
+        self.timing = timing
+        self.recovery = recovery
+
+    @classmethod
+    def from_receipt(cls, code: str, value: object, recovery: object = None) -> NativePolicySnapshotRetryError | None:
+        if not isinstance(value, list) or len(value) != 3:
+            return None
+        count, delay, jitter = value
+        if (
+            type(count) is int
+            and count > 0
+            and type(delay) in (int, float)
+            and 0 < delay <= 5.0
+            and type(jitter) in (int, float)
+            and 0 <= jitter <= 0.1
+        ):
+            return cls(code, (count, float(delay), float(jitter)), _resident_recovery_plan(recovery))
+        return None
+
+
+def _resident_recovery_plan(value: object) -> ResidentRecoveryPlan | None:
+    if not isinstance(value, list) or len(value) != 4:
+        return None
+    streak, attempts, next_streak, cooldown = value
+    if (
+        type(streak) is int
+        and streak >= 0
+        and type(attempts) is int
+        and attempts >= 0
+        and type(next_streak) is int
+        and next_streak in (0, streak + 1)
+        and (cooldown is None or (type(cooldown) is int and 1 <= cooldown <= 120 and next_streak > 0))
+    ):
+        return ResidentRecoveryPlan(streak, attempts, next_streak, cooldown)
+    return None
+
+
 def _run_publish(
     make_head: Callable[[frozenset[str]], tuple[bytearray, float]],
     relay: Callable[[bytes, int, int | None], bytes | None],
@@ -244,6 +298,8 @@ def _run_publish(
     windows_evidence_receipt: Callable[[object], None] | None = None,
     renewal_receipt: Callable[[int], None] | None = None,
     observation_receipt: Callable[[object], None] | None = None,
+    request_retry_timing: bool = False,
+    request_resident_recovery: bool = False,
 ) -> tuple[dict[str, object], int]:
     from .native_policy_snapshot_business_bridge import _selected_runtime
     from .native_policy_snapshot_windows_key import _reported_code
@@ -335,6 +391,17 @@ def _run_publish(
                 continue
             error = message.get("error")
             if isinstance(error, str) and error:
+                if request_retry_timing and _RETRY_TIMING_FEATURE in status.capabilities.features:
+                    recovery = (
+                        message.get("resident_recovery")
+                        if request_resident_recovery and _RESIDENT_RECOVERY_FEATURE in status.capabilities.features
+                        else None
+                    )
+                    retry_error = NativePolicySnapshotRetryError.from_receipt(
+                        error, message.get("retry_timing"), recovery
+                    )
+                    if retry_error is not None:
+                        raise retry_error
                 raise NativePolicySnapshotError(error)
             published = message.get("published")
             result = _published(published)
