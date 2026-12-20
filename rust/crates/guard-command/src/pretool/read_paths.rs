@@ -275,14 +275,16 @@ fn bounded_read_target_with_brackets(
     };
     if let Ok(canonical) = std::fs::canonicalize(&candidate) {
         // A hard link is a second name for a credential that the path rules
-        // below cannot see, so it is never proven an ordinary read.
-        if crate::shell_secret_read_links::linked_secret_name(
-            &canonical,
-            cwd.map(std::path::Path::new),
-            home_dir.map(std::path::Path::new),
-        )
-        .is_some()
-        {
+        // below cannot see, so it is never proven an ordinary read. A search
+        // that ran out of budget proves nothing either way.
+        if !matches!(
+            crate::shell_secret_read_links::linked_secret_name(
+                &canonical,
+                cwd.map(std::path::Path::new),
+                home_dir.map(std::path::Path::new),
+            ),
+            Ok(None)
+        ) {
             return false;
         }
         // A structured read tool handed a directory lists its entries, or
