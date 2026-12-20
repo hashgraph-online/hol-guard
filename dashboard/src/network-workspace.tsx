@@ -443,7 +443,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     </p>}
     {activeTab === 'swarm' && selectedNetwork && (
       <section className="space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-5 sm:p-8" aria-label="Cluster overview">
-        <NetworkSwarm key={selectedNetwork.network_id} agents={roster}
+        <NetworkSwarm key={selectedNetwork.network_id} clusterName={networkLabel(selectedNetwork)} agents={roster}
           canAdd={canAdd}
           loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />
         <div className="flex flex-wrap items-center gap-3">
