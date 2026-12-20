@@ -229,10 +229,14 @@ class NativePolicySnapshotResidentRecoveryMixin:
         ):
             safe = "native_policy_snapshot_publish_failed"
         with publisher._condition:
-            if publish_epoch is None:
-                publish_epoch = publisher._epoch
-            if publisher._closed or publisher._epoch != publish_epoch:
+            if publisher._closed:
                 return
+            if publish_epoch is not None and publisher._epoch != publish_epoch:
+                # An invalidation during publication resets the retry state.
+                # Retain the observed refusal and get a plan for that new state.
+                retry_timing = None
+                resident_recovery = None
+            publish_epoch = publisher._epoch
             current_state = publisher._resident_failure_streak, publisher._resident_revive_attempts
             expected_failure = publisher._failure_count + 1
         timing = retry_timing if safe == error and retry_timing and retry_timing[0] == expected_failure else None

@@ -129,9 +129,13 @@ def test_unavailable_event_uses_standalone_rust_without_sending_tool_contents(
     from codex_plugin_scanner.guard.mdm import runtime_request
 
     def standalone(feature, command, request, *, deadline, **_transport):
-        assert feature == "native-hook-unavailable-event-v1"
+        assert feature == "native-hook-unavailable-structured-outage-v1"
         assert command == "hook-unavailable-event"
-        assert request == {"harness": "claude-code", "payload": {"hookEventName": "PermissionRequestV2"}}
+        assert request == {
+            "harness": "claude-code",
+            "payload": {"hookEventName": "PermissionRequestV2"},
+            "include_structured_outage": True,
+        }
         assert deadline == 12.0
         return {
             "event_name": "PermissionRequest",
@@ -144,6 +148,7 @@ def test_unavailable_event_uses_standalone_rust_without_sending_tool_contents(
             return response
 
     monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", lambda *_a, **_k: None)
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_availability.monotonic", lambda: 11.5)
     monkeypatch.setattr(runtime_request, "runtime_answer", standalone)
     assert hook_worker_unavailable.unavailable_event_response(
         StubWorker(),
