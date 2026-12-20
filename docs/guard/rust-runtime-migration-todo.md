@@ -62,7 +62,16 @@ The semantic call-graph gate follows explicit imports into repository hook
 helpers, including compatibility modules. Verify worker mixins, callback
 dispatch, and package entry points separately through source and installed tests.
 
-The Apple Silicon wheel at `303e89827a` passed 208 installed tests.
+Both packaged Windows daemon checks at `10360a13c8` verified an owned
+evidence ACK during operation and its removal on shutdown. These checks
+exercise bootstrap, restart and repair. They do not independently prove
+that a second publisher cannot acquire the live readiness lease.
+
+The Apple Silicon wheel at `41776a720c` passed 280 installed tests.
+All 1,292 Guard Python modules matched the source tree. All 27 contract
+routes used the resident with zero Python decisions or fail-safe answers.
+With the resident renderer unavailable, the installed Rust command denied
+six undeliverable CLI answers with the expected harness exit codes.
 After shutdown, the upgrade store contained exactly three successful
 post-tool activities in order, one each for the previous pair, the previous
 daemon with the updated library, and the updated pair. A separate store
