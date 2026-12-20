@@ -1581,7 +1581,10 @@ pub(crate) fn sensitive_path(
         Ok(r) => r,
         Err(_) => return None,
     };
-    classify_secret_path(&resolved.to_string_lossy(), cwd, home_dir).map(|m| m.path)
+    classify_secret_path(&resolved.to_string_lossy(), cwd, home_dir)
+        .map(|m| m.path)
+        // A hard link is a second name the lexical match cannot see.
+        .or_else(|| crate::shell_secret_read_links::linked_secret_name(&resolved, cwd, home_dir))
 }
 
 /// `_unwrap_execution_builtin` (:148-198). `(argv0, args, ambiguous)`.

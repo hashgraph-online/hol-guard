@@ -115,6 +115,7 @@ pub(in crate::restricted_pytest) fn linked_protected_aliases(
     withheld(roots, &set, BOUNDS, true)
 }
 
+#[cfg(test)]
 fn aliases(
     roots: &[&Path],
     set: &RegexSet,

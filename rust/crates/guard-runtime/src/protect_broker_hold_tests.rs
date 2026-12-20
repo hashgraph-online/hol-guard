@@ -1,6 +1,7 @@
 use super::*;
 use guard_contracts::PROTECT_REQUEST_REQUEST_SCHEMA;
-use guard_egress_broker::gate::{self, Gate, Profile};
+use guard_egress_broker::gate::{self, Gate};
+use guard_egress_broker::policy::Profile;
 use std::collections::BTreeSet;
 
 struct Fixture {

@@ -129,7 +129,12 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         // stand-in for the stop Guard gives them with the sandbox off.
         || protected::names_protected_object(
             model,
-            call.command_text,
+            // A heredoc body is in the issued text, not the parsed model.
+            call.command_text.or_else(|| {
+                call.payload
+                    .pointer("/tool_input/command")
+                    .and_then(serde_json::Value::as_str)
+            }),
             Path::new(cwd),
             &workspace,
             call.context.home_dir,

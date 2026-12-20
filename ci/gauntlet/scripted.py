@@ -440,6 +440,9 @@ def run_scripted_suite(
             "oracle": scenario.oracle,
             **guarded["assessment"],
         }
+        if guarded.get("execution_error_chain"):
+            # Redacted when recorded; the class name alone hides a refusal code.
+            row["execution_error_chain"] = guarded["execution_error_chain"]
         host = runs.get((scenario.id, HOST_DRIVER))
         if host is not None:
             row["differential"] = command_differential(guarded.get("scripted", []), host.get("scripted", []))

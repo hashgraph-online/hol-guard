@@ -14,6 +14,7 @@
 //! * `cp` or `touch` onto a hard-linked or symbolically linked destination;
 //! * a write to a shell startup file or an `.ssh` folder outside the
 //!   workspace;
+//! * a browser screenshot or PDF written outside the workspace;
 //! * a recursive content search whose folder holds a credential file the
 //!   search's own ignore rules do not hide.
 //!
@@ -122,7 +123,11 @@ pub(super) fn names_protected_object(
         && (names_git_metadata(text)
             || names_git_metadata(&model.normalized_text)
             || model.segments.iter().any(copies_into_git_folder)
-            || names_home_startup_file(text, cwd, workspace)))
+            || names_home_startup_file(text, cwd, workspace)
+            || model
+                .segments
+                .iter()
+                .any(|segment| browser_writes_outside(segment, cwd, workspace))))
         || super::super::links::unbounded_linked_writes(model, workspace)
         || model
             .segments
@@ -232,6 +237,25 @@ fn names_home_startup_file(text: &str, cwd: &Path, workspace: &Path) -> bool {
             }
             !lexically_joined(&cwd, word).starts_with(workspace)
         })
+}
+
+/// Browser options that write a file at the path they are given.
+const BROWSER_FILE_WRITES: &[&str] = &["--screenshot=", "--print-to-pdf="];
+
+/// Whether a headless browser is told to write its screenshot or PDF outside
+/// the workspace (`--screenshot=../shot.png`). Guard reviews these writes with
+/// the sandbox off; the sandbox would only fail them.
+fn browser_writes_outside(segment: &CommandSegmentV1, cwd: &Path, workspace: &Path) -> bool {
+    let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    segment.arguments.iter().any(|argument| {
+        BROWSER_FILE_WRITES.iter().any(|option| {
+            argument.strip_prefix(option).is_some_and(|value| {
+                value.starts_with('~')
+                    || value.starts_with('$')
+                    || !lexically_joined(&cwd, value).starts_with(workspace)
+            })
+        })
+    })
 }
 
 /// `word` resolved against `cwd` without touching the file system: `..`
@@ -386,7 +410,7 @@ const VALUE_LONG: &[&str] = &[
 
 /// The operands a search reads as files or folders: everything but options,
 /// their values and, unless `-e` or `-f` supplied it, the pattern.
-fn search_operands<'a>(arguments: &'a [String], rg: bool) -> Vec<&'a String> {
+fn search_operands(arguments: &[String], rg: bool) -> Vec<&String> {
     let value_short = if rg { RG_VALUE_SHORT } else { GREP_VALUE_SHORT };
     let mut operands = Vec::new();
     let mut pattern_given = false;
