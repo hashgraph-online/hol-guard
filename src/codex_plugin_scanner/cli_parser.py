@@ -171,6 +171,11 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     release_parser.add_argument("--source-ref", required=True, help="Expected full release tag ref (refs/tags/...)")
     release_parser.add_argument("--workflow", required=True, help="Expected .github/workflows/*.yml path")
     release_parser.add_argument("--format", choices=("text", "json"), default="text")
+    history = release_parser.add_argument_group("Compare two immutable GitHub releases online")
+    history.add_argument("--previous-artifact", help="Earlier downloaded artifact of the same kind")
+    history.add_argument("--previous-bundle", help="Earlier GitHub attestation bundle")
+    history.add_argument("--previous-source-ref", help="Earlier stable tag ref")
+    history.add_argument("--previous-source-revision", help="Earlier full source commit SHA")
 
     submit_parser = subparsers.add_parser("submit", help="Emit artifact after scan+verify+policy pass")
     submit_parser.add_argument("plugin_dir", nargs="?", default=".")

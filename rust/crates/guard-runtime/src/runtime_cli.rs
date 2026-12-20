@@ -932,6 +932,10 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::plugin_stats_report_request::run_request(&bytes))
         }
+        [command, flag] if command == crate::scanner_release_history::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_release_history::project(&bytes)?)
+        }
         [command, flag] if command == crate::scanner_release_binding::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::scanner_release_binding::project(&bytes)?)
