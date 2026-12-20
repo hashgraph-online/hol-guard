@@ -9,24 +9,26 @@ Deliver the remaining work in one pull request. Use the draft for early hosted c
 - Validate all remaining changes on one branch and run the required hosted checks on the combined candidate. Keep remediation on that same branch through review and merge.
 - [ ] Inventory every reachable Python hook implementation, including compatibility paths selected by an older runtime.
 - [x] Move POSIX generation and readiness leases, ACK issuance, renewal, and retirement to Rust. Verify descriptor lifetime after the issuer exits, stale retirement against a replacement, and use of the manifest-verified helper while the previous runtime remains selected.
-- [ ] Move Windows direct-lane leases to Rust. Rust holds the readiness lease, checks whether an ACK was superseded, and prepares the exact bytes for the resident to commit. Move withdrawal ordering and the compatibility writer into Rust and verify the packaged Windows path.
+- [ ] Move Windows direct-lane leases to Rust. Rust holds the readiness lease, checks whether an ACK was superseded, prepares the exact bytes for the resident to commit, and settles evidence ACK withdrawal using the recorded receipts. Older selected runtimes use the version-matched helper for ACK preparation. Move the remaining retirement paths into Rust and verify the packaged Windows path.
 - [x] Verify that Rust binds the observed policy inputs before publishing a direct lane. Cover invalid or repeated paths, the snapshot-only fallback, and evidence-consumer ownership when the publisher omits an invalid or oversized binding.
 - [ ] Move workspace registration, ACK waits, and recovery orchestration out of `hook_review/hook_worker_readiness.py` and `hook_review/hook_workspace_convergence.py`. Verify the Rust driver re-registers an invalidated workspace receipt before waiting on a replacement publisher.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. Verify local Rust can render a settled answer delivered by an older resident, including silent passive events and fail-closed bridge responses.
 - [x] Replace the unframed delivery queue in `resident_evidence_dispatch.py` with the Rust relay. Move pending journal recovery and replacement staging into one Rust call, with the caller retaining scratch cleanup if the helper exits early.
 - [ ] Verify evidence ordering and persistence across restart and shutdown using the default runtime selection on the installed upgrade path.
-- [ ] Audit generated hook launchers, installation, repair, and removal against the Rust paths. Exercise installed hooks from each supported harness.
+- [ ] Audit generated hook launchers, installation, repair, and removal against the Rust paths. Removal receipt recovery uses the selected native runtime or the manifest-verified bundled helper. Exercise installed hooks from each supported harness.
 - [ ] Retire Python hook implementations only after the native path preserves supported upgrades. Prove both new installations and mixed-version upgrades through the normal entry points.
 - [ ] Verify the combined candidate with focused parity tests, installed-runtime and platform checks, and a source and package audit for remaining Python hook implementations.
 - [ ] Complete the review loop on the combined candidate and verify the merged result.
 
-The installed Apple Silicon wheel exercised all 27 contract routes through
+An Apple Silicon draft wheel exercised all 27 contract routes through
 the Rust resident, with no fail-safe responses or Python decisions. It also
 verified the legacy `off` and `shadow` settings resolve to `auto`. Other
 platforms still require packaged verification.
 
-The previous stable daemon used the current Rust relay and persisted two
-distinct activities across a library restart.
+The previous stable daemon used the draft Rust relay and persisted two
+distinct activities across a library restart after re-establishing readiness.
+The four business-policy probes accepted matching source-bound ACKs.
+Repeat these checks on the final candidate.
 The combined branch removes the Python dispatch worker. A stopped consumer
 cannot hold the relay's reply-state lock during shutdown. After a lost Rust
 readiness reply, the caller only reuses an independently verified ACK. The

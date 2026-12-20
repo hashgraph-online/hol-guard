@@ -255,8 +255,7 @@ def prepare_workspace_policy(
             runtime_status = cast(NativeRuntimeStatus | None, status_reader())
             cold_start = (
                 runtime_status is None
-                and deadline is not None
-                and deadline > now
+                and (deadline is None or deadline > now)
                 and getattr(publisher, "closed", False) is not True
                 and callable(getattr(publisher, "nudge_retry", None))
             )

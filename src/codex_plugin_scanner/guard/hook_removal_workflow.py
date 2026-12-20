@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import re
 from contextlib import suppress
-from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -75,7 +73,7 @@ def _run_controller(
                 detail="native hook removal controller refused the request before launch",
                 reason="native_hook_removal_not_dispatched",
             )
-        return _recover_unconfirmed(controller, plans, stamp=workflow["stamp"])
+        return _recover_unconfirmed(controller, plans)
     completed = answer.get("completed_workflow")
     if isinstance(completed, dict):
         with suppress(OSError, RuntimeError, ValueError):
@@ -86,64 +84,24 @@ def _run_controller(
 def _recover_unconfirmed(
     controller: dict[str, object],
     plans: list[HarnessPlan],
-    *,
-    stamp: object,
 ) -> dict[str, object]:
     # The controller may have committed changes. Never send the write again.
-    report = unavailable_report(
-        plans, detail="native hook removal result could not be confirmed", outcome_unconfirmed=True
-    )
     try:
         recovered = _controller_report(recover_removal_controller(controller))
-        if recovered["status"] == "partial":
-            if recovered.get("outcome_unconfirmed") is True:
-                return recovered
-            report = recovered
+        if recovered["status"] == "partial" and recovered.get("outcome_unconfirmed") is True:
+            return recovered
     except (OSError, RuntimeError, ValueError):
         pass
-    # Older runtimes return a raw receipt report. If recovery gave no reply,
-    # the fallback can identify only the planned directory.
-    confirmed_dir = _receipt_backup_dir(report)
-    guard_home = controller.get("guard_home")
-    possible_dir = None
-    if (
-        confirmed_dir is None
-        and isinstance(guard_home, str)
-        and Path(guard_home).is_absolute()
-        and isinstance(stamp, str)
-        and re.fullmatch(r"[0-9]{5,8}T[0-9]{6}Z", stamp)
-    ):
-        possible_dir = str(Path(guard_home) / "backups" / f"hook-removal-{stamp}")
     return {
-        **report,
+        **unavailable_report(
+            plans, detail="native hook removal result could not be confirmed", outcome_unconfirmed=True
+        ),
         "outcome_unconfirmed": True,
-        "backup_dir": confirmed_dir,
-        "possible_backup_dir": possible_dir,
+        "possible_backup_dir": None,
         "removed_hook_count": None,
         "affected_harness_count": None,
         "remaining": None,
     }
-
-
-def _receipt_backup_dir(report: dict[str, object]) -> str | None:
-    directory = report.get("backup_dir")
-    backups = report.get("backups")
-    if not isinstance(directory, str) or not directory.strip() or not isinstance(backups, list):
-        return None
-    root = Path(directory)
-    if not root.is_absolute():
-        return None
-    # Rust recovery only reports regular files for acknowledged receipts.
-    # Its directory field alone is a planned location, not proof of a copy.
-    for item in backups:
-        if isinstance(item, dict):
-            copy = item.get("backup_path")
-            if not isinstance(copy, str) or not copy.strip():
-                continue
-            candidate = Path(copy)
-            if candidate.parent == root and candidate.name not in {"", ".", ".."}:
-                return directory
-    return None
 
 
 def _controller_report(answer: dict[str, object]) -> dict[str, object]:

@@ -76,6 +76,7 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
         output_limit=64 * 1024,
         timeout_seconds=1.0,
         deadline=deadline,
+        allow_bundled_helper=True,
     )
     if not isinstance(answer, Mapping):
         return None
@@ -190,6 +191,7 @@ def standalone_unavailable_event(
         output_limit=64 * 1024,
         timeout_seconds=1.0,
         deadline=deadline,
+        allow_bundled_helper=True,
     )
 
 
@@ -227,6 +229,7 @@ def _standalone_unavailable_response(
         output_limit=64 * 1024,
         deadline=probe_deadline if deadline is None else min(deadline, probe_deadline),
         bounded_input=True,
+        allow_bundled_helper=True,
     )
 
 

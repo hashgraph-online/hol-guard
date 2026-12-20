@@ -27,6 +27,40 @@ EXECUTABLE = Path("/runtime/hol-guard-runtime.exe")
 _REAL_REQUEST = native_resident_client.native_resident_client_request
 
 
+def test_native_ack_retirement_sends_one_request_without_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def offer(feature: str, **_options: object) -> bool:
+        return feature == "native-windows-evidence-ack-retirement-v1"
+
+    def unanswered(op: str, _field: str, **options: object) -> None:
+        assert op == "retire_direct_lane_ack"
+        assert options["resident_only"] is True
+        calls.append(options)
+        raise NativePolicySnapshotError("native_windows_private_state_unavailable")
+
+    calls: list[dict[str, object]] = []
+    publication = WindowsAckPublication()
+    attempted = (b"new", "a" * 32)
+    written = (b"old", "b" * 32)
+    monkeypatch.setattr(publication, "_attempted", attempted)
+    monkeypatch.setattr(publication, "_written", written)
+    monkeypatch.setattr(runtime_request, "runtime_offers", offer)
+    monkeypatch.setattr(private_state, "_private_state", unanswered)
+
+    with pytest.raises(NativePolicySnapshotError, match="native_windows_private_state_unavailable"):
+        publication.withdraw(tmp_path, tmp_path / "ack.json", None, publication="a" * 32, previous_publication="b" * 32)
+
+    [request] = calls
+    payload = request["content_b64"]
+    assert isinstance(payload, str)
+    plan = json.loads(base64.b64decode(payload))
+    assert base64.b64decode(plan["attempted"]["content_b64"]) == attempted[0]
+    assert plan["attempted"]["publication"] == attempted[1]
+    assert base64.b64decode(plan["written"]["content_b64"]) == written[0]
+    assert plan["written"]["publication"] == written[1]
+
+
 def test_native_ack_preparation_commits_the_exact_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     body = b'{"windows_publication":"80e5887ac09442e79b96445480290bf6"}'
     expiry = time.time_ns() // 1_000_000 + 30_000
@@ -60,6 +94,16 @@ def test_native_ack_preparation_commits_the_exact_receipt(tmp_path: Path, monkey
     )
     assert result == expiry
     assert writes == [(body, "a" * 32, True)]
+
+
+def test_missing_windows_ack_helper_does_not_write_a_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    publication = WindowsAckPublication()
+    path = tmp_path / "ack.json"
+    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_args, **_options: None)
+
+    with pytest.raises(NativePolicySnapshotError, match="native_windows_ack_preparation_unavailable"):
+        publication.issue_natively(tmp_path, path, (3, "b" * 64), renew=False, runtime_features=())
+    assert not path.exists()
 
 
 class _WindowsOSProxy:
@@ -260,6 +304,7 @@ def test_windows_evidence_withdrawal_retries_the_previous_publication_after_a_st
         if publication == attempted:
             raise NativePolicySnapshotError("direct_hook_evidence_consumer_stale")
 
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda *_args, **_options: False)
     monkeypatch.setattr(WindowsAckPublication, "_withdraw_evidence", withdraw)
     WindowsAckPublication().withdraw(
         tmp_path, tmp_path / "ack.json", None, publication=attempted, previous_publication=previous

@@ -376,6 +376,8 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::windows_private_state::PREPARE_ACK_FEATURE,
     "native-windows-private-directory-v1",
     crate::windows_private_state::resident::FEATURE,
+    #[cfg(windows)]
+    crate::windows_private_state::resident::ACK_RETIREMENT_FEATURE,
     "native-device-key-metadata-v1",
     "native-cloud-actions-connect-v1",
     crate::cloud_actions_connect::offline::FEATURE,
@@ -440,6 +442,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_removal_sweep::progress::receipt::FEATURE,
     crate::hook_removal_sweep::progress::receipt::INTERRUPTED_FEATURE,
     crate::hook_removal_sweep::controller::FEATURE,
+    crate::hook_removal_sweep::controller::RECOVERY_REPORT_FEATURE,
     crate::hook_removal_sweep::SCOPED_ACTIONS_FEATURE,
     "native-harness-version-compatibility-v1",
     "native-hook-removal-backup-v1",

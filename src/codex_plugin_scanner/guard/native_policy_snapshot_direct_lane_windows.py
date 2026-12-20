@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
-import json
 import os
-import secrets
 import time
 from collections.abc import Collection
 from pathlib import Path
@@ -28,29 +26,6 @@ class WindowsAckPublication:
     def __init__(self) -> None:
         self._written: tuple[bytes, str | None] | None = None
         self._attempted: tuple[bytes, str | None] | None = None
-        self._owner: dict[str, object] | None = None
-
-    def write(
-        self, guard_home: Path, path: Path, ack: dict[str, int | str], *, runtime_features: Collection[str]
-    ) -> None:
-        from .live_process_identity import current_process_identity
-        from .native_policy_snapshot_constants import NativePolicySnapshotError
-        from .native_policy_snapshot_windows_atomic import PRIVATE_STATE_COMPARE_DELETE_FEATURE
-
-        compare_delete = PRIVATE_STATE_COMPARE_DELETE_FEATURE in runtime_features
-        record: dict[str, object] = dict(ack)
-        if compare_delete:
-            record["windows_publication"] = secrets.token_hex(16)
-            if _ACK_OWNER_FEATURE in runtime_features:
-                if self._owner is None:
-                    self._owner = current_process_identity()
-                if self._owner is None:
-                    raise NativePolicySnapshotError("native_windows_ack_owner_unavailable")
-                record["windows_owner"] = self._owner
-        body = json.dumps(record, separators=(",", ":")).encode("ascii")
-        consumer = ack.get("evidence_consumer")
-        publication = consumer if isinstance(consumer, str) else None
-        self.commit(guard_home, path, body, publication, compare_delete=compare_delete)
 
     def commit(
         self, guard_home: Path, path: Path, body: bytes, publication: str | None, *, compare_delete: bool
@@ -76,8 +51,8 @@ class WindowsAckPublication:
         *,
         renew: bool,
         runtime_features: Collection[str],
-    ) -> int | None:
-        """Return the lease expiry, zero for a superseded ACK, or no offered helper."""
+    ) -> int:
+        """Return the lease expiry, or zero for a superseded ACK."""
 
         from .mdm.runtime_request import runtime_answer
         from .native_policy_snapshot_constants import NativePolicySnapshotError
@@ -85,12 +60,6 @@ class WindowsAckPublication:
 
         consumer = target[2] if len(target) == 3 else None
         compare_delete = PRIVATE_STATE_COMPARE_DELETE_FEATURE in runtime_features
-        dispatched = False
-
-        def note_dispatch() -> None:
-            nonlocal dispatched
-            dispatched = True
-
         answer = runtime_answer(
             _ACK_PREPARE_FEATURE,
             "windows-prepare-direct-lane-ack",
@@ -107,10 +76,7 @@ class WindowsAckPublication:
             output_limit=2 * ACK_MAX_BYTES,
             deadline=time.monotonic() + 2,
             allow_bundled_helper=True,
-            on_dispatch=note_dispatch,
         )
-        if answer is None and not dispatched:
-            return None
         if answer is not None and answer.get("outcome") == "superseded":
             return 0
         if answer is not None and answer.get("outcome") == "prepared":
@@ -138,7 +104,18 @@ class WindowsAckPublication:
     ) -> None:
         if publication is not None:
             from .native_policy_snapshot_constants import NativePolicySnapshotError
+            from .native_policy_snapshot_windows_atomic import retire_windows_evidence_ack
 
+            if retire_windows_evidence_ack(
+                guard_home,
+                path,
+                publication,
+                previous_publication,
+                attempted=self._attempted,
+                written=self._written,
+                deadline_monotonic=deadline_monotonic,
+            ):
+                return
             try:
                 self._withdraw_evidence(guard_home, path, publication, deadline_monotonic=deadline_monotonic)
             except NativePolicySnapshotError as error:

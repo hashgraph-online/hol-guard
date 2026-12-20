@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from codex_plugin_scanner.guard.hook_review import hook_worker as owner
 from codex_plugin_scanner.guard.hook_review import hook_worker_readiness as readiness
 from codex_plugin_scanner.guard.hook_review import hook_workspace_convergence as convergence
 from codex_plugin_scanner.guard.hook_review.hook_workspace_driver import FEATURE
@@ -12,7 +13,10 @@ from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePo
 
 
 @pytest.mark.parametrize("outcome", ["acknowledged", "unavailable", "unsupported"])
-def test_cold_timed_hook_starts_publication_before_probing_driver(tmp_path: Path, monkeypatch, outcome: str) -> None:
+@pytest.mark.parametrize("caller_deadline", [False, True])
+def test_cold_hook_starts_publication_before_probing_driver(
+    tmp_path: Path, monkeypatch, outcome: str, caller_deadline: bool
+) -> None:
     binding = {"generation": 42}
     publisher = NativePolicySnapshotPublisher(store=SimpleNamespace(guard_home=tmp_path / "guard-home"))
     assert publisher.workspace_planner_runtime_status() is None
@@ -23,7 +27,8 @@ def test_cold_timed_hook_starts_publication_before_probing_driver(tmp_path: Path
     legacy_wait = Mock(return_value=True)
     monkeypatch.setattr(readiness, "_wait_for_workspace_publication", legacy_wait)
     now = time.monotonic()
-    deadline = now + 1
+    deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
+    requested_deadline = deadline if caller_deadline else None
     steps = []
     runtime = tmp_path / "hol-guard-runtime"
 
@@ -56,11 +61,11 @@ def test_cold_timed_hook_starts_publication_before_probing_driver(tmp_path: Path
     monkeypatch.setattr(convergence, "native_runtime_status", runtime_status)
     monkeypatch.setattr(convergence, "run_workspace_driver", driver)
 
-    result = readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=deadline)
+    result = readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=requested_deadline)
     assert result == (None if outcome == "unavailable" else binding)
     if outcome == "unsupported":
         driver.assert_not_called()
-        legacy_wait.assert_called_once_with(worker, tmp_path, now=now, deadline=deadline)
+        legacy_wait.assert_called_once_with(worker, tmp_path, now=now, deadline=requested_deadline)
     else:
         driver.assert_called_once()
         assert steps == [{"action": "begin"}, {"action": "wait", "wait_ms": 10}]

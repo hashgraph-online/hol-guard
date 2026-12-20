@@ -7,12 +7,26 @@ from typing import cast
 
 import pytest
 
-from codex_plugin_scanner.guard import hook_removal, hook_removal_workflow
+from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep, hook_removal_workflow
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.store import GuardStore
 
 
-@pytest.mark.parametrize("outcome", ["refused", "native", "recovered", "unverified_dir", "mismatched_copy", "lost"])
+def test_removal_recovery_can_use_bundled_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    controller = {"receipt_id": "a" * 32}
+
+    def answer(feature: str, command: str, request: dict[str, object], **options: object) -> dict[str, object]:
+        assert feature == "native-hook-removal-recovery-report-v1"
+        assert command == "hook-removal-sweep"
+        assert request == {"schema": "hook-removal-sweep.v1", "op": "recover-workflow", "controller": controller}
+        assert options["allow_bundled_helper"] is True
+        return {"report": {"status": "partial"}}
+
+    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", answer)
+    assert hook_removal_sweep.recover_removal_controller(controller) == {"report": {"status": "partial"}}
+
+
+@pytest.mark.parametrize("outcome", ["refused", "native", "recovered", "raw", "lost"])
 def test_lost_controller_reply_reads_receipts_without_replaying_removal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
@@ -36,30 +50,27 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
         observed.append("recover")
         if outcome == "lost":
             raise TimeoutError("receipt recovery reply lost")
-        if outcome == "native":
+        if outcome in {"native", "recovered"}:
+            confirmed = outcome == "recovered"
             return {
                 "report": {
                     "status": "partial",
                     "harnesses": [{"harness": "claude-code", "adapter_uninstall": "ok"}],
                     "outcome_unconfirmed": True,
-                    "backup_dir": None,
-                    "possible_backup_dir": str(directory),
-                    "backups": [],
+                    "backup_dir": str(directory) if confirmed else None,
+                    "possible_backup_dir": None if confirmed else str(directory),
+                    "backups": [{"backup_path": str(directory / "copy")}] if confirmed else [],
                     "remaining": None,
                     "removed_hook_count": None,
                     "affected_harness_count": None,
                 }
             }
-        copy = {
-            "recovered": directory / "copy",
-            "mismatched_copy": tmp_path / "other" / "copy",
-        }.get(outcome)
         return {
             "report": {
                 "status": "partial",
                 "harnesses": [{"harness": "claude-code", "adapter_uninstall": "ok"}],
                 "backup_dir": str(directory),
-                "backups": [{"backup_path": str(copy)}] if copy is not None else [],
+                "backups": [{"backup_path": str(directory / "copy")}],
             }
         }
 
@@ -89,16 +100,12 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
 
     assert report["outcome_unconfirmed"] is True
     assert report["backup_dir"] == (str(directory) if outcome == "recovered" else None)
-    assert report["possible_backup_dir"] == (
-        {
-            "native": str(directory),
-            "recovered": None,
-        }.get(outcome, str(tmp_path / "backups" / "hook-removal-20261217T000000Z"))
-    )
+    assert report["possible_backup_dir"] == (str(directory) if outcome == "native" else None)
     for field in ("remaining", "removed_hook_count", "affected_harness_count"):
         assert report[field] is None
-    if outcome != "lost":
+    if outcome in {"native", "recovered"}:
         assert report["harnesses"] == [{"harness": "claude-code", "adapter_uninstall": "ok"}]
     else:
         assert [row["harness"] for row in report["harnesses"]] == ["claude-code", "codex"]
+        assert report["backups"] == []
     assert observed == ["run", "recover"]

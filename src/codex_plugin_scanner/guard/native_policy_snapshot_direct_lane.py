@@ -31,7 +31,6 @@ from .native_policy_snapshot_direct_lane_owner import (
     AckTarget,
     WorkspaceReadinessLease,
     hold_native_liveness,
-    renewable,
     retire_posix_ack_natively,
     stage_workspace_readiness,
     write_posix_ack_natively,
@@ -717,7 +716,7 @@ class NativePolicySnapshotDirectLaneAck:
         target = self._direct_lane_ack_target
         if target is None:
             return
-        generation, policy_digest = target[0], target[1]
+        generation = target[0]
         path = self._direct_lane_ack_path()
         try:
             if os.name == "nt":
@@ -726,25 +725,9 @@ class NativePolicySnapshotDirectLaneAck:
                 expiry = self._windows_ack.issue_natively(
                     self.guard_home, path, target, renew=unless_superseded, runtime_features=self._windows_ack_features
                 )
-                if expiry is not None:
-                    if expiry:
-                        self._direct_lane_written_target = target
-                        self._direct_lane_lease_expires_at_ms = expiry
-                    return
-                if unless_superseded and not renewable(path, target):
-                    return
-                lease_expires_at_ms = _now_ms() + DIRECT_LANE_ACK_LEASE_MS
-                ack: dict[str, int | str] = {
-                    "schema": DIRECT_LANE_ACK_SCHEMA,
-                    "generation": generation,
-                    "policy_digest": policy_digest,
-                    "lease_expires_at_ms": lease_expires_at_ms,
-                }
-                if len(target) == 3:
-                    ack["evidence_consumer"] = target[2]
-                self._windows_ack.write(self.guard_home, path, ack, runtime_features=self._windows_ack_features)
-                self._direct_lane_written_target = target
-                self._direct_lane_lease_expires_at_ms = lease_expires_at_ms
+                if expiry:
+                    self._direct_lane_written_target = target
+                    self._direct_lane_lease_expires_at_ms = expiry
                 return
 
             def prepare() -> None:

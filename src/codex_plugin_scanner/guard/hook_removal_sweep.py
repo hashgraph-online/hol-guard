@@ -162,11 +162,23 @@ def run_removal_controller(request: str, *, target_count: int, on_dispatch: Call
 
 
 def recover_removal_controller(controller: Mapping[str, object]) -> dict[str, object]:
-    return _runtime(
-        {"op": "recover-workflow", "controller": controller},
-        feature=_CONTROLLER_FEATURE,
-        timeout_seconds=_ABANDONED_REPORT_TIMEOUT_SECONDS,
+    request = {"schema": _SCHEMA, "op": "recover-workflow", "controller": controller}
+    deadline = time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS
+    answer = runtime_answer(
+        "native-hook-removal-recovery-report-v1",
+        _COMMAND,
+        request,
+        output_limit=_OUTPUT_LIMIT,
+        deadline=deadline,
+        allow_bundled_helper=True,
     )
+    if answer is None:
+        # A standalone runtime can already return the rendered result under
+        # the original feature. Recovery only reads receipts.
+        answer = runtime_answer(_CONTROLLER_FEATURE, _COMMAND, request, output_limit=_OUTPUT_LIMIT, deadline=deadline)
+    if answer is None:
+        raise SweepUnavailableError("native hook removal recovery unavailable")
+    return answer
 
 
 def retire_removal_workflow(context: HarnessContext, workflow: Mapping[str, object], receipt_id: str) -> None:

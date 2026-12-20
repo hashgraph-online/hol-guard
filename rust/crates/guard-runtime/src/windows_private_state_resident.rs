@@ -17,6 +17,8 @@ use serde_json::{json, Value};
 use super::{answer, is_absolute, is_within, Request, SystemStore};
 
 pub(crate) const FEATURE: &str = "native-windows-private-state-resident-v1";
+#[cfg(windows)]
+pub(crate) const ACK_RETIREMENT_FEATURE: &str = "native-windows-evidence-ack-retirement-v1";
 const SCHEMA: &str = "windows-private-state-resident.v1";
 
 #[derive(Debug, Deserialize)]
@@ -38,6 +40,9 @@ pub(crate) fn evaluate(
         }
         #[cfg(windows)]
         if is_ack_mutation(&request.guard_home, state) {
+            if state.op == "retire_direct_lane_ack" {
+                return retire_ack(&request.guard_home, state, _policy_store);
+            }
             return mutate_ack(&request.guard_home, state, _policy_store);
         }
         answer(state, &SystemStore)
@@ -72,7 +77,11 @@ fn is_ack_mutation(home: &str, state: &Request) -> bool {
     };
     matches!(
         state.op.as_str(),
-        "write" | "delete" | "delete_if_content" | "withdraw_direct_lane_ack"
+        "write"
+            | "delete"
+            | "delete_if_content"
+            | "withdraw_direct_lane_ack"
+            | "retire_direct_lane_ack"
     ) && state
         .name
         .as_deref()
@@ -82,6 +91,115 @@ fn is_ack_mutation(home: &str, state: &Request) -> bool {
                 r"{}\native-runtime\{DIRECT_LANE_ACK_DIRECTORY}",
                 super::fold(home)
             )
+}
+
+#[cfg(windows)]
+fn retire_ack(
+    home: &str,
+    state: &Request,
+    store: &crate::policy_store::PolicySnapshotStore,
+) -> Result<Value, String> {
+    use crate::policy_store::policy_store_direct_lane::DIRECT_LANE_ACK_MAX_BYTES;
+    use base64::Engine;
+    use guard_policy_snapshot::WorkspaceReadinessLease;
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Receipt {
+        content_b64: String,
+        publication: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Retirement {
+        attempted: Option<Receipt>,
+        written: Option<Receipt>,
+        publication: String,
+        previous_publication: Option<String>,
+    }
+
+    let invalid = super::invalid;
+    let codec = base64::engine::general_purpose::STANDARD;
+    let valid_publication = WorkspaceReadinessLease::valid_publication;
+    if state.schema != super::SCHEMA
+        || state.private_root.as_deref().map(super::fold) != Some(super::fold(home))
+        || state.evidence_publication.is_some()
+        || state.maximum_bytes.is_some()
+    {
+        return Err(invalid());
+    }
+    let payload = state
+        .content_b64
+        .as_deref()
+        .filter(|wire| wire.len() <= 8192)
+        .ok_or_else(invalid)?;
+    let payload = codec.decode(payload).map_err(|_| invalid())?;
+    let plan: Retirement = serde_json::from_slice(&payload).map_err(|_| invalid())?;
+    if !valid_publication(&plan.publication)
+        || plan
+            .previous_publication
+            .as_deref()
+            .is_some_and(|id| !valid_publication(id))
+    {
+        return Err(invalid());
+    }
+    let entries = [plan.attempted, plan.written]
+        .into_iter()
+        .flatten()
+        .map(|receipt| {
+            let bytes = codec
+                .decode(receipt.content_b64.as_bytes())
+                .map_err(|_| invalid())?;
+            let ack: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+            if bytes.is_empty()
+                || bytes.len() as u64 > DIRECT_LANE_ACK_MAX_BYTES
+                || ack["evidence_consumer"].as_str() != receipt.publication.as_deref()
+            {
+                return Err(invalid());
+            }
+            Ok((receipt, bytes.len() as u64))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+
+    let apply = |entry: Option<&(Receipt, u64)>, publication: Option<&str>| {
+        let mut request = state.clone();
+        request.op = if publication.is_some() {
+            "withdraw_direct_lane_ack"
+        } else {
+            "delete_if_content"
+        }
+        .to_owned();
+        request.evidence_publication = publication.map(str::to_owned);
+        request.content_b64 = entry.map(|(receipt, _)| receipt.content_b64.clone());
+        request.maximum_bytes = entry.map(|(_, length)| *length);
+        let answer = mutate_ack(home, &request, store)?;
+        // Some file failures are encoded under "error" rather than returned.
+        if let Some(error) = answer["error"].as_str() {
+            return Err(error.to_owned());
+        }
+        Ok(answer["deleted"].as_bool().unwrap_or(false))
+    };
+    let retire = |publication: &str| {
+        for entry in &entries {
+            if entry.0.publication.as_deref() != Some(publication) {
+                apply(Some(entry), None)?;
+            } else if apply(Some(entry), Some(publication))? {
+                return Ok(json!({"deleted": true}));
+            }
+        }
+        if apply(None, Some(publication))? {
+            return Ok(json!({"deleted": true}));
+        }
+        Err("native_windows_evidence_ack_not_withdrawn".to_owned())
+    };
+    match retire(&plan.publication) {
+        Err(error) if error == "direct_hook_evidence_consumer_stale" => plan
+            .previous_publication
+            .as_deref()
+            .map_or(Err(error), retire),
+        outcome => outcome,
+    }
 }
 
 #[cfg(windows)]
@@ -139,6 +257,55 @@ mod tests {
     use super::*;
     use crate::windows_private_state::PrivateStore;
     use std::cell::RefCell;
+
+    #[cfg(windows)]
+    #[test]
+    fn ack_retirement_rejects_a_receipt_bound_to_another_consumer() {
+        use crate::policy_store::{VERIFIER_KEY_BYTES, VERIFIER_KEY_FILE_NAME};
+        use base64::Engine;
+
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let root = home.join("native-runtime");
+        SystemStore
+            .write(
+                root.to_str().unwrap(),
+                VERIFIER_KEY_FILE_NAME,
+                &[8; VERIFIER_KEY_BYTES],
+                home.to_str().unwrap(),
+            )
+            .unwrap();
+        let store = crate::policy_store::PolicySnapshotStore::new(&root, &"a".repeat(64)).unwrap();
+        let directory = root.join("direct-lane");
+        let codec = base64::engine::general_purpose::STANDARD;
+        let publication = "a".repeat(32);
+        let plan = json!({
+            "publication": publication,
+            "previous_publication": null,
+            "attempted": {
+                "content_b64": codec.encode(json!({"evidence_consumer": "b".repeat(32)}).to_string()),
+                "publication": publication,
+            },
+            "written": null,
+        });
+        let request: ResidentRequest = serde_json::from_value(json!({
+            "guard_home": home,
+            "state": {
+                "schema": "windows-private-state.v1",
+                "op": "retire_direct_lane_ack",
+                "directory": directory,
+                "name": "ack.json",
+                "private_root": home,
+                "content_b64": codec.encode(plan.to_string()),
+            },
+        }))
+        .unwrap();
+        let answer: Value = serde_json::from_slice(&evaluate(&request, &store).unwrap()).unwrap();
+        assert_eq!(
+            answer["answer"]["error"],
+            "windows_private_state_request_invalid"
+        );
+    }
 
     #[derive(Default)]
     struct Recorder {

@@ -206,7 +206,7 @@ def test_missing_resident_uses_standalone_availability_response(monkeypatch) -> 
 
     monkeypatch.setattr(native_hook_render, "native_render_cli", lambda *_args, **_kwargs: None)
 
-    def answer(feature, command, request, *, output_limit, deadline, bounded_input):
+    def answer(feature, command, request, *, output_limit, deadline, bounded_input, allow_bundled_helper):
         assert feature == "native-hook-availability-response-v1"
         assert command == "hook-unavailable-event"
         assert request == {
@@ -220,6 +220,7 @@ def test_missing_resident_uses_standalone_availability_response(monkeypatch) -> 
         assert output_limit == 64 * 1024
         assert deadline == 1.0
         assert bounded_input is True
+        assert allow_bundled_helper is True
         return {
             "policy_action": "observe",
             "structured_outage": {"structured_content_mediation": {"action": "withhold"}},

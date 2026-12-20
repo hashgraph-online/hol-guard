@@ -17,6 +17,7 @@ mod report;
 use report::{display_report, display_unconfirmed_report};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-controller-v1";
+pub(crate) const RECOVERY_REPORT_FEATURE: &str = "native-hook-removal-recovery-report-v1";
 const TARGET_TIMEOUT: Duration = Duration::from_secs(60);
 const TARGET_LOST: &str = "native hook removal result unavailable";
 

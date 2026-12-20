@@ -31,31 +31,6 @@ _MAX_ACK_BYTES = 4096
 AckTarget = tuple[int, str] | tuple[int, str, str]
 
 
-def renewable(ack_path: Path, target: AckTarget | None) -> bool:
-    """Whether the lease for `target` may be renewed.
-
-    A missing or unreadable ACK keeps the lease renewing as before.
-    """
-
-    if target is None:
-        return False
-    try:
-        descriptor = os.open(ack_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-        with os.fdopen(descriptor, "rb") as handle:
-            text = handle.read(_MAX_ACK_BYTES + 1)
-        ack = json.loads(text) if len(text) <= _MAX_ACK_BYTES else None
-    except (OSError, ValueError):
-        return True
-    written = ack.get("generation") if isinstance(ack, dict) else None
-    if isinstance(written, bool) or not isinstance(written, int):
-        return True
-    if written == target[0] and isinstance(ack, dict):
-        consumer = ack.get("evidence_consumer")
-        if consumer is not None or len(target) == 3:
-            return (written, ack.get("policy_digest"), consumer) == target
-    return written <= target[0]
-
-
 def names_target(ack_path: Path, target: AckTarget) -> bool:
     """Whether the ACK on disk is the one written for `target`.
 

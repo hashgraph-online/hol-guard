@@ -60,7 +60,7 @@ Exercise mixed-version installations through the supported entry points. Cover t
 
 Earlier readiness protocols must share the Rust workspace driver when the installed runtime provides it. The library sends current publisher observations and returns readiness facts in the caller's protocol. The driver confirms current workspace coverage before returning a binding and continues within the original deadline if the publisher withdraws an ACK while preparing its reply. If the driver reply is lost, the library can only reuse independently verified coverage within that same deadline.
 
-When an earlier resident remains selected, the installed Rust helper can own local convergence, POSIX leases, and Windows readiness leases and ACK preparation. Verify the helper against the installed package manifest and keep the selected resident unchanged. On Windows, send the exact prepared ACK bytes through the selected resident and retain the existing comparison receipts across an unanswered write.
+When an earlier resident remains selected, the installed Rust helper can own local convergence, POSIX leases, Windows readiness leases and ACK preparation, and read-only hook removal recovery. Verify the helper against the installed package manifest and keep the selected resident unchanged. On Windows, send the exact prepared ACK bytes through the selected resident and retain the comparison receipts across an unanswered write. Only the resident can settle an ACK withdrawal against active evidence ownership.
 
 ## Non-goals
 

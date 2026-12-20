@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import os
 import stat
 import threading
@@ -31,6 +32,7 @@ from .native_policy_snapshot_constants import POLICY_SNAPSHOT_MAX_BYTES, NativeP
 _PRIVATE_STATE_FEATURE = "native-windows-private-state-v1"
 _PRIVATE_DIRECTORY_FEATURE = "native-windows-private-directory-v1"
 PRIVATE_STATE_COMPARE_DELETE_FEATURE = "native-windows-private-state-compare-delete-v1"
+_ACK_RETIREMENT_FEATURE = "native-windows-evidence-ack-retirement-v1"
 _PRIVATE_STATE_COMMAND = "windows-private-state"
 _PRIVATE_STATE_SCHEMA = "windows-private-state.v1"
 _PRIVATE_STATE_TIMEOUT_SECONDS = 10.0
@@ -364,6 +366,61 @@ def withdraw_windows_evidence_ack(
             )
             is True
         )
+    finally:
+        _forget_private_file(path.parent, path.name)
+
+
+def retire_windows_evidence_ack(
+    guard_home: Path,
+    path: Path,
+    publication: str,
+    previous_publication: str | None,
+    *,
+    attempted: tuple[bytes, str | None] | None,
+    written: tuple[bytes, str | None] | None,
+    deadline_monotonic: float | None,
+) -> bool:
+    """Send both existing receipts to the selected resident without replaying a lost operation."""
+
+    from .mdm.runtime_request import runtime_offers
+
+    timeout = _PRIVATE_STATE_TIMEOUT_SECONDS
+    if deadline_monotonic is not None:
+        timeout = max(0.0, min(timeout, deadline_monotonic - time.monotonic()))
+    if timeout <= 0:
+        raise NativePolicySnapshotError("native_windows_evidence_ack_not_withdrawn")
+    if not runtime_offers(_ACK_RETIREMENT_FEATURE, status_timeout_seconds=timeout):
+        return False
+
+    def receipt(entry: tuple[bytes, str | None] | None) -> dict[str, object] | None:
+        if entry is None:
+            return None
+        body, owner = entry
+        return {"content_b64": base64.b64encode(body).decode("ascii"), "publication": owner}
+
+    plan = {
+        "publication": publication,
+        "previous_publication": previous_publication,
+        "attempted": receipt(attempted),
+        "written": receipt(written),
+    }
+    _forget_private_file(path.parent, path.name)
+    try:
+        if (
+            _private_state(
+                "retire_direct_lane_ack",
+                "deleted",
+                directory=path.parent,
+                name=path.name,
+                private_root=guard_home,
+                resident_only=True,
+                deadline_monotonic=deadline_monotonic,
+                content_b64=base64.b64encode(json.dumps(plan).encode("ascii")).decode("ascii"),
+            )
+            is True
+        ):
+            return True
+        raise NativePolicySnapshotError("native_windows_evidence_ack_not_withdrawn")
     finally:
         _forget_private_file(path.parent, path.name)
 
